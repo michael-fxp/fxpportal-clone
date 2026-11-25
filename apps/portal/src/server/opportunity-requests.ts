@@ -1,5 +1,5 @@
 import {
-  AUTO_PAUSE_REASON, KIND_LABEL, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, REQUEST_STATUS_LABEL, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
+  AUTO_PAUSE_REASON, KIND_LABEL, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, REQUEST_STATUS_LABEL, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
 } from "@/lib/opportunities";
 import type { FitPlayer, LiveOpportunityCard, RequestStatus } from "@/lib/opportunities";
@@ -15,6 +15,8 @@ import type { JourneyPlan } from "./unpaid-home";
 import { accountForContact } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
+import { instalmentTitle, offerToday, playerPlan, secondPayment } from "./payment-flow";
+import { secondPaymentOverdue } from "@/lib/payment-plan";
 
 /**
  * Issue #231: live opportunity requests (migration 0065). A live player requests an open opportunity that fits them, once; an admin sets Sent to club, Not a fit or Closed on the
@@ -47,6 +49,33 @@ export async function readPause(database: D1Database, accountId: string): Promis
   return row?.paused_at ? { paused: true, reason: row.reason, automatic: !row.paused_by, pausedAt: row.paused_at } : { paused: false, reason: null, automatic: false, pausedAt: null };
 }
 
+
+/* ---------- Issue #264: the request lock ---------- */
+
+/** Why requests are locked. Issue #276 (onboarding lock) adds its reason here; `requestLock` is the one place that decides. */
+export type LockReason = "payment_overdue";
+export type RequestLock = { locked: false } | { locked: true; reason: LockReason; message: string; title: string; href: string };
+const UNLOCKED: RequestLock = { locked: false };
+
+/**
+ * Issue #264 (owner decision 25 Nov 2026): a split or Custom plan has full access once payment 1 is in; requests lock only while the payment now payable is overdue
+ * (`secondPaymentOverdue`, #186: from the day after its due date until it is recorded in full). Recording it in full lifts the lock with no staff action. Old-flow players and plans
+ * with nothing left to pay are never locked. The first time an instalment locks, `opportunity_requests_locked` is logged in `plan_events` (once per instalment, conditional insert).
+ */
+export async function requestLock(deps: { database: D1Database; zone?: string; now?: () => number }, accountId: string): Promise<RequestLock> {
+  const database = deps.database, plan = await playerPlan(database, accountId);
+  if (!plan) return UNLOCKED;
+  const second = await secondPayment(database, plan);
+  const nowMs = (deps.now ?? Date.now)(), today = offerToday(plan, deps.zone ?? "Asia/Manila", nowMs);
+  if (!second || !secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today)) return UNLOCKED;
+  const title = instalmentTitle(second);
+  await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'opportunity_requests_locked',NULL,?
+    WHERE NOT EXISTS (SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'opportunity_requests_locked' AND json_extract(detail_json, '$.seq') = ?)`)
+    .bind(crypto.randomUUID(), plan.submission_id, new Date(nowMs).toISOString(), JSON.stringify({ reason: "payment_overdue", seq: second.seq, dueOn: second.dueOn }), plan.submission_id, second.seq)
+    .run().catch(() => log("opportunity_lock_log_failed"));
+  return { locked: true, reason: "payment_overdue", message: overdueLockMessage(title), title: `${title} overdue`, href: PAYMENT_HREF };
+}
+
 type RequestRow = { id: string; opportunity_id: string; status: RequestStatus; created_at: string; status_at: string };
 const playerRequests = (database: D1Database, accountId: string) =>
   database.prepare("SELECT id, opportunity_id, status, created_at, status_at FROM opportunity_requests WHERE account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 200")
@@ -60,12 +89,12 @@ export async function newFitCountFor(database: D1Database, accountId: string, co
 
 /** A row of the player's Requested tab: the card's lines and the status. */
 export type RequestedCard = { id: string; title: string; detail: string; status: RequestStatus; statusLabel: string };
-export type PlayerOpportunities = { fits: LiveOpportunityCard[]; all: LiveOpportunityCard[]; requested: RequestedCard[]; pause: RequestPause };
+export type PlayerOpportunities = { fits: LiveOpportunityCard[]; all: LiveOpportunityCard[]; requested: RequestedCard[]; pause: RequestPause; /** Issue #264. */ lock: RequestLock };
 const titleOf = (row: { country: string; division: string | null }) => [countryName(row.country), row.division].filter(Boolean).join(" · ");
 
 /** The live player's page (decision 7): Fits me, All (every open row), Requested (the player's requests, any opportunity status), and the pause. */
-export async function playerOpportunities(database: D1Database, accountId: string, context: FitContext): Promise<PlayerOpportunities> {
-  const [rows, requests, pause] = await Promise.all([openOpportunityRows(database), playerRequests(database, accountId), readPause(database, accountId)]);
+export async function playerOpportunities(database: D1Database, accountId: string, context: FitContext, lockDeps: { zone?: string; now?: () => number } = {}): Promise<PlayerOpportunities> {
+  const [rows, requests, pause, lock] = await Promise.all([openOpportunityRows(database), playerRequests(database, accountId), readPause(database, accountId), requestLock({ database, ...lockDeps }, accountId)]);
   const statusOf = new Map(requests.map(request => [request.opportunity_id, request.status]));
   const all = openOpportunities(rows, context.regions, context.mapping).map(row => liveOpportunityCard(row, context.player, context.regions, context.mapping, statusOf.get(row.id) ?? null));
   // The Requested tab reads each requested row, open or not.
@@ -83,7 +112,7 @@ export async function playerOpportunities(database: D1Database, accountId: strin
       status: request.status, statusLabel: REQUEST_STATUS_LABEL[request.status],
     }] : [];
   });
-  return { fits: all.filter(card => card.fits), all, requested, pause };
+  return { fits: all.filter(card => card.fits), all, requested, pause, lock };
 }
 
 const newestSubmission = (database: D1Database, accountId: string) =>
@@ -104,11 +133,13 @@ export const REQUEST_MESSAGES = {
 export type RequestResult = { ok: true; id: string } | { ok: false; status: 400 | 404 | 409; error: string };
 
 /**
- * The player's request (decision 5): refused while paused (409), without the tick (400), for a row that is not open (404), that does not fit (409) or already requested (409).
+ * The player's request (decision 5): refused while locked (issue #264, 409, the lock's message), while paused (409), without the tick (400), for a row that is not open (404), that does not fit (409) or already requested (409).
  * The row and its plan event are one batch; the unique key also refuses a second request sent at the same moment.
  */
-export async function requestOpportunity(deps: { database: D1Database; now?: () => number }, accountId: string, context: FitContext, body: unknown): Promise<RequestResult> {
+export async function requestOpportunity(deps: { database: D1Database; zone?: string; now?: () => number }, accountId: string, context: FitContext, body: unknown): Promise<RequestResult> {
   const database = deps.database, input = (body && typeof body === "object" ? body : {}) as { opportunityId?: unknown; confirmed?: unknown };
+  const lock = await requestLock(deps, accountId);
+  if (lock.locked) return { ok: false, status: 409, error: lock.message };
   if ((await readPause(database, accountId)).paused) return { ok: false, status: 409, error: REQUEST_MESSAGES.paused };
   if (input.confirmed !== true) return { ok: false, status: 400, error: REQUEST_MESSAGES.confirm };
   const id = typeof input.opportunityId === "string" && ID.test(input.opportunityId) ? input.opportunityId : null;
@@ -223,15 +254,15 @@ export async function requestQueue(database: D1Database): Promise<RequestQueue> 
 }
 
 /** A player's requests and pause on their record (/players/<contact id>). Null without a portal account. */
-export type AdminPlayerRequests = { requests: AdminRequest[]; pause: RequestPause; mismatches: number };
-export async function adminPlayerRequests(database: D1Database, contactId: string): Promise<AdminPlayerRequests | null> {
+export type AdminPlayerRequests = { requests: AdminRequest[]; pause: RequestPause; mismatches: number; /** Issue #264: "Requests locked: payment overdue", else null. */ locked: string | null };
+export async function adminPlayerRequests(database: D1Database, contactId: string, lockDeps: { zone?: string; now?: () => number } = {}): Promise<AdminPlayerRequests | null> {
   const accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
-  const [rows, pause, mismatches] = await Promise.all([
+  const [rows, pause, mismatches, lock] = await Promise.all([
     database.prepare(`${ADMIN_REQUEST_SQL} WHERE r.account_id = ? ORDER BY r.created_at DESC LIMIT 100`).bind(accountId).all<AdminRequestDb>(),
-    readPause(database, accountId), mismatchesSinceUnpause(database, accountId),
+    readPause(database, accountId), mismatchesSinceUnpause(database, accountId), requestLock({ database, ...lockDeps }, accountId),
   ]);
-  return { requests: rows.results.map(adminRequest), pause, mismatches };
+  return { requests: rows.results.map(adminRequest), pause, mismatches, locked: lock.locked ? STAFF_LOCK_LINE : null };
 }
 
 /* ---------- Routes ---------- */
@@ -240,7 +271,7 @@ type Viewer = Parameters<typeof workflowDenied>[0] & { id: string };
 const answer = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: NO_STORE });
 
 /** POST /api/player/opportunities/requests `{ opportunityId, confirmed: true }`: an active live player, same origin. The account is the session's, never the body's. */
-export async function playerRequestRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; role: string; status: string } | null | undefined,
+export async function playerRequestRoute(request: Request, deps: { database: D1Database; zone?: string; now?: () => number }, user: { id: string; role: string; status: string } | null | undefined,
   live: () => Promise<boolean>, context: () => Promise<FitContext>): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
   if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);

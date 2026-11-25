@@ -31,6 +31,7 @@ export function OpportunityRequestsAdminCard({ contactId, data }: { contactId: s
   return (
     <Card>
       <h2 className="section-title">Opportunity requests</h2>
+      {data.locked && <Alert tone="error" title={data.locked}>The player cannot send requests until the overdue payment is recorded in full.</Alert>}
       <p className="muted">
         {pause.paused ? `Requests are paused${pause.automatic ? " automatically" : ""}: ${pause.reason ?? "no reason given"}.` : `Requests are open. "Not a fit" since the last unpause: ${data.mismatches} of ${MISMATCH_PAUSE_AT}.`}
       </p>

@@ -11,7 +11,7 @@ import { STAGE_UNPAID_LINE, firstNameCaps, greeting, oneThingToday, stageMeta, s
 import type { OneThing, StageNumber } from "@/lib/player-stage";
 import type { WizardStep } from "@/lib/player-wizard";
 import { countryRegions, listWindows, permittedResults } from "./journey-admin";
-import { newFitCountFor } from "./opportunity-requests";
+import { newFitCountFor, requestLock } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readPlayerStage } from "./player-stage";
@@ -20,7 +20,7 @@ import { feedbackForOneThing } from "./market";
 /**
  * The live player's Home (issue #229, Premium Directions screen 08): greeting, status, one thing today, two stat tiles and one FXP network result.
  * Every block fails alone: a failed read hides that block (null) and logs its event name; the page never errors.
- * Issue #231: the opportunities tile counts the open opportunities that fit the player (`fitsOpportunity`) and that they have not requested yet. Issue #230: "One thing today" takes the newest open club feedback with an action first.
+ * Issue #231: the opportunities tile counts the open opportunities that fit the player (`fitsOpportunity`) and that they have not requested yet. Issue #230: "One thing today" takes the newest open club feedback with an action first. Issue #264: an overdue payment that locks requests comes before both.
  */
 export type PaidHome = {
   greeting: string; name: string;
@@ -46,7 +46,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
   const tier = levelTier(plan?.playing_level);
 
-  const [status, window, opportunities, result, feedback] = await Promise.all([
+  const [status, window, opportunities, result, feedback, lock] = await Promise.all([
     guard("paid_home_status_failed", async () => {
       const live = await readLiveState(database, account.id), stage = await readPlayerStage(database, account.id, live.liveAt);
       return { stage, unpaid: live.newFlow && !live.fullyPaid };
@@ -62,6 +62,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
       return first ? resultCard(first) : null;
     }),
     guard("paid_home_feedback_failed", () => feedbackForOneThing(database, account.id)),
+    guard("paid_home_lock_failed", () => requestLock({ database, zone: deps.zone, now: () => nowMs }, account.id)),
   ]);
 
   let name = account.name;
@@ -70,7 +71,8 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     greeting: greeting(zone, nowMs), name: firstNameCaps(name),
     status: status && { stage: status.stage.stage, title: stageShort(status.stage.stage), meta: stageMeta(status.stage, zone, nowMs) },
     unpaidLine: status?.unpaid ? STAGE_UNPAID_LINE : null,
-    oneThing: oneThingToday({ feedback: feedback ?? [], steps }),
+    // Issue #264: while an overdue payment locks requests, paying it is the one thing today.
+    oneThing: lock?.locked ? { title: lock.message, action: { label: "Pay now", href: lock.href } } : oneThingToday({ feedback: feedback ?? [], steps }),
     window, opportunities, result,
   };
 }

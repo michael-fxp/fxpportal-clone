@@ -16,7 +16,7 @@ const EMPTY: Record<Tab, string> = {
 };
 
 /** The request step (decision 5): "Request this opportunity", then the required tick "I meet the requirements" and Send request. Refusals show under the button. */
-function RequestAction({ card, paused }: { card: LiveOpportunityCard; paused: boolean }) {
+function RequestAction({ card, paused }: { card: LiveOpportunityCard; /** Paused (#231) or locked (#264): the button shows, disabled; the page's alert says why. */ paused: boolean }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false), [ticked, setTicked] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
   if (card.request) return <button type="button" className={opportunityActionClass} disabled>Requested</button>;
@@ -53,6 +53,8 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits" }: { data: P
     <div className="ds-opportunities">
       <MarketHeader eyebrow="Live opportunities" title="Clubs looking now" />
       <PillTabs label="Opportunities" idPrefix="opportunities" tabs={TABS} value={tab} onChange={value => { setTab(value); setOpenId(null); }} />
+      {/* Issue #264: an overdue payment locks requests; the line says why and links to the payment page. */}
+      {data.lock.locked && tab !== "requested" && <Alert tone="error" title={data.lock.title}>{data.lock.message} <a className="link" href={data.lock.href}>Go to payment</a></Alert>}
       {data.pause.paused && tab !== "requested" && <Alert tone="warning">{pausedLine(data.pause.reason)}</Alert>}
       <div id="opportunities-panel" role="tabpanel" aria-labelledby={`opportunities-tab-${tab}`}>
         {tab === "requested"
@@ -66,7 +68,7 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits" }: { data: P
             {cards.map((card, index) => (
               <OpportunityCard key={card.id} title={card.title} detail={card.detail} chips={card.chips} open={isOpen(card.id, index)} onView={() => setOpenId(card.id)}
                 badge={card.strong ? <OpportunityBadge>Strong fit</OpportunityBadge> : undefined}>
-                <RequestAction card={card} paused={data.pause.paused} />
+                <RequestAction card={card} paused={data.pause.paused || data.lock.locked} />
               </OpportunityCard>
             ))}
           </OpportunityList>}

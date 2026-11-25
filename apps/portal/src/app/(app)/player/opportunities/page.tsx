@@ -23,7 +23,7 @@ export default async function PlayerOpportunities({ searchParams }: { searchPara
   if (!(await playerIsLive(deps.database, current.user.id, await ownPlayerSteps()))) redirect("/player/home");
   const tab = (await searchParams).tab;
   const data = await fitContext(deps.database, current.user.id, await ownPlayerProfile(), deps.zone, Date.now())
-    .then(context => playerOpportunities(deps.database, current.user.id, context))
+    .then(context => playerOpportunities(deps.database, current.user.id, context, { zone: deps.zone }))
     .catch(() => { console.error(JSON.stringify({ event: "player_opportunities_failed" })); return null; });
   if (!data) return <div className="admin-grid"><h1 className="sr-only">Opportunities</h1><Alert tone="error">Your opportunities could not be loaded. Try again.</Alert></div>;
   return <PlayerOpportunitiesView data={data} initialTab={tab === "requested" || tab === "all" ? tab : "fits"} />;

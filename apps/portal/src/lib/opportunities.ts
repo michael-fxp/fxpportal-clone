@@ -186,6 +186,12 @@ export const MISMATCH_PAUSE_AT = 3;
 export const AUTO_PAUSE_REASON = `${MISMATCH_PAUSE_AT} requests were marked Not a fit.`;
 export const PAUSE_NOTICE_TITLE = "Your opportunity requests are paused";
 export const UNPAUSE_NOTICE_TITLE = "You can request opportunities again";
+/* Issue #264: the request lock's words (client-safe: the staff review and the player pages share them). */
+export const PAYMENT_HREF = "/player/payment";
+/** The player's line, the same on the Opportunities page, on Home and in the API's 409. `title` is "Second payment" or "Instalment 3 of 4". */
+export const overdueLockMessage = (title: string) => `Your ${title.charAt(0).toLowerCase()}${title.slice(1)} is overdue, so new requests are locked. Pay it to request again.`;
+/** The staff line on /approvals/<id> and the player record. */
+export const STAFF_LOCK_LINE = "Requests locked: payment overdue";
 export const MISMATCH_NOTICE = "Only request roles you meet. Repeated mismatches pause your requests.";
 export const pausedLine = (reason: string | null) => `Your requests are paused${reason ? `: ${reason.replace(/\.$/, "")}` : ""}. Contact the FXP team to talk it through.`;
 

@@ -5,6 +5,7 @@ import { useLocalTable } from "@/hooks/use-local-table";
 import type { StatusTone } from "@fxp/design-system";
 import { PAYMENT_METHODS, countryName, moneyMinor } from "@/lib/payment-plan";
 import { longDate, longDateTime } from "@/lib/dates";
+import { STAFF_LOCK_LINE } from "@/lib/opportunities";
 import type { PlanReview } from "@/server/payment-flow";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { journeyProgress } from "@/lib/onboarding-progress";
@@ -338,8 +339,10 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             <h2>{review.second.title}</h2>
             <div className="fxp-stack">
               <p>{review.second.amount} due {review.second.dueOn ? longDate(review.second.dueOn) : "28 days after the first funds"}{review.second.recorded ? " · recorded" : ""}</p>
-              {/* Issue #186: overdue from the day after the due date until recorded in full (the 4-day flag below is separate). Opportunities Apply must block while this is true. */}
+              {/* Issue #186: overdue from the day after the due date until recorded in full (the 4-day flag below is separate). Opportunity requests lock while this is true (#264). */}
               {review.secondOverdue && <Alert tone="error" title="Second payment overdue">The due date has passed and the second payment is not recorded in full.</Alert>}
+              {/* Issue #264: the same rule locks the player's opportunity requests (`requestLock`). */}
+              {review.secondOverdue && <Alert tone="error" title={STAFF_LOCK_LINE}>The player cannot send opportunity requests until this payment is recorded in full.</Alert>}
               {review.dueDateRequest && (
                 <div className="fxp-stack" aria-label="Date change request">
                   <h3>Date change request</h3>

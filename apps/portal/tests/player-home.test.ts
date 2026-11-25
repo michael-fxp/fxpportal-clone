@@ -117,9 +117,11 @@ test("stage store: admin only, refused before live and on a split not fully paid
 });
 
 test("the live Home's data: greeting and first name, status with the split line, one thing today from the steps, tiles; blocks hide alone", async () => {
-  const { proxy, database, extras, accountId } = await seeded("funds_received_split");
+  const { proxy, database, extras, accountId, submission } = await seeded("funds_received_split");
   try {
     await extras("profile_live_at", "2026-11-25T00:30:00Z");
+    // Issue #264: the seed's second payment fell due on 22 November; an overdue payment would take "one thing today". Here it is not due yet.
+    await database.prepare("UPDATE payment_plans SET split_due_date = '2026-12-10' WHERE submission_id = ?").bind(submission).run();
     const deps = { database, zone: "Asia/Manila", now: () => Date.parse("2026-11-25T01:00:00Z") };
     const home = await paidHome(deps, { id: accountId, name: "Pay Funds" }, { positions: [], passports: [] }, [step("cv", "action")]);
     assert.equal(home.greeting, "Good morning");
