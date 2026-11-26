@@ -10,13 +10,13 @@ export function PaidHomeView({ home }: { home: PaidHome }) {
   return (
     <div className="ds-home">
       <HomeGreeting greeting={home.greeting} name={home.name} />
-      {home.status && <StatusCard eyebrow="Your status" title={home.status.title} meta={home.status.meta} stage={home.status.stage} total={STAGE_TOTAL} />}
+      {home.status && <StatusCard dot="positive" eyebrow="Your status" title={home.status.title} meta={home.status.meta} stage={home.status.stage} total={STAGE_TOTAL} />}
       {home.unpaidLine && <p className="ds-home-greeting__line">{home.unpaidLine}</p>}
       {home.oneThing && <ActionCard eyebrow="One thing today" title={home.oneThing.title} action={<a className={actionCardButtonClass} href={home.oneThing.action.href}>{home.oneThing.action.label}</a>} />}
       {(home.window || home.opportunities !== null) && (
         <StatTiles>
-          {home.window && <StatTile value={home.window.days} label={home.window.label} />}
-          {home.opportunities !== null && <StatTile value={home.opportunities} label="New opportunities that fit you" href={PLAYER_OPPORTUNITIES} tone="ink" />}
+          {home.window && <StatTile value={home.window.days} label={home.window.label} tone="urgent" />}
+          {home.opportunities !== null && <StatTile value={home.opportunities} label="New opportunities that fit you" href={PLAYER_OPPORTUNITIES} tone="gold" />}
         </StatTiles>
       )}
       {home.result && (

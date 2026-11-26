@@ -39,7 +39,7 @@ export function InvoiceDetailsScreen({ prefill, invoicing }: { prefill: InvoiceP
   return (
     <Card className="invoice-details">
       <form className="fxp-stack" noValidate onSubmit={submit} aria-label={copy.title}>
-        <h2 className="section-title"><Icon name="receipt" size={22} /> {copy.title}</h2>
+        <h2 className="section-title ds-display"><Icon name="receipt" size={22} /> {copy.title}</h2>
         <p className="muted">{copy.intro}</p>
         {text("legalName", "Full legal name", "name")}
         {text("street", "Street address", "street-address")}
@@ -52,7 +52,7 @@ export function InvoiceDetailsScreen({ prefill, invoicing }: { prefill: InvoiceP
         <Checkbox name="confirm" label={INVOICE_CONFIRM_TEXT} checked={confirm} aria-invalid={errors.confirm ? true : undefined}
           onChange={event => { setConfirm(event.target.checked); setErrors(current => ({ ...current, confirm: "" })); }} />
         <ActionStack notice={error ? <Alert tone="error" title="Not sent yet">{error}</Alert> : undefined}>
-          <FormActions align="start" submitLabel={busy ? "Sending…" : copy.submit} busy={busy} />
+          <FormActions align="start" submitLabel={busy ? "Sending…" : copy.submit} busy={busy} submitIcon={busy ? undefined : "check-circle"} submitMotion="pop" />
         </ActionStack>
       </form>
     </Card>

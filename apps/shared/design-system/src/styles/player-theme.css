@@ -131,6 +131,80 @@
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-locked-tile__icon{background:var(--gold-wash);color:var(--gold-text);box-shadow:inset 0 0 0 1px var(--hairline-gold)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) :is(.ds-locked-tile__lock,.ds-blurred-preview__message>svg){color:var(--muted)}
 
+/* screens:paid-journey. Issue #300 PR 2: the paid journey screens (1 Accepted, 2 Payment, 3 Released, 4 Readiness, 8 Home, "You're in", Invoice details). Each screen keeps one
+   solid or brushed-gold element, its main action (on Home the "One thing today" card, whose button is dark); highlights are hairlines, washes and outlines. Red is only for
+   urgency and green only for a positive status, each with a dot or an icon. Portal-only classes (the unpaid Home's blocks, Invoice details) are in the portal's globals.css. */
+
+/* Notices: the info tone leaves blue for the neutral player surface with a gold icon (the "Offer open until" alert, the welcome video placeholder, the window line). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-alert--info{--alert-bg:var(--surface-subtle);--alert-ink:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-alert--info .fxp-alert__icon{color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-alert--info .fxp-alert__title{color:var(--ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-item--info{--tone-bg:var(--gold-wash);--tone-fg:var(--gold-text);--tone-line:var(--hairline-gold)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-alert .ds-deadline-countdown--flip{margin-top:var(--space-2)}
+
+/* Payment: a larger amount, a calm neutral bank card (no gold fill), the reference in gold highlight, a gold dashed upload zone. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-price__value{font-family:var(--font);font-size:clamp(34px,10vw,42px);font-weight:800;letter-spacing:-.035em;line-height:1}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-bank__account{padding:var(--space-3) var(--space-4);border-radius:var(--inner-radius);background:var(--surface-subtle);box-shadow:inset 0 0 0 1px var(--line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-bank__account+.ds-bank__account{padding-top:var(--space-3);border-top:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-bank__reference-value{color:var(--gold-text);font-weight:600}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .upload-component .fxp-dropzone:not(.is-dragover,.is-error){border-style:dashed;border-color:var(--gold-low);background:var(--gold-wash)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .upload-component .fxp-dropzone svg{color:var(--gold-text)}
+
+/* Results: display titles. Released (an expired offer): a muted lock tile, the line in the urgency red with a dot, a gold hairline only on the offer (the price and program). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result .ds-result__title.ds-display{font-size:clamp(24px,7vw,30px)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result--expired .ds-result__icon{background:var(--surface-subtle);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result--expired .ds-result__line{display:flex;align-items:center;gap:var(--space-2);margin:0;color:var(--urgent);font-family:"Geist Mono",var(--font-mono);font-size:12px;font-weight:500;letter-spacing:.12em;text-transform:uppercase}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result--expired .ds-result__line::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result--expired .ds-result__details{padding:0 var(--space-4);border-top:0;border-radius:var(--inner-radius);background:var(--gold-wash);box-shadow:inset 0 0 0 1px rgb(214 182 118 / .28)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result--expired .ds-result__row:last-child{border-bottom:0}
+
+/* "You're in": the Live screen's treatment. The icon in a brushed ring with a gold glow, a soft gold light at the top of the card. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result--celebrate{background:radial-gradient(90% 60% at 18% 0%,rgb(198 160 90 / .16),transparent 70%),var(--surface);border-color:var(--hairline-gold)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result--celebrate .ds-result__icon{width:44px;height:44px;border:2px solid transparent;border-radius:50%;background:linear-gradient(var(--ink-0),var(--ink-0)) padding-box,var(--brush) border-box;color:var(--gold-text);box-shadow:0 0 22px rgb(198 160 90 / .35)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result--celebrate .ds-result__icon svg{width:22px;height:22px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result--celebrate .ds-result__extra>ol{color:var(--text-secondary)}
+
+/* The full-screen completion moment (Live, and the treatment "You're in" borrows): the player tokens instead of its own palette, a warm light behind a brushed ring and a gold glow. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-completion{--fxp-gold:inherit;--fxp-night:inherit;--ink:inherit;--text-secondary:inherit;--muted:inherit;--line:inherit;background:radial-gradient(90% 50% at 50% 22%,rgb(42 34 23) 0%,var(--ink-0) 60%)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-completion__mark{position:relative;box-shadow:inset 0 0 0 1px rgb(198 160 90 / .12),0 0 72px rgb(198 160 90 / .2)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-completion__mark::before{content:"";position:absolute;inset:20px;border-radius:50%;padding:2px;background:var(--brush);-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-completion__logo{box-shadow:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-completion__eyebrow{font-family:"Geist Mono",var(--font-mono);font-size:12px;letter-spacing:.18em;color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-completion__items li span{font-family:"Geist Mono",var(--font-mono);font-weight:600;color:var(--gold-text)}
+
+/* Readiness: a brushed dial on a dark track with mono figures, the onboard-by deadline as a red chip with a dot, the current row outlined and in gold highlight,
+   and the first-week video card as glass with an outlined gold play tile (not filled). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-ring--score .ds-ring__track{stroke:var(--ink-3)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-readiness .ds-ring__number{font-family:"Geist Mono",var(--font-mono);font-weight:600;letter-spacing:-.05em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-readiness__meta--urgent{display:inline-flex;align-items:center;gap:var(--space-2);padding:6px 12px;border-radius:14px;text-wrap:balance;background:var(--urgent-wash);box-shadow:inset 0 0 0 1px rgb(255 91 74 / .35);color:var(--urgent);font-size:12px;font-weight:600;line-height:1.35}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-readiness__row[data-state=current] :is(.ds-readiness__label,.ds-readiness__points){color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-readiness__row[data-state=current] .ds-readiness__label{font-weight:700}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-readiness__row[data-state=current] .ds-readiness__mark{border-color:var(--accent);background:var(--gold-wash)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-video-card{border-color:transparent;background:var(--surface);box-shadow:inset 0 0 0 1px var(--hairline-gold),0 0 24px rgb(198 160 90 / .08)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-video-card__tile{width:44px;height:44px;border-radius:50%;background:var(--gold-wash);color:var(--gold-text);box-shadow:inset 0 0 0 1px var(--accent)}
+
+/* Home (live player): glass-toned status card and stat tiles, a green dot on "Your status", the gold stage dots, the stats in gold highlight (a deadline in red with a dot)
+   and "One thing today" as the screen's one brushed-gold surface, with a dark button. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) :is(.ds-status-card,.ds-stat-tile){border-color:transparent;border-radius:var(--card-radius);background:var(--surface);box-shadow:inset 0 0 0 1px var(--glass-edge),inset 0 1px 0 var(--glass-top)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-status-card__eyebrow{display:inline-flex;align-items:center;gap:var(--space-2);font-family:"Geist Mono",var(--font-mono);font-size:12px;letter-spacing:.18em;color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-status-card__dot{width:8px;height:8px;background:var(--line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-status-card__dot[data-reached]{background:var(--accent)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stat-tile__value{display:inline-flex;align-items:center;gap:var(--space-2);font-family:"Geist Mono",var(--font-mono);font-size:34px;font-weight:600;letter-spacing:-.03em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stat-tile[data-tone=gold] .ds-stat-tile__value{color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stat-tile[data-tone=urgent] .ds-stat-tile__value{color:var(--urgent)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stat-tile[data-tone=muted] .ds-stat-tile__value{color:var(--muted)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stat-tile--link:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-home-section .ds-home-section__title{font-family:"Geist Mono",var(--font-mono);font-size:12px;letter-spacing:.18em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-action-card{position:relative;overflow:hidden;border:1px solid transparent;border-radius:var(--card-radius);color:var(--brush-ink);
+  background:radial-gradient(90% 70% at 15% 0%,rgb(255 248 228 / .32),transparent 60%) padding-box,linear-gradient(115deg,transparent 35%,rgb(255 250 235 / .14) 50%,transparent 65%) padding-box,var(--grain) padding-box,var(--brush) padding-box,var(--brush-rim) border-box;
+  box-shadow:inset 0 1px 0 rgb(255 244 214 / .5),0 1px 3px rgb(0 0 0 / .3)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-action-card__eyebrow{font-family:"Geist Mono",var(--font-mono);font-size:12px;letter-spacing:.18em;color:var(--brush-ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-action-card .ds-action-card__title{color:var(--brush-ink);letter-spacing:-.02em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-action-card__button{min-height:44px;border:1px solid var(--ink-0);border-radius:var(--inner-radius);background:var(--ink-0);color:var(--ink);font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;box-shadow:inset 0 1px 0 rgb(255 255 255 / .12),0 1px 2px rgb(0 0 0 / .3)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-action-card__button:hover{background:var(--ink-2)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-action-card__button:focus-visible{outline:2px solid var(--ink-0);outline-offset:3px}
+/* screens:paid-journey end */
+
 /* PublicLayout playerTheme (the agreement and the card payment link): the warm page, a glass card without the white frame, the brand label and footnote in the player colours. */
 .public-screen.ds-player-theme{background:var(--canvas);color:var(--ink)}
 .public-screen.ds-player-theme .public-brand{color:var(--ink)}

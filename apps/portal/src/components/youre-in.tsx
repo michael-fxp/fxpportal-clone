@@ -1,4 +1,4 @@
-import { PaymentResult, buttonClass } from "@fxp/design-system";
+import { ButtonIcon, PaymentResult, buttonClass } from "@fxp/design-system";
 import { NEXT_TWO_DAYS, NEXT_TWO_DAYS_TITLE, YOURE_IN_WELCOME } from "@/lib/payment-flow-mail";
 import type { PaymentScreen as Screen } from "@/server/payment-flow";
 
@@ -9,13 +9,13 @@ import type { PaymentScreen as Screen } from "@/server/payment-flow";
 export function YoureInView({ screen, playerName, embedded = false }: { screen: Screen; playerName?: string; embedded?: boolean }) {
   const first = playerName?.trim().split(/\s+/)[0];
   return (
-    <PaymentResult icon="check-circle" title={first ? `You're in, ${first}` : "You're in"} line={YOURE_IN_WELCOME} align="start"
+    <PaymentResult celebrate icon="check-circle" title={first ? `You're in, ${first}` : "You're in"} line={YOURE_IN_WELCOME} align="start"
       details={[
         { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` },
         { label: screen.second ? "First payment" : "Paid", value: screen.sent.amount },
         { label: "Reference", value: screen.reference },
       ]}
-      action={embedded ? undefined : <a className={buttonClass()} href="/player/home?step=welcome">Continue</a>}>
+      action={embedded ? undefined : <a className={buttonClass()} href="/player/home?step=welcome"><ButtonIcon name="arrow-circle-right" motion="nudge" />Continue</a>}>
       <h2 className="section-title">{NEXT_TWO_DAYS_TITLE}</h2>
       <ol>{NEXT_TWO_DAYS.map(line => <li key={line}>{line}</li>)}</ol>
     </PaymentResult>

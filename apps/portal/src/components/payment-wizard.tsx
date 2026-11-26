@@ -118,7 +118,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
         {/* Owner, 23 Nov: the expandable stepper as the card's flush head, as in the CV and video steps. Done steps go back; later steps are locked. */}
         <ProgressStepsDisclosure className="pay-wizard__progress" flush="head" orientation="vertical" label="Payment steps" current={index}
           steps={STEPS.map((item, at) => ({ title: item.title, ...(at < index ? { onSelect: () => go(at) } : at > index ? { locked: true } : {}) }))} />
-        {props.title && <h1 className="pay-wizard__heading">{props.title}</h1>}
+        {props.title && <h1 className="pay-wizard__heading ds-display">{props.title}</h1>}
         {panel("plan", <>
           {props.notice}
           <PriceWithSaving label="Your price by bank transfer" price={props.price} />
@@ -156,7 +156,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
           footer={<ActionStack notice={sendError ? <Alert tone="error" title="Not sent">{sendError}</Alert> : undefined}>
             <div className="fxp-row pay-review__actions">
               <Button variant="clear" onClick={() => go(index - 1)} disabled={busy}>Back</Button>
-              <Button onClick={() => void send()} disabled={busy}>{busy ? "Sending…" : "Send proof"}</Button>
+              <Button onClick={() => void send()} disabled={busy} icon={busy ? undefined : "check-circle"} motion="pop">{busy ? "Sending…" : "Send proof"}</Button>
             </div>
           </ActionStack>} />)}
         {!last && <div className="pay-wizard__nav">

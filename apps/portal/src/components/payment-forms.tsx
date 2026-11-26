@@ -49,8 +49,9 @@ export async function sendProof(file: File, currency: string, payInFull = false,
  * The proof upload for the rest of a short first payment and for the second split payment (plan 0108). The file is checked here with the server's own rules; an invalid file is
  * refused with a message and nothing changes (item 22). Issue #180: the currency sent (when there is a choice) and the required "I sent it" tick.
  */
-export function ProofForm({ submitLabel = "Upload proof of payment", title = "Upload proof of payment", accounts, reference, termsPath }: {
+export function ProofForm({ submitLabel = "Upload proof of payment", title = "Upload proof of payment", accounts, reference, termsPath, secondary = false }: {
   submitLabel?: string; title?: string | null; accounts: readonly BankAccountBlock[]; reference: string; termsPath: string;
+  /** Issue #300: an outlined submit where another button is the screen's one primary action (the second payment under "You're in"). */ secondary?: boolean;
 }) {
   const [file, setFile] = useState<File | undefined>(), [error, setError] = useState(""), [sendError, setSendError] = useState(""), [busy, setBusy] = useState(false);
   const [currency, setCurrency] = useState((accounts.find(account => account.primary) ?? accounts[0])?.currency ?? ""), [ticked, setTicked] = useState(false);
@@ -78,7 +79,7 @@ export function ProofForm({ submitLabel = "Upload proof of payment", title = "Up
         prompt="Drag your proof of payment here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={file ? [file] : []} onChange={files => void choose(files)} error={error} />
       <SentTick amount={amount || "the amount due"} reference={reference} termsPath={termsPath} checked={ticked} onChange={value => { setTicked(value); setSendError(""); }} invalid={sendError === SENT_TICK_MISSING} />
       <ActionStack notice={sendError ? <Alert tone="error" title="Proof not sent">{sendError}</Alert> : undefined}>
-        <FormActions align="start" submitLabel={busy ? "Sending…" : submitLabel} busy={busy} />
+        <FormActions align="start" submitLabel={busy ? "Sending…" : submitLabel} busy={busy} submitVariant={secondary ? "secondary" : "primary"} />
       </ActionStack>
     </form>
   );
@@ -105,7 +106,7 @@ export function ReopenRequestButton() {
     } catch { setError("We could not reach the server. Check your connection and try again."); }
     setBusy(false);
   }
-  return <ActionStack notice={error ? <Alert tone="error">{error}</Alert> : undefined}><Button type="button" loading={busy} onClick={ask}>Request to reopen</Button></ActionStack>;
+  return <ActionStack notice={error ? <Alert tone="error">{error}</Alert> : undefined}><Button type="button" loading={busy} onClick={ask} icon="refresh" motion="spin">Request to reopen</Button></ActionStack>;
 }
 
 /**

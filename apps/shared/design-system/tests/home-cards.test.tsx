@@ -7,7 +7,7 @@ import { ActionCard, HomeGreeting, HomeSection, StatTile, StatTiles, StatusCard 
 
 test("the status card shows the stage and one dot per stage, reached ones gold, filled bottom up", () => {
   const html = renderToStaticMarkup(createElement(StatusCard, { eyebrow: "Your status", title: "Being presented", meta: "Stage 2 of 5 · updated today", stage: 2, total: 5 }));
-  assert.match(html, /<p class="ds-status-card__eyebrow">Your status<\/p><h2 class="ds-status-card__title">Being presented<\/h2><p class="ds-status-card__meta">Stage 2 of 5 · updated today<\/p>/);
+  assert.match(html, /<p class="ds-status-card__eyebrow">Your status<\/p><h2 class="ds-status-card__title ds-display">Being presented<\/h2><p class="ds-status-card__meta">Stage 2 of 5 · updated today<\/p>/);
   assert.match(html, /aria-label="Stage 2 of 5"/);
   assert.equal(html.match(/ds-status-card__dot"/g)?.length, 5);
   assert.equal(html.match(/data-reached="true"/g)?.length, 2);
@@ -17,7 +17,7 @@ test("the status card shows the stage and one dot per stage, reached ones gold, 
 
 test("the action card has an eyebrow, a title and one action; without an action, no action row", () => {
   const html = renderToStaticMarkup(createElement(ActionCard, { eyebrow: "One thing today", title: "Add clips", action: createElement("a", { href: "/x", className: "ds-action-card__button" }, "Add clips") }));
-  assert.match(html, /^<section class="ds-action-card" aria-label="One thing today"><p class="ds-action-card__eyebrow">One thing today<\/p><h2 class="ds-action-card__title">Add clips<\/h2><div class="ds-action-card__action"><a href="\/x"/);
+  assert.match(html, /^<section class="ds-action-card" aria-label="One thing today"><p class="ds-action-card__eyebrow">One thing today<\/p><h2 class="ds-action-card__title ds-display">Add clips<\/h2><div class="ds-action-card__action"><a href="\/x"/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(ActionCard, { eyebrow: "E", title: "T" })), /ds-action-card__action/);
 });
 
@@ -31,6 +31,6 @@ test("a stat tile is a number over a label; with href it is a link", () => {
 
 test("the greeting and a home section", () => {
   assert.equal(renderToStaticMarkup(createElement(HomeGreeting, { greeting: "Good morning", name: "JORDAN" })),
-    '<header class="ds-home-greeting"><p class="ds-home-greeting__line">Good morning</p><h1 class="ds-home-greeting__name">JORDAN</h1></header>');
+    '<header class="ds-home-greeting"><p class="ds-home-greeting__line">Good morning</p><h1 class="ds-home-greeting__name ds-display">JORDAN</h1></header>');
   assert.match(renderToStaticMarkup(createElement(HomeSection, { title: "From the FXP network" }, "x")), /<h2 class="ds-home-section__title">From the FXP network<\/h2>x<\/section>/);
 });

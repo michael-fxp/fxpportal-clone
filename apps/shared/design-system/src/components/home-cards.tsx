@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { StatusDot } from "./status-badge";
 import { cx } from "./utils";
 
 /**
@@ -12,18 +13,19 @@ export function HomeGreeting({ greeting, name, className }: { greeting: string; 
   return (
     <header className={cx("ds-home-greeting", className)}>
       <p className="ds-home-greeting__line">{greeting}</p>
-      <h1 className="ds-home-greeting__name">{name}</h1>
+      <h1 className="ds-home-greeting__name ds-display">{name}</h1>
     </header>
   );
 }
 
-export function StatusCard({ eyebrow, title, meta, stage, total, className }: { eyebrow: string; title: string; meta?: ReactNode; stage: number; total: number; className?: string }) {
+/** Issue #300: `dot` puts a status dot before the eyebrow (green `positive` for a good status), next to its text. */
+export function StatusCard({ eyebrow, title, meta, stage, total, dot, className }: { eyebrow: string; title: string; meta?: ReactNode; stage: number; total: number; dot?: "positive" | "urgent"; className?: string }) {
   const dots = Array.from({ length: total }, (_, index) => total - index);
   return (
     <section className={cx("ds-status-card", className)} aria-label={eyebrow}>
       <div className="ds-status-card__text">
-        <p className="ds-status-card__eyebrow">{eyebrow}</p>
-        <h2 className="ds-status-card__title">{title}</h2>
+        <p className="ds-status-card__eyebrow">{dot && <StatusDot tone={dot} />}{eyebrow}</p>
+        <h2 className="ds-status-card__title ds-display">{title}</h2>
         {meta && <p className="ds-status-card__meta">{meta}</p>}
       </div>
       <ol className="ds-status-card__dots" aria-label={`Stage ${stage} of ${total}`}>
@@ -38,7 +40,7 @@ export function ActionCard({ eyebrow, title, action, className }: { eyebrow: str
     // A long title (club feedback in its own words, issue #230) is set smaller and in sentence case.
     <section className={cx("ds-action-card", className)} aria-label={eyebrow} data-long={title.length > 60 ? "true" : undefined}>
       <p className="ds-action-card__eyebrow">{eyebrow}</p>
-      <h2 className="ds-action-card__title">{title}</h2>
+      <h2 className="ds-action-card__title ds-display">{title}</h2>
       {action && <div className="ds-action-card__action">{action}</div>}
     </section>
   );
@@ -46,8 +48,9 @@ export function ActionCard({ eyebrow, title, action, className }: { eyebrow: str
 /** The class for the action card's button (a link or a button): black on gold. */
 export const actionCardButtonClass = "ds-action-card__button";
 
-export function StatTile({ value, label, href, tone = "gold", className }: { value: ReactNode; label: string; href?: string; tone?: "gold" | "ink"; className?: string }) {
-  const body = <><span className="ds-stat-tile__value">{value}</span><span className="ds-stat-tile__label">{label}</span></>;
+/** Issue #300: `urgent` (a deadline) sets the number in the urgency red with a dot before it; `muted` keeps a number quiet (the unpaid Home's days to the window). */
+export function StatTile({ value, label, href, tone = "gold", className }: { value: ReactNode; label: string; href?: string; tone?: "gold" | "ink" | "urgent" | "muted"; className?: string }) {
+  const body = <><span className="ds-stat-tile__value">{tone === "urgent" && <StatusDot tone="urgent" />}{value}</span><span className="ds-stat-tile__label">{label}</span></>;
   return href
     ? <a className={cx("ds-stat-tile", "ds-stat-tile--link", className)} href={href} data-tone={tone}>{body}</a>
     : <div className={cx("ds-stat-tile", className)} data-tone={tone}>{body}</div>;

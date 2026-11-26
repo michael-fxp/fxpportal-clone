@@ -26,7 +26,7 @@ function ExpiredOffer({ screen }: { screen: Screen }) {
   const action = screen.reopen === "available" ? <ReopenRequestButton />
     : screen.reopen === "requested" ? <Alert tone="info">{REOPEN_PENDING_TEXT}</Alert>
     : <Alert tone="warning">Your offer was already reopened once. Speak with your closer for a new offer.</Alert>;
-  return <PaymentResult align="start" icon="x-circle" tone="expired" title="Offer expired" line={`Your offer expired on ${screen.expiredOn}`}
+  return <PaymentResult align="start" icon="lock-simple" tone="expired" title="Offer expired" line={`Your offer expired on ${screen.expiredOn}`}
     details={[{ label: "Price", value: <s>{screen.price}</s> }, { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` }]} action={action} />;
 }
 
@@ -54,11 +54,12 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
   const wizard = !proofUploaded && !paid && !card && !screen.expired;
   const title = topUpRejected ? "Complete your payment" : screen.playerText;
   // Issue #173: a live countdown to the offer's end (emails show the date only).
+  // Issue #300: off the blue info tone (the player frame's neutral notice); "Offer ends in" as the red flip countdown with its dot.
   const offerOpen = <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>{screen.timed ? "Complete your payment before then." : "Complete your payment before the end of that day."}
-    {screen.deadlineMs !== undefined && <div><DeadlineCountdown deadlineMs={screen.deadlineMs} label="Offer ends in" expiredLabel="Offer ended" /></div>}</Alert>;
+    {screen.deadlineMs !== undefined && <div><DeadlineCountdown variant="flip" size="inline" tone="urgent" deadlineMs={screen.deadlineMs} label="Offer ends in" expiredLabel="Offer ended" /></div>}</Alert>;
   return (
     <div className="admin-grid">
-      {!wizard && !verifying && !card && !paid && !screen.reopen && <h1>{title}</h1>}
+      {!wizard && !verifying && !card && !paid && !screen.reopen && <h1 className="ds-display">{title}</h1>}
       {screen.reopen && <ExpiredOffer screen={screen} />}
       {verifying && !screen.canUpload || screen.reopen ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended {screen.timed ? "at" : "on"} {screen.expiresText}. Contact your closer for a new offer.</Alert>
         : !wizard && !paid && !card && !verifying && offerOpen}
@@ -104,7 +105,8 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
             {screen.second.rejection && <Alert tone="error" title="We could not confirm your second payment">{screen.second.rejection}</Alert>}
             {screen.second.uploaded && <Alert tone="info" title={`${screen.second.title} sent, we're verifying`}>The team is checking your payment with the bank. Your portal stays open.</Alert>}
             <BankDetailsList accounts={secondAccounts} reference={screen.reference} referenceHelp="Quote the same reference as your first payment." />
-            {screen.second.canUpload && <><Divider /><ProofForm accounts={secondAccounts} reference={screen.reference} termsPath={screen.termsPath} /></>}
+            {/* Issue #300: Continue is this screen's one primary action, so the second payment's upload is outlined (same action and words). */}
+            {screen.second.canUpload && <><Divider /><ProofForm accounts={secondAccounts} reference={screen.reference} termsPath={screen.termsPath} secondary /></>}
           </>}
         </Card>
       )}

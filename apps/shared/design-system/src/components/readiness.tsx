@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import { PrimaryAction } from "./player-shell";
 import { ProgressRing } from "./progress-ring";
+import { StatusDot } from "./status-badge";
 import { cx } from "./utils";
 
 /** A row's state: `done` (a gold tick, counted), `current` (the next row, gold open circle), `team` (sent, waiting on the team), `todo` (open circle), `locked` (dimmed). */
@@ -16,13 +17,14 @@ const STATE_TEXT: Record<ReadinessRowState, string> = { done: "Done", current: "
  * ring with its caption, one line under it, the rows with their points and state (a tick when done, an open circle otherwise), any extra content (a video card) and a primary action
  * pinned at the bottom on a phone. The ring's label reads "Window ready, 60 of 100".
  */
-export function ReadinessPanel({ score, total = 100, caption, label, meta, line, items, action, children, className }: {
-  score: number; total?: number; caption: string; label?: string; meta?: ReactNode; line?: ReactNode; items: readonly ReadinessRowItem[];
+export function ReadinessPanel({ score, total = 100, caption, label, meta, metaTone, line, items, action, children, className }: {
+  score: number; total?: number; caption: string; label?: string; meta?: ReactNode;
+  /** Issue #300: `urgent` (a deadline such as "Onboard by") shows the meta line as a red chip with a dot. */ metaTone?: "urgent"; line?: ReactNode; items: readonly ReadinessRowItem[];
   action?: ReactNode; children?: ReactNode; className?: string;
 }) {
   return (
     <section className={cx("ds-readiness", className)} aria-label={caption}>
-      {meta && <p className="ds-readiness__meta">{meta}</p>}
+      {meta && <p className={cx("ds-readiness__meta", metaTone && `ds-readiness__meta--${metaTone}`)}>{metaTone && <StatusDot tone={metaTone} />}{meta}</p>}
       <ProgressRing className="ds-readiness__ring" done={score} total={total} size={208} caption={caption} label={label ?? `${caption}, ${score} of ${total}`} />
       {line && <p className="ds-readiness__line">{line}</p>}
       <ul className="ds-readiness__rows">

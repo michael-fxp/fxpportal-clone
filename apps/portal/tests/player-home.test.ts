@@ -134,9 +134,9 @@ test("the live Home's data: greeting and first name, status with the split line,
     assert.deepEqual(home.oneThing, { title: "CV information", action: { label: "Continue", href: "/player/home?step=cv" } });
     assert.equal(home.result, null, "no permitted result: the block hides");
     const html = renderToStaticMarkup(createElement(PaidHomeView, { home }));
-    assert.match(html, /<p class="ds-home-greeting__line">Good morning<\/p><h1 class="ds-home-greeting__name">PAY<\/h1>/);
-    assert.match(html, /ds-status-card__title">Profile live<\/h2><p class="ds-status-card__meta">Stage 1 of 5 · updated today<\/p>/);
-    assert.match(html, /ds-action-card__title">CV information<\/h2><div class="ds-action-card__action"><a class="ds-action-card__button" href="\/player\/home\?step=cv">Continue<\/a>/);
+    assert.match(html, /<p class="ds-home-greeting__line">Good morning<\/p><h1 class="ds-home-greeting__name ds-display">PAY<\/h1>/);
+    assert.match(html, /ds-status-card__title ds-display">Profile live<\/h2><p class="ds-status-card__meta">Stage 1 of 5 · updated today<\/p>/);
+    assert.match(html, /ds-action-card__title ds-display">CV information<\/h2><div class="ds-action-card__action"><a class="ds-action-card__button" href="\/player\/home\?step=cv">Continue<\/a>/);
     assert.doesNotMatch(html, /From the FXP network/);
   } finally { await proxy.dispose(); }
 });
@@ -150,8 +150,8 @@ test("the live Home's markup: every block in order (screen 08); empty blocks hid
   const html = renderToStaticMarkup(createElement(PaidHomeView, { home: full }));
   const order = ["ds-home-greeting", "ds-status-card", "ds-action-card", "ds-stat-tiles", "ds-home-section"].map(name => html.indexOf(`class="${name}`));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), "greeting, status, one thing, tiles, network");
-  assert.match(html, /<span class="ds-stat-tile__value">39<\/span><span class="ds-stat-tile__label">Days to the January window<\/span>/);
-  assert.match(html, /href="\/player\/opportunities" data-tone="ink"><span class="ds-stat-tile__value">3<\/span><span class="ds-stat-tile__label">New opportunities that fit you/);
+  assert.match(html, /data-tone="urgent"><span class="ds-stat-tile__value"><span class="ds-status-dot ds-status-dot--urgent" aria-hidden="true"><\/span>39<\/span><span class="ds-stat-tile__label">Days to the January window<\/span>/);
+  assert.match(html, /href="\/player\/opportunities" data-tone="gold"><span class="ds-stat-tile__value">3<\/span><span class="ds-stat-tile__label">New opportunities that fit you/);
   assert.match(html, /From the FXP network<\/h2>.*Midfielder · Signed.*Sweden · Semi pro · October 2026/);
   const empty = renderToStaticMarkup(createElement(PaidHomeView, { home: { ...full, status: null, oneThing: null, window: null, opportunities: null, result: null } }));
   assert.doesNotMatch(empty, /ds-status-card|ds-action-card|ds-stat-tiles|ds-home-section/);

@@ -1,4 +1,4 @@
-import { Alert, CompletionScreen, ReadinessPanel, VideoCard, buttonClass } from "@fxp/design-system";
+import { Alert, ButtonIcon, CompletionScreen, ReadinessPanel, VideoCard, buttonClass } from "@fxp/design-system";
 import type { ReadinessRowState } from "@fxp/design-system";
 import { LIVE_LINES, LIVE_UNPAID_LINE, READINESS_TOTAL, liveLine } from "@/lib/readiness";
 import type { Readiness, ReadinessState } from "@/lib/readiness";
@@ -24,9 +24,9 @@ export function ReadinessHomeView({ readiness, plan, countdown }: { readiness: R
   const by = plan?.onboardBy ? `Onboard by ${plan.onboardBy}` : "";
   const meta = !live && countdown ? [by, countdown.text].filter(Boolean).join(" · ") : by || undefined;
   return (
-    <ReadinessPanel score={readiness.score} total={READINESS_TOTAL} caption="Window ready" meta={meta}
+    <ReadinessPanel score={readiness.score} total={READINESS_TOTAL} caption="Window ready" meta={meta} metaTone={!live && countdown ? "urgent" : undefined}
       line={live ? "Your profile is live to clubs." : "Hit 100 and your profile goes live to clubs."} items={items}
-      action={!live && next && <a className={buttonClass()} href={`${HOME}?step=${next.step}`}>Continue: {next.title}</a>}>
+      action={!live && next && <a className={buttonClass()} href={`${HOME}?step=${next.step}`}><ButtonIcon name="arrow-circle-right" motion="nudge" />Continue: {next.title}</a>}>
       {!live && countdown?.overdue && <Alert tone="warning" title={ONBOARDING_OVERDUE}>{ONBOARDING_PAUSED_LINE}</Alert>}
       <VideoCard title="Your first week, from Jay" meta="Video · 1 min" src={plan?.firstWeekVideoUrl} placeholder="Coming soon from the team" />
     </ReadinessPanel>

@@ -280,6 +280,16 @@
 .pay-review__actions{justify-content:flex-start}.pay-review__actions>.btn:last-child{flex:none}
 /* Issue #234: the unpaid Home's market line (the pack's accepted screen). */
 .unpaid-home__market-line{margin:0;font-weight:600}
+/* Issue #300 PR 2 (player frame only): the Accepted screen's logo halo, the held line with its red dot, the market line as a gold-tinted quote panel, a display title;
+   Invoice details' display title. Gradients and the shared pieces are in the design system's player-theme.css. */
+.ds-player-shell:has(.unpaid-home) .ds-player-shell__logo{box-shadow:0 0 0 4px rgb(198 160 90 / .1),0 0 24px rgb(198 160 90 / .35)}
+.ds-player-shell .unpaid-home__spot .ds-display{font-size:26px}
+.ds-player-shell .unpaid-home>.form-card>.section-title.ds-eyebrow{margin:0;font-family:"Geist Mono",var(--font-mono);font-size:12px;font-weight:500;line-height:1.4;letter-spacing:.18em}
+.ds-player-shell .unpaid-home__held{display:flex;align-items:center;gap:var(--space-2);margin:0}
+.ds-player-shell .unpaid-home__market-line{display:flex;align-items:flex-start;gap:var(--space-2);padding:var(--space-3);border-radius:var(--inner-radius);background:var(--gold-wash);box-shadow:inset 0 0 0 1px var(--hairline-gold);color:var(--text-secondary);font-size:14px;font-weight:500;line-height:1.45}
+.ds-player-shell .unpaid-home__market-line>svg{flex:none;margin-top:2px;color:var(--gold-text)}
+.ds-player-shell .invoice-details .section-title.ds-display{display:flex;align-items:center;gap:var(--space-2);font-size:24px}
+.ds-player-shell .invoice-details .section-title.ds-display>svg{flex:none;color:var(--gold-text)}
 /* Players › Field check (issue #277). */.field-check{display:grid;gap:8px;margin-top:12px}
 /* Issue #279: the Privacy Policy link under the sign-in card and at the foot of the payment screen. */
 .auth-legal{margin:var(--space-4) 0 0;text-align:center;font-size:13px}

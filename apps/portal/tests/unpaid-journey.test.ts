@@ -173,7 +173,7 @@ test("#234 block order: spot held, the message from Jay, the 4 tiles, market lin
   const order = [at("unpaid-home__spot"), at("unpaid-home__video"), at("unpaid-home__tiles"), at("unpaid-home__market"), at("unpaid-home__cv"), at("unpaid-home__lists"), at("ds-primary-action")];
   assert.deepEqual([...order].sort((a, b) => a - b), order, "blocks in the pack's order");
   assert.ok(at("Spot held") < at("A message from Jay"));
-  assert.ok(html.includes("Your place is held until the end of 25/11/2026.") && html.includes("Held for") && html.includes("2d 00h 00m 00s"), "the countdown starts from the server clock");
+  assert.ok(html.includes("Your place is held until the end of 25/11/2026.") && html.includes("Held for") && html.includes("ds-deadline-countdown--flip ds-deadline-countdown--inline") && html.includes(">2 days, 0 hours and 0 minutes</span>"), "the countdown (the inline flip, issue #300) starts from the server clock");
   assert.ok(html.includes('src="https://player.example.test/jay"'));
   assert.ok(html.includes("Your market: Scandinavia and Central Europe"));
   assert.ok(html.includes(">69<") && html.includes("Days until the January window closes") && html.includes("69 days until the January window closes in Sweden."));

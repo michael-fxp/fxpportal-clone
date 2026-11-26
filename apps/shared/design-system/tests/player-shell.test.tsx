@@ -92,7 +92,9 @@ test("gradients only in the named brushed and glass recipes (issue #300 replaces
   const theme = readFileSync(new URL("../src/styles/player-theme.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const recipes = [...theme.matchAll(/([^{}]+)\{[^{}]*-gradient\(/g)].map(match => match[1]!.trim().replace(/^@[^{]*\{/, ""));
   const named = [/\.btn-primary:not\(:disabled,\[aria-disabled=true\]\)(::after)?$/, /\.ds-glass-backdrop::before$/, /:is\(\.ds-glass,\.ds-glass\.form-card,\.card,\.ds-card,\.form-card:not\(\.receipt-slip,\.cv-card--flat,\.auth-card\)\)$/,
-    /\.ds-glass--highlight$/, /\.ds-player-tabs$/, /\.ds-player-tabs__tab\[aria-current=page\]$/, /\.ds-flip__tile$/, /\.ds-step-bar__step\[data-state=current\]$/];
+    /\.ds-glass--highlight$/, /\.ds-player-tabs$/, /\.ds-player-tabs__tab\[aria-current=page\]$/, /\.ds-flip__tile$/, /\.ds-step-bar__step\[data-state=current\]$/,
+    // PR 2 (the paid journey screens): the brushed "One thing today" card, the "You're in" glow and brushed icon ring, the completion moment's light and brushed ring.
+    /\.ds-action-card$/, /\.ds-result--celebrate$/, /\.ds-result--celebrate \.ds-result__icon$/, /\.ds-completion$/, /\.ds-completion__mark::before$/];
   assert.ok(recipes.length >= named.length, "every recipe found");
   for (const selector of recipes) assert.ok(named.some(name => name.test(selector)), `a gradient outside the named recipes: ${selector}`);
   const glass = readFileSync(new URL("../src/styles/glass.css", import.meta.url), "utf8");

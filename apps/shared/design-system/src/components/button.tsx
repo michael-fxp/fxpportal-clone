@@ -25,6 +25,14 @@ export function Button({ variant = "primary", size = "medium", loading = false, 
   );
 }
 
+/**
+ * Issue #300: the decorative, optionally animated icon of a link styled with `buttonClass()` (a link cannot take `Button`'s `icon` prop):
+ * `<Link className={buttonClass()} href="..."><ButtonIcon name="bolt" motion="zap" />Secure my spot</Link>`. The move plays only inside the player frame.
+ */
+export function ButtonIcon({ name, motion, size = "medium" }: { name: IconName; motion?: ButtonIconMotion; size?: ButtonSize }) {
+  return <Icon name={name} size={iconSize[size]} className={motion ? `ds-icon-motion ds-icon-motion--${motion}` : undefined} />;
+}
+
 /** Round, borderless button for a single glyph such as ×. Needs an accessible name. */
 export function IconButton({ type = "button", ...props }: ComponentProps<"button"> & { "aria-label": string }) {
   return <ButtonPrimitive variant={null} size="icon" type={type} {...props} />;

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { BlurredPreview, Button, Card, DeadlineCountdown, Item, ItemGroup, LockedTile, LockedTiles, Logo, Modal, PrimaryAction, StatTile, StatTiles, buttonClass } from "@fxp/design-system";
+import { BlurredPreview, Button, ButtonIcon, Card, DeadlineCountdown, Icon, Item, ItemGroup, LockedTile, LockedTiles, Logo, Modal, PrimaryAction, StatTile, StatTiles, StatusDot, buttonClass } from "@fxp/design-system";
 import type { IconName } from "@fxp/design-system";
 import { OPPORTUNITIES_LABEL } from "@/lib/opportunities";
 import { RESULTS_LABEL } from "@/lib/results";
@@ -47,7 +47,7 @@ export function journeyTiles(home: Pick<UnpaidHome, "opportunities" | "results" 
 export function PaymentPromptModal({ title, children, onClose }: { title: string; children?: ReactNode; onClose: () => void }) {
   return (
     <Modal open onClose={onClose} title={title} description={children}
-      footer={<><Button type="button" variant="secondary" onClick={onClose}>Not now</Button><Link className={buttonClass()} href={PAY_HREF} onClick={onClose}>{SECURE_LABEL}</Link></>} />
+      footer={<><Button type="button" variant="secondary" onClick={onClose}>Not now</Button><Link className={buttonClass()} href={PAY_HREF} onClick={onClose}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></>} />
   );
 }
 
@@ -87,30 +87,30 @@ export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
       <h1 className="sr-only">Home</h1>
       {spotHeld && (
         <Card className="fxp-stack unpaid-home__spot">
-          <h2 className="section-title">{SPOT_HELD_TITLE}</h2>
-          <p className="muted">Your place is held until {spotHeld.timed ? spotHeld.expiresText : `the end of ${spotHeld.expiresText}`}.</p>
-          {spotHeld.deadlineMs !== null && <DeadlineCountdown deadlineMs={spotHeld.deadlineMs} initialNowMs={spotHeld.nowMs} label="Held for" expiredLabel="Offer ended" />}
+          <h2 className="section-title ds-display">{SPOT_HELD_TITLE}</h2>
+          <p className="muted unpaid-home__held"><StatusDot tone="urgent" />Your place is held until {spotHeld.timed ? spotHeld.expiresText : `the end of ${spotHeld.expiresText}`}.</p>
+          {spotHeld.deadlineMs !== null && <DeadlineCountdown variant="flip" size="inline" deadlineMs={spotHeld.deadlineMs} initialNowMs={spotHeld.nowMs} label="Held for" expiredLabel="Offer ended" />}
         </Card>
       )}
-      <Card className="fxp-stack unpaid-home__video"><h2 className="section-title">{VIDEO_TITLE}</h2><WelcomeVideo url={home.videoUrl} /></Card>
+      <Card highlight className="fxp-stack unpaid-home__video"><h2 className="section-title ds-eyebrow">{VIDEO_TITLE}</h2><WelcomeVideo url={home.videoUrl} /></Card>
       <Card className="fxp-stack unpaid-home__tiles">
-        <h2 className="section-title">What is waiting for you</h2>
+        <h2 className="section-title ds-eyebrow">What is waiting for you</h2>
         <LockedTiles label="Locked until your payment lands">
           {journeyTiles(home).map(item => <LockedTile key={item.id} icon={item.icon} title={item.title} line={item.line} onOpen={() => setPrompt({ title: LOCKED_TITLE, text: item.about })} />)}
         </LockedTiles>
       </Card>
       <Card className="fxp-stack unpaid-home__market">
-        <h2 className="section-title">Transfer window</h2>
-        {home.marketLine && <p className="unpaid-home__market-line">{home.marketLine}</p>}
-        {home.daysToWindow && <StatTiles><StatTile value={home.daysToWindow.days} label={home.daysToWindow.label} /></StatTiles>}
+        <h2 className="section-title ds-eyebrow">Transfer window</h2>
+        {home.marketLine && <p className="unpaid-home__market-line"><Icon name="globe" size={16} />{home.marketLine}</p>}
+        {home.daysToWindow && <StatTiles><StatTile value={home.daysToWindow.days} label={home.daysToWindow.label} tone="muted" /></StatTiles>}
         <Item icon="clock" tone="info" title={countdown.text}
           description={countdown.date ? `${countdown.date.label} ${countdown.date.about ? "about " : ""}${playerDate(countdown.date.on)}` : undefined} />
       </Card>
-      <Card className="fxp-stack unpaid-home__cv"><h2 className="section-title">Your CV draft</h2><DraftCvPreview cv={home.cv} /></Card>
+      <Card className="fxp-stack unpaid-home__cv"><h2 className="section-title ds-eyebrow">Your CV draft</h2><DraftCvPreview cv={home.cv} /></Card>
       {(home.opportunities.length > 0 || home.results.length > 0) && (
         <Card className="fxp-stack unpaid-home__lists">
           {home.opportunities.length > 0 && <>
-            <h2 className="section-title">{OPPORTUNITIES_LABEL}</h2>
+            <h2 className="section-title ds-eyebrow">{OPPORTUNITIES_LABEL}</h2>
             <ItemGroup>
               {home.opportunities.map(card => (
                 <Item key={card.id} variant="outline" icon="opportunities" title={`${card.kind} · ${card.position}`} description={`${card.country} · ${card.level} · ${card.month}`}
@@ -119,14 +119,14 @@ export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
             </ItemGroup>
           </>}
           {home.results.length > 0 && <>
-            <h2 className="section-title">{RESULTS_LABEL}</h2>
+            <h2 className="section-title ds-eyebrow">{RESULTS_LABEL}</h2>
             <ItemGroup>
               {home.results.map(card => <Item key={card.id} variant="outline" icon="trophy" title={`${card.label} · ${card.outcome}`} description={`${card.country} · ${card.level} · ${card.month}`} />)}
             </ItemGroup>
           </>}
         </Card>
       )}
-      <PrimaryAction><Link className={buttonClass()} href={PAY_HREF}>{SECURE_LABEL}</Link></PrimaryAction>
+      <PrimaryAction><Link className={buttonClass()} href={PAY_HREF}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></PrimaryAction>
       {prompt && <PaymentPromptModal title={prompt.title} onClose={() => setPrompt(null)}>{prompt.text}</PaymentPromptModal>}
     </div>
   );

@@ -60,7 +60,7 @@ const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(
 test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the title inside the step card, then the expiry below it): the default payment screen shows the expiry, the agreed price with no saving line (issue #174), the split with the 28-day text, the bank details, the reference, the upload and the small button, and no card mention", () => {
   const markup = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" })), text = visibleText(markup);
   assert.ok(text.includes("Offer open until November 30, 2026"), "the expiry shows");
-  assert.match(markup, /class="pay-wizard__card"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head pay-wizard__progress"[^>]*aria-label="Payment steps">[\s\S]*?<\/section><h1 class="pay-wizard__heading">Complete your payment<\/h1>/, "the expandable stepper heads the step card, then the title");
+  assert.match(markup, /class="pay-wizard__card"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head pay-wizard__progress"[^>]*aria-label="Payment steps">[\s\S]*?<\/section><h1 class="pay-wizard__heading ds-display">Complete your payment<\/h1>/, "the expandable stepper heads the step card, then the title");
   assert.match(markup, /ds-progress-disclosure__title" data-state="current">Your plan<\/span><span class="ds-progress-disclosure__count"><span aria-hidden="true"> · <\/span>1 of 3/, "the closed row: the active step, tinted, and its count, with no number prefix");
   assert.ok(!markup.includes("pay-wizard__steps-card") && !/Step \d of \d/.test(text), "no separate step bar or Step N of M line");
   assert.equal((markup.match(/progress-step--locked/g) ?? []).length, 2, "later steps are locked");
@@ -148,4 +148,18 @@ test("AC16: at Funds received the screen shows the second payment with its due d
   assert.deepEqual(wordingProblems(text), []);
   const checking = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "funds_received", playerText: "You're in", canUpload: false, second: { ...second, canUpload: false, uploaded: true } }), playerName: "Test" })));
   assert.ok(checking.includes("Second payment sent, we're verifying")); assert.ok(!checking.includes("Upload proof of payment"));
+});
+
+test("issue #300: the split \"You're in\" with the second payment has exactly one primary button, Continue; the second payment's upload is outlined", () => {
+  const second = { amount: "€1,250.00", dueText: "€1,250.00 due on November 22, 2026", banks: screen().banks, canUpload: true, uploaded: false, recorded: false, rejection: null, title: "Second payment" };
+  const paid = screen({ status: "funds_received", playerText: "You're in", canUpload: false, second });
+  const primaries = (html: string) => [...html.matchAll(/<(?:a|button)\b[^>]*class="[^"]*\bbtn-primary\b[^"]*"[^>]*>([\s\S]*?)<\/(?:a|button)>/g)].map(match => visibleText(match[1]!).trim());
+  const page = renderToStaticMarkup(createElement(PaymentScreenView, { screen: paid, playerName: "Test" }));
+  assert.deepEqual(primaries(page), ["Continue"], "only Continue is primary");
+  assert.match(page, /<button(?=[^>]*type="submit")(?=[^>]*class="[^"]*\bbtn-secondary\b)[^>]*>Upload proof of payment<\/button>/, "same action and words, outlined");
+  // Inside the portal (step 1) the pinned wizard Continue is the one primary, so the view itself adds none.
+  assert.deepEqual(primaries(renderToStaticMarkup(createElement(PaymentScreenView, { screen: paid, playerName: "Test", embedded: true }))), []);
+  // "Pay the rest" (a short first payment) keeps its upload as the primary action.
+  const rest = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "proof_uploaded", canUpload: true, amountStillDue: "€100.00" }), playerName: "Test" }));
+  assert.match(rest, /<button(?=[^>]*type="submit")(?=[^>]*class="[^"]*\bbtn-primary\b)[^>]*>Upload proof of payment<\/button>/);
 });

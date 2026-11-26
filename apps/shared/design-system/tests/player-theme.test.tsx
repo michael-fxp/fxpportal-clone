@@ -176,7 +176,7 @@ test("progress: a brushed ring (flat gold outside the scope), brushed done marke
 test("one solid-gold rule: the next-step icon tile is outlined; locks are a thin, muted lock-simple", () => {
   assert.match(styles("player-shell"), /\.ds-next-card__icon\{[^}]*background:var\(--gold-surface,#272117\);color:var\(--gold-text,#e3c88f\);box-shadow:inset 0 0 0 1px var\(--accent,#c6a05a\)\}/);
   for (const [prelude, body] of [...rules(theme), ...rules(styles("player-shell"))]) {
-    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|progress-step--complete|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch/.test(prelude)) continue;
+    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|progress-step--complete|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch|ds-completion__mark::before/.test(prelude)) continue; // the completion mark: a 2px brushed ring, masked to its edge (PR 2)
     assert.ok(!/(^|;)background(-color)?:var\(--(fxp-gold|accent|action|brush)\)/.test(body), `solid gold outside the main action: ${prelude}`);
   }
   const tile = renderToStaticMarkup(h(LockedTile, { icon: "film", title: "Highlights", line: "Your best moments", onOpen: () => undefined }));
@@ -259,5 +259,43 @@ test("QA #305: the score ring's caption wraps inside the ring; locked tiles go t
   assert.match(locked, /\.ds-locked-tile__text\{[^}]*flex:1;[^}]*min-width:0\}/);
   assert.match(locked, /\.ds-locked-tile__lock\{flex:none;/);
   assert.match(renderToStaticMarkup(h(LockedTiles, { label: "Inside" }, [h("span", { key: 1 }, "a")])), /^<div class="ds-locked-tiles-frame"><ul class="ds-locked-tiles" aria-label="Inside"><li>/);
+});
+// ds-allow-hardcode:end
+
+// ds-allow-hardcode:start. PR 2 (the paid journey screens): the props the screens use and their scoped styles.
+test("PR 2: ButtonIcon and FormActions animate the icon of a link or a submit; the icon stays decorative", async () => {
+  const { ButtonIcon, FormActions } = await import("../src/components");
+  assert.equal(renderToStaticMarkup(h(ButtonIcon, { name: "bolt", motion: "zap" })), renderToStaticMarkup(h(Icon, { name: "bolt", size: 16, className: "ds-icon-motion ds-icon-motion--zap" })));
+  assert.match(renderToStaticMarkup(h(ButtonIcon, { name: "bolt" })), /^<svg [^>]*aria-hidden="true"/);
+  const actions = renderToStaticMarkup(h(FormActions, { submitLabel: "Send", submitIcon: "check-circle", submitMotion: "pop" }));
+  assert.match(actions, /<button[^>]*type="submit"[^>]*><svg [^>]*class="ds-icon-motion ds-icon-motion--pop"[^>]*aria-hidden="true"[\s\S]*<\/svg>Send<\/button>/);
+  assert.doesNotMatch(renderToStaticMarkup(h(FormActions, { submitLabel: "Send" })), /<svg/, "no icon unless asked");
+});
+
+test("PR 2: an urgent stat and the onboard-by chip carry a red dot; the status card can carry a green one; You're in celebrates", async () => {
+  const { StatTile, StatusCard, ReadinessPanel, PaymentResult } = await import("../src/components");
+  assert.match(renderToStaticMarkup(h(StatTile, { value: 39, label: "Days to the window", tone: "urgent" })), /data-tone="urgent"><span class="ds-stat-tile__value"><span class="ds-status-dot ds-status-dot--urgent" aria-hidden="true"><\/span>39<\/span>/);
+  assert.doesNotMatch(renderToStaticMarkup(h(StatTile, { value: 3, label: "x", tone: "muted" })), /ds-status-dot/);
+  assert.match(renderToStaticMarkup(h(StatusCard, { eyebrow: "Your status", title: "Live", stage: 1, total: 5, dot: "positive" })), /<p class="ds-status-card__eyebrow"><span class="ds-status-dot ds-status-dot--positive" aria-hidden="true"><\/span>Your status<\/p>/);
+  const panel = renderToStaticMarkup(h(ReadinessPanel, { score: 40, caption: "Window ready", meta: "Onboard by Thu 3 Dec", metaTone: "urgent", items: [] }));
+  assert.match(panel, /<p class="ds-readiness__meta ds-readiness__meta--urgent"><span class="ds-status-dot ds-status-dot--urgent" aria-hidden="true"><\/span>Onboard by Thu 3 Dec<\/p>/);
+  assert.match(renderToStaticMarkup(h(ReadinessPanel, { score: 40, caption: "Window ready", meta: "x", items: [] })), /<p class="ds-readiness__meta">x<\/p>/);
+  const result = renderToStaticMarkup(h(PaymentResult, { celebrate: true, title: "You're in", line: "x", details: [] }));
+  assert.match(result, /class="ds-result ds-result--success ds-result--celebrate"/);
+  assert.match(result, /<h1 class="ds-result__title ds-display">You&#x27;re in<\/h1>/);
+});
+
+test("PR 2: the screens' styles: one brushed surface on Home with a dark button, urgency red and positive green tones, the info tone off blue, completion on the player tokens", () => {
+  const css = bare(theme);
+  assert.match(css, /\.ds-action-card\{[^}]*color:var\(--brush-ink\);[^}]*var\(--brush\) padding-box,var\(--brush-rim\) border-box/);
+  assert.match(css, /\.ds-action-card__button\{[^}]*background:var\(--ink-0\);color:var\(--ink\)/, "the card's button is dark");
+  assert.match(css, /\.ds-stat-tile\[data-tone=urgent\] \.ds-stat-tile__value\{color:var\(--urgent\)\}/);
+  assert.match(css, /\.ds-stat-tile\[data-tone=gold\] \.ds-stat-tile__value\{color:var\(--gold-text\)\}/, "stats in gold highlight, not filled");
+  assert.match(css, /\.fxp-alert--info\{--alert-bg:var\(--surface-subtle\);--alert-ink:var\(--ink\)/);
+  assert.match(css, /\.fxp-item--info\{--tone-bg:var\(--gold-wash\);--tone-fg:var\(--gold-text\)/);
+  assert.match(css, /\.ds-completion\{--fxp-gold:inherit;--fxp-night:inherit;--ink:inherit;[^}]*\}/, "no hardcoded palette in the player frame");
+  assert.match(css, /\.upload-component \.fxp-dropzone:not\(\.is-dragover,\.is-error\)\{border-style:dashed;border-color:var\(--gold-low\)/);
+  assert.match(css, /\.ds-video-card__tile\{[^}]*background:var\(--gold-wash\)/, "the video tile is outlined, not solid gold");
+  assert.match(css, /\.ds-result--expired \.ds-result__icon\{[^}]*color:var\(--muted\)/, "a muted lock on the released screen");
 });
 // ds-allow-hardcode:end

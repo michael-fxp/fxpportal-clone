@@ -1,6 +1,8 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { useId } from "react";
 import { Button } from "./button";
+import type { ButtonIconMotion, ButtonVariant } from "./button";
+import type { IconName } from "./icons";
 import { cx } from "./utils";
 
 /**
@@ -22,15 +24,19 @@ export function FormSection({ title, description, id, className, children }: { t
 }
 
 /** Footer of a single-page form: an optional quiet Save draft action and the one submit button. The submit button submits the surrounding form. */
-export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "Save draft", busy = false, submitProps, align = "end" }: {
+export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "Save draft", busy = false, submitProps, align = "end", submitIcon, submitMotion, submitVariant = "primary" }: {
   submitLabel?: string; onSaveDraft?: () => void; saveLabel?: string; /** Where the buttons sit on a wide screen: at the end (default) or the start. On a narrow screen they take the full width either way. */ align?: "start" | "end";
   /** Disable the submit button and mark it busy while a request runs. */
   busy?: boolean; submitProps?: ButtonHTMLAttributes<HTMLButtonElement>;
+  /** Issue #300: a decorative icon before the submit label, optionally animated (player frame only). */
+  submitIcon?: IconName; submitMotion?: ButtonIconMotion;
+  /** Issue #300: `secondary` when another button is the screen's one primary action (the paid "You're in" with a second payment). Default primary. */
+  submitVariant?: ButtonVariant;
 }) {
   return (
     <div className={align === "start" ? "form-actions form-actions--start" : "form-actions"}>
       {onSaveDraft && <Button type="button" variant="clear" size="small" onClick={onSaveDraft}>{saveLabel}</Button>}
-      <Button type="submit" disabled={busy} aria-busy={busy || undefined} {...submitProps}>{submitLabel}</Button>
+      <Button type="submit" variant={submitVariant} disabled={busy} aria-busy={busy || undefined} icon={submitIcon} motion={submitMotion} {...submitProps}>{submitLabel}</Button>
     </div>
   );
 }
