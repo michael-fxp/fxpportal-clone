@@ -1,0 +1,150 @@
+/* Issue #300: the premium black-and-gold player theme. Shared pieces for the player frame only: the brushed-gold primary button and its animated icon, glass cards and the
+   highlighted card, outlined selections, the glass tab island, the flip countdown, the urgency and positive dots and badges, brushed progress, thin locks and type utilities.
+   Every selector here sits under the player scope (`.ds-player-shell`, the portaled `.ds-player-menu` layers, and `.ds-player-theme`, the opt-in dark theme of PublicLayout),
+   so admin, closer and sign-in screens render exactly as before (tests/player-theme.test.tsx checks this). The tokens (--brush, --grain, --urgent, --positive and the inks) are in
+   the player block of player-shell.css. Gradients appear only in the named recipes below (brushed gold, glass, the island, the current tab, the flip tile, the step bar).
+   Every animation stops under prefers-reduced-motion (the block at the end); base.css only stops transitions. */
+/* ds-allow-hardcode:start. The recipes below use alpha tints of the player tokens (rgb() with an alpha, as in the mockup); colours themselves come from the tokens. */
+
+/* Type: display (Geist 800, uppercase) and mono eyebrows, opt-in classes. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-display{font-family:var(--font);font-weight:800;text-transform:uppercase;letter-spacing:-.035em;line-height:1}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-eyebrow{font-family:"Geist Mono",var(--font-mono);font-size:12px;font-weight:500;letter-spacing:.18em;text-transform:uppercase;color:var(--gold-text)}
+
+/* brushed:start. The primary button: brushed gold fill, a gradient rim, a bevel and a sheen that passes every 3.2s. Uppercase, 48px tall. The label (--brush-ink) passes AA
+   on every stop of the brush (4.65:1 on the darkest, #A8843F). Disabled buttons keep the warm-grey disabled colours, so they never look like the main action. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn.btn-primary{text-transform:uppercase;letter-spacing:.06em;font-weight:800}
+/* 48px for a <button> and an <a>: (0,5,1) beats the scope's 44px tap-target rules (player-shell.css, up to 0,4,1). The pinned main action on a phone stays 52px. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .btn.btn-primary:is(button,a):not(.btn-icon){min-height:48px}
+@media (max-width:640px){:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] :is(.ds-primary-action,.ds-wizard-panel__action)>.btn.btn-primary:is(button,a):not(.btn-icon){min-height:52px}}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:not(:disabled,[aria-disabled=true]){position:relative;overflow:hidden;isolation:isolate;border:1px solid transparent;color:var(--brush-ink);
+  background:linear-gradient(180deg,rgb(255 250 235 / .16),rgb(255 250 235 / 0) 50%) padding-box,var(--grain) padding-box,var(--brush) padding-box,var(--brush-rim) border-box;
+  box-shadow:inset 0 1px 0 rgb(255 244 214 / .55),inset 0 -2px 3px rgb(60 40 10 / .3),0 1px 3px rgb(0 0 0 / .25);transition:transform .12s,box-shadow .12s,filter .12s}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:not(:disabled,[aria-disabled=true])::after{content:"";position:absolute;z-index:-1;top:0;bottom:0;left:0;width:40%;transform:translateX(-120%) skewX(-20deg);background:linear-gradient(90deg,transparent,rgb(255 248 230 / .35),transparent);animation:ds-brush-sheen 3.2s cubic-bezier(.25,.46,.45,.94) 1.5s infinite;pointer-events:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:not(:disabled,[aria-disabled=true]):is(:hover,.is-hover){filter:brightness(1.06);color:var(--brush-ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:not(:disabled,[aria-disabled=true]):is(:active,.is-pressed){transform:translateY(1px);box-shadow:inset 0 2px 5px rgb(60 40 10 / .45),0 1px 0 rgb(0 0 0 / .4)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:focus-visible{outline:2px solid var(--gold-text);outline-offset:3px}
+@keyframes ds-brush-sheen{0%,70%{transform:translateX(-120%) skewX(-20deg)}100%{transform:translateX(320%) skewX(-20deg)}}
+/* brushed:end */
+
+/* The animated button icon (Button `motion`): one move about every 3.2s, just before the sheen. The icon stays decorative (aria-hidden). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-icon-motion{display:inline-block;transform-origin:50% 60%;animation-duration:3.2s;animation-timing-function:ease-in-out;animation-delay:1.2s;animation-iteration-count:infinite}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-icon-motion--zap{animation-name:ds-icon-zap}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-icon-motion--pop{animation-name:ds-icon-pop}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-icon-motion--fly{animation-name:ds-icon-fly}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-icon-motion--twinkle{animation-name:ds-icon-twinkle}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-icon-motion--nudge{animation-name:ds-icon-nudge}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-icon-motion--spin{animation-name:ds-icon-spin}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-icon-motion--drop{animation-name:ds-icon-drop}
+@keyframes ds-icon-zap{0%,60%,100%{transform:none;filter:none}66%{transform:scale(1.28) rotate(-12deg);filter:drop-shadow(0 0 6px rgb(255 240 200 / .9))}72%{transform:scale(.92) rotate(6deg)}78%{transform:scale(1.08)}}
+@keyframes ds-icon-pop{0%,60%,100%{transform:none;filter:none}68%{transform:scale(1.3);filter:drop-shadow(0 0 6px rgb(255 240 200 / .9))}76%{transform:scale(.94)}84%{transform:none}}
+@keyframes ds-icon-fly{0%,60%,100%{transform:none;opacity:1}70%{transform:translate(7px,-7px) rotate(-8deg);opacity:0}71%{transform:translate(-7px,7px);opacity:0}82%{transform:none;opacity:1}}
+@keyframes ds-icon-twinkle{0%,60%,100%{transform:none;filter:none}68%{transform:scale(1.3) rotate(45deg);filter:drop-shadow(0 0 6px rgb(255 240 200 / .9))}80%{transform:scale(1) rotate(90deg)}}
+@keyframes ds-icon-nudge{0%,60%,100%{transform:none}66%{transform:translateX(4px)}72%{transform:none}78%{transform:translateX(4px)}84%{transform:none}}
+@keyframes ds-icon-spin{0%,60%{transform:none}84%,100%{transform:rotate(360deg)}}
+@keyframes ds-icon-drop{0%,60%,100%{transform:none}68%{transform:translateY(4px)}74%{transform:none}80%{transform:translateY(2px)}86%{transform:none}}
+
+/* glass:player. Glass cards: a warm translucent fill, blur, film grain, a top sheen and an edge highlight. The shared .ds-glass recipe (glass.css) is not edited:
+   the player scope re-points its variables to the player tokens and draws its own fill. The highlighted card adds a gold hairline and a gold wash from the top (no left bar). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) :is(.ds-glass,.ds-glass-backdrop){--glass-tint:inherit;--glass-rgb:inherit;--glass-alpha:inherit;--glass-solid:inherit;--glass-edge:inherit;--glass-top:inherit;--glass-shadow:inherit;--glow-gold:inherit;--glow-gold-alpha:inherit;--sheen-alpha:inherit}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-glass-backdrop::before{background:radial-gradient(40% 60% at 22% 40%,rgb(198 160 90 / var(--glow-gold-alpha)),transparent 70%),radial-gradient(45% 70% at 80% 55%,rgb(198 160 90 / calc(var(--glow-gold-alpha) * .6)),transparent 70%)}
+:is(.ds-player-shell,.ds-player-theme)[data-theme] :is(.ds-glass,.ds-glass.form-card,.card,.ds-card,.form-card:not(.receipt-slip,.cv-card--flat,.auth-card)){border-color:transparent;
+  background:linear-gradient(150deg,rgb(255 236 200 / var(--sheen-alpha)) 0%,rgb(255 236 200 / .02) 38%,rgb(0 0 0 / .18) 100%),var(--grain),rgb(var(--glass-rgb) / var(--glass-alpha));
+  -webkit-backdrop-filter:blur(16px) saturate(150%);backdrop-filter:blur(16px) saturate(150%);box-shadow:inset 0 0 0 1px var(--glass-edge),inset 0 1px 0 var(--glass-top),var(--glass-shadow)}
+:is(.ds-player-shell,.ds-player-theme)[data-theme] :is(.ds-glass,.card,.ds-card,.form-card).ds-glass--highlight{
+  background:radial-gradient(120% 80% at 50% -20%,rgb(198 160 90 / .16),transparent 65%),linear-gradient(150deg,rgb(255 236 200 / var(--sheen-alpha)) 0%,rgb(255 236 200 / .02) 38%,rgb(0 0 0 / .18) 100%),var(--grain),rgb(var(--glass-rgb) / var(--glass-alpha));
+  box-shadow:inset 0 0 0 1px rgb(214 182 118 / .32),inset 0 1px 0 rgb(255 236 190 / .14),0 2px 8px rgb(0 0 0 / .18)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:is(.ds-player-shell,.ds-player-theme)[data-theme] :is(.ds-glass,.ds-glass.form-card,.card,.ds-card,.form-card:not(.receipt-slip,.cv-card--flat,.auth-card)){background:var(--glass-solid)}}
+@media (prefers-reduced-transparency:reduce){:is(.ds-player-shell,.ds-player-theme)[data-theme] :is(.ds-glass,.ds-glass.form-card,.card,.ds-card,.form-card:not(.receipt-slip,.cv-card--flat,.auth-card)){background:var(--glass-solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
+/* glass:player end */
+
+/* Selections (currency tabs, choice groups, pill tabs; the segmented control already has the outline in player-shell.css): a gold outline on a light gold wash, never a solid fill.
+   The chosen one has a 2px edge (the others 1px) and the semibold weight, so the state is not shown by colour alone. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .tabs:not(.tabs--underline){gap:var(--space-2);background:transparent;border:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .tabs:not(.tabs--underline) .tab:not([aria-selected=true]){background:var(--surface);box-shadow:inset 0 0 0 1px var(--control-line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .tabs:not(.tabs--underline) .tab[aria-selected=true]{background:var(--gold-surface);color:var(--gold-text);font-weight:600;box-shadow:inset 0 0 0 2px var(--accent)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .choice-item{background:var(--surface);border-color:var(--control-line);color:var(--ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .choice-item:has(>.choice-option[data-state=checked]){background:var(--gold-surface);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--gold-text);font-weight:600}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .choice-option>span{background:var(--surface);border-color:var(--control-line);color:var(--ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .choice-option[data-state=checked]>span{background:var(--gold-surface);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--gold-text);font-weight:600}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-pill-tabs__tab[aria-selected=true]{background:var(--gold-surface);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--gold-text);font-weight:600}
+
+/* The tab island: warm glass. The current tab sits in a gold-tinted pill with the gold highlight label and icon. The 3:1 control-line edge stays. */
+.ds-player-shell .ds-player-tabs{background:linear-gradient(150deg,rgb(255 236 200 / .09) 0%,rgb(255 236 200 / .02) 45%,rgb(0 0 0 / .2) 100%),var(--grain),rgb(18 16 13 / .72);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);
+  box-shadow:inset 0 0 0 1px var(--control-line),inset 0 1px 0 rgb(255 240 215 / .08),0 4px 14px rgb(0 0 0 / .3)}
+.ds-player-shell .ds-player-tabs__tab[aria-current=page]{color:var(--gold-text);background:radial-gradient(80% 90% at 50% 30%,rgb(198 160 90 / .16),rgb(198 160 90 / .04)),var(--tab-current-bg);box-shadow:inset 0 0 0 1px rgb(214 182 118 / .22)}
+.ds-player-shell .ds-player-tabs__tab[aria-current=page] svg{filter:drop-shadow(0 0 6px rgb(198 160 90 / .35))}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.ds-player-shell .ds-player-tabs{background:var(--tabbar-bg)}}
+@media (prefers-reduced-transparency:reduce){.ds-player-shell .ds-player-tabs{background:var(--tabbar-bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* The flip countdown (DeadlineCountdown variant="flip"): glass digit tiles with a split line, digits in gold highlight (red with tone="urgent"), a unit under each pair
+   in the large size. A changed digit flips in; with reduced motion it just changes. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-deadline-countdown--flip{display:inline-flex;flex-direction:column;align-items:flex-start;gap:var(--space-2);padding:0;border-radius:0;background:transparent;--flip-ink:var(--gold-text);--flip-edge:rgb(214 182 118 / .22);--tw:30px;--th:42px;--tf:26px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-deadline-countdown--flip.ds-deadline-countdown--inline{flex-direction:row;align-items:center;--tw:15px;--th:22px;--tf:13px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-deadline-countdown--flip.ds-deadline-countdown--urgent{--flip-ink:var(--urgent);--flip-edge:rgb(255 91 74 / .22)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-deadline-countdown--flip .ds-deadline-countdown-label{display:inline-flex;align-items:center;gap:var(--space-2);color:var(--muted)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-flip{display:flex;align-items:flex-start;gap:var(--space-2)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-deadline-countdown--inline .ds-flip{align-items:center;gap:2px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-flip__group{display:flex;flex-direction:column;align-items:center;gap:var(--space-1)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-flip__pair{display:flex;gap:3px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-deadline-countdown--inline .ds-flip__pair{gap:2px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-flip__tile{position:relative;display:flex;align-items:center;justify-content:center;width:var(--tw);height:var(--th);overflow:hidden;border-radius:6px;perspective:200px;
+  font-family:"Geist Mono",var(--font-mono);font-size:var(--tf);font-weight:600;line-height:1;font-variant-numeric:tabular-nums;color:var(--flip-ink);
+  background:linear-gradient(180deg,rgb(255 236 200 / .04) 0 50%,rgb(0 0 0 / .05) 50% 100%),var(--grain),var(--surface);box-shadow:inset 0 0 0 1px var(--flip-edge),inset 0 1px 0 rgb(255 240 215 / .08),0 1px 3px rgb(0 0 0 / .3)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-deadline-countdown--inline .ds-flip__tile{border-radius:4px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-flip__tile::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgb(0 0 0 / .18);pointer-events:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-flip__digit{position:relative;z-index:1;display:block;transform-origin:50% 50%;animation:ds-flip-in .42s cubic-bezier(.2,.7,.2,1)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-flip__colon{display:flex;align-items:center;height:var(--th);font-family:"Geist Mono",var(--font-mono);font-weight:600;font-size:calc(var(--tf) * .8);color:var(--flip-ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-flip__unit{font-family:"Geist Mono",var(--font-mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-flip__done{font-weight:600;color:var(--flip-ink)}
+@keyframes ds-flip-in{0%{transform:rotateX(90deg);opacity:.2}100%{transform:none;opacity:1}}
+
+/* Status dots: red for urgency, green for positive status, each with a soft pulse. Always next to text or an icon, never the only signal. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-status-dot{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;vertical-align:middle}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-status-dot--urgent{background:var(--urgent);box-shadow:0 0 0 0 rgb(255 91 74 / .55);animation:ds-pulse-urgent 1.6s ease-out infinite}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-status-dot--positive{background:var(--positive);box-shadow:0 0 0 0 rgb(61 214 140 / .5);animation:ds-pulse-positive 2s ease-out infinite}
+@keyframes ds-pulse-urgent{to{box-shadow:0 0 0 7px rgb(255 91 74 / 0)}}
+@keyframes ds-pulse-positive{to{box-shadow:0 0 0 7px rgb(61 214 140 / 0)}}
+/* Status badges: outlined, the tone on its wash. Success is the positive green and danger the urgency red; a badge without an icon gets a dot, so colour is never alone. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-status.fxp-status--success{--tone-bg:var(--success-surface);--tone-fg:var(--positive);--tone-line:var(--positive);box-shadow:inset 0 0 0 1px var(--tone-line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-status.fxp-status--danger{--tone-bg:var(--error-surface);--tone-fg:var(--urgent);--tone-line:var(--urgent);box-shadow:inset 0 0 0 1px var(--tone-line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-status:is(.fxp-status--success,.fxp-status--danger):not(:has(>svg))::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
+/* Form errors: the urgency red (the --error token) with a dot before the text. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .field-error:not([hidden],:empty){display:flex;align-items:baseline;gap:var(--space-2);color:var(--error)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .field-error:not([hidden],:empty)::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;transform:translateY(-1px)}
+
+/* Progress: a brushed ring stroke, brushed checks for done steps (the current step is outlined, player-shell.css), a brushed bar and a 2px step bar with a half-filled current step. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-ring__value{stroke:var(--ring-brush,var(--fxp-gold))}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .progress-step--complete .progress-step__marker{border-color:transparent;background:var(--brush);color:var(--brush-ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .progress-steps:not(.progress-steps--vertical) .progress-step--complete:not(:last-child)::after,:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .progress-steps--vertical .progress-step--complete:not(:last-child)::after{border-left-color:var(--accent)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-progress-disclosure__title[data-state=complete]{color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-readiness__row[data-state=done] .ds-readiness__mark{border-color:transparent;background:var(--brush);color:var(--brush-ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-file-slot__frame>.ds-file-slot__bar>span{background:var(--brush)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-progress-bar{position:relative;height:6px;overflow:hidden;border-radius:999px;background:var(--ink-3)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-progress-bar__fill{display:block;height:100%;border-radius:inherit;background:var(--brush)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-step-bar{display:flex;gap:var(--space-1);margin:0;padding:0;list-style:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-step-bar__step{flex:1;height:2px;border-radius:2px;background:var(--ink-3)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-step-bar__step[data-state=done]{background:var(--accent)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-step-bar__step[data-state=current]{background:linear-gradient(90deg,var(--accent) 50%,var(--ink-3) 50%)}
+
+/* Locks: a thin, muted lock-simple glyph; the locked tile's icon tile is tinted, not filled. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-locked-tile{background:var(--surface);border-color:var(--line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-locked-tile__icon{background:var(--gold-wash);color:var(--gold-text);box-shadow:inset 0 0 0 1px var(--hairline-gold)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) :is(.ds-locked-tile__lock,.ds-blurred-preview__message>svg){color:var(--muted)}
+
+/* PublicLayout playerTheme (the agreement and the card payment link): the warm page, a glass card without the white frame, the brand label and footnote in the player colours. */
+.public-screen.ds-player-theme{background:var(--canvas);color:var(--ink)}
+.public-screen.ds-player-theme .public-brand{color:var(--ink)}
+.public-screen.ds-player-theme .public-brand small{color:var(--gold-text)}
+.public-screen.ds-player-theme .public-footnote{color:var(--muted)}
+.public-screen.ds-player-theme .public-main>.form-card{border:0;border-radius:var(--card-radius);padding:clamp(var(--space-5),4vw,var(--space-8))}
+
+/* Reduced motion: every animation above stops; the sheen is hidden. */
+@media (prefers-reduced-motion:reduce){
+  :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:not(:disabled,[aria-disabled=true])::after{animation:none;display:none}
+  :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:not(:disabled,[aria-disabled=true]){transition:none}
+  :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-icon-motion{animation:none}
+  :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-flip__digit{animation:none}
+  :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-status-dot--urgent{animation:none}
+  :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-status-dot--positive{animation:none}
+}
+/* ds-allow-hardcode:end */

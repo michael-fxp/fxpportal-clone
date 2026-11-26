@@ -12,3 +12,9 @@ export function StatusBadge({ tone = "neutral", icon, children }: { tone?: Statu
     </span>
   );
 }
+
+/** Issue #300: a small pulsing dot, red for urgency (deadlines, countdowns, a released spot) and green for positive status (live, strong fit, paid in full). Decorative: always
+ * put it next to text or an icon that says the same, so colour is never the only signal. The pulse stops under reduced motion. Styled inside the player frame. */
+export function StatusDot({ tone }: { tone: "urgent" | "positive" }) {
+  return <span className={`ds-status-dot ds-status-dot--${tone}`} aria-hidden="true" />;
+}

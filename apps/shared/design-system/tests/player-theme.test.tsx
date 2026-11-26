@@ -1,0 +1,263 @@
+// Issue #300: the premium black-and-gold player theme. The new CSS is all under the player scope (admin, closer and sign-in screens unchanged), every animation has a
+// reduced-motion rule, and the shared pieces render the markup the screens (PR 2 and PR 3) build on. Colours and contrast: player-contrast.test.tsx.
+// ds-allow-hardcode:start. A test file: the literal values are the expected CSS and markup it asserts.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BlurredPreview, Button, Card, DeadlineCountdown, Icon, LockedTile, LockedTiles, ProgressBar, ProgressRing, PublicLayout, StatusBadge, StatusDot, StepBar, flipGroups } from "../src/components";
+
+const styles = (name: string) => readFileSync(new URL(`../src/styles/${name}.css`, import.meta.url), "utf8");
+const theme = styles("player-theme");
+const bare = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "");
+
+/** Top-level blocks of a stylesheet: [prelude, body]; at-rules keep their body for a second pass. */
+function blocks(source: string): [string, string][] {
+  const out: [string, string][] = [];
+  let depth = 0, start = 0, open = 0;
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] === "{") { if (depth === 0) open = i; depth++; }
+    else if (source[i] === "}") { depth--; if (depth === 0) { out.push([source.slice(start, open).trim(), source.slice(open + 1, i)]); start = i + 1; } }
+  }
+  return out;
+}
+/** Selectors split on the commas that are not inside parentheses. */
+function selectors(prelude: string): string[] {
+  const out: string[] = [];
+  let depth = 0, from = 0;
+  for (let i = 0; i < prelude.length; i++) {
+    if (prelude[i] === "(") depth++;
+    else if (prelude[i] === ")") depth--;
+    else if (prelude[i] === "," && depth === 0) { out.push(prelude.slice(from, i).trim()); from = i + 1; }
+  }
+  return [...out, prelude.slice(from).trim()];
+}
+/** Every style rule, at-rule bodies included (keyframes left out), as [selector list, declarations, the at-rule it sits in]. */
+function rules(source: string, within = ""): [string, string, string][] {
+  return blocks(bare(source)).flatMap(([prelude, body]) => prelude.startsWith("@keyframes") ? [] : prelude.startsWith("@") ? rules(body, prelude) : [[prelude, body, within] as [string, string, string]]);
+}
+const SCOPES = [":is(.ds-player-shell,.ds-player-menu,.ds-player-theme)", ":is(.ds-player-shell,.ds-player-theme)", ".ds-player-shell ", ".public-screen.ds-player-theme"];
+
+test("admin and closer guard: every rule in player-theme.css sits under the player scope", () => {
+  const all = rules(theme);
+  assert.ok(all.length > 60, "the rules were read");
+  for (const [prelude] of all) for (const selector of selectors(prelude)) assert.ok(SCOPES.some(scope => selector.startsWith(scope)), `unscoped selector: ${selector}`);
+  assert.match(styles("index"), /@import "\.\/player-theme\.css";\s*$/, "loaded last, after the shared button, status, countdown and glass styles");
+});
+
+test("admin and closer guard: the shared .btn-primary, .fxp-status--*, .ds-deadline-countdown, .ds-glass, auth and public styles are byte for byte as before #300", () => {
+  const before: Record<string, string> = {
+    button: "a5839bf9380b75d6965e9a1848fd19809eb484bea745d93063e9a4a333c99706",
+    review: "433e654dd81987038ff3a95d284a7fd256fb2994412c75ae3e6e6357bb994915",
+    "deadline-countdown": "e2fe45f81af8326ad81261c0bc31432189dabd80a46e87dbfff29ee9b806a5f6",
+    glass: "13745a42b2d0400061eb8090b5b61630bf8ea2ff1420c15635c225f0fb3d256d",
+    auth: "c255f48f4c2cebc7f90690886c52e96556f44ef3af3bc9910969511bb5e63007",
+    public: "faac886789566712ccac3a7efe0bbb7597b49f801468e02237d909ec529b4009",
+  };
+  for (const [name, hash] of Object.entries(before)) assert.equal(createHash("sha256").update(styles(name)).digest("hex"), hash, `${name}.css changed: keep new rules in the player scope (player-theme.css)`);
+  // The player-scope rules for these pieces are only in player-theme.css and player-shell.css, and the latter's token block names only the player scopes.
+  const shell = styles("player-shell");
+  assert.match(shell, /^\.ds-player-shell,\.ds-player-menu,\.ds-player-theme\{--ink-0:/m);
+  for (const name of ["button", "review", "deadline-countdown", "glass", "auth", "public", "theme"]) assert.ok(!/ds-player-theme|--brush|ds-icon-motion|ds-flip/.test(styles(name)), `${name}.css has no player-theme rule`);
+});
+
+test("every new animation stops under prefers-reduced-motion; the sheen is hidden", () => {
+  const animated = rules(theme).filter(([, body, within]) => !within.includes("prefers-reduced-motion") && /(^|;)\s*animation(-name)?:(?!\s*none)/.test(body));
+  assert.ok(animated.length >= 5, "the sheen, the icon moves, the flip and the two dots");
+  const reduced = rules(theme).filter(([, body, within]) => within.includes("prefers-reduced-motion:reduce") && /animation:none/.test(body)).flatMap(([prelude]) => selectors(prelude));
+  for (const [prelude] of animated) for (const selector of selectors(prelude)) {
+    const base = selector.replace(/--(zap|pop|fly|twinkle|nudge|spin|drop)$/, "");
+    assert.ok(reduced.includes(selector) || reduced.includes(base), `no reduced-motion rule for ${selector}`);
+  }
+  const keyframes = [...bare(theme).matchAll(/@keyframes ([\w-]+)/g)].map(match => match[1]!);
+  assert.deepEqual(keyframes.sort(), ["ds-brush-sheen", "ds-flip-in", "ds-icon-drop", "ds-icon-fly", "ds-icon-nudge", "ds-icon-pop", "ds-icon-spin", "ds-icon-twinkle", "ds-icon-zap", "ds-pulse-positive", "ds-pulse-urgent"]);
+  assert.match(bare(theme), /@media \(prefers-reduced-motion:reduce\)\{[^@]*\.btn-primary:not\(:disabled,\[aria-disabled=true\]\)::after\{animation:none;display:none\}/);
+});
+
+test("the primary button in the player scope: brushed gold, uppercase, 48px, a #E3C88F focus outline, the warm-grey disabled state; staff keep the 8px shape", () => {
+  const css = bare(theme);
+  assert.match(css, /\.btn\.btn-primary\{text-transform:uppercase;letter-spacing:\.06em;font-weight:800\}/);
+  assert.match(css, /\[data-theme\] \.btn\.btn-primary:is\(button,a\):not\(\.btn-icon\)\{min-height:48px\}/, "48px (specificity: the QA #305 test)");
+  assert.match(css, /\.btn-primary:not\(:disabled,\[aria-disabled=true\]\)\{[^}]*color:var\(--brush-ink\);[^}]*var\(--brush\) padding-box,var\(--brush-rim\) border-box/);
+  assert.match(css, /animation:ds-brush-sheen 3\.2s/);
+  assert.match(css, /\.btn-primary:focus-visible\{outline:2px solid var\(--gold-text\);outline-offset:3px\}/);
+  assert.match(css, /\.btn-primary:not\(:disabled,\[aria-disabled=true\]\):is\(:active,\.is-pressed\)\{transform:translateY\(1px\)/, "pressed per the mockup");
+  assert.match(styles("button"), /\.btn\{[^}]*border-radius:8px/, "the shared staff shape");
+});
+
+test("Button motion: the icon gets the move class (one of zap, pop, fly, twinkle, nudge, spin, drop), stays aria-hidden, and nothing without an icon", () => {
+  const html = renderToStaticMarkup(h(Button, { icon: "bolt", motion: "zap" }, "Secure my spot"));
+  assert.match(html, /^<button class="btn btn-primary"><svg [^>]*class="ds-icon-motion ds-icon-motion--zap"[^>]*aria-hidden="true"|^<button class="btn btn-primary"><svg [^>]*aria-hidden="true"[^>]*class="ds-icon-motion ds-icon-motion--zap"/);
+  assert.equal(renderToStaticMarkup(h(Button, { motion: "spin" }, "Retry")), '<button class="btn btn-primary">Retry</button>');
+  assert.equal(renderToStaticMarkup(h(Button, { icon: "check" }, "Go")).includes("ds-icon-motion"), false, "no motion unless asked");
+  for (const move of ["zap", "pop", "fly", "twinkle", "nudge", "spin", "drop"]) assert.match(bare(theme), new RegExp(`\\.ds-icon-motion--${move}\\{animation-name:ds-icon-${move}\\}`));
+});
+
+test("the icon map has the redesign's glyphs", () => {
+  for (const name of ["crown", "sparkle", "door-open", "arrow-circle-right", "lock-simple", "bolt", "check-circle", "paper-plane", "refresh", "download"] as const) {
+    assert.match(renderToStaticMarkup(h(Icon, { name })), /^<svg [^>]*aria-hidden="true"/, name);
+  }
+});
+
+test("glass cards and the highlighted card in the player scope; the shared auth glass recipe is untouched", () => {
+  const css = bare(theme);
+  assert.match(css, /:is\(\.ds-glass,\.ds-glass-backdrop\)\{--glass-tint:inherit;/, "the shared glass takes the player tokens inside the scope");
+  assert.match(css, /\.ds-glass--highlight\{[^}]*radial-gradient\(120% 80% at 50% -20%,rgb\(198 160 90 \/ \.16\)[^}]*inset 0 0 0 1px rgb\(214 182 118 \/ \.32\)/);
+  assert.ok(!/ds-glass--highlight[^{]*\{[^}]*border-left/.test(css), "no left bar");
+  assert.match(css, /@supports not \(\(backdrop-filter:blur\(1px\)\) or \(-webkit-backdrop-filter:blur\(1px\)\)\)\{[^{]*\{background:var\(--glass-solid\)\}\}/);
+  assert.match(css, /@media \(prefers-reduced-transparency:reduce\)\{[^{]*\{background:var\(--glass-solid\);-webkit-backdrop-filter:none;backdrop-filter:none\}\}/);
+  assert.equal(renderToStaticMarkup(h(Card, { highlight: true }, "x")), '<section class="form-card ds-glass--highlight">x</section>');
+  assert.equal(renderToStaticMarkup(h(Card, null, "x")), '<section class="form-card">x</section>', "no change without the prop");
+});
+
+test("selections are outlined on a gold wash, the chosen one with a 2px edge and semibold; never a solid fill", () => {
+  const css = bare(theme);
+  assert.match(css, /\.tabs:not\(\.tabs--underline\) \.tab\[aria-selected=true\]\{background:var\(--gold-surface\);color:var\(--gold-text\);font-weight:600;box-shadow:inset 0 0 0 2px var\(--accent\)\}/);
+  assert.match(css, /\.choice-item:has\(>\.choice-option\[data-state=checked\]\)\{background:var\(--gold-surface\);border-color:var\(--accent\);box-shadow:inset 0 0 0 1px var\(--accent\)/);
+  assert.match(css, /\.ds-pill-tabs__tab\[aria-selected=true\]\{background:var\(--gold-surface\)/);
+  for (const [prelude, body] of rules(theme)) if (/aria-selected=true|data-state=checked/.test(prelude)) assert.ok(!/background:var\(--(accent|fxp-gold|action)\)/.test(body), `${prelude} is not a solid fill`);
+});
+
+test("the tab island is warm glass; the current tab is gold highlight on a gold-tinted pill", () => {
+  const css = bare(theme);
+  assert.match(css, /\.ds-player-shell \.ds-player-tabs\{background:[^}]*var\(--grain\)[^}]*backdrop-filter:blur\(18px\) saturate\(160%\);\s*box-shadow:inset 0 0 0 1px var\(--control-line\)/);
+  assert.match(css, /\.ds-player-shell \.ds-player-tabs__tab\[aria-current=page\]\{color:var\(--gold-text\);/);
+});
+
+test("the flip countdown: large tiles with units and inline tiles in a row, gold or urgent red with a dot; the polite text and the server render stay", () => {
+  const now = Date.UTC(2026, 10, 26, 10, 0, 0), deadline = now + ((2 * 24 + 4) * 3600 + 13 * 60 + 22) * 1000;
+  assert.deepEqual(flipGroups(deadline, now).map(group => `${group.digits} ${group.unit}`), ["02 days", "04 hours", "13 min", "22 sec"]);
+  assert.deepEqual(flipGroups(now + 61_000, now).map(group => group.unit), ["hours", "min", "sec"], "no days part under a day");
+  const large = renderToStaticMarkup(h(DeadlineCountdown, { deadlineMs: deadline, initialNowMs: now, label: "Spot held until", variant: "flip" }));
+  assert.match(large, /^<div class="ds-deadline-countdown ds-deadline-countdown--flip ds-deadline-countdown--large"><span class="ds-deadline-countdown-label">Spot held until<\/span><span class="ds-flip" aria-hidden="true">/);
+  assert.match(large, /<span class="ds-flip__group"><span class="ds-flip__pair"><span class="ds-flip__tile"><span class="ds-flip__digit">0<\/span><\/span><span class="ds-flip__tile"><span class="ds-flip__digit">2<\/span><\/span><\/span><span class="ds-flip__unit">days<\/span><\/span>/);
+  assert.match(large, /<span class="sr-only" aria-live="polite">2 days, 4 hours and 13 minutes<\/span><\/div>$/);
+  const inline = renderToStaticMarkup(h(DeadlineCountdown, { deadlineMs: now + 3_600_000, initialNowMs: now, label: "Offer ends in", variant: "flip", size: "inline", tone: "urgent" }));
+  assert.match(inline, /class="ds-deadline-countdown ds-deadline-countdown--flip ds-deadline-countdown--inline ds-deadline-countdown--urgent"><span class="ds-deadline-countdown-label"><span class="ds-status-dot ds-status-dot--urgent" aria-hidden="true"><\/span>Offer ends in<\/span>/);
+  assert.equal([...inline.matchAll(/ds-flip__colon/g)].length, 2);
+  assert.ok(!inline.includes("ds-flip__unit"));
+  assert.match(renderToStaticMarkup(h(DeadlineCountdown, { deadlineMs: now - 1, initialNowMs: now, variant: "flip", expiredLabel: "Offer ended" })), /is-done.*<span class="ds-flip__done" aria-hidden="true">Offer ended<\/span><span class="sr-only" aria-live="polite">Offer ended<\/span>/);
+  assert.match(renderToStaticMarkup(h(DeadlineCountdown, { deadlineMs: now + 3_600_000, initialNowMs: now })), /^<div class="ds-deadline-countdown"><svg/, "the pill stays the default");
+  assert.match(bare(theme), /\.ds-flip__tile\{[^}]*color:var\(--flip-ink\)/);
+  assert.match(bare(theme), /\.ds-deadline-countdown--flip\{[^}]*--flip-ink:var\(--gold-text\)/);
+});
+
+test("status dots and badges: red for urgency, green for positive, a dot when the badge has no icon", () => {
+  assert.equal(renderToStaticMarkup(h(StatusDot, { tone: "urgent" })), '<span class="ds-status-dot ds-status-dot--urgent" aria-hidden="true"></span>');
+  assert.equal(renderToStaticMarkup(h(StatusDot, { tone: "positive" })), '<span class="ds-status-dot ds-status-dot--positive" aria-hidden="true"></span>');
+  const css = bare(theme);
+  assert.match(css, /\.ds-status-dot--urgent\{background:var\(--urgent\);[^}]*animation:ds-pulse-urgent/);
+  assert.match(css, /\.ds-status-dot--positive\{background:var\(--positive\);[^}]*animation:ds-pulse-positive/);
+  assert.match(css, /\.fxp-status\.fxp-status--success\{--tone-bg:var\(--success-surface\);--tone-fg:var\(--positive\)/);
+  assert.match(css, /\.fxp-status\.fxp-status--danger\{--tone-bg:var\(--error-surface\);--tone-fg:var\(--urgent\)/);
+  assert.match(css, /\.fxp-status:is\(\.fxp-status--success,\.fxp-status--danger\):not\(:has\(>svg\)\)::before\{content:""/);
+  assert.equal(renderToStaticMarkup(h(StatusBadge, { tone: "success" }, "Paid")), '<span class="fxp-status fxp-status--success">Paid</span>', "staff markup unchanged");
+  assert.match(css, /\.field-error:not\(\[hidden\],:empty\)::before\{content:""/, "form errors: the urgency red with a dot before the text");
+});
+
+test("progress: a brushed ring (flat gold outside the scope), brushed done markers, an outlined current marker, a brushed bar and a 2px step bar", () => {
+  const ring = renderToStaticMarkup(h(ProgressRing, { done: 1, total: 4 }));
+  const id = /<linearGradient id="([^"]+)"/.exec(ring)?.[1];
+  assert.ok(id, "the ring carries its brush");
+  assert.ok(ring.includes(`--ring-brush:url(#${id})`), "the scope points the stroke at it");
+  assert.match(bare(theme), /\.ds-ring__value\{stroke:var\(--ring-brush,var\(--fxp-gold\)\)\}/);
+  assert.match(styles("player-shell"), /\.ds-ring__value\{stroke:var\(--fxp-gold,#c9a050\)/, "outside the scope the arc stays flat");
+  assert.match(bare(theme), /\.progress-step--complete \.progress-step__marker\{border-color:transparent;background:var\(--brush\);color:var\(--brush-ink\)\}/);
+  assert.match(styles("player-shell"), /\.ds-player-shell \.progress-step--current \.progress-step__marker\{border-color:var\(--accent\);background:var\(--gold-surface\)/);
+  assert.equal(renderToStaticMarkup(h(ProgressBar, { value: 3, max: 4, label: "Highlights uploaded" })), '<div class="ds-progress-bar" role="progressbar" aria-label="Highlights uploaded" aria-valuemin="0" aria-valuemax="4" aria-valuenow="3"><span class="ds-progress-bar__fill" style="width:75%"></span></div>');
+  assert.match(renderToStaticMarkup(h(ProgressBar, { value: 9, max: 4, label: "x" })), /aria-valuenow="4".*width:100%/);
+  assert.equal(renderToStaticMarkup(h(StepBar, { total: 3, current: 1 })), '<div class="ds-step-bar" role="img" aria-label="Step 2 of 3"><span class="ds-step-bar__step" data-state="done"></span><span class="ds-step-bar__step" data-state="current"></span><span class="ds-step-bar__step" data-state="todo"></span></div>');
+  assert.match(bare(theme), /\.ds-step-bar__step\{flex:1;height:2px;/);
+  assert.match(bare(theme), /\.ds-step-bar__step\[data-state=current\]\{background:linear-gradient\(90deg,var\(--accent\) 50%,var\(--ink-3\) 50%\)\}/);
+});
+
+test("one solid-gold rule: the next-step icon tile is outlined; locks are a thin, muted lock-simple", () => {
+  assert.match(styles("player-shell"), /\.ds-next-card__icon\{[^}]*background:var\(--gold-surface,#272117\);color:var\(--gold-text,#e3c88f\);box-shadow:inset 0 0 0 1px var\(--accent,#c6a05a\)\}/);
+  for (const [prelude, body] of [...rules(theme), ...rules(styles("player-shell"))]) {
+    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|progress-step--complete|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch/.test(prelude)) continue;
+    assert.ok(!/(^|;)background(-color)?:var\(--(fxp-gold|accent|action|brush)\)/.test(body), `solid gold outside the main action: ${prelude}`);
+  }
+  const tile = renderToStaticMarkup(h(LockedTile, { icon: "film", title: "Highlights", line: "Your best moments", onOpen: () => undefined }));
+  assert.match(tile, /<span class="ds-locked-tile__lock"><svg [^>]*>.*<\/svg><\/span>/);
+  assert.equal(tile.match(/<span class="ds-locked-tile__lock">(<svg[\s\S]*?<\/svg>)/)![1], renderToStaticMarkup(h(Icon, { name: "lock-simple", size: 18, weight: "light" })));
+  assert.ok(renderToStaticMarkup(h(BlurredPreview, { message: "Unlocks after payment" }, "x")).includes(renderToStaticMarkup(h(Icon, { name: "lock-simple", size: 18, weight: "light" }))));
+});
+
+test("PublicLayout playerTheme: dark only, no theme switch, the player palette on portaled layers; other public pages unchanged", () => {
+  const themed = renderToStaticMarkup(h(PublicLayout, { brandLabel: "Player Agreement", playerTheme: true, themeToggle: true }, h("p", null, "Body")));
+  assert.match(themed, /(^|\/>)<div class="public-screen ds-player-theme" data-theme="dark">/);
+  assert.ok(!/theme-toggle|aria-label="[^"]*theme/i.test(themed), "no light/dark switch");
+  const plain = renderToStaticMarkup(h(PublicLayout, { brandLabel: "Player card", themeToggle: false }, h("p", null, "Body")));
+  assert.match(plain, /(^|\/>)<div class="public-screen"><div class="public-frame">/);
+  assert.match(bare(theme), /\.public-screen\.ds-player-theme\{background:var\(--canvas\);color:var\(--ink\)\}/);
+  for (const path of ["../../../portal/src/app/(payment)/player/agreement/page.tsx", "../../../portal/src/app/(auth)/pay/[token]/page.tsx"]) {
+    const page = readFileSync(new URL(path, import.meta.url), "utf8");
+    const layouts = [...page.matchAll(/<PublicLayout [^>]*>/g)].map(match => match[0]);
+    assert.ok(layouts.length > 0 && layouts.every(tag => / playerTheme>$/.test(tag)), `${path} opts in`);
+  }
+  for (const path of ["../../../portal/src/app/card/[id]/page.tsx", "../../../portal/src/app/cv/[slug]/page.tsx", "../../../portal/src/app/cv/[slug]/[id]/page.tsx", "../../../portal/src/app/(auth)/privacy/page.tsx", "../../../portal/src/app/(auth)/terms/page.tsx", "../../../portal/src/app/not-found.tsx"]) {
+    assert.ok(!readFileSync(new URL(path, import.meta.url), "utf8").includes("playerTheme"), `${path} keeps the default`);
+  }
+});
+// ds-allow-hardcode:end
+
+// QA fixes on PR #305 (issue #300).
+// ds-allow-hardcode:start. Test literals.
+/** [ids, classes/attributes/pseudo-classes, elements]; :is() and :not() take their most specific argument, :where() nothing. */
+function specificity(selector: string): number[] {
+  let rest = "", total = [0, 0, 0];
+  const add = (a: number[], b: number[]) => a.map((v, i) => v + b[i]!);
+  for (let i = 0; i < selector.length;) {
+    const m = /^:(is|not|where)\(/.exec(selector.slice(i));
+    if (!m) { rest += selector[i]; i++; continue; }
+    let depth = 1, j = i + m[0].length;
+    for (; depth > 0; j++) { if (selector[j] === "(") depth++; else if (selector[j] === ")") depth--; }
+    const inside = selector.slice(i + m[0].length, j - 1);
+    if (m[1] !== "where") total = add(total, selectors(inside).map(specificity).reduce((a, b) => (compare(a, b) >= 0 ? a : b)));
+    rest += " "; i = j;
+  }
+  rest = rest.replace(/::[\w-]+/g, " ");
+  const ids = (rest.match(/#[\w-]+/g) ?? []).length, classes = (rest.match(/\.[\w-]+|\[[^\]]+\]|:[\w-]+/g) ?? []).length;
+  const elements = (rest.replace(/\[[^\]]+\]/g, " ").match(/(^|[\s>+~(])[a-z][\w-]*/gi) ?? []).length;
+  return add(total, [ids, classes, elements]);
+}
+const compare = (a: number[], b: number[]) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!;
+
+test("QA #305: a primary <button> and <a> in the player scope are 48px tall; the rule beats every 44px tap-target rule of the scope", () => {
+  const primary = rules(theme).find(([prelude, body, within]) => !within && /min-height:48px/.test(body) && /\.btn\.btn-primary/.test(prelude));
+  assert.ok(primary, "the 48px rule");
+  const [prelude] = primary;
+  for (const element of ["button", "a"]) assert.ok(new RegExp(`:is\\(button,a\\)`).test(prelude) || prelude.includes(element), `${element} is covered`);
+  const mine = specificity(selectors(prelude)[0]!);
+  assert.deepEqual(mine, [0, 5, 1]);
+  const tapTargets = [...rules(styles("player-shell")), ...rules(theme)].filter(([sel, body, within]) => !within && /min-height:44px/.test(body) && /\bbutton\b|\ba\b|\.fxp-button/.test(sel));
+  assert.ok(tapTargets.length >= 2, "the shell's and the portaled layers' 44px rules");
+  for (const [sel] of tapTargets) for (const one of selectors(sel)) assert.ok(compare(mine, specificity(one)) > 0, `48px loses to ${one} ${specificity(one)}`);
+  // The pinned main action on a phone keeps its 52px.
+  const pinned = rules(theme).find(([sel, body, within]) => within.includes("max-width:640px") && /min-height:52px/.test(body) && /\.ds-primary-action/.test(sel));
+  assert.ok(pinned && compare(specificity(selectors(pinned[0])[0]!), mine) > 0, "the pinned 52px beats the 48px");
+  assert.deepEqual(specificity(".ds-player-shell[data-theme] :is(button,.fxp-button,a.fxp-button,[role=tab],select,input:not([type=checkbox]):not([type=radio]))"), [0, 4, 1], "the specificity helper agrees with the QA report");
+});
+
+test("QA #305: the on sound switch is outlined (no second solid gold on /settings); its thumb's side and 2px edge mark the state", () => {
+  const shell = styles("player-shell");
+  assert.match(shell, /\.ds-player-shell \.ds-switch\[aria-checked=true\]\{background:var\(--gold-surface\);box-shadow:inset 0 0 0 2px var\(--accent\)\}/);
+  assert.match(styles("controls"), /\.ds-switch\[aria-checked=true\]>span\{transform:translateX\(20px\)\}/, "the thumb moves across");
+});
+
+test("QA #305: the score ring's caption wraps inside the ring; locked tiles go to two columns by their frame's width and titles wrap clear of the lock", () => {
+  const readiness = styles("readiness");
+  assert.match(readiness, /\.ds-ring__caption\{max-width:calc\(var\(--ring-size,64px\) \* \.66\);[^}]*text-align:center;[^}]*overflow-wrap:anywhere/);
+  assert.match(renderToStaticMarkup(h(ProgressRing, { done: 60, total: 100, size: 120, caption: "Window ready" })), /<span class="ds-ring__caption">Window ready<\/span>/);
+  const locked = styles("locked-preview");
+  assert.match(locked, /\.ds-locked-tiles-frame\{container-type:inline-size\}/);
+  assert.match(locked, /@container \(min-width:560px\)\{\.ds-locked-tiles\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/);
+  assert.ok(!/@media\(min-width:640px\)\{\.ds-locked-tiles/.test(locked), "not by the screen's width");
+  assert.match(locked, /\.ds-locked-tile__title\{[^}]*overflow-wrap:anywhere/);
+  assert.match(locked, /\.ds-locked-tile__text\{[^}]*flex:1;[^}]*min-width:0\}/);
+  assert.match(locked, /\.ds-locked-tile__lock\{flex:none;/);
+  assert.match(renderToStaticMarkup(h(LockedTiles, { label: "Inside" }, [h("span", { key: 1 }, "a")])), /^<div class="ds-locked-tiles-frame"><ul class="ds-locked-tiles" aria-label="Inside"><li>/);
+});
+// ds-allow-hardcode:end

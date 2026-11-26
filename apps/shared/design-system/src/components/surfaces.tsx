@@ -6,8 +6,9 @@ import { cx } from "./internal";
 import { Dialog as DialogRoot, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 
 /** Rounded surface used for forms and panels. */
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cx("form-card", className)}>{children}</section>;
+export function Card({ children, className, highlight }: { children: ReactNode; className?: string;
+  /** Issue #300: the highlighted card in the player frame (a gold hairline and a gold wash from the top, no left bar); no change outside it. */ highlight?: boolean }) {
+  return <section className={cx("form-card", highlight && "ds-glass--highlight", className)}>{children}</section>;
 }
 
 /** A horizontal line between two different blocks in one `Card` (plan 0088), in place of a box around each block. Dotted by default; `dashed` matches the receipt slip's total line. */

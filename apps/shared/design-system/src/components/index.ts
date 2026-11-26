@@ -84,6 +84,7 @@ export * from "./pdf-modal-frame";
 export * from "./copy-kind";
 export { CopyButton, CopyValue } from "./copy-button";
 export * from "./progress-ring";
+export * from "./progress-bar";
 export * from "./readiness";
 export * from "./home-cards";
 export * from "./member-card";

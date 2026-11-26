@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ReactNode } from "react";
 import { cx } from "./utils";
 
@@ -16,9 +17,12 @@ export function ProgressRing({ done, total, size = 64, label, caption, className
   children?: ReactNode }) {
   const fraction = ringFraction(done, total), stroke = Math.max(4, Math.round(size / 11)), radius = (size - stroke) / 2, length = 2 * Math.PI * radius;
   const text = label ?? `${done} of ${total} steps done`;
+  // Issue #300: the brushed-gold stroke. A stroke cannot take a CSS gradient, so the ring carries its own; the player frame points `--ring-brush` at it, elsewhere the arc stays flat gold.
+  const brush = `ds-ring-brush-${useId().replace(/[^\w-]/g, "")}`;
   return (
-    <span className={cx("ds-ring", caption ? "ds-ring--score" : undefined, className)} role="img" aria-label={text} style={{ width: size, height: size, ["--ring-size" as string]: `${size}px` }}>
+    <span className={cx("ds-ring", caption ? "ds-ring--score" : undefined, className)} role="img" aria-label={text} style={{ width: size, height: size, ["--ring-size" as string]: `${size}px`, ["--ring-brush" as string]: `url(#${brush})` }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <defs><linearGradient id={brush} x1="0" y1="0" x2="1" y2="1"><stop offset="0" style={{ stopColor: "var(--brush-hi)" }} /><stop offset=".42" style={{ stopColor: "var(--brush-mid)" }} /><stop offset="1" style={{ stopColor: "var(--brush-lo)" }} /></linearGradient></defs>
         <circle className="ds-ring__track" cx={size / 2} cy={size / 2} r={radius} strokeWidth={stroke} fill="none" />
         <circle className="ds-ring__value" cx={size / 2} cy={size / 2} r={radius} strokeWidth={stroke} fill="none" strokeLinecap="round"
           strokeDasharray={length} strokeDashoffset={length * (1 - fraction)} transform={`rotate(-90 ${size / 2} ${size / 2})`} />

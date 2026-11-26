@@ -2,7 +2,7 @@
 .ds-ring--score .ds-ring__track{stroke:color-mix(in srgb,var(--ink) 9%,transparent)}
 .ds-ring__score{display:grid;justify-items:center;gap:calc(var(--ring-size,64px) * .02)}
 .ds-ring__number{font-size:calc(var(--ring-size,64px) * .34);font-weight:800;line-height:.9;letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums}
-.ds-ring__caption{font-size:max(11px,calc(var(--ring-size,64px) * .062));font-weight:500;letter-spacing:.18em;text-transform:uppercase;color:var(--fxp-gold,#c9a050)}
+.ds-ring__caption{max-width:calc(var(--ring-size,64px) * .66);font-size:max(11px,calc(var(--ring-size,64px) * .062));font-weight:500;line-height:1.2;letter-spacing:.14em;text-align:center;text-wrap:balance;overflow-wrap:anywhere;text-transform:uppercase;color:var(--fxp-gold,#c9a050)}
 
 .ds-readiness{display:grid;justify-items:center;gap:var(--space-4);width:100%;max-width:560px;margin:0 auto}
 .ds-readiness__meta{justify-self:end;margin:0;font-size:13px;color:var(--muted)}

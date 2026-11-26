@@ -21,7 +21,7 @@ export default async function PlayerAgreement() {
   if (!can(current.user, "player.self")) redirect("/");
   const view = await agreementView(await db(), current.user.id).catch(() => null);
   return (
-    <PublicLayout brandLabel="Player Agreement" brandHref="/player/home">
+    <PublicLayout brandLabel="Player Agreement" brandHref="/player/home" playerTheme>
       <Card className="terms-card">
         <h1>Your Player Agreement</h1>
         <p>Your Player Agreement is your Acceptance Letter together with the FUTXPERFORM Terms of Service. By making your payment you agree to both.</p>
