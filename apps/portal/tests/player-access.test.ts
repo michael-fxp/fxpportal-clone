@@ -149,25 +149,28 @@ test("the Welcome PDF route is public like /pay and /accept-invite: a signed-in 
   } finally { await proxy.dispose(); }
 });
 
-test("CV Review (plan 0075) is admins only: anyone else is redirected to /forbidden before anything is read, and the sidebar item is an admin's", () => {
-  const rule = 'if (current?.user.role !== "admin") redirect("/forbidden");';
+test("CV Review (plan 0075) is for admins and, since issue #274, Creatives staff: anyone else is redirected to /forbidden before anything is read; the sidebar item follows", () => {
+  const rule = 'if (!current || !can(current.user, "cv.review")) redirect("/forbidden");';
   for (const [file, read] of [["src/app/(app)/cv-review/page.tsx", "listCvQueue("], ["src/app/(app)/cv-review/[id]/page.tsx", "loadReview("]] as const) {
     const page = readFileSync(resolve(file), "utf8");
     assert.ok(page.includes(rule), file); assert.ok(page.indexOf(rule, page.indexOf("export default")) < page.indexOf(read, page.indexOf("export default")), `${file}: the check runs first`);
-    if (page.includes("generateMetadata")) assert.match(page, /generateMetadata[^\n]*\n  if \(\(await session\(\)\)\?\.user\.role !== "admin"\) return \{\};/, `${file}: the title reads nothing for non-admins`);
+    if (page.includes("generateMetadata")) assert.match(page, /generateMetadata[^\n]*\n  if \(!can\(\(await session\(\)\)\?\.user, "cv\.review"\)\) return \{\};/, `${file}: the title reads nothing for anyone refused`);
   }
-  const labels = (role: string) => buildNav({ role, hubs: ["recruitment", "creatives"] }).flatMap(group => group.items.map(item => item.label));
-  assert.ok(labels("admin").includes("CV Review"));
-  for (const role of ["staff", "closer", "player"]) assert.ok(!labels(role).includes("CV Review"), role);
+  const labels = (role: string, hubs: string[]) => buildNav({ role, hubs }).flatMap(group => group.items.map(item => item.label));
+  assert.ok(labels("admin", []).includes("CV Review"));
+  assert.ok(labels("staff", ["creatives"]).includes("CV Review"), "issue #274: Creatives staff");
+  assert.ok(!labels("staff", ["recruitment", "highlight_editors", "administration"]).includes("CV Review"), "staff without Creatives");
+  for (const role of ["closer", "player"]) assert.ok(!labels(role, ["recruitment", "creatives"]).includes("CV Review"), role);
 });
 
-test("Player Detail (plan 0068) has the Players page's own access rule: anyone but an admin is redirected to /forbidden before anything is loaded", () => {
-  const rule = 'if (current?.user.role !== "admin") redirect("/forbidden");';
+test("Player Detail (plan 0068): admins, and since issue #274 Recruitment or Creatives staff (their cards only); anyone else is redirected to /forbidden before anything is loaded", () => {
   const list = readFileSync(resolve("src/app/(app)/players/page.tsx"), "utf8"), detail = readFileSync(resolve("src/app/(app)/players/[id]/page.tsx"), "utf8");
-  assert.ok(list.includes(rule), "the list page still uses the rule");
-  assert.ok(detail.includes(rule), "the detail page uses the same rule");
+  assert.ok(list.includes('if (!current || !can(current.user, "players.list")) redirect("/forbidden");'), "the list page stays admin-only");
+  const rule = 'if (!current || !can(current.user, "players.detail")) redirect("/forbidden");';
+  assert.ok(detail.includes(rule), "the detail page uses players.detail");
   const page = detail.indexOf("export default");
   assert.ok(detail.indexOf(rule, page) < detail.indexOf("loadDetail(", page), "the check runs before GHL or D1 is read");
-  assert.match(detail, /generateMetadata[^\n]*\n  if \(\(await session\(\)\)\?\.user\.role !== "admin"\) return \{\};/, "the title reads nothing for non-admins");
+  assert.match(detail, /generateMetadata[^\n]*\n  if \(!can\(\(await session\(\)\)\?\.user, "players\.detail"\)\) return \{\};/, "the title reads nothing for anyone refused");
   assert.match(detail, /if \(!detail\) notFound\(\);/, "an unknown ID is the not-found page");
+  assert.ok(detail.indexOf("if (!full) return") < detail.indexOf("<PlayerDetail "), "staff never get the full Player Detail");
 });

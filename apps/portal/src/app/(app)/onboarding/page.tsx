@@ -12,6 +12,7 @@ import { envValue } from "@/server/runtime-env";
 import { todayIn } from "@/lib/payment-plan";
 import { bookFor } from "@/server/price-book";
 import { listLines } from "@/server/line-library";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +46,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
       <OnboardingSteps progress={journeyProgress({ status: correcting ? "changes_requested" : "draft", link: null, cv: null, video: null })} />
       <div className="admin-grid">
         {correcting && <h2>Correct Player Onboarding</h2>}
-        <OnboardingForm initial={initial} detailBase={current.user.role === "admin" ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} businessToday={businessToday} book={book} lines={lines} />
+        <OnboardingForm initial={initial} detailBase={can(current.user, "registrations.all") ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} businessToday={businessToday} book={book} lines={lines} />
       </div>
     </div>
   );

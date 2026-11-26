@@ -23,6 +23,7 @@ import { activatePlan, alertReviewers, loadPlan, planStatements } from "./paymen
 import { listLines } from "./line-library";
 import { resolveStory } from "./case-studies";
 import type { FlowDeps } from "./payment-flow";
+import { can } from "@/lib/permissions";
 
 /**
  * The Player Details submission (plan 0022; closers added by plan 0026; receipt removed by plan 0067): multipart with the answers (a JSON string) and, for a correction, `from`. There is no file:
@@ -97,7 +98,7 @@ export async function findDuplicate(database: D1Database, playerEmail: string): 
 
 /** The 409 for a duplicate: the status and the closer for everyone, the reference and the review page only for admins (a closer cannot open it). */
 function duplicateResponse(duplicate: Duplicate, actor: OnboardingActor) {
-  const label = approvalStatusLabel(duplicate.status), closer = duplicate.closer || "the public form", admin = actor.role === "admin";
+  const label = approvalStatusLabel(duplicate.status), closer = duplicate.closer || "the public form", admin = can(actor, "registrations.all");
   const error = `This player is already registered: the registration with this email is ${label}, submitted by ${closer}. It cannot be submitted again.`;
   return json({ error, duplicate: { status: duplicate.status, statusLabel: label, closer, ...(admin ? { reference: submissionReference(duplicate.id), reviewPath: `/approvals/${duplicate.id}` } : {}) } }, 409);
 }

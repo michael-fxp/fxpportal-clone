@@ -5,6 +5,7 @@ import { applicantName } from "@/lib/player-approvals";
 import { whatsappNumber } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
 
 /**
  * Steps 1 to 5 of the new payment flow on the server (plan 0108, review item 10): the stored tasks (details confirmed, rules ticked; the welcome video is no task since issue #179) for the wizard, and
@@ -56,7 +57,7 @@ export async function playerTasks(database: D1Database, accountId: string): Prom
 export async function completePlayerTask(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; role: string; status: string } | null): Promise<Response> {
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
-    if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
+    if (!user || user.status !== "active" || !can(user, "player.self")) return json({ error: "Sign in required." }, 401);
     const parsed = playerTaskSchema.safeParse(await request.json().catch(() => undefined));
     if (!parsed.success) return json({ error: parsed.error.issues[0]?.message ?? "Invalid request." }, 400);
     const database = deps.database, row = await newest(database, user.id);

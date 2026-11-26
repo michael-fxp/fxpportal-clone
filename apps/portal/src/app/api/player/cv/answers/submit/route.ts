@@ -11,7 +11,7 @@ const SUBMIT_RATE_LIMIT = 30;
 export async function POST(request: Request) {
   try {
     requireSameOrigin(request);
-    const user = await cvUser(request, "player"), database = await db();
+    const user = await cvUser(request, "player.self"), database = await db();
     if (!(await withinRateLimit(database, user.id, Date.now(), "player-cv-submit", SUBMIT_RATE_LIMIT))) return cvAnswer({ error: "Too many attempts. Try again later." }, 429);
     return cvAnswer(await submitOwnAnswers(await ghlConfig(), database, await cvFiles(), user, await request.json().catch(() => undefined)));
   } catch (error) { return cvFailure(error, "player_cv_submit_failed", "Your answers could not be sent. Try again."); }

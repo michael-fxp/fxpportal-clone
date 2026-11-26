@@ -17,6 +17,7 @@ import { requireSameOrigin } from "./security";
 import { journeyAssets } from "./journey-assets";
 import { loadLinkTarget, parseSendBody, sendLink } from "./payment-links";
 import type { IssueDeps } from "./payment-links";
+import { can } from "@/lib/permissions";
 
 /**
  * Approvals API: the queue, one submission with its decision history, the receipt, and the decisions. Every handler checks, in order:
@@ -74,13 +75,13 @@ async function gate(request: Request, deps: ApprovalDeps, need: "view" | "decide
   if (!user || user.status !== "active") return denied(401, "Sign in required.");
   if (!canViewApprovals(user)) return denied(403, "Not allowed.");
   if (need === "decide" && !canDecide(user)) return denied(403, "Only the Player Approver can record a decision.");
-  if (need === "send" && user.role !== "admin") return denied(403, "Only an admin can send a payment link from Approvals.");
+  if (need === "send" && !can(user, "approvals.sendPaymentLink")) return denied(403, "Only an admin can send a payment link from Approvals.");
   if (need === "receipt" && !canViewReceipt(user)) return denied(403, "Receipts are open to admins and to the closer who onboarded the player.");
   return { user, owner: ownerOf(user) };
 }
 
 /** The account a query is limited to: undefined for an admin (everything), the account itself for anyone else (a closer), so a new role would start out scoped. */
-const ownerOf = (user: ApprovalViewer) => user.role === "admin" ? undefined : user.id;
+const ownerOf = (user: ApprovalViewer) => can(user, "registrations.all") ? undefined : user.id;
 
 /** Current assigned admins, without exposing email addresses or credential values. */
 async function currentApprovers(database: D1Database): Promise<PlayerApprover[]> {

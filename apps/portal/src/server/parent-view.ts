@@ -15,6 +15,7 @@ import type { FlowDeps, PlanRow } from "./payment-flow";
 import { readLiveState, readPlayerStage } from "./player-stage";
 import { playerTasks } from "./player-tasks";
 import { videoSummary } from "./videos";
+import { can } from "@/lib/permissions";
 
 /**
  * Issue #270: the parent's read-only view of each linked child, and the parent's own file routes (the Acceptance Letter and the child's issued invoices).
@@ -100,7 +101,7 @@ export type ParentSession = { id: string; role: string; status: string; mustChan
 function parentGate(request: Request, user: ParentSession): Response | null {
   if (["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "")) return json({ error: "Forbidden." }, 403);
   if (!user || user.status !== "active" || user.mustChangePassword) return json({ error: "Sign in required." }, 401);
-  if (user.role !== "parent") return json({ error: "Forbidden." }, 403);
+  if (!can(user, "parent.self")) return json({ error: "Forbidden." }, 403);
   return null;
 }
 

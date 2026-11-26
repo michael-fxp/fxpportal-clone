@@ -5,10 +5,11 @@ import { patchUser } from "@/server/user-admin";
 import { appEnvironment } from "@/server/environment";
 import { canSetFundsReviewer } from "@/server/payment-flow";
 import { canSetVatReviewer } from "@/server/invoices";
+import { can } from "@/lib/permissions";
 
 async function admin(request: Request) {
   const a = await getAuth(), s = await a.api.getSession({ headers: request.headers });
-  if (!s?.user || s.user.role !== "admin" || s.user.status !== "active") throw new Response("Forbidden", { status: 403 });
+  if (!s?.user || !can(s.user, "users.manage") || s.user.status !== "active") throw new Response("Forbidden", { status: 403 });
   return s.user;
 }
 

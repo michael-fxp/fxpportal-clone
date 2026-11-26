@@ -5,6 +5,7 @@ import { getPlayerDetail } from "@/server/player-detail";
 import { EditError, savePlayerEdit } from "@/server/player-edit";
 import { workflowDenied } from "@/server/player-workflow";
 import { requireSameOrigin } from "@/server/security";
+import { can } from "@/lib/permissions";
 
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -13,7 +14,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     const current = await (await getAuth()).api.getSession({ headers: request.headers });
     if (!current?.user || current.user.status !== "active") return Response.json({ error: "Sign in required." }, { status: 401, headers: NO_STORE });
-    if (current.user.role !== "admin" || current.user.mustChangePassword) return Response.json({ error: "Not allowed." }, { status: 403, headers: NO_STORE });
+    if (!can(current.user, "players.list") || current.user.mustChangePassword) return Response.json({ error: "Not allowed." }, { status: 403, headers: NO_STORE });
     const detail = await getPlayerDetail(await ghlConfig(), await db(), (await params).id);
     if (!detail) return Response.json({ error: "Player not found." }, { status: 404, headers: NO_STORE });
     return Response.json(detail, { headers: NO_STORE });

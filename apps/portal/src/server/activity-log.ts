@@ -150,7 +150,7 @@ export async function actorOptions(database: D1Database): Promise<ActorOption[]>
 /** GET /api/activity: admins only (`workflowDenied`: 401 signed out, 403 any other role). The filters are the query string (`readFilters`). */
 export async function activityRoute(request: Request, deps: { database: D1Database; zone?: string }, user: Parameters<typeof workflowDenied>[0]): Promise<Response> {
   const headers = { "cache-control": "no-store" };
-  const denial = workflowDenied(user);
+  const denial = workflowDenied(user, "activity.view");
   if (denial) return new Response(denial.body, { status: denial.status, headers: { ...Object.fromEntries(denial.headers), ...headers } });
   try { return Response.json(await activityPage(deps.database, readFilters(new URL(request.url).searchParams), deps.zone), { headers }); }
   catch { console.error(JSON.stringify({ event: "activity_log_failed" })); return Response.json({ error: "The activity log could not be loaded. Try again." }, { status: 500, headers }); }

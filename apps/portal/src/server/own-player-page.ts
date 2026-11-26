@@ -9,6 +9,7 @@ import { GhlError, ghlConfig } from "./ghl";
 import { OWN_CONTACT_EVENTS, resolveOwnContact } from "./own-contact";
 import { getOwnPlayerDetail, getOwnPlayerSteps } from "./player-detail";
 import type { WizardStep } from "@/lib/player-wizard";
+import { can } from "@/lib/permissions";
 
 /** The signed-in player's contact, resolved once per request for the sidebar's steps and the page (one profile read). Quiet: the page (Home or My profile) logs a refusal once; the layout alone (Settings and other pages) does not. */
 // Keyed by plain values: React's cache compares arguments by identity, and each session() call may answer a new object.
@@ -21,7 +22,7 @@ const ownContact = (account: { id: string; email: string; name: string }) => res
  */
 export async function ownPlayerPage(): Promise<{ detail?: PlayerDetail; accountId?: string; failure: string }> {
   const current = await session();
-  if (current?.user.role !== "player") redirect("/");
+  if (!current || !can(current.user, "player.self")) redirect("/");
   try {
     const resolved = await ownContact(current.user);
     if (resolved.status !== "ready") console.warn(JSON.stringify({ event: OWN_CONTACT_EVENTS[resolved.status] }));
@@ -39,7 +40,7 @@ export async function ownPlayerPage(): Promise<{ detail?: PlayerDetail; accountI
  */
 export const ownPlayerSteps = cache(async (): Promise<WizardStep[] | undefined> => {
   const current = await session();
-  if (current?.user.role !== "player") return undefined;
+  if (!current || !can(current.user, "player.self")) return undefined;
   try {
     return await getOwnPlayerSteps(await ghlConfig(), await db(), current.user, await ownContact(current.user));
   } catch (error) {
@@ -52,7 +53,7 @@ export const ownPlayerSteps = cache(async (): Promise<WizardStep[] | undefined> 
 /** The countries the signed-in player can play for (their passport countries), for the profile card's flags (issue #171). Cached per request; empty for anyone who is not a player, with no record, or on a read failure. */
 export const ownPlayerCountries = cache(async (): Promise<{ code: string; name: string }[]> => {
   const current = await session();
-  if (current?.user.role !== "player") return [];
+  if (!current || !can(current.user, "player.self")) return [];
   try {
     const own = await ownContact(current.user);
     return own.status === "ready" ? eligibleCountries(own.player.passportCountry) : [];
@@ -65,7 +66,7 @@ export const ownPlayerCountries = cache(async (): Promise<{ code: string; name: 
 /** The signed-in player's playing position for the player identity's position and mini pitch (issue #171): the first of GHL's primary and secondary positions, from the same per-request contact read as the flags. undefined for anyone who is not a player, with no position, no record, or on a read failure. */
 export const ownPlayerPosition = cache(async (): Promise<{ code: string; name: string } | undefined> => {
   const current = await session();
-  if (current?.user.role !== "player") return undefined;
+  if (!current || !can(current.user, "player.self")) return undefined;
   try {
     const own = await ownContact(current.user);
     return own.status === "ready" ? cardPosition(own.player.positions) : undefined;
@@ -80,7 +81,7 @@ export const ownPlayerPosition = cache(async (): Promise<{ code: string; name: s
  */
 export const ownPlayerProfile = cache(async (): Promise<{ positions: string[]; passports: string[]; passportRegion: "EU" | "Non-EU" | "" }> => {
   const current = await session(), none = { positions: [], passports: [], passportRegion: "" as const };
-  if (current?.user.role !== "player") return none;
+  if (!current || !can(current.user, "player.self")) return none;
   try {
     const own = await ownContact(current.user);
     return own.status === "ready" ? { positions: own.player.positions, passports: own.player.passportCountry, passportRegion: getPassportRegion(own.player.passportCountry) } : none;

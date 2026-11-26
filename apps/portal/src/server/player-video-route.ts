@@ -9,6 +9,7 @@ import type { OwnContact } from "./own-contact";
 import { requireSameOrigin } from "./security";
 import { VideoError } from "./videos";
 import { videoAnswer } from "./videos-route";
+import { can } from "@/lib/permissions";
 
 type Run = (own: OwnContact, actor: VideoActor, database: D1Database) => Promise<Response>;
 
@@ -22,7 +23,7 @@ export async function withOwnVideo(request: Request, run: Run, before?: (actor: 
     if (request.method !== "GET") requireSameOrigin(request);
     const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
     if (!user || user.status !== "active") return videoAnswer({ error: "Sign in required." }, 401);
-    if (user.mustChangePassword || user.role !== "player") return videoAnswer({ error: "Not allowed." }, 403);
+    if (user.mustChangePassword || !can(user, "player.self")) return videoAnswer({ error: "Not allowed." }, 403);
     const actor: VideoActor = { kind: "player", id: user.id }, database = await db();
     const stop = await before?.(actor, database);
     if (stop) return stop;

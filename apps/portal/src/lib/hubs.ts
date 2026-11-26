@@ -1,3 +1,5 @@
+import { roleCan } from "./permissions";
+
 /** Roles and hubs shared by the server, the API and the forms. Keep HUBS in step with migrations/0003_roles_hub_access.sql. */
 /** `parent` (plan 0109): a guardian's own login, read only at /parent, linked to their children through `parent_links`. No hubs. */
 export const ROLES = ["admin", "staff", "closer", "player", "parent"] as const;
@@ -5,10 +7,10 @@ export type Role = typeof ROLES[number];
 export const roleLabels: Record<Role, string> = { admin: "Admin", staff: "Staff", closer: "Closer", player: "Player", parent: "Parent" };
 /** Roles that may open Onboarding and submit a player (plan 0026). Closers have no hubs; everyone else is refused by the onboarding API. */
 export const ONBOARDING_ROLES: readonly Role[] = ["admin", "closer"];
-export const canOnboard = (role: string) => (ONBOARDING_ROLES as readonly string[]).includes(role);
+export const canOnboard = (role: string) => roleCan(role, "onboarding.submit");
 /** Roles that may open the Closer Dashboard (plan 0031). Staff cannot, even with the Closers hub, so that hub is not offered to them. */
 export const CLOSER_DASHBOARD_ROLES: readonly Role[] = ["admin", "closer"];
-export const canUseCloserDashboard = (role: string) => (CLOSER_DASHBOARD_ROLES as readonly string[]).includes(role);
+export const canUseCloserDashboard = (role: string) => roleCan(role, "closers.dashboard");
 
 export const HUBS = [
   { key: "closers", label: "Closers", description: "Register players, track sales and follow admin approvals." },

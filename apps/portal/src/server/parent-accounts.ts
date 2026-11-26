@@ -1,5 +1,6 @@
 import { PLAYER_STATUS_TEXT, isPlanStatus } from "@/lib/payment-plan";
 import { applicantName } from "@/lib/player-approvals";
+import { can } from "@/lib/permissions";
 
 /**
  * Plan 0109, Gap 5 (Jaden, J7: "parents get their own invite to their own email, never a shared login"). A guardian who filled in the registration gets their own `parent` account,
@@ -48,7 +49,7 @@ export async function ensureParentAccount(database: D1Database, input: { submiss
     account = await find();
     created = true;
   }
-  if (!account || account.role !== "parent") return { kind: "refused", reason: "other_role" };
+  if (!account || !can(account, "parent.self")) return { kind: "refused", reason: "other_role" };
   if (account.status === "disabled") return { kind: "refused", reason: "disabled" };
   const linked = await database.prepare("SELECT parent_account_id FROM payment_plans WHERE submission_id = ?").bind(input.submissionId).first<{ parent_account_id: string | null }>();
   await database.batch([

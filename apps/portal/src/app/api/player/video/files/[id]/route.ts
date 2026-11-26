@@ -7,6 +7,7 @@ import { resolveOwnContact } from "@/server/own-contact";
 import { workOpenFor } from "@/server/invoice-details";
 import { footageKeyFor, footageNotFound, serveFootage } from "@/server/video-files";
 import type { FootageViewer } from "@/server/video-files";
+import { can } from "@/lib/permissions";
 
 /**
  * Opens an uploaded photo or clip (issue #88). The owning player (from the session's contact, never the URL), an admin, or the video's assigned editor; everyone else, signed out included,
@@ -18,7 +19,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!user || user.status !== "active" || user.mustChangePassword) return footageNotFound();
     const database = await db();
     let viewer: FootageViewer | undefined;
-    if (user.role === "player") {
+    if (can(user, "player.self")) {
       // Issue #176: footage opens only when the first funds are confirmed and the invoice details are in.
       if (!(await workOpenFor(database, user.id))) return footageNotFound();
       const own = await resolveOwnContact(await ghlConfig(), database, user);

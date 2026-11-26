@@ -15,6 +15,7 @@ import { PaidHomeView } from "@/components/paid-home";
 import { oldFlowComplete } from "@/lib/player-stage";
 import { paidHome } from "@/server/paid-home";
 import { readLiveState } from "@/server/player-stage";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
@@ -34,18 +35,18 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   // The same steps as the sidebar's step list (getOwnPlayerSteps uses the same gate and statuses).
   const steps = playerWizardSteps(detail);
   // UI refresh: in the new flow, step 1 is the payment (its receipt, "You're in" or the second payment upload).
-  const current = await session(), screen = current?.user.role === "player" && steps[0]?.id === "onboarding" && detail?.journey?.tasks ? await paymentScreen(await flowDeps(), current.user).catch(() => null) : null;
+  const current = await session(), screen = !!current && can(current.user, "player.self") && steps[0]?.id === "onboarding" && detail?.journey?.tasks ? await paymentScreen(await flowDeps(), current.user).catch(() => null) : null;
   // Issue #181: the first Home load after the funds are received opens step 1 by itself, on "You're in" (once: the claim is a conditional write). It stays in step 1 after that.
   if (screen?.status === "funds_received" && current && await claimYoureIn(await flowDeps(), current.user.id).catch(() => false) && query.step !== "onboarding") redirect("/player/home?step=onboarding");
   // Issue #227: a new-flow player with open steps has a Window ready score. Plain Home shows it (a ?step= or old ?tab= still opens the wizard step); at 100 the first Home load
   // opens "You are live" once (conditional writes), over whatever Home shows.
-  const readiness = current?.user.role === "player" && !failure ? readinessScore(playerWizardInput(detail)) : null;
+  const readiness = !!current && can(current.user, "player.self") && !failure ? readinessScore(playerWizardInput(detail)) : null;
   const flow = readiness ? await flowDeps() : null, plan = readiness && current ? await readinessPlan(flow!.database, current.user.id) : null;
   // Issue #276: the paid player's countdown to the onboard-by date. A failed read shows no countdown.
   const countdown = readiness && current ? onboardCountdown(await onboardState(flow!.database, current.user.id, flow!.zone, Date.now()).catch(() => { console.error(JSON.stringify({ event: "onboard_state_failed" })); return null; })) : null;
   const live = readiness && current && await claimLive(flow!, current.user.id, readiness).catch(() => { console.error(JSON.stringify({ event: "profile_live_claim_failed" })); return false; });
   // Issue #229: the live Home on plain Home once the profile is live. A failed read keeps the Home it was (the readiness score or the wizard).
-  const plain = !query.step && !query.tab && current?.user.role === "player" && !failure;
+  const plain = !query.step && !query.tab && !!current && can(current.user, "player.self") && !failure;
   const liveNow = plain && current ? readiness
     ? !!(await readLiveState(flow!.database, current.user.id).catch(() => { console.error(JSON.stringify({ event: "live_state_failed" })); return null; }))?.liveAt
     : oldFlowComplete(steps) : false;

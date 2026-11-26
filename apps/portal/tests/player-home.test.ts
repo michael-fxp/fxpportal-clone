@@ -92,6 +92,9 @@ test("stage store: admin only, refused before live and on a split not fully paid
     const deps = { database, now: () => Date.parse("2026-11-25T01:00:00Z") };
     const call = async (body: unknown, user: typeof admin | null = admin, origin = ORIGIN) => { const response = await stageRoute(post(contactId, body, origin), deps, user, contactId); return { status: response.status, body: await response.json() as { error?: string; stage?: { stage: number } } }; };
     assert.equal((await call({ stage: 2 }, { ...admin, role: "staff" })).status, 403, "staff");
+    // Issue #274: staff with the Recruitment hub pass the gate (an unknown stage is then a 400); other hubs are refused.
+    assert.equal((await call({ stage: 7 }, { ...admin, role: "staff", hubs: ["recruitment"] } as typeof admin)).status, 400, "Recruitment staff may set stages");
+    assert.equal((await call({ stage: 2 }, { ...admin, role: "staff", hubs: ["creatives", "highlight_editors", "administration"] } as typeof admin)).status, 403, "staff without Recruitment");
     assert.equal((await call({ stage: 2 }, { ...admin, role: "player" })).status, 403, "the player");
     assert.equal((await call({ stage: 2 }, null)).status, 401);
     assert.equal((await call({ stage: 2 }, admin, "https://evil.test")).status, 403, "cross origin");

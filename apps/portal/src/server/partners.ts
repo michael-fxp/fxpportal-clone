@@ -8,7 +8,7 @@ import { CONTACT_ID } from "./own-contact";
 
 /**
  * Issue #140: partners and the players each one is assigned to, in D1 (migration 0071, owner decision 25 Nov 2026). The portal never writes partners to GHL:
- * the GHL "Partner Access" values are imported once (`importPartners`), read only. Admins only for now (issue #274 refines roles), through the admin tables' `gate`
+ * the GHL "Partner Access" values are imported once (`importPartners`), read only. Admins only (`partners.manage`, issue #274), through the admin tables' `gate`
  * (active admin, password changed; writes same origin). Every change writes an audit_events row (who, when). Logs carry an event name only.
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
@@ -193,7 +193,7 @@ function failure(error: unknown, event: string, fallback: string): Response {
 /** GET /api/partners: every partner and the import state. POST: add one (`{ name }`). */
 export async function partnersRoute(request: Request, deps: PartnerDeps, user: Actor): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "partners.manage");
     if (denial) return denial;
     if (request.method === "POST") return json({ partner: await createPartner(deps, user!.id, await body(request)) }, 201);
     const [partners, imported] = await Promise.all([listPartners(deps.database), importState(deps.database)]);
@@ -204,7 +204,7 @@ export async function partnersRoute(request: Request, deps: PartnerDeps, user: A
 /** PATCH /api/partners/[id]: `{ name?, archived? }`. There is no delete. */
 export async function partnerRoute(request: Request, deps: PartnerDeps, user: Actor, id: string): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "partners.manage");
     if (denial) return denial;
     await updatePartner(deps, user!.id, id, await body(request));
     return json({ ok: true });
@@ -214,7 +214,7 @@ export async function partnerRoute(request: Request, deps: PartnerDeps, user: Ac
 /** GET /api/players/[id]/partners: the player's partners and every partner (for the picker). PUT `{ partnerIds }`: replaces them. */
 export async function playerPartnersRoute(request: Request, deps: PartnerDeps, user: Actor, contactId: string): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "partners.manage");
     if (denial) return denial;
     if (request.method === "PUT") return json({ partners: await setPlayerPartners(deps, user!.id, contactId, await body(request)) });
     if (!CONTACT_ID.test(contactId)) return json({ error: "Player not found." }, 404);
@@ -226,7 +226,7 @@ export async function playerPartnersRoute(request: Request, deps: PartnerDeps, u
 /** POST /api/partners/import: the one-time read-only GHL import. */
 export async function partnerImportRoute(request: Request, deps: PartnerDeps, user: Actor): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "partners.manage");
     if (denial) return denial;
     if (!deps.config) return json({ error: "GHL is not configured." }, 503);
     return json({ report: await importPartners(await deps.config(), deps, user!.id), imported: await importState(deps.database) });

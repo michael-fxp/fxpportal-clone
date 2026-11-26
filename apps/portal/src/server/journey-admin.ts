@@ -8,6 +8,8 @@ import type { WindowName, WindowRow, WindowStatus } from "@/lib/window-dates";
 import { isRegion, regionMapping } from "@/lib/regions";
 import type { Region, RegionMapping } from "@/lib/regions";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
+import type { Action } from "@/lib/permissions";
 
 /**
  * The admin tables of the unpaid player's journey (issue #179, migration 0048): the Opportunities log (create, edit, archive; never deleted) and Window Dates
@@ -16,7 +18,7 @@ import { requireSameOrigin } from "./security";
 const log = (event: string) => console.error(JSON.stringify({ event }));
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const ID = /^[A-Za-z0-9-]{1,64}$/;
-type Actor = { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null;
+type Actor = { id: string; role: string; status: string; mustChangePassword?: boolean | null; hubs?: readonly string[] | null } | null;
 export type JourneyDeps = {
   database: D1Database; now?: () => number; newId?: () => string;
   /** Issue #267: called after an admin opens (publishes) a row, for the new-opportunity alert. Must not throw; the route never waits on the alert's result. */
@@ -24,10 +26,10 @@ export type JourneyDeps = {
 };
 
 /** Null when the request may go on; else the refusal. Writes also need the same origin. Also the Line library's guard (issue #199). */
-export function gate(request: Request, user: Actor): Response | null {
+export function gate(request: Request, user: Actor, action: Action): Response | null {
   if (request.method !== "GET") { try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); } }
   if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
-  if (user.role !== "admin" || user.mustChangePassword) return json({ error: "Only an admin can change this table." }, 403);
+  if (!can(user, action) || user.mustChangePassword) return json({ error: "You do not have access to this table." }, 403);
   return null;
 }
 const firstIssue = (issues: readonly { message: string }[]) => issues[0]?.message ?? "Invalid request.";
@@ -64,7 +66,7 @@ export async function openOpportunityRows(database: D1Database): Promise<LiveOpp
 /** GET /api/opportunities (the list) and POST (a new row). */
 export async function opportunitiesRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "opportunities.manage");
     if (denial) return denial;
     if (request.method === "GET") return json({ rows: await listOpportunities(deps.database) });
     const parsed = opportunitySchema.safeParse(await request.json().catch(() => undefined));
@@ -82,7 +84,7 @@ export async function opportunitiesRoute(request: Request, deps: JourneyDeps, us
 /** PATCH /api/opportunities/[id]: the fields (edit), `{ archived: boolean }` (archive or restore) or, issue #231, `{ status: "open" | "closed" }`. There is no delete. */
 export async function opportunityRoute(request: Request, deps: JourneyDeps, user: Actor, id: string): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "opportunities.manage");
     if (denial) return denial;
     if (!ID.test(id)) return json({ error: "Opportunity not found." }, 404);
     const body = await request.json().catch(() => undefined) as Record<string, unknown> | undefined, at = new Date((deps.now ?? Date.now)()).toISOString();
@@ -132,7 +134,7 @@ export async function permittedResults(database: D1Database): Promise<Result[]> 
 /** GET /api/results (the list) and POST (a new row). A ticked permission records who ticked it and when. */
 export async function resultsRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "results.manage");
     if (denial) return denial;
     if (request.method === "GET") return json({ rows: await listResults(deps.database) });
     const parsed = resultSchema.safeParse(await request.json().catch(() => undefined));
@@ -151,7 +153,7 @@ export async function resultsRoute(request: Request, deps: JourneyDeps, user: Ac
  */
 export async function resultRoute(request: Request, deps: JourneyDeps, user: Actor, id: string): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "results.manage");
     if (denial) return denial;
     if (!ID.test(id)) return json({ error: "Result not found." }, 404);
     const body = await request.json().catch(() => undefined) as Record<string, unknown> | undefined, at = new Date((deps.now ?? Date.now)()).toISOString();
@@ -184,7 +186,7 @@ export async function listWindows(database: D1Database): Promise<WindowRow[]> {
 /** GET /api/window-dates (the list) and POST (a new row). */
 export async function windowsRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "windowDates.manage");
     if (denial) return denial;
     if (request.method === "GET") return json({ rows: await listWindows(deps.database) });
     const parsed = windowSchema.safeParse(await request.json().catch(() => undefined));
@@ -199,7 +201,7 @@ export async function windowsRoute(request: Request, deps: JourneyDeps, user: Ac
 /** PATCH /api/window-dates/[id] (edit) and DELETE (a row entered by mistake or out of date). */
 export async function windowRoute(request: Request, deps: JourneyDeps, user: Actor, id: string): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "windowDates.manage");
     if (denial) return denial;
     if (!ID.test(id)) return json({ error: "Window not found." }, 404);
     let result: D1Result;
@@ -230,7 +232,7 @@ export async function countryRegions(database: D1Database): Promise<RegionMappin
 /** PUT /api/country-regions `{ country, region }`: set a Window Dates country's region ("none" for no region). Admins only. */
 export async function countryRegionRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "windowDates.manage");
     if (denial) return denial;
     const body = await request.json().catch(() => undefined) as { country?: unknown; region?: unknown } | undefined;
     const country = typeof body?.country === "string" ? body.country.trim().toUpperCase() : "";

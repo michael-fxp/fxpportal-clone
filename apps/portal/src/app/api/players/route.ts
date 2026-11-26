@@ -6,6 +6,7 @@ import { db } from "@/server/db";
 import { onboardingPage } from "@/server/onboarding-registrations";
 import { openPauseReasons, paymentPlans } from "@/server/player-workflow";
 import { isSeeded, listPlayers } from "@/server/players-store";
+import { can } from "@/lib/permissions";
 
 const list = z.array(z.string().trim().min(1).max(80)).max(30);
 const query = z.object({
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
   try {
     const current = await (await getAuth()).api.getSession({ headers: request.headers });
     if (!current?.user || current.user.status !== "active") return Response.json({ error: "Sign in required." }, { status: 401 });
-    if (current.user.role !== "admin") return Response.json({ error: "Not allowed." }, { status: 403 });
+    if (!can(current.user, "players.list")) return Response.json({ error: "Not allowed." }, { status: 403 });
     const search = new URL(request.url).searchParams, raw: Record<string, unknown> = {};
     for (const key of ["tab", "page", "pageSize", "q", "ageMin", "ageMax", "tm", "club", "status"]) if (search.get(key)) raw[key] = search.get(key);
     for (const key of ["countries", "partners", "preferred", "positions"]) if (search.getAll(key).length) raw[key] = search.getAll(key);

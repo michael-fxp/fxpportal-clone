@@ -7,6 +7,7 @@ import { flowDeps } from "@/server/payment-flow-runtime";
 import { ownPlayerProfile, ownPlayerSteps } from "@/server/own-player-page";
 import { fitContext, playerOpportunities } from "@/server/opportunity-requests";
 import { playerIsLive } from "@/server/player-stage";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Opportunities · FUTXPERFORM" };
@@ -18,7 +19,7 @@ export const metadata: Metadata = { title: "Opportunities · FUTXPERFORM" };
  */
 export default async function PlayerOpportunities({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const current = await session();
-  if (current?.user.role !== "player") redirect("/");
+  if (!current || !can(current.user, "player.self")) redirect("/");
   const deps = await flowDeps();
   if (!(await playerIsLive(deps.database, current.user.id, await ownPlayerSteps()))) redirect("/player/home");
   const tab = (await searchParams).tab;

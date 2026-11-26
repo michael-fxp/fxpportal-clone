@@ -8,7 +8,7 @@ import { requireSameOrigin } from "@/server/security";
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     requireSameOrigin(request);
-    const user = await cvUser(request, "admin"), { id } = await params;
+    const user = await cvUser(request, "cv.review"), { id } = await params;
     if (!CONTACT_ID.test(id)) return cvAnswer({ error: "CV not found." }, 404);
     return cvAnswer(await moveCvAsAdmin(await db(), () => cvMailDeps(request), id, user.id, await request.json().catch(() => undefined), await afterApproveHook()));
   } catch (error) { return cvFailure(error, "cv_review_move_failed", "The CV could not be changed. Try again."); }

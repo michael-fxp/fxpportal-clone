@@ -2,6 +2,7 @@ import { assignSchema, fixedPriceSchema, modeSchema, priceRowSchema, programLabe
 import type { CurrencyMode, FixedPrice, PriceCloser, PriceList, PriceRow } from "@/lib/price-book";
 import { requireSameOrigin } from "./security";
 import { fixedGapsFor, readCurrencyModes, readFixedPrices, saveFixedPrice, setCurrencyMode } from "./fixed-prices";
+import { can } from "@/lib/permissions";
 
 /**
  * The Price Book on the server (issue #174). Admins edit the rows and assign each closer to one list at /price-book. The onboarding API calls `bookFor` with the signed-in
@@ -19,7 +20,7 @@ const toRow = (row: RowRecord): PriceRow => ({ id: row.id, listId: row.list_id, 
  */
 export async function bookFor(database: D1Database, account: { id: string; role: string }): Promise<PriceRow[]> {
   const assigned = await database.prepare("SELECT list_id FROM price_list_closers WHERE account_id = ?").bind(account.id).first<{ list_id: string }>();
-  if (!assigned && account.role !== "admin") return [];
+  if (!assigned && !can(account, "priceBook.manage")) return [];
   const { results } = assigned
     ? await database.prepare(`${ROW_SELECT} WHERE r.list_id = ? AND r.archived = 0 ORDER BY r.program, r.full_minor`).bind(assigned.list_id).all<RowRecord>()
     : await database.prepare(`${ROW_SELECT} WHERE r.archived = 0 ORDER BY l.name, r.program, r.full_minor`).all<RowRecord>();
@@ -55,7 +56,7 @@ export async function priceBookRoute(request: Request, deps: PriceBookDeps, user
   try {
     if (request.method !== "GET") { try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); } }
     if (!user) return json({ error: "Sign in required." }, 401);
-    if (user.role !== "admin" || (user.status && user.status !== "active")) return json({ error: "Only admins can edit the Price Book." }, 403);
+    if (!can(user, "priceBook.manage") || (user.status && user.status !== "active")) return json({ error: "Only admins can edit the Price Book." }, 403);
     const database = deps.database;
     if (request.method === "GET") return json({ book: await readPriceBook(database) });
     const body = await request.json().catch(() => null) as { action?: unknown } | null;

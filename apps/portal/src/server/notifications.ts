@@ -1,4 +1,5 @@
 import { clipCount, type VideoActor, type VideoStatus } from "@/lib/video";
+import { can } from "@/lib/permissions";
 
 /**
  * In-app notifications (issue #89). One row per recipient; an account only ever reads and marks its own rows, by the session's account ID.
@@ -16,7 +17,7 @@ export const videoHref = (base: string, videoId: string) => `${base}?video=${enc
 
 /** Signed-in players, admins and highlight editors (staff with the Highlight Editors hub, plan 0094) get notifications; other roles have none yet. */
 export const canUseNotifications = (user: { role: string; status?: string; mustChangePassword?: boolean | null; hubs?: readonly string[] | null }) =>
-  user.status === "active" && !user.mustChangePassword && (user.role === "player" || user.role === "admin" || (user.role === "staff" && !!user.hubs?.includes("highlight_editors")));
+  user.status === "active" && !user.mustChangePassword && can(user, "notifications.view");
 
 /** `editor` is the video's assigned editor at the time of the move (plan 0094). */
 type Audience = "player" | "admins" | "editor";

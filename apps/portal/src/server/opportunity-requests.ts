@@ -24,6 +24,7 @@ import { requestStage, stageLabel } from "@/lib/opportunity-responses";
 import type { RequestStage, ResponseState } from "@/lib/opportunity-responses";
 import { closeResponseStatements, markClubResponded, readResponses } from "./opportunity-responses";
 import type { ResponseDeps } from "./opportunity-responses";
+import { can } from "@/lib/permissions";
 
 /**
  * Issue #231: live opportunity requests (migration 0065). A live player requests an open opportunity that fits them, once; an admin sets Sent to club, Not a fit or Closed on the
@@ -311,7 +312,7 @@ export async function playerRequestRoute(request: Request, deps: { database: D1D
   live: () => Promise<boolean>, context: () => Promise<FitContext>): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
   if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
-  if (user.role !== "player") return answer({ error: "Not allowed." }, 403);
+  if (!can(user, "player.self")) return answer({ error: "Not allowed." }, 403);
   if (!(await live())) {
     // Issue #276: a player who is not live because onboarding is overdue (or a payment is) is told why (409, the lock's line); any other player who is not live stays refused.
     const lock = await requestLock(deps, user.id).catch(() => UNLOCKED);
@@ -325,12 +326,12 @@ export async function playerRequestRoute(request: Request, deps: { database: D1D
 }
 
 /**
- * PATCH /api/opportunity-requests/<id> `{ status }`: admins only (`workflowDenied`), same origin. Issue #267: `{ status: "club_responded" }` marks the club's response (a request
+ * PATCH /api/opportunity-requests/<id> `{ status }`: `opportunities.manage` (admins and Recruitment staff, issue #274), same origin. Issue #267: `{ status: "club_responded" }` marks the club's response (a request
  * Sent to club only) and starts the player's 24 hours; with the mailer in `deps` the player is emailed too.
  */
 export async function requestStatusRoute(request: Request, deps: { database: D1Database; now?: () => number } & Partial<ResponseDeps>, user: Viewer | null | undefined, requestId: string): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
-  const denied = workflowDenied(user);
+  const denied = workflowDenied(user, "opportunities.manage");
   if (denied) return denied;
   const body = await request.json().catch(() => undefined) as { status?: unknown } | undefined;
   try {
@@ -343,10 +344,10 @@ export async function requestStatusRoute(request: Request, deps: { database: D1D
   } catch { return answer({ error: "The status could not be saved. Try again." }, 500); }
 }
 
-/** POST /api/players/<contact id>/opportunity-pause `{ paused, reason }`: admins only (`workflowDenied`), same origin. */
+/** POST /api/players/<contact id>/opportunity-pause `{ paused, reason }`: `opportunities.manage` (admins and Recruitment staff, issue #274), same origin. */
 export async function requestPauseRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: Viewer | null | undefined, contactId: string): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
-  const denied = workflowDenied(user);
+  const denied = workflowDenied(user, "opportunities.manage");
   if (denied) return denied;
   const body = await request.json().catch(() => undefined);
   try {

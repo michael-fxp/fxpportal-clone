@@ -1,6 +1,7 @@
 import { isFundsReviewer, planReview } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
 
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -13,7 +14,7 @@ export async function clearGoalsReview(request: Request, deps: FlowDeps, user: {
   try {
     requireSameOrigin(request);
     if (!user) return json({ error: "Sign in required." }, 401);
-    if (user.role !== "admin" || user.status !== "active" || user.mustChangePassword) return json({ error: "Only an admin can mark this as reviewed." }, 403);
+    if (!can(user, "approvals.goalsReview") || user.status !== "active" || user.mustChangePassword) return json({ error: "Only an admin can mark this as reviewed." }, 403);
     if (!ID.test(id)) return json({ error: "Not found." }, 404);
     const at = new Date((deps.now ?? Date.now)()).toISOString(), eventId = crypto.randomUUID();
     const results = await deps.database.batch([

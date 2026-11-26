@@ -1,3 +1,4 @@
+import { can } from "./permissions";
 import { isStage, stageName } from "./player-stage";
 import { windowLabel } from "./pathway";
 
@@ -19,11 +20,11 @@ export const EMAIL_EVERY_MS = 60 * 60_000;
 
 export type Viewer = { id: string; role: string; status: string; mustChangePassword?: boolean | number | null; name?: string | null };
 /** Admins and staff read the inbox and reply. */
-export const canUseInbox = (user: Viewer | null | undefined) => !!user && user.status === "active" && !user.mustChangePassword && (user.role === "admin" || user.role === "staff");
+export const canUseInbox = (user: Viewer | null | undefined) => !!user && user.status === "active" && !user.mustChangePassword && can(user, "messages.inbox");
 /** Only admins post announcements. */
-export const canAnnounce = (user: Viewer | null | undefined) => !!user && user.status === "active" && !user.mustChangePassword && user.role === "admin";
+export const canAnnounce = (user: Viewer | null | undefined) => !!user && user.status === "active" && !user.mustChangePassword && can(user, "messages.announce");
 /** A player reads and writes their own thread. */
-export const isPlayer = (user: Viewer | null | undefined) => !!user && user.status === "active" && !user.mustChangePassword && user.role === "player";
+export const isPlayer = (user: Viewer | null | undefined) => !!user && user.status === "active" && !user.mustChangePassword && can(user, "player.self");
 
 export const MESSAGE_ERRORS = {
   empty: "Write a message first.",

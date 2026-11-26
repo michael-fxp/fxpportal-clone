@@ -4,6 +4,7 @@ import { db } from "@/server/db";
 import { GhlError, ghlConfig } from "@/server/ghl";
 import { GuardianError, saveGuardian } from "@/server/guardian";
 import { requireSameOrigin } from "@/server/security";
+import { can } from "@/lib/permissions";
 
 /** The tick, taken out of a JSON object body so the strict guardian schema sees only its four fields. Anything that is not an object is passed on unchanged. */
 const splitConsent = (value: unknown): { privacyConsent?: unknown; value: unknown } => {
@@ -19,7 +20,7 @@ export async function PUT(request: Request) {
     requireSameOrigin(request);
     const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
     if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
-    if (user.mustChangePassword || user.role !== "player") return answer({ error: "Not allowed." }, 403);
+    if (user.mustChangePassword || !can(user, "player.self")) return answer({ error: "Not allowed." }, 403);
     // Issue #279: `privacyConsent: true` is the card's "my parent or guardian agreed to the Privacy Policy" tick, recorded with the save. Any other value is refused.
     const { privacyConsent, value } = splitConsent(await request.json().catch(() => undefined));
     if (privacyConsent !== undefined && privacyConsent !== true) return answer({ error: "Invalid request." }, 400);

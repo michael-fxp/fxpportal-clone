@@ -7,6 +7,7 @@ import { session } from "@/server/auth";
 import { flowDeps } from "@/server/payment-flow-runtime";
 import { membershipState } from "@/server/membership";
 import { invoicingOn } from "@/server/zoho-books";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Membership · FUTXPERFORM" };
@@ -18,7 +19,7 @@ export const metadata: Metadata = { title: "Membership · FUTXPERFORM" };
  */
 export default async function PlayerMembership() {
   const current = await session();
-  if (current?.user.role !== "player") redirect("/");
+  if (!current || !can(current.user, "player.self")) redirect("/");
   const state = await membershipState(await flowDeps(), current.user).catch(() => { console.error(JSON.stringify({ event: "membership_failed" })); return null; });
   if (state?.kind === "unpaid") redirect("/player/home");
   // Issue #285: the empty invoice line follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).

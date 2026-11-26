@@ -9,6 +9,8 @@ import { requireSameOrigin } from "./security";
 import { audit } from "./users";
 import { ZohoError } from "./zoho-books";
 import type { InvoiceProvider } from "./zoho-books";
+import { can } from "@/lib/permissions";
+import { canWithSettings } from "./permissions";
 
 /**
  * The Confirmed Payment Invoices (issue #176). Every confirmed receipt of a new-flow plan (a recorded, not voided `plan_payments` row; the first payment once Funds received is
@@ -234,7 +236,7 @@ export async function playerInvoices(database: D1Database, submissionId: string)
  */
 export async function playerInvoicePdf(deps: Pick<FlowDeps, "database" | "files">, user: { id: string; role: string; status: string } | null | undefined, paymentId: string): Promise<Response> {
   if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
-  if (user.role !== "player") return json({ error: "Forbidden." }, 403);
+  if (!can(user, "player.self")) return json({ error: "Forbidden." }, 403);
   if (!ID.test(paymentId)) return json({ error: "Not found." }, 404);
   try {
     const plan = await playerPlan(deps.database, user.id);
@@ -284,7 +286,7 @@ export async function decideVat(request: Request, deps: FlowDeps, user: { id: st
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
     if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
-    if (user.role !== "admin" || user.mustChangePassword || !(await isVatReviewer(deps.database, user.id))) return json({ error: "Only a VAT reviewer can decide VAT." }, 403);
+    if (user.mustChangePassword || !(await canWithSettings(deps.database, user, "vat.review"))) return json({ error: "Only a VAT reviewer can decide VAT." }, 403);
     if (!ID.test(id)) return json({ error: "Registration not found." }, 404);
     const parsed = vatDecisionSchema.safeParse(await request.json().catch(() => undefined));
     if (!parsed.success) return json({ error: parsed.error.issues[0]?.message ?? "Choose VAT or No VAT." }, 400);
@@ -313,7 +315,7 @@ export async function setVatReviewer(request: Request, database: D1Database, act
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
     if (!actor || actor.status !== "active") return json({ error: "Sign in required." }, 401);
-    if (actor.role !== "admin" || actor.mustChangePassword || !(await fundsReviewer(database, actor.id))) return json({ error: "Only a funds reviewer can grant or remove this permission." }, 403);
+    if (actor.mustChangePassword || !(await canWithSettings(database, actor, "funds.review"))) return json({ error: "Only a funds reviewer can grant or remove this permission." }, 403);
     if (actor.id === id) return json({ error: "You cannot change your own VAT reviewer permission. Ask a funds reviewer." }, 403);
     const body = await request.json().catch(() => null) as { enabled?: unknown } | null;
     if (!body || typeof body.enabled !== "boolean" || !ID.test(id)) return json({ error: "Invalid request." }, 400);

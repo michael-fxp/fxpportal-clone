@@ -82,6 +82,9 @@ test("markets and feedback: admin only; add, edit, remove; feedback notifies the
     };
     const add = { op: "add_market", country: "se", levelTier: "Semi pro" };
     assert.equal((await call(add, { ...admin, role: "staff" })).status, 403, "staff");
+    // Issue #274: staff with the Creatives hub pass the gate (a bad level is then a 400); other hubs are refused.
+    assert.equal((await call({ ...add, levelTier: "Galaxy" }, { ...admin, role: "staff", hubs: ["creatives"] } as typeof admin)).status, 400, "Creatives staff may edit the Market");
+    assert.equal((await call(add, { ...admin, role: "staff", hubs: ["recruitment", "highlight_editors", "administration"] } as typeof admin)).status, 403, "staff without Creatives");
     assert.equal((await call(add, { ...admin, role: "player" })).status, 403, "the player");
     assert.equal((await call(add, null)).status, 401);
     assert.equal((await call(add, admin, "https://evil.test")).status, 403, "cross origin");

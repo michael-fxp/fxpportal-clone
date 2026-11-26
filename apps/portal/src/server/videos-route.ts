@@ -5,6 +5,7 @@ import { getAuth } from "./auth";
 import { db } from "./db";
 import { requireSameOrigin } from "./security";
 import { VideoError } from "./videos";
+import { can } from "@/lib/permissions";
 
 export const videoAnswer = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
@@ -18,7 +19,7 @@ export async function withVideoAccess(request: Request, gate: "admin" | "editing
     const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
     if (!user || user.status !== "active") return videoAnswer({ error: "Sign in required." }, 401);
     if (!(gate === "admin" ? canManageVideos(user) : canUseEditingBoard(user))) return videoAnswer({ error: "Not allowed." }, 403);
-    return await run({ kind: user.role === "admin" ? "admin" : "editor", id: user.id }, await db());
+    return await run({ kind: can(user, "videos.manage") ? "admin" : "editor", id: user.id }, await db());
   } catch (error) {
     if (error instanceof Response) return error;
     if (error instanceof VideoError) return videoAnswer({ error: error.message }, error.status);

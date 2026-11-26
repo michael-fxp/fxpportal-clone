@@ -7,6 +7,7 @@ import { flowDeps } from "@/server/payment-flow-runtime";
 import { ownPlayerSteps } from "@/server/own-player-page";
 import { playerMarket } from "@/server/market";
 import { playerIsLive } from "@/server/player-stage";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Market · FUTXPERFORM" };
@@ -17,7 +18,7 @@ export const metadata: Metadata = { title: "Market · FUTXPERFORM" };
  */
 export default async function PlayerMarket() {
   const current = await session();
-  if (current?.user.role !== "player") redirect("/");
+  if (!current || !can(current.user, "player.self")) redirect("/");
   const deps = await flowDeps();
   if (!(await playerIsLive(deps.database, current.user.id, await ownPlayerSteps()))) redirect("/player/home");
   const market = await playerMarket(deps.database, current.user.id, deps.zone).catch(() => { console.error(JSON.stringify({ event: "player_market_failed" })); return null; });

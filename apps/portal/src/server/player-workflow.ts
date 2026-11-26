@@ -1,12 +1,14 @@
 import { PAUSE_REASON_MAX, planWorkflow } from "@/lib/players";
 import type { PaymentPlan, PlayerTab, WorkflowAction } from "@/lib/players";
+import { can } from "@/lib/permissions";
+import type { Action } from "@/lib/permissions";
 
-type Viewer = { status: string; role: string; mustChangePassword?: boolean | number | null };
+type Viewer = { status: string; role: string; mustChangePassword?: boolean | number | null; hubs?: readonly string[] | null };
 
-/** 401 without an active session, 403 for anyone but an admin (Players is admin-only). Null when allowed. */
-export function workflowDenied(user: Viewer | null | undefined): Response | null {
+/** 401 without an active session, 403 unless `can()` allows the action (issue #274; the Players actions stay admin-only). Null when allowed. */
+export function workflowDenied(user: Viewer | null | undefined, action: Action = "players.list"): Response | null {
   if (!user || user.status !== "active") return Response.json({ error: "Sign in required." }, { status: 401 });
-  if (user.mustChangePassword || user.role !== "admin") return Response.json({ error: "Not allowed." }, { status: 403 });
+  if (user.mustChangePassword || !can(user, action)) return Response.json({ error: "Not allowed." }, { status: 403 });
   return null;
 }
 

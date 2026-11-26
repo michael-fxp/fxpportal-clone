@@ -13,24 +13,26 @@ import { refusePasswordInUrl } from "@/server/password-url";
 import { PaymentSettingsCard } from "@/components/payment-settings-card";
 import { NotificationSettingsCard } from "@/components/notification-settings-card";
 import { canUseNotifications, readNotificationSound } from "@/server/notifications";
-import { isFundsReviewer, readPaymentSettings } from "@/server/payment-flow";
+import { readPaymentSettings } from "@/server/payment-flow";
 import { SignOutCard } from "@/components/sign-out-card";
 import { usesPlayerShell } from "@/lib/player-wizard";
 import { PrivacySettingsCard } from "@/components/privacy-settings-card";
 import { openDeletionRequest } from "@/server/privacy";
+import { can } from "@/lib/permissions";
+import { canWithSettings } from "@/server/permissions";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await refusePasswordInUrl("/settings", searchParams);
   const environment = await appEnvironment();
   // Plan 0073: only a player's Settings reads GHL, for the guardian card. Other roles make no new read and see the same page.
   const user = (await session())?.user;
-  const guardian = user?.role === "player" ? await guardianCardState(await db(), user, ghlConfig) : null;
+  const guardian = user && can(user, "player.self") ? await guardianCardState(await db(), user, ghlConfig) : null;
   // Plan 0108: the payment settings are for funds reviewers only (the API checks again).
-  const payment = user?.role === "admin" && await isFundsReviewer(await db(), user.id) ? await readPaymentSettings(await db()) : null;
+  const payment = user && await canWithSettings(await db(), user, "funds.review") ? await readPaymentSettings(await db()) : null;
   // Issue #139: the "Play a sound" setting, for accounts with notifications only, read from D1 here.
   const sound = user && canUseNotifications(user) ? await readNotificationSound(await db(), user.id) : null;
   // Issue #279: the player's "Your data" card (download, deletion request) and whether a deletion request is already open.
-  const privacy = user?.role === "player" ? { requestedAt: (await openDeletionRequest(await db(), user.id))?.requested_at ?? null } : null;
+  const privacy = user && can(user, "player.self") ? { requestedAt: (await openDeletionRequest(await db(), user.id))?.requested_at ?? null } : null;
   return (
     <div className="admin-grid">
       <h1 className="sr-only">Settings</h1>

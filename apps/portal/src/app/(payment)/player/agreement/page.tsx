@@ -6,6 +6,7 @@ import { TERMS_PATH } from "@/lib/payment-plan";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { agreementView } from "@/server/payment-flow";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your Player Agreement · FUTXPERFORM" };
@@ -17,7 +18,7 @@ export const metadata: Metadata = { title: "Your Player Agreement · FUTXPERFORM
 export default async function PlayerAgreement() {
   const current = await session();
   if (!current?.user || current.user.status === "disabled") redirect("/login?next=/player/agreement");
-  if (current.user.role !== "player") redirect("/");
+  if (!can(current.user, "player.self")) redirect("/");
   const view = await agreementView(await db(), current.user.id).catch(() => null);
   return (
     <PublicLayout brandLabel="Player Agreement" brandHref="/player/home">

@@ -10,7 +10,7 @@ import { ghlConfig } from "@/server/ghl";
  */
 export async function GET(request: Request) {
   try {
-    const user = await cvUser(request, "player");
+    const user = await cvUser(request, "player.self");
     const row = await ownCvFile(await ghlConfig(), await db(), user), ref = new URL(request.url).searchParams.get("ref");
     if (ref !== null && (!row?.file_key || await cvPdfRef(row.file_key) !== ref)) return cvAnswer({ error: "Your CV has changed since this page loaded. Reload the page." }, 409);
     return row ? await serveCvFile(await cvFiles(), row, { disposition: new URL(request.url).searchParams.get("download") === "1" ? "attachment" : "inline" }) : cvNotFound();

@@ -13,7 +13,7 @@ import { requireSameOrigin } from "@/server/security";
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await cvUser(request, "admin");
+    await cvUser(request, "cv.review");
     const { id } = await params;
     if (!CONTACT_ID.test(id)) return cvNotFound();
     const database = await db(), staffCv = await readStaffCv(database, id);
@@ -31,7 +31,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     requireSameOrigin(request);
-    const user = await cvUser(request, "admin"), { id } = await params;
+    const user = await cvUser(request, "cv.review"), { id } = await params;
     if (!CONTACT_ID.test(id)) return cvAnswer({ error: "CV not found." }, 404);
     return cvAnswer(await uploadCvAsAdmin(await db(), await cvFiles(), () => cvMailDeps(request), id, user.id, await readCvUpload(request), new URL(request.url).searchParams.get("submission")));
   } catch (error) { return cvFailure(error, "cv_review_upload_failed", "The PDF could not be uploaded. Try again."); }

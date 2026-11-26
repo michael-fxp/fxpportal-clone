@@ -14,6 +14,7 @@ import type { HubKey } from "../lib/hubs";
 import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "../lib/mail-guard";
 import type { AppEnvironment } from "../lib/version";
 import { NEW_LINK_ANSWER } from "../lib/login-link";
+import { can } from "../lib/permissions";
 
 export type Account = { id: string; email: string; name: string; role: string; status: string; emailVerified: number };
 export type SessionUser = Account & { hubs: HubKey[]; mustChangePassword: boolean; isPlayerApprover: boolean };
@@ -118,7 +119,7 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
   /** Admin-only. The account starts with the default password and must change it at first sign-in; no email is needed. */
   async function createUser({ headers, body }: { headers: Headers; body: { email: string; name: string; role: string; data?: { status?: string } } }) {
     const current = await getSession({ headers });
-    if (current?.user.role !== "admin") throw new Response("Forbidden", { status: 403 });
+    if (!current || !can(current.user, "users.manage")) throw new Response("Forbidden", { status: 403 });
     if (!(MANAGED_ROLES as readonly string[]).includes(body.role)) throw new Error("Invalid role.");
     if (!stagingEmailAllowed(environment, body.email)) throw new Error(STAGING_EMAIL_MESSAGE);
     const id = crypto.randomUUID();
@@ -268,7 +269,7 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
    */
   const apiSession = async (input: { headers: Headers; allowParent?: boolean }) => {
     const found = await getSession(input);
-    return found && found.user.role === "parent" && !input.allowParent ? null : found;
+    return found && can(found.user, "parent.self") && !input.allowParent ? null : found;
   };
   return { handler, api: { emailDeliveryAvailable: !!deliverMail, getSession: apiSession, requestPasswordReset, createUser } };
 }

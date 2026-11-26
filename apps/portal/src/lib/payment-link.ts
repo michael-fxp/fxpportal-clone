@@ -1,3 +1,4 @@
+import { can } from "./permissions";
 import { formatMoney } from "./closers";
 import { formatMinor } from "./payments";
 import { bodyLine, emailButton, emailLayout, emailLogoUrl, emailNote, emailParagraph } from "./email-layout";
@@ -47,7 +48,7 @@ export const canSendPaymentLink = (input: SendCheck) => paymentLinkBlock(input) 
  * Who may send a link: an admin, or the closer who submitted the player. Not other closers, not staff. The API enforces this, the buttons only follow it.
  * `submittedBy` is the account that saved the Player Details.
  */
-export const canManagePaymentLink = (viewer: { id: string; role: string }, submittedBy: string | null) => viewer.role === "admin" || (viewer.role === "closer" && submittedBy !== null && submittedBy === viewer.id);
+export const canManagePaymentLink = (viewer: { id: string; role: string }, submittedBy: string | null) => can(viewer, "registrations.all") || (can(viewer, "registrations.own") && submittedBy !== null && submittedBy === viewer.id);
 
 export const PAYMENT_URL_MAX = 2000;
 export const PAYMENT_URL_MESSAGE = "Enter a full https:// link, or leave this blank.";

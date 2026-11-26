@@ -5,6 +5,7 @@ import { session } from "@/server/auth";
 import { flowDeps } from "@/server/payment-flow-runtime";
 import { parentView } from "@/server/parent-view";
 import { invoicingOn } from "@/server/zoho-books";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your child's progress · FUTXPERFORM" };
@@ -17,7 +18,7 @@ export const metadata: Metadata = { title: "Your child's progress · FUTXPERFORM
 export default async function Parent() {
   const current = await session({ allowParent: true });
   if (!current?.user || current.user.status === "disabled") redirect("/login");
-  if (current.user.role !== "parent") redirect("/");
+  if (!can(current.user, "parent.self")) redirect("/");
   const deps = await flowDeps();
   const children = await parentView(deps, current.user.id);
   // Issue #285: the empty invoice line follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).

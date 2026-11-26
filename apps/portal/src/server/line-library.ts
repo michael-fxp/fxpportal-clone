@@ -28,7 +28,7 @@ export const linesFor = async (database: D1Database, keys: readonly string[]) =>
 /** GET /api/line-library: the rows. */
 export async function lineLibraryRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "lineLibrary.manage");
     if (denial) return denial;
     return json({ rows: await listLines(deps.database) });
   } catch { log("line_library_route_failed"); return json({ error: "The Line library could not be loaded. Try again." }, 500); }
@@ -37,7 +37,7 @@ export async function lineLibraryRoute(request: Request, deps: JourneyDeps, user
 /** PATCH /api/line-library/[key]: `{ problemLine, fixLine, fixGroup, sortOrder, active }`. Errors are keyed by field (`errors`), with the first as `error`. */
 export async function lineRoute(request: Request, deps: JourneyDeps, user: Actor, key: string): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "lineLibrary.manage");
     if (denial) return denial;
     if (!KEY.test(key)) return json({ error: "Line not found." }, 404);
     const { edit, errors } = validateLineEdit(await request.json().catch(() => undefined));

@@ -62,6 +62,8 @@ import { invoiceVoidPending, invoiceViews, processInvoices } from "./invoices";
 import type { InvoiceDetailsView, InvoiceView, VatView } from "./invoices";
 import { vatState } from "@/lib/invoice";
 import { onboardStateForSubmission } from "./onboard-by";
+import { can } from "@/lib/permissions";
+import { canWithSettings } from "./permissions";
 
 /**
  * The new onboarding payment flow on the server (issue #145, plan 0108, plan 1). The setup rows (saved by onboarding.ts), the activation (Acceptance Letter, account, set-password link),
@@ -715,7 +717,7 @@ async function ensurePlayerAccount(deps: FlowDeps, plan: PlanRow, name: string) 
       .bind((deps.newId ?? (() => crypto.randomUUID()))(), name || email.split("@")[0], email).run();
     account = await find();
   }
-  if (!account || account.role !== "player") { log("payment_account_not_player"); return null; }
+  if (!account || !can(account, "player.self")) { log("payment_account_not_player"); return null; }
   if (account.status === "disabled") {
     await database.prepare("UPDATE account SET status='invited',password_reset_required=1,emailVerified=0,updatedAt=CURRENT_TIMESTAMP WHERE id=? AND role='player'").bind(account.id).run();
     account = { ...account, status: "invited" };
@@ -757,7 +759,7 @@ export async function playerFlowRecord(database: D1Database, accountId: string) 
 }
 /** Where the (app) layout and the player APIs send this account, or null (no redirect). */
 export async function playerRedirect(database: D1Database, user: PlayerSession): Promise<string | null> {
-  if (user.role !== "player") return null;
+  if (!can(user, "player.self")) return null;
   try { return playerGate(await playerFlowRecord(database, user.id)); }
   catch { log("payment_gate_failed"); return null; }
 }
@@ -1058,7 +1060,7 @@ export const PICK_RANGE = "Choose a date from tomorrow to 6 weeks from today.";
 export async function uploadProof(request: Request, deps: FlowDeps, user: PlayerSession | null): Promise<Response> {
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
-    if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
+    if (!user || user.status !== "active" || !can(user, "player.self")) return json({ error: "Sign in required." }, 401);
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)();
@@ -1396,7 +1398,7 @@ export async function reviewerGate(request: Request, deps: FlowDeps, user: { id:
     else if (["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "")) throw new Error("cross-site");
   } catch { return json({ error: "Forbidden." }, 403); }
   if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
-  if (user.role !== "admin" || user.mustChangePassword || !(await isFundsReviewer(deps.database, user.id))) return json({ error: "Only the Head of Ops or Lore (funds reviewers) can do this." }, 403);
+  if (user.mustChangePassword || !(await canWithSettings(deps.database, user, "funds.review"))) return json({ error: "Only the Head of Ops or Lore (funds reviewers) can do this." }, 403);
   return null;
 }
 
@@ -1761,7 +1763,7 @@ async function dueDateAction(deps: FlowDeps, plan: PlanRow, body: DueDateBody, c
 export async function requestDueDate(request: Request, deps: FlowDeps, user: PlayerSession | null): Promise<Response> {
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
-    if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
+    if (!user || user.status !== "active" || !can(user, "player.self")) return json({ error: "Sign in required." }, 401);
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const parsed = dueDateRequestSchema.safeParse(await request.json().catch(() => undefined));
@@ -1804,7 +1806,7 @@ export async function requestDueDate(request: Request, deps: FlowDeps, user: Pla
 export async function upgradePackage(request: Request, deps: FlowDeps, user: PlayerSession | null): Promise<Response> {
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
-    if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
+    if (!user || user.status !== "active" || !can(user, "player.self")) return json({ error: "Sign in required." }, 401);
     const database = deps.database, plan = await playerPlan(database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs);
@@ -2126,8 +2128,8 @@ export async function letterFile(request: Request, deps: FlowDeps, user: { id: s
   if (!user || user.status !== "active" || user.mustChangePassword) return json({ error: "Sign in required." }, 401);
   let submissionId: string | null = null;
   // The player route (`id` null) is for players; the staff route (/api/approvals/[id]/letter) for staff only.
-  if (id === null) { if (user.role !== "player") return json({ error: "Forbidden." }, 403); submissionId = (await playerFlowRecord(deps.database, user.id))?.submissionId ?? null; }
-  else if (ID.test(id) && (user.role === "admin" || (user.role === "closer" && !!(await deps.database.prepare("SELECT 1 FROM onboarding_submissions WHERE id = ? AND submitted_by_user_id = ?").bind(id, user.id).first())))) submissionId = id;
+  if (id === null) { if (!can(user, "player.self")) return json({ error: "Forbidden." }, 403); submissionId = (await playerFlowRecord(deps.database, user.id))?.submissionId ?? null; }
+  else if (ID.test(id) && (can(user, "registrations.all") || (can(user, "registrations.own") && !!(await deps.database.prepare("SELECT 1 FROM onboarding_submissions WHERE id = ? AND submitted_by_user_id = ?").bind(id, user.id).first())))) submissionId = id;
   else return json({ error: "Forbidden." }, 403);
   const object = submissionId ? await readStoredLetter(deps.database, deps.files, submissionId).catch(() => null) : null;
   if (!object) return json({ error: "Not found." }, 404);
@@ -2229,7 +2231,7 @@ export const reopenState = (plan: Pick<PlanRow, "reopen_requested_at" | "reopene
 export async function requestReopen(request: Request, deps: FlowDeps, user: PlayerSession | null): Promise<Response> {
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
-    if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
+    if (!user || user.status !== "active" || !can(user, "player.self")) return json({ error: "Sign in required." }, 401);
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No offer is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), id = plan.submission_id;
@@ -2262,7 +2264,7 @@ export async function setOfferExpiry(request: Request, deps: FlowDeps, user: { i
     if (!canUseCloserDashboard(user.role) || user.mustChangePassword) return json({ error: "Only the closer or an admin can change the offer." }, 403);
     if (!ID.test(id)) return json({ error: "Registration not found." }, 404);
     const plan = await loadPlan(deps.database, id);
-    if (!plan || (user.role !== "admin" && plan.submitted_by_user_id !== user.id)) return json({ error: "Registration not found." }, 404);
+    if (!plan || (!can(user, "registrations.all") && plan.submitted_by_user_id !== user.id)) return json({ error: "Registration not found." }, 404);
     if (!(PAYMENT_ONLY as readonly string[]).includes(plan.status)) return json({ error: "The offer is paid. Its expiry date cannot change." }, 409);
     const body = await request.json().catch(() => null) as { offerExpiresOn?: unknown; offerExpiresTime?: unknown; offerZone?: unknown } | null;
     const nowMs = (deps.now ?? Date.now)(), today = todayIn(deps.zone, nowMs), date = typeof body?.offerExpiresOn === "string" ? body.offerExpiresOn.trim() : "";
@@ -2395,7 +2397,7 @@ export async function setFundsReviewer(request: Request, database: D1Database, a
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
     if (!actor || actor.status !== "active") return json({ error: "Sign in required." }, 401);
-    if (actor.role !== "admin" || actor.mustChangePassword || !(await isFundsReviewer(database, actor.id))) return json({ error: FUNDS_REVIEWER_ONLY }, 403);
+    if (actor.mustChangePassword || !(await canWithSettings(database, actor, "funds.review"))) return json({ error: FUNDS_REVIEWER_ONLY }, 403);
     if (actor.id === id) return json({ error: "You cannot change your own funds reviewer permission. Ask another funds reviewer." }, 403);
     const body = await request.json().catch(() => null) as { enabled?: unknown } | null;
     if (!body || typeof body.enabled !== "boolean" || !ID.test(id)) return json({ error: "Invalid request." }, 400);

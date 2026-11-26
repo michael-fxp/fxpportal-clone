@@ -15,7 +15,7 @@ const DELETE_RATE_LIMIT = 10;
 export async function DELETE(request: Request) {
   try {
     requireSameOrigin(request);
-    const user = await cvUser(request, "player"), database = await db();
+    const user = await cvUser(request, "player.self"), database = await db();
     if (!(await withinRateLimit(database, user.id, Date.now(), "player-cv-delete", DELETE_RATE_LIMIT))) return cvAnswer({ error: WITHDRAW_MESSAGES.tooMany }, 429);
     const body = await request.json().catch(() => undefined);
     await deleteOwnCv(await ghlConfig(), database, await cvFiles(), user, body);

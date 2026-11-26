@@ -1,87 +1,86 @@
 import type { Crumb, SidebarGroupData, SidebarItemData } from "@fxp/design-system";
-import { CLOSER_DASHBOARD_ROLES, ROLES } from "./hubs";
-import type { HubKey, Role } from "./hubs";
+import { can, roleCan } from "./permissions";
+import type { Action, PermissionUser } from "./permissions";
 
-type NavSpec = SidebarItemData & { hub?: HubKey; adminOnly?: boolean; /** Not shown to admins, though they see every other item. */ hideForAdmin?: boolean; /** Roles that see the item. Closers see only items that list them. */ roles?: readonly Role[]; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: Count };
-type GroupSpec = { pinned?: boolean; adminOnly?: boolean; /** Hidden from admins (closers only). */ hideForAdmin?: boolean; items: NavSpec[] };
+/** `action`: the item shows only when `can()` allows it (issue #274). No action: everyone signed in to the staff shell sees it (Settings). */
+type NavSpec = SidebarItemData & { action?: Action; /** Counts supplied by the layout, shown as the item's badge when above zero. */ count?: Count };
+/** `hideWhen`: the group is hidden from anyone who may do this action (the closers' group is hidden from admins, who see the player group instead). */
+type GroupSpec = { pinned?: boolean; hideWhen?: Action; items: NavSpec[] };
 
 const soon = { disabled: true, hint: "Soon" } as const;
-/** Badge counts the layout supplies. The approvals count is the admins' work queue; the unread messages count (issue #266) is the team's, for admins and staff. */
+/** Badge counts the layout supplies, each shown only to those who may do its action. The approvals count is the admins' work queue (a closer never gets it); the unread messages count (issue #266) is the team's. */
 type Count = "pendingApprovals" | "unreadMessages";
-const TEAM_COUNTS: readonly Count[] = ["unreadMessages"];
+const COUNT_ACTIONS: Record<Count, Action> = { pendingApprovals: "registrations.all", unreadMessages: "messages.inbox" };
 
 /**
- * Sidebar navigation. Items bound to a hub show only for staff with that hub; admins see everything.
- * Players (the page at /players) and Partners are admin-only (they are no longer hubs). The hub mapping of Assets and Requests is provisional until those pages exist.
- * Groups have no section headers, only the space between them. Admins get a player group under Dashboard (plan 0065): Players, with Onboard Player, Approvals, CV Review (plan 0075) and Videos (plan 0076) nested under it. The closers' group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053) is for closers only: admins do not see the group. Settings is for everyone. Workspaces and Settings are pinned to the bottom of the sidebar, with the admins' User Manual directly above them (plan 0103).
- * Players see My profile and Settings, pinned to the bottom in that order (issue #143). Their Home has no item: the wizard's steps at the top of the sidebar open it. Admins do not see My profile (`hideForAdmin`).
- * Closers see only what lists the closer role. Approvals lists it (read only, their own submissions) but staff do not see it, and its pending badge is the admins' work queue: a closer never gets the count.
+ * Sidebar navigation. Every item names the action of its page in `lib/permissions.ts`, so an item shows only when `can()` lets the user open the page (issue #274).
+ * Groups have no section headers, only the space between them. Admins get a player group under Dashboard (plan 0065): Players, with Onboard Player, Approvals, CV Review (plan 0075) and Videos (plan 0076) nested under it.
+ * Staff with the Creatives hub see CV Review there without the Players parent (issue #274), so it is not indented. The closers' group (its Dashboard, Onboard Player, My Players and Approvals, plans 0051 and 0053)
+ * is hidden from admins. Settings is for everyone. Workspaces and Settings are pinned to the bottom of the sidebar, with the admins' User Manual directly above them (plan 0103).
+ * Players use `playerNav`; My profile is listed here for a locked player's nav (issue #143).
  */
 const GROUPS: GroupSpec[] = [
   { items: [
-    { label: "Dashboard", icon: "dashboard", href: "/" },
-  ] },
-  { adminOnly: true, items: [
-    { label: "Players", icon: "players", href: "/players", adminOnly: true },
-    { label: "Onboard Player", icon: "user-plus", href: "/onboarding", adminOnly: true, nested: true },
-    { label: "Approvals", icon: "check-circle", href: "/approvals", adminOnly: true, count: "pendingApprovals", nested: true },
-    { label: "CV Review", icon: "file-pdf", href: "/cv-review", adminOnly: true, nested: true },
-    { label: "Videos", icon: "film", href: "/video", adminOnly: true, nested: true },
-  ] },
-  { hideForAdmin: true, items: [
-    { label: "Dashboard", icon: "briefcase", href: "/closers", roles: CLOSER_DASHBOARD_ROLES },
-    { label: "Onboard Player", icon: "user-plus", href: "/onboarding", roles: CLOSER_DASHBOARD_ROLES },
-    { label: "My Players", icon: "players", href: "/closers/players", roles: CLOSER_DASHBOARD_ROLES },
-    { label: "Approvals", icon: "check-circle", href: "/approvals", roles: CLOSER_DASHBOARD_ROLES, count: "pendingApprovals" },
+    { label: "Dashboard", icon: "dashboard", href: "/", action: "team.home" },
   ] },
   { items: [
-    { label: "Editing", icon: "scissors", href: "/video/editing", hub: "highlight_editors" },
-    { label: "Assets", icon: "assets", hub: "creatives", ...soon },
-    { label: "Requests", icon: "requests", adminOnly: true, ...soon },
-    { label: "Partners", icon: "partners", href: "/partners", adminOnly: true },
-    // Issue #266: the team's inbox of player threads and the announcements, for admins and staff (closers do not list it); the badge is the unread thread count.
-    { label: "Messages", icon: "messages", href: "/messages", count: "unreadMessages" },
+    { label: "Players", icon: "players", href: "/players", action: "players.list" },
+    { label: "Onboard Player", icon: "user-plus", href: "/onboarding", action: "players.list", nested: true },
+    { label: "Approvals", icon: "check-circle", href: "/approvals", action: "registrations.all", count: "pendingApprovals", nested: true },
+    { label: "CV Review", icon: "file-pdf", href: "/cv-review", action: "cv.review", nested: true },
+    { label: "Videos", icon: "film", href: "/video", action: "videos.manage", nested: true },
   ] },
-  // Issues #179 and #184: the unpaid journey's tables, admins only. Issue #199: the Line library (the letter's approved struggle lines) sits with them.
-  { adminOnly: true, items: [
-    { label: "Opportunities log", icon: "opportunities", href: "/opportunities", adminOnly: true },
-    { label: "Results", icon: "trophy", href: "/results", adminOnly: true },
-    { label: "Window Dates", icon: "calendar", href: "/window-dates", adminOnly: true },
-    { label: "Line library", icon: "quotes", href: "/line-library", adminOnly: true },
+  { hideWhen: "registrations.all", items: [
+    { label: "Dashboard", icon: "briefcase", href: "/closers", action: "closers.dashboard" },
+    { label: "Onboard Player", icon: "user-plus", href: "/onboarding", action: "onboarding.submit" },
+    { label: "My Players", icon: "players", href: "/closers/players", action: "closers.dashboard" },
+    { label: "Approvals", icon: "check-circle", href: "/approvals", action: "closers.dashboard", count: "pendingApprovals" },
   ] },
-  // Issue #174: the Price Book (the programs and prices each closer may offer) sits with Users, for admins; issue #275's Activity log too.
-  // Issue #279: the players' deletion requests (Privacy requests) sit with Users and the Price Book.
-  { adminOnly: true, items: [{ label: "Users", icon: "users", href: "/users", adminOnly: true }, { label: "Price Book", icon: "tag", href: "/price-book", adminOnly: true },
+  { items: [
+    { label: "Editing", icon: "scissors", href: "/video/editing", action: "videos.edit" },
+    { label: "Assets", icon: "assets", action: "assets.view", ...soon },
+    { label: "Requests", icon: "requests", action: "requests.view", ...soon },
+    { label: "Partners", icon: "partners", href: "/partners", action: "partners.manage" },
+    // Issue #266: the team's inbox of player threads and the announcements; the badge is the unread thread count.
+    { label: "Messages", icon: "messages", href: "/messages", action: "messages.inbox", count: "unreadMessages" },
+  ] },
+  // Issues #179 and #184: the unpaid journey's tables. Issue #199: the Line library (the letter's approved struggle lines) sits with them. Issue #274: Recruitment staff see the Opportunities log.
+  { items: [
+    { label: "Opportunities log", icon: "opportunities", href: "/opportunities", action: "opportunities.manage" },
+    { label: "Results", icon: "trophy", href: "/results", action: "results.manage" },
+    { label: "Window Dates", icon: "calendar", href: "/window-dates", action: "windowDates.manage" },
+    { label: "Line library", icon: "quotes", href: "/line-library", action: "lineLibrary.manage" },
+  ] },
+  // Issue #174: the Price Book sits with Users; issue #275's Activity log and issue #279's Privacy requests too.
+  { items: [{ label: "Users", icon: "users", href: "/users", action: "users.manage" }, { label: "Price Book", icon: "tag", href: "/price-book", action: "priceBook.manage" },
     // Issue #275: every player's activity and who did it, in one log.
-    { label: "Activity", icon: "clock", href: "/activity", adminOnly: true },
-    { label: "Privacy requests", icon: "shield", href: "/privacy-requests", adminOnly: true }] },
-  // Plans 0099 and 0103: the User Manual is for admins only, in its own pinned group directly above Workspaces. The page layout also refuses everyone else.
-  { pinned: true, adminOnly: true, items: [{ label: "User Manual", icon: "book", href: "/manual", adminOnly: true }] },
+    { label: "Activity", icon: "clock", href: "/activity", action: "activity.view" },
+    { label: "Privacy requests", icon: "shield", href: "/privacy-requests", action: "privacy.requests" }] },
+  // Plans 0099 and 0103: the User Manual, in its own pinned group directly above Workspaces. The page layout also refuses everyone else.
+  { pinned: true, items: [{ label: "User Manual", icon: "book", href: "/manual", action: "manual.view" }] },
   { pinned: true, items: [
-    { label: "Workspaces", icon: "workspaces", href: "/workspaces" },
-    { label: "My profile", icon: "user", href: "/player/profile", roles: ["player"], hideForAdmin: true },
-    { label: "Settings", icon: "settings", href: "/settings", roles: ROLES },
+    { label: "Workspaces", icon: "workspaces", href: "/workspaces", action: "team.home" },
+    { label: "My profile", icon: "user", href: "/player/profile", action: "player.self" },
+    { label: "Settings", icon: "settings", href: "/settings" },
   ] },
 ];
 
-/** Admins see everything. A closer sees only items that list the closer role. Staff see items with no role list, unless admin-only or outside their hubs. */
-function visible(item: NavSpec, user: { role: string; hubs: readonly string[] }) {
-  if (user.role === "admin") return !item.hideForAdmin;
-  if (item.roles) return (item.roles as readonly string[]).includes(user.role);
-  return user.role === "staff" && !item.adminOnly && (!item.hub || user.hubs.includes(item.hub));
-}
+const visible = (item: NavSpec, user: PermissionUser) => !item.action || can(user, item.action);
 
-export function buildNav(user: { role: string; hubs: readonly string[] }, counts: Partial<Record<Count, number | null>> = {}): SidebarGroupData[] {
-  const admin = user.role === "admin";
+export function buildNav(user: PermissionUser & { hubs: readonly string[] }, counts: Partial<Record<Count, number | null>> = {}): SidebarGroupData[] {
   return GROUPS
-    .filter(group => admin ? !group.hideForAdmin : !group.adminOnly)
-    .map(({ pinned, items }) => ({
-      pinned,
-      items: items.filter(item => visible(item, user)).map(item => {
-        const count = item.count && (admin || TEAM_COUNTS.includes(item.count)) ? counts[item.count] : undefined;
-        return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint, nested: item.nested };
-      }),
-    }))
+    .filter(group => !group.hideWhen || !can(user, group.hideWhen))
+    .map(({ pinned, items }) => {
+      // A nested item is indented under the group's first item; without that parent it stands alone.
+      const parentShown = visible(items[0], user);
+      return {
+        pinned,
+        items: items.filter(item => visible(item, user)).map(item => {
+          const count = item.count && can(user, COUNT_ACTIONS[item.count]) ? counts[item.count] : undefined;
+          return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint, nested: item.nested && parentShown ? true : undefined };
+        }),
+      };
+    })
     .filter(group => group.items.length);
 }
 
@@ -89,7 +88,7 @@ export function buildNav(user: { role: string; hubs: readonly string[] }, counts
 export function breadcrumbsFor(pathname: string, role?: string, title?: string): Crumb[] {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   // A player's root is their own Home at /player/home (issue #143; /player before it, plan 0073); other roles do not change.
-  const home: Crumb = role === "player" ? { label: "Home", href: "/player/home" } : { label: "Dashboard", href: "/" };
+  const home: Crumb = role !== undefined && roleCan(role, "player.self") ? { label: "Home", href: "/player/home" } : { label: "Dashboard", href: "/" };
   if (path === "/") return [{ label: "Dashboard" }];
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
@@ -119,7 +118,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path.startsWith("/players/")) return [home, { label: "Players", href: "/players" }, { label: title?.trim() || "Player" }];
   if (path === "/closers") return [home, { label: "Closers" }];
   if (path === "/closers/players") return [home, { label: "Closers", href: "/closers" }, { label: "My Players" }];
-  if (path === "/onboarding") return role === "admin" ? [home, { label: "Players", href: "/players" }, { label: "Onboard Player" }] : [home, { label: "Closers", href: "/closers" }, { label: "Onboarding" }];
+  if (path === "/onboarding") return role !== undefined && roleCan(role, "players.list") ? [home, { label: "Players", href: "/players" }, { label: "Onboard Player" }] : [home, { label: "Closers", href: "/closers" }, { label: "Onboarding" }];
   if (path.startsWith("/closers/")) return [home, { label: "Closers", href: "/closers" }, { label: "Player" }];
   if (path === "/video") return [home, { label: "Videos" }];
   if (path === "/video/editing") return [home, { label: "Editing" }];

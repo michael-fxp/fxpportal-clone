@@ -1,3 +1,4 @@
+import { can } from "./permissions";
 import { withSign } from "./payment-plan";
 import { longDateTime } from "./dates";
 import { z } from "zod";
@@ -104,20 +105,20 @@ export function playerApproverStatus(approvers: readonly PlayerApprover[]): { to
 }
 
 /** Only active admins decide, verify, see the pending badge and manage users (Players is not a hub). The queue itself is wider: see `canViewApprovals`. */
-export const canView = (user: ApprovalViewer) => user.status === "active" && !user.mustChangePassword && user.role === "admin";
+export const canView = (user: ApprovalViewer) => user.status === "active" && !user.mustChangePassword && can(user, "registrations.all");
 /**
  * Who may open the queue, the review page and the receipt (plan 0053): an active admin, or an active closer past the default password (the Closer Dashboard's rule).
  * A closer is read only and limited to their own submissions: the server adds the owner filter to every query for anyone who is not an admin.
  */
 export const canViewApprovals = (user: ApprovalViewer) => user.status === "active" && !user.mustChangePassword && canUseCloserDashboard(user.role);
 /** Only an active admin with the Player Approver flag records decisions. Approvers are always admins (the flag is cleared when an account stops being one). */
-export const canDecide = (user: ApprovalViewer) => canView(user) && user.role === "admin" && user.isPlayerApprover;
+export const canDecide = (user: ApprovalViewer) => canView(user) && can(user, "approvals.decide");
 /** Receipts are payment proofs: admins, and a closer for the submissions they onboarded (the owner filter makes it their own). */
 export const canViewReceipt = (user: ApprovalViewer) => canViewApprovals(user);
 
 /** Why an account cannot hold the Player Approver flag, or undefined when it can. Only an active admin can. */
 export function approverIneligibility(account: { role: string; status: string }): string | undefined {
-  if (account.role !== "admin") return "Only an admin can be a Player Approver.";
+  if (!can({ role: account.role, isPlayerApprover: true }, "approvals.decide")) return "Only an admin can be a Player Approver.";
   if (account.status !== "active") return "Only an active admin can be a Player Approver.";
   return undefined;
 }

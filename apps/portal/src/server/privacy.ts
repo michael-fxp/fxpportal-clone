@@ -6,6 +6,7 @@ import { anonymiseSubmissionStatement, deleteFilesUnder } from "./on-hold-purge"
 import type { ReceiptFiles } from "./on-hold-purge";
 import { withinRateLimit } from "./onboarding";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
 
 /*
  * Issue #279: GDPR basics on the server (migration 0069). Consent records, the player's own data export, the deletion request and the admin's manual "Anonymise player".
@@ -104,7 +105,7 @@ export function requireSameOriginGet(request: Request) {
   if (request.headers.get("sec-fetch-site") !== "same-origin") throw new Response("Forbidden", { status: 403 });
 }
 
-const playerProblem = (user: SessionUser) => !user || user.status !== "active" ? answer({ error: "Sign in required." }, 401) : user.role !== "player" || user.mustChangePassword ? answer({ error: "Not allowed." }, 403) : null;
+const playerProblem = (user: SessionUser) => !user || user.status !== "active" ? answer({ error: "Sign in required." }, 401) : !can(user, "player.self") || user.mustChangePassword ? answer({ error: "Not allowed." }, 403) : null;
 
 /** GET /api/player/privacy/export: the signed-in player's own data as a JSON download. Same origin, players only, EXPORT_RATE_LIMIT per hour. */
 export async function exportRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: SessionUser): Promise<Response> {
@@ -240,7 +241,7 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
 export async function anonymiseRoute(request: Request, deps: { database: D1Database; files: ReceiptFiles | undefined; now?: () => number }, user: SessionUser, requestId: string): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
   if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
-  if (user.role !== "admin" || user.mustChangePassword) return answer({ error: "Not allowed." }, 403);
+  if (!can(user, "privacy.requests") || user.mustChangePassword) return answer({ error: "Not allowed." }, 403);
   try { return answer({ ok: true, ...await anonymisePlayer(deps, requestId, user) }); }
   catch (error) {
     if (error instanceof PrivacyError) return answer({ error: error.message }, error.status);

@@ -1,3 +1,4 @@
+import { can } from "./permissions";
 import { z } from "zod";
 import type { KanbanColumnData } from "@fxp/design-system";
 import { CV_OWN_FILE } from "./cv";
@@ -66,9 +67,9 @@ export const CAPCUT_STATUSES: readonly VideoStatus[] = ["editing", "revision", "
 type VideoViewer = { role: string; status?: string; mustChangePassword?: boolean | null; hubs?: readonly string[] | null };
 const usable = (user: VideoViewer) => user.status === "active" && !user.mustChangePassword;
 /** The admin board and its moves. */
-export const canManageVideos = (user: VideoViewer) => usable(user) && user.role === "admin";
+export const canManageVideos = (user: VideoViewer) => usable(user) && can(user, "videos.manage");
 /** The editor board: admins, or staff holding the Highlight Editors hub. Holding the hub alone shows nothing: every query also filters by assignment (`server/videos.ts`). */
-export const canUseEditingBoard = (user: VideoViewer) => usable(user) && (user.role === "admin" || (user.role === "staff" && !!user.hubs?.includes("highlight_editors")));
+export const canUseEditingBoard = (user: VideoViewer) => usable(user) && can(user, "videos.edit");
 
 /** One clip of a submission (issue #88): a link or an uploaded file's portal link, its title and timestamps, and the length the browser read from an uploaded file (null for a link). */
 export type VideoClip = { url: string; title: string; timestamps: string; durationSeconds: number | null };

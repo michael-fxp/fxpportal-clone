@@ -1,5 +1,6 @@
 import { submissionReference } from "@/lib/onboarding";
 import { contactMessage, whatsappDigits, whatsappLink } from "@/lib/whatsapp";
+import { can } from "@/lib/permissions";
 
 /**
  * The signed-in player's contacts card (issue #181): their closer and FXP Support, with WhatsApp links that carry the player's reference.
@@ -18,7 +19,7 @@ export type OwnContacts = {
 const safeImage = (value: string | null) => value && (/^https:\/\//i.test(value) || /^\/(?!\/)/.test(value)) ? value : null;
 
 export async function ownContacts(database: D1Database, user: { id: string; role: string; name: string }, supportNumber: string | undefined): Promise<OwnContacts | null> {
-  if (user.role !== "player") return null;
+  if (!can(user, "player.self")) return null;
   const row = await database.prepare(`SELECT s.id, p.reference, c.id AS closer_id, c.name AS closer_name, c.image AS closer_image, c.whatsapp AS closer_whatsapp
     FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN account c ON c.id = s.submitted_by_user_id
     WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(user.id)

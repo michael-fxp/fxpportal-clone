@@ -9,6 +9,7 @@ import type { GhlConfig } from "./ghl";
 import { sendLoginLink } from "./login-link";
 import { offerDeadlineMs } from "./invite-landing";
 import { logPlayerMailProblem, unconfiguredKind } from "./player-mail-evidence";
+import { can } from "@/lib/permissions";
 
 /**
  * The player's approval email (plan 0067, from the design of plan 0059). After an admin approves a registration, `inviteApprovedPlayer` creates the player account (or reuses and
@@ -137,7 +138,7 @@ export async function inviteApprovedPlayer(deps: InviteDeps, submission: { id: s
         .bind((deps.newId ?? crypto.randomUUID.bind(crypto))(), name, email).run();
       account = await find();
     }
-    if (!account || account.role !== "player") { log("player_account_not_player"); return; }
+    if (!account || !can(account, "player.self")) { log("player_account_not_player"); return; }
     const claim = await database.prepare("UPDATE onboarding_submissions SET player_account_id=? WHERE id=? AND player_account_id IS NULL").bind(account.id, submission.id).run();
     if (claim.meta.changes !== 1) { log("player_invite_already_handled"); return; }
     if (account.status === "active") { log("player_invite_already_active"); return; }
@@ -168,10 +169,10 @@ export const inviteRefusal = (environment: AppEnvironment) => mailRefusalMessage
  */
 export async function resendPlayerInvitation(deps: InviteDeps, accountId: string, actorId: string | null = null): Promise<InviteResult | "not_found" | "not_pending" | "in_progress"> {
   const account = await deps.database.prepare("SELECT id,role,status,name,email FROM account WHERE id=?").bind(accountId).first<{ id: string; role: string; status: string; name: string; email: string }>();
-  if (!account || (account.role !== "player" && account.role !== "parent")) return "not_found";
+  if (!account || (!can(account, "player.self") && !can(account, "parent.self"))) return "not_found";
   if (account.status !== "invited") return "not_pending";
   const result = await sendLoginLink(deps, account.id, "users_resend", { skipCooldown: true, actorId });
-  if (result === "legacy") return account.role === "player" ? issueInvitation(deps, account, { withPdf: false }) : "not_found";
+  if (result === "legacy") return can(account, "player.self") ? issueInvitation(deps, account, { withPdf: false }) : "not_found";
   if (result === "ineligible") return "not_pending";
   if (result === "cooldown" || result === "not_found" || result === "active") return result === "active" ? "not_pending" : result === "not_found" ? "not_found" : "sent";
   return result;

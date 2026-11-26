@@ -1,6 +1,7 @@
 import { buttonClass } from "@fxp/design-system";
 import { HUBS, canUseCloserDashboard } from "@/lib/hubs";
 import { session } from "@/server/auth";
+import { can } from "@/lib/permissions";
 
 /**
  * Workspace chooser: each signed-in user sees only the hubs they have access to. A closer's only hub is Closers, from their role (plans 0031, 0032).
@@ -15,7 +16,7 @@ export default async function Workspaces() {
         <ul className="hub-grid">
           {allowed.map(hub => {
             // Administration, Closers and Highlight Editors live in this app; the others are connected as they are built.
-            const href = hub.key === "administration" && user.role === "admin" ? "/users" : hub.key === "closers" && canUseCloserDashboard(user.role) ? "/closers" : hub.key === "highlight_editors" ? "/video/editing" : undefined;
+            const href = hub.key === "administration" && can(user, "users.manage") ? "/users" : hub.key === "closers" && canUseCloserDashboard(user.role) ? "/closers" : hub.key === "highlight_editors" ? "/video/editing" : undefined;
             return (
               <li className="hub-card" key={hub.key}>
                 <h2>{hub.label}</h2>

@@ -28,6 +28,7 @@ import { playerNav } from "@/lib/player-stage";
 import { playerIsLive } from "@/server/player-stage";
 import { canUseInbox } from "@/lib/messages";
 import { playerUnread, staffUnread } from "@/server/messages";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const current = await session({ allowParent: true });
   if (!current?.user || current.user.status === "disabled") redirect("/login");
   // Plan 0109: a parent's only page is /parent (read only).
-  if (current.user.role === "parent") redirect("/parent");
+  if (can(current.user, "parent.self")) redirect("/parent");
   if (current.user.mustChangePassword) redirect("/change-password");
   // Plan 0108, UI refresh: a new-flow player who has not accepted the terms, or who has not paid, sees the unpaid Home (issue #179) and the payment as step 1 inside the portal, in place of any page here;
   // the other steps, My profile and Settings are locked until the payment is sent.
@@ -54,14 +55,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const pendingApprovals = canView(user) ? await pendingApprovalCount(await db()) : undefined;
   // A player's wizard steps go at the top of the sidebar (issue #143): the same gate and statuses as Home (`getOwnPlayerSteps`); D1 contact copy first, GHL only without a copy. A shared layout is not re-rendered on in-app navigation,
   // so Home compares its own fresh steps with these and refreshes when they differ (PlayerWizard).
-  const steps = locked ? paymentGateSteps() : user.role === "player" ? await ownPlayerSteps() : undefined;
+  const steps = locked ? paymentGateSteps() : can(user, "player.self") ? await ownPlayerSteps() : undefined;
   // Issue #229: a paid player's tabs are Home and Me until the profile is live (new flow: `profile_live_at`; old flow: every old step done), then Home, Market, Opportunities and Me.
-  const live = !locked && user.role === "player" ? await playerIsLive(await db(), user.id, steps) : false;
+  const live = !locked && can(user, "player.self") ? await playerIsLive(await db(), user.id, steps) : false;
   // Issue #266: the Messages badge. A player's unread messages and announcements; for admins and staff, the team's unread threads. A failed count shows no badge.
   const unread = (read: () => Promise<number>) => read().catch(() => { console.error(JSON.stringify({ event: "messages_unread_failed" })); return 0; });
   const unreadMessages = !locked && canUseInbox(user) ? await unread(async () => staffUnread(await db())) : undefined;
-  const playerMessages = !locked && user.role === "player" ? { unread: await unread(async () => playerUnread(await db(), user.id)) } : undefined;
-  const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : user.role === "player" ? playerNav(live, playerMessages) : buildNav(user, { pendingApprovals, unreadMessages });
+  const playerMessages = !locked && can(user, "player.self") ? { unread: await unread(async () => playerUnread(await db(), user.id)) } : undefined;
+  const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : can(user, "player.self") ? playerNav(live, playerMessages) : buildNav(user, { pendingApprovals, unreadMessages });
   const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : null;
   const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} /> : payment
     : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : children;

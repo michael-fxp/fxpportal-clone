@@ -5,6 +5,7 @@ import type { Guardian } from "./parent-accounts";
 import { inviteDepsOf, isFundsReviewer, loadPlan, planReview, setupParent, unlinkParent } from "./payment-flow";
 import type { FlowDeps, ParentSetupOutcome } from "./payment-flow";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
 
 const log = (event: string) => console.error(JSON.stringify({ event }));
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -28,7 +29,7 @@ export async function loginAction(request: Request, deps: FlowDeps, user: { id: 
   try {
     requireSameOrigin(request);
     if (!user) return json({ error: "Sign in required." }, 401);
-    if (user.role !== "admin" || user.status !== "active" || user.mustChangePassword) return json({ error: "Only an admin can send login links." }, 403);
+    if (!can(user, "approvals.loginLink") || user.status !== "active" || user.mustChangePassword) return json({ error: "Only an admin can send login links." }, 403);
     if (!ID.test(id)) return json({ error: "Not found." }, 404);
     const body = await request.json().catch(() => null) as { action?: unknown; email?: unknown; name?: unknown } | null;
     const action = body?.action;

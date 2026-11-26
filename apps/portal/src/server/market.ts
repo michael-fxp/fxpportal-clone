@@ -160,10 +160,10 @@ export async function changeMarket(deps: { database: D1Database; now?: () => num
   }
 }
 
-/** POST /api/players/<contact id>/market `{ op, ... }`: admins only (`workflowDenied`), same origin. 200 `{ ok, id }`; 400, 401, 403 or 404 with `{ error }`. */
+/** POST /api/players/<contact id>/market `{ op, ... }`: `players.market` (admins and Creatives staff, issue #274), same origin. 200 `{ ok, id }`; 400, 401, 403 or 404 with `{ error }`. */
 export async function marketRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: (Parameters<typeof workflowDenied>[0] & { id: string }) | null | undefined, contactId: string): Promise<Response> {
   try { requireSameOrigin(request); } catch { return Response.json({ error: "Not allowed." }, { status: 403, headers: NO_STORE }); }
-  const denied = workflowDenied(user);
+  const denied = workflowDenied(user, "players.market");
   if (denied) return denied;
   const body = await request.json().catch(() => undefined);
   try {

@@ -1,5 +1,6 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { CV_MESSAGES } from "@/lib/cv";
+import { can } from "@/lib/permissions";
 import { MAX_UPLOAD_BYTES } from "@/lib/receipt";
 import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runtime";
 import { getAuth } from "./auth";
@@ -13,11 +14,11 @@ import { readCapped } from "./onboarding";
 /** What the CV routes share (plan 0075): the session and role check, which always runs before a body is read, the multipart read, and how a failure is answered. */
 export const cvAnswer = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
-/** The signed-in user of this role, or a thrown 401 or 403. Only a player uses the player routes and only an admin the review routes. */
-export async function cvUser(request: Request, role: "player" | "admin") {
+/** The signed-in user allowed this action, or a thrown 401 or 403. Only a player uses the player routes (`player.self`); the review routes need `cv.review` (admins and Creatives staff, issue #274). */
+export async function cvUser(request: Request, action: "player.self" | "cv.review") {
   const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
   if (!user || user.status !== "active") throw cvAnswer({ error: "Sign in required." }, 401);
-  if (user.mustChangePassword || user.role !== role) throw cvAnswer({ error: "Not allowed." }, 403);
+  if (user.mustChangePassword || !can(user, action)) throw cvAnswer({ error: "Not allowed." }, 403);
   return user;
 }
 

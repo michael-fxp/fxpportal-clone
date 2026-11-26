@@ -135,11 +135,11 @@ export async function runStageJobs(deps: { database: D1Database; now?: () => num
   return { stagesReverted };
 }
 
-/** POST /api/players/<contact id>/stage `{ stage }`: admins only (`workflowDenied`), same origin. 200 `{ stage }`; 400, 401, 403, 404 or 409 with `{ error }`. */
+/** POST /api/players/<contact id>/stage `{ stage }`: `players.stage` (admins and Recruitment staff, issue #274), same origin. 200 `{ stage }`; 400, 401, 403, 404 or 409 with `{ error }`. */
 export async function stageRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: (Parameters<typeof workflowDenied>[0] & { id: string }) | null | undefined, contactId: string): Promise<Response> {
   const headers = { "cache-control": "no-store" };
   try { requireSameOrigin(request); } catch { return Response.json({ error: "Not allowed." }, { status: 403, headers }); }
-  const denied = workflowDenied(user);
+  const denied = workflowDenied(user, "players.stage");
   if (denied) return denied;
   const body = await request.json().catch(() => undefined) as { stage?: unknown } | undefined;
   try {

@@ -15,6 +15,7 @@ import { moveStageAfter } from "./player-stage";
 import { sendLogged } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
 
 /**
  * Issue #267 (migration 0072): the new-opportunity alert and the club's response window. Logs carry an event name only; every step is in `plan_events` on the player's newest
@@ -265,7 +266,7 @@ export async function playerAnswerRoute(request: Request, deps: { database: D1Da
   requestId: string): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answerJson({ error: "Not allowed." }, 403); }
   if (!user || user.status !== "active") return answerJson({ error: "Sign in required." }, 401);
-  if (user.role !== "player") return answerJson({ error: "Not allowed." }, 403);
+  if (!can(user, "player.self")) return answerJson({ error: "Not allowed." }, 403);
   const body = await request.json().catch(() => undefined);
   try {
     const result = await answerResponse(deps, user.id, requestId, body);

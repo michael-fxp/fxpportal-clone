@@ -5,6 +5,7 @@ import { offerDeadlineMs } from "./invite-landing";
 import type { InviteDeps, InviteResult } from "./player-invite";
 import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
 import type { LinkHolder } from "./set-password-link";
+import { can } from "@/lib/permissions";
 
 /**
  * Plan 0109, "One invitation policy": every way a new-flow player or parent gets a set-password link, through shared primitives, under the account's invitation lock (`withInviteLock`).
@@ -28,13 +29,13 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 
 /** Who may get a new-flow login link, and on which plans it is stored. */
 export async function isLoginEligible(database: D1Database, account: Pick<Account, "id" | "role" | "status">): Promise<Eligibility> {
-  if (account.role === "player") {
+  if (can(account, "player.self")) {
     const newest = await database.prepare("SELECT id, flow_version, status FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1")
       .bind(account.id).first<{ id: string; flow_version: number; status: string }>();
     if (!newest || newest.flow_version !== 2) return { kind: "legacy" };
     return account.status === "invited" && newest.status !== "rejected" ? { kind: "eligible", holder: "player", submissionIds: [newest.id] } : { kind: "ineligible" };
   }
-  if (account.role === "parent") {
+  if (can(account, "parent.self")) {
     if (account.status !== "invited") return { kind: "ineligible" };
     const { results } = await database.prepare(`SELECT p.submission_id FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id
       JOIN parent_links l ON l.parent_account_id = p.parent_account_id AND l.player_account_id = s.player_account_id

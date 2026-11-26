@@ -6,15 +6,16 @@ import { db } from "@/server/db";
 import { listRegistrations } from "@/server/onboarding-registrations";
 import { isSeeded, playerCounts } from "@/server/players-store";
 import type { PlayerCounts } from "@/server/players-store";
+import { can } from "@/lib/permissions";
 
 /** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. Closers land on the Closer Dashboard instead (plans 0026, 0031). */
 export default async function Dashboard() {
   const current = await session(), user = current!.user;
-  if (user.role === "closer") redirect("/closers");
-  if (user.role === "player") redirect("/player/home");
+  if (can(user, "registrations.own")) redirect("/closers");
+  if (can(user, "player.self")) redirect("/player/home");
   // Players card is live from the players in D1 (plan 0083) for people who can open Players: zeros before the seed, as after it; only a failed read leaves it on "Coming soon".
   let counts: PlayerCounts | null = null;
-  if (user.role === "admin") {
+  if (can(user, "players.list")) {
     try { counts = await playerCounts(await db()); } catch { console.error(JSON.stringify({ event: "dashboard_player_counts_failed" })); }
     // After the seed, Onboarding also counts the saved registrations not approved yet, as the Players Onboarding tab lists them (before it, the tab lists nothing).
     // A lookup failure leaves the players' count.

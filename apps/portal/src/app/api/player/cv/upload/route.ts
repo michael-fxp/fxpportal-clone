@@ -11,7 +11,7 @@ import { requireSameOrigin } from "@/server/security";
 export async function POST(request: Request) {
   try {
     requireSameOrigin(request);
-    const user = await cvUser(request, "player");
+    const user = await cvUser(request, "player.self");
     return cvAnswer(await importOwnCv(await ghlConfig(), await db(), await cvFiles(), user, await readCvUpload(request)));
   } catch (error) { return cvFailure(error, "player_cv_upload_failed", "Your CV could not be read. Fill in the form instead."); }
 }

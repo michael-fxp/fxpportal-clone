@@ -10,7 +10,7 @@ import { db } from "@/server/db";
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await cvUser(request, "admin");
+    await cvUser(request, "cv.review");
     const { id } = await params;
     if (!CONTACT_ID.test(id)) return cvNotFound();
     return await serveUploadedCv(await db(), await cvFiles(), id);

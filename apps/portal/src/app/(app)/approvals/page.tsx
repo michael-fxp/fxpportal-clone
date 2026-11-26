@@ -10,6 +10,7 @@ import { cardQueue, isFundsReviewer } from "@/server/payment-flow";
 import { MONTH, currentMonth, monthlyReport } from "@/server/payment-flow-report";
 import { VatQueue } from "@/components/vat-queue";
 import { isVatReviewer, vatQueue } from "@/server/invoices";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -21,13 +22,13 @@ export const dynamic = "force-dynamic";
 export default async function PlayerApprovals({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; month?: string | string[] }> }) {
   const current = await session();
   if (!current?.user || !canViewApprovals(current.user)) redirect("/forbidden");
-  const admin = current.user.role === "admin", query = await searchParams;
+  const admin = can(current.user, "registrations.all"), query = await searchParams;
   const database = await db();
   const cards = await cardQueue(database, admin ? undefined : current.user.id).catch(() => []);
   const reviewer = admin && current.user.status === "active" && !current.user.mustChangePassword && await isFundsReviewer(database, current.user.id).catch(() => false);
   const asked = query.month, month = typeof asked === "string" && MONTH.test(asked) ? asked : currentMonth(Date.now());
   const report = reviewer ? await monthlyReport(database, month) : null;
-  const vat = admin ? await vatQueue(database).catch(() => null) : null;
+  const vat = can(current.user, "vat.queue") ? await vatQueue(database).catch(() => null) : null;
   const vatDecider = admin && current.user.status === "active" && !current.user.mustChangePassword && await isVatReviewer(database, current.user.id).catch(() => false);
   const table = <PlayerApprovalsPage readOnly={!admin} />;
   if (!report && !cards.length && !admin) return table;

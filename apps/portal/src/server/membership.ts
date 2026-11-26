@@ -5,6 +5,7 @@ import { playerInvoices } from "./invoices";
 import { hasSecondPayment, nameOf, playerPlan, scheduleOf, secondPayment } from "./payment-flow";
 import type { PlanRow } from "./payment-flow";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
 
 /**
  * Issue #233 (Premium Directions screen 12): the paid player's Membership page and its "Upgrade to Two Window" request (migration 0066). Everything reads the session's own
@@ -93,7 +94,7 @@ export async function membershipUpgradeRoute(request: Request, deps: { database:
   const answer = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: NO_STORE });
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
   if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
-  if (user.role !== "player") return answer({ error: "Not allowed." }, 403);
+  if (!can(user, "player.self")) return answer({ error: "Not allowed." }, 403);
   try {
     const result = await requestMembershipUpgrade(deps, user);
     return result.ok ? answer({ ok: true, requestedAt: result.requestedAt }) : answer({ error: result.error }, result.status);
