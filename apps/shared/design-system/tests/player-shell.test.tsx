@@ -98,7 +98,9 @@ test("gradients only in the named brushed and glass recipes (issue #300 replaces
     // PR 3 (the remaining screens): the gold-hairline feedback and Strong fit cards, the brushed "Request this opportunity", the trading-card hero, the metal member card.
     /\.ds-feedback-card$/, /\.ds-opportunity-card\[data-highlight\]$/, /\.ds-opportunity-action:not\(:disabled\)$/, /\.ds-club-card__hero$/, /\.ds-member-card__face$/,
     // Issue #309: the player Profile's rectangular trading card (mockup frame 11), its warm light.
-    /\.ds-trading-card$/];
+    /\.ds-trading-card$/,
+    // Issue #310: the player sign-in screens, the gold-only ambient glow behind the card and the card's player glass (the player glass rule skips .auth-card).
+    /^:root \.auth-screen\.ds-player-theme\[data-theme\] \.auth-signin__body::before$/, /^:root \.auth-screen\.ds-player-theme\[data-theme\] \.auth-card\.ds-glass\.form-card$/];
   assert.ok(recipes.length >= named.length, "every recipe found");
   for (const selector of recipes) assert.ok(named.some(name => name.test(selector)), `a gradient outside the named recipes: ${selector}`);
   const glass = readFileSync(new URL("../src/styles/glass.css", import.meta.url), "utf8");

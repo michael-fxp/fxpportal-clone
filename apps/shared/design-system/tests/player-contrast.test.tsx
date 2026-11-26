@@ -81,7 +81,8 @@ const authCss = readFileSync(new URL("../src/styles/auth.css", import.meta.url),
 const themeCss = readFileSync(new URL("../src/styles/theme.css", import.meta.url), "utf8");
 const parseTokens = (source: string, pattern: RegExp) => Object.fromEntries([...((pattern.exec(source)?.[1] ?? "").matchAll(/--([\w-]+):([^;]+)/g))].map(match => [match[1], match[2].trim()]));
 const glassTokens = parseTokens(glassCss, /\.ds-glass,\.ds-glass-backdrop,\.auth-signin__body\{([^}]*)\}/);
-// The auth screens never sit in the player scope: their dark tokens are the auth block over the shared glass tokens, and --error from the dark root (theme.css).
+// The default auth screen (AuthLayout without playerTheme) is not in the player scope: its dark tokens are the auth block over the shared glass tokens, and --error from the dark root (theme.css).
+// The player sign-in screens (issue #310) are checked at the end of this file, against the player tokens.
 const rootDarkError = /:root\[data-theme=dark\]\{[^}]*--error:(#[0-9a-f]{6})/i.exec(themeCss)?.[1] ?? "";
 const authDarkTokens = { error: rootDarkError, ...glassTokens, ...parseTokens(themeCss, /\[data-theme=dark\] \.auth-screen\{([^}]*)\}/) };
 const authLightTokens = { ink: "#151518", "text-secondary": "#41434a", error: "#a03138", canvas: "#ededf0", ...parseTokens(authCss, /:root:not\(\[data-theme=dark\]\) \.auth-screen\{([^}]*)\}/) };
@@ -882,3 +883,65 @@ test("issue #300: the current tab label on its pill at the pill's brightest poin
   assert.ok(contrast(resolve("brush-ink"), resolve("brush-lo")) >= TEXT, "a brushed done marker's check");
   assert.ok(contrast(resolve("gold-text"), resolve("gold-surface")) >= TEXT, "a chosen tab, option or pill");
 });
+
+// Issue #310: the player sign-in screens (AuthLayout playerTheme). player-theme.css re-points the auth tokens to the player values and the card's glass variables to the player
+// glass, at a specificity that beats the saved-light rules, so the same values hold whether <html> is data-theme="light" or "dark". The worst case is computed for each root:
+// the backdrop glow is gold only, at the player strength, in both (the light glass variables are overridden, checked in player-theme.test.tsx).
+const themeSource = readFileSync(new URL("../src/styles/player-theme.css", import.meta.url), "utf8");
+const playerAuth = Object.fromEntries([...((/:root \.auth-screen\.ds-player-theme\[data-theme\]\{([^}]*)\}/.exec(themeSource)?.[1]) ?? "").matchAll(/--([\w-]+):([^;]+)/g)].map(match => [match[1], match[2].trim()]));
+const playerAuthTokens = (root: "light" | "dark") => ({ ...tokens, ...(root === "light" ? parseTokens(authCss, /:root:not\(\[data-theme=dark\]\) \.auth-screen\{([^}]*)\}/) : parseTokens(themeCss, /\[data-theme=dark\] \.auth-screen\{([^}]*)\}/)), ...playerAuth });
+const authPlayer: [fg: string, bg: string, min: number, what: string][] = [
+  ["ink", "glass", TEXT, "the brand, the card title and field text on the player auth glass"],
+  ["text-secondary", "glass", TEXT, "field labels and the clear button on the glass"],
+  ["muted", "glass", TEXT, "the brand sub-label, the card description, the password toggle and the footnote on the glass"],
+  ["error", "glass", TEXT, "field errors on the glass"],
+  ["gold-text", "glass", TEXT, "links (Forgot password?, Privacy Policy) on the glass"],
+  ["control-line", "glass", UI, "input and secondary button edges on the glass"],
+  ["control-line", "auth-input-bg", UI, "input edges against the input fill"],
+  ["ink", "auth-input-bg", TEXT, "input text"],
+  ["muted", "auth-input-bg", TEXT, "placeholders"],
+  ["focus", "glass", UI, "the focus outline on the glass"],
+  ["focus", "auth-input-bg", UI, "the focus outline on a field"],
+  ["ink", "menu-hover", TEXT, "the password toggle and the clear button on hover"],
+  ["ink", "glass-solid", TEXT, "copy on the solid fallback"],
+  ["muted", "glass-solid", TEXT, "muted copy on the solid fallback"],
+  ["control-line", "glass-solid", UI, "input edges on the solid fallback"],
+  ["urgent", "error-surface", TEXT, "the error alert's title and icon"],
+  ["text-secondary", "error-surface", TEXT, "the error alert's text"],
+  ["positive", "success-surface", TEXT, "the success alert's title and icon"],
+  ["text-secondary", "success-surface", TEXT, "the success alert's text"],
+  ["gold-text", "surface-subtle", TEXT, "the info alert's icon (the #306 rule)"],
+  ["ink", "surface-subtle", TEXT, "the info alert's text"],
+  ["ink", "canvas", TEXT, "the headline on the page (phone, no showcase)"],
+  ["ink", "ink-1", TEXT, "the headline on the showcase panel"],
+  ["text-secondary", "ink-1", TEXT, "the tagline on the showcase panel"],
+  ["muted", "canvas", TEXT, "the footnote and the Privacy Policy line on the page"],
+  ["gold-text", "canvas", TEXT, "the Privacy Policy link on the page"],
+  ["gold-text", "ink-1", TEXT, "the brand sub-label in gold highlight on the card fill"],
+  ["focus", "canvas", UI, "the focus outline on the brand link"],
+];
+for (const root of ["light", "dark"] as const) {
+  const map = playerAuthTokens(root);
+  const pick = (name: string) => resolveFrom(map, name);
+  // The gold glows (full and .6 strength) on the canvas, under the warm tint, under the white sheen.
+  const on = rgb(pick("canvas"));
+  const lit = over(rgb(pick("glow-gold")), Number(map["glow-gold-alpha"]) * 0.6, over(rgb(pick("glow-gold")), Number(map["glow-gold-alpha"]), on));
+  const worst = toHex(over([255, 255, 255], Number(map["sheen-alpha"]), over(rgb(pick("glass-tint")), Number(map["glass-alpha"]), lit)));
+  test(`player auth (<html data-theme="${root}">): the auth tokens resolve to the player values`, () => {
+    for (const name of ["ink", "text-secondary", "muted", "line", "control-line", "focus", "surface", "surface-subtle", "menu-hover", "accent"]) assert.equal(pick(name), resolve(name), `--${name}`);
+    assert.equal(pick("auth-input-bg"), resolve("ink-1"));
+    assert.equal(pick("fxp-night"), resolve("ink-0"));
+  });
+  for (const [fg, bg, min, what] of authPlayer) {
+    test(`player auth (<html data-theme="${root}">): --${fg} on ${bg === "glass" ? "the worst-case player auth glass" : "--" + bg} >= ${min}:1 (${what})`, () => {
+      const ratio = contrast(pick(fg), bg === "glass" ? worst : pick(bg));
+      assert.ok(ratio >= min, `${ratio.toFixed(2)}:1 < ${min}:1`);
+    });
+  }
+  for (const stop of ["brush-hi", "brush-mid", "brush-lo"]) {
+    test(`player auth (<html data-theme="${root}">): the brushed submit label on --${stop} >= 4.5:1`, () => {
+      const ratio = contrast(pick("brush-ink"), pick(stop));
+      assert.ok(ratio >= TEXT, `${ratio.toFixed(2)}:1`);
+    });
+  }
+}

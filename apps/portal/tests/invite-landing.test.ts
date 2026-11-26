@@ -99,6 +99,12 @@ test("the signed-out screen: player tagline, no staff chips, the greeting replac
   assert.ok(html.includes("Jamie, welcome to FUTXPERFORM") && !html.includes("Welcome back"));
   for (const staff of ["Role-based", "Player pipeline", "Approvals", "Payment links", "Closer dashboard", "every role", "auth-features"]) assert.ok(!html.includes(staff), staff);
   assert.ok(render({ page: "Sign in", children: null }).includes("Welcome back"));
+  // Issue #310: every signed-out screen is in the player theme for every visitor (staff too: a route can't tell them apart before sign-in), with no light/dark switch.
+  for (const screen of [html, render({ page: "Sign in", children: null })]) {
+    assert.match(screen, /<main class="auth-screen ds-player-theme" data-theme="dark">/);
+    assert.ok(!/theme-toggle|auth-signin__theme/.test(screen), "no theme switch");
+    assert.ok(screen.includes('<figure class="auth-showcase"><img src="/login-player.webp" alt=""/></figure>'), "the photo panel stays");
+  }
   const mail = playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true });
   assert.ok(mail.text.includes(NEW_FLOW_EXPIRY_NOTE) && /30 days/.test(NEW_FLOW_EXPIRY_NOTE));
 });

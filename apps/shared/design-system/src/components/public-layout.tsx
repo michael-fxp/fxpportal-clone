@@ -4,8 +4,8 @@ import { Logo } from "./logo";
 import { ThemeToggle } from "./theme";
 import { PortalThemeProvider } from "./ui/portal-theme";
 
-/** Portaled layers opened on a player-themed public page carry the player palette, as in the player shell. */
-const PLAYER_PORTAL = { className: "ds-player-menu", theme: "dark" } as const;
+/** Portaled layers opened on a player-themed page (PublicLayout, AuthLayout) carry the player palette, as in the player shell. */
+export const PLAYER_PORTAL = { className: "ds-player-menu", theme: "dark" } as const;
 
 /**
  * Signed-out page frame in the sign-in screen's visual language: cream backdrop (dark canvas in the dark theme), white rounded panel,

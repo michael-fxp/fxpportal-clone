@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { AuthCard, AuthForm, AuthFormLinks, AuthLayout, AuthSwitch, Button, Checkbox, FormField, Input, PasswordField, PublicLayout } from "@fxp/design-system";
+import { Alert, AuthCard, AuthForm, AuthFormLinks, AuthLayout, AuthSwitch, Button, Checkbox, FormField, Input, PasswordField, PublicLayout } from "@fxp/design-system";
 
 const meta = {
   title: "Sign-in",
@@ -40,6 +40,28 @@ export const SignInPage: Story = {
     await expect(canvas.getByLabelText(/Password/)).toHaveAttribute("type", "text");
   },
 };
+
+/** Issue #310: the portal's shared sign-in screens in the player theme, for every visitor: dark only, no light/dark switch, the photo panel kept (the portal passes its photo; Storybook has no copy of it). With the error and success alerts. */
+function PlayerSignIn() {
+  return (
+    <AuthLayout brand="FUTXPERFORM Portal" brandLabel="Sign in" brandHref="#login" title="Welcome back" description="Your pathway starts here." playerTheme>
+      <AuthCard hideTitle title="Sign in">
+        <AuthForm aria-labelledby="auth-title" onSubmit={event => event.preventDefault()}>
+          <FormField label="Email address"><Input name="email" type="email" autoComplete="username" /></FormField>
+          <PasswordField name="password" />
+          <Alert tone="error" title="Couldn’t sign you in">Check your email and password and try again.</Alert>
+          <Button>Sign in</Button>
+          <AuthFormLinks><a href="#forgot">Forgot password?</a><Button type="button" variant="clear">Send me a new link</Button></AuthFormLinks>
+        </AuthForm>
+        <Alert tone="success" title="Password saved">You can now sign in with your new password.</Alert>
+      </AuthCard>
+      <p className="auth-legal"><a href="#privacy">Privacy Policy</a></p>
+    </AuthLayout>
+  );
+}
+
+export const PlayerSignInPage: Story = { name: "AuthLayout (player theme)", render: () => <PlayerSignIn /> };
+export const PlayerSignInPhone: Story = { name: "AuthLayout (player theme) at 390px", parameters: { viewport: { defaultViewport: "mobile2" } }, render: () => <PlayerSignIn /> };
 
 export const PublicPage: Story = {
   name: "PublicLayout",

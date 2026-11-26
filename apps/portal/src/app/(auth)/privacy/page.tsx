@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Privacy Policy · FUTXPERFORM" };
 export default async function Privacy() {
   const contact = privacyContact(await envValue("SUPPORT_CONTACT").catch(() => undefined));
   return (
-    <PublicLayout brandLabel={PRIVACY_TITLE} brandHref="/login">
+    <PublicLayout brandLabel={PRIVACY_TITLE} brandHref="/login" playerTheme>
       <Card className="terms-card">
         <h1>FUTXPERFORM {PRIVACY_TITLE}</h1>
         <p className="muted">Version {PRIVACY_VERSION}</p>

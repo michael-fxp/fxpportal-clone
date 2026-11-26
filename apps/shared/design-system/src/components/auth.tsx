@@ -1,7 +1,9 @@
 import type { FormHTMLAttributes, ReactNode } from "react";
 import { Card } from "./surfaces";
 import { Logo } from "./logo";
+import { PLAYER_PORTAL } from "./public-layout";
 import { ThemeToggle } from "./theme";
+import { PortalThemeProvider } from "./ui/portal-theme";
 import { cx } from "./utils";
 
 export type AuthFeature = { title: string; description: string };
@@ -11,13 +13,15 @@ export type AuthFeature = { title: string; description: string };
  * with the brand (logo and name) above the centred card (footnote under it). `brandLabel` is an optional small second line under the name. `image` is a URL for the framed preview; `features` show as small labelled chips under it. The light/dark switch
  * sits at the top right of the form panel; it needs a ThemeProvider above it, unless `themeToggle` is false. With no saved choice the screen follows the system theme.
  * `hideTitle` keeps the title for screen readers only; the eyebrow and description are optional. Below 1000px the showcase is hidden.
+ * `playerTheme` (issue #310): the player's black-and-gold theme for every visitor, dark only, with no light/dark switch (whatever `themeToggle` says).
  */
-export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title, hideTitle = false, description, features = [], footnote, image, imageAlt = "", themeToggle = true, children }: {
+export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title, hideTitle = false, description, features = [], footnote, image, imageAlt = "", themeToggle = true, playerTheme = false, children }: {
   brand: string; brandLabel?: string; brandHref?: string; eyebrow?: string; title: ReactNode; /** Keep the title for screen readers only. */ hideTitle?: boolean; description?: string;
-  features?: readonly AuthFeature[]; footnote?: ReactNode; image?: string; imageAlt?: string; /** Show the light/dark switch in the form panel. */ themeToggle?: boolean; children: ReactNode;
+  features?: readonly AuthFeature[]; footnote?: ReactNode; image?: string; imageAlt?: string; /** Show the light/dark switch in the form panel. */ themeToggle?: boolean;
+  /** The player theme, dark only, without the light/dark switch (issue #310). */ playerTheme?: boolean; children: ReactNode;
 }) {
-  return (
-    <main className="auth-screen">
+  const screen = (
+    <main className={playerTheme ? "auth-screen ds-player-theme" : "auth-screen"} data-theme={playerTheme ? "dark" : undefined}>
       <section className="auth-intro" aria-labelledby="auth-intro-title">
         <div className="auth-intro-copy">
           {eyebrow && <p className="auth-eyebrow">{eyebrow}</p>}
@@ -41,10 +45,11 @@ export function AuthLayout({ brand, brandLabel, brandHref = "/", eyebrow, title,
         </div>
         {footnote && <p className="auth-footnote">{footnote}</p>}
         {/* Last in the markup so the brand and card come first for screen readers; CSS puts the switch at the top. */}
-        {themeToggle && <div className="auth-signin__theme"><ThemeToggle /></div>}
+        {themeToggle && !playerTheme && <div className="auth-signin__theme"><ThemeToggle /></div>}
       </section>
     </main>
   );
+  return playerTheme ? <PortalThemeProvider value={PLAYER_PORTAL}>{screen}</PortalThemeProvider> : screen;
 }
 
 /** The sign-in card. The logo and eyebrow are optional. Give the form `aria-labelledby="auth-title"` so it is named by the heading. */
