@@ -3,6 +3,7 @@ import type { CvMailResult, CvQueueRow, CvReview, CvSource, CvStatus, CvStoredSt
 import { cvFailedMail, cvReadyMail } from "@/lib/cv-mail";
 import { MailRefusedError, mailAllowed } from "@/lib/mail-guard";
 import { cleanFileName } from "@/lib/receipt";
+import { cvDeletable, cvFileIdOf } from "@/lib/withdrawals";
 import type { AppEnvironment } from "@/lib/version";
 import { prefillCvAnswers, readCvAnswers } from "@/lib/cv-answers";
 import type { Mailer } from "./approval-notice";
@@ -69,7 +70,9 @@ export async function cvSummary(database: D1Database, contactId: string): Promis
   const latest = await database.prepare("SELECT note FROM player_cv_events WHERE contact_id = ? AND note IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<{ note: string }>();
   const version = row.status === "approved" ? (await database.prepare(`SELECT ${cvVersionSql("?")} AS version`).bind(contactId).first<{ version: number }>())?.version ?? 1 : undefined;
   const portal = await portalFlow(database, contactId), ref = row.status === "ready_for_player" && row.file_key ? await cvPdfRef(row.file_key) : undefined;
-  return { status: row.status, source: row.source, note: latest?.note ?? null, hasFile: Boolean(row.file_key), contactId, reviewUrl: row.review_url, ...(version ? { version } : {}), ...(portal ? { portalFlow: true } : {}), ...(ref ? { pdfRef: ref } : {}) };
+  // Issue #163: the file's ID of an own CV the player may still delete, which the delete request sends back.
+  const fileId = cvDeletable({ status: row.status, source: row.source }) ? cvFileIdOf(row.file_key) : undefined;
+  return { status: row.status, source: row.source, note: latest?.note ?? null, hasFile: Boolean(row.file_key), contactId, reviewUrl: row.review_url, ...(version ? { version } : {}), ...(portal ? { portalFlow: true } : {}), ...(ref ? { pdfRef: ref } : {}), ...(fileId ? { fileId } : {}) };
 }
 
 /** The CV form's address for this environment, or "" when unset or not allowed. Never throws: a setting that cannot be read counts as unset. */
@@ -103,7 +106,8 @@ async function applyMove(database: D1Database, move: Move): Promise<boolean> {
   return results[1].meta.changes === 1;
 }
 
-async function ownContact(config: GhlConfig, database: D1Database, account: OwnAccount) {
+/** The signed-in player's contact for a CV action: the work gate, then `resolveOwnContact`; 403 otherwise. */
+export async function ownContact(config: GhlConfig, database: D1Database, account: OwnAccount) {
   // Issue #176: a new-flow player's CV opens only when the first funds are confirmed and the invoice details are in.
   if (!(await workOpenFor(database, account.id))) throw new CvError(WORK_LOCKED_MESSAGE, 403);
   const own = await resolveOwnContact(config, database, account);

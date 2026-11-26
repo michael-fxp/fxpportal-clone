@@ -4,6 +4,7 @@ import { CAPCUT_STATUSES, finalLinkVisible } from "@/lib/video";
 import type { VideoActor, VideoStatus, VideoSubmission } from "@/lib/video";
 import { VideoError } from "./videos";
 import { notHeldSql } from "./held-players";
+import { deletedKeys } from "./deleted-keys";
 
 /**
  * The player's uploaded photos and clips in the private bucket (issue #88), under `videos/<contact id>/`. The upload stores the object with no D1 row: the submission links it.
@@ -84,7 +85,8 @@ export async function storeFootage(files: R2Bucket | undefined, contactId: strin
 
 /** A photo or clip row as the submission stores it: the R2 key of an uploaded file, else null. Every uploaded file must be the player's own and still in the bucket. */
 export type StoredFootage = { photos: { url: string; fileKey: string | null }[]; clips: (VideoSubmission["clips"][number] & { fileKey: string | null })[] };
-export async function resolveFootage(files: Pick<R2Bucket, "head"> | undefined, contactId: string, input: Pick<VideoSubmission, "photos" | "clips">): Promise<StoredFootage> {
+/** Issue #163: with `database`, a file of a deleted CV or withdrawn submission (`deleted_file_keys`) is refused as missing, even if its R2 object is still there. */
+export async function resolveFootage(files: Pick<R2Bucket, "head"> | undefined, contactId: string, input: Pick<VideoSubmission, "photos" | "clips">, database?: D1Database): Promise<StoredFootage> {
   const keyOf = async (url: string) => {
     const id = footageIdOf(url);
     if (!id) return null;
@@ -92,15 +94,23 @@ export async function resolveFootage(files: Pick<R2Bucket, "head"> | undefined, 
     if (!files || !(await files.head(key).catch(() => null))) throw new VideoError(UPLOAD_MESSAGES.gone, 400);
     return key;
   };
-  return {
+  const stored = {
     photos: await Promise.all(input.photos.map(async url => ({ url, fileKey: await keyOf(url) }))),
     clips: await Promise.all(input.clips.map(async clip => ({ ...clip, fileKey: await keyOf(clip.url) }))),
   };
+  const keys = [...stored.photos, ...stored.clips].flatMap(item => (item.fileKey ? [item.fileKey] : []));
+  if (database && (await deletedKeys(database, keys)).size) throw new VideoError(UPLOAD_MESSAGES.gone, 400);
+  return stored;
 }
 
 /** Who may open an uploaded file: the owning player (their own folder), an admin, or the video's assigned editor. Anything else, and anything not of the exact shape, answers 404. */
 export type FootageViewer = { kind: "player"; contactId: string } | { kind: "admin" } | { kind: "editor"; id: string };
+/** Issue #163: a file of a withdrawn submission (`deleted_file_keys`) answers 404 to everyone, even if its R2 delete failed. */
 export async function footageKeyFor(database: D1Database, viewer: FootageViewer, id: string): Promise<string | undefined> {
+  const key = await viewableKey(database, viewer, id);
+  return key && !(await deletedKeys(database, [key])).size ? key : undefined;
+}
+async function viewableKey(database: D1Database, viewer: FootageViewer, id: string): Promise<string | undefined> {
   if (!isFootageId(id)) return undefined;
   if (viewer.kind === "player") {
     // Never a CapCut zip (plan 0094). A final video under `edits/` only through its `final` row of the player's own video, and only once it passed the admin's check.

@@ -13,6 +13,8 @@ import type { PlayerRevision, PlayerRevisionState, PlayerVideo, PlayerVideoCardD
 import { playerDate } from "@/lib/dates";
 import { BoardState, Notice, OpenLink, useBoard, useVideoAction } from "./video-boards";
 import { FootageStrip, footageKind } from "./video-card-modal";
+import { WithdrawButton } from "./withdraw-button";
+import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
 
 /**
  * The player's Video Highlights tab (plan 0091, after plan 0076 PR B's card): a read-only board of the player's one video, in the player's own words.
@@ -567,6 +569,13 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
       {editable
         ? <SubmissionForm video={video} onDone={onDone} partInUrl={partInUrl} />
         : <section className="video-section" aria-label="Your footage"><h3 className="video-section__title">Your footage</h3><FootageStrip photos={video.photos} clips={video.clips} /></section>}
+      {/* Issue #163: before an editor has it, the player can withdraw the submission and send a new one. */}
+      {video.canWithdraw && video.id && (
+        <section className="video-section" aria-label="Withdraw submission">
+          <p>Sent the wrong footage? Withdraw this submission. Its photos and clips are deleted and you can send a new one.</p>
+          <WithdrawButton path="/api/player/video" body={{ id: video.id }} label="Withdraw submission" confirm={VIDEO_WITHDRAW_CONFIRM} onDone={onDone} />
+        </section>
+      )}
       <RevisionHistory revisions={video.revisions} />
       {video.status === "player_review" && (
         <section className="video-section video-card__form" aria-label="Your review">

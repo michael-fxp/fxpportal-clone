@@ -11,6 +11,8 @@ import { pdfModalLinkProps } from "@/lib/cv-opened";
 import { CvPdfModal, CvPdfThumbnail } from "./cv-pdf-modal";
 import { CvSteps } from "./cv-steps";
 import { CvAnswersForm } from "./cv-answers-form";
+import { WithdrawButton } from "./withdraw-button";
+import { CV_DELETE_CONFIRM, cvDeletable } from "@/lib/withdrawals";
 
 const FILE_ROUTE = CV_OWN_FILE;
 
@@ -130,6 +132,12 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 
       {cv?.hasFile && (status === "own_check" || status === "own_failed" || status === "revision_requested") && (
         <div className="cv-card__pdf"><CvPdfThumbnail src={FILE_ROUTE} label={status === "own_check" ? "The CV you uploaded" : "Previous version"} onOpen={openPdf} /></div>
+      )}
+      {/* Issue #163: an own CV the team has not passed can be deleted, then the player starts again from "Add your CV". */}
+      {cvDeletable(cv) && cv?.fileId && (
+        <div className="cv-card__actions">
+          <WithdrawButton path="/api/player/cv" body={{ fileId: cv.fileId }} label="Delete CV" confirm={CV_DELETE_CONFIRM} onDone={onChanged} />
+        </div>
       )}
       {pdfOpen && <CvPdfModal title="Your CV" src={shownFile} copyLink={publicLink || FILE_ROUTE} downloadHref={`${FILE_ROUTE}?download=1`} zoomMenuClassName="ds-player-menu" onClose={() => setPdfOpen(false)} />}
       </Card>

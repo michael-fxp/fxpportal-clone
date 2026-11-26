@@ -53,10 +53,10 @@ export type ActivityRow = {
 };
 /**
  * The sources (issue #275). A new source adds its own key here, a describer in `DESCRIBE` and a source in `server/activity-log.ts` (`ACTIVITY_SOURCES`); nothing else changes.
- * Messaging (#266: message, announcement), fixed prices (#257: price) and privacy requests (#279: privacy) came this way.
+ * Messaging (#266: message, announcement), fixed prices (#257: price), privacy requests (#279: privacy) and player withdrawals (#163: withdrawal) came this way.
  */
 export type ActivitySourceKey = "plan" | "cv" | "video" | "stage" | "opportunity" | "contact" | "submission" | "decision" | "link" | "pause" | "resume" | "edit"
-  | "message" | "announcement" | "price" | "privacy";
+  | "message" | "announcement" | "price" | "privacy" | "withdrawal";
 
 /** One entry as the pages show it. `actor` is a name, "Player" or "System"; `href` the related page. */
 export type LogEntry = { id: string; at: string; type: ActivityType; title: string; tone: StatusTone; actor: string; href?: string; contactId: string | null; playerName: string | null };
@@ -135,6 +135,8 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     return { title, tone: "info", href: "/price-book" };
   },
   privacy: row => (row.kind === "anonymised" ? { title: "Personal data anonymised", tone: "warning", href: "/privacy-requests" } : { title: "Data deletion requested", tone: "warning", href: "/privacy-requests" }),
+  // Issue #163: the player deleted their uploaded CV or withdrew their highlight submission (its upload and status events are deleted with it).
+  withdrawal: row => (row.kind === "cv" ? { title: "Uploaded CV deleted by the player", tone: "warning", href: playerHref(row) } : { title: "Highlight submission withdrawn by the player", tone: "warning", href: playerHref(row) }),
 };
 
 /** Who did it: the account's name (its email when it has none), "Player" for a player or parent account, "System" for no actor or an unknown one. */

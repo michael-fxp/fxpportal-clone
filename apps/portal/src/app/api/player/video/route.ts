@@ -9,8 +9,10 @@ import { cvFiles } from "@/server/cv-routes";
 import { resolveFootage } from "@/server/video-files";
 import { readPlayerVideo, submitPlayerVideo } from "@/server/videos";
 import { parsedBody, videoAnswer } from "@/server/videos-route";
+import { withdrawPlayerVideo } from "@/server/withdrawals";
+import { WITHDRAW_MESSAGES } from "@/lib/withdrawals";
 
-const SUBMIT_RATE_LIMIT = 30;
+const SUBMIT_RATE_LIMIT = 30, WITHDRAW_RATE_LIMIT = 10;
 
 /** The player's card (plan 0076 PR B): an open or finished video, else a GHL video link means complete (decision 5), else the form. */
 export async function GET(request: Request) {
@@ -36,8 +38,21 @@ export async function POST(request: Request) {
     if (videoUnlocked(own.player, await readCv(database, own.contactId), await readPlayerVideo(database, own.contactId, actor.id)) === "cv_required") return videoAnswer({ error: CV_REQUIRED_MESSAGE }, 409);
     // `cv_url` stays a copy of GHL's link; the admin board reads an approved CV from `player_cvs` itself.
     // Uploaded files are looked up in the player's own folder only, so another player's file ID is refused as missing.
-    const stored = { ...input, ...await resolveFootage(await cvFiles(), own.contactId, input) };
+    const stored = { ...input, ...await resolveFootage(await cvFiles(), own.contactId, input, database) };
     await submitPlayerVideo(database, { contactId: own.contactId, name: own.player.name, cvUrl: playerCvLink(own.player), videoUrl: own.player.videoUrl }, actor, stored);
     return videoAnswer({ ok: true });
   }, async (actor, database) => (await withinRateLimit(database, actor.id, Date.now(), "player-video", SUBMIT_RATE_LIMIT) ? undefined : videoAnswer({ error: "Too many attempts. Try again later." }, 429)));
+}
+
+/**
+ * Issue #163: the player withdraws their own submission while it waits on the admin (`admin_review`, `files_missing`, no editor). Body `{ id }` only (strict). The video is
+ * looked up under the session's contact, so another player's ID is a 404. Its photos and clips are deleted; the card then shows the form again. At most 10 an hour.
+ */
+export async function DELETE(request: Request) {
+  return withOwnVideo(request, async (own, actor, database) => {
+    const body = await request.json().catch(() => undefined);
+    if (own.status !== "ready") return videoAnswer({ error: SETTING_UP }, 409);
+    await withdrawPlayerVideo(database, await cvFiles(), own.contactId, actor, body);
+    return videoAnswer({ ok: true });
+  }, async (actor, database) => (await withinRateLimit(database, actor.id, Date.now(), "player-video-withdraw", WITHDRAW_RATE_LIMIT) ? undefined : videoAnswer({ error: WITHDRAW_MESSAGES.tooMany }, 429)));
 }

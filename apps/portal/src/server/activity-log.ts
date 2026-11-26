@@ -63,6 +63,9 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   // Issue #279: a deletion request and its anonymisation.
   { key: "privacy", playerTab: true, sql: `SELECT 'privacy-' || e.id, ${iso("e.at")}, 'privacy', e.kind, 'account', ${contactOfAccount("r.account_id")}, NULL, r.id, e.actor_account_id, '{}'
     FROM deletion_request_events e JOIN deletion_requests r ON r.id = e.request_id` },
+  // Issue #163: a deleted CV or withdrawn highlight submission (the audit row; the deleted rows' own events are gone). The player page shows it through `activityFrom`.
+  { key: "withdrawal", playerTab: false, sql: `SELECT 'withdrawn-' || d.id, ${iso("d.created_at")}, 'withdrawal', d.kind, d.kind, d.contact_id, NULL, d.id, d.actor_account_id, json_object('from', d.from_status)
+    FROM player_asset_deletions d` },
 ];
 
 type Raw = { id: string; at: string; source: ActivitySourceKey; kind: string; type: string; contact_id: string | null; submission_id: string | null; ref_id: string | null; actor_id: string | null; detail_json: string | null;

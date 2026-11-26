@@ -192,7 +192,7 @@ export async function submitExtraClips(deps: { database: D1Database; files: Pick
   const database = deps.database, input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString();
   if (input.feedbackId && !(await database.prepare("SELECT 1 FROM club_feedback WHERE id = ? AND account_id = ?").bind(input.feedbackId, own.accountId).first()))
     throw new MarketError("This feedback was not found.", 404);
-  const { clips } = await resolveFootage(deps.files, own.contactId, { photos: [], clips: input.clips });
+  const { clips } = await resolveFootage(deps.files, own.contactId, { photos: [], clips: input.clips }, database);
   const submission = await newestSubmission(database, own.accountId);
   await database.batch([
     ...clips.map(clip => database.prepare(`INSERT INTO player_extra_clips(id, account_id, contact_id, feedback_id, url, file_key, title, timestamps, duration_seconds, status, created_at)

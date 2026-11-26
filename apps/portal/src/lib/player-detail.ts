@@ -134,6 +134,8 @@ export type ActivityInput = {
   pauses: readonly { id: string; startedAt: string; resumedAt: string | null; reason: string }[];
   /** The player's own uploads (CV file sent for the check, highlight footage sent). Shown to both audiences. */
   uploads?: readonly { id: string; kind: "cv" | "video"; at: string }[];
+  /** Issue #163: an own CV the player deleted, or a highlight submission they withdrew. Shown to both audiences. */
+  withdrawals?: readonly { id: string; kind: "cv" | "video"; at: string }[];
   /** Admin only: edits saved in the Edit player modal and Sync with GHL clicks (audit_events), with who did them. Never in the player's own view. */
   changes?: readonly PlayerChange[];
 };
@@ -169,6 +171,7 @@ export function activityFrom(input: ActivityInput): ActivityEvent[] {
     if (row.resumedAt) events.push({ id: `resumed-${row.id}`, at: row.resumedAt, title: "Unpaused", tone: "success", type: "status" });
   }
   for (const row of input.uploads ?? []) events.push({ id: `upload-${row.id}`, at: row.at, title: row.kind === "cv" ? "CV uploaded" : "Highlight footage sent", tone: "info", type: row.kind });
+  for (const row of input.withdrawals ?? []) events.push({ id: `withdrawn-${row.id}`, at: row.at, title: row.kind === "cv" ? "Uploaded CV deleted by the player" : "Highlight submission withdrawn by the player", tone: "warning", type: row.kind });
   for (const row of input.changes ?? []) events.push({ id: `${row.action}-${row.id}`, at: row.at, title: changeTitle(row), tone: row.action === "synced" ? "neutral" : "info", type: "account" });
   return events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id.localeCompare(a.id));
 }
@@ -246,7 +249,7 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
 /**
  * The page's data as a player may see it (plan 0073), applied on the server because `PlayerDetail` is a client component and everything passed to it reaches the browser.
  * No partners, no raw Program Status (the Players list stays, for the badge), no pause reason, no registration ID, no guardian, and the staff name from the submitter's account name only, never an email.
- * Of the CV (plan 0075): status, source, the latest note and whether a PDF exists. No CV review link, event actors or history.
+ * Of the CV (plan 0075): status, source, the latest note and whether a PDF exists; for an own CV the player may delete, its file ID (issue #163). No CV review link, event actors or history.
  */
 export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null; videoStarted?: boolean }): PlayerDetail {
   const { detail, activityInput, staffName, videoStarted } = source, staff = staffName?.trim() ?? "";
@@ -258,7 +261,7 @@ export function toPlayerView(source: { detail: PlayerDetail; activityInput: Acti
     pause: null,
     guardian: null,
     doneVideoUrl: detail.doneVideoUrl,
-    cv: detail.cv && { status: detail.cv.status, source: detail.cv.source, note: detail.cv.note, hasFile: detail.cv.hasFile, ...(detail.cv.portalFlow ? { portalFlow: true } : {}), ...(detail.cv.pdfRef ? { pdfRef: detail.cv.pdfRef } : {}) },
+    cv: detail.cv && { status: detail.cv.status, source: detail.cv.source, note: detail.cv.note, hasFile: detail.cv.hasFile, ...(detail.cv.portalFlow ? { portalFlow: true } : {}), ...(detail.cv.pdfRef ? { pdfRef: detail.cv.pdfRef } : {}), ...(detail.cv.fileId ? { fileId: detail.cv.fileId } : {}) },
     activity: activityFrom({ ...activityInput, changes: [], submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), decisions: activityInput.decisions.map(row => ({ ...row, actorName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
     nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, cv: detail.cv, videoStarted }),
   };

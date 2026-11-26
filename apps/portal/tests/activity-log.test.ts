@@ -247,3 +247,18 @@ test("merged sources: messages, announcements, fixed prices, privacy requests an
     assert.ok(!JSON.stringify(all).includes("Secret question") && !JSON.stringify(all).includes("Private reply") && !JSON.stringify(all).includes("Hello all"), "message and announcement text stays in Messages");
   } finally { await proxy.dispose(); }
 });
+
+test("issue #163: a deleted CV and a withdrawn highlight submission show on /activity once; the player page lists them through activityFrom, not the sources", async () => {
+  const { proxy, database } = await seeded();
+  const run = (sql: string, ...binds: unknown[]) => database.prepare(sql).bind(...binds).run();
+  try {
+    await run("INSERT INTO player_asset_deletions(id,contact_id,actor_account_id,kind,from_status,snapshot,file_keys,created_at) VALUES ('w1','c1','acc-1','cv','own_check','{}','[]','2026-11-21T09:00:00.000Z')");
+    await run("INSERT INTO player_asset_deletions(id,contact_id,actor_account_id,kind,from_status,snapshot,file_keys,created_at) VALUES ('w2','c1','acc-1','video','admin_review','{}','[]','2026-11-21T10:00:00.000Z')");
+    const all = (await activityPage(database, { from: "2026-11-21", page: 1, size: 25 })).entries;
+    assert.deepEqual(all.map(entry => [entry.title, entry.actor, entry.href, entry.type]), [
+      ["Highlight submission withdrawn by the player", "Player", "/players/c1", "video"],
+      ["Uploaded CV deleted by the player", "Player", "/players/c1", "cv"],
+    ]);
+    assert.ok(!(await playerActivity(database, "c1", ["s1"])).some(entry => entry.id.startsWith("withdrawn-")), "the player page reads withdrawals through activityFrom only");
+  } finally { await proxy.dispose(); }
+});
