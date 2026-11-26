@@ -29,7 +29,7 @@ export const PLAN_KIND_RULES: readonly { type: ActivityType; words: readonly str
   { type: "cv", words: ["cv"] },
   { type: "opportunities", words: ["opportunit", "market", "club_"] },
   { type: "contact", words: ["whatsapp", "email", "mail", "letter", "welcome", "reminder", "contact", "message"] },
-  { type: "account", words: ["login", "password", "account", "invite", "terms", "sign_in"] },
+  { type: "account", words: ["login", "password", "account", "invite", "terms", "sign_in", "parent_"] },
   { type: "payment", words: ["payment", "paid", "pay_", "funds", "proof", "card", "invoice", "instalment", "installment", "split", "vat", "price", "package", "overdue", "offer", "fx", "bank", "receipt", "upgrade", "due"] },
 ];
 export function planKindType(kind: string): ActivityType {
@@ -77,6 +77,10 @@ function planTitle(row: ActivityRow): [string, StatusTone] {
   if (kind === "onboarding_lock_started") return ["Onboarding locked: onboard-by date passed", "warning"];
   if (kind === "onboarding_lock_lifted") return ["Onboarding lock lifted", "success"];
   if (kind === "onboard_reminder_sent") return ["Onboarding reminder sent", "neutral"];
+  // Issue #270: staff invite or remove a parent (the address is never logged).
+  if (kind === "parent_linked") return [detail.status === "active" ? "Parent linked" : "Parent invited", "info"];
+  if (kind === "parent_unlinked") return ["Parent removed", "warning"];
+  if (kind === "parent_flagged") return ["Parent not linked", "warning"];
   if (kind === "vat_decided") return [`VAT decided: ${detail.decision === "vat" ? "VAT" : "no VAT"}`, "info"];
   if (/cleared/.test(kind)) return [kindLabel(kind), "success"];
   if (/fail|declin|refus|overdue|expired|reject/.test(kind)) return [kindLabel(kind), "danger"];

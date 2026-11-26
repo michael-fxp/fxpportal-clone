@@ -217,6 +217,14 @@ test("merged sources: messages, announcements, fixed prices, privacy requests an
     ], "issue #276's onboard-by events come through the plan source");
     await run("DELETE FROM plan_events WHERE id IN ('ob1', 'ob2', 'ob3')");
 
+    for (const [id, at, kind, detail] of [["pa1", "2026-11-20T13:10:00.000Z", "parent_linked", { status: "invited", entered: true }], ["pa2", "2026-11-20T13:20:00.000Z", "parent_unlinked", { parentAccountId: "par-1" }], ["pa3", "2026-11-20T13:30:00.000Z", "parent_flagged", { reason: "player_email" }]] as const)
+      await run("INSERT INTO plan_events(id,submission_id,at,kind,actor_user_id,detail_json) VALUES (?,'s1',?,?,'admin-1',?)", id, at, kind, JSON.stringify(detail));
+    const parents = (await playerActivity(database, "c1", ["s1"])).slice(0, 3);
+    assert.deepEqual(parents.map(entry => [entry.title, entry.tone, entry.type, entry.actor]), [
+      ["Parent not linked", "warning", "account", "Kim Admin"], ["Parent removed", "warning", "account", "Kim Admin"], ["Parent invited", "info", "account", "Kim Admin"],
+    ], "issue #270's parent invite and removal come through the plan source with the staff member");
+    await run("DELETE FROM plan_events WHERE id IN ('pa1', 'pa2', 'pa3')");
+
     const ana = (await playerActivity(database, "c1", ["s1"])).slice(0, 4);
     assert.deepEqual(ana.map(entry => [entry.title, entry.actor, entry.href, entry.type]), [
       ["Opportunity requests locked: instalment overdue", "System", "/approvals/s1", "opportunities"],

@@ -34,6 +34,8 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   const declaredOf = (seq: number) => initial.payments.find(payment => payment.seq === seq && payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt)?.declaredCurrency ?? initial.paymentCurrency;
   const [currency, setCurrency] = useState(declaredOf(1)), [secondCurrency, setSecondCurrency] = useState(declaredOf(initial.second?.seq ?? 2));
   const [linkUrl, setLinkUrl] = useState(""), [linkReason, setLinkReason] = useState(""), [dueReason, setDueReason] = useState("");
+  // Issue #270: the parent staff invite (prefilled with the guardian answer, when there is one).
+  const [parentEmail, setParentEmail] = useState(initial.login.parent?.linked ? "" : initial.login.parent?.email ?? ""), [parentName, setParentName] = useState("");
   const { reviewer } = review;
   // UI refresh: each result shows under the button that caused it (repo rule: alerts below the button), not at the top of the page.
   const notice = (at: Spot) => message?.at === at ? <Alert tone={message.tone} title={message.tone === "error" ? "Not saved" : "Saved"}>{message.text}</Alert> : undefined;
@@ -65,10 +67,12 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     finally { setBusy(false); }
   }
   // Plan 0109, Gap 4: Resend login link (player or parent) and Invite parent. The answer is the updated review; the link itself never reaches the page.
-  async function login(action: "resend_player" | "resend_parent" | "invite_parent") {
+  // Issue #270: Invite parent sends the email and name typed here; Remove parent takes the link away.
+  async function login(action: "resend_player" | "resend_parent" | "invite_parent" | "remove_parent") {
     setBusy(true); setMessage(null);
     try {
-      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
+      const body = action === "invite_parent" ? { action, email: parentEmail, name: parentName } : { action };
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({})) as { review?: PlanReview; message?: string; error?: string };
       if (data.review) setReview(data.review);
       setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at: "login" } : { tone: "error", text: data.error || data.message || "The login link could not be sent. Try again.", at: "login" });
@@ -275,15 +279,23 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
           <h2>Logins</h2>
           <PropertyList aria-label="Logins" labelWidth={160}>
             <PropertyRow label="Player">{accountStatus(review.login.player.status)}</PropertyRow>
-            {review.login.parent && <PropertyRow label="Parent">{review.login.parent.email} · {review.login.parent.linked ? accountStatus(review.login.parent.status) : "Not linked"}</PropertyRow>}
+            {review.login.parent && <PropertyRow label="Parent">{review.login.parent.email ? `${review.login.parent.email} · ` : ""}{review.login.parent.linked ? accountStatus(review.login.parent.status) : "Not linked"}</PropertyRow>}
           </PropertyList>
           {review.login.parent?.flag && <Alert tone="warning" title="Parent not linked">{review.login.parent.flag}</Alert>}
-          {(review.login.player.canResend || review.login.parent?.canResend || review.login.parent?.canInvite) ? (
+          {review.login.parent?.canInvite && (
+            <form className="fxp-stack" aria-label="Invite parent" onSubmit={event => { event.preventDefault(); void login("invite_parent"); }}>
+              <FormField label="Parent email" required><Input name="parentEmail" type="email" value={parentEmail} onChange={event => setParentEmail(event.target.value)} autoComplete="off" /></FormField>
+              <FormField label="Parent name"><Input name="parentName" value={parentName} onChange={event => setParentName(event.target.value)} autoComplete="off" /></FormField>
+              <p className="muted">The parent gets their own login. They see payments, progress, the status, the Acceptance Letter and invoices; never club feedback, messages, requests or CV answers.</p>
+            </form>
+          )}
+          {(review.login.player.canResend || review.login.parent?.canResend || review.login.parent?.canInvite || review.login.parent?.canRemove) ? (
             <ActionStack notice={notice("login")}>
               <ButtonGroup label="Login actions">
                 {review.login.player.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_player")}>Resend login link</ButtonGroupItem>}
                 {review.login.parent?.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_parent")}>Resend parent login link</ButtonGroupItem>}
-                {review.login.parent?.canInvite && <ButtonGroupItem disabled={busy} onClick={() => void login("invite_parent")}>Invite parent</ButtonGroupItem>}
+                {review.login.parent?.canInvite && <ButtonGroupItem disabled={busy || !parentEmail.trim()} onClick={() => void login("invite_parent")}>Invite parent</ButtonGroupItem>}
+                {review.login.parent?.canRemove && <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm("Remove this parent? They stop seeing this player at once. Their login stays for any other child.")) void login("remove_parent"); }}>Remove parent</ButtonGroupItem>}
               </ButtonGroup>
             </ActionStack>
           ) : notice("login")}

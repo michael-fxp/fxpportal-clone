@@ -97,6 +97,8 @@ export function programBlock(facts: Pick<MembershipFacts, "package" | "window1" 
   return { label: packageLabel(facts.package), window1: windowLabel(facts.window1), window2: later ? windowLabel(later) : null };
 }
 
+/** "Invoice INV-000123"; before its number "Invoice, part 2" on a split, else "Invoice". Also the parent's view (issue #270). */
+export const invoiceLabel = (invoice: { number: string | null; seq: number }, parts: number) => invoice.number ? `Invoice ${invoice.number}` : parts > 1 ? `Invoice, part ${invoice.seq}` : "Invoice";
 export const invoiceHref = (paymentId: string) => `/api/player/invoices/${encodeURIComponent(paymentId)}`;
 
 export function membershipView(facts: MembershipFacts): MembershipView {
@@ -109,7 +111,7 @@ export function membershipView(facts: MembershipFacts): MembershipView {
     investment: investmentState(facts),
     invoices: facts.invoices.map(invoice => ({
       paymentId: invoice.paymentId,
-      label: invoice.number ? `Invoice ${invoice.number}` : facts.parts > 1 ? `Invoice, part ${invoice.seq}` : "Invoice",
+      label: invoiceLabel(invoice, facts.parts),
       date: invoice.issuedAt ? playerDate(invoice.issuedAt, facts.zone ?? undefined) : null,
       href: invoiceHref(invoice.paymentId),
     })),

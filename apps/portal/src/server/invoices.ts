@@ -238,12 +238,21 @@ export async function playerInvoicePdf(deps: Pick<FlowDeps, "database" | "files"
   if (!ID.test(paymentId)) return json({ error: "Not found." }, 404);
   try {
     const plan = await playerPlan(deps.database, user.id);
-    const row = plan ? await deps.database.prepare("SELECT pdf_key, invoice_number FROM plan_invoices WHERE payment_id = ? AND submission_id = ? AND pdf_key IS NOT NULL")
-      .bind(paymentId, plan.submission_id).first<{ pdf_key: string; invoice_number: string | null }>() : null;
-    const object = row && deps.files ? await deps.files.get(row.pdf_key) : null;
-    if (!row || !object) return json({ error: "Not found." }, 404);
-    return new Response(object.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${invoiceFileName(row.invoice_number)}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" } });
+    return await planInvoicePdf(deps, plan?.submission_id ?? null, paymentId);
   } catch { log("player_invoice_failed"); return json({ error: "Your invoice could not be opened. Try again." }, 500); }
+}
+
+/**
+ * One plan's issued invoice PDF, or 404 (no plan, an unknown payment id, a payment of another plan or no stored PDF all answer the same). The caller has already decided which plan
+ * the signed-in account may read: the player's own (above) or, issue #270, a linked child's for a parent (`parentInvoicePdf`). Throws on a read failure; the caller answers 500.
+ */
+export async function planInvoicePdf(deps: Pick<FlowDeps, "database" | "files">, submissionId: string | null, paymentId: string): Promise<Response> {
+  if (!submissionId || !ID.test(paymentId)) return json({ error: "Not found." }, 404);
+  const row = await deps.database.prepare("SELECT pdf_key, invoice_number FROM plan_invoices WHERE payment_id = ? AND submission_id = ? AND pdf_key IS NOT NULL")
+    .bind(paymentId, submissionId).first<{ pdf_key: string; invoice_number: string | null }>();
+  const object = row && deps.files ? await deps.files.get(row.pdf_key) : null;
+  if (!row || !object) return json({ error: "Not found." }, 404);
+  return new Response(object.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${invoiceFileName(row.invoice_number)}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" } });
 }
 
 /* ---------- VAT reviewer (decision Q6) ---------- */

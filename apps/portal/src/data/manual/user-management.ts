@@ -167,7 +167,7 @@ export const userManagement: ManualSection = {
     },
     {
       role: "parent", label: roleLabels.parent,
-      summary: "A parent follows the first step of their child. The parent has an own login, never the login of the player.",
+      summary: "A parent follows the payments and the progress of their child. The parent has an own login, never the login of the player.",
       create: [
         "You cannot make a parent account with Invite user.",
         "The portal makes a parent account when a guardian filled in the registration with the new payment flow.",
@@ -176,6 +176,9 @@ export const userManagement: ManualSection = {
         "The portal does not use a parent email that is the email of the player.",
         "In these cases, the registration in Approvals shows the reason. Nothing is linked.",
         "To send the parent setup later, open the registration in Approvals. Click Invite parent.",
+        "To invite a parent for any player, open the registration in Approvals. Type the parent email and, if you know it, the name. Click Invite parent.",
+        "To remove a parent, open the registration in Approvals. Click Remove parent. The parent stops seeing the player at once. The parent account stays.",
+        "The registration log records each invite and each removal with your name. It does not record the email.",
       ],
       resendInvite: [
         "Use this procedure only when the account status is Invited.",
@@ -192,7 +195,13 @@ export const userManagement: ManualSection = {
         "A parent has no workspaces.",
       ],
       deactivate,
-      access: ["A parent sees only the Parent page.", "The Parent page shows the step 1 status of each linked child.", "A parent cannot pay, upload or change data."],
+      access: [
+        "A parent sees only the Parent page.",
+        "For each linked child, the Parent page shows the payment status, the next payment and an overdue payment.",
+        "It also shows the Window ready score or the status stage, the Acceptance Letter and the invoices.",
+        "A parent does not see club feedback, messages, opportunity requests or the CV form answers.",
+        "A parent cannot pay, upload or change data.",
+      ],
     },
   ],
 };

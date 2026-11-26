@@ -25,6 +25,7 @@ import { OFFER_END_TIME, countryZone } from "@/lib/registration";
 import { issueInvitation } from "./player-invite";
 import { getOrMintInvitation, sendLoginLink } from "./login-link";
 import { PARENT_FLAG_TEXT, ensureParentAccount, guardianOf } from "./parent-accounts";
+import type { Guardian } from "./parent-accounts";
 import { NEW_FLOW_INVITE_HOURS } from "@/lib/player-invite-mail";
 import { extendInvitations } from "./invite-landing";
 import type { InviteDeps } from "./player-invite";
@@ -649,18 +650,19 @@ export type ParentSetupOutcome = "letter_sent" | "link_sent" | "linked" | "flagg
  * A refused or flagged parent is recorded (`parent_flagged`, the reason, no address) and done: retrying does not help. Feature switch off: no parent account is made.
  * The parent's own letter email carries the parent's own link (`getOrMintInvitation` on `parent_invite_link`); after Funds received no letter is sent, the parent gets the set-password email.
  */
-export async function setupParent(deps: FlowDeps, submissionId: string, actorId: string | null = null): Promise<{ done: boolean; outcome: ParentSetupOutcome }> {
+export async function setupParent(deps: FlowDeps, submissionId: string, actorId: string | null = null, entered: Guardian | null = null): Promise<{ done: boolean; outcome: ParentSetupOutcome }> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = iso(nowMs);
   const plan = await loadPlan(database, submissionId);
-  const guardian = plan ? guardianOf(plan.answers_json) : null;
+  // Issue #270: staff may invite a parent for any registration with the email they enter (no guardian answer needed); the evidence says so, never the address.
+  const guardian = entered ?? (plan ? guardianOf(plan.answers_json) : null), source = entered ? { entered: true } : {};
   if (!plan || !guardian || !plan.player_account_id) return { done: true, outcome: "no_guardian" };
   if (!(await (deps.flowEnabled ?? (() => newFlowEnabled(database, undefined)))())) {
     await record(deps, submissionId, "parent_flagged", { reason: "flag_off" }, actorId);
     return { done: true, outcome: "flag_off" };
   }
   const parent = await ensureParentAccount(database, { submissionId, playerAccountId: plan.player_account_id, playerEmail: plan.player_email, guardian, newId: deps.newId });
-  if (parent.kind === "refused") { await record(deps, submissionId, "parent_flagged", { reason: parent.reason }, actorId); return { done: true, outcome: "flagged" }; }
-  await record(deps, submissionId, "parent_linked", { status: parent.kind }, actorId);
+  if (parent.kind === "refused") { await record(deps, submissionId, "parent_flagged", { reason: parent.reason, ...source }, actorId); return { done: true, outcome: "flagged" }; }
+  await record(deps, submissionId, "parent_linked", { status: parent.kind, ...source }, actorId);
   if (parent.kind === "active") return { done: true, outcome: "linked" };
   const inviteDeps = inviteDepsOf(deps);
   if (parent.kind === "invited" || plan.funds_received_at) {
@@ -682,6 +684,24 @@ export async function setupParent(deps: FlowDeps, submissionId: string, actorId:
   });
   if (outcome === "held") return { done: false, outcome: "held" };
   return { done: outcome !== "failed", outcome: outcome === "failed" ? "failed" : "letter_sent" };
+}
+
+/**
+ * Issue #270: staff remove a parent's link to this registration's player. In one batch: the `parent_links` row goes, every plan of this player linked to that parent forgets the
+ * parent and their pending set-password link, and `parent_unlinked` is logged on this registration with the staff member (no address). The parent account stays (it may follow
+ * another child); /parent reads the links on every request, so access ends at the parent's next request. False when no parent is linked.
+ */
+export async function unlinkParent(deps: FlowDeps, submissionId: string, actorId: string): Promise<boolean> {
+  const database = deps.database, plan = await loadPlan(database, submissionId);
+  if (!plan?.parent_account_id || !plan.player_account_id) return false;
+  const parentId = plan.parent_account_id, playerId = plan.player_account_id, at = iso((deps.now ?? Date.now)());
+  const [, cleared] = await database.batch([
+    database.prepare("DELETE FROM parent_links WHERE parent_account_id = ? AND player_account_id = ?").bind(parentId, playerId),
+    database.prepare(`UPDATE payment_plans SET parent_account_id = NULL, parent_invite_link = NULL, parent_invite_id = NULL
+      WHERE parent_account_id = ? AND submission_id IN (SELECT id FROM onboarding_submissions WHERE player_account_id = ?)`).bind(parentId, playerId),
+    eventStatement(database, { submissionId, kind: "parent_unlinked", at, actor: actorId, detail: { parentAccountId: parentId }, newId: deps.newId }),
+  ]);
+  return (cleared?.meta.changes ?? 0) > 0;
 }
 
 /** The player account for the plan (created, or the existing player account for that email), linked on the submission. Another role's address is never touched. */
@@ -1241,7 +1261,11 @@ export type PlanReview = {
   login: {
     canSend: boolean;
     player: { status: string | null; canResend: boolean };
-    parent: { email: string; status: string | null; linked: boolean; canResend: boolean; canInvite: boolean; flag: string | null } | null;
+    /**
+     * Null without a guardian email, a linked parent or an admin who can invite. `email`: the linked parent's login, else the guardian answer, else null. Issue #270: `canInvite` no
+     * longer needs a guardian answer (staff enter the email); `canRemove` removes the link (the parent loses access at their next request).
+     */
+    parent: { email: string | null; status: string | null; linked: boolean; canResend: boolean; canInvite: boolean; canRemove: boolean; flag: string | null } | null;
   };
 };
 export type CardLinkView = { id: string; open: boolean; invoiceUrl: string; price: string; reason: string; issuedBy: string; issuedAt: string; cancelledAt: string | null; closedAt: string | null };
@@ -1334,17 +1358,19 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
 /** The logins part of the review (plan 0109). Reads statuses only; never a link. */
 async function loginView(database: D1Database, plan: PlanRow, canSend: boolean, events: readonly { kind: string; detail_json: string }[]): Promise<PlanReview["login"]> {
   const status = (accountId: string | null) => accountId ? database.prepare("SELECT status FROM account WHERE id = ?").bind(accountId).first<{ status: string }>().then(row => row?.status ?? null) : Promise.resolve(null);
-  const [playerStatus, parentStatus] = await Promise.all([status(plan.player_account_id), status(plan.parent_account_id)]);
+  const [playerStatus, parentStatus, parentEmail] = await Promise.all([status(plan.player_account_id), status(plan.parent_account_id),
+    plan.parent_account_id ? database.prepare("SELECT email FROM account WHERE id = ?").bind(plan.parent_account_id).first<{ email: string }>().then(row => row?.email ?? null) : Promise.resolve(null)]);
   const open = plan.status !== "rejected", guardian = guardianOf(plan.answers_json);
-  const flagged = [...events].reverse().find(event => event.kind === "parent_flagged" || event.kind === "parent_linked");
+  const flagged = [...events].reverse().find(event => event.kind === "parent_flagged" || event.kind === "parent_linked" || event.kind === "parent_unlinked");
   let flag: string | null = null;
   if (flagged?.kind === "parent_flagged") { try { const reason = (JSON.parse(flagged.detail_json) as { reason?: string }).reason; flag = reason && reason in PARENT_FLAG_TEXT ? PARENT_FLAG_TEXT[reason as keyof typeof PARENT_FLAG_TEXT] : null; } catch { flag = null; } }
   return {
     canSend,
     player: { status: playerStatus, canResend: canSend && open && playerStatus === "invited" },
-    parent: guardian ? {
-      email: guardian.email, status: parentStatus, linked: !!plan.parent_account_id,
-      canResend: canSend && open && !!plan.parent_account_id && parentStatus === "invited", canInvite: canSend && open && !plan.parent_account_id, flag: plan.parent_account_id ? null : flag,
+    parent: guardian || plan.parent_account_id || (canSend && open && plan.player_account_id) ? {
+      email: parentEmail ?? guardian?.email ?? null, status: parentStatus, linked: !!plan.parent_account_id,
+      canResend: canSend && open && !!plan.parent_account_id && parentStatus === "invited", canInvite: canSend && open && !plan.parent_account_id && !!plan.player_account_id,
+      canRemove: canSend && !!plan.parent_account_id, flag: plan.parent_account_id ? null : flag,
     } : null,
   };
 }

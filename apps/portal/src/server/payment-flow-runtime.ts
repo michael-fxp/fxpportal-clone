@@ -62,3 +62,8 @@ export async function sessionUser(request: Request) {
   const { getAuth } = await import("./auth");
   return (await (await getAuth()).api.getSession({ headers: request.headers }))?.user ?? null;
 }
+/** Issue #270: the signed-in parent of a parent-only route (/api/parent/...). Every other route uses `sessionUser`, which sees no session for a parent. */
+export async function parentSessionUser(request: Request) {
+  const { getAuth } = await import("./auth");
+  return (await (await getAuth()).api.getSession({ headers: request.headers, allowParent: true }))?.user ?? null;
+}

@@ -21,8 +21,8 @@ type UpgradeRow = { requested_at: string };
 const upgradeRequest = (database: D1Database, submissionId: string) =>
   database.prepare("SELECT requested_at FROM membership_upgrade_requests WHERE submission_id = ?").bind(submissionId).first<UpgradeRow>();
 
-/** The split facts: how many parts, how many recorded in full and the part now payable (`secondPayment`, the payment screen's own reading). */
-async function partsOf(database: D1Database, plan: PlanRow) {
+/** The split facts (also the parent's view, issue #270): how many parts, how many recorded in full and the part now payable (`secondPayment`, the payment screen's own reading). */
+export async function partsOf(database: D1Database, plan: PlanRow) {
   if (!hasSecondPayment(plan)) return { split: false, parts: 1, paidParts: 1, next: null };
   const parts = scheduleOf(plan)?.length ?? 2;
   // Fully paid (#186: club outreach starts once every part is recorded).
