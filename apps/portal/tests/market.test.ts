@@ -65,7 +65,7 @@ test("stage changes are dated history; the player's Market shows them, the marke
     assert.equal(market.unpaidLine, null);
     assert.deepEqual(market.timeline.map(item => item.date), ["2 Dec", "4 Dec", "Now", "", ""]);
     const html = renderToStaticMarkup(createElement(PlayerMarketView, { market }));
-    assert.match(html, /<p class="ds-market-header__eyebrow">Your market<\/p><h1 class="ds-market-header__title">In discussions<\/h1>/);
+    assert.match(html, /<p class="ds-market-header__eyebrow">Your market<\/p><h1 class="ds-market-header__title ds-display">In discussions<\/h1>/); // issue #300: the display title
     assert.match(html, /Profile live<\/span><span class="ds-stage-timeline__date">2 Dec/);
     assert.match(html, /We add the markets we work for you here./, "no markets: a short line, not a blank space");
   } finally { await proxy.dispose(); }

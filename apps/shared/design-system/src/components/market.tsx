@@ -12,7 +12,7 @@ export function MarketHeader({ eyebrow, title, className }: { eyebrow: string; t
   return (
     <header className={cx("ds-market-header", className)}>
       <p className="ds-market-header__eyebrow">{eyebrow}</p>
-      <h1 className="ds-market-header__title">{title}</h1>
+      <h1 className="ds-market-header__title ds-display">{title}</h1>
     </header>
   );
 }

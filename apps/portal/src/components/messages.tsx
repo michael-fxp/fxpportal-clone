@@ -83,7 +83,7 @@ export function PlayerMessagesView({ initial }: { initial: PlayerMessages }) {
   const end = useBottom(data.messages.length);
   return (
     <div className="admin-grid ds-messages-page">
-      <h1 className="ds-messages-page__title">Messages</h1>
+      <h1 className="ds-messages-page__title ds-display">Messages</h1>
       {data.announcements.length > 0 && (
         <section aria-label="Announcements" className="ds-messages-page__announcements">
           {data.announcements.map(item => <AnnouncementCard key={item.id} body={item.body} time={messageTime(item.createdAt, zone)} dateTime={item.createdAt} unread={!item.read} />)}

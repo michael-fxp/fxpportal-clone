@@ -1,5 +1,8 @@
 /* Portal issue #233: the paid player's Membership page (Premium Directions screen 12): the member card, its facts and the documents. Player shell colours. */
 .ds-member-card{display:grid;gap:var(--space-2);padding:var(--space-5,24px) var(--space-4);border:1px solid var(--fxp-gold,#c9a050);background:var(--canvas,#000)}
+.ds-member-card__face{display:grid;gap:var(--space-2);min-width:0}
+.ds-member-facts__positive{display:inline-flex;align-items:center;gap:6px}
+.ds-member-facts__positive>svg{flex:none;color:var(--success)}
 .ds-member-card__eyebrow{margin:0;font-size:13px;font-weight:500;letter-spacing:.22em;text-transform:uppercase;color:var(--fxp-gold,#c9a050)}
 .ds-member-card .ds-member-card__name,.ds-player-shell .ds-member-card .ds-member-card__name{margin:0;font-size:clamp(24px,7.5vw,32px);font-weight:800;line-height:1.05;text-transform:uppercase;color:var(--ink)}
 .ds-member-card__id{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-2);margin:0}

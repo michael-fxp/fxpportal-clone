@@ -205,6 +205,102 @@
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-action-card__button:focus-visible{outline:2px solid var(--ink-0);outline-offset:3px}
 /* screens:paid-journey end */
 
+/* screens:remaining. Issue #300 PR 3: CV, Highlights, Live, Market, Opportunities, Profile and Membership, plus the screens built only from the shared pieces. The same rules:
+   one solid or brushed-gold element per screen (its main action), highlights as hairlines, washes and outlines, red only for urgency and green only for a positive status,
+   each with a dot or an icon. Portal-only classes are in the portal's globals.css. */
+
+/* 5 CV and 6 Highlights: a 2px step bar under the step card's progress row (done gold, the current step half filled), gold checks on the facts found in an uploaded CV,
+   step numbers as condensed gold numerals (Geist Mono), mono figures on the upload counts. The disabled submit keeps the warm-grey disabled colours (above). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-progress-disclosure__bar{display:block;margin:var(--space-1) 0 var(--space-2)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-progress-disclosure[data-state=open] .ds-progress-disclosure__bar{margin-bottom:var(--space-3)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-check-chips__chip{border-color:var(--line);background:var(--ink-1);font-size:12px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-check-chips__chip>svg{color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-alert .ds-check-chips{margin:var(--space-2) 0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .progress-step__marker{font-family:"Geist Mono",var(--font-mono);font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-progress-disclosure__count{font-family:"Geist Mono",var(--font-mono);font-size:.9em;letter-spacing:-.02em}
+
+/* 7 Live: the "Onboarding complete" eyebrow in the positive green with a dot (the brushed ring and the gold glow are the completion moment's, above). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-completion__eyebrow--positive{display:inline-flex;align-items:center;gap:var(--space-2);color:var(--positive)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-completion .ds-completion__title.ds-display{letter-spacing:-.035em}
+
+/* 9 Market: a display title and mono eyebrows; the timeline in gold up to the current stage (an outlined gold-highlight marker with a soft ring, not a solid dot);
+   countries as small stamps (a hairline frame with a dashed inner edge); the feedback card with a gold hairline and a gold light from the top. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) :is(.ds-market-header__eyebrow,.ds-feedback-card__eyebrow){font-family:"Geist Mono",var(--font-mono);font-size:12px;letter-spacing:.18em;color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-market .ds-market-cards .ds-market-cards__title{font-family:"Geist Mono",var(--font-mono);font-size:12px;letter-spacing:.18em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-market-header .ds-market-header__title.ds-display{font-size:clamp(28px,8.5vw,34px);line-height:.98;letter-spacing:-.035em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stage-timeline__item[data-state=done]:not(:last-child)::after{background:var(--accent)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stage-timeline__item:not([data-state=done]):not(:last-child)::after{background:var(--ink-3)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stage-timeline__item[data-state=current] .ds-stage-timeline__dot{border-color:var(--gold-text);background:var(--ink-0);box-shadow:inset 0 0 0 3px var(--ink-0),inset 0 0 0 8px var(--gold-text),0 0 0 4px rgb(198 160 90 / .15)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stage-timeline__item[data-state=current] .ds-stage-timeline__name{color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stage-timeline__item[data-state=future]{color:var(--dim)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stage-timeline__item[data-state=future] .ds-stage-timeline__dot{border-color:var(--control-line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-stage-timeline__date{font-family:"Geist Mono",var(--font-mono);font-size:13px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-market-card{position:relative;border:0;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--hairline-gold);outline:1px dashed rgb(214 182 118 / .3);outline-offset:-5px;padding:var(--space-3) calc(var(--space-3) + 2px)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-market-card__country{font-size:14px;letter-spacing:-.01em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-market-card__level{font-size:12px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-feedback-card{border:0;border-radius:var(--card-radius);
+  background:radial-gradient(120% 80% at 50% -20%,rgb(198 160 90 / .16),transparent 65%),var(--grain),rgb(var(--glass-rgb) / var(--glass-alpha));box-shadow:inset 0 0 0 1px rgb(214 182 118 / .32),inset 0 1px 0 rgb(255 236 190 / .14),0 2px 8px rgb(0 0 0 / .18)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-feedback-card__link{color:var(--gold-text)}
+
+/* 10 Opportunities: display card titles; the Strong fit card with a gold hairline and a gold light from the top, its badge outlined green with a dot; other badges outlined
+   (never solid gold); "Request this opportunity" brushed like the primary button; the club's response deadline in red with a dot. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-card{border:0;border-radius:var(--card-radius);background:var(--surface);box-shadow:inset 0 0 0 1px var(--glass-edge),inset 0 1px 0 var(--glass-top)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-card[data-highlight]{background:radial-gradient(120% 80% at 50% -20%,rgb(198 160 90 / .16),transparent 65%),var(--grain),var(--surface);box-shadow:inset 0 0 0 1px rgb(214 182 118 / .32),inset 0 1px 0 rgb(255 236 190 / .14),0 2px 8px rgb(0 0 0 / .18)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-card .ds-opportunity-card__title.ds-display{font-size:19px;letter-spacing:-.02em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-card__view{color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-badge{display:inline-flex;align-items:center;gap:6px;border-radius:4px;font-family:"Geist Mono",var(--font-mono);font-weight:500;letter-spacing:.08em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-badge[data-tone=gold]{background:var(--gold-wash);color:var(--gold-text);box-shadow:inset 0 0 0 1px var(--accent)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-badge[data-tone=muted]{border:0;color:var(--text-secondary);box-shadow:inset 0 0 0 1px var(--control-line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-badge[data-tone=positive]{background:var(--positive-wash);color:var(--positive);box-shadow:inset 0 0 0 1px rgb(61 214 140 / .55)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-requirement-chips__chip{border-color:var(--line);border-radius:4px;background:var(--ink-1);font-size:13px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-action{gap:var(--space-2);min-height:48px;border-radius:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:800}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-action:not(:disabled){position:relative;overflow:hidden;isolation:isolate;border:1px solid transparent;color:var(--brush-ink);
+  background:linear-gradient(180deg,rgb(255 250 235 / .16),rgb(255 250 235 / 0) 50%) padding-box,var(--grain) padding-box,var(--brush) padding-box,var(--brush-rim) border-box;
+  box-shadow:inset 0 1px 0 rgb(255 244 214 / .55),inset 0 -2px 3px rgb(60 40 10 / .3),0 1px 3px rgb(0 0 0 / .25)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-action:not(:disabled):active{transform:translateY(1px);box-shadow:inset 0 2px 5px rgb(60 40 10 / .45),0 1px 0 rgb(0 0 0 / .4)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-action:focus-visible{outline:2px solid var(--gold-text);outline-offset:3px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunity-action:disabled{border:1px solid var(--btn-disabled-line);background:var(--btn-disabled-bg);color:var(--btn-disabled-ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunities__note>svg{flex:none;vertical-align:-3px;color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunities__deadline{display:inline-flex;align-items:center;gap:6px;color:var(--urgent)}
+
+/* 11 Profile: the club card's hero as a trading card (a warm light behind the shield, a gold hairline), the shield on the player tokens instead of its teal palette,
+   the position code as a brushed tag, and the Target tile highlighted (gold hairline, title in gold highlight). The public /card page has no player scope: unchanged. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-card__eyebrow{font-family:"Geist Mono",var(--font-mono);font-size:12px;letter-spacing:.18em;color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-card__hero{padding:var(--space-4) var(--space-3);border-radius:var(--inner-radius);background:radial-gradient(70% 80% at 75% 35%,rgb(42 35 24),var(--ink-1) 65%);box-shadow:inset 0 0 0 1px var(--hairline-gold),inset 0 1px 0 rgb(255 236 190 / .08)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-shield-card{--shield-bg:var(--ink-1);--shield-plate:var(--ink-2);--shield-rim:var(--ink-3);--shield-edge:var(--gold-low);--shield-seam:var(--line);--shield-silhouette:#2d2820;--shield-ink:var(--ink);--shield-country:var(--text-secondary);--shield-divider:var(--gold-low);--shield-pitch-line:var(--muted);--shield-accent:var(--accent)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-shield-card__pos-code{width:auto;padding:3px 6px;border-radius:4px;background:var(--brush);color:var(--brush-ink);font-weight:800;box-shadow:inset 0 1px 0 rgb(255 244 214 / .5)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-tile{border-color:var(--line);background:var(--ink-1)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-tile__label{font-family:"Geist Mono",var(--font-mono);color:var(--muted)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-tile[data-highlight]{border-color:transparent;background:var(--gold-wash);box-shadow:inset 0 0 0 1px rgb(214 182 118 / .28)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-tile[data-highlight] :is(.ds-club-tile__label,.ds-club-tile__title){color:var(--gold-text)}
+
+/* 12 Membership: the member card's face as a metal card (a dark brushed plate, fine diagonal lines, a gold hairline and a top highlight), the number and date as embossed
+   tracking; "Paid in full" in the positive green with its check-circle. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-card{gap:var(--space-3);padding:0;border:0;background:transparent}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-card__face{position:relative;overflow:hidden;gap:var(--space-3);min-height:180px;padding:18px;border-radius:12px;
+  background:repeating-linear-gradient(115deg,rgb(255 255 255 / .012) 0 2px,transparent 2px 6px),linear-gradient(140deg,rgb(34 29 21) 0%,rgb(20 18 16) 45%,rgb(13 12 10) 100%);
+  box-shadow:inset 0 0 0 1px var(--hairline-gold),inset 0 1px 0 rgb(227 200 143 / .15),0 16px 40px rgb(0 0 0 / .5)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-card__eyebrow{font-family:"Geist Mono",var(--font-mono);font-size:12px;letter-spacing:.18em;color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-card .ds-member-card__name.ds-display{margin-top:auto;font-size:26px;letter-spacing:-.035em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-card__id :is(dt,dd),:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-card__id div:last-child dd{font-family:"Geist Mono",var(--font-mono);font-size:11px;font-weight:500;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);text-shadow:0 1px 0 rgb(255 240 215 / .08),0 -1px 0 rgb(0 0 0 / .7)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-card__id dd.fxp-figure{color:var(--text-secondary)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-facts{padding:0 var(--space-1)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-facts__row:first-child{border-top:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-facts__row dd[data-tone=positive]{color:var(--positive)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-member-facts__positive>svg{color:var(--positive)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-document-link a{border-color:var(--line);border-radius:var(--inner-radius);background:var(--surface)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-document-link a>svg:first-child{color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-document-link a:hover{border-color:var(--accent)}
+/* The upgrade offer (Membership "Your next move"): mono eyebrow, a gold hairline on a gold wash (the brushed button stays the one solid gold). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-upgrade__eyebrow{font-family:"Geist Mono",var(--font-mono);font-weight:500;letter-spacing:.18em}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-upgrade__offer{border-color:transparent;border-radius:var(--inner-radius);background:var(--gold-wash);box-shadow:inset 0 0 0 1px rgb(214 182 118 / .28)}
+/* Screens built from the shared pieces only (Agreement, wizard steps, Messages, Notifications, Settings, the card payment link, the Parent view): display page titles.
+   The Notifications page is shared with staff, so its title takes the display type here, inside the player frame, with no markup change. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-messages-page .ds-messages-page__title.ds-display{font-size:clamp(28px,8.5vw,34px);font-weight:800}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .fxp-notices-page__head>h1{font-family:var(--font);font-size:clamp(28px,8.5vw,34px);font-weight:800;text-transform:uppercase;letter-spacing:-.035em;line-height:1}
+.public-screen.ds-player-theme .public-main h1.ds-display{font-size:clamp(28px,8.5vw,36px)}
+/* screens:remaining end */
+
 /* PublicLayout playerTheme (the agreement and the card payment link): the warm page, a glass card without the white frame, the brand label and footnote in the player colours. */
 .public-screen.ds-player-theme{background:var(--canvas);color:var(--ink)}
 .public-screen.ds-player-theme .public-brand{color:var(--ink)}

@@ -36,7 +36,7 @@ export function ReadinessHomeView({ readiness, plan, countdown }: { readiness: R
 /** Pack screen 07, once (decision 3): "Onboarding complete / You are live to clubs", the window line, the three lines and "Enter the portal" to Home. A split not fully paid adds one line (decision 4). */
 export function YouAreLiveView({ plan }: { plan: ReadinessPlan | null }) {
   return (
-    <CompletionScreen eyebrow="Onboarding complete" title="You are live to clubs" line={liveLine(plan?.window ?? null)} note={plan && !plan.fullyPaid ? LIVE_UNPAID_LINE : undefined}
-      items={LIVE_LINES} action={<a className={buttonClass()} href={HOME}>Enter the portal</a>} />
+    <CompletionScreen eyebrow="Onboarding complete" eyebrowTone="positive" title="You are live to clubs" line={liveLine(plan?.window ?? null)} note={plan && !plan.fullyPaid ? LIVE_UNPAID_LINE : undefined}
+      items={LIVE_LINES} action={<a className={buttonClass()} href={HOME}><ButtonIcon name="door-open" motion="nudge" />Enter the portal</a>} />
   );
 }

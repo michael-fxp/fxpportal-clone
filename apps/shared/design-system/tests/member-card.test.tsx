@@ -7,7 +7,8 @@ import { DocumentLink, DocumentList, MemberCard, MemberFacts } from "../src/comp
 
 test("the member card shows the name as the page heading, the member number and the since line", () => {
   const html = renderToStaticMarkup(createElement(MemberCard, { name: "Pay Funds", number: "FXP-QAFUND", since: "Member since 22/11/2026" }));
-  assert.match(html, /^<section class="ds-member-card" aria-label="Member: Pay Funds"><p class="ds-member-card__eyebrow">Member<\/p><h1 class="ds-member-card__name">Pay Funds<\/h1>/);
+  // Issue #300: the eyebrow, name and id sit in the card's face (the metal card in the player frame); the name takes the display type.
+  assert.match(html, /^<section class="ds-member-card" aria-label="Member: Pay Funds"><div class="ds-member-card__face"><p class="ds-member-card__eyebrow">Member<\/p><h1 class="ds-member-card__name ds-display">Pay Funds<\/h1>/);
   assert.match(html, /<dt>Member number<\/dt><dd class="fxp-figure">FXP-QAFUND<\/dd>/);
   assert.match(html, /<dd>Member since 22\/11\/2026<\/dd>/);
 });
@@ -17,6 +18,9 @@ test("facts are label and value rows with an optional detail line", () => {
   assert.match(html, /^<dl class="ds-member-facts" aria-label="Your program">/);
   assert.match(html, /<dt>Program<\/dt><dd>One Window<\/dd>/);
   assert.match(html, /<dd>Part 1 of 2 paid<span class="ds-member-facts__detail">Next: €1,250.00<\/span><\/dd>/);
+  // Issue #300: a positive fact (Paid in full) carries a check-circle, so the green is never the only signal.
+  const paid = renderToStaticMarkup(createElement(MemberFacts, { label: "Your program", facts: [{ label: "Investment", value: "Paid in full", tone: "positive" }] }));
+  assert.match(paid, /<dd data-tone="positive"><span class="ds-member-facts__positive"><svg [^>]*aria-hidden="true"[\s\S]*<\/svg>Paid in full<\/span><\/dd>/);
 });
 
 test("a document link opens its href (a new tab when asked); the list shows its note", () => {

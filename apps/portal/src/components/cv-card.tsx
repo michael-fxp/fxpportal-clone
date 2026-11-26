@@ -62,7 +62,7 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
     // Issue #171 (owner): one card, full width and left aligned: the CV progress as its flush head, then the work for the player.
     <div className="cv-card--player">
       <Card className="cv-card__main">
-      <ProgressStepsDisclosure className="cv-card__progress" flush="head" orientation="vertical" label="CV progress" {...cvProgress(status, cv?.source ?? "generated", "player")} />
+      <ProgressStepsDisclosure className="cv-card__progress" flush="head" orientation="vertical" bar label="CV progress" {...cvProgress(status, cv?.source ?? "generated", "player")} />
 
       {oldLink && status !== "approved" && (
         <div className="cv-card__actions">

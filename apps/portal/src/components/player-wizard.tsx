@@ -101,7 +101,7 @@ function VideoStep({ detail, step, onChanged, extraClips }: { detail?: Detail; s
       {/* Owner, 18 Nov, and #171: the CV Upload layout. One card, full width and left aligned: the video progress as its flush head, then the work for the player. */}
       <div className="video-step">
         <Card className="video-step__main">
-          <ProgressStepsDisclosure className="video-step__progress" flush="head" orientation="vertical" label="Video progress" {...videoProgress(status, step.phase === "done")} />
+          <ProgressStepsDisclosure className="video-step__progress" flush="head" orientation="vertical" bar label="Video progress" {...videoProgress(status, step.phase === "done")} />
           <PlayerVideoStep onChanged={onChanged} />
         </Card>
         {/* Issue #230: opened from a club feedback card's "Upload extra clips". */}
@@ -214,7 +214,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
     // The player's Home (issue #143): the wizard sits inside the portal shell; its step list is at the top of the sidebar (PlayerSidebarSteps), so the main area shows only the step's content.
     <WizardLayout embedded className="player-wizard">
       <WizardPanel key={step.id} title={step.title} description={DESCRIPTIONS[step.id]} headerHidden wide={wide}
-        action={next && <Button type="button" onClick={() => onSelect(next)}>Continue</Button>}>
+        action={next && <Button type="button" icon="arrow-circle-right" motion="nudge" onClick={() => onSelect(next)}>Continue</Button>}>
         {body}
       </WizardPanel>
     </WizardLayout>

@@ -91,3 +91,8 @@
 /* Head of a card (`flush="head"`): the row first in the card, the card's full-width inner divider under it, as the journey sits in the player card. */
 .ds-progress-disclosure--head{margin:0 calc(-1 * var(--card-pad,var(--space-4)));padding:0 var(--card-pad,var(--space-4)) var(--card-gap,var(--space-3));border-bottom:1px solid var(--line)}
 @media(prefers-reduced-motion:reduce){.ds-progress-disclosure__caret{transition:none}}
+/* Issue #300: the step bar under a disclosure row and the found chips are drawn inside the player frame only (player-theme.css); elsewhere the bar is not shown. */
+.ds-progress-disclosure__bar{display:none}
+.ds-check-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.ds-check-chips__chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:4px;font-size:13px;line-height:1.3;color:var(--ink)}
+.ds-check-chips__chip>svg{flex:none;color:var(--success)}

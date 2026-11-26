@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CountryPicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_PROMPT, CV_TYPE_LABEL, checkCvFile } from "@/lib/cv";
 import { CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS } from "@/lib/cv-answers";
 import type { CvAnswers } from "@/lib/cv-answers";
@@ -220,10 +220,11 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       {imported && (
         <Alert tone="info" title="Check the details from your CV">
           <p>{cvImportedNotice(imported.filled)}</p>
+          <CheckChips label="Found in your CV" items={imported.filled.map(field => CV_IMPORT_LABEL[field])} />
           {stillNeeded.length > 0 && <p>Still needed: {stillNeeded.join(", ")}.</p>}
           {imported.filled.length > 0 && (
             <ActionGroup label="Details from your CV">
-              <Button type="button" size="small" icon="check" disabled={locked} onClick={() => void keepImported()}>Save these answers</Button>
+              <Button type="button" size="small" variant="secondary" icon="check" disabled={locked} onClick={() => void keepImported()}>Save these answers</Button>
               <Button type="button" size="small" variant="secondary" disabled={locked} onClick={() => void load()}>Clear the filled details</Button>
             </ActionGroup>
           )}
@@ -337,7 +338,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       </Accordion>
       {loaded.editable && (
         <div className="cv-card__actions">
-          <Button type="button" icon="paper-plane" loading={sending} onClick={() => void send()}>Send to team</Button>
+          <Button type="button" icon="sparkle" motion="twinkle" loading={sending} onClick={() => void send()}>Send to team</Button>
           {status && <span className="muted" role="status" aria-live="polite">{status}</span>}
         </div>
       )}

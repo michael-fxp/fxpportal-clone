@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Checkbox, Icon, MarketHeader, OpportunityBadge, OpportunityCard, OpportunityList, PillTabs, opportunityActionClass } from "@fxp/design-system";
+import { Alert, Button, ButtonIcon, Checkbox, Icon, MarketHeader, StatusDot, OpportunityBadge, OpportunityCard, OpportunityList, PillTabs, opportunityActionClass } from "@fxp/design-system";
 import { LOCK_ACTION, MISMATCH_NOTICE, pausedLine } from "@/lib/opportunities";
 import type { LiveOpportunityCard } from "@/lib/opportunities";
 import { failureMessage } from "@/lib/http";
@@ -33,11 +33,11 @@ function RequestAction({ card, paused }: { card: LiveOpportunityCard; /** Paused
     } catch { setError("We could not reach the server. Try again."); }
     finally { setBusy(false); }
   }
-  if (!confirming) return <button type="button" className={opportunityActionClass} onClick={() => setConfirming(true)}>Request this opportunity</button>;
+  if (!confirming) return <button type="button" className={opportunityActionClass} onClick={() => setConfirming(true)}><ButtonIcon name="paper-plane" motion="fly" />Request this opportunity</button>;
   return (
     <>
       <Checkbox label="I meet the requirements" checked={ticked} onChange={event => setTicked(event.target.checked)} />
-      <button type="button" className={opportunityActionClass} disabled={!ticked || busy} onClick={() => void send()}>{busy ? "Sending…" : "Send request"}</button>
+      <button type="button" className={opportunityActionClass} disabled={!ticked || busy} onClick={() => void send()}><ButtonIcon name="paper-plane" motion="fly" />{busy ? "Sending…" : "Send request"}</button>
       {error && <Alert tone="error">{error}</Alert>}
     </>
   );
@@ -66,7 +66,7 @@ function RespondAction({ request }: { request: RequestedCard }) {
   }
   return (
     <>
-      <p className="ds-opportunities__note"><Icon name="clock" size={16} /> {RESPOND_LINE} <strong suppressHydrationWarning>{timeLeft(deadline, now)}</strong></p>
+      <p className="ds-opportunities__note"><Icon name="clock" size={16} /> {RESPOND_LINE} <strong className="ds-opportunities__deadline" suppressHydrationWarning><StatusDot tone="urgent" />{timeLeft(deadline, now)}</strong></p>
       <div className="fxp-row">
         <Button icon="check" disabled={over || !!busy} onClick={() => void send("interested")}>{busy === "interested" ? "Saving…" : "Interested"}</Button>
         <Button variant="secondary" icon="close" disabled={over || !!busy} onClick={() => void send("not_interested")}>{busy === "not_interested" ? "Saving…" : "Not interested"}</Button>
@@ -110,13 +110,13 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits" }: { data: P
           : <OpportunityList label={tab === "fits" ? "Fits me" : "All"} empty={EMPTY[tab]}>
             {cards.map((card, index) => (
               <OpportunityCard key={card.id} title={card.title} detail={card.detail} chips={card.chips} open={isOpen(card.id, index)} onView={() => setOpenId(card.id)}
-                badge={card.strong ? <OpportunityBadge>Strong fit</OpportunityBadge> : undefined}>
+                highlight={card.strong} badge={card.strong ? <OpportunityBadge tone="positive">Strong fit</OpportunityBadge> : undefined}>
                 <RequestAction card={card} paused={data.pause.paused || data.lock.locked} />
               </OpportunityCard>
             ))}
           </OpportunityList>}
       </div>
-      <p className="ds-opportunities__note">{MISMATCH_NOTICE}</p>
+      <p className="ds-opportunities__note"><Icon name="info" size={16} /> {MISMATCH_NOTICE}</p>
     </div>
   );
 }

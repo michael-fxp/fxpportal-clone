@@ -11,7 +11,7 @@ import { cx } from "./utils";
 /** One fact under the shield ("Height", "183 cm"). An empty value shows the card's `emptyText`. */
 export type ClubCardFact = { label: string; value?: ReactNode };
 /** One of the tiles under the card (Now, Target, Passport): an eyebrow, a headline and an optional second line. An empty headline shows `emptyText`. */
-export type ClubCardTile = { label: string; icon?: IconName; title?: ReactNode; detail?: ReactNode };
+export type ClubCardTile = { label: string; icon?: IconName; title?: ReactNode; detail?: ReactNode; /** Issue #300: a gold hairline and the title in gold highlight (Target, on the player's own card). */ highlight?: boolean };
 
 const blank = (value: ReactNode) => value === undefined || value === null || value === false || value === "";
 
@@ -44,7 +44,7 @@ export function ClubCard({ heading, name, position, country, flag, avatar, facts
       {tiles && tiles.length > 0 && (
         <ul className="ds-club-card__tiles">
           {tiles.map(tile => (
-            <li key={tile.label} className="ds-club-tile">
+            <li key={tile.label} className="ds-club-tile" data-highlight={tile.highlight ? "" : undefined}>
               <span className="ds-club-tile__label">{tile.icon && <Icon name={tile.icon} size={16} />}{tile.label}</span>
               <span className="ds-club-tile__title">{blank(tile.title) ? empty : tile.title}</span>
               {!blank(tile.detail) && <span className="ds-club-tile__detail">{tile.detail}</span>}

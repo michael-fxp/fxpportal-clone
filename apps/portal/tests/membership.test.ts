@@ -74,7 +74,7 @@ test("the member card view: member number is the payment reference, since the fu
 
 test("the page markup: documents with the Player Agreement and the empty invoice line; the upgrade card says the price is to be confirmed, and Request sent once asked", () => {
   const html = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView(FACTS), invoicing: true }));
-  assert.match(html, /<h1 class="ds-member-card__name">Pay Funds<\/h1>/);
+  assert.match(html, /<h1 class="ds-member-card__name ds-display">Pay Funds<\/h1>/); // issue #300: the display name on the metal card face
   assert.match(html, /FXP-QAFUND/);
   assert.match(html, /Member since 22\/11\/2026/);
   assert.match(html, /href="\/player\/agreement"/);

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { StatusDot } from "./status-badge";
 import { cx } from "./utils";
 
 /**
@@ -8,7 +9,8 @@ import { cx } from "./utils";
  * - `OpportunityCard`: "COUNTRY · DIVISION" over "Position · Kind · Timing", a badge on the right (STRONG FIT, or a request status), requirement chips and the action
  *   when open; closed, it shows the lines and a "View" button that opens it.
  * - `RequirementChips`: the outlined chips ("Age 19 to 24", "Non EU ok", "Semi pro").
- * - `OpportunityBadge`: gold (Strong fit) or muted (a status).
+ * - `OpportunityBadge`: gold (Strong fit) or muted (a status). Issue #300: `positive` is an outlined green badge with a dot (Strong fit in the player frame); there the gold
+ *   badge is outlined, never solid.
  * - `opportunityActionClass`: the full-width gold button ("Request this opportunity").
  */
 export type PillTab<T extends string> = { value: T; label: string };
@@ -25,8 +27,8 @@ export function PillTabs<T extends string>({ tabs, value, onChange, label, idPre
   );
 }
 
-export function OpportunityBadge({ children, tone = "gold", className }: { children: ReactNode; tone?: "gold" | "muted"; className?: string }) {
-  return <span className={cx("ds-opportunity-badge", className)} data-tone={tone}>{children}</span>;
+export function OpportunityBadge({ children, tone = "gold", className }: { children: ReactNode; tone?: "gold" | "muted" | "positive"; className?: string }) {
+  return <span className={cx("ds-opportunity-badge", className)} data-tone={tone}>{tone === "positive" && <StatusDot tone="positive" />}{children}</span>;
 }
 
 export function RequirementChips({ chips, label = "Requirements", className }: { chips: readonly string[]; label?: string; className?: string }) {
@@ -34,14 +36,16 @@ export function RequirementChips({ chips, label = "Requirements", className }: {
   return <ul className={cx("ds-requirement-chips", className)} aria-label={label}>{chips.map(chip => <li key={chip} className="ds-requirement-chips__chip">{chip}</li>)}</ul>;
 }
 
-export function OpportunityCard({ title, detail, badge, chips = [], open = true, onView, viewLabel = "View", children, className }: {
-  title: string; detail?: string; badge?: ReactNode; chips?: readonly string[]; open?: boolean; onView?: () => void; viewLabel?: string; children?: ReactNode; className?: string;
+export function OpportunityCard({ title, detail, badge, chips = [], open = true, onView, viewLabel = "View", highlight = false, children, className }: {
+  title: string; detail?: string; badge?: ReactNode; chips?: readonly string[]; open?: boolean; onView?: () => void; viewLabel?: string;
+  /** Issue #300: a gold hairline and a soft gold light from the top (the Strong fit card), styled inside the player frame. */
+  highlight?: boolean; children?: ReactNode; className?: string;
 }) {
   return (
-    <article className={cx("ds-opportunity-card", className)} data-open={open ? "" : undefined} aria-label={title}>
+    <article className={cx("ds-opportunity-card", className)} data-open={open ? "" : undefined} data-highlight={highlight ? "" : undefined} aria-label={title}>
       <header className="ds-opportunity-card__head">
         <div className="ds-opportunity-card__lines">
-          <h2 className="ds-opportunity-card__title">{title}</h2>
+          <h2 className="ds-opportunity-card__title ds-display">{title}</h2>
           {detail ? <p className="ds-opportunity-card__detail">{detail}</p> : null}
         </div>
         {open ? badge ?? null : onView ? <button type="button" className="ds-opportunity-card__view" onClick={onView} aria-label={`${viewLabel} ${title}`}>{viewLabel}</button> : badge ?? null}

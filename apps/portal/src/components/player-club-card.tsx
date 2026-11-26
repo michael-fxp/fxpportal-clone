@@ -1,4 +1,4 @@
-import { Avatar, ClubCard, ClubHighlight, Icon, ShareLinkButton, buttonClass } from "@fxp/design-system";
+import { Avatar, ButtonIcon, ClubCard, ClubHighlight, Icon, ShareLinkButton, buttonClass } from "@fxp/design-system";
 import type { ClubCardTile } from "@fxp/design-system";
 import { NOT_RECORDED } from "@/lib/player-detail";
 import type { ClubCardData, CvDownload } from "@/lib/club-card";
@@ -30,7 +30,7 @@ export function PlayerClubCard({ card, audience, contactHref, download, shareUrl
     : null;
   const tiles: ClubCardTile[] = [
     { label: "Now", icon: "t-shirt", title: card.now.club, detail: card.now.level },
-    { label: "Target", icon: "target", title: card.target.level, detail: card.target.regions.join(", ") },
+    { label: "Target", icon: "target", title: card.target.level, detail: card.target.regions.join(", "), highlight: player || undefined },
     { label: "Passport", icon: "globe", title: card.passport.region, detail: flags },
   ];
   const avatar = card.photoUrl ?? (avatarSeed ? <Avatar name={card.name || "Player"} seed={avatarSeed} art="player" decorative /> : undefined);
@@ -38,7 +38,7 @@ export function PlayerClubCard({ card, audience, contactHref, download, shareUrl
   const actions = (
     <>
       {contactHref && <a className={buttonClass({ variant: player ? "secondary" : "primary" })} href={contactHref} target="_blank" rel="noopener noreferrer"><Icon name={contactHref.startsWith("mailto:") ? "mail" : "whatsapp"} size={18} />Contact via FXP</a>}
-      {player && download?.state === "ready" && <a className={buttonClass()} href={download.href} download><Icon name="download" size={18} />Download CV</a>}
+      {player && download?.state === "ready" && <a className={buttonClass()} href={download.href} download><ButtonIcon name="download" motion="drop" size="large" />Download CV</a>}
       {player && download?.state === "disabled" && (
         <div>
           <button type="button" className={buttonClass()} disabled aria-describedby="club-card-cv-reason"><Icon name="download" size={18} />Download CV</button>

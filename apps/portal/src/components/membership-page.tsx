@@ -23,7 +23,7 @@ function UpgradeRequest({ requested }: { requested: boolean }) {
     {!requested && <Alert tone="success">{MEMBERSHIP_COPY.requestSentLine}</Alert>}
   </>;
   return <>
-    <Button type="button" disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : MEMBERSHIP_COPY.upgradeButton}</Button>
+    <Button type="button" icon="crown" motion="zap" disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : MEMBERSHIP_COPY.upgradeButton}</Button>
     {error && <Alert tone="error">{error}</Alert>}
   </>;
 }
@@ -38,7 +38,7 @@ export function MembershipPageView({ view, invoicing }: { view: MembershipView; 
     { label: MEMBERSHIP_COPY.program, value: view.program.label },
     { label: MEMBERSHIP_COPY.window1, value: view.program.window1 },
     ...(view.program.window2 ? [{ label: MEMBERSHIP_COPY.window2, value: view.program.window2 }] : []),
-    { label: MEMBERSHIP_COPY.investment, value: view.investment.label, detail: view.investment.next ?? undefined },
+    { label: MEMBERSHIP_COPY.investment, value: view.investment.label, detail: view.investment.next ?? undefined, tone: view.investment.next === null ? "positive" : undefined },
   ];
   return (
     <div className="ds-home membership-page">

@@ -176,7 +176,7 @@ test("progress: a brushed ring (flat gold outside the scope), brushed done marke
 test("one solid-gold rule: the next-step icon tile is outlined; locks are a thin, muted lock-simple", () => {
   assert.match(styles("player-shell"), /\.ds-next-card__icon\{[^}]*background:var\(--gold-surface,#272117\);color:var\(--gold-text,#e3c88f\);box-shadow:inset 0 0 0 1px var\(--accent,#c6a05a\)\}/);
   for (const [prelude, body] of [...rules(theme), ...rules(styles("player-shell"))]) {
-    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|progress-step--complete|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch|ds-completion__mark::before/.test(prelude)) continue; // the completion mark: a 2px brushed ring, masked to its edge (PR 2)
+    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|progress-step--complete|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch|ds-completion__mark::before|ds-shield-card__pos-code|ds-stage-timeline__item\[data-state=done\]/.test(prelude)) continue; // the completion mark: a 2px brushed ring, masked to its edge (PR 2); the Profile's brushed position tag (PR 3, the PRD's screen 11); the Market timeline's 2px connector, gold up to the current stage (PR 3)
     assert.ok(!/(^|;)background(-color)?:var\(--(fxp-gold|accent|action|brush)\)/.test(body), `solid gold outside the main action: ${prelude}`);
   }
   const tile = renderToStaticMarkup(h(LockedTile, { icon: "film", title: "Highlights", line: "Your best moments", onOpen: () => undefined }));
@@ -297,5 +297,52 @@ test("PR 2: the screens' styles: one brushed surface on Home with a dark button,
   assert.match(css, /\.upload-component \.fxp-dropzone:not\(\.is-dragover,\.is-error\)\{border-style:dashed;border-color:var\(--gold-low\)/);
   assert.match(css, /\.ds-video-card__tile\{[^}]*background:var\(--gold-wash\)/, "the video tile is outlined, not solid gold");
   assert.match(css, /\.ds-result--expired \.ds-result__icon\{[^}]*color:var\(--muted\)/, "a muted lock on the released screen");
+});
+// ds-allow-hardcode:end
+
+// ds-allow-hardcode:start. PR 3 (the remaining screens): the props the screens use and their scoped styles.
+test("PR 3: Live's green eyebrow with a dot; the 2px step bar under a step card's row; the found chips; a positive member fact", async () => {
+  const { CompletionScreen, ProgressStepsDisclosure, CheckChips, MemberFacts } = await import("../src/components");
+  const live = renderToStaticMarkup(h(CompletionScreen, { eyebrow: "Onboarding complete", eyebrowTone: "positive", title: "You are live to clubs", action: h("a", { href: "/" }, "Enter") }));
+  assert.match(live, /<p class="ds-completion__eyebrow ds-completion__eyebrow--positive"><span class="ds-status-dot ds-status-dot--positive" aria-hidden="true"><\/span>Onboarding complete<\/p>/);
+  assert.match(live, /class="ds-completion__title ds-display"/);
+  assert.match(renderToStaticMarkup(h(CompletionScreen, { eyebrow: "x", title: "y", action: null })), /<p class="ds-completion__eyebrow">x<\/p>/, "no tone, no dot");
+  const steps = [{ title: "A" }, { title: "B" }, { title: "C" }, { title: "D" }];
+  const bar = renderToStaticMarkup(h(ProgressStepsDisclosure, { steps, current: 1, label: "CV progress", bar: true, defaultOpen: false }));
+  assert.match(bar, /<\/button><span class="ds-progress-disclosure__bar" aria-hidden="true"><div class="ds-step-bar" role="img" aria-label="Step 2 of 4"><span class="ds-step-bar__step" data-state="done"><\/span><span class="ds-step-bar__step" data-state="current"><\/span><span class="ds-step-bar__step" data-state="todo"><\/span>/);
+  assert.match(renderToStaticMarkup(h(ProgressStepsDisclosure, { steps, current: 4, label: "x", bar: true, defaultOpen: false })), /(<span class="ds-step-bar__step" data-state="done"><\/span>){4}<\/div>/, "all done: every segment gold");
+  assert.doesNotMatch(renderToStaticMarkup(h(ProgressStepsDisclosure, { steps, current: 1, label: "x", defaultOpen: false })), /ds-step-bar/, "no bar unless asked");
+  const chips = renderToStaticMarkup(h(CheckChips, { label: "Found in your CV", items: ["Date of birth", "Height"] }));
+  assert.match(chips, /^<ul class="ds-check-chips" aria-label="Found in your CV"><li class="ds-check-chips__chip"><svg [^>]*aria-hidden="true"[\s\S]*?<\/svg>Date of birth<\/li>/);
+  assert.equal(renderToStaticMarkup(h(CheckChips, { label: "x", items: [] })), "");
+  assert.match(renderToStaticMarkup(h(MemberFacts, { label: "x", facts: [{ label: "Investment", value: "Paid in full", tone: "positive" }] })), /<dd data-tone="positive"><span class="ds-member-facts__positive"><svg/);
+});
+
+test("PR 3: opportunity badges are outlined (Strong fit green with a dot); the Strong fit card is highlighted; the club card's Target tile can be", async () => {
+  const { OpportunityBadge, OpportunityCard, ClubCard } = await import("../src/components");
+  assert.equal(renderToStaticMarkup(h(OpportunityBadge, { tone: "positive" }, "Strong fit")), '<span class="ds-opportunity-badge" data-tone="positive"><span class="ds-status-dot ds-status-dot--positive" aria-hidden="true"></span>Strong fit</span>');
+  assert.equal(renderToStaticMarkup(h(OpportunityBadge, null, "Sent")), '<span class="ds-opportunity-badge" data-tone="gold">Sent</span>');
+  assert.match(renderToStaticMarkup(h(OpportunityCard, { title: "Sweden", highlight: true })), /<article class="ds-opportunity-card" data-open="" data-highlight="" aria-label="Sweden"><header class="ds-opportunity-card__head"><div class="ds-opportunity-card__lines"><h2 class="ds-opportunity-card__title ds-display">Sweden<\/h2>/);
+  assert.doesNotMatch(renderToStaticMarkup(h(OpportunityCard, { title: "Poland" })), /data-highlight/);
+  const card = renderToStaticMarkup(h(ClubCard, { name: "Ana", facts: [], tiles: [{ label: "Now", title: "Club" }, { label: "Target", title: "Semi pro", highlight: true }] }));
+  assert.match(card, /<li class="ds-club-tile">[\s\S]*Now/);
+  assert.match(card, /<li class="ds-club-tile" data-highlight="">[\s\S]*Target/);
+  const css = bare(theme);
+  assert.match(css, /\.ds-opportunity-badge\[data-tone=gold\]\{background:var\(--gold-wash\);color:var\(--gold-text\);box-shadow:inset 0 0 0 1px var\(--accent\)\}/, "the gold badge is outlined, not solid");
+  assert.match(css, /\.ds-opportunity-badge\[data-tone=positive\]\{background:var\(--positive-wash\);color:var\(--positive\)/);
+});
+
+test("PR 3: the screens' styles: timeline gold to the current stage, stamp countries, the shield on the player tokens, a metal member card, Paid in full green", () => {
+  const css = bare(theme);
+  assert.match(css, /\.ds-stage-timeline__item\[data-state=done\]:not\(:last-child\)::after\{background:var\(--accent\)\}/);
+  assert.match(css, /\.ds-stage-timeline__item\[data-state=current\] \.ds-stage-timeline__dot\{border-color:var\(--gold-text\);background:var\(--ink-0\)/, "the current marker is outlined, not solid gold");
+  assert.match(css, /\.ds-market-card\{[^}]*outline:1px dashed/);
+  assert.match(css, /\.ds-shield-card\{--shield-bg:var\(--ink-1\);[^}]*--shield-accent:var\(--accent\)\}/, "no teal in the player frame");
+  assert.match(styles("player-shield-card"), /--shield-bg:#121e23/, "outside the frame (the public card) the shield is unchanged");
+  assert.match(css, /\.ds-member-card__face\{[^}]*repeating-linear-gradient\(115deg/);
+  assert.match(css, /\.ds-member-facts__row dd\[data-tone=positive\]\{color:var\(--positive\)\}/);
+  assert.match(css, /\.ds-completion__eyebrow--positive\{[^}]*color:var\(--positive\)\}/);
+  assert.match(css, /\.ds-opportunity-action:disabled\{border:1px solid var\(--btn-disabled-line\);background:var\(--btn-disabled-bg\);color:var\(--btn-disabled-ink\)\}/, "warm-grey disabled, never gold");
+  assert.match(styles("progress-steps"), /\.ds-progress-disclosure__bar\{display:none\}/, "the bar shows only in the player frame");
 });
 // ds-allow-hardcode:end
