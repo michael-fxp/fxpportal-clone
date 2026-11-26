@@ -31,8 +31,9 @@ function UpgradeRequest({ requested }: { requested: boolean }) {
 /**
  * Issue #233 (Premium Directions screen 12): the paid player's Membership page: the member card with the program and investment, the documents (Player Agreement and the
  * player's own issued invoices) and, for a One Window member, "Your next move" with the Two Window upgrade request at the provisional comeback price.
+ * Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server. Off, the empty documents line says FXP will send the invoice.
  */
-export function MembershipPageView({ view }: { view: MembershipView }) {
+export function MembershipPageView({ view, invoicing }: { view: MembershipView; invoicing: boolean }) {
   const facts: MemberFact[] = [
     { label: MEMBERSHIP_COPY.program, value: view.program.label },
     { label: MEMBERSHIP_COPY.window1, value: view.program.window1 },
@@ -45,7 +46,7 @@ export function MembershipPageView({ view }: { view: MembershipView }) {
         <MemberFacts label="Your program" facts={facts} />
       </MemberCard>
       <HomeSection title={MEMBERSHIP_COPY.documents}>
-        <DocumentList label={MEMBERSHIP_COPY.documents} note={view.invoices.length ? undefined : MEMBERSHIP_COPY.noInvoice}>
+        <DocumentList label={MEMBERSHIP_COPY.documents} note={view.invoices.length ? undefined : invoicing ? MEMBERSHIP_COPY.noInvoice : MEMBERSHIP_COPY.noInvoiceOff}>
           <DocumentLink href="/player/agreement" icon="file-text" title={MEMBERSHIP_COPY.agreement} line={MEMBERSHIP_COPY.agreementLine} />
           {view.invoices.map(invoice => <DocumentLink key={invoice.paymentId} href={invoice.href} icon="receipt" title={invoice.label} line={invoice.date ?? undefined} newTab />)}
         </DocumentList>

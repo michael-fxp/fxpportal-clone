@@ -14,6 +14,7 @@ import { OnboardingSteps } from "./onboarding-steps";
 import { OfferTimeFields } from "./letter-setup-section";
 import { emptySetup } from "@/lib/payment-plan";
 import { recipientLabel } from "@/lib/email-alerts";
+import { STAFF_NO_INVOICE_OFF, STAFF_NO_INVOICE_ON, parentInviteLine } from "@/lib/invoice";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
@@ -24,7 +25,8 @@ const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
  * A new-flow registration at /approvals/[id] (plan 0108): the setup, the split approval, the proofs (Proof checked, Reject proof), Record payment and Funds received, the evidence log
  * and its export. Actions show only for a funds reviewer (Head of Ops, Lore); the server checks the permission on every request. Each action answers the updated review.
  */
-export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
+/** Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server; off, the Invoices card says "Invoicing is off". */
+export function PaymentPlanReview({ initial, invoicing }: { initial: PlanReview; invoicing: boolean }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
@@ -286,7 +288,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             <form className="fxp-stack" aria-label="Invite parent" onSubmit={event => { event.preventDefault(); void login("invite_parent"); }}>
               <FormField label="Parent email" required><Input name="parentEmail" type="email" value={parentEmail} onChange={event => setParentEmail(event.target.value)} autoComplete="off" /></FormField>
               <FormField label="Parent name"><Input name="parentName" value={parentName} onChange={event => setParentName(event.target.value)} autoComplete="off" /></FormField>
-              <p className="muted">The parent gets their own login. They see payments, progress, the status, the Acceptance Letter and invoices; never club feedback, messages, requests or CV answers.</p>
+              <p className="muted">{parentInviteLine(invoicing)}</p>
             </form>
           )}
           {(review.login.player.canResend || review.login.parent?.canResend || review.login.parent?.canInvite || review.login.parent?.canRemove) ? (
@@ -409,7 +411,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
                 : "Not sent yet. The player sees the invoice details screen after the payment."}</PropertyRow>
             </PropertyList>
             {review.vat.state === "potential" && !review.vat.decision && <p className="muted">A Potential VAT offer. Its invoices wait for the VAT reviewer&apos;s tick in Approvals, VAT tab.</p>}
-            {review.invoices.length === 0 && <p className="muted">No invoice yet. One is made for each confirmed receipt: the first payment at Funds received, a second payment when it is recorded.</p>}
+            {review.invoices.length === 0 && <p className="muted">{invoicing ? STAFF_NO_INVOICE_ON : STAFF_NO_INVOICE_OFF}</p>}
             {review.invoices.map(invoice => (
               <div key={invoice.paymentId} className="plan-review__payment">
                 <p><strong>{invoice.seq === 1 ? "First payment" : "Second payment"}</strong> · {invoice.amount} · <StatusBadge tone={invoice.status === "issued" ? "success" : invoice.status === "failed" || invoice.status === "void_pending" ? "warning" : "info"}>{invoice.statusLabel}</StatusBadge></p>

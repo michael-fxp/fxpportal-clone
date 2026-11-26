@@ -6,6 +6,7 @@ import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { isFundsReviewer, planReview } from "@/server/payment-flow";
 import { flowDeps } from "@/server/payment-flow-runtime";
+import { invoicingOn } from "@/server/zoho-books";
 import { ContactLog } from "@/components/contact-log";
 import { canSeeContactLog, contactLogEntries } from "@/server/contact-log";
 
@@ -24,6 +25,7 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   const review = await planReview(database, id, { id: user.id, reviewer, owner: user.role === "admin" ? undefined : user.id, admin: user.role === "admin" && user.status === "active" }, { zone: (await flowDeps()).zone });
   // Issue #181: the contact log (WhatsApp taps and staff notes) under both the new-flow and the v1 detail, for admins and the closer who onboarded the player.
   const log = await canSeeContactLog(database, user, id) ? <ContactLog id={id} initial={await contactLogEntries(database, id)} /> : null;
-  if (review) return <><PaymentPlanReview initial={review} />{log}</>;
+  // Issue #285: the invoice copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
+  if (review) return <><PaymentPlanReview initial={review} invoicing={await invoicingOn()} />{log}</>;
   return <><PlayerApprovalDetail id={id} />{log}</>;
 }

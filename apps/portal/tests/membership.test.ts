@@ -73,19 +73,22 @@ test("the member card view: member number is the payment reference, since the fu
 });
 
 test("the page markup: documents with the Player Agreement and the empty invoice line; the upgrade card says the price is to be confirmed, and Request sent once asked", () => {
-  const html = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView(FACTS) }));
+  const html = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView(FACTS), invoicing: true }));
   assert.match(html, /<h1 class="ds-member-card__name">Pay Funds<\/h1>/);
   assert.match(html, /FXP-QAFUND/);
   assert.match(html, /Member since 22\/11\/2026/);
   assert.match(html, /href="\/player\/agreement"/);
   assert.match(html, new RegExp(MEMBERSHIP_COPY.noInvoice));
+  // Issue #285: with ZOHO_BOOKS_ENABLED off, the empty line does not promise an issued invoice.
+  const off = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView(FACTS), invoicing: false }));
+  assert.match(off, new RegExp(MEMBERSHIP_COPY.noInvoiceOff)); assert.doesNotMatch(off, new RegExp(MEMBERSHIP_COPY.noInvoice));
   assert.match(html, /€1,600.00/);
   assert.match(html, /Price to be confirmed/);
   assert.match(html, new RegExp(`>${MEMBERSHIP_COPY.upgradeButton}<`));
-  const sent = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView({ ...FACTS, upgradeRequestedAt: "2026-11-24T09:00:00.000Z" }) }));
+  const sent = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView({ ...FACTS, upgradeRequestedAt: "2026-11-24T09:00:00.000Z" }), invoicing: true }));
   assert.match(sent, new RegExp(`disabled="" type="button">${MEMBERSHIP_COPY.requestSent}<`));
   assert.doesNotMatch(sent, new RegExp(`>${MEMBERSHIP_COPY.upgradeButton}<`));
-  const two = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView({ ...FACTS, package: "two_window" }) }));
+  const two = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView({ ...FACTS, package: "two_window" }), invoicing: true }));
   assert.doesNotMatch(two, /ds-upgrade/, "Two Window: no next move card");
   assert.match(two, /Summer 2027/);
 });

@@ -108,7 +108,7 @@ test("VAT state in SQL: the stored state first, then the EU-home answer (issue #
 });
 
 test("the compulsory screen (UI): the title, every field and the exact tick; no skip and no close; CV and footage locked until the funds are confirmed", () => {
-  const html = renderToStaticMarkup(createElement(InvoiceDetailsScreen, { prefill: { legalName: "Pat Payer", email: "pat@example.test", country: "US" } }));
+  const html = renderToStaticMarkup(createElement(InvoiceDetailsScreen, { prefill: { legalName: "Pat Payer", email: "pat@example.test", country: "US" }, invoicing: true }));
   assert.ok(html.includes(INVOICE_SCREEN_TITLE));
   for (const label of ["Full legal name", "Street address", "City", "Postcode", "Country", "Invoice email"]) assert.ok(html.includes(label), label);
   assert.ok(html.includes(INVOICE_CONFIRM_TEXT), "the tick, verbatim");

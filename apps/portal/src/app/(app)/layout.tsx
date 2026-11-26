@@ -23,6 +23,7 @@ import { invoicePrefill } from "@/server/invoice-details";
 import { INVOICE_DETAILS_GATE } from "@/lib/invoice";
 import { ownContacts } from "@/server/own-contacts";
 import { envValue } from "@/server/runtime-env";
+import { invoicingOn } from "@/server/zoho-books";
 import { playerNav } from "@/lib/player-stage";
 import { playerIsLive } from "@/server/player-stage";
 import { canUseInbox } from "@/lib/messages";
@@ -45,6 +46,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const home = deps && screen ? await unpaidHome(deps, current.user, await ownPlayerProfile(), screen).catch(() => null) : null;
   // Issue #176: after the payment, the compulsory invoice details screen, in place of any page, until it is sent (no skip, no close).
   const invoice = gate === INVOICE_DETAILS_GATE ? await invoicePrefill(await db(), current.user.id) : null;
+  // Issue #285: its copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
+  const invoicing = invoice ? await invoicingOn() : false;
   const locked = !!screen || !!invoice;
   const { user } = current, collapsed = (await cookies()).get("fxp_sidebar")?.value === "1";
   // The approvals badge is the admins' work queue: it is not counted for closers, who can open the queue read only (plan 0053).
@@ -61,7 +64,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : user.role === "player" ? playerNav(live, playerMessages) : buildNav(user, { pendingApprovals, unreadMessages });
   const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : null;
   const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} /> : payment
-    : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} /></PlayerPaymentStep> : children;
+    : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : children;
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
   // Issue #181: the contacts card (closer and FXP Support) is part of the player frame, so it shows on every player screen, before payment (the gate) and after. A failure only hides it.
   if (usesPlayerShell(user.role)) {

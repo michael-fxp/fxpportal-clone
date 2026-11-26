@@ -22,6 +22,8 @@ export const MEMBERSHIP_COPY = {
   agreement: "Player Agreement",
   agreementLine: "Your Acceptance Letter and the Terms of Service",
   noInvoice: "Your invoice shows here once it is issued.",
+  /** Issue #285: the empty line while ZOHO_BOOKS_ENABLED is off (no invoice is issued in the portal). */
+  noInvoiceOff: "FXP will send your invoice.",
   nextMove: "Your next move",
   upgradeTitle: "Upgrade to Two Window",
   offerTitle: "Add window 2",

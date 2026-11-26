@@ -26,6 +26,8 @@ export const PARENT_COPY = {
   letter: "Acceptance Letter",
   letterLine: "The offer and the program, as a PDF",
   noInvoice: "Invoices show here once they are issued.",
+  /** Issue #285: the empty line while ZOHO_BOOKS_ENABLED is off (no invoice is issued in the portal). */
+  noInvoiceOff: "FXP will send the invoices.",
   support: "Questions about payments or progress? Contact the FUTXPERFORM team.",
   signOut: "Sign out",
 } as const;

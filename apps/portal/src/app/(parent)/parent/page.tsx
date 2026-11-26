@@ -4,6 +4,7 @@ import { ParentPage } from "@/components/parent-page";
 import { session } from "@/server/auth";
 import { flowDeps } from "@/server/payment-flow-runtime";
 import { parentView } from "@/server/parent-view";
+import { invoicingOn } from "@/server/zoho-books";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your child's progress · FUTXPERFORM" };
@@ -19,5 +20,6 @@ export default async function Parent() {
   if (current.user.role !== "parent") redirect("/");
   const deps = await flowDeps();
   const children = await parentView(deps, current.user.id);
-  return <ParentPage parentName={current.user.name} items={children} />;
+  // Issue #285: the empty invoice line follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
+  return <ParentPage parentName={current.user.name} items={children} invoicing={await invoicingOn()} />;
 }

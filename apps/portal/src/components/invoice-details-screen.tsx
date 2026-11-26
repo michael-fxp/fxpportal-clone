@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { ActionStack, Alert, Card, Checkbox, Dropdown, FormActions, FormField, Icon, Input } from "@fxp/design-system";
-import { INVOICE_CONFIRM_TEXT, INVOICE_SCREEN_TITLE, INVOICE_SUBMIT_LABEL } from "@/lib/invoice";
+import { INVOICE_CONFIRM_TEXT, invoiceScreenCopy } from "@/lib/invoice";
 import type { InvoicePrefill } from "@/lib/invoice";
 import { COUNTRIES } from "@/lib/payment-plan";
 
@@ -11,8 +11,10 @@ type Fields = { legalName: string; street: string; city: string; postcode: strin
 /**
  * The compulsory screen after the payment (issue #176): "Generate your Confirmed Payment Invoice". It replaces every page until it is sent: no skip, no close, no other way on.
  * The name and email come prefilled (decision Q14); the tick is always the player's own. After the save the page reloads into the work steps.
+ * Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server. Off, the screen still collects the details but says FXP will send the invoice (no "Generate").
  */
-export function InvoiceDetailsScreen({ prefill }: { prefill: InvoicePrefill }) {
+export function InvoiceDetailsScreen({ prefill, invoicing }: { prefill: InvoicePrefill; invoicing: boolean }) {
+  const copy = invoiceScreenCopy(invoicing);
   const [fields, setFields] = useState<Fields>({ legalName: prefill.legalName, street: "", city: "", postcode: "", country: prefill.country, email: prefill.email });
   const [confirm, setConfirm] = useState(false), [errors, setErrors] = useState<Record<string, string>>({}), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const set = (name: keyof Fields) => (value: string) => { setFields(current => ({ ...current, [name]: value })); setErrors(current => ({ ...current, [name]: "" })); };
@@ -36,9 +38,9 @@ export function InvoiceDetailsScreen({ prefill }: { prefill: InvoicePrefill }) {
   );
   return (
     <Card className="invoice-details">
-      <form className="fxp-stack" noValidate onSubmit={submit} aria-label={INVOICE_SCREEN_TITLE}>
-        <h2 className="section-title"><Icon name="receipt" size={22} /> {INVOICE_SCREEN_TITLE}</h2>
-        <p className="muted">Your invoice goes to the email below once we confirm your payment. Use the details of the person or company paying. They cannot be changed here after you send them.</p>
+      <form className="fxp-stack" noValidate onSubmit={submit} aria-label={copy.title}>
+        <h2 className="section-title"><Icon name="receipt" size={22} /> {copy.title}</h2>
+        <p className="muted">{copy.intro}</p>
         {text("legalName", "Full legal name", "name")}
         {text("street", "Street address", "street-address")}
         {text("city", "City", "address-level2")}
@@ -50,7 +52,7 @@ export function InvoiceDetailsScreen({ prefill }: { prefill: InvoicePrefill }) {
         <Checkbox name="confirm" label={INVOICE_CONFIRM_TEXT} checked={confirm} aria-invalid={errors.confirm ? true : undefined}
           onChange={event => { setConfirm(event.target.checked); setErrors(current => ({ ...current, confirm: "" })); }} />
         <ActionStack notice={error ? <Alert tone="error" title="Not sent yet">{error}</Alert> : undefined}>
-          <FormActions align="start" submitLabel={busy ? "Sending…" : INVOICE_SUBMIT_LABEL} busy={busy} />
+          <FormActions align="start" submitLabel={busy ? "Sending…" : copy.submit} busy={busy} />
         </ActionStack>
       </form>
     </Card>

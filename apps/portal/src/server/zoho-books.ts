@@ -55,6 +55,14 @@ export const zohoBooksEnabled = (value: string | undefined) => value?.trim().toL
 type SettingReader = (name: string) => Promise<string | undefined>;
 
 /**
+ * Issue #285: whether invoicing is on, for the copy of the player's invoice details screen and the staff invoice views. The same switch as `zohoConfig`; unset, empty or
+ * unreadable is off. Never throws. `read` is for tests.
+ */
+export async function invoicingOn(read: SettingReader = envValue): Promise<boolean> {
+  try { return zohoBooksEnabled(await read("ZOHO_BOOKS_ENABLED")); } catch { console.error(JSON.stringify({ event: "zoho_flag_failed" })); return false; }
+}
+
+/**
  * The Zoho settings, or why there are none. `"disabled"` (issue #217) is checked first: the switch is off, or cannot be read. `"unconfigured"`: the switch is on but a credential
  * or a base is missing or wrong; that is logged as `zoho_enabled_unconfigured` and the invoices wait without a try. Never throws. `read` and `environment` are for tests.
  */

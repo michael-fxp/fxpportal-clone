@@ -205,7 +205,7 @@ test("staff invite a parent by email for a registration with no guardian answer,
 });
 
 test("the page markup: the player look (no admin shell), the sections, documents to open, the empty state and nothing staff-only", () => {
-  const html = renderToStaticMarkup(createElement(ParentPage, { parentName: "Gina Guardian", items: [{
+  const html = renderToStaticMarkup(createElement(ParentPage, { parentName: "Gina Guardian", invoicing: true, items: [{
     id: "kid", name: "Pay Overdue",
     payment: { label: "Part 1 of 2 paid", detail: null, overdue: "Second payment of €1,250.00 was due on 20/11/2026. It is overdue.", tone: "danger" },
     readiness: { score: 60, rows: [{ key: "cv", label: "CV", points: 20, state: "team", note: "With the team" }] }, stage: null,
@@ -220,6 +220,6 @@ test("the page markup: the player look (no admin shell), the sections, documents
   assert.match(html, /href="\/api\/parent\/children\/kid\/letter"/);
   assert.match(html, /href="\/api\/parent\/children\/kid\/invoices\/pp-1"/);
   assert.match(html, new RegExp(`>${PARENT_COPY.signOut}<`));
-  const empty = renderToStaticMarkup(createElement(ParentPage, { parentName: "Gina Guardian", items: [] }));
+  const empty = renderToStaticMarkup(createElement(ParentPage, { parentName: "Gina Guardian", invoicing: true, items: [] }));
   assert.match(empty, new RegExp(PARENT_COPY.noChild));
 });
