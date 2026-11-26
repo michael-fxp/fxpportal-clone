@@ -1,0 +1,80 @@
+import { onboardByText } from "./readiness";
+
+/**
+ * Issue #297: the Shortlist, client-safe. A player is shortlisted (clubs see them) when they are live and paid in full, or live with no price on record that an admin checked.
+ * Nothing is stored as a status: `paymentState` (server/shortlist.ts) and `isShortlisted` work it out on every read.
+ */
+
+/** `portal_settings` key: everything new in issue #297 stays off (404, no lock, no card, no ID) until its value is 'on'. */
+export const SHORTLIST_SETTING = "shortlist_v1";
+/** What every new route answers while the setting is off. */
+export const SETTING_NOT_FOUND = "Not found.";
+
+/** `clear`: paid in full. `partial`: some money is in, a balance is left. `unpaid`: nothing is in. `unknown`: no price on record (an old registration, or none). */
+export type PaymentState = "clear" | "partial" | "unpaid" | "unknown";
+export const PAYMENT_STATES: readonly PaymentState[] = ["clear", "partial", "unpaid", "unknown"];
+export const PAYMENT_STATE_LABEL: Record<PaymentState, string> = { clear: "Paid in full", partial: "Balance outstanding", unpaid: "Not paid", unknown: "No price on record" };
+
+/** Live and paid in full, or live with an unknown payment an admin checked. */
+export function isShortlisted(input: { live: boolean; paymentState: PaymentState; checkedUnknown: boolean }): boolean {
+  if (!input.live) return false;
+  return input.paymentState === "clear" || (input.paymentState === "unknown" && input.checkedUnknown);
+}
+
+/**
+ * Owner decision 26 Nov 2026 (keeps the 25 Nov rule): a new-flow split or Custom plan has full access once payment 1 is in, so only an unpaid new-flow plan is locked here.
+ * An old-flow player is locked with any balance left (partial or unpaid). `unknown` and `clear` never lock.
+ */
+export const balanceLocks = (input: { newFlow: boolean; paymentState: PaymentState }) =>
+  input.newFlow ? input.paymentState === "unpaid" : input.paymentState === "partial" || input.paymentState === "unpaid";
+
+/* ---------- The lock's words (the player pages, Home, the API's 409 and the staff card share them) ---------- */
+export const BALANCE_LOCK_TITLE = "Balance outstanding";
+export const STAFF_BALANCE_LOCK_LINE = "Requests locked: balance outstanding";
+export const STAFF_BALANCE_LOCK_BODY = "The player cannot send requests until the balance is paid in full.";
+export const CONTACT_TEAM_LABEL = "Contact the team";
+/** The player's messages with the team: the old-flow player has no payment page, so the lock's action opens their thread. */
+export const CONTACT_TEAM_HREF = "/player/messages";
+/** The player's line. `date` is the agreed due date, else the date the player said they will settle by (YYYY-MM-DD), else none. */
+export function balanceLockMessage(date: { kind: "agreed" | "settle"; on: string } | null): string {
+  const lead = "Your balance is outstanding, so new requests are locked.";
+  const day = date ? (date.kind === "settle" ? settleDayText(date.on) : onboardByText(date.on)) : "";
+  if (date && day) return date.kind === "agreed" ? `${lead} It is due ${day}. Pay it to request again.` : `${lead} You said you will settle it by ${day}.`;
+  return `${lead} Pay it to request again.`;
+}
+
+/* ---------- Settle date ---------- */
+export const SETTLE_MAX_DAYS = 365;
+export const SETTLE_QUESTION = "When will you settle your balance?";
+export const SETTLE_RANGE_ERROR = "Pick a date from tomorrow to a year from today.";
+export const SETTLE_STALE_ERROR = "Payment changed. Reload.";
+export const SETTLE_NOT_ASKED = "A settle date is not needed for this payment.";
+export const SETTLE_SAVED = "Saved. The team can see your date.";
+export const agreedDueLine = (on: string) => `Agreed due date: ${onboardByText(on) || on}`;
+/** "Fri 4 Dec 2026": a settle date can be up to a year ahead, so it carries the year. */
+export const settleDayText = (on: string) => { const day = onboardByText(on); return day ? `${day} ${on.slice(0, 4)}` : on; };
+export const settleDateLine = (on: string) => `You plan to settle by ${settleDayText(on)}`;
+
+/* ---------- YouTube link ---------- */
+export const YOUTUBE_ERROR = "Use the link of your highlights video on YouTube";
+export const YOUTUBE_HINT = "Upload the video to your own YouTube account first";
+export const YOUTUBE_NOT_DONE = "Add the YouTube link once your video is approved.";
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+/**
+ * The #162 rule: https only; youtube.com, www.youtube.com, m.youtube.com or youtu.be; `/watch?v=ID`, `/shorts/ID`, `/embed/ID` or `youtu.be/ID` with an 11-character ID.
+ * Returns the stored form `https://www.youtube.com/watch?v=ID`, or null for any other link.
+ */
+export function normalizeYoutubeUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 500) return null;
+  let url: URL;
+  try { url = new URL(value.trim()); } catch { return null; }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+  const host = url.hostname.toLowerCase(), parts = url.pathname.split("/").filter(Boolean);
+  let id: string | null = null;
+  if (host === "youtu.be") id = parts.length === 1 ? parts[0] : null;
+  else if (["youtube.com", "www.youtube.com", "m.youtube.com"].includes(host)) {
+    if (parts.length === 1 && parts[0] === "watch") id = url.searchParams.get("v");
+    else if (parts.length === 2 && (parts[0] === "shorts" || parts[0] === "embed")) id = parts[1];
+  }
+  return id && YOUTUBE_ID.test(id) ? `https://www.youtube.com/watch?v=${id}` : null;
+}

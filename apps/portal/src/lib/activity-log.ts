@@ -82,6 +82,10 @@ function planTitle(row: ActivityRow): [string, StatusTone] {
   if (kind === "parent_linked") return [detail.status === "active" ? "Parent linked" : "Parent invited", "info"];
   if (kind === "parent_unlinked") return ["Parent removed", "warning"];
   if (kind === "parent_flagged") return ["Parent not linked", "warning"];
+  // Issue #297: the Shortlist: the player's settle date, an admin's payment check and the player's YouTube link.
+  if (kind === "balance_settle_date_set") return [`Settle date set: ${text(detail.settleOn) || "not given"}`, "info"];
+  if (kind === "shortlist_payment_checked") return ["Payment checked for the Shortlist", "success"];
+  if (kind === "youtube_link_set") return ["YouTube link added", "info"];
   // Issue #141: an admin's Double Window dates, and the player's preferred next window.
   if (kind === "window_dates_set") return [`Window dates set: first window ends ${text(detail.firstWindowEndsOn) || "not set"}, program ends ${text(detail.programEndsOn) || "not set"}`, "info"];
   if (kind === "window_preferred") return [`Preferred next window: ${preferredLabel(text(detail.window))}`, "info"];

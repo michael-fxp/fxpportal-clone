@@ -6,6 +6,7 @@ import { positionCode, positionName } from "./player-detail";
 import { isRegion, regionOf } from "./regions";
 import { normalizePositions } from "./field-lists";
 import type { RegionMapping } from "./regions";
+import { CONTACT_TEAM_LABEL } from "./shortlist";
 
 /**
  * The Opportunities log (issue #179): what FXP players were offered recently, entered by an admin. Pure: shared by the admin page, the API, the unpaid Home and the tests.
@@ -193,7 +194,10 @@ export const overdueLockMessage = (title: string) => `Your ${title.charAt(0).toL
 /** The staff line on /approvals/<id> and the player record. */
 export const STAFF_LOCK_LINE = "Requests locked: payment overdue";
 /** The link under the lock's line, per reason (issue #276 adds the onboarding lock): to the payment page, or to Home's readiness score. */
-export const LOCK_ACTION: Record<"payment_overdue" | "onboarding_overdue", string> = { payment_overdue: "Go to payment", onboarding_overdue: "Finish onboarding" };
+/** Issue #297: the balance lock links to the payment page (new flow) or to the player's messages with the team (old flow, no payment page). */
+export const LOCK_ACTION: Record<"payment_overdue" | "onboarding_overdue" | "balance_outstanding", string> = { payment_overdue: "Go to payment", onboarding_overdue: "Finish onboarding", balance_outstanding: "Go to payment" };
+/** The link's words for a lock: the balance lock's old-flow link opens the messages. */
+export const lockActionLabel = (lock: { reason: keyof typeof LOCK_ACTION; href: string }) => lock.reason === "balance_outstanding" && lock.href !== PAYMENT_HREF ? CONTACT_TEAM_LABEL : LOCK_ACTION[lock.reason];
 export const MISMATCH_NOTICE = "Only request roles you meet. Repeated mismatches pause your requests.";
 export const pausedLine = (reason: string | null) => `Your requests are paused${reason ? `: ${reason.replace(/\.$/, "")}` : ""}. Contact the FXP team to talk it through.`;
 

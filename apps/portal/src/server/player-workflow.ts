@@ -2,6 +2,7 @@ import { PAUSE_REASON_MAX, planWorkflow } from "@/lib/players";
 import type { PaymentPlan, PlayerTab, WorkflowAction } from "@/lib/players";
 import { can } from "@/lib/permissions";
 import type { Action } from "@/lib/permissions";
+import { assignMissingNumbers } from "./player-numbers";
 
 type Viewer = { status: string; role: string; mustChangePassword?: boolean | number | null; hubs?: readonly string[] | null };
 
@@ -64,6 +65,8 @@ export async function runPlayerWorkflow(database: D1Database, actor: { id: strin
     // audit_events is keyed by account; a player is not one, so the acting account is recorded and the contact goes in the metadata, with the status it moved from.
     database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json) SELECT ?, ?, ?, ?, ? WHERE ${mine}`)
       .bind(crypto.randomUUID(), actor.id, `player.${action}`, actor.id, JSON.stringify({ contactId, from: player.status, to: plan.to, ...(action === "pause" ? { reason: text } : {}) }), contactId, writeId),
+    // Issue #297: a contact now in Active, Paused or Completed gets its permanent player number (after the audit row, so the activation time is this one). No-op otherwise.
+    assignMissingNumbers(database, actor.id, now),
   ];
   let results: D1Result[];
   try { results = await database.batch(statements); }

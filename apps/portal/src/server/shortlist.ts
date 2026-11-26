@@ -1,0 +1,298 @@
+import { BALANCE_LOCK_TITLE, CONTACT_TEAM_HREF, SETTING_NOT_FOUND, SETTLE_MAX_DAYS, SETTLE_NOT_ASKED, SETTLE_RANGE_ERROR, SETTLE_STALE_ERROR, SHORTLIST_SETTING, YOUTUBE_ERROR, YOUTUBE_NOT_DONE,
+  balanceLockMessage, balanceLocks, isShortlisted, normalizeYoutubeUrl } from "@/lib/shortlist";
+import type { PaymentState } from "@/lib/shortlist";
+import type { RegistrationStatus } from "@/lib/player-approvals";
+import { PAYMENT_HREF } from "@/lib/opportunities";
+import { addDays, businessToday, paymentStatus, scheduleOf, summarize } from "@/lib/payments";
+import { oldFlowComplete } from "@/lib/player-stage";
+import { playerWizardSteps } from "@/lib/player-wizard";
+import { formatPlayerId } from "@/lib/player-id";
+import { loadInstallments, loadLedger } from "./payments-ledger";
+import { playerPlan, secondPayment } from "./payment-flow";
+import { accountForContact, readLiveState } from "./player-stage";
+import { readPlayerNumber, setSheetRow } from "./player-numbers";
+import type { PlayerNumber } from "./player-numbers";
+import { workflowDenied } from "./player-workflow";
+import { requireSameOrigin } from "./security";
+import { withinRateLimit } from "./onboarding";
+import { cvSummary } from "./cv";
+import { videoSummary } from "./videos";
+import { playerTasks } from "./player-tasks";
+
+/**
+ * Issue #297: the Shortlist (migration 0075). `paymentState` reads the money, `isShortlisted` (lib/shortlist.ts) decides; nothing is stored as a status.
+ * Owner decisions 26 Nov 2026: a new-flow split or Custom plan keeps full access once payment 1 is in (the 25 Nov rule), so the `balance_outstanding` lock applies only to
+ * old-flow players with a balance and to unpaid players. `readLiveState` is unchanged: stages and Market keep reading it; only this module reads the old-flow ledger.
+ * Everything here is behind `shortlist_v1` (`portal_settings`): off, or a failed read, means every new route answers 404 and nobody is locked. Logs carry an event name only.
+ */
+const log = (event: string) => console.error(JSON.stringify({ event }));
+const NO_STORE = { "cache-control": "no-store" };
+const answer = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });
+const DEFAULT_ZONE = "Asia/Manila";
+type Viewer = Parameters<typeof workflowDenied>[0] & { id: string };
+type Deps = { database: D1Database; zone?: string; now?: () => number };
+
+/** `shortlist_v1` is 'on'. Unset, any other value or a failed read: off. */
+export async function shortlistEnabled(database: D1Database): Promise<boolean> {
+  try { return (await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(SHORTLIST_SETTING).first<{ value: string }>())?.value === "on"; }
+  catch { log("shortlist_setting_failed"); return false; }
+}
+
+/* ---------- Payment state ---------- */
+
+type Plan = NonNullable<Awaited<ReturnType<typeof playerPlan>>>;
+export type PaymentInfo = {
+  state: PaymentState; newFlow: boolean;
+  /** The registration the state was read from (new flow: the plan's; old flow: the newest one not replaced by a correction), or null without one. */ submissionId: string | null;
+  plan: Plan | null; priceMinor: number; verifiedMinor: number;
+};
+
+/** The account's newest old-flow registration that no correction replaced: by the account, else by the login's stored contact. */
+const OLD_SUBMISSION_SQL = `SELECT s.id FROM onboarding_submissions s WHERE (s.player_account_id = ?1 OR (s.player_account_id IS NULL AND s.ghl_contact_id = (SELECT contact_id FROM player_account_contacts WHERE account_id = ?1)))
+  AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`;
+
+/**
+ * New flow: `clear` once the plan is fully paid (`club_outreach_started_at`, read through `readLiveState`), else `partial` after Funds received, else `unpaid`.
+ * Old flow: the ledger of the newest registration: `unknown` with no price, `clear` when verified covers the price, `partial` with some verified, else `unpaid`. No registration: `unknown`.
+ */
+export async function paymentState(database: D1Database, accountId: string): Promise<PaymentInfo> {
+  const live = await readLiveState(database, accountId);
+  if (live.newFlow) {
+    const plan = await playerPlan(database, accountId);
+    if (plan) {
+      const state: PaymentState = live.fullyPaid ? "clear" : plan.funds_received_at ? "partial" : "unpaid";
+      return { state, newFlow: true, submissionId: plan.submission_id, plan, priceMinor: 0, verifiedMinor: 0 };
+    }
+  }
+  const submission = await database.prepare(OLD_SUBMISSION_SQL).bind(accountId).first<{ id: string }>();
+  if (!submission) return { state: "unknown", newFlow: false, submissionId: null, plan: null, priceMinor: 0, verifiedMinor: 0 };
+  const summary = summarize(await loadLedger(database, submission.id));
+  const state: PaymentState = summary.priceMinor <= 0 ? "unknown" : summary.verifiedMinor >= summary.priceMinor ? "clear" : summary.verifiedMinor > 0 ? "partial" : "unpaid";
+  return { state, newFlow: false, submissionId: submission.id, plan: null, priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor };
+}
+
+/**
+ * The date already agreed for the balance, or null: new flow, the instalment now payable (`secondPayment().dueOn`) while it is not recorded; old flow, the first effective
+ * instalment the verified money does not cover yet (`loadInstallments`).
+ */
+export async function agreedDueOn(database: D1Database, info: PaymentInfo, today: string): Promise<string | null> {
+  if (info.state === "clear" || !info.submissionId) return null;
+  if (info.newFlow) {
+    const second = info.plan ? await secondPayment(database, info.plan) : null;
+    return second && !second.recordedAt ? second.dueOn : null;
+  }
+  if (info.priceMinor <= 0) return null;
+  const schedule = scheduleOf(await loadInstallments(database, info.submissionId));
+  return paymentStatus({ priceMinor: info.priceMinor, verifiedMinor: info.verifiedMinor, installments: schedule.effective, today }).nextDue?.dueDate ?? null;
+}
+
+const readSettleOn = async (database: D1Database, submissionId: string | null) => submissionId
+  ? (await database.prepare("SELECT settle_on FROM balance_settle_dates WHERE submission_id = ?").bind(submissionId).first<{ settle_on: string }>())?.settle_on ?? null : null;
+
+/** An admin's "Payment checked" counts only while it names the registration the state is read from now. */
+async function checkedFor(database: D1Database, accountId: string, info: PaymentInfo): Promise<boolean> {
+  if (info.state !== "unknown") return false;
+  const row = await database.prepare("SELECT submission_id FROM shortlist_payment_checks WHERE account_id = ?").bind(accountId).first<{ submission_id: string }>();
+  return !!row && row.submission_id === (info.submissionId ?? "");
+}
+
+/** The balance as the player and the lock see it. `canSet`: the settle-date question is open (some money in, a balance left, no agreed date). */
+export type BalanceView = {
+  info: PaymentInfo; locks: boolean; agreedOn: string | null; settleOn: string | null; canSet: boolean; today: string; min: string; max: string;
+};
+export async function balanceView(deps: Deps, accountId: string): Promise<BalanceView> {
+  const database = deps.database, today = businessToday(deps.zone ?? DEFAULT_ZONE, (deps.now ?? Date.now)());
+  const info = await paymentState(database, accountId);
+  const [agreedOn, settleOn] = await Promise.all([agreedDueOn(database, info, today), readSettleOn(database, info.submissionId)]);
+  return {
+    info, locks: balanceLocks({ newFlow: info.newFlow, paymentState: info.state }), agreedOn, settleOn: agreedOn ? null : settleOn,
+    canSet: info.state === "partial" && !agreedOn && !!info.submissionId, today, min: addDays(today, 1), max: addDays(today, SETTLE_MAX_DAYS),
+  };
+}
+
+/* ---------- The lock (the third reason of `requestLock`) ---------- */
+
+export type BalanceLock = { locked: true; reason: "balance_outstanding"; title: string; message: string; href: string };
+/** Null unless `shortlist_v1` is on and the balance locks requests. Computed: no event is written; paying in full lifts it with no staff action. */
+export async function balanceLock(deps: Deps, accountId: string): Promise<BalanceLock | null> {
+  if (!(await shortlistEnabled(deps.database))) return null;
+  const view = await balanceView(deps, accountId);
+  if (!view.locks) return null;
+  const date = view.agreedOn ? { kind: "agreed" as const, on: view.agreedOn } : view.settleOn ? { kind: "settle" as const, on: view.settleOn } : null;
+  return { locked: true, reason: "balance_outstanding", title: BALANCE_LOCK_TITLE, message: balanceLockMessage(date), href: view.info.newFlow ? PAYMENT_HREF : CONTACT_TEAM_HREF };
+}
+
+/** What the settle-date card shows (Home's live screen and the Opportunities lock): the question, or the agreed date. Null: no card. */
+export type SettleCard = { submissionId: string; agreedOn: string | null; settleOn: string | null; canSet: boolean; min: string; max: string };
+export async function settleCard(deps: Deps, accountId: string): Promise<SettleCard | null> {
+  if (!(await shortlistEnabled(deps.database))) return null;
+  const view = await balanceView(deps, accountId);
+  if (!view.locks || !view.info.submissionId || (!view.canSet && !view.agreedOn)) return null;
+  return { submissionId: view.info.submissionId, agreedOn: view.agreedOn, settleOn: view.settleOn, canSet: view.canSet, min: view.min, max: view.max };
+}
+
+/* ---------- Settle date ---------- */
+
+type SettleResult = { ok: true; settleOn: string } | { ok: false; status: 400 | 409; error: string };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * The player's date: `{ submissionId, settleOn }`. 409 when the question is not open (paid, nothing in yet, or an agreed date exists), or when `submissionId` is not the
+ * registration the balance is read from now ("Payment changed. Reload."). 400 outside tomorrow to 365 days ahead in the business zone. One upsert and a plan event, one batch.
+ */
+export async function saveSettleDate(deps: Deps, user: { id: string }, body: unknown): Promise<SettleResult> {
+  const input = (body ?? {}) as { submissionId?: unknown; settleOn?: unknown };
+  const view = await balanceView(deps, user.id);
+  if (typeof input.submissionId !== "string" || input.submissionId !== view.info.submissionId) return { ok: false, status: 409, error: SETTLE_STALE_ERROR };
+  if (!view.canSet) return { ok: false, status: 409, error: SETTLE_NOT_ASKED };
+  const settleOn = typeof input.settleOn === "string" ? input.settleOn : "";
+  if (!DAY.test(settleOn) || addDays(settleOn, 0) !== settleOn || settleOn < view.min || settleOn > view.max) return { ok: false, status: 400, error: SETTLE_RANGE_ERROR };
+  const at = new Date((deps.now ?? Date.now)()).toISOString(), database = deps.database;
+  await database.batch([
+    database.prepare(`INSERT INTO balance_settle_dates (submission_id, settle_on, set_at, set_by) VALUES (?, ?, ?, ?)
+      ON CONFLICT(submission_id) DO UPDATE SET settle_on = excluded.settle_on, set_at = excluded.set_at, set_by = excluded.set_by`).bind(input.submissionId, settleOn, at, user.id),
+    database.prepare("INSERT INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?, ?, ?, 'balance_settle_date_set', ?, ?)")
+      .bind(crypto.randomUUID(), input.submissionId, at, user.id, JSON.stringify({ settleOn })),
+  ]);
+  return { ok: true, settleOn };
+}
+
+export const SETTLE_RATE_LIMIT = 30;
+/** GET or PUT /api/player/settle-date: `player.self`; PUT also same origin and at most 30 an hour. 404 while `shortlist_v1` is off. */
+export async function settleDateRoute(request: Request, deps: Deps, user: Viewer | null | undefined): Promise<Response> {
+  const write = request.method !== "GET";
+  if (write) { try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); } }
+  const denied = workflowDenied(user, "player.self");
+  if (denied) return denied;
+  if (!(await shortlistEnabled(deps.database))) return answer({ error: SETTING_NOT_FOUND }, 404);
+  try {
+    if (!write) return answer({ card: await settleCard(deps, user!.id) });
+    if (!(await withinRateLimit(deps.database, user!.id, (deps.now ?? Date.now)(), "settle-date", SETTLE_RATE_LIMIT))) return answer({ error: "Too many attempts. Try again later." }, 429);
+    const result = await saveSettleDate(deps, user!, await request.json().catch(() => undefined));
+    return result.ok ? answer({ settleOn: result.settleOn }) : answer({ error: result.error }, result.status);
+  } catch { log("settle_date_failed"); return answer({ error: "Your date could not be saved. Try again." }, 500); }
+}
+
+/* ---------- YouTube link ---------- */
+
+/** The YouTube link of a video, or "". */
+export async function readYoutube(database: D1Database, videoId: string): Promise<string> {
+  return (await database.prepare("SELECT url FROM player_video_youtube WHERE video_id = ?").bind(videoId).first<{ url: string }>())?.url ?? "";
+}
+/** The contact's newest finished video's YouTube link, or "" (Player Detail and the Players table). */
+export async function contactYoutube(database: D1Database, contactId: string): Promise<string> {
+  return (await database.prepare(`SELECT y.url FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = ? AND v.status = 'done'
+    ORDER BY v.created_at DESC, v.rowid DESC LIMIT 1`).bind(contactId).first<{ url: string }>())?.url ?? "";
+}
+/** YouTube links for a page of contacts (issue #153's Players table): the newest finished video's link, by contact ID. */
+export async function youtubeLinksFor(database: D1Database, contactIds: readonly string[]): Promise<Record<string, string>> {
+  if (!contactIds.length) return {};
+  const { results } = await database.prepare(`SELECT v.ghl_contact_id AS contact_id, y.url FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id
+    WHERE v.status = 'done' AND v.ghl_contact_id IN (SELECT value FROM json_each(?)) ORDER BY v.created_at, v.rowid`).bind(JSON.stringify(contactIds)).all<{ contact_id: string; url: string }>();
+  return Object.fromEntries(results.map(row => [row.contact_id, row.url]));
+}
+
+export class ShortlistError extends Error { constructor(message: string, readonly status: number) { super(message); } }
+/**
+ * The player's link `{ url }`, only while the video the player sees (the open one, else the finished one, as `readPlayerVideo`) is done. Optional: readiness ignores it.
+ * 400 for any link `normalizeYoutubeUrl` refuses; the stored form is `https://www.youtube.com/watch?v=ID`. One upsert and a plan event on the newest registration.
+ */
+export async function saveYoutube(database: D1Database, contactId: string, actor: { id: string }, body: unknown, now = new Date().toISOString()): Promise<string> {
+  const url = normalizeYoutubeUrl((body as { url?: unknown } | null | undefined)?.url);
+  if (!url) throw new ShortlistError(YOUTUBE_ERROR, 400);
+  const video = await database.prepare("SELECT id, status FROM player_videos WHERE ghl_contact_id = ? ORDER BY status = 'done', created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<{ id: string; status: string }>();
+  if (!video || video.status !== "done") throw new ShortlistError(YOUTUBE_NOT_DONE, 409);
+  const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(actor.id).first<{ id: string }>();
+  await database.batch([
+    database.prepare(`INSERT INTO player_video_youtube (video_id, url, set_at, set_by) SELECT id, ?, ?, ? FROM player_videos WHERE id = ? AND status = 'done'
+      ON CONFLICT(video_id) DO UPDATE SET url = excluded.url, set_at = excluded.set_at, set_by = excluded.set_by`).bind(url, now, actor.id, video.id),
+    ...(submission ? [database.prepare("INSERT INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?, ?, ?, 'youtube_link_set', ?, '{}')")
+      .bind(crypto.randomUUID(), submission.id, now, actor.id)] : []),
+  ]);
+  return url;
+}
+
+/* ---------- The admin's Shortlist card ---------- */
+
+export type AdminShortlist = {
+  accountId: string; shortlisted: boolean; live: boolean; paymentState: PaymentState; newFlow: boolean; locked: boolean; checked: boolean;
+  /** The registration a "Payment checked" names (the one the state is read from), or null. */ submissionId: string | null;
+  agreedOn: string | null; settleOn: string | null; playerId: string | null; number: PlayerNumber | null; youtubeUrl: string;
+};
+
+/** Whether an old-flow player's profile is live: every old step done (`oldFlowComplete`), from the same statuses as the player's own sidebar (`getOwnPlayerSteps`). */
+async function oldFlowLive(database: D1Database, accountId: string, contactId: string, videoUrl: string): Promise<boolean> {
+  const [submission, cv, video, tasks] = await Promise.all([
+    database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId, contactId).first<{ status: RegistrationStatus }>(),
+    cvSummary(database, contactId), videoSummary(database, contactId), playerTasks(database, accountId),
+  ]);
+  return oldFlowComplete(playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, tasks }, cv, player: { videoUrl } }));
+}
+
+/** The card's data, or null while `shortlist_v1` is off or the contact has no portal account. `videoUrl`: the contact's GHL video link (an old step counts it). */
+export async function adminShortlist(deps: Deps, contactId: string, videoUrl = ""): Promise<AdminShortlist | null> {
+  if (!(await shortlistEnabled(deps.database))) return null;
+  const database = deps.database, accountId = await accountForContact(database, contactId);
+  if (!accountId) return null;
+  const [view, live, number, youtubeUrl] = await Promise.all([
+    balanceView(deps, accountId), readLiveState(database, accountId), readPlayerNumber(database, contactId), contactYoutube(database, contactId),
+  ]);
+  const isLive = live.newFlow ? !!live.liveAt : await oldFlowLive(database, accountId, contactId, videoUrl);
+  const checked = await checkedFor(database, accountId, view.info);
+  return {
+    accountId, live: isLive, paymentState: view.info.state, newFlow: view.info.newFlow, locked: view.locks, checked, submissionId: view.info.submissionId,
+    shortlisted: isShortlisted({ live: isLive, paymentState: view.info.state, checkedUnknown: checked }),
+    agreedOn: view.agreedOn, settleOn: view.settleOn, playerId: formatPlayerId(number?.playerNumber), number, youtubeUrl,
+  };
+}
+
+/**
+ * "Payment checked" for a player with no price on record (`unknown`): `{ submissionId }`, the registration the card showed (409 when that changed or the state is no longer
+ * unknown). One upsert, and a plan event when there is a registration. 404 without a portal account.
+ */
+export async function markPaymentChecked(deps: Deps, actor: { id: string }, contactId: string, body: unknown): Promise<{ ok: true } | { ok: false; status: 404 | 409; error: string }> {
+  const database = deps.database, accountId = await accountForContact(database, contactId);
+  if (!accountId) return { ok: false, status: 404, error: "This player has no portal account." };
+  const info = await paymentState(database, accountId), asked = (body as { submissionId?: unknown } | null | undefined)?.submissionId ?? null;
+  if (info.state !== "unknown") return { ok: false, status: 409, error: "This player has a price on record now. Reload." };
+  if ((asked ?? null) !== info.submissionId) return { ok: false, status: 409, error: SETTLE_STALE_ERROR };
+  const at = new Date((deps.now ?? Date.now)()).toISOString();
+  await database.batch([
+    database.prepare(`INSERT INTO shortlist_payment_checks (account_id, submission_id, checked_at, checked_by) VALUES (?, ?, ?, ?)
+      ON CONFLICT(account_id) DO UPDATE SET submission_id = excluded.submission_id, checked_at = excluded.checked_at, checked_by = excluded.checked_by`).bind(accountId, info.submissionId ?? "", at, actor.id),
+    ...(info.submissionId ? [database.prepare("INSERT INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?, ?, ?, 'shortlist_payment_checked', ?, '{}')")
+      .bind(crypto.randomUUID(), info.submissionId, at, actor.id)] : []),
+  ]);
+  return { ok: true };
+}
+
+/** POST /api/players/<contact id>/payment-check `{ submissionId }`: `players.list` (admins), same origin; 404 while `shortlist_v1` is off. */
+export async function paymentCheckRoute(request: Request, deps: Deps, user: Viewer | null | undefined, contactId: string): Promise<Response> {
+  try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
+  const denied = workflowDenied(user, "players.list");
+  if (denied) return denied;
+  if (!(await shortlistEnabled(deps.database))) return answer({ error: SETTING_NOT_FOUND }, 404);
+  try {
+    const result = await markPaymentChecked(deps, user!, contactId, await request.json().catch(() => undefined));
+    return result.ok ? answer({ ok: true }) : answer({ error: result.error }, result.status);
+  } catch { log("shortlist_payment_check_failed"); return answer({ error: "The check could not be saved. Try again." }, 500); }
+}
+
+/** PUT /api/players/<contact id>/player-number `{ sheetRow }`: `players.list` (admins), same origin; 404 while `shortlist_v1` is off. */
+export async function sheetRowRoute(request: Request, deps: Deps, user: Viewer | null | undefined, contactId: string): Promise<Response> {
+  try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
+  const denied = workflowDenied(user, "players.list");
+  if (denied) return denied;
+  if (!(await shortlistEnabled(deps.database))) return answer({ error: SETTING_NOT_FOUND }, 404);
+  try {
+    const result = await setSheetRow(deps, user!, contactId, await request.json().catch(() => undefined));
+    return result.ok ? answer({ sheetRow: result.sheetRow }) : answer({ error: result.error }, result.status);
+  } catch { log("player_sheet_row_failed"); return answer({ error: "The sheet row could not be saved. Try again." }, 500); }
+}
+
+/** The ID a header shows: undefined while `shortlist_v1` is off (nothing shown), null before activation ("Player ID pending"), else "00350". A failed read shows nothing. */
+export async function playerIdFor(database: D1Database, contactId: string): Promise<string | null | undefined> {
+  try {
+    if (!(await shortlistEnabled(database))) return undefined;
+    return formatPlayerId((await readPlayerNumber(database, contactId))?.playerNumber);
+  } catch { log("player_id_read_failed"); return undefined; }
+}

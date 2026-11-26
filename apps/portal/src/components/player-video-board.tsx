@@ -14,6 +14,7 @@ import { playerDate } from "@/lib/dates";
 import { BoardState, Notice, OpenLink, useBoard, useVideoAction } from "./video-boards";
 import { FootageStrip, footageKind } from "./video-card-modal";
 import { WithdrawButton } from "./withdraw-button";
+import { YoutubeLinkField } from "./youtube-link-field";
 import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
 
 /**
@@ -565,6 +566,8 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
           {!editable && video.clipNote && <div><dt>Clip note</dt><dd>{video.clipNote}</dd></div>}
         </dl>
       )}
+      {/* Issue #297: once the video is approved, the player may add the YouTube link of their own upload. Optional. */}
+      {card.youtube && <YoutubeLinkField url={card.youtube.url} />}
       {video.missingFilesNote && <Alert tone="warning" title="What is missing">{video.missingFilesNote}</Alert>}
       {editable
         ? <SubmissionForm video={video} onDone={onDone} partInUrl={partInUrl} />

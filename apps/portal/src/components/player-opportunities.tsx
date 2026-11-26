@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, ButtonIcon, Checkbox, Icon, MarketHeader, StatusDot, OpportunityBadge, OpportunityCard, OpportunityList, PillTabs, opportunityActionClass } from "@fxp/design-system";
-import { LOCK_ACTION, MISMATCH_NOTICE, pausedLine } from "@/lib/opportunities";
+import { MISMATCH_NOTICE, lockActionLabel, pausedLine } from "@/lib/opportunities";
+import { SettleDateCard } from "./settle-date-card";
 import type { LiveOpportunityCard } from "@/lib/opportunities";
 import { failureMessage } from "@/lib/http";
 import type { PlayerOpportunities, RequestedCard } from "@/server/opportunity-requests";
@@ -92,7 +93,9 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits" }: { data: P
       <MarketHeader eyebrow="Live opportunities" title="Clubs looking now" />
       <PillTabs label="Opportunities" idPrefix="opportunities" tabs={TABS} value={tab} onChange={value => { setTab(value); setOpenId(null); }} />
       {/* Issue #264: an overdue payment locks requests; issue #276: so does overdue onboarding. The line says why and links to the payment page or to Home's score. */}
-      {data.lock.locked && tab !== "requested" && <Alert tone="error" title={data.lock.title}>{data.lock.message} <a className="link" href={data.lock.href}>{LOCK_ACTION[data.lock.reason]}</a></Alert>}
+      {data.lock.locked && tab !== "requested" && <Alert tone="error" title={data.lock.title}>{data.lock.message} <a className="link" href={data.lock.href}>{lockActionLabel(data.lock)}</a></Alert>}
+      {/* Issue #297: under the balance lock, the settle-date question (or the agreed date) sits below the line that caused it. */}
+      {data.lock.locked && tab !== "requested" && data.settle && <SettleDateCard card={data.settle} />}
       {data.pause.paused && tab !== "requested" && <Alert tone="warning">{pausedLine(data.pause.reason)}</Alert>}
       {waiting.length > 0 && tab !== "requested" && (
         <Alert tone="warning" title="A club responded">{RESPOND_LINE} <button type="button" className="link" onClick={() => { setTab("requested"); setOpenId(null); }}>Answer now</button></Alert>

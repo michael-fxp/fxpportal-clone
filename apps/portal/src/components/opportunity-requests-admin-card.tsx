@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Alert, Button, Card, FormField, Input, StatusBadge } from "@fxp/design-system";
 import { MISMATCH_PAUSE_AT } from "@/lib/opportunities";
 import { STAFF_ONBOARDING_BODY } from "@/lib/onboard-by";
+import { STAFF_BALANCE_LOCK_BODY } from "@/lib/shortlist";
 import { failureMessage } from "@/lib/http";
 import type { AdminPlayerRequests, AdminRequest } from "@/server/opportunity-requests";
 import { ACTION_DONE, RequestActions, requestBadgeText, requestTone } from "./opportunities-page";
@@ -32,7 +33,7 @@ export function OpportunityRequestsAdminCard({ contactId, data }: { contactId: s
   return (
     <Card>
       <h2 className="section-title">Opportunity requests</h2>
-      {data.locked && <Alert tone="error" title={data.locked}>{data.lockReason === "onboarding_overdue" ? STAFF_ONBOARDING_BODY : "The player cannot send requests until the overdue payment is recorded in full."}</Alert>}
+      {data.locked && <Alert tone="error" title={data.locked}>{data.lockReason === "onboarding_overdue" ? STAFF_ONBOARDING_BODY : data.lockReason === "balance_outstanding" ? STAFF_BALANCE_LOCK_BODY : "The player cannot send requests until the overdue payment is recorded in full."}</Alert>}
       <p className="muted">
         {pause.paused ? `Requests are paused${pause.automatic ? " automatically" : ""}: ${pause.reason ?? "no reason given"}.` : `Requests are open. "Not a fit" since the last unpause: ${data.mismatches} of ${MISMATCH_PAUSE_AT}.`}
       </p>

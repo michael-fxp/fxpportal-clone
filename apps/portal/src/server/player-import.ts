@@ -10,6 +10,7 @@ import type { AccountReport } from "./player-accounts";
 import type { InviteDeps } from "./player-invite";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
+import { assignMissingNumbers } from "./player-numbers";
 
 /**
  * The manual import (plan 0083, PR A): the seed gate (decision 2), the GHL read, the stateless preview and the apply as one `db.batch` of set-based statements over
@@ -109,6 +110,8 @@ export async function applyImport(config: GhlConfig, database: D1Database, actor
       'added', (SELECT count(*) FROM player_contacts WHERE added_by = ?), 'addedIds', json((SELECT json_group_array(contact_id) FROM player_contacts WHERE added_by = ?)),
       'refreshed', (SELECT count(*) FROM player_contacts p, json_each(?) AS j WHERE p.contact_id = ${field("id")}), 'requestedNew', ?))`)
       .bind(crypto.randomUUID(), actor.id, request.seed ? "players.seed" : "players.import", actor.id, applyId, applyId, applyId, refreshJson, request.newRows.length),
+    // Issue #297: a contact added Active, Paused or Completed gets its permanent player number.
+    assignMissingNumbers(database, actor.id, now),
   ];
   let results: D1Result[];
   try { results = await database.batch(statements); }

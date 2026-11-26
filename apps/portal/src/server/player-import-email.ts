@@ -7,6 +7,7 @@ import { accountsAfterImport } from "./player-accounts";
 import type { AccountReport } from "./player-accounts";
 import type { InviteDeps } from "./player-invite";
 import { deniedAs503, ImportError, seedState } from "./player-import";
+import { assignMissingNumbers } from "./player-numbers";
 
 /**
  * Import by email (plan 0083, decision 14): one player-type GHL contact by its exact email, whatever its tags, added with the status the admin chooses, or only
@@ -73,6 +74,8 @@ export async function applyEmailImport(config: GhlConfig, database: D1Database, 
     database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'players.import_email', ?, json_object('contactId', ?,
       'status', (SELECT status FROM player_contacts WHERE contact_id = ?), 'outcome', CASE WHEN ? THEN 'refreshed' WHEN EXISTS (${ours}) THEN 'added' ELSE 'already_added' END))`)
       .bind(crypto.randomUUID(), actor.id, actor.id, id, id, existing ? 1 : 0, id, applyId),
+    // Issue #297: a contact added Active, Paused or Completed gets its permanent player number.
+    assignMissingNumbers(database, actor.id, now),
     database.prepare("SELECT status, added_by FROM player_contacts WHERE contact_id = ?").bind(id),
   ];
   let after: { status: PlayerStatus; added_by: string } | undefined;

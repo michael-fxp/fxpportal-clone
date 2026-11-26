@@ -141,7 +141,8 @@ export type PlayerVideoCardData =
   | { state: "cv_required" }
   | { state: "form"; cvUrl: string }
   | { state: "complete"; cvUrl: string; videoUrl: string }
-  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string };
+  /** Issue #297: `youtube` once the video is done and `shortlist_v1` is on: the player's YouTube link ("" until they add it). */
+  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; youtube?: { url: string } };
 
 /**
  * The player's own board on their Home (plan 0091), read only: the player's steps in flow order, titled from `PLAYER_VIDEO_LABEL` so the board and the badge never disagree.

@@ -11,6 +11,7 @@ import { readPlayerVideo, submitPlayerVideo } from "@/server/videos";
 import { parsedBody, videoAnswer } from "@/server/videos-route";
 import { withdrawPlayerVideo } from "@/server/withdrawals";
 import { WITHDRAW_MESSAGES } from "@/lib/withdrawals";
+import { contactYoutube, shortlistEnabled } from "@/server/shortlist";
 
 const SUBMIT_RATE_LIMIT = 30, WITHDRAW_RATE_LIMIT = 10;
 
@@ -23,7 +24,9 @@ export async function GET(request: Request) {
     if (gate === "cv_required") return videoAnswer({ state: "cv_required" } satisfies PlayerVideoCardData);
     if (video) {
       const support = video.revisionsLeft === 0 && video.status === "player_review" ? await envValue("SUPPORT_CONTACT").catch(() => undefined) : undefined;
-      return videoAnswer({ state: "video", cvUrl, video, ...(support ? { support } : {}) } satisfies PlayerVideoCardData);
+      // Issue #297: the YouTube field, once the video is approved and the Shortlist is on. A failed read hides it.
+      const youtube = video.status === "done" && await shortlistEnabled(database) ? await contactYoutube(database, own.contactId).then(url => ({ url }), () => undefined) : undefined;
+      return videoAnswer({ state: "video", cvUrl, video, ...(support ? { support } : {}), ...(youtube ? { youtube } : {}) } satisfies PlayerVideoCardData);
     }
     return videoAnswer((own.player.videoUrl ? { state: "complete", cvUrl, videoUrl: own.player.videoUrl } : { state: "form", cvUrl }) satisfies PlayerVideoCardData);
   });

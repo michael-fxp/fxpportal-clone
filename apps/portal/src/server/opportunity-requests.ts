@@ -25,6 +25,9 @@ import type { RequestStage, ResponseState } from "@/lib/opportunity-responses";
 import { closeResponseStatements, markClubResponded, readResponses } from "./opportunity-responses";
 import type { ResponseDeps } from "./opportunity-responses";
 import { can } from "@/lib/permissions";
+import { STAFF_BALANCE_LOCK_LINE } from "@/lib/shortlist";
+import { balanceLock, settleCard } from "./shortlist";
+import type { SettleCard } from "./shortlist";
 
 /**
  * Issue #231: live opportunity requests (migration 0065). A live player requests an open opportunity that fits them, once; an admin sets Sent to club, Not a fit or Closed on the
@@ -60,8 +63,8 @@ export async function readPause(database: D1Database, accountId: string): Promis
 
 /* ---------- Issue #264: the request lock ---------- */
 
-/** Why requests are locked; `requestLock` is the one place that decides. Issue #276 adds the onboarding lock as the second reason. */
-export type LockReason = "payment_overdue" | "onboarding_overdue";
+/** Why requests are locked; `requestLock` is the one place that decides. Issue #276 adds the onboarding lock as the second reason; issue #297 the balance as the third. */
+export type LockReason = "payment_overdue" | "onboarding_overdue" | "balance_outstanding";
 export type RequestLock = { locked: false } | { locked: true; reason: LockReason; message: string; title: string; href: string };
 const UNLOCKED: RequestLock = { locked: false };
 
@@ -75,14 +78,20 @@ const UNLOCKED: RequestLock = { locked: false };
  * days in the offer's zone). Computed, so it lifts as soon as onboarding is complete. The overdue payment comes first: it is the one the player must clear to keep the plan.
  * Its `plan_events` rows (start and lift) and the staff alert come from the cron (`runOnboardByJobs`).
  */
+/**
+ * Issue #297 (owner decision 26 Nov 2026): the third reason, behind `shortlist_v1`. An old-flow player with a balance (some or none of the price verified) or an unpaid plan
+ * (`balanceLock`, server/shortlist.ts). A new-flow split or Custom plan with payment 1 in is not locked by it (the 25 Nov rule above). Computed, with no event.
+ */
 export async function requestLock(deps: { database: D1Database; zone?: string; now?: () => number }, accountId: string): Promise<RequestLock> {
   const database = deps.database, plan = await playerPlan(database, accountId);
-  if (!plan) return UNLOCKED;
+  const nowMs = (deps.now ?? Date.now)(), zone = deps.zone ?? "Asia/Manila";
+  const balance = async (): Promise<RequestLock> => (await balanceLock({ database, zone, now: () => nowMs }, accountId)) ?? UNLOCKED;
+  if (!plan) return balance();
   const second = await secondPayment(database, plan);
-  const nowMs = (deps.now ?? Date.now)(), zone = deps.zone ?? "Asia/Manila", today = offerToday(plan, zone, nowMs);
+  const today = offerToday(plan, zone, nowMs);
   if (!second || !secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today)) {
     const onboarding = await onboardState(database, accountId, zone, nowMs);
-    return onboarding?.overdue ? { locked: true, reason: "onboarding_overdue", message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF } : UNLOCKED;
+    return onboarding?.overdue ? { locked: true, reason: "onboarding_overdue", message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF } : balance();
   }
   const title = instalmentTitle(second);
   await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'opportunity_requests_locked',NULL,?
@@ -91,6 +100,9 @@ export async function requestLock(deps: { database: D1Database; zone?: string; n
     .run().catch(() => log("opportunity_lock_log_failed"));
   return { locked: true, reason: "payment_overdue", message: overdueLockMessage(title), title: `${title} overdue`, href: PAYMENT_HREF };
 }
+
+/** The staff line per reason (/approvals/<id> and the player record). */
+const STAFF_LOCK_LINES: Record<LockReason, string> = { payment_overdue: STAFF_LOCK_LINE, onboarding_overdue: STAFF_ONBOARDING_LOCK_LINE, balance_outstanding: STAFF_BALANCE_LOCK_LINE };
 
 type RequestRow = { id: string; opportunity_id: string; status: RequestStatus; created_at: string; status_at: string };
 const playerRequests = (database: D1Database, accountId: string) =>
@@ -110,7 +122,8 @@ export async function newFitCountFor(database: D1Database, accountId: string, co
 export type RequestedCard = {
   id: string; title: string; detail: string; status: RequestStatus; statusLabel: string; stage: RequestStage; response: Pick<ResponseState, "deadlineAt" | "answer"> | null;
 };
-export type PlayerOpportunities = { fits: LiveOpportunityCard[]; all: LiveOpportunityCard[]; requested: RequestedCard[]; pause: RequestPause; /** Issue #264. */ lock: RequestLock };
+export type PlayerOpportunities = { fits: LiveOpportunityCard[]; all: LiveOpportunityCard[]; requested: RequestedCard[]; pause: RequestPause; /** Issue #264. */ lock: RequestLock;
+  /** Issue #297: under the balance lock, the settle-date question (or the agreed date); else missing. */ settle?: SettleCard | null };
 const titleOf = (row: { country: string; division: string | null }) => [countryName(row.country), row.division].filter(Boolean).join(" · ");
 
 /** The live player's page (decision 7): Fits me, All (every open row), Requested (the player's requests, any opportunity status), and the pause. */
@@ -135,7 +148,9 @@ export async function playerOpportunities(database: D1Database, accountId: strin
       status: request.status, statusLabel: stageLabel(stage, response?.outcome ?? null), stage, response: response ? { deadlineAt: response.deadlineAt, answer: response.answer } : null,
     }] : [];
   });
-  return { fits: all.filter(card => card.fits), all, requested, pause, lock };
+  const settle = lock.locked && lock.reason === "balance_outstanding"
+    ? await settleCard({ database, zone: lockDeps.zone, now: () => nowMs }, accountId).catch(() => { log("opportunity_settle_card_failed"); return null; }) : null;
+  return { fits: all.filter(card => card.fits), all, requested, pause, lock, settle };
 }
 
 const newestSubmission = (database: D1Database, accountId: string) =>
@@ -289,7 +304,7 @@ export async function requestQueue(database: D1Database, nowMs = Date.now()): Pr
 /** A player's requests and pause on their record (/players/<contact id>). Null without a portal account. */
 export type AdminPlayerRequests = {
   requests: AdminRequest[]; pause: RequestPause; mismatches: number;
-  /** Issue #264: "Requests locked: payment overdue"; issue #276: "Requests locked: onboarding overdue"; else null. */ locked: string | null; /** Issue #276: why, else null. */ lockReason: LockReason | null;
+  /** Issue #264: "Requests locked: payment overdue"; issue #276: "Requests locked: onboarding overdue"; issue #297: "Requests locked: balance outstanding"; else null. */ locked: string | null; /** Issue #276: why, else null. */ lockReason: LockReason | null;
 };
 export async function adminPlayerRequests(database: D1Database, contactId: string, lockDeps: { zone?: string; now?: () => number } = {}): Promise<AdminPlayerRequests | null> {
   const accountId = await accountForContact(database, contactId);
@@ -299,7 +314,7 @@ export async function adminPlayerRequests(database: D1Database, contactId: strin
     readPause(database, accountId), mismatchesSinceUnpause(database, accountId), requestLock({ database, ...lockDeps }, accountId),
   ]);
   const responses = await readResponses(database, rows.results.map(row => row.id)), nowMs = (lockDeps.now ?? Date.now)();
-  return { requests: rows.results.map(row => adminRequest(row, responses, nowMs)), pause, mismatches, locked: lock.locked ? lock.reason === "onboarding_overdue" ? STAFF_ONBOARDING_LOCK_LINE : STAFF_LOCK_LINE : null, lockReason: lock.locked ? lock.reason : null };
+  return { requests: rows.results.map(row => adminRequest(row, responses, nowMs)), pause, mismatches, locked: lock.locked ? STAFF_LOCK_LINES[lock.reason] : null, lockReason: lock.locked ? lock.reason : null };
 }
 
 /* ---------- Routes ---------- */

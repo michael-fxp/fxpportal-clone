@@ -13,6 +13,11 @@ import type { WizardStep } from "@/lib/player-wizard";
 import { countryRegions, listWindows, permittedResults } from "./journey-admin";
 import { newFitCountFor, requestLock } from "./opportunity-requests";
 import { ONBOARDING_ACTION } from "@/lib/onboard-by";
+import { CONTACT_TEAM_LABEL } from "@/lib/shortlist";
+import { PAYMENT_HREF } from "@/lib/opportunities";
+import { settleCard } from "./shortlist";
+import type { SettleCard } from "./shortlist";
+import type { LockReason } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readPlayerStage } from "./player-stage";
@@ -27,6 +32,7 @@ export type PaidHome = {
   greeting: string; name: string;
   status: { stage: StageNumber; title: string; meta: string } | null;
   /** A split plan live but not fully paid: the line under the status. */ unpaidLine: string | null;
+  /** Issue #297: under the balance lock, the settle-date question or the agreed date; else null or missing. */ settle?: SettleCard | null;
   oneThing: OneThing | null;
   window: { days: number; label: string } | null;
   opportunities: number | null;
@@ -34,6 +40,10 @@ export type PaidHome = {
 };
 
 const log = (event: string) => console.error(JSON.stringify({ event }));
+/** Home's action label per lock reason. */
+const LOCK_LABEL: Record<LockReason, (href: string) => string> = {
+  payment_overdue: () => "Pay now", onboarding_overdue: () => ONBOARDING_ACTION, balance_outstanding: href => (href === PAYMENT_HREF ? "Pay now" : CONTACT_TEAM_LABEL),
+};
 const guard = <T>(event: string, work: () => Promise<T>): Promise<T | null> => work().catch(() => { log(event); return null; });
 
 export async function paidHome(deps: { database: D1Database; zone: string; now?: () => number }, account: { id: string; name: string },
@@ -65,6 +75,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     guard("paid_home_feedback_failed", () => feedbackForOneThing(database, account.id)),
     guard("paid_home_lock_failed", () => requestLock({ database, zone: deps.zone, now: () => nowMs }, account.id)),
   ]);
+  const settle = lock?.locked && lock.reason === "balance_outstanding" ? await guard("paid_home_settle_failed", () => settleCard({ database, zone: deps.zone, now: () => nowMs }, account.id)) : null;
 
   let name = account.name;
   try { const answers = JSON.parse(plan?.answers_json ?? "{}") as { firstName?: string; lastName?: string }; name = applicantName({ firstName: answers.firstName ?? "", lastName: answers.lastName ?? "" }) || name; } catch { /* the account name */ }
@@ -73,7 +84,9 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     status: status && { stage: status.stage.stage, title: stageShort(status.stage.stage), meta: stageMeta(status.stage, zone, nowMs) },
     unpaidLine: status?.unpaid ? STAGE_UNPAID_LINE : null,
     // Issue #264: while an overdue payment locks requests, paying it is the one thing today.
-    oneThing: lock?.locked ? { title: lock.message, action: { label: lock.reason === "onboarding_overdue" ? ONBOARDING_ACTION : "Pay now", href: lock.href } } : oneThingToday({ feedback: feedback ?? [], steps }),
+    // Issue #297: the balance lock's action pays (new flow) or contacts the team (old flow); while the settle-date question is open, the card asks it instead (`settle`).
+    oneThing: lock?.locked ? { title: lock.message, action: { label: LOCK_LABEL[lock.reason](lock.href), href: lock.href } } : oneThingToday({ feedback: feedback ?? [], steps }),
+    settle,
     window, opportunities, result,
   };
 }

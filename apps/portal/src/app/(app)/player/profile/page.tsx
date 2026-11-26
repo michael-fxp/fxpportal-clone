@@ -4,6 +4,8 @@ import { PlayerClubCard } from "@/components/player-club-card";
 import { PlayerDetail } from "@/components/player-detail";
 import { ownPlayerPage } from "@/server/own-player-page";
 import { ownClubCardView } from "@/server/player-card-runtime";
+import { playerIdFor } from "@/server/shortlist";
+import { db } from "@/server/db";
 
 export const dynamic = "force-dynamic";
 
@@ -20,10 +22,12 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
   const { detail, accountId, failure } = await ownPlayerPage();
   if (detail) {
     const view = await ownClubCardView(detail, accountId);
+    // Issue #297: the permanent player ID on the Me header, once the Shortlist is on.
+    const playerId = await playerIdFor(await db(), detail.player.id);
     return (
       <div className="player-me">
         {view && <PlayerClubCard audience="player" card={view.card} contactHref={view.contactHref} download={view.download} shareUrl={view.shareUrl} avatarSeed={accountId} />}
-        <PlayerDetail detail={detail} now={Date.now()} audience="player" avatarSeed={accountId} identity={!view} />
+        <PlayerDetail detail={detail} now={Date.now()} audience="player" avatarSeed={accountId} identity={!view} playerId={playerId} />
         {MEMBERSHIP_LINK}
         {SETTINGS_LINK}
       </div>
