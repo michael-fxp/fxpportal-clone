@@ -54,6 +54,10 @@ export const TimelineStory: Story = {
   render: () => (
     <div className="story-stack">
       <Card><h2 className="section-title">Recent Activity</h2><Timeline items={detailActivity} label="Recent activity" /></Card>
+      <Card><h2 className="section-title">With actor and link</h2><Timeline label="Activity log" items={[
+        { id: "cv", title: "CV moved to Approved", date: "18/11/2026 20:30", dateTime: "2026-11-18T12:30:00.000Z", time: "2h ago", tone: "success", actor: "Kim Admin", href: "#cv" },
+        { id: "up", title: "CV uploaded", date: "18/11/2026 20:00", dateTime: "2026-11-18T12:00:00.000Z", time: "3h ago", tone: "info", actor: "Player" },
+      ]} /></Card>
       <Card><h2 className="section-title">Empty</h2><Timeline items={[]} /></Card>
     </div>
   ),

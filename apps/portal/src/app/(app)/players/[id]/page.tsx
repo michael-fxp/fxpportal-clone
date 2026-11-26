@@ -7,6 +7,7 @@ import { PlayerDetail } from "@/components/player-detail";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
+import { envValue } from "@/server/runtime-env";
 import { GhlError, ghlConfig } from "@/server/ghl";
 import { getPlayerDetail } from "@/server/player-detail";
 import { PlayerStageCard } from "@/components/player-stage-card";
@@ -52,6 +53,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const market = stage ? await adminMarket(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_market_read_failed" })); return null; }) : null;
   // Issue #231: the player's opportunity requests and the request pause. A failed read hides the section.
   const requests = stage ? await adminPlayerRequests(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_requests_read_failed" })); return null; }) : null;
+  const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila";
   // Issue #266: Message opens the player's thread (a player with no portal account has none).
-  return <><PlayerDetail detail={detail} now={Date.now()} messagesHref={stage ? staffThreadHref(stage.accountId) : null} />{stage && <div className="admin-grid"><PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}</div>}</>;
+  return <><PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} />{stage && <div className="admin-grid"><PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}</div>}</>;
 }

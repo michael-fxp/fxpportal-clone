@@ -78,6 +78,9 @@
 .player-overview{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 40px}
 .player-overview--single{grid-template-columns:minmax(0,1fr)}
 .player-overview__activity{grid-column:1/-1;padding-top:24px;border-top:1px solid var(--line)}
+.player-activity{display:grid;gap:16px}
+.player-activity__head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+.player-activity__head .section-title{margin:0}
 .player-overview__heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .player-overview__heading .section-title{margin-bottom:6px}
 .player-info{display:grid;gap:12px;margin:0}

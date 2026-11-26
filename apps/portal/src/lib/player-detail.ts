@@ -1,3 +1,4 @@
+import type { ActivityType } from "./activity-log";
 import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
 import { phoneCountries } from "@fxp/design-system/phone";
@@ -126,7 +127,8 @@ export function paymentStatusLabel(summary: { priceMinor: number; verifiedMinor:
 /** Rows of the portal's own tables for one player, as `activityFrom` reads them. */
 export type ActivityInput = {
   submissions: readonly { id: string; submittedAt: string; resubmittedFrom: string | null; closerName: string | null }[];
-  decisions: readonly { id: string; decision: "approved" | "changes_requested" | "rejected"; decidedAt: string }[];
+  /** `actorName`: who decided (staff only; the player's own view drops it). */
+  decisions: readonly { id: string; decision: "approved" | "changes_requested" | "rejected"; decidedAt: string; actorName?: string | null }[];
   links: readonly { id: string; sentAt: string }[];
   payments: readonly { entryId: string; type: "payment_reported" | "payment_verified" | "reversal"; amountMinor: number; currency: string; createdAt: string; reversesPayment: boolean; entryKey?: string | null }[];
   pauses: readonly { id: string; startedAt: string; resumedAt: string | null; reason: string }[];
@@ -143,15 +145,16 @@ export function changeTitle(change: Pick<PlayerChange, "action" | "actorName" | 
   const by = change.actorName ? ` by ${change.actorName}` : "";
   return change.action === "synced" ? `Synced with GHL${by}` : `Edited player details${change.fields.length ? `: ${change.fields.join(", ")}` : ""}${by}`;
 }
-export type ActivityEvent = { id: string; at: string; title: string; tone: StatusTone };
+/** `type` is the Activity tab's filter (issue #275); `actor` who did it, where known and not already in the title; `href` the related page. */
+export type ActivityEvent = { id: string; at: string; title: string; tone: StatusTone; type?: ActivityType; actor?: string; href?: string };
 
 /** Every recorded event, newest first: submitted, decided, payment link sent, payments reported, verified or reversed, paused and unpaused, and (admin only) edits and GHL syncs. Price changes are not events. */
 export function activityFrom(input: ActivityInput): ActivityEvent[] {
   const events: ActivityEvent[] = [];
-  for (const row of input.submissions) events.push({ id: `submitted-${row.id}`, at: row.submittedAt, tone: "info", title: `${row.resubmittedFrom ? "Corrected registration resubmitted" : "Registration submitted"}${row.closerName ? ` by ${row.closerName}` : ""}` });
+  for (const row of input.submissions) events.push({ id: `submitted-${row.id}`, at: row.submittedAt, tone: "info", type: "status", title: `${row.resubmittedFrom ? "Corrected registration resubmitted" : "Registration submitted"}${row.closerName ? ` by ${row.closerName}` : ""}` });
   const DECIDED = { approved: ["Registration approved", "success"], changes_requested: ["Changes requested", "warning"], rejected: ["Registration rejected", "danger"] } as const;
-  for (const row of input.decisions) events.push({ id: `decision-${row.id}`, at: row.decidedAt, title: DECIDED[row.decision][0], tone: DECIDED[row.decision][1] });
-  for (const row of input.links) events.push({ id: `link-${row.id}`, at: row.sentAt, title: "Payment link sent", tone: "info" });
+  for (const row of input.decisions) events.push({ id: `decision-${row.id}`, at: row.decidedAt, title: DECIDED[row.decision][0], tone: DECIDED[row.decision][1], type: "status", ...(row.actorName?.trim() ? { actor: row.actorName.trim() } : {}) });
+  for (const row of input.links) events.push({ id: `link-${row.id}`, at: row.sentAt, title: "Payment link sent", tone: "info", type: "payment" });
   // A form amount with its automatic verification (plan 0079) is one event.
   const keys = new Set(input.payments.map(row => row.entryKey));
   const fromForm = (key: string | null | undefined) => key?.startsWith(OPEN_PAID_PREFIX) && keys.has(`${OPEN_VERIFIED_PREFIX}${key.slice(OPEN_PAID_PREFIX.length)}`);
@@ -159,14 +162,14 @@ export function activityFrom(input: ActivityInput): ActivityEvent[] {
     if ((row.type === "reversal" && !row.reversesPayment) || row.entryKey?.startsWith(OPEN_VERIFIED_PREFIX)) continue;
     const money = formatMinor(row.amountMinor, row.currency);
     const [title, tone]: [string, StatusTone] = fromForm(row.entryKey) ? [`Payment of ${money} entered on the form, counted as verified`, "success"] : row.entryKey?.startsWith(LINK_PAID_PREFIX) ? [`Payment of ${money} reported by payment link`, "neutral"] : row.type === "payment_reported" ? [`Payment of ${money} reported`, "neutral"] : row.type === "payment_verified" ? [`Payment of ${money} verified`, "success"] : [`Payment of ${money} reversed`, "danger"];
-    events.push({ id: `payment-${row.entryId}`, at: row.createdAt, title, tone });
+    events.push({ id: `payment-${row.entryId}`, at: row.createdAt, title, tone, type: "payment" });
   }
   for (const row of input.pauses) {
-    events.push({ id: `paused-${row.id}`, at: row.startedAt, title: row.reason ? `Paused: ${row.reason}` : "Paused", tone: "warning" });
-    if (row.resumedAt) events.push({ id: `resumed-${row.id}`, at: row.resumedAt, title: "Unpaused", tone: "success" });
+    events.push({ id: `paused-${row.id}`, at: row.startedAt, title: row.reason ? `Paused: ${row.reason}` : "Paused", tone: "warning", type: "status" });
+    if (row.resumedAt) events.push({ id: `resumed-${row.id}`, at: row.resumedAt, title: "Unpaused", tone: "success", type: "status" });
   }
-  for (const row of input.uploads ?? []) events.push({ id: `upload-${row.id}`, at: row.at, title: row.kind === "cv" ? "CV uploaded" : "Highlight footage sent", tone: "info" });
-  for (const row of input.changes ?? []) events.push({ id: `${row.action}-${row.id}`, at: row.at, title: changeTitle(row), tone: row.action === "synced" ? "neutral" : "info" });
+  for (const row of input.uploads ?? []) events.push({ id: `upload-${row.id}`, at: row.at, title: row.kind === "cv" ? "CV uploaded" : "Highlight footage sent", tone: "info", type: row.kind });
+  for (const row of input.changes ?? []) events.push({ id: `${row.action}-${row.id}`, at: row.at, title: changeTitle(row), tone: row.action === "synced" ? "neutral" : "info", type: "account" });
   return events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id.localeCompare(a.id));
 }
 
@@ -256,7 +259,7 @@ export function toPlayerView(source: { detail: PlayerDetail; activityInput: Acti
     guardian: null,
     doneVideoUrl: detail.doneVideoUrl,
     cv: detail.cv && { status: detail.cv.status, source: detail.cv.source, note: detail.cv.note, hasFile: detail.cv.hasFile, ...(detail.cv.portalFlow ? { portalFlow: true } : {}), ...(detail.cv.pdfRef ? { pdfRef: detail.cv.pdfRef } : {}) },
-    activity: activityFrom({ ...activityInput, changes: [], submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
+    activity: activityFrom({ ...activityInput, changes: [], submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), decisions: activityInput.decisions.map(row => ({ ...row, actorName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
     nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, cv: detail.cv, videoStarted }),
   };
 }

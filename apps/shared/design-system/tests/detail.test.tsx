@@ -73,6 +73,12 @@ test("Timeline: a dateTitle becomes the date's hover text, and the date may wrap
   assert.ok(rule.includes("min-width:0") && rule.includes("overflow-wrap") && !rule.includes("nowrap"), rule);
 });
 
+test("Timeline: an actor shows as a line under the title and an href makes the title a link (issue #275); neither by default", () => {
+  const markup = html(createElement(Timeline, { items: [{ id: "a", title: "CV moved to Approved", date: "18/11/2026 20:30", actor: "Kim Admin", href: "/cv-review/c1" }, { id: "b", title: "Paused", date: "18/11/2026 20:00" }] }));
+  assert.match(markup, /<span class="ds-timeline__title"><a href="\/cv-review\/c1">CV moved to Approved<\/a><span class="ds-timeline__actor">Kim Admin<\/span><\/span>/);
+  assert.match(markup, /<span class="ds-timeline__title">Paused<\/span>/, "no link and no actor line without them");
+});
+
 test("Timeline without items shows the empty text instead of an empty list", () => {
   assert.equal(html(createElement(Timeline, { items: [] })), '<p class="ds-timeline-empty">No recent activity.</p>');
   assert.equal(html(createElement(Timeline, { items: [], empty: "Nothing yet." })), '<p class="ds-timeline-empty">Nothing yet.</p>');
