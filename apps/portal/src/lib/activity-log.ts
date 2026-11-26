@@ -5,6 +5,7 @@ import { REQUEST_STATUS_LABEL } from "./opportunities";
 import type { RequestStatus } from "./opportunities";
 import { STAFF_MESSAGES_HREF, staffThreadHref } from "./messages";
 import { automaticStageTitle, isStage, isStageCause, stageName } from "./player-stage";
+import { preferredLabel } from "./player-windows";
 import { VIDEO_STATUS_LABEL } from "./video";
 import type { VideoStatus } from "./video";
 
@@ -81,6 +82,9 @@ function planTitle(row: ActivityRow): [string, StatusTone] {
   if (kind === "parent_linked") return [detail.status === "active" ? "Parent linked" : "Parent invited", "info"];
   if (kind === "parent_unlinked") return ["Parent removed", "warning"];
   if (kind === "parent_flagged") return ["Parent not linked", "warning"];
+  // Issue #141: an admin's Double Window dates, and the player's preferred next window.
+  if (kind === "window_dates_set") return [`Window dates set: first window ends ${text(detail.firstWindowEndsOn) || "not set"}, program ends ${text(detail.programEndsOn) || "not set"}`, "info"];
+  if (kind === "window_preferred") return [`Preferred next window: ${preferredLabel(text(detail.window))}`, "info"];
   if (kind === "vat_decided") return [`VAT decided: ${detail.decision === "vat" ? "VAT" : "no VAT"}`, "info"];
   if (/cleared/.test(kind)) return [kindLabel(kind), "success"];
   if (/fail|declin|refus|overdue|expired|reject/.test(kind)) return [kindLabel(kind), "danger"];

@@ -18,6 +18,8 @@ import { OpportunityRequestsAdminCard } from "@/components/opportunity-requests-
 import { adminPlayerRequests } from "@/server/opportunity-requests";
 import { staffThreadHref } from "@/lib/messages";
 import { can } from "@/lib/permissions";
+import { WindowsAdminCard } from "@/components/windows-admin-card";
+import { adminWindows } from "@/server/player-windows";
 
 export const dynamic = "force-dynamic";
 
@@ -57,9 +59,12 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const market = stage && can(user, "players.market") ? await adminMarket(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_market_read_failed" })); return null; }) : null;
   // Issue #231: the player's opportunity requests and the request pause. A failed read hides the section.
   const requests = stage && can(user, "opportunities.manage") ? await adminPlayerRequests(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_requests_read_failed" })); return null; }) : null;
+  // Issue #141: the Double Window dates and the player's preferred next window, admins only, one block per eligible registration. None (or a failed read): no card.
+  const windows = can(user, "players.windows") ? await adminWindows(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_windows_read_failed" })); return []; }) : [];
   const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila";
   // Issue #266: Message opens the player's thread (a player with no portal account has none).
   const cards = stage && <div className="admin-grid">{can(user, "players.stage") && <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />}{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}</div>;
   if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
-  return <><PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} />{cards}</>;
+  const windowsCard = windows.length > 0 && <WindowsAdminCard contactId={contactId} blocks={windows} />;
+  return <><PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} />{cards}{windowsCard && <div className="admin-grid">{windowsCard}</div>}</>;
 }

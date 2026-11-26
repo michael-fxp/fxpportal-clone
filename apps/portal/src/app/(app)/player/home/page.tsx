@@ -16,6 +16,9 @@ import { oldFlowComplete } from "@/lib/player-stage";
 import { paidHome } from "@/server/paid-home";
 import { readLiveState } from "@/server/player-stage";
 import { can } from "@/lib/permissions";
+import { db } from "@/server/db";
+import { safePlayerWindowAlert } from "@/server/player-windows";
+import { DoubleWindowAlert } from "@/components/double-window-alert";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
@@ -26,6 +29,7 @@ export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
  * Without a record, step 1 says the profile is being set up and the other steps stay locked.
  * Issue #227: a new-flow player whose steps are open sees the Window ready score on plain Home instead (`?step=` links still open the steps), and "You are live" once at 100.
  * Issue #229: once the profile is live (`profile_live_at`, or an old-flow player with every old step done), plain Home is the live Home (status, one thing today, tiles, network).
+ * Issue #141: a Double Window player whose first window is done sees the window alert at the top of whichever Home shows. A failed read hides it.
  */
 export default async function PlayerHome({ searchParams }: { searchParams: Promise<{ step?: string; tab?: string }> }) {
   // The old Home's Overview, Intake and Activity tabs are on My profile; a valid ?step= wins over an old ?tab=.
@@ -54,5 +58,7 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const body = paid ? <PaidHomeView home={paid} /> : showsReadiness(query, readiness)
     ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} />
     : <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={current?.user.name} embedded /> : undefined} />;
-  return live ? <>{body}<YouAreLiveView plan={plan} /></> : body;
+  const windows = current && can(current.user, "player.self") ? await safePlayerWindowAlert(await db(), current.user.id, Date.now()) : null;
+  const home = windows ? <DoubleWindowAlert alert={windows}>{body}</DoubleWindowAlert> : body;
+  return live ? <>{home}<YouAreLiveView plan={plan} /></> : home;
 }

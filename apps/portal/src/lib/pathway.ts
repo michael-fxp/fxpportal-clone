@@ -59,6 +59,16 @@ export function upcomingWindows(today: string, count = 4): { value: string; labe
   }
   return out;
 }
+/** Issue #141: the last day of a window (UTC date): January ends 31 January, Summer (June to August) ends 31 August. Empty for a key that is not a window. */
+export const windowEndsOn = (key: string) => (WINDOW_KEY.test(key) ? `${key.slice(0, 4)}-${key.endsWith("-01") ? "01" : "08"}-31` : "");
+/** Issue #141: the next `count` windows that have not ended on `today` (YYYY-MM-DD, UTC). A window stays open through its last day (31 January, 31 August). */
+export function openWindows(today: string, count = 2): { value: string; label: string }[] {
+  const out: { value: string; label: string }[] = [];
+  for (let year = Number(today.slice(0, 4)); out.length < count; year++) {
+    for (const part of WINDOW_MONTHS) { const key = `${year}-${part}`; if (windowEndsOn(key) >= today && out.length < count) out.push({ value: key, label: windowLabel(key) }); }
+  }
+  return out;
+}
 /** The window `months` after window 1 (6 or 12). */
 export function laterWindow(window1: string, months: number): string {
   if (!WINDOW_KEY.test(window1)) return "";

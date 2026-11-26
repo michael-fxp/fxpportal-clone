@@ -364,6 +364,17 @@
 .public-screen.ds-player-theme .public-footnote{color:var(--muted)}
 .public-screen.ds-player-theme .public-main>.form-card{border:0;border-radius:var(--card-radius);padding:clamp(var(--space-5),4vw,var(--space-8))}
 
+/* Issue #141: the Double Window alert on Home. The day count in the urgency red with its dot (UrgentText). While the alert asks its question, its Send is the one
+   brushed-gold element: the Home below steps its primaries down to the secondary look (QuietPrimaries) and the gold One thing today card to a gold hairline. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-urgent-text{display:inline-flex;align-items:center;gap:var(--space-2);color:var(--urgent);font-weight:700}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-quiet-primaries{display:contents}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-quiet-primaries .btn-primary:not(:disabled,[aria-disabled=true]){background:var(--surface);border-color:var(--control-line);color:var(--text-secondary);box-shadow:var(--btn-edge-outlined)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-quiet-primaries .btn-primary:not(:disabled,[aria-disabled=true]):is(:hover,.is-hover){background:var(--surface-subtle);color:var(--ink);filter:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-quiet-primaries .btn-primary:not(:disabled,[aria-disabled=true])::after{display:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-quiet-primaries .ds-icon-motion{animation:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-quiet-primaries .ds-action-card{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1px var(--gold-low)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-quiet-primaries .ds-action-card :is(.ds-action-card__eyebrow,.ds-action-card__title){color:var(--gold-text)}
+
 /* Reduced motion: every animation above stops; the sheen is hidden. */
 @media (prefers-reduced-motion:reduce){
   :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:not(:disabled,[aria-disabled=true])::after{animation:none;display:none}

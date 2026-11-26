@@ -42,6 +42,7 @@ const EXPECTED: Record<Action, Person[]> = {
   "players.detail": [...ADMINS, "staffRecruitment", "staffCreatives", "staffAllHubs", "staffAllSettings"],
   "players.stage": [...ADMINS, ...withHub("recruitment")],
   "players.market": [...ADMINS, ...withHub("creatives")],
+  "players.windows": ADMINS,
   "opportunities.manage": [...ADMINS, ...withHub("recruitment")],
   "cv.review": [...ADMINS, ...withHub("creatives")],
   "onboarding.submit": [...ADMINS, ...CLOSERS],
