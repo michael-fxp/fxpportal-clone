@@ -19,6 +19,7 @@ import { useCrumbTitle } from "./crumb-title";
 import { CvAdminSummary, CvCard } from "./cv-card";
 import { PaymentsCard } from "./payments-card";
 import { PlayerEditModal } from "./player-edit-modal";
+import { PlayerPartnersEditor } from "./player-partners-editor";
 import { PlayerVideoBoard } from "./player-video-board";
 
 /** How many events the Overview shows; the Activity tab shows all of them. */
@@ -139,7 +140,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           {/* Plan 0091: the player's own Home has CV Upload and Video Highlights where its Assets tab was. */}
           {tab === "cv" && <section aria-labelledby="player-cv-title" className="player-assets"><h2 id="player-cv-title" className="sr-only">CV Upload</h2><CvCard cv={detail.cv} oldLink={player.cvUrl} publicLink={detail.cv?.status === "approved" ? (detail.cv.portalFlow ? hostedCvPage(player.id) : publicCvPage(detail.cv.version ?? 1, player.id)) : ""} onChanged={onCvChanged} /></section>}
           {tab === "video" && <PlayerVideoBoard />}
-          {tab === "opportunities" && <Opportunities detail={detail} />}
+          {tab === "opportunities" && <Opportunities detail={detail} editable={admin && detail.player.list !== null} onSaved={onRefreshed} />}
           {tab === "activity" && (admin ? <ActivityLog events={detail.activity} now={now} zone={zone} contactId={player.id} /> : <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now, !admin)} label="All activity" /></section>)}
           {tab === "social" && <ComingSoon title="Social Media" />}
           {tab === "payments" && <Payments detail={detail} audience={audience} />}
@@ -265,12 +266,17 @@ function Intake({ collections }: { collections: readonly IntakeCollection[] }) {
   );
 }
 
-function Opportunities({ detail }: { detail: Detail }) {
-  const { partners } = detail.player;
+/** Issue #140: the player's partners from D1. An admin edits them here (a player on a Players list only), as on the Players table. */
+function Opportunities({ detail, editable = false, onSaved }: { detail: Detail; editable?: boolean; onSaved?: () => void }) {
+  const { partners } = detail.player, [editing, setEditing] = useState(false), [saved, setSaved] = useState<string[] | null>(null);
+  const shown = saved ?? partners;
   return (
     <section aria-labelledby="player-partners-title">
       <h2 id="player-partners-title" className="section-title">Partner access</h2>
-      {partners.length ? <ul className="ds-hub-chips player-partners">{partners.map(name => <li className="ds-hub-chip" key={name}>{name}</li>)}</ul> : <p className="muted">No partners recorded for this player.</p>}
+      {shown.length ? <ul className="ds-hub-chips player-partners">{shown.map(name => <li className="ds-hub-chip" key={name}>{name}</li>)}</ul> : <p className="muted">No partners recorded for this player.</p>}
+      {editable && <Button variant="secondary" size="small" icon="edit" onClick={() => setEditing(true)}>Edit partners</Button>}
+      {editing && <PlayerPartnersEditor contactId={detail.player.id} playerName={detail.player.name} onClose={() => setEditing(false)}
+        onSaved={list => { setSaved(list.map(partner => partner.name)); setEditing(false); onSaved?.(); }} />}
     </section>
   );
 }

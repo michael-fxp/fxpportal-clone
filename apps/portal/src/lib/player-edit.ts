@@ -61,14 +61,16 @@ const targetOf = (contact: GhlContact, defs: readonly GhlField[]) => defs.find(d
   return Array.isArray(value) ? value.length : String(value ?? "").trim();
 }) ?? defs[0];
 
-/** The player details the page shows (Player Information, Assets, Opportunities and contact), by FIELD_LABELS key, in modal order. */
+/**
+ * The player details the page shows (Player Information, Assets and contact), by FIELD_LABELS key, in modal order. Issue #140: partners are not here; they live in
+ * D1 and are edited with the Edit partners dialog, so the modal never writes GHL's Partner Access.
+ */
 const PROFILE: { key: FieldKey; label: string; tab: EditTab; group: string; kind: EditKind; merge?: boolean; help?: string }[] = [
   { key: "primaryPosition", label: "Primary Position", tab: "profile", group: "Football", kind: "positions", help: `Up to ${MAX_POSITIONS}, from the list.` },
   { key: "secondaryPosition", label: "Secondary Position", tab: "profile", group: "Football", kind: "positions", help: `Up to ${MAX_POSITIONS}, from the list.` },
   { key: "currentClub", label: "Current Club", tab: "profile", group: "Football", kind: "text" },
   { key: "passportCountry", label: "Passport Countries", tab: "profile", group: "Eligibility and markets", kind: "passports", help: "Sets the passport region (EU or Non-EU) shown in the header." },
   { key: "preferredCountries", label: "Target Markets", tab: "profile", group: "Eligibility and markets", kind: "list", merge: true },
-  { key: "partnerAccess", label: "Partner Access", tab: "profile", group: "Opportunities", kind: "list" },
   { key: "cvUrl", label: "CV Link", tab: "assets", group: "Player assets", kind: "link", help: "An approved CV in the portal is shown before this link." },
   { key: "videoUrl", label: "Highlight Video", tab: "assets", group: "Player assets", kind: "link" },
   { key: "tmUrl", label: "Transfermarkt", tab: "assets", group: "Player assets", kind: "link" },

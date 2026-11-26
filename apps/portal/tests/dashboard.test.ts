@@ -94,7 +94,8 @@ test("go-to-page search finds enabled destinations only", () => {
   assert.equal(findDestination(groups, "approvals")?.href, "/approvals", "admins find Approvals in their section");
   assert.equal(findDestination(groups, "approved players"), undefined, "the old name finds nothing");
   assert.equal(findDestination(groups, "approved"), undefined);
-  assert.equal(findDestination(groups, "partners"), undefined); // placeholder, not enabled
+  assert.equal(findDestination(groups, "partners")?.href, "/partners", "issue #140: Partners is a page now");
+  assert.equal(findDestination(groups, "messages")?.href, "/messages", "issue #266: Messages is live");
   assert.equal(findDestination(groups, "zzz"), undefined); assert.equal(findDestination(groups, ""), undefined);
   assert.equal(findDestination(buildNav({ role: "staff", hubs: [] }), "users"), undefined);
 });

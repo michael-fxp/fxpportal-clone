@@ -207,6 +207,9 @@ export type AdvancedFilters = {
 const fold = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const anyMatch = (wanted: readonly string[], have: readonly string[], loose: boolean) =>
   wanted.some(item => have.some(entry => (loose ? fold(entry).includes(fold(item)) : fold(entry) === fold(item))));
+/** Issue #140: a partner name matches as written, ignoring only case and outer spaces, so "Club A, Ltd" never matches "Club A Ltd" (partner names are unique without case). */
+const sameName = (value: string) => value.trim().toLowerCase();
+const anyPartner = (wanted: readonly string[], have: readonly string[]) => wanted.some(item => have.some(entry => sameName(entry) === sameName(item)));
 
 export function hasAdvanced(filters: AdvancedFilters) {
   return !!(filters.countries?.length || filters.partners?.length || filters.preferred?.length || filters.positions?.length || filters.ageMin !== undefined || filters.ageMax !== undefined || filters.tm !== undefined || filters.club || filters.status);
@@ -214,7 +217,7 @@ export function hasAdvanced(filters: AdvancedFilters) {
 
 export function matchesAdvanced(player: Player, filters: AdvancedFilters): boolean {
   if (filters.countries?.length && !anyMatch(filters.countries, player.passportCountry, true)) return false;
-  if (filters.partners?.length && !anyMatch(filters.partners, player.partners, false)) return false;
+  if (filters.partners?.length && !anyPartner(filters.partners, player.partners)) return false;
   if (filters.preferred?.length && !anyMatch(filters.preferred, player.preferredCountries, true)) return false;
   if (filters.positions?.length && !anyMatch(filters.positions, player.positions, false)) return false;
   if (filters.ageMin !== undefined || filters.ageMax !== undefined) {

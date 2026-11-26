@@ -38,7 +38,7 @@ const GROUPS: GroupSpec[] = [
     { label: "Editing", icon: "scissors", href: "/video/editing", hub: "highlight_editors" },
     { label: "Assets", icon: "assets", hub: "creatives", ...soon },
     { label: "Requests", icon: "requests", adminOnly: true, ...soon },
-    { label: "Partners", icon: "partners", adminOnly: true, ...soon },
+    { label: "Partners", icon: "partners", href: "/partners", adminOnly: true },
     // Issue #266: the team's inbox of player threads and the announcements, for admins and staff (closers do not list it); the badge is the unread thread count.
     { label: "Messages", icon: "messages", href: "/messages", count: "unreadMessages" },
   ] },
@@ -97,6 +97,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/results") return [home, { label: "Results" }];
   if (path === "/window-dates") return [home, { label: "Window Dates" }];
   if (path === "/line-library") return [home, { label: "Line library" }];
+  if (path === "/partners") return [home, { label: "Partners" }];
   if (path === "/activity") return [home, { label: "Activity" }];
   if (path === "/privacy-requests") return [home, { label: "Privacy requests" }];
   if (path === "/manual") return [home, { label: "User Manual" }];

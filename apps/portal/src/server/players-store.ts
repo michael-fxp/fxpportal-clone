@@ -1,10 +1,12 @@
 import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/lib/players";
 import type { AdvancedFilters, Player, PlayerFacets, PlayerTab } from "@/lib/players";
 import type { PlayerSnapshot } from "@/lib/player-import";
+import { listPartners, partnersByPlayer } from "./partners";
 
 /**
  * Players from D1 (plan 0083 PR B): `player_contacts` decides who is a player, the tab (status) and the list columns (`list_json`, the snapshot an import wrote).
  * Lists, counts and the search run in SQL; advanced filters and facets run in memory over the snapshots (a few hundred rows). No GHL call anywhere here.
+ * Issue #140: a player's partners come from `player_partners` (D1), not from the snapshot's GHL copy (`withPartners`).
  */
 export type PlayerPage = { rows: Player[]; total: number; page: number; pageSize: number };
 export type PlayerCounts = Record<PlayerTab, number>;
@@ -33,6 +35,13 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
   };
 }
 
+/** The players with their partners' names from D1 (issue #140), replacing the snapshot's GHL copy. */
+async function withPartners(database: D1Database, players: Player[]): Promise<Player[]> {
+  if (!players.length) return players;
+  const byPlayer = await partnersByPlayer(database, players.map(player => player.id));
+  return players.map(player => ({ ...player, partners: (byPlayer.get(player.id) ?? []).map(partner => partner.name) }));
+}
+
 /**
  * The search as a LIKE pattern, the term as typed with its wildcards escaped (use with `ESCAPE '\\'`). SQLite's LIKE ignores case for A-Z only and folds no accents
  * (the plan's LIKE search): "Álvaro" and "ÁLVARO" find "Álvaro", "álvaro" does not. Shared with the Onboarding registrations search.
@@ -51,7 +60,7 @@ export async function listTab(database: D1Database, tab: PlayerTab, options: { q
       ? database.prepare(`SELECT contact_id, first_name, last_name, list_json FROM player_contacts WHERE ${where} ${ORDER} LIMIT ${Math.trunc(options.limit)} OFFSET ${Math.max(0, Math.trunc(options.offset))}`).bind(...binds).all<Row>()
       : Promise.resolve({ results: [] as Row[] }),
   ]);
-  return { rows: page.results.map(row => rowToPlayer(row)), total: count?.n ?? 0 };
+  return { rows: await withPartners(database, page.results.map(row => rowToPlayer(row))), total: count?.n ?? 0 };
 }
 
 /** One page of a tab. With advanced filters, the tab's players (after the search) are read whole, filtered in memory and paged there. */
@@ -64,7 +73,7 @@ export async function listPlayers(database: D1Database, options: { tab: PlayerTa
   const q = options.q?.trim();
   const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, list_json FROM player_contacts WHERE status = ?1${q ? ` AND ${SEARCH}` : ""} ${ORDER}`)
     .bind(...(q ? [options.tab, likePattern(q)] : [options.tab])).all<Row>();
-  const matches = results.map(row => rowToPlayer(row)).filter(player => matchesAdvanced(player, options.advanced!));
+  const matches = (await withPartners(database, results.map(row => rowToPlayer(row)))).filter(player => matchesAdvanced(player, options.advanced!));
   return { rows: matches.slice((page - 1) * pageSize, page * pageSize), total: matches.length, page, pageSize };
 }
 
@@ -76,10 +85,14 @@ export async function playerCounts(database: D1Database): Promise<PlayerCounts> 
   return counts;
 }
 
-/** Suggestions for the Advanced filters inputs, across every player. */
+/**
+ * Suggestions for the Advanced filters inputs, across every player. Issue #140: the partners are every partner in D1 that is active or still on a player,
+ * by name (not only the 200 most used), so the filter offers each one.
+ */
 export async function playerFacets(database: D1Database): Promise<PlayerFacets> {
   const { results } = await database.prepare("SELECT contact_id, first_name, last_name, list_json FROM player_contacts").all<Row>();
-  return facetsOf(results.map(row => rowToPlayer(row)));
+  const [facets, partners] = await Promise.all([facetsOf(results.map(row => rowToPlayer(row))), listPartners(database)]);
+  return { ...facets, partners: partners.filter(partner => !partner.archived || partner.players > 0).map(partner => partner.name) };
 }
 
 /** The player's status in D1, or null without a row (not in a list). Player Detail and the player's Home show it (plan 0083 PR B step 4). */

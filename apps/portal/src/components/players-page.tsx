@@ -2,13 +2,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ActionMenu, Alert, buttonClass, Card, Icon, ConfirmModal, ReasonModal, RecordDataTable, StatusBadge, Tabs, Tooltip, useToast } from "@fxp/design-system";
+import { ActionMenu, Alert, buttonClass, Card, Icon, IconButton, ConfirmModal, ReasonModal, RecordDataTable, StatusBadge, Tabs, Tooltip, useToast } from "@fxp/design-system";
 import type { ActionMenuEntry, ActionMenuItem, DataTableColumn } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
 import { countAdvanced, filtersToParams, PAUSE_REASON_MAX, PLAYER_TABS, profileText, tabLabels } from "@/lib/players";
 import type { AdvancedFilters, Player, PlayerTab, WorkflowAction } from "@/lib/players";
 import { PlayerFiltersModal } from "./player-filters-modal";
+import { PlayerPartnersEditor } from "./player-partners-editor";
 
 const PAGE_SIZES = [20, 50, 100] as const;
 const DONE: Record<WorkflowAction, string> = { activate: "was activated", complete: "was marked complete", pause: "was paused", unpause: "was unpaused", renew: "was renewed" };
@@ -43,6 +44,8 @@ export type PlayerMenuHandlers = {
   copy: (text: string, message: string) => void;
   /** Starts a workflow action (opens its confirm or reason dialog). */
   workflow: (player: Player, action: WorkflowAction) => void;
+  /** Opens the Edit partners dialog (issue #140). Without it the Partners cell is read only. */
+  editPartners?: (player: Player) => void;
 };
 
 /** The player's detail page (plan 0068), keyed by GHL contact ID; a saved registration not approved yet opens its Approvals page instead. */
@@ -81,12 +84,16 @@ export const playerColumns = (tab: PlayerTab, handlers: PlayerMenuHandlers, visi
     status: { key: "status", header: "Status", render: row => row.registration
       ? <StatusBadge tone={APPROVAL_TONE[row.registration.status]}>{approvalStatusLabel(row.registration.status)}</StatusBadge>
       : <StatusBadge tone="success" icon="check-circle">Approved</StatusBadge> },
-    // Window and partner edits arrive in a later phase; until then they are shown read-only.
+    // Window edits arrive in a later phase; until then it is shown read-only.
     window: { key: "window", header: "Window", render: row => row.window || dash },
     region: { key: "region", header: "Passport region", render: row => row.passportRegion || dash },
     country: { key: "country", header: "Passport country", render: row => row.passportCountry.join(", ") || dash },
     position: { key: "position", header: "Player position", render: row => row.positions.join(", ") || dash },
-    partners: { key: "partners", header: "Partners", render: row => row.partners.length ? <span className="ds-hub-chips">{row.partners.slice(0, 2).map(name => <span className="ds-hub-chip" key={name}>{name}</span>)}{row.partners.length > 2 && <span className="ds-hub-chip" title={row.partners.slice(2).join(", ")}>+{row.partners.length - 2}</span>}</span> : dash },
+    // Issue #140: the partners from D1 (2 chips, then +N), and an Edit partners button for a player (not a saved registration).
+    partners: { key: "partners", header: "Partners", render: row => <span className="ds-hub-chips">
+      {row.partners.length ? <>{row.partners.slice(0, 2).map(name => <span className="ds-hub-chip" key={name}>{name}</span>)}{row.partners.length > 2 && <span className="ds-hub-chip" title={row.partners.slice(2).join(", ")}>+{row.partners.length - 2}</span>}</> : dash}
+      {handlers.editPartners && !row.registration && <IconButton aria-label={`Edit partners for ${row.name}`} onClick={() => handlers.editPartners!(row)}><Icon name="edit" size={14} /></IconButton>}
+    </span> },
     paymentPlan: { key: "paymentPlan", header: "Payment Plan", render: row => PLAN_LABELS[row.paymentPlan] ?? dash },
     actions: { key: "actions", header: "Actions", render: row => <ActionMenu label={`Actions for ${row.name}`} items={playerMenuItems(row, tab, handlers)} /> },
   };
@@ -100,6 +107,7 @@ export function PlayersPage() {
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const { toast } = useToast(), router = useRouter();
   const [pending, setPending] = useState<{ player: Player; action: WorkflowAction } | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
+  const [partnersFor, setPartnersFor] = useState<Player | null>(null);
 
   // Typing waits briefly so each keystroke is not a request.
   useEffect(() => { const timer = setTimeout(() => { setQ(search); setPage(1); }, 350); return () => clearTimeout(timer); }, [search]);
@@ -131,6 +139,7 @@ export function PlayersPage() {
       try { await navigator.clipboard.writeText(text); toast(message); } catch { toast("Could not copy", { tone: "error" }); }
     },
     workflow: (player, action) => { setNotice(""); setActionError(""); setPending({ player, action }); },
+    editPartners: player => setPartnersFor(player),
   };
 
   function closeAction() { setPending(null); setActionError(""); }
@@ -171,6 +180,11 @@ export function PlayersPage() {
       </Card>
       {pending?.action === "pause" && <ReasonModal open title="Pause player" description={`Pause ${pending.player.name}? They move to the Paused Players list.`} label="Reason for pausing" placeholder="Why is this player being paused?" maxLength={PAUSE_REASON_MAX} confirmLabel="Pause player" busy={busy} error={actionError} onSubmit={reason => void runAction(reason)} onClose={closeAction} />}
       {pending && pending.action !== "pause" && <ConfirmModal open title={CONFIRM[pending.action].title} description={CONFIRM[pending.action].text(pending.player.name)} confirmLabel={CONFIRM[pending.action].confirm} busy={busy} error={actionError} onConfirm={() => void runAction()} onClose={closeAction} />}
+      {partnersFor && <PlayerPartnersEditor contactId={partnersFor.id} playerName={partnersFor.name} onClose={() => setPartnersFor(null)} onSaved={partners => {
+        const id = partnersFor.id;
+        setData(current => ({ ...current, rows: current.rows.map(row => row.id === id ? { ...row, partners: partners.map(partner => partner.name) } : row) }));
+        setPartnersFor(null); toast(`Partners saved for ${partnersFor.name}`);
+      }} />}
       {filtersOpen && <PlayerFiltersModal applied={advanced} onClose={() => setFiltersOpen(false)} onApply={filters => { setAdvanced(filters); setPage(1); setFiltersOpen(false); }} />}
     </div>
   );

@@ -20,7 +20,10 @@ test.before(() => { globalThis.fetch = (async () => { fetches++; throw new Error
 test.after(() => { globalThis.fetch = realFetch; });
 
 type Stored = { id: string; first?: string; last?: string; email?: string; status?: PlayerTab; plan?: unknown; positions?: string[]; countries?: string[]; partners?: string[]; dateOfBirth?: string | null };
-/** The seed marker and these players, as an import leaves them: `list_json` is the snapshot (date of birth, not age). */
+/**
+ * The seed marker and these players, as an import leaves them: `list_json` is the snapshot (date of birth, not age). Issue #140: the partners are read from D1,
+ * so each one is also a `partners` row assigned in `player_partners`, as the one-time partner import leaves them.
+ */
 async function seedPlayers(database: D1Database, players: Stored[], marker = true) {
   if (marker) await database.prepare("INSERT OR IGNORE INTO player_seed(id,apply_id,applied_by,applied_at) VALUES (1,'apply-1','admin','t')").run();
   for (const row of players) {
@@ -29,6 +32,10 @@ async function seedPlayers(database: D1Database, players: Stored[], marker = tru
       paymentPlan: row.plan ?? "", preferredCountries: [], club: "", cvUrl: "", videoUrl: "", tmUrl: "", dateOfBirth: row.dateOfBirth ?? null };
     await database.prepare("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,list_json,added_by,created_at,updated_at) VALUES (?,?,?,?,?,?,'apply-1','t','t')")
       .bind(row.id, first, last, row.email ?? `${row.id}@example.test`, row.status ?? "active", JSON.stringify(snapshot)).run();
+    for (const name of row.partners ?? []) {
+      await database.prepare("INSERT OR IGNORE INTO partners(id,name,created_at,created_by,updated_at,updated_by) VALUES (?,?,'t','admin','t','admin')").bind(`p-${name.replace(/[^A-Za-z0-9]/g, "")}`, name).run();
+      await database.prepare("INSERT INTO player_partners(contact_id,partner_id,assigned_by,assigned_at) SELECT ?, id, 'admin', 't' FROM partners WHERE name = ?").bind(row.id, name).run();
+    }
   }
 }
 const contact = (id: string, plan?: unknown): Stored => ({ id, plan: Array.isArray(plan) ? (plan.includes("Split") ? "split" : plan.includes("Full") ? "full" : "") : typeof plan === "string" ? plan.toLowerCase() : "" });

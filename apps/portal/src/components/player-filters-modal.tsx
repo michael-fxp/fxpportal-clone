@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Button, Checkbox, Modal, ModalFooter, RangeSlider, SegmentedControl, Switch, TagInput } from "@fxp/design-system";
+import { Button, Checkbox, Modal, ModalFooter, RangeSlider, SegmentedControl, SelectionDropdown, Switch, TagInput } from "@fxp/design-system";
 import type { ReactNode } from "react";
 import { AGE_BOUNDS, draftFromFilters, filtersFromDraft, POSITIONS } from "@/lib/players";
 import type { AdvancedFilters, FilterDraft } from "@/lib/players";
@@ -43,7 +43,8 @@ export function PlayerFiltersModal({ applied, onApply, onClose }: { applied: Adv
         <div className="pf-grid">
           <div className="pf-col">
             <Section group="countries" title="Passport country" {...props}><TagInput label="Passport countries" values={draft.countries} suggestions={facets.countries} placeholder="Search or add passport countries…" disabled={off("countries")} onChange={value => set("countries", value)} /></Section>
-            <Section group="partners" title="Partners" {...props}><TagInput label="Partners" values={draft.partners} suggestions={facets.partners} placeholder="Search or add partners…" disabled={off("partners")} onChange={value => set("partners", value)} /></Section>
+            {/* Issue #140: the partners in D1, picked from the list (a comma in a name never splits it). A partner already applied stays offered. */}
+            <Section group="partners" title="Partners" {...props}><SelectionDropdown label="Partners" multiple searchable maxSelections={30} options={[...new Set([...facets.partners, ...draft.partners])]} value={draft.partners} placeholder="Select partners" help="Players with any of these partners." disabled={off("partners")} onChange={value => set("partners", value as string[])} /></Section>
             <Section group="preferred" title="Preferred countries" {...props}><TagInput label="Preferred countries" values={draft.preferred} suggestions={facets.preferred} placeholder="Search or add preferred countries…" disabled={off("preferred")} onChange={value => set("preferred", value)} /></Section>
             <Section group="tm" title="Transfermarkt (TM) profile" hint={draft.tm ? "Has a Transfermarkt link" : "Has no Transfermarkt link"} {...props}><Switch label="Has a Transfermarkt link" checked={draft.tm} disabled={off("tm")} onChange={value => set("tm", value)} /></Section>
             <Section group="status" title="Passport status" {...props}><SegmentedControl label="Passport status" disabled={off("status")} value={draft.status} onChange={value => set("status", value)} options={[{ value: "EU", label: "EU Passport" }, { value: "Non-EU", label: "Non-EU Passport" }]} /></Section>
