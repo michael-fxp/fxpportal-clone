@@ -8,7 +8,7 @@ import type { CardPlan } from "../src/lib/club-card";
 import { emptyCvAnswers } from "../src/lib/cv-answers";
 import type { CvAnswers } from "../src/lib/cv-answers";
 import { regionOf } from "../src/lib/regions";
-import { HIGHLIGHT_WAITING, PlayerClubCard } from "../src/components/player-club-card";
+import { HIGHLIGHT_WAITING, PlayerClubCard, metaFacts } from "../src/components/player-club-card";
 import { clubCard, publicCardPhotoKey, publicCardVideoKey, publicClubCard } from "../src/server/player-card";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { openPortalDb } from "./portal-db";
@@ -122,7 +122,11 @@ test("issue #232: an unapproved CV disables Download CV with the reason; missing
   const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: null, download: cvDownload({ status: "for_review" }), shareUrl: "/card/c1" }));
   assert.match(html, /<button[^>]*disabled=""[^>]*>.*Download CV<\/button>/);
   assert.ok(html.includes(CV_NOT_APPROVED));
-  assert.ok((html.match(/Not recorded/g) ?? []).length >= 8, "each missing fact and tile");
+  // Issue #309: the player's trading card has one meta line of the facts that have a value (mockup frame 11), so a missing fact is left out there; each tile still reads Not recorded.
+  assert.ok((html.match(/Not recorded/g) ?? []).length >= 3, "each missing tile");
+  assert.ok(!html.includes("ds-trading-card__meta"), "no facts: no meta line");
+  const shield = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "public", contactHref: null }));
+  assert.ok((shield.match(/Not recorded/g) ?? []).length >= 8, "the public shield card: each missing fact and tile");
   assert.ok(!html.includes("Contact via FXP"));
   const none = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: null, download: cvDownload(null), shareUrl: "/card/c1" }));
   assert.ok(!none.includes("Download CV"), "no CV record: no Download CV");
@@ -200,4 +204,34 @@ test("issue #232: the public card exists only for a contact with an approved CV;
     const other = await clubCard(database, { contactId, audience: "player", accountId: "someone-else" });
     assert.deepEqual(other.target, { level: "", regions: [] });
   } finally { await proxy.dispose(); }
+});
+
+test("issue #309: the player's Profile is the mockup's trading card (tag, name, meta line, three tiles); Contact via FXP sits in the highlights line; the public card keeps the shield", () => {
+  const card = clubCardData({ contactId: "c1", audience: "player", today: TODAY, answers: answers(), plan: plan(), mapping: regionOf });
+  const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: SUPPORT, download: cvDownload({ status: "approved" }), shareUrl: shareCardPath("c1"), avatarSeed: "acc1" }));
+  assert.match(html, /<section class="ds-club-card ds-club-card--trading" aria-label="How clubs see you">/);
+  assert.ok(!html.includes("ds-shield-card"), "no shield on the player's own card");
+  assert.match(html, /<span class="ds-trading-card__position" role="img" aria-label="Position: Striker" title="Striker">ST<\/span>/);
+  assert.match(html, /<h1 class="ds-trading-card__name ds-display">Ana Striker<\/h1>/);
+  assert.match(html, /<dl class="ds-trading-card__meta"><div><dt class="sr-only">Age<\/dt><dd>22<\/dd><\/div><div><dt class="sr-only">Height<\/dt><dd>183 cm<\/dd><\/div><div><dt class="sr-only">Preferred foot<\/dt><dd>Left foot<\/dd><\/div><div><dt class="sr-only">Nationality<\/dt><dd>Brazil<\/dd><\/div><\/dl>/);
+  assert.match(html, /<li class="ds-club-tile" data-highlight="">[\s\S]*?Target/, "Target highlighted");
+  assert.match(html, /Highlights<span class="ds-club-highlight__aside"><a class="club-card__contact" href="https:\/\/wa\.me\/[^"]+" target="_blank" rel="noopener noreferrer"><svg[\s\S]*?<\/svg>Contact via FXP<\/a><\/span><\/h3>/);
+  const actions = /<div class="ds-club-card__actions">([\s\S]*)<\/div><\/section>$/.exec(html)?.[1] ?? "";
+  assert.ok(!actions.includes("Contact via FXP"), "two actions: Download CV and Share card");
+  assert.equal((actions.match(/class="btn btn-primary/g) ?? []).length, 1, "Download CV is the one primary");
+  assert.match(actions, /Download CV[\s\S]*Share card/);
+  assert.ok(!html.includes("ds-avatar"), "the photo or the silhouette, not the drawn avatar");
+  const pub = renderToStaticMarkup(h(PlayerClubCard, { card: clubCardData({ contactId: "c1", audience: "public", today: TODAY, answers: answers(), plan: plan() }), audience: "public", contactHref: SUPPORT }));
+  assert.match(pub, /<section class="ds-club-card" aria-label="Player card"><p class="ds-club-card__eyebrow">Player card<\/p><div class="ds-club-card__hero">/, "the public /card page is unchanged: the shield");
+  assert.match(pub, /<div class="ds-club-card__actions"><a class="btn btn-primary[^"]*" href="https:\/\/wa\.me/, "the public Contact via FXP stays the primary button");
+});
+
+test("issue #309: the meta line's foot reads as in the mockup", () => {
+  const base = clubCardData({ contactId: "c1", audience: "player", today: TODAY });
+  const foot = (value: string) => metaFacts({ ...base, foot: value }).find(fact => fact.label === "Preferred foot")?.value;
+  assert.equal(foot("Right"), "Right foot");
+  assert.equal(foot("Both"), "Both feet");
+  assert.equal(foot("Left footed"), "Left footed");
+  assert.equal(foot(""), "");
+  assert.deepEqual(metaFacts(base).map(fact => fact.label), ["Age", "Height", "Preferred foot", "Nationality"]);
 });

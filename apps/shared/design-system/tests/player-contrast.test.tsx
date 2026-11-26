@@ -184,6 +184,13 @@ const glass: [fg: string, bg: string, min: number, what: string][] = [
   ["muted", "glass-solid", TEXT, "muted text on the solid fallback"],
   ["disabled-ink", "glass-solid", TEXT, "locked steps on the solid fallback"],
   ["gold-text", "glass-solid", TEXT, "the current step on the solid fallback"],
+  // Issue #309: the step bar's later segments (CV and Highlights) and the gold hairlines (Strong fit card, the Released "If reopened" panel, the Profile Target tile) at 3:1.
+  ["control-line", "glass", UI, "the step bar's warm-grey track on the glass card"],
+  ["control-line", "glass-solid", UI, "the step bar's track on the solid fallback"],
+  ["gold-low", "glass", UI, "the Strong fit card's and the If reopened panel's gold hairline on the glass"],
+  ["gold-low", "glass-solid", UI, "the gold hairlines on the solid fallback"],
+  ["gold-low", "surface", UI, "the Profile Target tile's gold hairline on its tile"],
+  ["gold-low", "ink-1", UI, "the gold hairline on the card fill"],
 ];
 for (const [fg, bg, min, what] of glass) {
   test(`contrast --${fg} on ${bg === "glass" ? "the worst-case glass" : "--" + bg} is at least ${min}:1 (${what})`, () => {

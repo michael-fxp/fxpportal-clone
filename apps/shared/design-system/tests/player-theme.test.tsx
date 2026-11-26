@@ -157,26 +157,28 @@ test("status dots and badges: red for urgency, green for positive, a dot when th
   assert.match(css, /\.field-error:not\(\[hidden\],:empty\)::before\{content:""/, "form errors: the urgency red with a dot before the text");
 });
 
-test("progress: a brushed ring (flat gold outside the scope), brushed done markers, an outlined current marker, a brushed bar and a 2px step bar", () => {
+test("progress: a brushed ring (flat gold outside the scope), outlined gold done markers (issue #309), an outlined current marker, a brushed bar and a 2px step bar on a 3:1 warm-grey track", () => {
   const ring = renderToStaticMarkup(h(ProgressRing, { done: 1, total: 4 }));
   const id = /<linearGradient id="([^"]+)"/.exec(ring)?.[1];
   assert.ok(id, "the ring carries its brush");
   assert.ok(ring.includes(`--ring-brush:url(#${id})`), "the scope points the stroke at it");
   assert.match(bare(theme), /\.ds-ring__value\{stroke:var\(--ring-brush,var\(--fxp-gold\)\)\}/);
   assert.match(styles("player-shell"), /\.ds-ring__value\{stroke:var\(--fxp-gold,#c9a050\)/, "outside the scope the arc stays flat");
-  assert.match(bare(theme), /\.progress-step--complete \.progress-step__marker\{border-color:transparent;background:var\(--brush\);color:var\(--brush-ink\)\}/);
+  // Issue #309: "Your journey" showed several solid-gold done markers; a done step is an outlined gold check, so the primary action stays the one solid gold.
+  assert.match(bare(theme), /\.progress-step--complete \.progress-step__marker\{border-color:var\(--accent\);background:var\(--gold-wash\);color:var\(--gold-text\)\}/);
   assert.match(styles("player-shell"), /\.ds-player-shell \.progress-step--current \.progress-step__marker\{border-color:var\(--accent\);background:var\(--gold-surface\)/);
   assert.equal(renderToStaticMarkup(h(ProgressBar, { value: 3, max: 4, label: "Highlights uploaded" })), '<div class="ds-progress-bar" role="progressbar" aria-label="Highlights uploaded" aria-valuemin="0" aria-valuemax="4" aria-valuenow="3"><span class="ds-progress-bar__fill" style="width:75%"></span></div>');
   assert.match(renderToStaticMarkup(h(ProgressBar, { value: 9, max: 4, label: "x" })), /aria-valuenow="4".*width:100%/);
   assert.equal(renderToStaticMarkup(h(StepBar, { total: 3, current: 1 })), '<div class="ds-step-bar" role="img" aria-label="Step 2 of 3"><span class="ds-step-bar__step" data-state="done"></span><span class="ds-step-bar__step" data-state="current"></span><span class="ds-step-bar__step" data-state="todo"></span></div>');
-  assert.match(bare(theme), /\.ds-step-bar__step\{flex:1;height:2px;/);
-  assert.match(bare(theme), /\.ds-step-bar__step\[data-state=current\]\{background:linear-gradient\(90deg,var\(--accent\) 50%,var\(--ink-3\) 50%\)\}/);
+  // Issue #309: the later segments were --ink-3, barely visible on the card; the track is the warm-grey control line (3:1 on the card, player-contrast.test.tsx).
+  assert.match(bare(theme), /\.ds-step-bar__step\{flex:1;height:2px;border-radius:2px;background:var\(--control-line\)\}/);
+  assert.match(bare(theme), /\.ds-step-bar__step\[data-state=current\]\{background:linear-gradient\(90deg,var\(--accent\) 50%,var\(--control-line\) 50%\)\}/);
 });
 
 test("one solid-gold rule: the next-step icon tile is outlined; locks are a thin, muted lock-simple", () => {
   assert.match(styles("player-shell"), /\.ds-next-card__icon\{[^}]*background:var\(--gold-surface,#272117\);color:var\(--gold-text,#e3c88f\);box-shadow:inset 0 0 0 1px var\(--accent,#c6a05a\)\}/);
   for (const [prelude, body] of [...rules(theme), ...rules(styles("player-shell"))]) {
-    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|progress-step--complete|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch|ds-completion__mark::before|ds-shield-card__pos-code|ds-stage-timeline__item\[data-state=done\]/.test(prelude)) continue; // the completion mark: a 2px brushed ring, masked to its edge (PR 2); the Profile's brushed position tag (PR 3, the PRD's screen 11); the Market timeline's 2px connector, gold up to the current stage (PR 3)
+    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch|ds-completion__mark::before|ds-shield-card__pos-code|ds-trading-card__position|ds-stage-timeline__item\[data-state=done\]/.test(prelude)) continue; // the completion mark: a 2px brushed ring, masked to its edge (PR 2); the Profile's brushed position tag (PR 3, the PRD's screen 11; issue #309 moves it to the trading card); done progress markers are no longer skipped (issue #309: outlined); the Market timeline's 2px connector, gold up to the current stage (PR 3)
     assert.ok(!/(^|;)background(-color)?:var\(--(fxp-gold|accent|action|brush)\)/.test(body), `solid gold outside the main action: ${prelude}`);
   }
   const tile = renderToStaticMarkup(h(LockedTile, { icon: "film", title: "Highlights", line: "Your best moments", onOpen: () => undefined }));
@@ -346,3 +348,46 @@ test("PR 3: the screens' styles: timeline gold to the current stage, stamp count
   assert.match(styles("progress-steps"), /\.ds-progress-disclosure__bar\{display:none\}/, "the bar shows only in the player frame");
 });
 // ds-allow-hardcode:end
+
+test("issue #309: the Profile trading card (mockup frame 11): a brushed position tag, the name, one meta line with screen-reader labels, three tiles; the shield stays the default", async () => {
+  const { ClubCard, ClubHighlight } = await import("../src/components");
+  const card = renderToStaticMarkup(h(ClubCard, { layout: "trading", heading: "How clubs see you", nameAs: "h1", name: "Jordan Hale", position: { code: "ST", name: "Striker" },
+    facts: [{ label: "Age", value: "21" }, { label: "Height", value: "185 cm" }, { label: "Preferred foot", value: "" }, { label: "Nationality", value: "USA" }],
+    tiles: [{ label: "Now", title: "College D1" }, { label: "Target", title: "Semi pro EU", highlight: true }, { label: "Passport", title: "Non EU" }] }));
+  assert.match(card, /^<section class="ds-club-card ds-club-card--trading" aria-label="How clubs see you"><p class="ds-club-card__eyebrow">How clubs see you<\/p><div class="ds-trading-card">/);
+  assert.match(card, /<span class="ds-trading-card__position" role="img" aria-label="Position: Striker" title="Striker">ST<\/span>/);
+  assert.match(card, /<span class="ds-trading-card__art" aria-hidden="true"><svg/, "no photo: the silhouette");
+  assert.match(card, /<h1 class="ds-trading-card__name ds-display">Jordan Hale<\/h1>/);
+  assert.match(card, /<dl class="ds-trading-card__meta"><div><dt class="sr-only">Age<\/dt><dd>21<\/dd><\/div><div><dt class="sr-only">Height<\/dt><dd>185 cm<\/dd><\/div><div><dt class="sr-only">Nationality<\/dt><dd>USA<\/dd><\/div><\/dl>/, "a blank fact is left out of the line");
+  assert.ok(!card.includes("ds-shield-card") && !card.includes("ds-club-card__facts"), "no shield and no facts grid");
+  assert.match(card, /<li class="ds-club-tile" data-highlight="">[\s\S]*Target/);
+  assert.match(renderToStaticMarkup(h(ClubCard, { layout: "trading", name: "A", facts: [], avatar: "/photo.jpg" })), /<span class="ds-trading-card__art" aria-hidden="true"><img src="\/photo.jpg" alt=""\/><\/span>/);
+  const shield = renderToStaticMarkup(h(ClubCard, { name: "Ana", facts: [{ label: "Age", value: "22" }] }));
+  assert.match(shield, /^<section class="ds-club-card" aria-label="Ana player card"><div class="ds-club-card__hero">/, "the default is the shield (the public /card page)");
+  assert.match(renderToStaticMarkup(h(ClubHighlight, { emptyText: "x", aside: h("a", { href: "/c" }, "Contact via FXP") })), /<h3 class="ds-club-highlight__title"><svg[\s\S]*?<\/svg>Highlights<span class="ds-club-highlight__aside"><a href="\/c">Contact via FXP<\/a><\/span><\/h3>/);
+  const css = bare(theme);
+  assert.match(css, /\.ds-trading-card__position\{background:var\(--brush\);color:var\(--brush-ink\)/, "the position as a brushed tag");
+  assert.match(css, /\.ds-club-card--trading \.ds-club-tile\[data-highlight\]\{background:var\(--surface\);box-shadow:inset 0 0 0 1px var\(--gold-low\)\}/, "Target: the 3:1 gold hairline");
+  assert.match(styles("club-card"), /\.ds-club-card--trading \.ds-club-card__tiles\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/, "the three tiles in a row");
+  assert.match(styles("club-card"), /\.ds-club-card--trading \.ds-club-card__actions\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/, "Download CV and Share card side by side");
+});
+
+test("issue #309: PaymentResult terms (the Released \"If reopened\" panel) is the one gold hairline; the offer box is neutral; the actions stack", async () => {
+  const { PaymentResult } = await import("../src/components");
+  const html = renderToStaticMarkup(h(PaymentResult, { align: "start", tone: "expired", title: "Offer expired", line: "x", details: [{ label: "Price", value: "1" }],
+    terms: { label: "If reopened", value: "Same price, 24 hours", note: "If it expires again, you will need to speak to the team before you can join." }, action: h("button", null, "Request to reopen") }));
+  assert.match(html, /<\/dl><div class="ds-result__terms"><p class="ds-result__terms-panel"><span class="ds-result__terms-label">If reopened<\/span><strong class="ds-result__terms-value">Same price, 24 hours<\/strong><\/p><p class="ds-result__terms-note">If it expires again, you will need to speak to the team before you can join\.<\/p><\/div><div class="ds-result__action">/);
+  assert.ok(!renderToStaticMarkup(h(PaymentResult, { title: "t", line: "l", details: [] })).includes("ds-result__terms"), "no terms: no panel");
+  assert.ok(!html.includes("ds-flip"), "no countdown on Released");
+  const css = bare(theme);
+  assert.match(css, /\.ds-result__terms-panel\{border-color:transparent;border-radius:var\(--inner-radius\);background:var\(--gold-wash\);box-shadow:inset 0 0 0 1px var\(--gold-low\)\}/);
+  assert.match(css, /\.ds-result--expired \.ds-result__details\{[^}]*background:var\(--ink-1\);box-shadow:inset 0 0 0 1px var\(--line\)\}/, "the offer box is no longer highlighted");
+  assert.match(css, /\.ds-result--expired \.ds-result__action\{display:grid;width:100%;gap:var\(--space-3\)\}/);
+});
+
+test("issue #309 QA fixes: the Strong fit hairline at 3:1, \"Request this opportunity\" on one line", () => {
+  const css = bare(theme);
+  assert.match(css, /\.ds-opportunity-card\[data-highlight\]\{[^}]*box-shadow:inset 0 0 0 1px var\(--gold-low\),/, "the 32% hairline was too faint");
+  assert.doesNotMatch(css, /\.ds-opportunity-card\[data-highlight\]\{[^}]*rgb\(214 182 118 \/ \.32\)/);
+  assert.match(css, /\.ds-opportunity-action\{[^}]*padding:0 var\(--space-3\);[^}]*letter-spacing:\.02em;[^}]*white-space:nowrap\}/);
+});

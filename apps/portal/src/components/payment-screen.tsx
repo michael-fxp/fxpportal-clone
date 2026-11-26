@@ -7,6 +7,7 @@ import { PaymentWizard } from "./payment-wizard";
 import { PackageUpgradeCard } from "./package-upgrade";
 import { YoureInView } from "./youre-in";
 import { PRIVACY_COPY, PRIVACY_PATH, PRIVACY_TITLE } from "@/lib/privacy";
+import { PLAYER_MESSAGES_HREF } from "@/lib/messages";
 
 /**
  * The player's payment page at /player/payment (plan 0108): "Complete your payment": the stepper in a card at the top, the title inside the step card and the offer expiry below it (owner, 19 Nov);
@@ -18,16 +19,33 @@ import { PRIVACY_COPY, PRIVACY_PATH, PRIVACY_TITLE } from "@/lib/privacy";
 /** Exactly the brief's text (16.3) while the reopen request waits for the scheduled job. */
 export const REOPEN_PENDING_TEXT = "Request received. Our team is checking whether a place can still be held for you in this window. We'll let you know shortly.";
 
+/** Issue #309: the Released screen's "If reopened" panel (mockup frame 03), word for word. */
+export const REOPEN_TERMS = { label: "If reopened", value: "Same price, 24 hours", note: "If it expires again, you will need to speak to the team before you can join." } as const;
+export const SPEAK_TO_TEAM = "Speak to the team";
+
+/**
+ * Issue #309: where "Speak to the team" goes: the support WhatsApp (SUPPORT_WHATSAPP, as its wa.me link), else the player's Messages when they can use it, else nowhere (no button).
+ */
+export function speakToTeamHref(whatsappUrl: string | null | undefined, canMessage: boolean): string | null {
+  return whatsappUrl || (canMessage ? PLAYER_MESSAGES_HREF : null);
+}
+
 /**
  * Issue #185: an expired unpaid offer. The price struck through, the day it ended and the one "Request to reopen"; after the request the pending message (no button, no countdown);
  * once the one reopen is used, "Speak with your closer".
+ * Issue #309 (mockup frame 03): while a reopen can be asked for or is waiting, the "If reopened" panel (the screen's one gold hairline) and its line; under the action an outlined
+ * "Speak to the team" (`speakHref`; hidden when null). No countdown: nothing counts down until a reopen is approved, and the payment screen shows it then.
  */
-function ExpiredOffer({ screen }: { screen: Screen }) {
+function ExpiredOffer({ screen, speakHref }: { screen: Screen; speakHref: string | null }) {
   const action = screen.reopen === "available" ? <ReopenRequestButton />
     : screen.reopen === "requested" ? <Alert tone="info">{REOPEN_PENDING_TEXT}</Alert>
     : <Alert tone="warning">Your offer was already reopened once. Speak with your closer for a new offer.</Alert>;
+  const speak = speakHref && (speakHref.startsWith("/")
+    ? <a className={buttonClass({ variant: "secondary" })} href={speakHref}>{SPEAK_TO_TEAM}</a>
+    : <a className={buttonClass({ variant: "secondary" })} href={speakHref} target="_blank" rel="noopener noreferrer">{SPEAK_TO_TEAM}</a>);
   return <PaymentResult align="start" icon="lock-simple" tone="expired" title="Offer expired" line={`Your offer expired on ${screen.expiredOn}`}
-    details={[{ label: "Price", value: <s>{screen.price}</s> }, { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` }]} action={action} />;
+    details={[{ label: "Price", value: <s>{screen.price}</s> }, { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` }]}
+    terms={screen.reopen === "used" ? undefined : REOPEN_TERMS} action={<>{action}{speak}</>} />;
 }
 
 /** Issue #186: the latest "Need a different date?" request and its answer, and the link to ask (one request open at a time). */
@@ -41,7 +59,8 @@ function SecondDateRequest({ second }: { second: NonNullable<Screen["second"]> }
   </>;
 }
 
-export function PaymentScreenView({ screen, playerName, embedded = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean }) {
+export function PaymentScreenView({ screen, playerName, embedded = false, canMessage = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean;
+  /** Issue #309: the player can open Messages (the Released "Speak to the team" falls back to it when SUPPORT_WHATSAPP is unset). */ canMessage?: boolean }) {
   const toAccounts = (blocks: Screen["banks"]) => blocks.map(block => ({
     currency: block.currency, primary: block.primary, amounts: block.amounts,
     rows: BANK_FIELDS.map(field => ({ label: field.label, value: block.details[field.key] ?? "" })),
@@ -60,7 +79,7 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
   return (
     <div className="admin-grid">
       {!wizard && !verifying && !card && !paid && !screen.reopen && <h1 className="ds-display">{title}</h1>}
-      {screen.reopen && <ExpiredOffer screen={screen} />}
+      {screen.reopen && <ExpiredOffer screen={screen} speakHref={speakToTeamHref(screen.help.whatsappUrl, canMessage)} />}
       {verifying && !screen.canUpload || screen.reopen ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended {screen.timed ? "at" : "on"} {screen.expiresText}. Contact your closer for a new offer.</Alert>
         : !wizard && !paid && !card && !verifying && offerOpen}
       {verifying && (

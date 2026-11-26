@@ -96,7 +96,9 @@ test("gradients only in the named brushed and glass recipes (issue #300 replaces
     // PR 2 (the paid journey screens): the brushed "One thing today" card, the "You're in" glow and brushed icon ring, the completion moment's light and brushed ring.
     /\.ds-action-card$/, /\.ds-result--celebrate$/, /\.ds-result--celebrate \.ds-result__icon$/, /\.ds-completion$/, /\.ds-completion__mark::before$/,
     // PR 3 (the remaining screens): the gold-hairline feedback and Strong fit cards, the brushed "Request this opportunity", the trading-card hero, the metal member card.
-    /\.ds-feedback-card$/, /\.ds-opportunity-card\[data-highlight\]$/, /\.ds-opportunity-action:not\(:disabled\)$/, /\.ds-club-card__hero$/, /\.ds-member-card__face$/];
+    /\.ds-feedback-card$/, /\.ds-opportunity-card\[data-highlight\]$/, /\.ds-opportunity-action:not\(:disabled\)$/, /\.ds-club-card__hero$/, /\.ds-member-card__face$/,
+    // Issue #309: the player Profile's rectangular trading card (mockup frame 11), its warm light.
+    /\.ds-trading-card$/];
   assert.ok(recipes.length >= named.length, "every recipe found");
   for (const selector of recipes) assert.ok(named.some(name => name.test(selector)), `a gradient outside the named recipes: ${selector}`);
   const glass = readFileSync(new URL("../src/styles/glass.css", import.meta.url), "utf8");

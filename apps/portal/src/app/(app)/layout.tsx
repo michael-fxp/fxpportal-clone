@@ -63,7 +63,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const unreadMessages = !locked && canUseInbox(user) ? await unread(async () => staffUnread(await db())) : undefined;
   const playerMessages = !locked && can(user, "player.self") ? { unread: await unread(async () => playerUnread(await db(), user.id)) } : undefined;
   const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : can(user, "player.self") ? playerNav(live, playerMessages) : buildNav(user, { pendingApprovals, unreadMessages });
-  const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : null;
+  // Issue #309: Released's "Speak to the team" falls back to Messages only when the player can open it (not while the payment gate holds every page).
+  const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded canMessage={!!playerMessages} /></PlayerPaymentStep> : null;
   const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} /> : payment
     : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : children;
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).

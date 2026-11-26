@@ -51,6 +51,15 @@
 .ds-result--start .ds-result__action{display:flex;width:auto;margin-top:var(--space-3)}.ds-result--start .ds-result__action>.btn{width:auto}
 .ds-result--start .ds-result__details{margin-top:var(--space-4)}
 .ds-result--start .ds-result__action{display:flex;width:auto;margin-top:var(--space-3)}.ds-result--start .ds-result__action>.btn{width:auto}
+/* Issue #309: PaymentResult `terms`, a short panel between the details and the action (Released: "If reopened" / "Same price, 24 hours") and a line under it.
+   With more than one action (Released: "Request to reopen", then "Speak to the team") the actions wrap with a gap. */
+.ds-result__terms{display:grid;gap:var(--space-3);width:100%;margin-top:var(--space-4);text-align:left}
+.ds-result--start .ds-result__terms{grid-column:1/-1;margin-top:var(--space-3)}
+.ds-result__terms-panel{display:grid;gap:2px;margin:0;padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:12px;background:var(--surface-subtle,var(--surface))}
+.ds-result__terms-label{color:var(--muted);font-size:13px}
+.ds-result__terms-value{color:var(--ink);font-size:14px;font-weight:600}
+.ds-result__terms-note{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.ds-result--start .ds-result__action{flex-wrap:wrap;align-items:flex-start;gap:var(--space-3)}
 /* Issue #171: each detail has its own copy button. */
 .ds-bank__row{align-items:center}
 .ds-bank__amount{display:flex;flex-wrap:wrap;gap:8px 16px}

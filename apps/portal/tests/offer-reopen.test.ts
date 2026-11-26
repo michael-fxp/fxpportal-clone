@@ -12,7 +12,7 @@ import { FAKE_RATES, fakeSource } from "../src/server/fx-rates";
 import type { LockedRates } from "../src/lib/fx";
 import { reopenDeadline } from "../src/lib/letter-fields";
 import { countryZone } from "../src/lib/registration";
-import { PaymentScreenView, REOPEN_PENDING_TEXT } from "../src/components/payment-screen";
+import { PaymentScreenView, REOPEN_PENDING_TEXT, REOPEN_TERMS, SPEAK_TO_TEAM, speakToTeamHref } from "../src/components/payment-screen";
 import { openPortalDb } from "./portal-db";
 import { LETTER_SETUP, validAnswers } from "./onboarding-fixtures";
 
@@ -79,6 +79,20 @@ test("a request reopens the offer on the first job run 25 minutes later, not bef
     const offered = await w.markup();
     assert.match(offered, /Offer expired/); assert.match(offered, /Your offer expired on 25\/11\/2026/); assert.match(offered, /<s>€[\d,.]+<\/s>/, "the price struck through");
     assert.match(offered, /Request to reopen/); assert.doesNotMatch(offered, /Offer ends in/);
+    // Issue #309 (mockup frame 03): the "If reopened" panel and its line, no countdown; "Speak to the team" is hidden with no SUPPORT_WHATSAPP and no Messages (this flow has neither).
+    assert.ok(offered.includes(`<span class="ds-result__terms-label">${REOPEN_TERMS.label}</span><strong class="ds-result__terms-value">${REOPEN_TERMS.value}</strong>`), "the If reopened panel");
+    assert.ok(offered.includes(`<p class="ds-result__terms-note">${REOPEN_TERMS.note}</p>`));
+    assert.doesNotMatch(offered, /ds-flip|role="timer"/, "no countdown on Released");
+    assert.doesNotMatch(offered, new RegExp(SPEAK_TO_TEAM), "no support contact and no Messages: no Speak to the team");
+    const screen = (await paymentScreen(w.flow, w.player))!;
+    const withWhatsapp = renderToStaticMarkup(createElement(PaymentScreenView, { screen: { ...screen, help: { ...screen.help, whatsappUrl: "https://wa.me/447700900000" } }, embedded: true }));
+    assert.match(withWhatsapp, /Request to reopen<\/button><\/div><a class="btn btn-secondary" href="https:\/\/wa\.me\/447700900000" target="_blank" rel="noopener noreferrer">Speak to the team<\/a><\/div>/, "outlined, under Request to reopen, to the support WhatsApp");
+    assert.equal((withWhatsapp.match(/class="btn btn-primary/g) ?? []).length, 1, "Request to reopen stays the one primary");
+    const withMessages = renderToStaticMarkup(createElement(PaymentScreenView, { screen, embedded: true, canMessage: true }));
+    assert.match(withMessages, /<a class="btn btn-secondary" href="\/player\/messages">Speak to the team<\/a>/, "no WhatsApp: the player's Messages");
+    assert.equal(speakToTeamHref("https://wa.me/1", true), "https://wa.me/1", "WhatsApp first");
+    assert.equal(speakToTeamHref(null, true), "/player/messages");
+    assert.equal(speakToTeamHref(null, false), null);
 
     const asked = await w.ask();
     assert.equal(asked.status, 200);
@@ -88,6 +102,7 @@ test("a request reopens the offer on the first job run 25 minutes later, not bef
     const pending = await w.markup();
     assert.ok(pending.includes(REOPEN_PENDING_TEXT.replace("'", "&#x27;")), "the pending message");
     assert.doesNotMatch(pending, /Request to reopen/); assert.doesNotMatch(pending, /Offer ends in/);
+    assert.ok(pending.includes(REOPEN_TERMS.value), "issue #309: the panel stays while the request waits");
 
     // Fake clock: 24 minutes is too early; the first run at 25 minutes reopens. The job takes fresh rates for this USD offer.
     w.setSource(fakeSource({ ...FAKE_RATES, USD: "0.8" }, () => expired + 25 * MINUTE));
@@ -114,6 +129,7 @@ test("a request reopens the offer on the first job run 25 minutes later, not bef
     w.setClock(Date.parse("2026-11-30T12:00:00Z"));
     const used = await w.markup();
     assert.match(used, /Speak with your closer/); assert.doesNotMatch(used, /Request to reopen/);
+    assert.ok(!used.includes("ds-result__terms"), "issue #309: the one reopen is used: no If reopened panel");
     const refused = await w.ask();
     assert.equal(refused.status, 409); assert.match(((await refused.json()) as { error: string }).error, /Speak with your closer/);
     assert.equal((await w.events("offer_reopen_requested")).length, 1);

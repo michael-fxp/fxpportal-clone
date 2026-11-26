@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { buttonClass } from "./button";
 import { PlayerShieldCard } from "./player-shield-card";
+import { pitchSpot } from "./player-identity";
 import type { PlayerPosition } from "./player-identity";
 import { cx } from "./utils";
 
@@ -19,7 +20,7 @@ const blank = (value: ReactNode) => value === undefined || value === null || val
  * "How clubs see you" (issue #232, Portal Pack screen 11): the player's club card. The shield (photo, position, flag, name), the football facts, the tiles, the highlight
  * block and the actions, in that order. Every value is the caller's; the card adds no contact field of its own. Used on the player's Me tab and on the public share page.
  */
-export function ClubCard({ heading, name, position, country, flag, avatar, facts, tiles, highlight, actions, nameAs = "h2", emptyText = "Not recorded", className }: {
+export function ClubCard({ heading, name, position, country, flag, avatar, facts, tiles, highlight, actions, nameAs = "h2", emptyText = "Not recorded", layout = "shield", className }: {
   /** The eyebrow over the card ("How clubs see you"). */
   heading?: string;
   name: string; position?: string | PlayerPosition; country?: string; flag?: string;
@@ -29,18 +30,44 @@ export function ClubCard({ heading, name, position, country, flag, avatar, facts
   highlight?: ReactNode; actions?: ReactNode;
   /** The heading level of the player's name: `h1` when the card leads the page. */
   nameAs?: "h1" | "h2";
-  emptyText?: string; className?: string;
+  emptyText?: string;
+  /**
+   * Issue #309: `trading` is the player's own Profile (mockup frame 11): a rectangular trading card in place of the shield, with the position as a brushed tag, the name and
+   * one meta line of the facts that have a value ("21 · 185 cm · Right foot · USA"; each fact keeps its label for screen readers), the tiles in a row of three.
+   * `shield` (the default) is the public /card page and anything else.
+   */
+  layout?: "shield" | "trading";
+  className?: string;
 }) {
   const empty = <span className="ds-club-card__empty">{emptyText}</span>;
+  const Name = nameAs;
+  const code = typeof position === "string" ? position : position ? (pitchSpot(position)?.code ?? position.code) : "";
+  const positionName = typeof position === "string" ? position : position?.name || code;
+  const shown = facts.filter(fact => !blank(fact.value));
   return (
-    <section className={cx("ds-club-card", className)} aria-label={heading || `${name} player card`}>
+    <section className={cx("ds-club-card", layout === "trading" && "ds-club-card--trading", className)} aria-label={heading || `${name} player card`}>
       {heading && <p className="ds-club-card__eyebrow">{heading}</p>}
-      <div className="ds-club-card__hero">
-        <PlayerShieldCard className="ds-club-card__shield" as={nameAs} name={name || emptyText} country={country} flag={flag} position={position} avatar={avatar} />
-        <dl className="ds-club-card__facts">
-          {facts.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{blank(fact.value) ? empty : fact.value}</dd></div>)}
-        </dl>
-      </div>
+      {layout === "trading" ? (
+        <div className="ds-trading-card">
+          {code.trim() && <span className="ds-trading-card__position" role="img" aria-label={`Position: ${positionName}`} title={positionName}>{code.trim()}</span>}
+          <span className="ds-trading-card__art" aria-hidden="true">{typeof avatar === "string" ? <img src={avatar} alt="" /> : avatar ?? <Icon name="user" size={160} weight="fill" />}</span>
+          <div className="ds-trading-card__id">
+            <Name className="ds-trading-card__name ds-display">{name || emptyText}</Name>
+            {shown.length > 0 && (
+              <dl className="ds-trading-card__meta">
+                {shown.map(fact => <div key={fact.label}><dt className="sr-only">{fact.label}</dt><dd>{fact.value}</dd></div>)}
+              </dl>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="ds-club-card__hero">
+          <PlayerShieldCard className="ds-club-card__shield" as={nameAs} name={name || emptyText} country={country} flag={flag} position={position} avatar={avatar} />
+          <dl className="ds-club-card__facts">
+            {facts.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{blank(fact.value) ? empty : fact.value}</dd></div>)}
+          </dl>
+        </div>
+      )}
       {tiles && tiles.length > 0 && (
         <ul className="ds-club-card__tiles">
           {tiles.map(tile => (
@@ -61,10 +88,11 @@ export function ClubCard({ heading, name, position, country, flag, avatar, facts
 /**
  * The highlight block of the club card: a portal video plays in place (`src`), an outside link opens in a new tab (`href`), else the waiting line (`emptyText`).
  */
-export function ClubHighlight({ title = "Highlights", src, href, emptyText, linkLabel = "Watch highlights" }: { title?: string; src?: string | null; href?: string | null; emptyText: string; linkLabel?: string }) {
+export function ClubHighlight({ title = "Highlights", src, href, emptyText, linkLabel = "Watch highlights", aside }: { title?: string; src?: string | null; href?: string | null; emptyText: string; linkLabel?: string;
+  /** Issue #309: after the title on the same line ("Highlights · Contact via FXP" on the player's trading card). */ aside?: ReactNode }) {
   return (
     <section className="ds-club-highlight" aria-label={title}>
-      <h3 className="ds-club-highlight__title"><Icon name="film" size={18} />{title}</h3>
+      <h3 className="ds-club-highlight__title"><Icon name="film" size={18} />{title}{aside && <span className="ds-club-highlight__aside">{aside}</span>}</h3>
       {src ? <video className="ds-club-highlight__video" src={src} controls preload="metadata" playsInline />
         : href ? <a className="ds-club-highlight__link" href={href} target="_blank" rel="noopener noreferrer">{linkLabel} <Icon name="external-link" size={16} /></a>
         : <p className="ds-club-highlight__empty">{emptyText}</p>}
