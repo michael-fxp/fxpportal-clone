@@ -17,7 +17,11 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 type Actor = { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null;
-export type JourneyDeps = { database: D1Database; now?: () => number; newId?: () => string };
+export type JourneyDeps = {
+  database: D1Database; now?: () => number; newId?: () => string;
+  /** Issue #267: called after an admin opens (publishes) a row, for the new-opportunity alert. Must not throw; the route never waits on the alert's result. */
+  onOpened?: (id: string) => Promise<unknown>;
+};
 
 /** Null when the request may go on; else the refusal. Writes also need the same origin. Also the Line library's guard (issue #199). */
 export function gate(request: Request, user: Actor): Response | null {
@@ -88,6 +92,8 @@ export async function opportunityRoute(request: Request, deps: JourneyDeps, user
     } else if (body && Object.keys(body).length === 1 && "status" in body) {
       if (body.status !== "open" && body.status !== "closed") return json({ error: "Choose open or closed." }, 400);
       result = await deps.database.prepare("UPDATE opportunities SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.status, at, user!.id, id).run();
+      // Issue #267: opening a row alerts the live players it fits (once each; `alertNewOpportunity`).
+      if (body.status === "open" && result.meta.changes === 1 && deps.onOpened) await deps.onOpened(id).catch(() => log("opportunity_alert_unhandled"));
     } else {
       const parsed = opportunitySchema.safeParse(body);
       if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);

@@ -2,12 +2,12 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, FormField, Input, StatusBadge } from "@fxp/design-system";
-import { MISMATCH_PAUSE_AT, REQUEST_STATUS_LABEL } from "@/lib/opportunities";
+import { MISMATCH_PAUSE_AT } from "@/lib/opportunities";
 import { STAFF_ONBOARDING_BODY } from "@/lib/onboard-by";
-import type { AdminRequestStatus } from "@/lib/opportunities";
 import { failureMessage } from "@/lib/http";
 import type { AdminPlayerRequests, AdminRequest } from "@/server/opportunity-requests";
-import { RequestActions, requestTone } from "./opportunities-page";
+import { ACTION_DONE, RequestActions, requestBadgeText, requestTone } from "./opportunities-page";
+import type { RequestAction } from "./opportunities-page";
 
 /**
  * Issue #231: the admin's "Opportunity requests" section on /players/<contact id>: the player's requests with their status actions (each notifies the player), and the pause:
@@ -26,8 +26,8 @@ export function OpportunityRequestsAdminCard({ contactId, data }: { contactId: s
     finally { setBusy(""); }
   }
   const noticeAt = (at: string) => (notice?.at === at ? <Alert tone={notice.tone}>{notice.text}</Alert> : null);
-  const setStatus = (request: AdminRequest, status: AdminRequestStatus) =>
-    void send(request.id, `/api/opportunity-requests/${encodeURIComponent(request.id)}`, "PATCH", { status }, `Marked ${REQUEST_STATUS_LABEL[status]}. The player was notified.`);
+  const setStatus = (request: AdminRequest, status: RequestAction) =>
+    void send(request.id, `/api/opportunity-requests/${encodeURIComponent(request.id)}`, "PATCH", { status }, ACTION_DONE[status]);
   const pause = data.pause;
   return (
     <Card>
@@ -52,7 +52,7 @@ export function OpportunityRequestsAdminCard({ contactId, data }: { contactId: s
             <li key={request.id} className="fxp-stack">
               <span><strong>{request.title}</strong>{" · "}{request.detail}{" · "}{request.createdAt.slice(0, 10)}</span>
               <span className="fxp-row">
-                <StatusBadge tone={requestTone(request.status)}>{REQUEST_STATUS_LABEL[request.status]}</StatusBadge>
+                <StatusBadge tone={requestTone(request.stage)}>{requestBadgeText(request)}</StatusBadge>
                 <RequestActions request={request} busy={!!busy} onSet={setStatus} />
               </span>
               {noticeAt(request.id)}

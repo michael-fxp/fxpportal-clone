@@ -1,11 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Checkbox, MarketHeader, OpportunityBadge, OpportunityCard, OpportunityList, PillTabs, opportunityActionClass } from "@fxp/design-system";
+import { Alert, Button, Checkbox, Icon, MarketHeader, OpportunityBadge, OpportunityCard, OpportunityList, PillTabs, opportunityActionClass } from "@fxp/design-system";
 import { LOCK_ACTION, MISMATCH_NOTICE, pausedLine } from "@/lib/opportunities";
 import type { LiveOpportunityCard } from "@/lib/opportunities";
 import { failureMessage } from "@/lib/http";
-import type { PlayerOpportunities } from "@/server/opportunity-requests";
+import type { PlayerOpportunities, RequestedCard } from "@/server/opportunity-requests";
+import { RESPOND_LINE, timeLeft } from "@/lib/opportunity-responses";
+import type { ResponseAnswer } from "@/lib/opportunity-responses";
 
 type Tab = "fits" | "all" | "requested";
 const TABS = [{ value: "fits", label: "Fits me" }, { value: "all", label: "All" }, { value: "requested", label: "Requested" }] as const;
@@ -41,6 +43,39 @@ function RequestAction({ card, paused }: { card: LiveOpportunityCard; /** Paused
   );
 }
 
+/** The clock for the countdown: now, then every minute. */
+function useNow() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer); }, []);
+  return now;
+}
+
+/** Issue #267: the Respond card's body: the 24-hour countdown and Interested / Not interested. The notice sits under the buttons. */
+function RespondAction({ request }: { request: RequestedCard }) {
+  const router = useRouter(), now = useNow();
+  const [busy, setBusy] = useState<ResponseAnswer | null>(null), [error, setError] = useState("");
+  const deadline = Date.parse(request.response?.deadlineAt ?? ""), over = !(deadline > now);
+  async function send(answer: ResponseAnswer) {
+    setBusy(answer); setError("");
+    try {
+      const response = await fetch(`/api/player/opportunities/requests/${encodeURIComponent(request.id)}/response`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answer }) });
+      if (!response.ok) { setError(await failureMessage(response, "Your answer could not be saved. Try again.")); return; }
+      router.refresh();
+    } catch { setError("We could not reach the server. Try again."); }
+    finally { setBusy(null); }
+  }
+  return (
+    <>
+      <p className="ds-opportunities__note"><Icon name="clock" size={16} /> {RESPOND_LINE} <strong suppressHydrationWarning>{timeLeft(deadline, now)}</strong></p>
+      <div className="fxp-row">
+        <Button icon="check" disabled={over || !!busy} onClick={() => void send("interested")}>{busy === "interested" ? "Saving…" : "Interested"}</Button>
+        <Button variant="secondary" icon="close" disabled={over || !!busy} onClick={() => void send("not_interested")}>{busy === "not_interested" ? "Saving…" : "Not interested"}</Button>
+      </div>
+      {error && <Alert tone="error">{error}</Alert>}
+    </>
+  );
+}
+
 /**
  * The live player's Opportunities tab (issue #231, Premium Directions screen 10). The first card of a tab is open; the others show View, which opens them.
  * Fits me and All offer the request on a fitting role; All shows the others as view only. Requested lists the player's requests with their status (no withdraw).
@@ -49,6 +84,9 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits" }: { data: P
   const [tab, setTab] = useState<Tab>(initialTab), [openId, setOpenId] = useState<string | null>(null);
   const cards = tab === "fits" ? data.fits : data.all;
   const isOpen = (id: string, index: number) => (openId === null ? index === 0 : openId === id);
+  // Issue #267: a club response waiting for the player's answer leads the Requested tab and is flagged on the others.
+  const waiting = data.requested.filter(request => request.stage === "club_responded");
+  const requested = [...waiting, ...data.requested.filter(request => request.stage !== "club_responded")];
   return (
     <div className="ds-opportunities">
       <MarketHeader eyebrow="Live opportunities" title="Clubs looking now" />
@@ -56,12 +94,17 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits" }: { data: P
       {/* Issue #264: an overdue payment locks requests; issue #276: so does overdue onboarding. The line says why and links to the payment page or to Home's score. */}
       {data.lock.locked && tab !== "requested" && <Alert tone="error" title={data.lock.title}>{data.lock.message} <a className="link" href={data.lock.href}>{LOCK_ACTION[data.lock.reason]}</a></Alert>}
       {data.pause.paused && tab !== "requested" && <Alert tone="warning">{pausedLine(data.pause.reason)}</Alert>}
+      {waiting.length > 0 && tab !== "requested" && (
+        <Alert tone="warning" title="A club responded">{RESPOND_LINE} <button type="button" className="link" onClick={() => { setTab("requested"); setOpenId(null); }}>Answer now</button></Alert>
+      )}
       <div id="opportunities-panel" role="tabpanel" aria-labelledby={`opportunities-tab-${tab}`}>
         {tab === "requested"
           ? <OpportunityList label="Requested" empty={EMPTY.requested}>
-            {data.requested.map(request => (
-              <OpportunityCard key={request.id} title={request.title} detail={request.detail} open={false}
-                badge={<OpportunityBadge tone={request.status === "sent_to_club" ? "gold" : "muted"}>{request.statusLabel}</OpportunityBadge>} />
+            {requested.map(request => (
+              <OpportunityCard key={request.id} title={request.title} detail={request.detail} open={request.stage === "club_responded"}
+                badge={<OpportunityBadge tone={request.status === "sent_to_club" ? "gold" : "muted"}>{request.statusLabel}</OpportunityBadge>}>
+                {request.stage === "club_responded" ? <RespondAction request={request} /> : null}
+              </OpportunityCard>
             ))}
           </OpportunityList>
           : <OpportunityList label={tab === "fits" ? "Fits me" : "All"} empty={EMPTY[tab]}>

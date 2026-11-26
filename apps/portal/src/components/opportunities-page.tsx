@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, CheckboxGroup, DatePicker, Dropdown, FormField, Input, Modal, RecordDataTable, StatusBadge } from "@fxp/design-system";
 import { LEVEL_OPTIONS } from "@/lib/registration";
-import { OPPORTUNITY_KINDS, OPPORTUNITY_POSITIONS_MAX, OPPORTUNITY_TEXT_MAX, PASSPORT_REQUIREMENTS, REQUEST_STATUS_LABEL, ageChip, looksLikeClub } from "@/lib/opportunities";
+import { OPPORTUNITY_KINDS, OPPORTUNITY_POSITIONS_MAX, OPPORTUNITY_TEXT_MAX, PASSPORT_REQUIREMENTS, ageChip, looksLikeClub } from "@/lib/opportunities";
 import type { AdminRequestStatus, LiveOpportunity } from "@/lib/opportunities";
 import type { AdminRequest, RequestQueue } from "@/server/opportunity-requests";
 import { COUNTRIES, countryName } from "@/lib/payment-plan";
@@ -18,14 +18,28 @@ const draftOf = (row: LiveOpportunity): Draft => ({
 });
 const bodyOf = (draft: Draft) => ({ ...draft, ageMin: draft.ageMin.trim() || null, ageMax: draft.ageMax.trim() || null, division: draft.division.trim() || null, timing: draft.timing.trim() || null });
 const SET_LABEL: Record<AdminRequestStatus, string> = { sent_to_club: "Send to club", not_a_fit: "Not a fit", closed: "Close" };
+/** Issue #267: what an admin can set on a request, with "Club responded" (a request Sent to club with no response yet: starts the player's 24 hours). */
+export type RequestAction = AdminRequestStatus | "club_responded";
+export const ACTION_DONE: Record<RequestAction, string> = {
+  sent_to_club: "Marked Sent to club. The player was notified.", not_a_fit: "Marked Not a fit. The player was notified.", closed: "Marked Closed. The player was notified.",
+  club_responded: "Marked Club responded. The player has 24 hours to answer and was notified.",
+};
 const label = (options: readonly { value: string; label: string }[], value: string) => options.find(option => option.value === value)?.label ?? value;
 
-/** Issue #231: the status actions of one request; the current status has none. Each notice sits under its buttons. */
-export function RequestActions({ request, busy, onSet }: { request: AdminRequest; busy: boolean; onSet: (request: AdminRequest, status: AdminRequestStatus) => void }) {
-  return <>{(Object.keys(SET_LABEL) as AdminRequestStatus[]).filter(status => status !== request.status)
-    .map(status => <Button key={status} variant={status === "sent_to_club" ? "secondary" : "clear"} size="small" disabled={busy} onClick={() => onSet(request, status)}>{SET_LABEL[status]}</Button>)}</>;
+/** Issue #231: the status actions of one request; the current status has none. Each notice sits under its buttons. Issue #267: "Club responded" on Sent to club. */
+export function RequestActions({ request, busy, onSet }: { request: AdminRequest; busy: boolean; onSet: (request: AdminRequest, action: RequestAction) => void }) {
+  return <>
+    {request.stage === "sent_to_club" && <Button variant="secondary" size="small" icon="check" disabled={busy} onClick={() => onSet(request, "club_responded")}>Club responded</Button>}
+    {(Object.keys(SET_LABEL) as AdminRequestStatus[]).filter(status => status !== request.status)
+      .map(status => <Button key={status} variant={status === "sent_to_club" ? "secondary" : "clear"} size="small" disabled={busy} onClick={() => onSet(request, status)}>{SET_LABEL[status]}</Button>)}
+  </>;
 }
-export const requestTone = (status: AdminRequest["status"]) => (status === "requested" ? "warning" : status === "sent_to_club" ? "success" : undefined);
+/** The badge tone of a request's combined status (issue #267): waiting on someone is a warning, No response is danger, a yes or Sent to club is success. */
+export const requestTone = (stage: AdminRequest["stage"]) =>
+  stage === "requested" || stage === "club_responded" ? "warning" : stage === "no_response" ? "danger" : stage === "sent_to_club" || stage === "interested" ? "success" : undefined;
+/** "Club responded · answer by 26 Nov, 10:00 UTC": the badge's text with the deadline while it is open (UTC, so the server and the browser render the same text). */
+export const requestBadgeText = (request: AdminRequest) =>
+  request.stage === "club_responded" && request.deadlineAt ? `${request.stageLabel} · answer by ${new Date(request.deadlineAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC` : request.stageLabel;
 
 /**
  * The Opportunities log (issue #179), admins only: the source of the "Recent opportunities" an unpaid player sees. Create, edit and archive; no delete.
@@ -109,11 +123,11 @@ export function OpportunitiesPage({ initial, queue }: { initial: LiveOpportunity
 }
 
 /** Issue #231: the request queue: requests waiting first (oldest first), then the rest. Each row links to the player's record. */
-function RequestQueueCard({ requests, busy, onSet }: { requests: AdminRequest[]; busy: boolean; onSet: (request: AdminRequest, status: AdminRequestStatus) => void }) {
+function RequestQueueCard({ requests, busy, onSet }: { requests: AdminRequest[]; busy: boolean; onSet: (request: AdminRequest, status: RequestAction) => void }) {
   return (
     <Card>
       <h2 className="section-title">Requests</h2>
-      <p className="muted">Live players request open opportunities that fit them. Each status change notifies the player. {`At 3 "Not a fit" since the last unpause, the player's requests pause.`}</p>
+      <p className="muted">Live players request open opportunities that fit them. Each status change notifies the player. {`At 3 "Not a fit" since the last unpause, the player's requests pause.`} {"When a club responds, mark Club responded: the player has 24 hours to answer. With no answer it shows No response and you can close it."}</p>
       {requests.length === 0 ? <p className="muted">No requests yet.</p> : (
         <ul className="fxp-stack" aria-label="Requests">
           {requests.map(request => (
@@ -123,7 +137,7 @@ function RequestQueueCard({ requests, busy, onSet }: { requests: AdminRequest[];
                 {" · "}{request.title}{" · "}{request.detail}{" · "}{request.createdAt.slice(0, 10)}
               </span>
               <span className="fxp-row">
-                <StatusBadge tone={requestTone(request.status)}>{REQUEST_STATUS_LABEL[request.status]}</StatusBadge>
+                <StatusBadge tone={requestTone(request.stage)}>{requestBadgeText(request)}</StatusBadge>
                 <RequestActions request={request} busy={busy} onSet={onSet} />
               </span>
             </li>
