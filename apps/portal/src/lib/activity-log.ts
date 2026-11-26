@@ -4,7 +4,7 @@ import type { CvStatus } from "./cv";
 import { REQUEST_STATUS_LABEL } from "./opportunities";
 import type { RequestStatus } from "./opportunities";
 import { STAFF_MESSAGES_HREF, staffThreadHref } from "./messages";
-import { isStage, stageName } from "./player-stage";
+import { automaticStageTitle, isStage, isStageCause, stageName } from "./player-stage";
 import { VIDEO_STATUS_LABEL } from "./video";
 import type { VideoStatus } from "./video";
 
@@ -101,7 +101,12 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     const title = assigned[row.kind] ?? (row.kind === "uploaded" ? "Highlight footage sent" : `Video moved to ${label ?? kindLabel(row.kind)}`);
     return { title, tone: row.kind === "done" ? "success" : row.kind === "files_missing" ? "warning" : "info", href: "/video" };
   },
-  stage: row => { const stage = Number(row.detail.stage); return { title: `Stage set: ${isStage(stage) ? stageName(stage) : "unknown"}`, tone: "info", href: playerHref(row) }; },
+  // Issue #273: an automatic change says so, with the event that caused it (the actor is "System").
+  stage: row => {
+    const stage = Number(row.detail.stage), cause = row.detail.cause;
+    const title = isStage(stage) && isStageCause(cause) ? automaticStageTitle(stage, cause) : `Stage set: ${isStage(stage) ? stageName(stage) : "unknown"}`;
+    return { title, tone: "info", href: playerHref(row) };
+  },
   opportunity: row => {
     const what = [text(row.detail.position), text(row.detail.country)].filter(Boolean).join(", ");
     const title = row.kind === "requested" ? `Opportunity requested${what ? ` (${what})` : ""}` : `Opportunity request: ${REQUEST_STATUS_LABEL[row.kind as RequestStatus] ?? kindLabel(row.kind)}${what ? ` (${what})` : ""}`;

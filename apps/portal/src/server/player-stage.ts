@@ -1,6 +1,6 @@
-import { STAGE_UNPAID_LINE, currentStage, isStage, oldFlowComplete, stageName, stageNoticeTitle } from "@/lib/player-stage";
+import { AUTO_REVERT_MS, STAGE_UNPAID_LINE, automaticStage, currentStage, isStage, oldFlowComplete, stageName, stageNoticeTitle } from "@/lib/player-stage";
 import type { WizardStep } from "@/lib/player-wizard";
-import type { PlayerStage, StageNumber } from "@/lib/player-stage";
+import type { PlayerStage, StageCause, StageNumber } from "@/lib/player-stage";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
 
@@ -71,7 +71,7 @@ export async function setPlayerStage(deps: { database: D1Database; now?: () => n
   const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>();
   const statements = [
     database.prepare(`INSERT INTO player_stages(account_id, stage, set_at, set_by) VALUES (?, ?, ?, ?)
-      ON CONFLICT(account_id) DO UPDATE SET stage = excluded.stage, set_at = excluded.set_at, set_by = excluded.set_by`).bind(accountId, stage, at, actor.id),
+      ON CONFLICT(account_id) DO UPDATE SET stage = excluded.stage, set_at = excluded.set_at, set_by = excluded.set_by, cause = NULL`).bind(accountId, stage, at, actor.id),
     database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), accountId, "player_stage", stageNoticeTitle(stage as StageNumber), null, "/player/home", at),
     // Issue #230: the dated history behind the Market timeline.
@@ -82,6 +82,57 @@ export async function setPlayerStage(deps: { database: D1Database; now?: () => n
   try { await database.batch(statements); }
   catch (error) { log("player_stage_set_failed"); throw error; }
   return { ok: true, stage: { stage: stage as StageNumber, at } };
+}
+
+/**
+ * Issue #273: moves the player's stage by itself after a real event (`automaticStage` decides; null: no change). The same rules as staff for who may move: a new-flow profile
+ * not live yet, or a split plan not fully paid, stays where it is. The row (`cause` set, `set_by` NULL), the history row the activity log and the Market timeline read, the player's
+ * notice and a `player_stage_set` plan event (`automatic: true`; left out of the activity log, which lists the history row once) are one batch. Returns the new stage or null.
+ * The write is guarded on the stage it read, so a staff change in between wins.
+ */
+export async function applyAutomaticStage(deps: { database: D1Database; now?: () => number }, accountId: string, cause: StageCause): Promise<StageNumber | null> {
+  const database = deps.database, live = await readLiveState(database, accountId);
+  if ((live.newFlow && !live.liveAt) || !live.fullyPaid) return null;
+  const stored = await database.prepare("SELECT stage, set_at, cause FROM player_stages WHERE account_id = ?").bind(accountId).first<{ stage: number; set_at: string; cause: string | null }>();
+  const before = currentStage(stored, live.liveAt), target = automaticStage({ stage: before.stage, automatic: !!stored?.cause }, cause);
+  if (!target) return null;
+  const at = new Date((deps.now ?? Date.now)()).toISOString();
+  const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>();
+  // The log rows are written only when this write landed (the row now carries this moment and cause), all in one batch.
+  const landed = "EXISTS (SELECT 1 FROM player_stages WHERE account_id = ? AND stage = ? AND set_at = ? AND cause = ? AND set_by IS NULL)", guard = [accountId, target, at, cause];
+  const statements = [
+    stored
+      ? database.prepare("UPDATE player_stages SET stage = ?, set_at = ?, set_by = NULL, cause = ? WHERE account_id = ? AND stage = ? AND set_at = ?").bind(target, at, cause, accountId, stored.stage, stored.set_at)
+      : database.prepare("INSERT OR IGNORE INTO player_stages(account_id, stage, set_at, set_by, cause) VALUES (?, ?, ?, NULL, ?)").bind(accountId, target, at, cause),
+    database.prepare(`INSERT INTO player_stage_history(id, account_id, stage, set_at, set_by, cause) SELECT ?, ?, ?, ?, NULL, ? WHERE ${landed}`).bind(crypto.randomUUID(), accountId, target, at, cause, ...guard),
+    database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT ?,?,?,?,?,?,? WHERE ${landed}`)
+      .bind(crypto.randomUUID(), accountId, "player_stage", stageNoticeTitle(target), null, "/player/home", at, ...guard),
+  ];
+  if (submission) statements.push(database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE ${landed}`)
+    .bind(crypto.randomUUID(), submission.id, at, "player_stage_set", null, JSON.stringify({ from: before.stage, to: target, name: stageName(target), automatic: true, cause }), ...guard));
+  const results = await database.batch(statements);
+  return results[0].meta.changes === 1 ? target : null;
+}
+
+/** `applyAutomaticStage` for an event handler: a failure is logged and never fails the event that caused it. */
+export const moveStageAfter = (deps: { database: D1Database; now?: () => number }, accountId: string, cause: StageCause) =>
+  applyAutomaticStage(deps, accountId, cause).catch(() => { log("player_stage_auto_failed"); return null; });
+
+/**
+ * Issue #273, from the 15-minute cron: an automatic stage 3 returns to stage 2 when the player has no open club discussion and none of their discussions moved in the last 30 days
+ * (and the stage itself is at least 30 days old). Open: a club response on a request still Sent to club, not closed, and either answered Interested or still inside its 24 hours.
+ * Discussion activity: a response's responded, answered, expired or closed time, or its request's last status change. Re-running changes nothing. Counts only.
+ */
+export async function runStageJobs(deps: { database: D1Database; now?: () => number }): Promise<{ stagesReverted: number }> {
+  const nowMs = (deps.now ?? Date.now)(), now = new Date(nowMs).toISOString(), cutoff = new Date(nowMs - AUTO_REVERT_MS).toISOString();
+  const { results } = await deps.database.prepare(`SELECT ps.account_id FROM player_stages ps WHERE ps.stage = 3 AND ps.cause IS NOT NULL AND ps.set_at <= ?1
+    AND NOT EXISTS (SELECT 1 FROM opportunity_requests r JOIN opportunity_responses x ON x.request_id = r.id WHERE r.account_id = ps.account_id AND (
+      (r.status = 'sent_to_club' AND x.closed_at IS NULL AND (x.answer = 'interested' OR (x.answer IS NULL AND x.deadline_at > ?2)))
+      OR max(x.responded_at, COALESCE(x.answered_at, ''), COALESCE(x.expired_at, ''), COALESCE(x.closed_at, ''), r.status_at) > ?1))
+    LIMIT 500`).bind(cutoff, now).all<{ account_id: string }>();
+  let stagesReverted = 0;
+  for (const row of results) if (await moveStageAfter(deps, row.account_id, "discussion_lapsed")) stagesReverted += 1;
+  return { stagesReverted };
 }
 
 /** POST /api/players/<contact id>/stage `{ stage }`: admins only (`workflowDenied`), same origin. 200 `{ stage }`; 400, 401, 403, 404 or 409 with `{ error }`. */

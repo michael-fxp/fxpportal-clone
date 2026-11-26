@@ -11,6 +11,7 @@ import { mailAllowed } from "@/lib/mail-guard";
 import type { Mail } from "@/lib/approval-notice";
 import { openOpportunityRows } from "./journey-admin";
 import { fitContext } from "./opportunity-requests";
+import { moveStageAfter } from "./player-stage";
 import { sendLogged } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
@@ -159,6 +160,8 @@ export async function markClubResponded(deps: Partial<ResponseDeps> & { database
       notice(database, `opportunity-responded:${requestId}`, row.account_id, "opportunity_request", CLUB_RESPONDED_TITLE, RESPOND_LINE, REQUESTED_HREF, at),
     ]);
   } catch { log("opportunity_club_responded_log_failed"); }
+  // Issue #273: a club response lifts the player to stage 3 (In discussions) if they are below it.
+  await moveStageAfter({ database, now: () => nowMs }, row.account_id, "club_responded");
   if (row.email && deps.baseUrl) await mailPlayer(deps, submission, clubRespondedMail({ to: row.email, name: row.name, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "opportunity_club_responded");
   return { ok: true, deadlineAt };
 }

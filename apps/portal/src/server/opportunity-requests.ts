@@ -10,6 +10,7 @@ import { countryName, todayIn } from "@/lib/payment-plan";
 import { regionOf } from "@/lib/regions";
 import type { RegionMapping } from "@/lib/regions";
 import { countryRegions, openOpportunityRows } from "./journey-admin";
+import { moveStageAfter } from "./player-stage";
 import { JOURNEY_PLAN_SQL, planProfile } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { accountForContact } from "./player-stage";
@@ -215,6 +216,8 @@ export async function changeRequestStatus(deps: { database: D1Database; now?: ()
       notice(database, row.account_id, REQUEST_NOTICE_TITLE[status], null, at),
     ]);
   } catch (error) { log("opportunity_request_status_failed"); throw error; }
+  // Issue #273: a request sent to the club lifts the player to stage 2 (Actively being presented) if they are below it.
+  if (status === "sent_to_club") await moveStageAfter(deps, row.account_id, "sent_to_club");
   const pause = await readPause(database, row.account_id);
   if (status !== "not_a_fit" || pause.paused || (await mismatchesSinceUnpause(database, row.account_id)) < MISMATCH_PAUSE_AT) return { ok: true, paused: pause.paused };
   await database.batch([

@@ -23,6 +23,30 @@ export const stageShort = (stage: StageNumber) => STAGES[stage - 1].short;
 export const STAGE_UNPAID_LINE = "Clubs see your profile once your plan is fully paid.";
 export const stageNoticeTitle = (stage: StageNumber) => `Your status changed: ${stageName(stage)}`;
 
+/**
+ * Issue #273: the stage moves with real events. Each automatic change carries its cause (NULL: staff set it by hand).
+ * - sent_to_club: a request sent to the club lifts the player to stage 2; club_responded: a club response lifts them to stage 3. Only upwards, never past 3.
+ * - discussion_lapsed: an automatic stage 3 with no open club discussion and no discussion activity for `AUTO_REVERT_DAYS` returns to stage 2, never lower.
+ * - Stages 4 and 5 change only by staff, and a stage 3 staff set by hand is theirs: the revert never touches it.
+ */
+export const STAGE_CAUSES = ["sent_to_club", "club_responded", "discussion_lapsed"] as const;
+export type StageCause = typeof STAGE_CAUSES[number];
+export const isStageCause = (value: unknown): value is StageCause => typeof value === "string" && (STAGE_CAUSES as readonly string[]).includes(value);
+export const STAGE_CAUSE_LINE: Record<StageCause, string> = { sent_to_club: "request sent to club", club_responded: "club responded", discussion_lapsed: "no club discussion for 30 days" };
+export const AUTO_REVERT_DAYS = 30;
+export const AUTO_REVERT_MS = AUTO_REVERT_DAYS * 86_400_000;
+/** "Stage set automatically to In discussions: club responded". */
+export const automaticStageTitle = (stage: StageNumber, cause: StageCause) => `Stage set automatically to ${stageName(stage)}: ${STAGE_CAUSE_LINE[cause]}`;
+/**
+ * The stage an event moves the player to, or null for no change. `automatic`: the current stage was set by the portal (a stage 3 staff set stays).
+ * Raises go up only; the revert goes from an automatic 3 to 2 only, so the floor (2) and the ceiling (4 and 5, staff only) hold.
+ */
+export function automaticStage(current: { stage: StageNumber; automatic: boolean }, cause: StageCause): StageNumber | null {
+  if (cause === "discussion_lapsed") return current.stage === 3 && current.automatic ? 2 : null;
+  const target: StageNumber = cause === "sent_to_club" ? 2 : 3;
+  return current.stage < target ? target : null;
+}
+
 /** The player's status: the admin's stage, else stage 1 from when the profile went live. `at` is an ISO time or null (an old-flow player with no stored date). */
 export type PlayerStage = { stage: StageNumber; at: string | null };
 export function currentStage(stored: { stage: number; set_at: string } | null, liveAt: string | null): PlayerStage {

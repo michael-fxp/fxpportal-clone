@@ -32,7 +32,7 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   { key: "cv", playerTab: true, sql: `SELECT 'cv-' || rowid, ${iso("created_at")}, 'cv', to_status, 'cv', contact_id, NULL, contact_id, actor_account_id, json_object('from', from_status) FROM player_cv_events` },
   { key: "video", playerTab: true, sql: `SELECT 'video-' || e.id, ${iso("e.created_at")}, 'video', COALESCE(e.event_kind, e.to_status), 'video', v.ghl_contact_id, NULL, e.video_id, e.actor_id, json_object('from', e.from_status, 'to', e.to_status)
     FROM player_video_events e JOIN player_videos v ON v.id = e.video_id` },
-  { key: "stage", playerTab: true, sql: `SELECT 'stage-' || h.id, ${iso("h.set_at")}, 'stage', 'stage_' || h.stage, 'status', ${contactOfAccount("h.account_id")}, NULL, h.account_id, h.set_by, json_object('stage', h.stage) FROM player_stage_history h` },
+  { key: "stage", playerTab: true, sql: `SELECT 'stage-' || h.id, ${iso("h.set_at")}, 'stage', 'stage_' || h.stage, 'status', ${contactOfAccount("h.account_id")}, NULL, h.account_id, h.set_by, json_object('stage', h.stage, 'cause', h.cause) FROM player_stage_history h` },
   // A request, then its current status (the table keeps the latest status only).
   { key: "opportunity", playerTab: true, sql: `SELECT 'opp-' || r.id, ${iso("r.created_at")}, 'opportunity', 'requested', 'opportunities', ${contactOfAccount("r.account_id")}, NULL, r.opportunity_id, r.account_id,
       json_object('country', o.country, 'position', o.position) FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id` },
