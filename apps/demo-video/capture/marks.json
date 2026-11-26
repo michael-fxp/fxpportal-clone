@@ -141,19 +141,19 @@
   "chrome": [
     {
       "t": 1,
-      "url": "portal.futxperform.com/onboarding",
+      "url": "portal-staging.futxperform1.workers.dev/onboarding",
       "title": "Onboard player · FUTXPERFORM",
       "theme": "dark"
     },
     {
       "t": 407,
-      "url": "portal.futxperform.com/onboarding",
+      "url": "portal-staging.futxperform1.workers.dev/onboarding",
       "title": "Onboard player · FUTXPERFORM",
       "theme": "dark"
     },
     {
       "t": 46427,
-      "url": "portal.futxperform.com/closers/…",
+      "url": "portal-staging.futxperform1.workers.dev/closers/…",
       "title": "Player · FUTXPERFORM",
       "theme": "dark"
     },
@@ -171,7 +171,7 @@
     },
     {
       "t": 175130,
-      "url": "portal.futxperform.com/approvals/…",
+      "url": "portal-staging.futxperform1.workers.dev/approvals/…",
       "title": "Approvals · FUTXPERFORM",
       "theme": "dark"
     },
@@ -183,25 +183,25 @@
     },
     {
       "t": 279905,
-      "url": "portal.futxperform.com/cv-review",
+      "url": "portal-staging.futxperform1.workers.dev/cv-review",
       "title": "CV Review · FUTXPERFORM",
       "theme": "dark"
     },
     {
       "t": 285685,
-      "url": "portal.futxperform.com/cv-review/…",
+      "url": "portal-staging.futxperform1.workers.dev/cv-review/…",
       "title": "CV Review · Gerald ReynoldsMiller",
       "theme": "dark"
     },
     {
       "t": 357548,
-      "url": "portal.futxperform.com/approvals/…",
+      "url": "portal-staging.futxperform1.workers.dev/approvals/…",
       "title": "Approvals · FUTXPERFORM",
       "theme": "dark"
     },
     {
       "t": 358859,
-      "url": "portal.futxperform.com/approvals/…",
+      "url": "portal-staging.futxperform1.workers.dev/approvals/…",
       "title": "Approvals · FUTXPERFORM",
       "theme": "dark"
     }

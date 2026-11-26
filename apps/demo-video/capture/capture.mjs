@@ -391,9 +391,9 @@ try {
     const p = admin;
     await quietLogin(p, CLOSER, PASS);
     await p.goto(`${B}/onboarding`); await p.waitForLoadState("networkidle");
-    await focus(p, "desktop", { url: "portal.futxperform.com/onboarding", title: "Onboard player · FUTXPERFORM" });
+    await focus(p, "desktop", { url: "portal-staging.futxperform1.workers.dev/onboarding", title: "Onboard player · FUTXPERFORM" });
     await p.evaluate(DESKTOP_CURSOR).catch(() => {});
-    setChrome("portal.futxperform.com/onboarding", "Onboard player · FUTXPERFORM");
+    setChrome("portal-staging.futxperform1.workers.dev/onboarding", "Onboard player · FUTXPERFORM");
     step(1, "Closer", "Register the player on the call: Pay in full, €2,500.00");
     await hover(p, p.locator("h1").first(), "Onboard player", 900);
     tempo = 0.4;
@@ -447,7 +447,7 @@ try {
     if (!id) throw new Error("no submission with invite link and letter snapshot");
     tempo = 1;
     await p.evaluate(DESKTOP_CURSOR).catch(() => {});
-    setChrome("portal.futxperform.com/closers/…", "Player · FUTXPERFORM");
+    setChrome("portal-staging.futxperform1.workers.dev/closers/…", "Player · FUTXPERFORM");
     await hover(p, p.getByText("Awaiting payment").first(), "Saved", 1600);
     await hover(p, p.getByText("Registration summary").first(), "Registration summary", 1200);
   });
@@ -549,7 +549,7 @@ try {
     const p = admin;
     await quietLogin(p, ADMIN, PASS);
     await p.goto(`${B}/approvals/${encodeURIComponent(id)}`); await p.waitForLoadState("networkidle");
-    await focus(p, "desktop", { url: "portal.futxperform.com/approvals/…", title: "Approvals · FUTXPERFORM" });
+    await focus(p, "desktop", { url: "portal-staging.futxperform1.workers.dev/approvals/…", title: "Approvals · FUTXPERFORM" });
     await p.evaluate(DESKTOP_CURSOR).catch(() => {});
     step(8, "Admin", "Check the proof, record €2,500.00, tick Funds received");
     await hover(p, p.getByRole("heading", { name: "Payment plan" }).first(), "Payment plan", 1100);
@@ -632,7 +632,7 @@ try {
     await hover(p, p.getByRole("button", { name: /Preview my CV/ }).first(), "Preview my CV", 1000).catch(() => {});
 
     const a = admin;
-    await focus(a, "desktop", { url: "portal.futxperform.com/cv-review", title: "CV Review · FUTXPERFORM" });
+    await focus(a, "desktop", { url: "portal-staging.futxperform1.workers.dev/cv-review", title: "CV Review · FUTXPERFORM" });
     marker("role", "Admin", "CV Review: open the generated CV, then approve");
     await wait("cv review", async () => { await a.goto(`${B}/cv-review`); await a.waitForLoadState("networkidle"); });
     await a.evaluate(DESKTOP_CURSOR).catch(() => {}); await pause(700);
@@ -640,7 +640,7 @@ try {
     await hover(a, row, "Queue: Needs an admin", 1300);
     await click(a, row, "Open the player's CV");
     await wait("cv detail", async () => { await a.waitForURL(u => /\/cv-review\/.+/.test(u.pathname)); await a.getByRole("heading", { name: "Next step" }).waitFor(); await a.waitForLoadState("networkidle"); });
-    setChrome("portal.futxperform.com/cv-review/…", `CV Review · ${NAME}`);
+    setChrome("portal-staging.futxperform1.workers.dev/cv-review/…", `CV Review · ${NAME}`);
     await a.evaluate(DESKTOP_CURSOR).catch(() => {}); await pause(700);
     await hover(a, a.getByText(/Approve unlocks once/).first(), "Approve unlocks after the PDF", 1100).catch(() => {});
     await click(a, a.getByRole("link", { name: "Open PDF" }).or(a.getByRole("button", { name: "Open PDF" })).first(), "Open PDF");
@@ -693,10 +693,10 @@ try {
 
   await run("next", async () => {
     const p = admin;
-    await focus(p, "desktop", { url: "portal.futxperform.com/approvals/…", title: "Approvals · FUTXPERFORM" });
+    await focus(p, "desktop", { url: "portal-staging.futxperform1.workers.dev/approvals/…", title: "Approvals · FUTXPERFORM" });
     await wait("approvals", async () => { await p.goto(`${B}/approvals/${encodeURIComponent(id)}`); await p.waitForLoadState("networkidle"); });
     await p.evaluate(DESKTOP_CURSOR).catch(() => {});
-    setChrome("portal.futxperform.com/approvals/…", "Approvals · FUTXPERFORM");
+    setChrome("portal-staging.futxperform1.workers.dev/approvals/…", "Approvals · FUTXPERFORM");
     step(12, "Admin", "Next: Shortlist and Opportunities, locked for now");
     await pause(1800);
     const stops = p.locator('[aria-label="Player progress"] .progress-step');
