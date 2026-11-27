@@ -1,3 +1,4 @@
+import { WA_FIELDS, isContactRead, seedContact } from "./whatsapp-ghl-fake";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
@@ -39,7 +40,11 @@ async function proofRequest() {
 }
 /** A live GHL whose every call fails (no contact can be made, no tag set). */
 const downGhl: GhlConfig = { token: "t", locationId: "L", contactType: "customer", fetchImpl: (async () => new Response("down", { status: 500 })) as typeof fetch, baseUrl: "http://127.0.0.1:9" };
-const upGhl: GhlConfig = { ...downGhl, fetchImpl: (async (input: string | URL | Request) => new URL(String(input)).pathname.endsWith("/customFields") ? Response.json({ customFields: [] }) : Response.json({})) as typeof fetch };
+// Issue #155: the per-template fields, and the linked contact (ghl-1) is the funds_received seed player, so the recipient check passes.
+const upGhl: GhlConfig = { ...downGhl, fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = new URL(String(input));
+  return url.pathname.endsWith("/customFields") ? Response.json({ customFields: WA_FIELDS }) : isContactRead(url, init) ? seedContact("ghl-1", "funds_received") : Response.json({});
+}) as typeof fetch };
 
 async function setupDb(states: readonly SeedState[]) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];

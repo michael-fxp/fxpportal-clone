@@ -18,12 +18,13 @@ import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
 import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, personalised, reopenDeadline, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
 import type { LetterSources } from "@/lib/letter-fields";
+import { INTERNAL_EVENTS_SQL } from "@/lib/internal-events";
 import { assignLetterRef, hasStoredLetter, readStoredLetter, storedLetter } from "./letter-store";
 import { letterRefText } from "@/lib/letter-header";
 import type { LetterSetup, LetterSnapshot, LetterValues } from "@/lib/letter-fields";
 import { OFFER_END_TIME, countryZone } from "@/lib/registration";
 import { issueInvitation } from "./player-invite";
-import { getOrMintInvitation, sendLoginLink } from "./login-link";
+import { getOrMintInvitation, isLoginEligible, sendLoginLink } from "./login-link";
 import { PARENT_FLAG_TEXT, ensureParentAccount, guardianOf } from "./parent-accounts";
 import type { Guardian } from "./parent-accounts";
 import { NEW_FLOW_INVITE_HOURS } from "@/lib/player-invite-mail";
@@ -38,8 +39,9 @@ import type { LockedRates } from "@/lib/fx";
 import { takeRates } from "./fx-rates";
 import { lockWithFixedPrices } from "./fixed-prices";
 import type { FxSource } from "./fx-rates";
-import { linkFlowContact, requestWhatsapp, whatsappReadiness } from "./payment-flow-contact";
-import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
+import { SEND, linkFlowContact, noteWhatsapp, requestWhatsapp, skipWhatsapp, whatsappReadiness } from "./payment-flow-contact";
+import type { WhatsappCheck, WhatsappResult, WhatsappTemplate } from "./payment-flow-contact";
+import { setupInvite, storeInviteLink, withInviteLock } from "./set-password-link";
 import { redactMailText, withMailEvidence } from "./player-mail-evidence";
 import { emailAlerts } from "@/lib/email-alerts";
 import type { EmailAlert } from "@/lib/email-alerts";
@@ -360,8 +362,9 @@ export function sendSteps(database: D1Database, prefix: string, submissionId: st
   const at = `${iso(nowMs)}#${crypto.randomUUID()}`, lease = iso(nowMs - SEND_LEASE_MS), keys: string[] = [];
   // Review round 7, item 4: which failures this call saw. `noContactOnly` is true only when every failed step was a WhatsApp request that found no GHL contact.
   // Issue #307: `packWait` counts the steps that waited for an unreadable Welcome Pack (before the 60 minutes are over); `packWaitOnly` is true when those were the only failures.
-  const state = { complete: true, failed: 0, noContact: 0, held: 0, packWait: 0 };
-  const run = async (step: string, work: () => Promise<boolean | "no_contact" | "pack_wait">) => {
+  // Issue #155: `pending` is a WhatsApp step waiting for its email (open, not a failure); `whatsappOnly` is true when every failed step was a WhatsApp step.
+  const state = { complete: true, failed: 0, noContact: 0, held: 0, packWait: 0, whatsappFailed: 0 };
+  const run = async (step: string, work: () => Promise<StepOutcome>) => {
     const key = `${prefix}:${step}:${submissionId}`;
     keys.push(key);
     const claimed = (await database.prepare(`INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?)
@@ -370,10 +373,10 @@ export function sendSteps(database: D1Database, prefix: string, submissionId: st
       if (!(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(key).first())) { state.complete = false; state.held++; }
       return;
     }
-    let outcome: boolean | "no_contact" | "pack_wait" = false;
+    let outcome: StepOutcome = false;
     try { outcome = await work(); } catch { outcome = false; }
     const ok = outcome === true;
-    if (!ok) { state.failed++; if (outcome === "no_contact") state.noContact++; if (outcome === "pack_wait") state.packWait++; }
+    if (!ok && outcome !== "pending") { state.failed++; if (outcome === "no_contact") state.noContact++; if (outcome === "pack_wait") state.packWait++; if (WHATSAPP_STEPS.has(step)) state.whatsappFailed++; }
     if (ok) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ? AND sent_at = ?").bind(iso(nowMs), key, at).run();
     else {
       state.complete = false;
@@ -383,8 +386,15 @@ export function sendSteps(database: D1Database, prefix: string, submissionId: st
   /** SQL true only when every step run so far is completed. No binds (the keys are inlined as quoted literals). */
   const allDoneSql = () => `(SELECT COUNT(*) FROM scheduled_sends WHERE completed_at IS NOT NULL AND key IN (${keys.map(key => `'${key.replaceAll("'", "''")}'`).join(",")})) = ${keys.length}`;
   return { run, allDoneSql, get complete() { return state.complete; }, get noContactOnly() { return state.failed > 0 && state.failed === state.noContact && state.held === 0; },
-    get packWaitOnly() { return state.failed > 0 && state.failed === state.packWait && state.held === 0; } };
+    get packWaitOnly() { return state.failed > 0 && state.failed === state.packWait && state.held === 0; },
+    get whatsappOnly() { return state.failed > 0 && state.failed === state.whatsappFailed && state.held === 0; } };
 }
+/** What a send step's work answers: done, failed, failed for no GHL contact, waiting for the Welcome Pack, or (issue #155) a WhatsApp waiting for its email. */
+type StepOutcome = boolean | "no_contact" | "pack_wait" | "pending";
+/** Issue #155: the WhatsApp steps of setup and the welcome. When only these are open at the retry bound they are given up (`whatsapp_given_up`) and the operation completes. */
+const WHATSAPP_STEPS = new Set(["whatsapp_set_password", "whatsapp_letter", "whatsapp"]);
+/** Issue #155: how the retry job ends WhatsApp-only failures: the attempt limit, or 24 hours without a GHL contact. */
+export type WhatsappGiveUp = "retries_exhausted" | "no_contact";
 /** The new-flow statuses, as SQL. */
 export const FLOW_STATUSES_SQL = `(${PLAN_STATUSES.map(status => `'${status}'`).join(", ")})`;
 /**
@@ -399,10 +409,12 @@ const ACTIVATABLE = `activated_at IS NULL AND split_declined_at IS NULL AND (spl
  */
 export const HELD_LETTER_SQL = `((p.offer_deadline_at IS NOT NULL AND p.offer_deadline_at <= ?) OR (p.offer_deadline_at IS NULL AND p.offer_expires_on < ?))
   AND NOT EXISTS (SELECT 1 FROM scheduled_sends ss WHERE ss.key = 'activation:letter:' || p.submission_id AND ss.completed_at IS NOT NULL)`;
-/** Review round 4, item 3: a WhatsApp request that failed or found no contact is a failed step (retried); the staging or read-only stub is done on purpose. */
-const whatsappDone = (result: Awaited<ReturnType<typeof requestWhatsapp>>) => result === "requested" || result === "stubbed";
-/** Round 7, item 4: a step outcome that tells a no-contact failure apart from any other (only that one gives back the job's attempt). */
-const whatsappStep = (result: Awaited<ReturnType<typeof requestWhatsapp>>): boolean | "no_contact" => result === "no_contact" ? "no_contact" : whatsappDone(result);
+/**
+ * Review round 4, item 3: a WhatsApp request that failed or found no contact is a failed step (retried); the staging or read-only stub is done on purpose. Round 7, item 4: a
+ * no-contact failure is told apart (only that one gives back the job's attempt). Issue #155: a cancelled request (a pre-send check failed, `whatsapp_skipped`) is done and never
+ * retried; a pending one (its email is still open) stays open without counting as a failure.
+ */
+const whatsappStep = (result: WhatsappResult): StepOutcome => result === "no_contact" ? "no_contact" : result === "pending" ? "pending" : result === "requested" || result === "stubbed" || result === "cancelled";
 
 /**
  * Sends what setup promises, once: the player account (created or linked), the set-password link, the Acceptance Letter PDF by email (player, copy to a separate payer) and the
@@ -414,7 +426,7 @@ const whatsappStep = (result: Awaited<ReturnType<typeof requestWhatsapp>>): bool
  * "failed_no_contact" (round 7, item 4): the only failed steps were WhatsApp requests that found no GHL contact; any mail failure answers "failed".
  * "blocked": a permanent failure (the player's email belongs to a non-player account); retrying does not help.
  */
-export async function activatePlan(deps: FlowDeps, submissionId: string): Promise<"activated" | "waiting" | "done" | "failed" | "failed_no_contact" | "blocked"> {
+export async function activatePlan(deps: FlowDeps, submissionId: string, options: { giveUpWhatsapp?: WhatsappGiveUp } = {}): Promise<"activated" | "waiting" | "done" | "failed" | "failed_no_contact" | "failed_whatsapp" | "blocked"> {
   try {
     const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), database = deps.database;
     const eligible = await database.prepare(`SELECT activated_at FROM payment_plans WHERE submission_id = ? AND ${ACTIVATABLE}`).bind(submissionId).first();
@@ -442,7 +454,14 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
     };
     const inviteDeps = inviteDepsOf(deps);
     // The standard set-password email (30-day link, stored on the plan): only where no letter can carry the login (a letter skipped after Funds received) and for a WhatsApp renewal.
-    const invite = () => issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, hours: NEW_FLOW_INVITE_HOURS, newFlow: true, onLink: async (href, id) => { await storeInviteLink(database, submissionId, href, id); } });
+    let issued: string | null = null;
+    const invite = () => issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, hours: NEW_FLOW_INVITE_HOURS, newFlow: true, onLink: async (href, id) => { issued = id; await storeInviteLink(database, submissionId, href, id); } });
+    // Issue #155, item 2: at the retry bound with only WhatsApp steps open, the job runs setup once more with `giveUpWhatsapp`: each open WhatsApp step closes as given up.
+    const givenUp = async (template: WhatsappTemplate) => {
+      if (!options.giveUpWhatsapp) return false;
+      await record(deps, submissionId, "whatsapp_given_up", { template, reason: options.giveUpWhatsapp });
+      return true;
+    };
     const inviteDone = (result: Awaited<ReturnType<typeof invite>>) => deps.environment === "production" ? result === "sent" : result !== "failed";
     /*
      * Plan 0109, Gap 1 (J2): ONE setup email to the player, the Acceptance Letter PDF and a "Set your password" button. The link comes from `getOrMintInvitation` under the account's
@@ -466,59 +485,28 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
       const snapshot = await letterSnapshot(deps, live, nowMs);
       const file = await letterAttachment(deps, submissionId, snapshot, input, "player");
       if (!file) return false;
-      const send = async (setPasswordUrl?: string) => {
+      const send = async (login?: { href: string; id: string }) => {
+        const setPasswordUrl = login?.href;
         const result = await sendLoggedResult(deps, submissionId, "player", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.player_email, copy: false, setPasswordUrl, firstName: String(firstNameOf(plan) ?? ""), whatsappUrl: deps.whatsappUrl }), attachments: [file], ...letterSender(deps) }, "acceptance_letter");
         if (result === "sent") await database.prepare(`UPDATE payment_plans SET letter_sent_at = ?${setPasswordUrl ? ", invite_sent_at = ?" : ""} WHERE submission_id = ?`).bind(...(setPasswordUrl ? [at, at] : [at]), submissionId).run();
+        // Issue #155, item 3: the invitation the letter carried (its email went), as an internal record the setup WhatsApp checks against.
+        if (result === "sent" && login) {
+          await database.prepare("UPDATE invitations SET sent_at = COALESCE(sent_at, CURRENT_TIMESTAMP) WHERE id = ?").bind(login.id).run().catch(() => log("payment_invite_sent_failed"));
+          await record(deps, submissionId, LETTER_INVITE, { invitationId: login.id });
+        }
         if (result !== "failed") await record(deps, submissionId, "letter_generated", { sent: result === "sent", login: !!setPasswordUrl });
         return result !== "failed";
       };
       if (account.status === "active") return send();
       // Another writer (a resend) holds the lock: retried later.
-      const outcome = await withInviteLock(database, account.id, nowMs, async () => send((await getOrMintInvitation(inviteDeps, account.id, submissionId)).href));
+      const outcome = await withInviteLock(database, account.id, nowMs, async () => send(await getOrMintInvitation(inviteDeps, account.id, submissionId)));
       return outcome === "held" ? false : outcome;
     });
     if (account.status !== "active") {
       // Plan 0108 (owner decision 19 Nov 2026, criterion 3), unchanged by plan 0109: the WhatsApp copy carries the same set-password link as the email (the letter now). The live link
       // is stored on the plan (`invite_link`), so a WhatsApp retry re-uses it. Every invitation writer and the set-password WhatsApp request hold the account's invitation lock.
-      await once("whatsapp_set_password", async () => {
-        // Round 12: never while the email step (the letter, plan 0109) is unfinished or held by another call.
-        const letterDone = await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(`activation:letter:${submissionId}`).first();
-        if (!letterDone) return false;
-        const values = { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href };
-        const outcome = await withInviteLock(database, account.id, nowMs, async (): Promise<boolean | "no_contact"> => {
-          let current = await currentInviteLink(database, submissionId, account.id, nowMs);
-          if (current.state === "none") {
-            // The stored link was revoked or expired (or none was stored: the guard refused the address outside production). A new link, and its one email, only
-            // when WhatsApp can deliver it; a failed GHL request below leaves the stored link for the next retry (no new email).
-            const readiness = await whatsappReadiness(deps, submissionId);
-            // Nothing could reach the player (stubbed, no contact, failed): the request is recorded without a link (nothing is sent), with the usual retry and give-up rules.
-            if (readiness !== "live") return whatsappStep(await requestWhatsapp(deps, submissionId, "set_password", values));
-            // Plan 0109, the renewal_email checkpoint: one renewal email per stale link (`activation:renewal_email:<submission>:<stale invitation>`), so retries never send a stream of them.
-            const stale = (await database.prepare("SELECT invite_id FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ invite_id: string | null }>())?.invite_id ?? "none";
-            const key = `activation:renewal_email:${submissionId}:${stale}`;
-            const claimed = (await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(key, at).run()).meta.changes === 1;
-            if (!claimed) return false;
-            const result = await invite();
-            // No live link: in production (the mailer failed) the step fails and is retried; elsewhere the guard refused the address on purpose, skipped as the email was.
-            if (result !== "sent" && result !== "not_sent") {
-              await database.prepare("DELETE FROM scheduled_sends WHERE key = ?").bind(key).run().catch(() => undefined);
-              return deps.environment !== "production";
-            }
-            await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, key).run();
-            current = await currentInviteLink(database, submissionId, account.id, nowMs);
-          }
-          if (current.state === "accepted") {
-            // The player already set a password: no link-bearing message.
-            await record(deps, submissionId, "whatsapp_skipped", { template: "set_password", reason: "password_set" });
-            return true;
-          }
-          if (current.state === "none") return false;
-          const result = await requestSetPasswordWhatsapp(deps, submissionId, account.id, values);
-          if (result === "accepted") { await record(deps, submissionId, "whatsapp_skipped", { template: "set_password", reason: "password_set" }); return true; }
-          return result === "no_link" ? false : whatsappStep(result);
-        });
-        return outcome === "held" ? false : outcome;
-      });
+      await once("whatsapp_set_password", async () => await givenUp("set_password")
+        || setupWhatsapp(deps, submissionId, account, { name: playerName, portalUrl: new URL("/login", deps.baseUrl).href }, async () => { issued = null; return { result: await invite(), id: issued }; }, nowMs));
     }
     // Plan 0109, Gap 5 (J7): a guardian-filled registration gives the parent their own account and their own letter email with their own link (never the player's account).
     const guardian = guardianOf(plan.answers_json);
@@ -539,15 +527,131 @@ export async function activatePlan(deps: FlowDeps, submissionId: string): Promis
       if (!file) return false;
       return await sendLoggedResult(deps, submissionId, "payer", { ...letterMail({ ...input, ...mailWords(snapshot), to: plan.payer_email, copy: true, whatsappUrl: deps.whatsappUrl }), attachments: [file], ...letterSender(deps) }, "acceptance_letter_copy") !== "failed";
     });
-    // To confirm item 24: the WhatsApp copy of the letter (the main lines; the PDF stays in the email).
-    await once("whatsapp_letter", async () => await paidSkip("whatsapp_letter") || whatsappStep(await requestWhatsapp(deps, submissionId, "acceptance_letter", { name: playerName, program: packageLabel(plan.package), windows: plan.windows, price: priceLine(letterPlan(plan)), offerOpenUntil: longDate(plan.offer_expires_on), reference: plan.reference })));
+    // To confirm item 24: the WhatsApp copy of the letter (the main lines; the PDF stays in the email). Issue #155, item 7: it waits for the player letter and sends its frozen snapshot.
+    await once("whatsapp_letter", async () => {
+      if (await givenUp("acceptance_letter") || await paidSkip("whatsapp_letter")) return true;
+      if (!(await playerLetterDone(database, submissionId))) return "pending";
+      return whatsappStep(await letterCopyWhatsapp(deps, submissionId, playerName));
+    });
     // A failed step (released) or one another call still holds leaves activation open for the retry.
-    if (!steps.complete) return steps.noContactOnly ? "failed_no_contact" : "failed";
+    if (!steps.complete) return steps.noContactOnly ? "failed_no_contact" : steps.whatsappOnly ? "failed_whatsapp" : "failed";
     // Round 3, item 1: the stamp itself verifies every expected step is completed.
     const done = await database.prepare(`UPDATE payment_plans SET activated_at = ?, updated_at = ? WHERE submission_id = ? AND ${ACTIVATABLE} AND ${steps.allDoneSql()}`).bind(at, at, submissionId).run();
     if (done.meta.changes === 1) return "activated";
     return (await loadPlan(database, submissionId))?.activated_at ? "done" : "failed";
   } catch { log("payment_activation_failed"); return "failed"; }
+}
+
+/* ---------- Setup and letter-copy WhatsApp (issue #155) ---------- */
+
+/** Issue #155: the internal evidence rows of the setup WhatsApp (lib/internal-events.ts): never in the review payload, the evidence export or the activity log. */
+const LETTER_INVITE = "letter_invite", SETUP_RENEWAL = "setup_renewal";
+
+/**
+ * The invitations the setup WhatsApp may carry: the letter's and the renewals setup recorded. A letter sent before issue #155 has no record: its stored invitation counts while no
+ * deliberate resend happened (a resend owns the WhatsApp of its own link).
+ */
+async function setupLinkIds(database: D1Database, submissionId: string, current: string): Promise<boolean> {
+  const { results } = await database.prepare(`SELECT kind, detail_json FROM plan_events WHERE submission_id = ? AND kind IN ${INTERNAL_EVENTS_SQL}`).bind(submissionId).all<{ kind: string; detail_json: string }>();
+  const ids = new Set<string>();
+  for (const row of results) { try { const id = (JSON.parse(row.detail_json) as { invitationId?: unknown }).invitationId; if (typeof id === "string") ids.add(id); } catch { /* ignored */ } }
+  if (ids.has(current)) return true;
+  if (results.some(row => row.kind === LETTER_INVITE)) return false;
+  return !(await database.prepare("SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'invite_resent'").bind(submissionId).first());
+}
+
+/** Issue #155: the marker that setup tried to renew this stale invitation (so a link its failed renewal revoked is renewed again, not taken for a resend). */
+const renewalTried = (submissionId: string, stale: string) => `activation:renewal_tried:${submissionId}:${stale}`;
+type SetupVerdict = { skip: string } | { wait: string } | { renew: string } | { send: { id: string; link: string } };
+/**
+ * Issue #155, Pre-send check `set_password` (setup), read now: the letter was sent; the stored invitation is the letter's or a recorded setup renewal, not revoked or accepted; the
+ * player can still log in (`isLoginEligible`). An expired one is renewed (by email) before any WhatsApp.
+ */
+async function setupVerdict(deps: FlowDeps, submissionId: string, accountId: string, nowMs: number): Promise<SetupVerdict> {
+  const database = deps.database;
+  if (!(await database.prepare("SELECT letter_sent_at FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ letter_sent_at: string | null }>())?.letter_sent_at) return { skip: "no_email" };
+  const current = await setupInvite(database, submissionId, accountId, nowMs);
+  if (current.state === "accepted") return { skip: "password_set" };
+  if (current.state === "none") return { skip: "no_link" };
+  if (!(await setupLinkIds(database, submissionId, current.id))) return { skip: "link_changed" };
+  // Revoked by setup's own renewal whose email failed (minting revokes the older link before the send): renewed again. Revoked by anything else: a resend owns it.
+  if (current.state === "revoked" && !(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ?").bind(renewalTried(submissionId, current.id)).first())) return { skip: "link_changed" };
+  const account = await database.prepare("SELECT id, role, status FROM account WHERE id = ?").bind(accountId).first<{ id: string; role: string; status: string }>();
+  if (!account || (await isLoginEligible(database, account)).kind !== "eligible") return { skip: "ineligible" };
+  if (current.state !== "live") return { renew: current.id };
+  return { send: { id: current.id, link: current.link } };
+}
+
+/**
+ * Issue #155, item 3 (J3): the setup `set_password` WhatsApp, after the letter step. It never mints from `getOrMintInvitation` and never revokes: it reads the stored invitation.
+ * No live GHL: the readiness is recorded (stubbed, no contact or failed) without a link and without reading one. Live: under the account's invitation lock, the stored link is
+ * sent when it passes `setupVerdict`, checked again right before the tag add. A resend that replaced the link closes it (`link_changed`, never renewed). An expired link is renewed
+ * once per stale invitation with the standard set-password email (`activation:renewal_email:<submission>:<stale>`), recorded as `setup_renewal`, then sent.
+ */
+async function setupWhatsapp(deps: FlowDeps, submissionId: string, account: { id: string }, values: Record<string, string>,
+  renew: () => Promise<{ result: Awaited<ReturnType<typeof issueInvitation>>; id: string | null }>, nowMs: number): Promise<StepOutcome> {
+  const database = deps.database, now = () => (deps.now ?? Date.now)();
+  // Round 12: never while the email step (the letter, plan 0109) is unfinished or held by another call.
+  if (!(await playerLetterDone(database, submissionId))) return "pending";
+  const first = await setupVerdict(deps, submissionId, account.id, now());
+  if ("skip" in first && first.skip === "no_email") { await skipWhatsapp(deps, submissionId, "set_password", "no_email"); return true; }
+  const readiness = await whatsappReadiness(deps, submissionId);
+  if (readiness !== "live") {
+    await noteWhatsapp(deps, submissionId, "set_password", readiness === "stub" ? "stubbed" : readiness);
+    return readiness === "stub" ? true : readiness === "no_contact" ? "no_contact" : false;
+  }
+  const outcome = await withInviteLock(database, account.id, nowMs, async (): Promise<StepOutcome> => {
+    let verdict = await setupVerdict(deps, submissionId, account.id, now());
+    if ("renew" in verdict) {
+      const stale = verdict.renew, key = `activation:renewal_email:${submissionId}:${stale}`, at = iso(now());
+      if ((await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(key, at).run()).meta.changes !== 1) return false;
+      await database.prepare("INSERT INTO scheduled_sends(key, sent_at, completed_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING").bind(renewalTried(submissionId, stale), at, at).run();
+      const renewal = await renew();
+      if (renewal.result !== "sent" && renewal.result !== "not_sent") {
+        await database.prepare("DELETE FROM scheduled_sends WHERE key = ?").bind(key).run().catch(() => undefined);
+        // Production: the mailer failed, retried. Elsewhere the guard refused the address on purpose: closed, as its email was.
+        if (deps.environment === "production") return false;
+        await skipWhatsapp(deps, submissionId, "set_password", "no_email");
+        return true;
+      }
+      await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, key).run();
+      if (renewal.id) await record(deps, submissionId, SETUP_RENEWAL, { invitationId: renewal.id, replaced: stale });
+      verdict = await setupVerdict(deps, submissionId, account.id, now());
+    }
+    if ("skip" in verdict) { await skipWhatsapp(deps, submissionId, "set_password", verdict.skip); return true; }
+    if ("wait" in verdict || "renew" in verdict) return "pending";
+    const chosen = verdict.send;
+    return whatsappStep(await requestWhatsapp(deps, submissionId, "set_password", { ...values, setPasswordUrl: chosen.link }, { check: async (): Promise<WhatsappCheck> => {
+      const again = await setupVerdict(deps, submissionId, account.id, now());
+      if ("send" in again) return again.send.id === chosen.id && again.send.link === chosen.link ? SEND : { skip: "link_changed" };
+      // Expired during the check: no WhatsApp, the step stays open and the next run renews it.
+      return "renew" in again ? { wait: "expired" } : again;
+    } }));
+  });
+  return outcome === "held" ? false : outcome;
+}
+
+/**
+ * Issue #155, item 7, Pre-send check `acceptance_letter`: the player letter was sent and its snapshot is frozen; read fresh before each GHL write: Funds received not ticked, the
+ * offer not expired, and the effective deadline and the payment terms (price line, card switch) still the snapshot's. The payload is the snapshot, the deadline with its zone name.
+ */
+async function letterCopyWhatsapp(deps: FlowDeps, submissionId: string, name: string): Promise<WhatsappResult> {
+  const plan = await loadPlan(deps.database, submissionId);
+  if (!plan) return "failed";
+  const skip = async (reason: string) => { await skipWhatsapp(deps, submissionId, "acceptance_letter", reason); return "cancelled" as const; };
+  if (!plan.letter_sent_at) return skip("no_email");
+  let snapshot: LetterSnapshot | null = null;
+  try { snapshot = plan.letter_snapshot_json ? JSON.parse(plan.letter_snapshot_json) as LetterSnapshot : null; } catch { snapshot = null; }
+  if (!snapshot?.deadlineAt || !snapshot.priceLine) return skip("no_snapshot");
+  const frozen = snapshot;
+  return requestWhatsapp(deps, submissionId, "acceptance_letter", { name, program: packageLabel(plan.package), windows: plan.windows, price: frozen.priceLine, offerOpenUntil: frozen.copyHeldUntil, reference: plan.reference }, { check: async () => {
+    const live = await loadPlan(deps.database, submissionId);
+    if (!live) return { skip: "no_snapshot" };
+    if (live.funds_received_at) return { skip: "funds_received" };
+    if (deadlinePassed(live, deps.zone, (deps.now ?? Date.now)())) return { skip: "expired" };
+    if (effectiveDeadlineMs(live, deps.zone) !== Date.parse(frozen.deadlineAt) || live.paid_in_full_card === 1 || priceLine(letterPlan(live)) !== frozen.priceLine) return { skip: "terms_changed" };
+    return SEND;
+  } });
 }
 
 /* ---------- Letter snapshot (issue #152) ---------- */
@@ -1336,7 +1440,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     database.prepare("SELECT * FROM plan_payments WHERE submission_id = ? ORDER BY seq, created_at").bind(id).all<{ id: string; seq: number; file_type: string | null; file_size: number | null; uploaded_at: string | null; checked_at: string | null;
       rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null;
       voided_at: string | null; void_reason: string | null; currency: string | null; received_minor: number | null; paid_rate: string | null; declared_currency: string | null; declared_amount_minor: number | null }>(),
-    database.prepare("SELECT at, kind, detail_json FROM plan_events WHERE submission_id = ? ORDER BY at, rowid").bind(id).all<{ at: string; kind: string; detail_json: string }>(),
+    database.prepare(`SELECT at, kind, detail_json FROM plan_events WHERE submission_id = ? AND kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY at, rowid`).bind(id).all<{ at: string; kind: string; detail_json: string }>(),
     database.prepare("SELECT * FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<CardRow>(),
     database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ overdue_flag_at: string | null; overdue_cleared_at: string | null }>(),
     secondPayment(database, plan),
@@ -2112,7 +2216,7 @@ export async function welcome(deps: FlowDeps, submissionId: string): Promise<boo
  * received, then go without it. Either way a `missing` row per recipient, a `welcome_pack_missing` event and a notice to the admins (decision D3). The welcome-pdf Worker's
  * /generate is no longer called here (decision D1).
  */
-export async function welcomeDelivery(deps: FlowDeps, submissionId: string): Promise<"done" | "failed" | "failed_no_contact" | "failed_pack_wait"> {
+export async function welcomeDelivery(deps: FlowDeps, submissionId: string, options: { giveUpWhatsapp?: WhatsappGiveUp } = {}): Promise<"done" | "failed" | "failed_no_contact" | "failed_pack_wait" | "failed_whatsapp"> {
   try {
     const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), database = deps.database;
     const plan = await loadPlan(database, submissionId);
@@ -2139,16 +2243,33 @@ export async function welcomeDelivery(deps: FlowDeps, submissionId: string): Pro
     if (payerIsSeparate(plan) && !payerIsParent) await steps.run("youre_in_copy", async () => await sendLoggedResult(deps, submissionId, "payer", youreInMail({ to: plan.payer_email, playerName: name, copy: true, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "youre_in_copy") !== "failed");
     if (missing || await database.prepare("SELECT 1 FROM welcome_pack_sends WHERE submission_id = ? AND status = 'missing' AND kind = 'welcome'").bind(submissionId).first())
       await steps.run("pack_missing", async () => { await packMissingAlert(deps, submissionId, name); return true; });
-    // Issue #307: the WhatsApp request carries no Welcome Pack link (#155 builds its message on this step).
-    await steps.run("whatsapp", async () => whatsappStep(await requestWhatsapp(deps, submissionId, "youre_in", { name, portalUrl: new URL("/login", deps.baseUrl).href })));
+    // Issue #307: the WhatsApp request carries no Welcome Pack link. Issue #155, item 4 (J9): it goes only after the player's "You're in" email went, and links to /player/home
+    // (decision D1: a signed-out player signs in and lands there; Home opens step 1 on first sight).
+    await steps.run("whatsapp", async () => {
+      if (options.giveUpWhatsapp) { await record(deps, submissionId, "whatsapp_given_up", { template: "youre_in", reason: options.giveUpWhatsapp }); return true; }
+      return whatsappStep(await requestWhatsapp(deps, submissionId, "youre_in", { name, portalUrl: new URL("/player/home", deps.baseUrl).href }, { check: () => youreInCheck(database, submissionId) }));
+    });
     if (plan.player_account_id) await steps.run("notice", async () => { await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), plan.player_account_id, "payment_funds_received", "You're in", "We received your payment. The team starts work now.", "/player/home", at).run(); return true; });
     if (plan.player_account_id && hasSecondPayment(plan)) await steps.run("notice_second", async () => { await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), plan.player_account_id, "payment_second", "Your second payment", "Your payment screen shows the due date and the bank details. Upload the proof there.", "/player/payment", at).run(); return true; });
-    if (!steps.complete) return steps.noContactOnly ? "failed_no_contact" : steps.packWaitOnly ? "failed_pack_wait" : "failed";
+    if (!steps.complete) return steps.noContactOnly ? "failed_no_contact" : steps.packWaitOnly ? "failed_pack_wait" : steps.whatsappOnly ? "failed_whatsapp" : "failed";
     const done = await database.prepare(`UPDATE payment_plans SET welcome_sent_at = ? WHERE submission_id = ? AND welcome_sent_at IS NULL AND funds_received_at IS NOT NULL AND ${steps.allDoneSql()}`).bind(at, submissionId).run();
     return done.meta.changes === 1 ? "done" : "failed";
   } catch { log("payment_welcome_failed"); return "failed"; }
+}
+
+/**
+ * Issue #155, Pre-send check `youre_in`, read now: Funds received is still ticked (else `not_funded`) and the player's "You're in" email has a persisted `email_sent` event (not the
+ * step's done state, which also covers a skipped email). While that email step is open the WhatsApp waits (`pending`); after a terminal skip it closes (`no_email`).
+ */
+async function youreInCheck(database: D1Database, submissionId: string): Promise<WhatsappCheck> {
+  if (!(await database.prepare("SELECT funds_received_at FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ funds_received_at: string | null }>())?.funds_received_at) return { skip: "not_funded" };
+  const emailed = await database.prepare(`SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'email_sent' AND json_extract(detail_json, '$.template') = 'youre_in'
+    AND json_extract(detail_json, '$.recipient') = 'player'`).bind(submissionId).first();
+  if (emailed) return SEND;
+  const closed = await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(`welcome:youre_in:${submissionId}`).first();
+  return closed ? { skip: "no_email" } : { wait: "email_open" };
 }
 
 /** GET /api/approvals/[id]/plan/proof/[paymentId]: the stored proof for a funds reviewer, inline, private. */
@@ -2344,7 +2465,7 @@ export async function evidenceRows(database: D1Database, id: string): Promise<Ev
   const account = plan.player_account_id ?? "";
   const contacts = `SELECT contact_id FROM player_cvs WHERE player_account_id = ?1 UNION SELECT contact_id FROM player_account_contacts WHERE account_id = ?1 UNION SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?1 AND ghl_contact_id IS NOT NULL`;
   const [events, decisions, cv, video] = await Promise.all([
-    database.prepare("SELECT e.at, e.kind, COALESCE(a.name, '') AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? ORDER BY e.at, e.rowid").bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
+    database.prepare(`SELECT e.at, e.kind, COALESCE(a.name, '') AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     database.prepare("SELECT d.decided_at AS at, d.decision AS kind, COALESCE(a.name, '') AS actor, COALESCE(d.reason, '') AS detail FROM onboarding_decisions d LEFT JOIN account a ON a.id = d.actor_user_id WHERE d.submission_id = ?").bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     // Review round 2, item 6: besides the approvals, the player-visible portal messages with their text, actor and time: a CV rejection note (own_failed), changes or a revision
     // requested on a CV, the video's missing-files message and the player's video revision request.

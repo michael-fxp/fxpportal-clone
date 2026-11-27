@@ -33,11 +33,15 @@ export async function ghlConfig(): Promise<GhlConfig> {
 /** A request that only reads: a GET, or the POST to /contacts/search (GHL's search takes a body, but changes nothing). Everything else writes. */
 export const isGhlRead = (method: string, path: string) => { const verb = method.toUpperCase(); return verb === "GET" || verb === "HEAD" || (verb === "POST" && path.split("?")[0] === "/contacts/search"); };
 
-async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, failure?: string): Promise<unknown> {
+/** Issue #155, item 8: a request path for a log line, without its query (the duplicate search carries an email or a phone number there). */
+export const logPath = (path: string) => path.split("?")[0];
+
+/** `retry` false (issue #155): one try only, so the caller can re-check its own conditions before trying again (the WhatsApp tag add). */
+async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, failure?: string, retry = true): Promise<unknown> {
   const method = (init.method ?? "GET").toUpperCase();
   if (config.readOnly && !isGhlRead(method, path)) {
     // Staging uses the production location (plan 0055), so a write is not sent: it is logged (method and path only, never the body) and answered with an empty success.
-    console.log(JSON.stringify({ event: "ghl_write_skipped", method, path }));
+    console.log(JSON.stringify({ event: "ghl_write_skipped", method, path: logPath(path) }));
     return {};
   }
   const call = config.fetchImpl ?? fetch;
@@ -46,12 +50,12 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
     try {
       response = await call(`${config.baseUrl ?? BASE}${path}`, { ...init, headers: { Authorization: `Bearer ${config.token}`, Version: VERSION, Accept: "application/json", "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000) });
     } catch {
-      if (attempt < 2) { await new Promise(resolve => setTimeout(resolve, 300 * 2 ** attempt)); continue; }
+      if (retry && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 300 * 2 ** attempt)); continue; }
       throw new GhlError(failure ?? "Player data is unavailable. Try again.", 504);
     }
     if (response.ok) return response.json();
-    if ((response.status === 429 || response.status >= 500) && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 400 * 2 ** attempt)); continue; }
-    console.error(JSON.stringify({ event: "ghl_request_failed", path, status: response.status }));
+    if (retry && (response.status === 429 || response.status >= 500) && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 400 * 2 ** attempt)); continue; }
+    console.error(JSON.stringify({ event: "ghl_request_failed", path: logPath(path), status: response.status }));
     throw new GhlError(failure ?? "Player data could not be loaded.", response.status === 429 ? 503 : response.status === 404 ? 404 : 502, response.status);
   }
 }
@@ -164,10 +168,21 @@ export async function getPlayer(config: GhlConfig, contactId: string): Promise<G
   return found && mapPlayerDetail(found.contact, found.defs);
 }
 
-/** Add or remove tags on one contact. Repeating the call is harmless. */
-export async function updateTags(config: GhlConfig, contactId: string, method: "add" | "remove", tags: string[]) {
+/** Add or remove tags on one contact. Repeating the call is harmless. `retry` false: one try (issue #155, the WhatsApp tag add re-checks its link before every try). */
+export async function updateTags(config: GhlConfig, contactId: string, method: "add" | "remove", tags: string[], options: { retry?: boolean } = {}) {
   if (!tags.length) return;
-  await ghl(config, `/contacts/${encodeURIComponent(contactId)}/tags`, { method: method === "add" ? "POST" : "DELETE", body: JSON.stringify({ tags }) }, WRITE_FAILED);
+  await ghl(config, `/contacts/${encodeURIComponent(contactId)}/tags`, { method: method === "add" ? "POST" : "DELETE", body: JSON.stringify({ tags }) }, WRITE_FAILED, options.retry ?? true);
+}
+
+/**
+ * Issue #155: the email and primary phone of one contact of any type, to check a WhatsApp goes to the right person. Undefined when GHL has no such contact (404, or its 400 for an
+ * unknown ID). Read only. The values never leave the server and are never logged.
+ */
+export async function getContactIdentity(config: GhlConfig, contactId: string): Promise<{ email: string; phone: string } | undefined> {
+  let data: { contact?: { id?: string; email?: string | null; phone?: string | null } };
+  try { data = await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The contact could not be loaded.") as typeof data; }
+  catch (error) { if (error instanceof GhlError && (error.status === 404 || error.upstream === 400)) return undefined; throw error; }
+  return data.contact?.id ? { email: data.contact.email ?? "", phone: data.contact.phone ?? "" } : undefined;
 }
 
 const APPROVAL_FAILED = "The approval could not be recorded. Try again.";

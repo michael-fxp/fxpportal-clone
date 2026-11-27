@@ -1,3 +1,4 @@
+import { INTERNAL_EVENTS_SQL } from "@/lib/internal-events";
 import { byNewest, describeRow, isActivityType, planKindTypeSql, readFilters } from "@/lib/activity-log";
 import type { ActivityFilters, ActivityPage, ActivityRow, ActivitySourceKey, ActivityType, ActorOption, LogEntry } from "@/lib/activity-log";
 import { zonedInstant } from "@/lib/letter-fields";
@@ -28,7 +29,7 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   // The new payment flow's evidence log (plan_events): payments, tasks, market changes, club feedback, emails and the rest.
   { key: "plan", playerTab: true, sql: `SELECT 'plan-' || e.id AS id, ${iso("e.at")} AS at, 'plan' AS source, e.kind AS kind, ${planKindTypeSql("e.kind")} AS type, ${contactOfSubmission("s")} AS contact_id,
       e.submission_id AS submission_id, e.submission_id AS ref_id, e.actor_user_id AS actor_id, CASE WHEN json_valid(e.detail_json) THEN e.detail_json ELSE '{}' END AS detail_json
-    FROM plan_events e JOIN onboarding_submissions s ON s.id = e.submission_id WHERE e.kind NOT IN (${PLAN_DUPLICATES.map(kind => `'${kind}'`).join(", ")})` },
+    FROM plan_events e JOIN onboarding_submissions s ON s.id = e.submission_id WHERE e.kind NOT IN (${PLAN_DUPLICATES.map(kind => `'${kind}'`).join(", ")}) AND e.kind NOT IN ${INTERNAL_EVENTS_SQL}` },
   { key: "cv", playerTab: true, sql: `SELECT 'cv-' || rowid, ${iso("created_at")}, 'cv', to_status, 'cv', contact_id, NULL, contact_id, actor_account_id, json_object('from', from_status) FROM player_cv_events` },
   { key: "video", playerTab: true, sql: `SELECT 'video-' || e.id, ${iso("e.created_at")}, 'video', COALESCE(e.event_kind, e.to_status), 'video', v.ghl_contact_id, NULL, e.video_id, e.actor_id, json_object('from', e.from_status, 'to', e.to_status)
     FROM player_video_events e JOIN player_videos v ON v.id = e.video_id` },

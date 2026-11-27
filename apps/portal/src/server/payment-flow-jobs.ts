@@ -5,7 +5,7 @@ import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappTemplate } from "./payment-flow-contact";
 import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
-import type { FlowDeps, PlanRow } from "./payment-flow";
+import type { FlowDeps, PlanRow, WhatsappGiveUp } from "./payment-flow";
 import { processInvoices } from "./invoices";
 import { onboardStateOf } from "./onboard-by";
 import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardReminderBody, onboardReminderKind, onboardReminderMail, onboardReminderTitle } from "@/lib/onboard-by";
@@ -136,7 +136,7 @@ const REMINDER_TEMPLATE: Record<ReminderKind, WhatsappTemplate> = {
 };
 /** The WhatsApp copy of a reminder. True when requested (or stubbed on purpose). */
 async function remindWhatsapp(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string) {
-  const result = await requestWhatsapp(deps, plan.submission_id, REMINDER_TEMPLATE[kind], { name: nameOf(plan), payerName: plan.payer_name, to: plan.payer_whatsapp, amount: euro(amountMinor), date: longDate(date), paymentUrl: new URL("/player/payment", deps.baseUrl).href }, "payer");
+  const result = await requestWhatsapp(deps, plan.submission_id, REMINDER_TEMPLATE[kind], { name: nameOf(plan), payerName: plan.payer_name, to: plan.payer_whatsapp, amount: euro(amountMinor), date: longDate(date), paymentUrl: new URL("/player/payment", deps.baseUrl).href }, { recipient: "payer" });
   return result === "requested" || result === "stubbed";
 }
 /**
@@ -356,16 +356,20 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         if (!attempt) continue;
         const result = await activatePlan(deps, row.id);
         if (result === "activated") { counts.activations++; continue; }
+        // Issue #155, item 2: at either bound, when only WhatsApp steps are open they close as given up and the setup completes; else the plan is given up as before.
+        const giveUp = async (reason: WhatsappGiveUp, attempts: number) => {
+          if ((result === "failed_no_contact" || result === "failed_whatsapp") && await activatePlan(deps, row.id, { giveUpWhatsapp: reason }) === "activated") { counts.activations++; return; }
+          if (await activationFailed(deps, row.id, at, reason, attempts)) counts.activationFailures++;
+        };
         // Round 7, item 4: only a try whose sole failure was the missing contact is given back; a mail failure keeps counting. The stored count is read back.
         if (result === "failed_no_contact" && await contactMissing(row.id)) {
           const back = await database.prepare("UPDATE payment_plans SET activation_attempts = activation_attempts - 1 WHERE submission_id = ? AND activation_attempts > 0 RETURNING activation_attempts").bind(row.id).first<{ activation_attempts: number }>();
           const since = await noContactSince(database, row.id, ["set_password", "acceptance_letter"], "activation_retried", row.split_approved_at ?? row.created_at);
-          if (nowMs - since >= NO_CONTACT_GIVE_UP_MS && await activationFailed(deps, row.id, at, "no_contact", back?.activation_attempts ?? 0)) counts.activationFailures++;
+          if (nowMs - since >= NO_CONTACT_GIVE_UP_MS) await giveUp("no_contact", back?.activation_attempts ?? 0);
           continue;
         }
-        if (result === "blocked" || ((result === "failed" || result === "failed_no_contact") && attempt.activation_attempts >= ACTIVATION_MAX_ATTEMPTS)) {
-          if (await activationFailed(deps, row.id, at, result === "blocked" ? "not_player_account" : "retries_exhausted", attempt.activation_attempts)) counts.activationFailures++;
-        }
+        if (result === "blocked") { if (await activationFailed(deps, row.id, at, "not_player_account", attempt.activation_attempts)) counts.activationFailures++; }
+        else if ((result === "failed" || result === "failed_no_contact" || result === "failed_whatsapp") && attempt.activation_attempts >= ACTIVATION_MAX_ATTEMPTS) await giveUp("retries_exhausted", attempt.activation_attempts);
       } catch { log("payment_job_activation_failed"); }
     }
   });
@@ -384,6 +388,11 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         if (!attempt) continue;
         const result = await welcomeDelivery(deps, row.id);
         if (result === "done") { counts.welcomes++; continue; }
+        // Issue #155, item 2: as activations, a WhatsApp-only failure at either bound closes the WhatsApp as given up and the welcome completes.
+        const giveUp = async (reason: WhatsappGiveUp, attempts: number) => {
+          if ((result === "failed_no_contact" || result === "failed_whatsapp") && await welcomeDelivery(deps, row.id, { giveUpWhatsapp: reason }) === "done") { counts.welcomes++; return; }
+          if (await welcomeFailed(deps, row.id, at, attempts, reason)) counts.welcomeFailures++;
+        };
         // Issue #307: a try that only waited for an unreadable Welcome Pack is not counted (the attempt is given back). With this job every 15 minutes the plan is tried at about
         // 15, 30, 45 and 60 minutes after Funds received; from 60 minutes the emails go without the pack (welcome-pack.ts PACK_WAIT_MS), so the attempts cannot run out first.
         if (result === "failed_pack_wait") {
@@ -394,10 +403,10 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         if (result === "failed_no_contact" && await contactMissing(row.id)) {
           const back = await database.prepare("UPDATE payment_plans SET welcome_attempts = welcome_attempts - 1 WHERE submission_id = ? AND welcome_attempts > 0 RETURNING welcome_attempts").bind(row.id).first<{ welcome_attempts: number }>();
           const since = await noContactSince(database, row.id, ["youre_in"], "welcome_retried", row.funds_received_at);
-          if (nowMs - since >= NO_CONTACT_GIVE_UP_MS && await welcomeFailed(deps, row.id, at, back?.welcome_attempts ?? 0, "no_contact")) counts.welcomeFailures++;
+          if (nowMs - since >= NO_CONTACT_GIVE_UP_MS) await giveUp("no_contact", back?.welcome_attempts ?? 0);
           continue;
         }
-        if (attempt.welcome_attempts >= WELCOME_MAX_ATTEMPTS && await welcomeFailed(deps, row.id, at, attempt.welcome_attempts)) counts.welcomeFailures++;
+        if (attempt.welcome_attempts >= WELCOME_MAX_ATTEMPTS) await giveUp("retries_exhausted", attempt.welcome_attempts);
       } catch { log("payment_job_welcome_failed"); }
     }
   });

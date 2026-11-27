@@ -1,3 +1,4 @@
+import { WA_FIELDS } from "./whatsapp-ghl-fake";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
@@ -186,7 +187,7 @@ test("round 8 item 4: a failed WhatsApp copy of a reminder is retried alone; the
     const ghl = (up: boolean): GhlConfig => ({ token: "t", locationId: "L", contactType: "customer", baseUrl: "http://127.0.0.1:9", fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
       if (!up) return new Response("down", { status: 500 });
       const url = new URL(String(input));
-      if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [] });
+      if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: WA_FIELDS });
       if ((init?.method ?? "GET").toUpperCase() === "POST" && url.pathname.endsWith("/tags")) tags.push(String(init?.body));
       return Response.json({});
     }) as typeof fetch });
@@ -213,7 +214,8 @@ test("round 8 item 5: an activation given up during a production GHL settings ou
     await database.prepare("UPDATE payment_plans SET activated_at = NULL, letter_sent_at = NULL, invite_sent_at = NULL, created_at = '2026-11-01T00:00:00Z', activation_attempts = ? WHERE submission_id = ?")
       .bind(ACTIVATION_MAX_ATTEMPTS - 1, id).run();
     await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = NULL WHERE id = ?").bind(id).run();
-    const broken: FlowDeps = { ...flow, ghl: async () => { throw new Error("Player data is not configured."); } };
+    // Issue #155, item 2: a WhatsApp-only failure would be given up and the setup completed, so the letter email fails too (the mailer is down).
+    const broken: FlowDeps = { ...flow, mailer: async () => { throw new Error("mail down"); }, ghl: async () => { throw new Error("Player data is not configured."); } };
     assert.equal((await quietly(() => runPaymentJobs(broken))).activationFailures, 1);
     const event = await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'activation_failed'").bind(id).first<{ detail_json: string }>();
     assert.equal(JSON.parse(event!.detail_json).reason, "ghl_unavailable");

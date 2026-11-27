@@ -57,14 +57,14 @@ export async function claimCooldown(database: D1Database, accountId: string, now
  * The plan's current link for this account, or a new one (older revoked, stored on the plan). Call it holding the account's invitation lock. A local run prints a new link, because
  * nothing is emailed there and the developer has to open it.
  */
-export async function getOrMintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId" | "environment">, accountId: string, submissionId: string, holder: LinkHolder = "player"): Promise<{ href: string; reused: boolean }> {
+export async function getOrMintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId" | "environment">, accountId: string, submissionId: string, holder: LinkHolder = "player"): Promise<{ href: string; id: string; reused: boolean }> {
   const nowMs = (deps.now ?? Date.now)();
   const current = await currentInviteLink(deps.database, submissionId, accountId, nowMs, holder);
-  if (current.state === "live") return { href: current.link, reused: true };
+  if (current.state === "live") return { href: current.link, id: current.id, reused: true };
   const minted = await mintInvitation(deps, accountId, NEW_FLOW_INVITE_HOURS, await offerDeadlineMs(deps.database, accountId));
   if (!(await storeInviteLink(deps.database, submissionId, minted.href, minted.id, holder))) log("login_link_store_failed");
   if (deps.environment === "local") console.log(JSON.stringify({ event: "player_invite_local_link", link: minted.href }));
-  return { href: minted.href, reused: false };
+  return { href: minted.href, id: minted.id, reused: false };
 }
 
 /**

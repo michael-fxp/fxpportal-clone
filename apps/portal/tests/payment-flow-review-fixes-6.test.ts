@@ -138,7 +138,7 @@ test("round 6 item 4: the second due date counts from the valid recorded parts o
   } finally { await proxy.dispose(); }
 });
 
-test("round 6 item 5: a no_contact failure is not counted toward the attempts and is given up with its own reason and wording", async () => {
+test("round 6 item 5, issue #155: a no_contact failure is not counted toward the attempts; after 24 hours the WhatsApp alone is given up and the setup completes", async () => {
   const { proxy, database, flow, col, setClock } = await setupDb(["awaiting_payment"]);
   try {
     resetFieldCache();
@@ -149,14 +149,15 @@ test("round 6 item 5: a no_contact failure is not counted toward the attempts an
     for (let attempt = 0; attempt < 6; attempt++) await quietly(() => runPaymentJobs(down));
     assert.equal(await col("awaiting_payment", "activation_attempts"), 0, "no_contact tries are not counted");
     assert.equal(await col("awaiting_payment", "activation_failed_at"), null);
-    // After a day still without a contact (round 7, item 3: counted from the first no_contact try): given up with reason no_contact.
+    // After a day still without a contact (round 7, item 3: counted from the first no_contact try). Issue #155, item 2: only the WhatsApp step is open, so it closes as given up
+    // (reason no_contact) and the setup completes: no activation failure, no reviewer notice.
     setClock(NOW + 25 * HOUR);
     await quietly(() => runPaymentJobs(down));
-    assert.ok(await col("awaiting_payment", "activation_failed_at"));
-    const event = await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'activation_failed'").bind(id).first<{ detail_json: string }>();
-    assert.equal(JSON.parse(event!.detail_json).reason, "no_contact");
-    const notice = await database.prepare("SELECT body FROM notifications WHERE kind = 'payment_activation_failed'").first<{ body: string }>();
-    assert.ok(notice?.body.startsWith("No GHL contact is linked"));
+    assert.equal(await col("awaiting_payment", "activation_failed_at"), null);
+    assert.ok(await col("awaiting_payment", "activated_at"), "the setup completes");
+    const given = await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'whatsapp_given_up'").bind(id).all<{ detail_json: string }>();
+    assert.deepEqual(given.results.map(row => JSON.parse(row.detail_json)), [{ template: "acceptance_letter", reason: "no_contact" }]);
+    assert.equal(await database.prepare("SELECT 1 FROM notifications WHERE kind = 'payment_activation_failed'").first(), null);
   } finally { await proxy.dispose(); }
 });
 
