@@ -6,6 +6,7 @@ import type { RequestStatus } from "./opportunities";
 import { STAFF_MESSAGES_HREF, staffThreadHref } from "./messages";
 import { automaticStageTitle, isStage, isStageCause, stageName } from "./player-stage";
 import { preferredLabel } from "./player-windows";
+import { CHECKIN_EVENT_TITLE } from "./checkins";
 import { VIDEO_STATUS_LABEL } from "./video";
 import type { VideoStatus } from "./video";
 
@@ -57,7 +58,7 @@ export type ActivityRow = {
  * Messaging (#266: message, announcement), fixed prices (#257: price), privacy requests (#279: privacy) and player withdrawals (#163: withdrawal) came this way.
  */
 export type ActivitySourceKey = "plan" | "cv" | "video" | "stage" | "opportunity" | "contact" | "submission" | "decision" | "link" | "pause" | "resume" | "edit"
-  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack";
+  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin";
 
 /** One entry as the pages show it. `actor` is a name, "Player" or "System"; `href` the related page. */
 export type LogEntry = { id: string; at: string; type: ActivityType; title: string; tone: StatusTone; actor: string; href?: string; contactId: string | null; playerName: string | null };
@@ -153,6 +154,13 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
   // Issue #307: an admin uploaded a Welcome Pack version.
   welcome_pack: row => ({ title: `Welcome Pack v${text(row.detail.label) || "?"} uploaded`, tone: "info", href: "/settings" }),
   privacy: row => (row.kind === "anonymised" ? { title: "Personal data anonymised", tone: "warning", href: "/privacy-requests" } : { title: "Data deletion requested", tone: "warning", href: "/privacy-requests" }),
+  // Issue #265: a check-in step. The answers stay on the player page's Check-ins card.
+  checkin: row => {
+    const tone: StatusTone = row.kind === "answered" ? "success" : row.kind === "missed" || row.kind === "final_notice_sent" ? "danger" : row.kind === "reminded" || row.kind === "completed" ? "warning" : "info";
+    const late = row.kind === "answered" && row.detail.late === true ? " (late)" : "";
+    const dates = row.kind === "hold_added" && text(row.detail.startsOn) ? `: ${text(row.detail.startsOn)} to ${text(row.detail.endsOn)}` : "";
+    return { title: `${CHECKIN_EVENT_TITLE[row.kind] ?? `Check-in: ${kindLabel(row.kind).toLowerCase()}`}${late}${dates}`, tone, href: playerHref(row) };
+  },
   // Issue #163: the player deleted their uploaded CV or withdrew their highlight submission (its upload and status events are deleted with it).
   withdrawal: row => (row.kind === "cv" ? { title: "Uploaded CV deleted by the player", tone: "warning", href: playerHref(row) } : { title: "Highlight submission withdrawn by the player", tone: "warning", href: playerHref(row) }),
 };

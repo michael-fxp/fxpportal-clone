@@ -35,12 +35,14 @@ export function StatusCard({ eyebrow, title, meta, stage, total, dot, className 
   );
 }
 
-export function ActionCard({ eyebrow, title, action, className }: { eyebrow: string; title: string; action?: ReactNode; className?: string }) {
+/** Issue #265: `alert` is a warning line under the title, in the urgency red after a pulsing dot, on a dark band so it reads on the gold (a missed check-in). */
+export function ActionCard({ eyebrow, title, action, alert, className }: { eyebrow: string; title: string; action?: ReactNode; alert?: string; className?: string }) {
   return (
     // A long title (club feedback in its own words, issue #230) is set smaller and in sentence case.
     <section className={cx("ds-action-card", className)} aria-label={eyebrow} data-long={title.length > 60 ? "true" : undefined}>
       <p className="ds-action-card__eyebrow">{eyebrow}</p>
       <h2 className="ds-action-card__title ds-display">{title}</h2>
+      {alert && <p className="ds-action-card__alert"><StatusDot tone="urgent" />{alert}</p>}
       {action && <div className="ds-action-card__action">{action}</div>}
     </section>
   );

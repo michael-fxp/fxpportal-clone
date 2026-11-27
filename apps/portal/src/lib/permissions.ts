@@ -38,6 +38,7 @@ export const PERMISSIONS = {
   "players.windows": { roles: ADMIN, label: "Double Window dates on a player (first window end, program end) and the player's preferred next window" },
   "players.market": { roles: ADMIN, staffHubs: ["creatives"], label: "Market feedback on a player" },
   "opportunities.manage": { roles: ADMIN, staffHubs: ["recruitment"], label: "Opportunities log, opportunity requests and responses, request pause" },
+  "checkins.manage": { roles: ADMIN, staffHubs: ["recruitment"], label: "Check-ins: the list, final notice, Mark complete from the list, holds and the player page card" },
   "cv.review": { roles: ADMIN, staffHubs: ["creatives"], label: "CV Review: queue, review page, files, redaction, partner copy, regenerate, CV generator" },
   // Onboarding, closers and approvals
   "onboarding.submit": { roles: ["admin", "closer"], label: "Onboard Player (submit a registration)" },

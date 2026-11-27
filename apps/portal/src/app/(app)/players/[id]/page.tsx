@@ -22,6 +22,9 @@ import { WindowsAdminCard } from "@/components/windows-admin-card";
 import { adminWindows } from "@/server/player-windows";
 import { ShortlistAdminCard } from "@/components/shortlist-admin-card";
 import { adminShortlist, playerIdFor } from "@/server/shortlist";
+import { CheckinsAdminCard } from "@/components/checkins-admin-card";
+import { adminCheckins } from "@/server/checkins";
+import { todayIn } from "@/lib/payment-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -67,8 +70,10 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   // Issue #297: the Shortlist card (behind shortlist_v1) for anyone who may open the page; admins also check an unknown payment and record the sheet row. A failed read hides it.
   const shortlist = stage ? await adminShortlist({ database: await db(), zone }, contactId, detail.player.videoUrl ?? "").catch(() => { console.error(JSON.stringify({ event: "player_shortlist_read_failed" })); return null; }) : null;
   const playerId = full ? await playerIdFor(await db(), contactId) : undefined;
+  // Issue #265: the Check-ins card (`checkins.manage`): cycles, answers and holds. A failed read hides it.
+  const checkins = stage && can(user, "checkins.manage") ? await adminCheckins({ database: await db(), zone }, contactId).catch(() => { console.error(JSON.stringify({ event: "player_checkins_read_failed" })); return null; }) : null;
   // Issue #266: Message opens the player's thread (a player with no portal account has none).
-  const cards = stage && <div className="admin-grid">{can(user, "players.stage") && <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />}{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}{shortlist && <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} />}</div>;
+  const cards = stage && <div className="admin-grid">{can(user, "players.stage") && <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />}{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}{shortlist && <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} />}{checkins && <CheckinsAdminCard data={checkins} today={todayIn(zone, Date.now())} />}</div>;
   if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
   const windowsCard = windows.length > 0 && <WindowsAdminCard contactId={contactId} blocks={windows} />;
   return <><PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} playerId={playerId} />{cards}{windowsCard && <div className="admin-grid">{windowsCard}</div>}</>;

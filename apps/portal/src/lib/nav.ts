@@ -47,6 +47,8 @@ const GROUPS: GroupSpec[] = [
   // Issues #179 and #184: the unpaid journey's tables. Issue #199: the Line library (the letter's approved struggle lines) sits with them. Issue #274: Recruitment staff see the Opportunities log.
   { items: [
     { label: "Opportunities log", icon: "opportunities", href: "/opportunities", action: "opportunities.manage" },
+    // Issue #265: the players' bi-weekly check-ins and the missed check-in rules (admins and Recruitment staff).
+    { label: "Check-ins", icon: "checkins", href: "/checkins", action: "checkins.manage" },
     { label: "Results", icon: "trophy", href: "/results", action: "results.manage" },
     { label: "Window Dates", icon: "calendar", href: "/window-dates", action: "windowDates.manage" },
     { label: "Line library", icon: "quotes", href: "/line-library", action: "lineLibrary.manage" },
@@ -94,6 +96,8 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/users") return [home, { label: "Users" }];
   if (path === "/opportunities") return [home, { label: "Opportunities log" }];
   if (path === "/results") return [home, { label: "Results" }];
+  if (path === "/checkins") return [home, { label: "Check-ins" }];
+  if (path === "/player/check-in") return [home, { label: "Check-in" }];
   if (path === "/window-dates") return [home, { label: "Window Dates" }];
   if (path === "/line-library") return [home, { label: "Line library" }];
   if (path === "/partners") return [home, { label: "Partners" }];

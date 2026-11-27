@@ -67,6 +67,9 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   // Issue #279: a deletion request and its anonymisation.
   { key: "privacy", playerTab: true, sql: `SELECT 'privacy-' || e.id, ${iso("e.at")}, 'privacy', e.kind, 'account', ${contactOfAccount("r.account_id")}, NULL, r.id, e.actor_account_id, '{}'
     FROM deletion_request_events e JOIN deletion_requests r ON r.id = e.request_id` },
+  // Issue #265: the bi-weekly check-ins: sent, answered, missed, reminder, skips, holds, final notice and Mark complete (never the answers' text).
+  { key: "checkin", playerTab: true, sql: `SELECT 'checkin-' || e.id, ${iso("e.at")}, 'checkin', e.kind, 'status', ${contactOfAccount("e.account_id")}, NULL, e.account_id, e.actor_id,
+      CASE WHEN json_valid(e.detail_json) THEN e.detail_json ELSE '{}' END FROM checkin_events e` },
   // Issue #163: a deleted CV or withdrawn highlight submission (the audit row; the deleted rows' own events are gone). The player page shows it through `activityFrom`.
   { key: "withdrawal", playerTab: false, sql: `SELECT 'withdrawn-' || d.id, ${iso("d.created_at")}, 'withdrawal', d.kind, d.kind, d.contact_id, NULL, d.id, d.actor_account_id, json_object('from', d.from_status)
     FROM player_asset_deletions d` },

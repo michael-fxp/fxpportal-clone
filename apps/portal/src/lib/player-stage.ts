@@ -98,8 +98,8 @@ export function playerNav(live: boolean, messages?: { unread: number }): Sidebar
   return [{ items: live ? [{ label: "Market", icon: "globe" as const, href: PLAYER_MARKET }, { label: "Opportunities", icon: "briefcase" as const, href: PLAYER_OPPORTUNITIES }, ...inbox, me] : [...inbox, me] }];
 }
 
-/** The "one thing today" card: a title and one action. */
-export type OneThing = { title: string; action: { label: string; href: string } };
+/** The "one thing today" card: a title and one action. Issue #265: `alert`, a warning line in red with a dot (a missed check-in). */
+export type OneThing = { title: string; action: { label: string; href: string }; alert?: string };
 /** #230 fills this: the newest open club feedback that asks the player for something. */
 export type ClubFeedback = { title: string; actionLabel: string; href: string; at: string };
 /**

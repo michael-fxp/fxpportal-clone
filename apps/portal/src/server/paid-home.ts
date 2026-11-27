@@ -22,6 +22,7 @@ import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readPlayerStage } from "./player-stage";
 import { feedbackForOneThing } from "./market";
+import { checkinOneThing } from "./checkins";
 
 /**
  * The live player's Home (issue #229, Premium Directions screen 08): greeting, status, one thing today, two stat tiles and one FXP network result.
@@ -57,7 +58,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
   const tier = levelTier(plan?.playing_level);
 
-  const [status, window, opportunities, result, feedback, lock] = await Promise.all([
+  const [status, window, opportunities, result, feedback, lock, checkin] = await Promise.all([
     guard("paid_home_status_failed", async () => {
       const live = await readLiveState(database, account.id), stage = await readPlayerStage(database, account.id, live.liveAt);
       return { stage, unpaid: live.newFlow && !live.fullyPaid };
@@ -74,6 +75,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     }),
     guard("paid_home_feedback_failed", () => feedbackForOneThing(database, account.id)),
     guard("paid_home_lock_failed", () => requestLock({ database, zone: deps.zone, now: () => nowMs }, account.id)),
+    guard("paid_home_checkin_failed", () => checkinOneThing(database, account.id)),
   ]);
   const settle = lock?.locked && lock.reason === "balance_outstanding" ? await guard("paid_home_settle_failed", () => settleCard({ database, zone: deps.zone, now: () => nowMs }, account.id)) : null;
 
@@ -85,7 +87,8 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     unpaidLine: status?.unpaid ? STAGE_UNPAID_LINE : null,
     // Issue #264: while an overdue payment locks requests, paying it is the one thing today.
     // Issue #297: the balance lock's action pays (new flow) or contacts the team (old flow); while the settle-date question is open, the card asks it instead (`settle`).
-    oneThing: lock?.locked ? { title: lock.message, action: { label: LOCK_LABEL[lock.reason](lock.href), href: lock.href } } : oneThingToday({ feedback: feedback ?? [], steps }),
+    // Issue #265: an open check-in comes after the lock and before club feedback.
+    oneThing: lock?.locked ? { title: lock.message, action: { label: LOCK_LABEL[lock.reason](lock.href), href: lock.href } } : checkin ?? oneThingToday({ feedback: feedback ?? [], steps }),
     settle,
     window, opportunities, result,
   };
