@@ -1,6 +1,6 @@
 # Plan: Players table rework (scouting board)
 
-Status: PR A merged (047784fe, portal 0.73.0). PR B of 3 built, not deployed (27 Nov 2026, branch `feat/153-players-table-b`, portal 0.74.0, no migration). PR C not started.
+Status: PR A merged (047784fe, portal 0.73.0). PR B merged (cab587db, portal 0.74.0). PR C of 3 built, not deployed (27 Nov 2026, branch `feat/153-players-table-c`, portal 0.75.0, migration 0077). Left: the Issues column, `issues=critical` and Needs Attention, once the owner confirms which issues count (decision 6).
 
 The contract is GitHub issue #153: the spec in the issue body, the Technical Writer's acceptance criteria and the owner and Senior Developer decisions of 26 Nov. Where this plan and the issue differ, the issue wins. This file records what each PR built and what the next PR must know.
 
@@ -9,8 +9,8 @@ The contract is GitHub issue #153: the spec in the issue body, the Technical Wri
 | PR | Scope | State |
 |---|---|---|
 | A | One query parser, rows, tab counts, region counts, All tab, flow 2 registrations on Onboarding, sort, wider search, row-based actions, URL state, inline filter panel, DS chip toggle group | Built (portal 0.73.0) |
-| B | Split positions and Level in the snapshot, the column registry and picker, Status/Age/Passport/Positions/Level/Payment/Issues (dash)/Video/Player ID/YouTube columns (no Manager: no source), Cards view, mobile (700px and under), DS skeleton rows, position chips, column picker, selectable cards | Built (portal 0.74.0) |
-| C | "Select all N matching", Export and Copy, saved views (migration 0077 is the next free number on main today; 0078 if #155 takes 0077), Issues column and Needs Attention (dash until the owner confirms) | Not started |
+| B | Split positions and Level in the snapshot, the column registry and picker, Status/Age/Passport/Positions/Level/Payment/Issues (dash)/Video/Player ID/YouTube columns (no Manager: no source), Cards view, mobile (700px and under), DS skeleton rows, position chips, column picker, selectable cards | Merged (cab587db, portal 0.74.0) |
+| C | "Select all N matching", Export and Copy, saved views (migration 0077), DS PromptModal, Dropdown list name and the pinned Actions divider (PR B QA). Issues and Needs Attention stay a dash or hidden until the owner confirms (decision 6) | Built (portal 0.75.0) |
 
 ## PR A: what changed
 
@@ -71,3 +71,21 @@ The contract is GitHub issue #153: the spec in the issue body, the Technical Wri
 - Issues: replace `issuesCell` in `players-page.tsx` and the card's Issues fact; add `issues` to `PlayerQuery` next to `level`.
 - Saved views store `playerQueryString(query)`; it already carries `view`, `cols` and `level`.
 - Migration: main's highest is 0076; take the next free number at build time.
+
+## PR C: what changed
+
+- Migration `0077_player_views.sql`: `player_views(id, account_id → account ON DELETE CASCADE, name 1 to 60, query ≤ 2000, created_at, updated_at, UNIQUE(account_id, name))`. Additive; no other table changes.
+- `server/players-store.ts`: `matchingRows` is the filtered, sorted set, shared by `queryPlayers` (the page) and the new `selectedPlayers` (Export and Copy: page and pageSize ignored; with `ids`, only ids still in the set, the others counted as `skipped`; the page-only columns read with `withPageExtras` in batches of 100). `MAX_SELECTED_IDS` is 1000.
+- `lib/player-export.ts` (new): RFC 4180 CSV writer (UTF-8 BOM, CRLF, every field quoted, quotes doubled), formula guard (`=`, `+`, `-`, `@`, tab, CR get a leading `'`), `cellText` per column (badge text as plain text, blank for the dash), `exportColumns` (visible columns without Actions), `copyText` (one Copy profile block per player).
+- Routes: `POST /api/players/export` (CSV download, `X-Skipped-Count`, `X-Row-Count`, audit event `players.exported` with counts, scope, tab and columns only) and `POST /api/players/copy` (`{ text, count, skipped }`), both through `server/players-bulk.ts` (same origin, active session, `can(user, "players.list")`, body `{ query, ids? }`, at most 1000 ids). `GET|POST /api/players/views` and `PATCH|DELETE /api/players/views/[id]` (`server/player-views.ts`): own rows only (another admin's id is 404), 20 per admin, names unique ignoring case, the query normalised without the page.
+- `lib/clipboard.ts` (new): `copyFetched` writes a `ClipboardItem` whose text is the fetch's promise from inside the click (Safari keeps the user activation); where `ClipboardItem` is missing or the write is refused it falls back to `writeText` after the fetch. Checked locally on WebKit and Chromium.
+- Page: "Select all N matching" once the whole page is ticked ("All N selected" sends the query, not ids); the header Export (the whole filtered set, on mobile too) and the results bar Export and "Copy N blocks" (the selection, else the set); notices (left-out ids, failures) below their own button; Save view and the Saved views menu (open a view; Manage saved views renames and deletes). Components `player-bulk-actions.tsx` and `player-views.tsx`.
+- DS: `PromptModal` (one line of text, with a story), icons `bookmark` and `file-csv`, `Dropdown` list named by its `aria-labelledby` (`listNaming`, PR B QA). CSS: a hairline and soft shadow on the pinned Actions column (PR B QA).
+
+## PR C decisions (not settled by the issue)
+
+1. The CSV has a Club column after Player, because the table shows the club under the name. No email, phone or other contact detail.
+2. Copy leaves registrations out (their menu has no Copy profile); the toast counts the profiles copied.
+3. A saved view stores the query without the page (it opens on page 1) and keeps the page size, view and columns.
+4. Unticking a row while "Select all N matching" is on keeps the page's other rows ticked and drops the rest of the set.
+5. Export and Copy answer 409 before the seed. A view name is trimmed and inner spaces are collapsed.

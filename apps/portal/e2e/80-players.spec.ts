@@ -10,6 +10,8 @@ import { needs, rowMenuTrigger } from "./support/page";
  * Issue #153 (plan 0115 PR A): the tabs (All first, with counts), the filter panel and the sort live in the URL, so Back restores the view before; a tab change is a new URL.
  * Plan 0083 PR B: Players reads D1; the Onboarding menu has Activate after a separator. Before the seed the list is empty ("Not seeded yet"), so every test is skipped then.
  * It never clicks a workflow item (Activate, Mark complete, Pause), because that changes a real player's status, and never clicks an Open item, which would leave the page.
+ * Issue #153 PR C: selection across pages, "Select all N matching", Export (a download) and Copy (the clipboard), and a saved view. The saved view is the e2e admin's own
+ * row in player_views, deleted at the end; Export and Copy only read players.
  * Plan 0084: Player Detail's "Copied from GHL" line and Sync with GHL (named Refresh from GHL before). Sync rewrites the player's D1 copy (never the status, never a GHL write), so that test
  * runs against a local portal only (loopback address, the GHL read stub); its failure case answers the request in the browser and writes nothing.
  */
@@ -132,7 +134,7 @@ test("Payment Plan is on every tab and Partners on all but Onboarding; each tab 
     await page.getByRole("tab", { name: new RegExp(`^${tab}`) }).click();
     await expect(page.getByRole("tab", { name: new RegExp(`^${tab}`) })).toHaveAttribute("aria-selected", "true");
     await expect(page, tab).toHaveURL(tab === "All" ? /\/players$/ : new RegExp(`[?&]tab=${tab.toLowerCase()}`));
-    await expect(page.getByRole("columnheader", { name: "Payment Plan", exact: true }), tab).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Payment", exact: true }), tab).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Partners", exact: true }), tab).toHaveCount(partners);
   }
   await page.goBack();
@@ -162,6 +164,52 @@ test("a filter, a sort and the search go to the URL; a reload keeps them, Back u
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page).toHaveURL(/\/players\?tab=active$/);
   await expect(page.getByRole("searchbox", { name: "Search players" })).toHaveValue("");
+});
+
+test("selection survives a page change and clears on a filter change; Select all N matching, Export and Copy cover the whole set (issue #153 PR C)", async ({ page, browserName }) => {
+  test.skip((page.viewportSize()?.width ?? 1280) <= 700, "the page's Select all box is in the table header (desktop)");
+  await page.goto("/players?pageSize=20");
+  const boxes = page.getByRole("checkbox", { name: /^Select (?!all)/ });
+  await expect(boxes.first()).toBeVisible({ timeout: 30_000 });
+  const total = Number((await page.locator(".players-results__count").textContent())?.match(/\d+/)?.[0] ?? 0);
+  test.skip(total <= 20, "needs more than one page of players");
+  await boxes.first().check();
+  await page.getByRole("button", { name: /next page/i }).first().click();
+  await expect(page).toHaveURL(/[?&]page=2/);
+  await boxes.first().check();
+  await expect(page.getByText("2 selected", { exact: true })).toBeVisible();
+  const [picked] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export 2 selected" }).click()]);
+  expect(picked.suggestedFilename()).toMatch(/^players-\d{4}-\d{2}-\d{2}\.csv$/);
+  await page.getByRole("radio", { name: "EU", exact: true }).click();
+  await expect(page.getByText(/^\d+ selected$/)).toHaveCount(0);
+
+  await page.goto("/players?pageSize=20");
+  await expect(boxes.first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("checkbox", { name: /select all/i }).first().check();
+  await page.getByRole("button", { name: `Select all ${total} matching` }).click();
+  await expect(page.getByText(`All ${total} selected`)).toBeVisible();
+  await page.getByRole("button", { name: /^Copy \d+ blocks?$/ }).click();
+  await expect(page.getByText(/^Copied \d+ profiles?$/).first()).toBeVisible();
+  if (browserName === "chromium") expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/- CV - /);
+});
+
+test("Save view stores the current list by name; opening it restores the URL; it can be deleted (issue #153 PR C)", async ({ page }) => {
+  const name = `e2e view ${Date.now()}`;
+  await page.goto("/players?tab=active&region=EU&sort=age");
+  await expect(page.getByRole("heading", { name: "Players", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Save view" }).click();
+  await page.getByLabel("View name").fill(name);
+  await page.getByRole("dialog").getByRole("button", { name: "Save view" }).click();
+  await expect(page.getByText(`View "${name}" saved`)).toBeVisible();
+  await page.goto("/players");
+  await page.getByRole("button", { name: /^Saved views/ }).click();
+  await page.getByRole("menuitem", { name }).click();
+  await expect(page).toHaveURL(/\/players\?tab=active&region=EU&sort=age$/);
+  await page.getByRole("button", { name: /^Saved views/ }).click();
+  await page.getByRole("menuitem", { name: "Manage saved views" }).click();
+  await page.getByRole("button", { name: `Delete ${name}` }).click();
+  await page.getByRole("button", { name: "Delete view" }).click();
+  await expect(page.getByText(`View "${name}" deleted`)).toBeVisible();
 });
 
 test("Player Detail: Copied from GHL, then Sync with GHL (in the header band) updates the time with a success alert below the button; a failed refresh shows an error and keeps the copy (plan 0084, local only)", async ({ page, baseURL }) => {

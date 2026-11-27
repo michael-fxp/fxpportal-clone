@@ -84,13 +84,13 @@ async function contactRows(database: D1Database, tab: ViewTab, q: string): Promi
 }
 
 /**
- * One page of the Players list (issue #153, plan 0115 PR A). The rows of the tab: contacts from `player_contacts`, plus on All and Onboarding the open registrations
- * (flow 1 and flow 2; a registration linked to a listed contact is shown once, as the contact). Then the filters in memory over every row, the sort, and the page
- * (a page past the end gives the last page). Tab counts ignore the search and filters; region counts are over the filtered set. Partners come from D1 (issue #140),
- * read for every row only when the partners filter needs them, else for the page. A registration lookup failure is logged and leaves the contacts.
+ * Every row of the query's filtered set, sorted (issue #153, plan 0115 PR A; split out in PR C so the page, Export and Copy share one row set). The rows of the tab:
+ * contacts from `player_contacts`, plus on All and Onboarding the open registrations (flow 1 and flow 2; a registration linked to a listed contact is shown once, as the
+ * contact). Then the filters in memory over every row and the sort. `page` and `pageSize` are not read. Partners come from D1 (issue #140) for every row only when the
+ * partners filter needs them (`partnered`). A registration lookup failure is logged and leaves the contacts.
  */
-export async function queryPlayers(database: D1Database, query: PlayerQuery): Promise<PlayerQueryResult> {
-  const pageSize = Math.min(100, Math.max(1, query.pageSize)), q = query.q.trim(), filters = filtersOf(query);
+async function matchingRows(database: D1Database, query: PlayerQuery, withCounts: boolean) {
+  const q = query.q.trim(), filters = filtersOf(query);
   const withRegistrations = query.tab === "all" || query.tab === "onboarding";
   const [contacts, registrations, counts, levels] = await Promise.all([
     contactRows(database, query.tab, q),
@@ -98,7 +98,7 @@ export async function queryPlayers(database: D1Database, query: PlayerQuery): Pr
       console.error(JSON.stringify({ event: "players_registrations_lookup_failed" }));
       return [] as SortableRow[];
     }) : Promise.resolve([] as SortableRow[]),
-    tabCounts(database),
+    withCounts ? tabCounts(database) : Promise.resolve(null),
     // Decision 2: the newest linked plan's playing level beats GHL's. A failure keeps the snapshot's level.
     planLevels(database).catch(() => {
       console.error(JSON.stringify({ event: "players_level_lookup_failed" }));
@@ -110,20 +110,63 @@ export async function queryPlayers(database: D1Database, query: PlayerQuery): Pr
     const level = row.player.registration ? levels.submissions.get(row.player.id) : levels.contacts.get(row.player.id);
     return level ? { ...row, player: { ...row.player, level }, level: rankOf({ level }) } : row;
   });
-  if (filters.partners?.length) {
+  const partnered = !!filters.partners?.length;
+  if (partnered) {
     const players = await withPartners(database, rows.map(row => row.player));
     rows = rows.map((row, index) => ({ ...row, player: players[index] }));
   }
   if (hasAdvanced(filters)) rows = rows.filter(row => matchesAdvanced(row.player, filters));
+  return { rows: sortRows(rows, query.sort, query.dir).map(row => row.player), counts, partnered };
+}
+
+/** The players' partners from D1 (issue #140) when the filter step has not read them already; registrations keep theirs (none). */
+async function contactsWithPartners(database: D1Database, players: Player[]): Promise<Player[]> {
+  const list = await withPartners(database, players.filter(player => !player.registration));
+  const byId = new Map(list.map(player => [player.id, player]));
+  return players.map(player => byId.get(player.id) ?? player);
+}
+
+/**
+ * One page of the Players list (issue #153, plan 0115 PR A): the filtered set (`matchingRows`), its region counts, and the page (a page past the end gives the last page).
+ * Tab counts ignore the search and filters; region counts are over the filtered set.
+ */
+export async function queryPlayers(database: D1Database, query: PlayerQuery): Promise<PlayerQueryResult> {
+  const pageSize = Math.min(100, Math.max(1, query.pageSize));
+  const { rows, counts, partnered } = await matchingRows(database, query, true);
   const regionCounts: RegionCounts = { EU: 0, NonEU: 0, unknown: 0 };
-  for (const { player } of rows) regionCounts[player.passportRegion === "EU" ? "EU" : player.passportRegion === "Non-EU" ? "NonEU" : "unknown"]++;
+  for (const player of rows) regionCounts[player.passportRegion === "EU" ? "EU" : player.passportRegion === "Non-EU" ? "NonEU" : "unknown"]++;
   const total = rows.length, pages = Math.max(1, Math.ceil(total / pageSize)), page = Math.min(Math.max(1, query.page), pages);
-  const shown = sortRows(rows, query.sort, query.dir).slice((page - 1) * pageSize, page * pageSize).map(row => row.player);
-  const contactsShown = filters.partners?.length ? shown : await withPartners(database, shown.filter(player => !player.registration)).then(list => {
-    const byId = new Map(list.map(player => [player.id, player]));
-    return shown.map(player => byId.get(player.id) ?? player);
-  });
+  const shown = rows.slice((page - 1) * pageSize, page * pageSize);
+  const contactsShown = partnered ? shown : await contactsWithPartners(database, shown);
   return { rows: await withPageExtras(database, contactsShown), total, page, pageSize, counts, regionCounts };
+}
+
+/** The most ids Export and Copy take (issue #153): a longer list is refused (400) before any lookup. */
+export const MAX_SELECTED_IDS = 1000;
+/** D1 binds at most 100 values per statement (`player-workflow.ts`): the page-only lookups run over the set in batches of this size. */
+export const EXTRAS_BATCH = 100;
+export type SelectedPlayers = { players: Player[]; skipped: number };
+
+/**
+ * The rows Export and Copy write (issue #153, plan 0115 PR C), in list order, with every column: the query's whole filtered set (its `page` and `pageSize` are ignored),
+ * or with `ids` only the ids that are in that set. Ids outside it (another tab, a filter that no longer matches, an unknown id) are dropped and counted in `skipped`;
+ * a repeated id counts once. The page-only columns (payment, video, player number, YouTube) are read in batches of 100; Copy (`extras: false`) needs none of them.
+ */
+export async function selectedPlayers(database: D1Database, query: PlayerQuery, ids?: readonly string[], { extras = true } = {}): Promise<SelectedPlayers> {
+  const { rows, partnered } = await matchingRows(database, query, false);
+  let picked = rows, skipped = 0;
+  if (ids) {
+    const wanted = new Set(ids), inSet = new Set(rows.map(player => player.id));
+    picked = rows.filter(player => wanted.has(player.id));
+    for (const id of wanted) if (!inSet.has(id)) skipped++;
+  }
+  if (!extras) return { players: picked, skipped };
+  const out: Player[] = [];
+  for (let start = 0; start < picked.length; start += EXTRAS_BATCH) {
+    const batch = picked.slice(start, start + EXTRAS_BATCH);
+    out.push(...await withPageExtras(database, partnered ? batch : await contactsWithPartners(database, batch)));
+  }
+  return { players: out, skipped };
 }
 
 /**

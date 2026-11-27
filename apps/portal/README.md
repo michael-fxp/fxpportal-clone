@@ -95,7 +95,7 @@ Imports and sync add eligible GHL contacts and refresh existing profiles **witho
 
 Production sync runs daily at **02:30 Manila** through the private contact-sync Worker. Staging has no schedule. Admins can use **Sync now**. The cron endpoint uses `x-fxp-cron` authentication. An incomplete GHL read is refused. Failed refresh chunks can be retried.
 
-The `/players` list (issue #153, plan 0115) keeps its whole view in the URL: tab (All by default), search, filters, sort and page. `parsePlayerQuery` in `src/lib/player-query.ts` reads it for both the page and `GET /api/players`; unknown or bad values fall back to their defaults. The tabs show counts, Onboarding lists open flow 1 and flow 2 registrations, and each row's actions follow its own status.
+The `/players` list (issue #153, plan 0115) keeps its whole view in the URL: tab (All by default), search, filters, sort and page. `parsePlayerQuery` in `src/lib/player-query.ts` reads it for both the page and `GET /api/players`; unknown or bad values fall back to their defaults. The tabs show counts, Onboarding lists open flow 1 and flow 2 registrations, and each row's actions follow its own status. Export (`POST /api/players/export`, CSV of the visible columns) and Copy (`POST /api/players/copy`) take `{ query, ids? }`: the whole filtered set, or the selected rows that still match. Saved views (`/api/players/views`, table `player_views`, migration 0077) belong to one admin each, 20 at most.
 
 `POST /api/webhooks/ghl/contact-sync` currently echoes valid JSON and returns 400 for invalid JSON. It does not update D1.
 

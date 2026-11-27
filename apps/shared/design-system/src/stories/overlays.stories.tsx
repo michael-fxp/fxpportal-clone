@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { ActivityFeed, ActivityTable, Button, ConfirmModal, Dropdown, PropertyList, PropertyRow, StatusBadge, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, ModalSection, PaymentLinkDialog, ReasonModal } from "@fxp/design-system";
+import { ActivityFeed, ActivityTable, Button, ConfirmModal, Dropdown, PropertyList, PropertyRow, StatusBadge, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, ModalSection, PaymentLinkDialog, PromptModal, ReasonModal } from "@fxp/design-system";
 
 const meta = {
   title: "Overlays",
@@ -91,6 +91,22 @@ function ReasonDemo() {
 export const Reason: Story = {
   name: "ReasonModal",
   render: () => <ReasonDemo />,
+};
+
+function PromptDemo() {
+  const [open, setOpen] = useState(false), [name, setName] = useState("EU strikers");
+  return (
+    <>
+      <Button variant="secondary" onClick={() => setOpen(true)}>Rename view</Button>
+      <p className="story-note">View name: {name}</p>
+      {open && <PromptModal open title="Rename view" label="View name" initialValue={name} maxLength={60} confirmLabel="Rename" help="Up to 60 characters." onSubmit={value => { setName(value); setOpen(false); }} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+/** One short line of text, such as a saved view's name (issue #153). Confirm stays off while the text is empty or unchanged. */
+export const Prompt: Story = {
+  name: "PromptModal",
+  render: () => <PromptDemo />,
 };
 
 function PaymentLinkDemo({ resend = false }: { resend?: boolean }) {

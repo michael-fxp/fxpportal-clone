@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ActionMenu, Alert, Button, buttonClass, Card, ColumnPicker, Dropdown, Icon, IconButton, ConfirmModal, PositionChips, ReasonModal, RecordDataTable, SearchField, SegmentedControl, SelectableCardList, StatusBadge, TablePagination, Tabs, Tooltip, useToast } from "@fxp/design-system";
 import type { ActionMenuEntry, ActionMenuItem, DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
+import type { ExportBody } from "@/lib/player-export";
 import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
 import { PAUSE_REASON_MAX, profileText } from "@/lib/players";
 import type { PaymentState, Player, PlayerTab, VideoState, WorkflowAction } from "@/lib/players";
@@ -16,6 +17,8 @@ import { formatPlayerId } from "@/lib/player-id";
 import type { PlayerQuery, SortDir, SortKey, ViewTab } from "@/lib/player-query";
 import { PlayerFilterPanel } from "./player-filter-panel";
 import { PlayerPartnersEditor } from "./player-partners-editor";
+import { PlayerViewsMenu } from "./player-views";
+import { CopyButton, ExportButton } from "./player-bulk-actions";
 
 const DONE: Record<WorkflowAction, string> = { activate: "was activated", complete: "was marked complete", pause: "was paused", unpause: "was unpaused", renew: "was renewed" };
 const CONFIRM: Record<Exclude<WorkflowAction, "pause">, { title: string; confirm: string; text: (name: string) => string }> = {
@@ -215,11 +218,6 @@ export function PlayersPage() {
   const [pending, setPending] = useState<{ player: Player; action: WorkflowAction } | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
   const [partnersFor, setPartnersFor] = useState<Player | null>(null);
   const narrow = useNarrow(), cards = narrow || query.view === "cards", [filtersOpen, setFiltersOpen] = useState(false);
-  // Selection is by row key, client state only, kept across pages (PR C adds "Select all N matching", Export and Copy on it).
-  const [selected, setSelected] = useState<Set<string>>(() => new Set()), scope = selectionScope(query), shownScope = useRef(scope);
-  useEffect(() => { if (scope !== shownScope.current) { shownScope.current = scope; setSelected(new Set()); } }, [scope]);
-  const toggleSelected = (key: string) => setSelected(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
-
   useEffect(() => {
     const controller = new AbortController();
     (async () => {
@@ -243,6 +241,20 @@ export function PlayersPage() {
     })();
     return () => controller.abort();
   }, [apiQuery, retry]);
+
+  // Selection is by row key, client state only, kept across pages. "Select all N matching" (`allMatching`) stands for the whole filtered set: Export and Copy then send the
+  // query, not ids. Unticking a row while it is on keeps the page's other rows ticked and drops the rest of the set.
+  const [selected, setSelected] = useState<Set<string>>(() => new Set()), [allMatching, setAllMatching] = useState(false);
+  const scope = selectionScope(query), shownScope = useRef(scope);
+  useEffect(() => { if (scope !== shownScope.current) { shownScope.current = scope; setSelected(new Set()); setAllMatching(false); } }, [scope]);
+  const pageKeys = useMemo(() => data.rows.map(row => row.id), [data.rows]);
+  const shownSelected = useMemo(() => allMatching ? new Set(pageKeys) : selected, [allMatching, pageKeys, selected]);
+  const pick = (keys: Iterable<string>) => { setAllMatching(false); setSelected(new Set(keys)); };
+  const toggleSelected = (key: string) => { const next = new Set(shownSelected); if (next.has(key)) next.delete(key); else next.add(key); pick(next); };
+  const clearSelection = () => pick([]);
+  const selectedTotal = allMatching ? data.total : selected.size;
+  // Offered once every row of the page is ticked and the filtered set is bigger than the selection.
+  const offerAll = !allMatching && pageKeys.length > 0 && pageKeys.every(key => selected.has(key)) && data.total > selected.size;
 
   const handlers: PlayerMenuHandlers = {
     view: player => router.push(playerHref(player)),
@@ -274,6 +286,13 @@ export function PlayersPage() {
     } finally { setBusy(false); }
   }
 
+  // Export and Copy (issue #153 PR C): the header Export always sends the query (the whole filtered set); the results bar sends the ticked ids, or the query when nothing is
+  // ticked or "Select all N matching" is on. The server ignores page and pageSize.
+  const wholeSet = (): ExportBody => ({ query: apiQuery });
+  const selection = (): ExportBody => !allMatching && selected.size ? { query: apiQuery, ids: [...selected] } : { query: apiQuery };
+  const scopeCount = selectedTotal || data.total;
+  const viewQuery = playerQueryString({ ...query, page: 1 });
+
   const filtered = activeFilterCount(query) > 0;
   const tabs = VIEW_TABS.map(value => ({ value, label: VIEW_TAB_LABELS[value], ...(counts ? { count: counts[value], countLabel: plural(counts[value]) } : {}) }));
   const clear = () => { setSearch(""); shownQ.current = ""; go(clearFilters(query)); };
@@ -289,6 +308,7 @@ export function PlayersPage() {
     { label: "Field check", onSelect: () => router.push("/players/field-check") },
     { label: "Import from GHL", onSelect: () => router.push("/players/import") },
   ];
+  const blocks = (count: number) => `Copy ${count} ${count === 1 ? "block" : "blocks"}`;
 
   return (
     <div className="players-board">
@@ -302,6 +322,8 @@ export function PlayersPage() {
           {/* Plan 0083: the manual import, the seed and import by email. Players is admin-only, so the links are too. At 700px and under they are in the More menu. */}
           <Link className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/field-check"><Icon name="warning-circle" size={14} />Field check</Link>
           <Link className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</Link>
+          {/* Issue #153 PR C: the whole filtered set, every page; shown on mobile too. */}
+          <ExportButton label="Export" body={wholeSet} />
           <Link className={buttonClass({ size: "small" })} href="/onboarding"><Icon name="user-plus" size={14} />New player</Link>
           <span className="players-head__narrow"><ActionMenu label="More player actions" items={more} /></span>
         </div>
@@ -319,8 +341,11 @@ export function PlayersPage() {
           <StatusBadge tone="info">EU {regions.EU}</StatusBadge>
           <StatusBadge tone="neutral">Non-EU {regions.NonEU}</StatusBadge>
         </span>}
-        {selected.size > 0 && <span className="players-results__selected"><span role="status">{selected.size} selected</span>
-          <Button type="button" variant="clear" size="small" onClick={() => setSelected(new Set())}>Clear selection</Button></span>}
+        <PlayerViewsMenu current={viewQuery} onOpen={saved => router.push(saved ? `/players?${saved}` : "/players", { scroll: false })} />
+        {(selectedTotal > 0 || offerAll) && <span className="players-results__selected">
+          <span role="status">{allMatching ? `All ${data.total} selected` : `${selected.size} selected`}</span>
+          {offerAll && <Button type="button" variant="clear" size="small" onClick={() => setAllMatching(true)}>Select all {data.total} matching</Button>}
+          <Button type="button" variant="clear" size="small" onClick={clearSelection}>Clear selection</Button></span>}
         <div className="players-results__tools">
           <div className="players-results__sort">
             <span className="players-filters__label" id="players-sort-label">Sort</span>
@@ -330,18 +355,22 @@ export function PlayersPage() {
           {!narrow && <SegmentedControl label="View" clearable={false} options={[{ value: "table", label: "Table" }, { value: "cards", label: "Cards" }]} value={query.view}
             onChange={view => go({ ...query, view: view === "cards" ? "cards" : "table" })} />}
           {!cards && <ColumnPicker options={pickerOptions} value={columns} onChange={cols => go({ ...query, cols })} onReset={query.cols ? () => go({ ...query, cols: null }) : undefined} />}
+          {data.total > 0 && <>
+            <ExportButton label={selectedTotal ? `Export ${selectedTotal} selected` : `Export ${data.total}`} body={selection} />
+            <CopyButton label={blocks(scopeCount)} body={selection} />
+          </>}
         </div>
       </div>
       {notice && <p className="muted" role="status">{notice}</p>}
       {cards ? <div className="players-cards">
         <SelectableCardList label="Players" items={data.rows} itemKey={row => row.id} itemName={row => row.name} renderCard={row => <PlayerCard row={row} handlers={handlers} />}
-          selected={selected} onToggle={toggleSelected} loading={loading} skeleton={narrow ? 3 : 6} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={empty} />
+          selected={shownSelected} onToggle={toggleSelected} loading={loading} skeleton={narrow ? 3 : 6} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={empty} />
         {/* The cards share the table's pager: the same rows, page and page size. */}
         <TablePagination label="Players" page={page} pages={pages} total={data.total} shown={data.rows.length} onPageChange={next => change({ page: next })}
           pageSize={query.pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={pageSize => change({ pageSize }, "replace")} recordNoun={["player", "players"]} loading={loading} />
       </div> : <Card className="users-table-card">
         <RecordDataTable label="Players" columns={playerColumns(query.tab, handlers, columns)} rows={data.rows} rowKey={row => row.id} rowName={row => row.name}
-          selectable selectedCount={false} selectedKeys={selected} onSelectionChange={keys => setSelected(new Set(keys))}
+          selectable selectedCount={false} selectedKeys={shownSelected} onSelectionChange={keys => pick(keys)}
           page={page} pages={pages} total={data.total} onPageChange={next => change({ page: next })}
           pageSize={query.pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={pageSize => change({ pageSize }, "replace")} recordNoun={["player", "players"]}
           loading={loading} skeletonRows={Math.min(query.pageSize, 8)} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={empty} />

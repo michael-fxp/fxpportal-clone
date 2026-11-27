@@ -1,4 +1,4 @@
-// Issue #153 (plan 0115 PR B): position chips, the columns picker trigger, the selectable card list, skeleton rows, row checkbox names and Dropdown aria-labelledby.
+// Issue #153 (plan 0115 PR B and C): position chips, the columns picker trigger, the selectable card list, skeleton rows, row checkbox names and Dropdown aria-labelledby.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -7,7 +7,9 @@ import { PositionChips } from "../src/components/position-chips";
 import { ColumnPicker } from "../src/components/column-picker";
 import { SelectableCardList } from "../src/components/selectable-card-list";
 import { RecordDataTable, TablePagination } from "../src/components/data-table";
-import { Dropdown } from "../src/components/dropdown";
+import { Dropdown, listNaming } from "../src/components/dropdown";
+import { PromptModal } from "../src/components/modal";
+import { readFileSync } from "node:fs";
 
 test("PositionChips: main solid and secondary muted, each named; an unknown split is all muted; no positions renders nothing", () => {
   const html = renderToStaticMarkup(createElement(PositionChips, { primary: ["CM"], secondary: ["ST", "CM"], names: { CM: "Central midfielder" } }));
@@ -68,4 +70,19 @@ test("Dropdown: aria-labelledby names the trigger by the outside label, then the
   const html = renderToStaticMarkup(createElement(Dropdown, { "aria-labelledby": "age-label", id: "age", options: [{ value: "", label: "Any age" }], value: "" }));
   assert.match(html, /aria-labelledby="age-label age-summary"/);
   assert.doesNotMatch(html, /aria-label="Select an option"/);
+});
+
+// Issue #153 PR C: the open list of a Dropdown named only by aria-labelledby takes that name, not "Options"; the PromptModal stays closed until opened.
+
+test("Dropdown list naming: the field's label, else aria-labelledby, else aria-label or name, else Options", () => {
+  assert.deepEqual(listNaming("field-label", "outside", "Age"), { "aria-labelledby": "field-label" });
+  assert.deepEqual(listNaming(undefined, "players-sort-label", undefined), { "aria-labelledby": "players-sort-label" });
+  assert.deepEqual(listNaming(undefined, undefined, "Age"), { "aria-label": "Age" });
+  assert.deepEqual(listNaming(undefined, undefined, undefined), { "aria-label": "Options" });
+  assert.match(readFileSync(new URL("../src/components/dropdown.tsx", import.meta.url), "utf8"), /\{\.\.\.listNaming\(labelId, aria\["aria-labelledby"\]/, "SelectContent uses it");
+});
+
+test("PromptModal renders nothing while closed and has a story", () => {
+  assert.equal(renderToStaticMarkup(createElement(PromptModal, { open: false, title: "Rename view", label: "View name", maxLength: 60, confirmLabel: "Rename", onSubmit: () => undefined, onClose: () => undefined })), "");
+  assert.match(readFileSync(new URL("../src/stories/overlays.stories.tsx", import.meta.url), "utf8"), /name: "PromptModal"/);
 });

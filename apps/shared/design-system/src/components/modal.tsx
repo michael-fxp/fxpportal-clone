@@ -137,6 +137,31 @@ export function ReasonModal({ open, title, description, tone = "brand", label, p
 }
 
 /**
+ * Modal asking for one short line of text, such as a name (issue #153: Save this view and Rename). The text is trimmed; the confirm button stays off while it is empty
+ * or unchanged from `initialValue`. Enter submits. Mount it only while needed so the field starts from `initialValue` every time. A failure shows inline in `error`.
+ */
+export function PromptModal({ open, title, description, label, initialValue = "", placeholder, help, maxLength, confirmLabel, busy = false, error, onSubmit, onClose }: {
+  open: boolean; title: string; description?: ReactNode; label: string; initialValue?: string; placeholder?: string; help?: string; maxLength: number; confirmLabel: string;
+  busy?: boolean; error?: string; onSubmit: (value: string) => void; onClose: () => void;
+}) {
+  const [value, setValue] = useState(initialValue);
+  const text = value.trim(), ready = !!text && text !== initialValue.trim();
+  return (
+    <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description}>
+      <form className="fxp-stack" onSubmit={event => { event.preventDefault(); if (ready && !busy) onSubmit(text); }}>
+        <FormField label={label} help={help} error={error} announce>
+          <Input type="text" value={value} maxLength={maxLength} placeholder={placeholder} disabled={busy} autoComplete="off" autoFocus onChange={event => setValue(event.target.value)} />
+        </FormField>
+        <ModalFooter>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" loading={busy} disabled={!ready}>{confirmLabel}</Button>
+        </ModalFooter>
+      </form>
+    </Modal>
+  );
+}
+
+/**
  * Modal for sending a player their one-time payment link (plan 0067). The only field is the optional provider payment URL (shown to the player as "Pay now"); `validate` returns
  * a message for a URL that is not acceptable, which blocks the send. Mount it only while needed so the field starts from `initialUrl` every time. A failure shows inline in `error`.
  */

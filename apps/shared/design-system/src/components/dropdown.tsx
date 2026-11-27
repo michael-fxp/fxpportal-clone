@@ -57,6 +57,15 @@ export function DropdownOptions({ id, items, current, index, iconSlot, onChoose 
 }
 
 /**
+ * How the open list is named: by the same label as the trigger (a `<label>` for the field, else the caller's `aria-labelledby`), else its `aria-label` or name, else "Options".
+ * Issue #153 PR C: a Dropdown named only by `aria-labelledby` used to name its list "Options".
+ */
+export function listNaming(labelId: string | undefined, labelledBy: string | undefined, label: string | undefined): { "aria-labelledby"?: string; "aria-label"?: string } {
+  const by = labelId || labelledBy;
+  return by ? { "aria-labelledby": by } : { "aria-label": label || "Options" };
+}
+
+/**
  * Single-select listbox on the shadcn/Radix Select. A hidden native select carries the value, the name, the label and
  * validation for forms; Radix handles opening, arrow keys, Home/End, Enter/Space, Escape, type-to-select and placement.
  * An option can carry an `icon` (any node, for example a provider logo): it shows left of the label in the list and in the trigger.
@@ -110,7 +119,7 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
             event.preventDefault(); tabTo.current = target; setOpen(false);
           }}
           onCloseAutoFocus={event => { const target = tabTo.current; tabTo.current = null; if (target) { event.preventDefault(); target.focus(); } }}
-          aria-labelledby={labelId} aria-label={labelId ? undefined : aria["aria-label"] || name || "Options"}>
+          {...listNaming(labelId, aria["aria-labelledby"], aria["aria-label"] || name)}>
           <InSelect.Provider value={true}>
             <DropdownOptions id={id} items={items} current={current} index={-1} iconSlot={iconSlot} onChoose={position => choose(items[position].value)} />
           </InSelect.Provider>

@@ -56,6 +56,8 @@
 .players-board .ds-record-table .ds-hub-chips{flex-wrap:nowrap;white-space:nowrap}
 /* The table can be wider than the card at 1280px: the Actions column stays in view at the right edge. */
 .players-board .ds-record-table :is(th,td):last-child{position:sticky;right:0;z-index:1;background:var(--surface)}
+/* Issue #153 PR C (PR B QA): a hairline and a soft shadow on the pinned Actions column's left edge, so rows scrolling under it read as passing beneath. */
+.players-board .ds-record-table :is(th,td):last-child{box-shadow:inset 1px 0 0 var(--line),-8px 0 8px -8px color-mix(in srgb,var(--ink) 22%,transparent)}
 .players-link{display:inline-flex;align-items:center;gap:4px}
 .players-head__narrow,.players-filters-toggle.btn{display:none}
 .players-cards{display:grid;gap:4px;min-width:0}
@@ -65,6 +67,15 @@
 .player-card__facts{display:grid;gap:6px;margin:0}
 .player-card__facts>div{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:baseline}
 .player-card__facts dt{color:var(--muted);font-size:12px}.player-card__facts dd{margin:0;min-width:0;font-size:14px}
+/* Issue #153 PR C: Export and Copy keep their notice below the button; saved views next to the count; the selection's buttons. */
+.players-action{display:inline-grid;justify-items:start;gap:6px;max-width:100%}
+.players-action__note{display:block;max-width:340px}
+.players-views{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+.players-views__trigger{gap:6px}.players-views__name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.players-views__list{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.players-views__list li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.players-views__list li:last-child{border-bottom:0}
+.players-views__item{flex:1 1 160px;min-width:0;font-weight:600;overflow-wrap:anywhere}
 @media(max-width:700px){
   .players-head{align-items:stretch}.players-head__tools{width:100%}.players-head__search{width:100%;flex:1 1 100%}
   .players-head__wide{display:none!important}.players-head__narrow{display:inline-flex;margin-left:auto}
@@ -75,6 +86,7 @@
   .players-filters__field,.players-filters__field .fxp-dropdown{width:100%}.players-filters__field .ds-segmented{width:100%}
   .players-results__tools{margin-left:0;width:100%}
   .players-results__sort{width:100%}.players-results__sort .fxp-dropdown{flex:1;min-width:0}
+  .players-views{width:100%}
 }
 
 .settings-password-card.form-card{width:100%;grid-column:1 / -1;box-sizing:border-box}.settings-password-card h2,.settings-guardian-card h2{margin-top:0}
