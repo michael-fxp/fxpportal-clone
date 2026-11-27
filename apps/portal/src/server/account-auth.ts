@@ -254,6 +254,10 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
         if (token.kind === "invite" && token.role === "parent") {
           return Response.json({ status: true, redirectTo: "/parent" }, { headers: { "set-cookie": await sessionCookie(token.account_id) } });
         }
+        // Issue #268: a placement partner's activation lands on their own page.
+        if (token.kind === "invite" && token.role === "partner") {
+          return Response.json({ status: true, redirectTo: "/partner" }, { headers: { "set-cookie": await sessionCookie(token.account_id) } });
+        }
         return Response.json({ status: true }, { headers: { "set-cookie": await clearedSessionCookie() } });
       }
       return new Response("Not found", { status: 404 });
@@ -266,10 +270,15 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
   /**
    * Plan 0109: a parent session is read only and reaches only the authentication routes (above, through the inner `getSession`) and /parent. Every other caller of `api.getSession`
    * (every player, staff and admin page and API) sees no session for a parent, so they refuse it; /parent and the (app) layout pass `allowParent`.
+   * Issue #268: a partner session works the same way with `allowPartner`, passed only by /partner, the partner APIs and the (app) layout (which sends a partner to /partner).
+   * The two flags are separate, so a route that lets a parent in still sees no session for a partner.
    */
-  const apiSession = async (input: { headers: Headers; allowParent?: boolean }) => {
+  const apiSession = async (input: { headers: Headers; allowParent?: boolean; allowPartner?: boolean }) => {
     const found = await getSession(input);
-    return found && can(found.user, "parent.self") && !input.allowParent ? null : found;
+    if (!found) return null;
+    if (can(found.user, "parent.self") && !input.allowParent) return null;
+    if (can(found.user, "partner.self") && !input.allowPartner) return null;
+    return found;
   };
   return { handler, api: { emailDeliveryAvailable: !!deliverMail, getSession: apiSession, requestPasswordReset, createUser } };
 }

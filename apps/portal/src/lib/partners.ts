@@ -1,10 +1,13 @@
 import { z } from "zod";
+import { COUNTRIES } from "./payment-plan";
 
 /**
  * Issue #140: partners and their players, in D1 (migration 0071). Admins manage the list (add, rename, archive) and assign several partners to a player.
  * Shared by the server, the Partners page, the Players table cell and Player Detail.
  */
-export type Partner = { id: string; name: string; archived: boolean; players: number; accountId: string | null; updatedAt: string };
+/** A partner's portal login (issue #268): its status and email, shown to admins on /partners only. */
+export type PartnerLogin = { status: "invited" | "active" | "disabled"; email: string; name: string };
+export type Partner = { id: string; name: string; archived: boolean; players: number; accountId: string | null; updatedAt: string; countries: string[]; login: PartnerLogin | null };
 /** A partner on a player: id and name (an archived partner stays on the players that have it). */
 export type PartnerRef = { id: string; name: string; archived: boolean };
 export type PartnerImportState = { importedAt: string; importedBy: string; partnersAdded: number; linksAdded: number } | null;
@@ -37,3 +40,19 @@ export function partnerOptions(partners: readonly Pick<Partner, "id" | "name" | 
 export function partnerDiff(before: readonly string[], after: readonly string[]) {
   return { added: after.filter(id => !before.includes(id)), removed: before.filter(id => !after.includes(id)) };
 }
+
+/** Issue #268: the login an admin makes for a partner on /partners. */
+export const PARTNER_LOGIN_NAME_MAX = 120;
+export const partnerLoginSchema = z.object({
+  name: z.string().trim().min(1, "Enter the person's name.").max(PARTNER_LOGIN_NAME_MAX, `Use at most ${PARTNER_LOGIN_NAME_MAX} characters.`),
+  email: z.string().trim().toLowerCase().max(254, "Enter a valid email address.").email("Enter a valid email address."),
+}).strict();
+
+/** Issue #268: the countries a partner covers (migration 0080). ISO 3166-1 alpha-2 codes from the portal's country list, upper case, at most 60, no duplicates. */
+export const PARTNER_COUNTRIES_MAX = 60;
+const COUNTRY_CODES = new Set(COUNTRIES.map(country => country.value));
+export const partnerCountriesSchema = z.object({
+  countries: z.array(z.string().trim().toUpperCase().refine(code => COUNTRY_CODES.has(code), "Choose countries from the list."))
+    .max(PARTNER_COUNTRIES_MAX, `Choose at most ${PARTNER_COUNTRIES_MAX} countries.`)
+    .refine(codes => new Set(codes).size === codes.length, "A country is listed twice."),
+}).strict();

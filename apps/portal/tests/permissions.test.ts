@@ -22,7 +22,9 @@ const PEOPLE = {
   player: { role: "player", hubs: [] },
   playerAllSettings: { role: "player", hubs: [...STAFF_HUB_KEYS], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true },
   parent: { role: "parent", hubs: [] },
-  unknownRole: { role: "partner", hubs: [...STAFF_HUB_KEYS], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true },
+  partner: { role: "partner", hubs: [] },
+  partnerAllSettings: { role: "partner", hubs: [...STAFF_HUB_KEYS, "closers"], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true },
+  unknownRole: { role: "coach", hubs: [...STAFF_HUB_KEYS], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true },
 } satisfies Record<string, PermissionUser>;
 type Person = keyof typeof PEOPLE;
 
@@ -76,11 +78,18 @@ const EXPECTED: Record<Action, Person[]> = {
   "staging.credentials": ADMINS,
   "player.self": ["player", "playerAllSettings"],
   "parent.self": ["parent"],
+  "partner.self": ["partner", "partnerAllSettings"],
 };
 
 test("issue #274: the expected table lists every action of the module, and nothing else", () => {
   assert.deepEqual([...ACTIONS].sort(), Object.keys(EXPECTED).sort());
   for (const action of ACTIONS) assert.ok(PERMISSIONS[action].label.trim(), `${action} has a label for the PR table`);
+});
+
+test("issue #268: a partner may do partner.self and nothing else, whatever hubs or settings it carries", () => {
+  for (const person of ["partner", "partnerAllSettings"] as const) {
+    assert.deepEqual(ACTIONS.filter(action => can(PEOPLE[person], action)), ["partner.self"], person);
+  }
 });
 
 for (const action of Object.keys(EXPECTED) as Action[]) {

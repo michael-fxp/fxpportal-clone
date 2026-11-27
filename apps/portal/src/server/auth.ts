@@ -31,11 +31,14 @@ export async function getAuth() {
   });
 }
 
-/** The signed-in account of a page. A parent session counts only where `allowParent` is passed (plan 0109: /parent and the (app) layout, which sends a parent there). */
-export async function session(options: { allowParent?: boolean } = {}) {
+/**
+ * The signed-in account of a page. A parent session counts only where `allowParent` is passed (plan 0109: /parent and the (app) layout, which sends a parent there).
+ * A partner session counts only where `allowPartner` is passed (issue #268: /partner and the (app) layout, which sends a partner there).
+ */
+export async function session(options: { allowParent?: boolean; allowPartner?: boolean } = {}) {
   const { headers } = await import("next/headers");
   return (await getAuth()).api.getSession({
-    headers: new Headers(await headers()), allowParent: options.allowParent,
+    headers: new Headers(await headers()), allowParent: options.allowParent, allowPartner: options.allowPartner,
   });
 }
 

@@ -7,8 +7,9 @@ test("admins always have every hub and ignore a requested list", () => {
   assert.deepEqual(validateHubs("admin", ["closers"]), [...HUB_KEYS]);
 });
 test("a closer's only hub is Closers, whatever is stored or requested, and is never stored; closers may onboard, staff may not (plan 0032)", () => {
-  assert.deepEqual(ROLES, ["admin", "staff", "closer", "player", "parent"]);
+  assert.deepEqual(ROLES, ["admin", "staff", "closer", "player", "parent", "partner"]);
   assert.deepEqual([effectiveHubs("parent", HUB_KEYS), validateHubs("parent", ["closers"])], [[], []], "a parent has no hubs (plan 0109)");
+  assert.deepEqual([effectiveHubs("partner", HUB_KEYS), validateHubs("partner", ["closers"])], [[], []], "a partner has no hubs (issue #268)");
   assert.deepEqual(effectiveHubs("closer", HUB_KEYS), ["closers"]);
   assert.deepEqual(effectiveHubs("closer", []), ["closers"], "nothing needs to be stored");
   assert.deepEqual(validateHubs("closer", ["closers"]), []);

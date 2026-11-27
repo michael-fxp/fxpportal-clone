@@ -43,6 +43,8 @@ export async function patchUser(deps: UserPatchDeps, request: Request, id: strin
     requireSameOrigin(request);
     const actor = await actingAdmin(deps, request), input = patch.parse(await request.json()), target = await userById(id, deps.database);
     if (!target) return new Response("Not found", { status: 404 });
+    // Issue #268: a partner login keeps its role (it is linked to a partner on /partners); disable it here or archive the partner instead.
+    if (input.role && input.role !== target.role && can(target, "partner.self")) return Response.json({ error: "A partner login keeps the Partner role." }, { status: 409 });
     const role = input.role ?? target.role;
     const status = input.status ?? target.status;
     if (target.role === "admin" && target.status === "active" && ((input.role && input.role !== "admin") || input.status === "disabled")) {

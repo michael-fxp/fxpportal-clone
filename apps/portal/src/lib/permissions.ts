@@ -72,9 +72,10 @@ export const PERMISSIONS = {
   "manual.view": { roles: ADMIN, label: "User Manual" },
   "search.admin": { roles: ADMIN, label: "Search index seed and status" },
   "staging.credentials": { roles: ADMIN, label: "Staging player credentials" },
-  // Players' and parents' own pages
+  // Players', parents' and partners' own pages
   "player.self": { roles: ["player"], label: "A player's own portal pages and APIs" },
   "parent.self": { roles: ["parent"], label: "A parent's own view of their children" },
+  "partner.self": { roles: ["partner"], label: "A placement partner's own pages and APIs (/partner)" },
 } as const satisfies Record<string, Rule>;
 
 export type Action = keyof typeof PERMISSIONS;

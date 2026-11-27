@@ -28,19 +28,20 @@ export const WELCOME_GUIDE_LABEL = "Welcome guide (PDF)";
  */
 /** Issue #177: the brand template (first-name headline, the intro as its line, one gold button); `whatsappUrl` is the footer's WhatsApp support link (SUPPORT_WHATSAPP). */
 /** Issue #307: `packNote` is a line about an attached Welcome Pack (the parent's set-password email after Funds received); the caller attaches the file. */
-export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; whatsappUrl?: string; packNote?: string }): Mail {
+/** `preheader` and `expiry` (issue #268): the partner invitation's own preview line and link-life note. Without them the player wording stays. */
+export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; whatsappUrl?: string; packNote?: string; preheader?: string; expiry?: string }): Mail {
   const name = bodyLine(input.firstName) || "there";
   const contact = bodyLine(input.contact ?? "");
   const greeting = `Hi ${name},`;
   const intro = input.intro ?? "Your FUTXPERFORM registration is approved. Activate your Player Portal and choose your own password.";
-  const expiry = input.newFlow
+  const expiry = input.expiry ?? (input.newFlow
     ? NEW_FLOW_EXPIRY_NOTE
-    : `This link works once and expires in ${input.hours ?? INVITE_HOURS} hours. If it has expired, ask the FUTXPERFORM team for a new one.`;
+    : `This link works once and expires in ${input.hours ?? INVITE_HOURS} hours. If it has expired, ask the FUTXPERFORM team for a new one.`);
   const button = input.newFlow ? SET_PASSWORD_BUTTON : PLAYER_INVITE_BUTTON;
   const help = contact ? `Questions? Contact us: ${contact}` : "Questions? Reply to the FUTXPERFORM team.";
   const never = "We never email passwords. If you did not expect this message, you can ignore it.";
   const html = brandEmailLayout({
-    preheader: input.intro ? "Set your password to open your Player Portal." : "Your registration is approved. Activate your Player Portal.",
+    preheader: input.preheader ?? (input.intro ? "Set your password to open your Player Portal." : "Your registration is approved. Activate your Player Portal."),
     logoUrl: emailLogoUrl(input.link), headline: name === "there" ? "Your FUTXPERFORM login is ready." : `${name}, your FUTXPERFORM login is ready.`, line: intro, whatsappUrl: input.whatsappUrl,
     blocks: [
       brandButton(input.link, button),

@@ -165,9 +165,10 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
   withdrawal: row => (row.kind === "cv" ? { title: "Uploaded CV deleted by the player", tone: "warning", href: playerHref(row) } : { title: "Highlight submission withdrawn by the player", tone: "warning", href: playerHref(row) }),
 };
 
-/** Who did it: the account's name (its email when it has none), "Player" for a player or parent account, "System" for no actor or an unknown one. */
+/** Who did it: the account's name (its email when it has none), "Player" for a player or parent account, "Partner" for a partner account (issue #268), "System" for no actor or an unknown one. */
 export function actorLabel(row: Pick<ActivityRow, "actorId" | "actorName" | "actorRole">): string {
   if (row.actorRole === "player" || row.actorRole === "parent") return "Player";
+  if (row.actorRole === "partner") return "Partner";
   if (!row.actorId) return "System";
   return row.actorName?.trim() || "System";
 }

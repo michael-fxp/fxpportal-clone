@@ -32,7 +32,7 @@ export function ResetPasswordForm({ acceptInvite = false, linkToken, invalidLink
       if (res.ok && token) {
         const result = await res.clone().json().catch(() => null) as { redirectTo?: string } | null;
         // A player lands on their portal, a parent on their page (plan 0109).
-        if (result?.redirectTo === "/player/home" || result?.redirectTo === "/parent") { location.assign(result.redirectTo); return; }
+        if (result?.redirectTo === "/player/home" || result?.redirectTo === "/parent" || result?.redirectTo === "/partner") { location.assign(result.redirectTo); return; }
       }
       // Plan 0109, Gap 3: an activation link that is used or expired answers "Invalid or expired link" with "Send me a new link".
       if (!res.ok && token && acceptInvite) { setExpired(true); setMessage(EXPIRED_COPY); return; }

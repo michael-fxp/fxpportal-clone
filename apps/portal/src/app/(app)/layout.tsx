@@ -34,10 +34,12 @@ export const dynamic = "force-dynamic";
 
 /** Signed-in frame: sidebar navigation for every page in this group. */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const current = await session({ allowParent: true });
+  const current = await session({ allowParent: true, allowPartner: true });
   if (!current?.user || current.user.status === "disabled") redirect("/login");
   // Plan 0109: a parent's only page is /parent (read only).
   if (can(current.user, "parent.self")) redirect("/parent");
+  // Issue #268: a placement partner's pages are under /partner only.
+  if (can(current.user, "partner.self")) redirect("/partner");
   if (current.user.mustChangePassword) redirect("/change-password");
   // Plan 0108, UI refresh: a new-flow player who has not accepted the terms, or who has not paid, sees the unpaid Home (issue #179) and the payment as step 1 inside the portal, in place of any page here;
   // the other steps, My profile and Settings are locked until the payment is sent.
