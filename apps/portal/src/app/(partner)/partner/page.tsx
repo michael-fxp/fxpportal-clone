@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Partner portal · FUTXPERFORM" };
 
 /**
  * Issue #268: a placement partner's landing page. Only a partner session reaches it (`allowPartner`, `partner.self`); anyone else goes to their own home.
- * Slice B: every player assigned to the partner, with the allow-listed fields only (`PartnerPlayer`). The opportunity form comes in slice C.
+ * Slice B: every player assigned to the partner, with the allow-listed fields only (`PartnerPlayer`). Slice C links to the opportunity form.
  */
 export default async function Partner() {
   const { user, env, partner } = await partnerPage();

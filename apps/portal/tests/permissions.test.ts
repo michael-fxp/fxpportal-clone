@@ -68,7 +68,7 @@ const EXPECTED: Record<Action, Person[]> = {
   "videos.edit": [...ADMINS, ...withHub("highlight_editors")],
   "messages.inbox": [...ADMINS, ...STAFF],
   "messages.announce": ADMINS,
-  "notifications.view": [...ADMINS, ...withHub("highlight_editors"), "player", "playerAllSettings"],
+  "notifications.view": [...ADMINS, ...withHub("highlight_editors"), ...withHub("recruitment"), "player", "playerAllSettings"],
   "partners.manage": ADMINS,
   "users.manage": ADMINS,
   "activity.view": ADMINS,

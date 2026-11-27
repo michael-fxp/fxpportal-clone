@@ -47,6 +47,17 @@ Spec: the Technical Writer's acceptance criteria and the owner and Senior Develo
 - Audit: `partner.cv_opened` and `partner.video_opened` (actor and affected = the partner account, metadata `{ ref }`), at most one per ref and kind every 10 minutes.
 - `tests/partner-portal.test.ts` plants email, phone, WhatsApp, guardian, contact id and file key values and checks none reach the page HTML, the page props (RSC payload) or any partner API answer.
 
-## PR C: opportunity form (next)
+## PR C: opportunity form (portal 0.79.0)
 
-`/partner/opportunities`, `partner_opportunities`, the admin "From partners" list.
+### Migration
+
+- `0082_partner_opportunities.sql` (additive): `partner_opportunities` (`partner_id` FK partners, `submitted_by`, `country`, `team` 1–80, `positions_json` 1–4 codes, `passport`, `kind`, `level_tier` with the `opportunities` lists, `offer` ≤200, `notes` ≤1000, `status` `submitted|published|declined`, `decline_reason` ≤500, `opportunity_id` FK opportunities, `decided_by`, `decided_at`, `created_at`), indexes on `(partner_id, created_at)` and `(status, created_at)`. Account ids carry no foreign key, so a later `account` rebuild needs no stash of this table. The Opportunities log keeps no team and no salary, so submissions have their own table.
+
+### App
+
+- `/partner/opportunities` (`partnerPage()`): the form (country, team, positions, passport, trial or signing, tier, offer, notes) and the partner's own submissions with their status (Under review, Published, Declined with the reason). Countries: the partner's countries when set, else any (owner decision 4); the server checks the same rule (`partnerOpportunitySchema`). The /partner home's Opportunities section links to it.
+- `GET|POST /api/partner/opportunities`: `partnerGate` (exported from `server/partner-portal.ts`: same origin, active login, `partner.self`, active partner record) and `requireSameOrigin` on POST. At most 20 submissions per partner a day (429). A submission notifies admins and Recruitment staff in-app (`notifications.view` now includes the Recruitment hub).
+- Opportunities log (`opportunities.manage`): "From partners" tagged "Partner: <name>". Publish opens the log's form prefilled (dated today; never the team or the offer); `PATCH /api/partner-opportunities/<id>` `{ action: "publish", opportunity }` inserts an open `opportunities` row in one batch with the status change, then runs the #267 alert as opening a staff row does. Decline asks for the reason the partner sees (`{ action: "decline", reason }`). A submission is decided once (409 after).
+- Audit: `partner.opportunity_submitted`, `partner.opportunity_published`, `partner.opportunity_declined` (affected = the partner account). The activity log lists each step once from `partner_opportunities` (source `partner_opportunity`, type Opportunities, /activity only).
+- Partners only ever see their own submissions: no staff name, no log id, no contact data.
+- Claims ledger and contact provenance stay out until the owner confirms them.

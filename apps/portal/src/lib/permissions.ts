@@ -64,7 +64,7 @@ export const PERMISSIONS = {
   // Team
   "messages.inbox": { roles: ["admin", "staff"], label: "Messages inbox and replies" },
   "messages.announce": { roles: ADMIN, label: "Announcements" },
-  "notifications.view": { roles: ["admin", "player"], staffHubs: ["highlight_editors"], label: "Notifications bell" },
+  "notifications.view": { roles: ["admin", "player"], staffHubs: ["highlight_editors", "recruitment"], label: "Notifications bell (Recruitment staff: new partner opportunities, issue #268)" },
   "partners.manage": { roles: ADMIN, label: "Partners" },
   "users.manage": { roles: ADMIN, label: "Users: invite, role, hubs, reviewer settings, sessions, passwords" },
   "activity.view": { roles: ADMIN, label: "Activity log" },

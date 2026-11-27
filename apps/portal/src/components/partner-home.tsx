@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Button, HomeGreeting, HomeSection, Item, ItemGroup, PlayerShell, StatusBadge, buttonClass } from "@fxp/design-system";
+import { Button, HomeGreeting, HomeSection, Icon, Item, ItemGroup, PlayerShell, StatusBadge, buttonClass } from "@fxp/design-system";
+import { PARTNER_OPPORTUNITIES_PATH } from "@/lib/partner-opportunities";
 import { PARTNER_COPY, partnerPlayerPath } from "@/lib/partner-portal";
 import type { PartnerPlayer } from "@/lib/partner-portal";
 
@@ -36,7 +37,7 @@ export function PartnerAssetBadges({ player }: { player: PartnerPlayer }) {
 
 /**
  * Issue #268, slice B: the partner's landing page. Every player assigned to the partner (owner decision 3), with the CV and video state, each opening its own page by
- * the assignment ref. The opportunity form (slice C) replaces the second section.
+ * the assignment ref. Slice C: the second section opens the opportunity form (/partner/opportunities).
  */
 export function PartnerHome({ name, players }: { name: string; players: PartnerPlayer[] }) {
   return (
@@ -57,7 +58,12 @@ export function PartnerHome({ name, players }: { name: string; players: PartnerP
           </div>
         ) : <p className="muted">{PARTNER_COPY.noPlayers}</p>}
       </HomeSection>
-      <HomeSection title={PARTNER_COPY.opportunitiesTitle}><p className="muted">{PARTNER_COPY.opportunitiesSoon}</p></HomeSection>
+      <HomeSection title={PARTNER_COPY.opportunitiesTitle}>
+        <div className="fxp-stack">
+          <p className="muted">{PARTNER_COPY.opportunitiesIntro}</p>
+          <p><Link className={buttonClass({ variant: "secondary", size: "small" })} href={PARTNER_OPPORTUNITIES_PATH}><Icon name="megaphone" size={16} /> {PARTNER_COPY.opportunitiesOpen}</Link></p>
+        </div>
+      </HomeSection>
       <p className="muted">{PARTNER_COPY.support}</p>
     </PartnerFrame>
   );

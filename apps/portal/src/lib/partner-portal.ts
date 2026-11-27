@@ -22,7 +22,8 @@ export const PARTNER_COPY = {
   level: "Level",
   unknown: "Not given",
   opportunitiesTitle: "Opportunities",
-  opportunitiesSoon: "Coming soon: a form to send us an opportunity at a club you work with.",
+  opportunitiesIntro: "Send us an opportunity at a club you work with, and follow its status.",
+  opportunitiesOpen: "Send an opportunity",
   support: "Questions? Contact the FUTXPERFORM team.",
   signOut: "Sign out",
 } as const;

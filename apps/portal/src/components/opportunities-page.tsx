@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, CheckboxGroup, DatePicker, Dropdown, FormField, Input, Modal, RecordDataTable, StatusBadge } from "@fxp/design-system";
+import { Alert, Button, Card, CheckboxGroup, DatePicker, Dropdown, FormField, Input, Item, ItemGroup, Modal, RecordDataTable, StatusBadge, Textarea } from "@fxp/design-system";
 import { LEVEL_OPTIONS } from "@/lib/registration";
 import { OPPORTUNITY_KINDS, OPPORTUNITY_POSITIONS_MAX, OPPORTUNITY_TEXT_MAX, PASSPORT_REQUIREMENTS, ageChip, looksLikeClub } from "@/lib/opportunities";
 import type { AdminRequestStatus, LiveOpportunity } from "@/lib/opportunities";
@@ -9,12 +9,18 @@ import type { AdminRequest, RequestQueue } from "@/server/opportunity-requests";
 import { COUNTRIES, countryName } from "@/lib/payment-plan";
 import { POSITION_OPTIONS, positionName } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
+import { PARTNER_DECLINE_MAX, PARTNER_STATUS_TONE, STAFF_STATUS_LABEL, submissionFacts } from "@/lib/partner-opportunities";
+import type { StaffPartnerSubmission } from "@/lib/partner-opportunities";
 
 type Draft = { country: string; levelTier: string; positions: string[]; kind: string; opportunityOn: string; passport: string; division: string; ageMin: string; ageMax: string; timing: string };
 const blank = (): Draft => ({ country: "", levelTier: "", positions: [], kind: "trial", opportunityOn: "", passport: "any", division: "", ageMin: "", ageMax: "", timing: "" });
 const draftOf = (row: LiveOpportunity): Draft => ({
   country: row.country, levelTier: row.levelTier, positions: row.positions, kind: row.kind, opportunityOn: row.opportunityOn, passport: row.passport,
   division: row.division ?? "", ageMin: row.ageMin === null ? "" : String(row.ageMin), ageMax: row.ageMax === null ? "" : String(row.ageMax), timing: row.timing ?? "",
+});
+/** Issue #268: Publish opens the log's own form prefilled from a partner's submission (dated today); the team and the offer are never copied. */
+export const draftFromPartner = (row: StaffPartnerSubmission, today: string): Draft => ({
+  ...blank(), country: row.country, levelTier: row.levelTier, positions: row.positions, kind: row.kind, passport: row.passport, opportunityOn: today,
 });
 const bodyOf = (draft: Draft) => ({ ...draft, ageMin: draft.ageMin.trim() || null, ageMax: draft.ageMax.trim() || null, division: draft.division.trim() || null, timing: draft.timing.trim() || null });
 const SET_LABEL: Record<AdminRequestStatus, string> = { sent_to_club: "Send to club", not_a_fit: "Not a fit", closed: "Close" };
@@ -47,9 +53,10 @@ export const requestBadgeText = (request: AdminRequest) =>
  * Issue #231: open or close a row (only open rows reach live players), the optional division, age range and timing, more than one position, a request count per row and
  * the request queue (Send to club, Not a fit, Close; each change notifies the player).
  */
-export function OpportunitiesPage({ initial, queue }: { initial: LiveOpportunity[]; queue: RequestQueue }) {
+export function OpportunitiesPage({ initial, queue, fromPartners = [] }: { initial: LiveOpportunity[]; queue: RequestQueue; fromPartners?: StaffPartnerSubmission[] }) {
   const router = useRouter();
-  const [editing, setEditing] = useState<{ id: string | null; draft: Draft } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  /** `partner`: the submission being published (issue #268); saving then publishes it instead of adding a row. */
+  const [editing, setEditing] = useState<{ id: string | null; draft: Draft; partner?: StaffPartnerSubmission } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [pageSize, setPageSize] = useState(50), [page, setPage] = useState(1);
   const pages = Math.max(1, Math.ceil(initial.length / pageSize)), rows = initial.slice((page - 1) * pageSize, page * pageSize);
   async function send(url: string, method: string, body: unknown) {
@@ -63,6 +70,10 @@ export function OpportunitiesPage({ initial, queue }: { initial: LiveOpportunity
   }
   async function save() {
     if (!editing) return;
+    if (editing.partner) {
+      if (await send(`/api/partner-opportunities/${editing.partner.id}`, "PATCH", { action: "publish", opportunity: bodyOf(editing.draft) })) setEditing(null);
+      return;
+    }
     if (await send(editing.id ? `/api/opportunities/${editing.id}` : "/api/opportunities", editing.id ? "PATCH" : "POST", bodyOf(editing.draft))) setEditing(null);
   }
   const set = (patch: Partial<Draft>) => setEditing(current => current && { ...current, draft: { ...current.draft, ...patch } });
@@ -93,11 +104,14 @@ export function OpportunitiesPage({ initial, queue }: { initial: LiveOpportunity
           <Button variant="clear" size="small" disabled={busy} onClick={() => void send(`/api/opportunities/${row.id}`, "PATCH", { archived: !row.archived })}>{row.archived ? "Restore" : "Archive"}</Button>
         </>} />
       {error && !editing && <Alert tone="error">{error}</Alert>}
+      <FromPartnersCard rows={fromPartners} busy={busy} onPublish={row => { setError(""); setEditing({ id: null, draft: draftFromPartner(row, new Date().toISOString().slice(0, 10)), partner: row }); }}
+        onDecline={async (row, reason) => send(`/api/partner-opportunities/${row.id}`, "PATCH", { action: "decline", reason })} error={editing ? "" : error} />
       <RequestQueueCard requests={queue.requests} busy={busy} onSet={(request, status) => void send(`/api/opportunity-requests/${request.id}`, "PATCH", { status })} />
       {editing && (
-        <Modal open onClose={() => setEditing(null)} title={editing.id ? "Edit opportunity" : "Add opportunity"}
-          footer={<><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button></>}>
+        <Modal open onClose={() => setEditing(null)} title={editing.partner ? `Publish: from ${editing.partner.partnerName}` : editing.id ? "Edit opportunity" : "Add opportunity"}
+          footer={<><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : editing.partner ? "Publish" : "Save"}</Button></>}>
           <div className="fxp-stack">
+            {editing.partner && <p className="muted">Publishing adds this row to the log as open, and alerts the live players it fits. The team ({editing.partner.team}) and the offer stay with the submission: never enter them here.</p>}
             <FormField label="Country" required><Dropdown name="country" options={COUNTRIES} placeholder="Choose a country" value={editing.draft.country} onChange={country => set({ country })} /></FormField>
             <FormField label="Level tier" required><Dropdown name="levelTier" options={LEVEL_OPTIONS} placeholder="Choose a tier" value={editing.draft.levelTier} onChange={levelTier => set({ levelTier })} /></FormField>
             <CheckboxGroup label={`Positions (up to ${OPPORTUNITY_POSITIONS_MAX})`} name="positions" required options={POSITION_OPTIONS} value={editing.draft.positions}
@@ -145,5 +159,57 @@ function RequestQueueCard({ requests, busy, onSet }: { requests: AdminRequest[];
         </ul>
       )}
     </Card>
+  );
+}
+
+/**
+ * Issue #268, slice C: opportunities placement partners sent, tagged "Partner: <name>". New ones first. Publish opens the log's form prefilled; Decline asks for the
+ * reason the partner sees. Each notice sits under its buttons.
+ */
+function FromPartnersCard({ rows, busy, onPublish, onDecline, error }: {
+  rows: StaffPartnerSubmission[]; busy: boolean; error: string; onPublish: (row: StaffPartnerSubmission) => void; onDecline: (row: StaffPartnerSubmission, reason: string) => Promise<boolean>;
+}) {
+  const [declining, setDeclining] = useState<{ row: StaffPartnerSubmission; reason: string } | null>(null), [problem, setProblem] = useState("");
+  async function confirmDecline() {
+    if (!declining) return;
+    if (!declining.reason.trim()) { setProblem("Enter the reason the partner will see."); return; }
+    if (await onDecline(declining.row, declining.reason.trim())) setDeclining(null);
+  }
+  return (
+    <div id="from-partners"><Card>
+      <h2 className="section-title">From partners</h2>
+      <p className="muted">Opportunities placement partners sent. Publish adds one to the log as open and alerts the players it fits; the team and the offer never reach a player. Decline tells the partner why.</p>
+      {rows.length === 0 ? <p className="muted">No opportunities from partners yet.</p> : (
+        <ItemGroup aria-label="From partners">
+          {rows.map(row => (
+            <Item key={row.id} variant="outline" icon="megaphone"
+              title={<>{row.team}{" "}<StatusBadge tone="info">{`Partner: ${row.partnerName}`}</StatusBadge>{" "}<StatusBadge tone={PARTNER_STATUS_TONE[row.status]}>{STAFF_STATUS_LABEL[row.status]}</StatusBadge></>}
+              description={<>
+                {submissionFacts(row)} · {row.createdAt.slice(0, 10)}
+                {row.offer && <><br />Offer: {row.offer}</>}
+                {row.notes && <><br />Notes: {row.notes}</>}
+                {row.status === "declined" && row.declineReason && <><br />Declined: {row.declineReason}</>}
+              </>}
+              actions={row.status === "submitted" ? <>
+                <Button size="small" icon="check" disabled={busy} onClick={() => onPublish(row)}>Publish</Button>
+                <Button variant="clear" size="small" disabled={busy} onClick={() => { setProblem(""); setDeclining({ row, reason: "" }); }}>Decline</Button>
+              </> : undefined} />
+          ))}
+        </ItemGroup>
+      )}
+      {error && !declining && <Alert tone="error">{error}</Alert>}
+      {declining && (
+        <Modal open onClose={() => setDeclining(null)} title={`Decline: from ${declining.row.partnerName}`}
+          footer={<><Button variant="secondary" onClick={() => setDeclining(null)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => void confirmDecline()}>{busy ? "Saving…" : "Decline"}</Button></>}>
+          <div className="fxp-stack">
+            <p className="muted">{declining.row.team} · {submissionFacts(declining.row)}</p>
+            <FormField label="Reason" required help={`The partner sees this. Up to ${PARTNER_DECLINE_MAX} characters.`}>
+              <Textarea name="reason" rows={3} maxLength={PARTNER_DECLINE_MAX} value={declining.reason} onChange={event => { setProblem(""); setDeclining({ ...declining, reason: event.target.value }); }} />
+            </FormField>
+            {(problem || error) && <Alert tone="error">{problem || error}</Alert>}
+          </div>
+        </Modal>
+      )}
+    </Card></div>
   );
 }

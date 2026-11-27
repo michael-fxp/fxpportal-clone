@@ -7,6 +7,7 @@ import { STAFF_MESSAGES_HREF, staffThreadHref } from "./messages";
 import { automaticStageTitle, isStage, isStageCause, stageName } from "./player-stage";
 import { preferredLabel } from "./player-windows";
 import { CHECKIN_EVENT_TITLE } from "./checkins";
+import { FROM_PARTNERS_HREF } from "./partner-opportunities";
 import { VIDEO_STATUS_LABEL } from "./video";
 import type { VideoStatus } from "./video";
 
@@ -58,7 +59,7 @@ export type ActivityRow = {
  * Messaging (#266: message, announcement), fixed prices (#257: price), privacy requests (#279: privacy) and player withdrawals (#163: withdrawal) came this way.
  */
 export type ActivitySourceKey = "plan" | "cv" | "video" | "stage" | "opportunity" | "contact" | "submission" | "decision" | "link" | "pause" | "resume" | "edit"
-  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin";
+  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin" | "partner_opportunity";
 
 /** One entry as the pages show it. `actor` is a name, "Player" or "System"; `href` the related page. */
 export type LogEntry = { id: string; at: string; type: ActivityType; title: string; tone: StatusTone; actor: string; href?: string; contactId: string | null; playerName: string | null };
@@ -160,6 +161,13 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     const late = row.kind === "answered" && row.detail.late === true ? " (late)" : "";
     const dates = row.kind === "hold_added" && text(row.detail.startsOn) ? `: ${text(row.detail.startsOn)} to ${text(row.detail.endsOn)}` : "";
     return { title: `${CHECKIN_EVENT_TITLE[row.kind] ?? `Check-in: ${kindLabel(row.kind).toLowerCase()}`}${late}${dates}`, tone, href: playerHref(row) };
+  },
+  // Issue #268: a partner's opportunity submission and its Publish or Decline (the decline reason stays on the Opportunities log).
+  partner_opportunity: row => {
+    const what = [text(row.detail.partner), text(row.detail.country)].filter(Boolean).join(", "), suffix = what ? ` (${what})` : "";
+    if (row.kind === "published") return { title: `Partner opportunity published${suffix}`, tone: "success", href: FROM_PARTNERS_HREF };
+    if (row.kind === "declined") return { title: `Partner opportunity declined${suffix}`, tone: "warning", href: FROM_PARTNERS_HREF };
+    return { title: `Opportunity sent by a partner${suffix}`, tone: "info", href: FROM_PARTNERS_HREF };
   },
   // Issue #163: the player deleted their uploaded CV or withdrew their highlight submission (its upload and status events are deleted with it).
   withdrawal: row => (row.kind === "cv" ? { title: "Uploaded CV deleted by the player", tone: "warning", href: playerHref(row) } : { title: "Highlight submission withdrawn by the player", tone: "warning", href: playerHref(row) }),

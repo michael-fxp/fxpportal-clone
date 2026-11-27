@@ -94,8 +94,8 @@ export async function partnerPlayer(env: RedactEnv, partnerId: string, ref: stri
 
 /* ---------- APIs ---------- */
 
-/** Same origin only; an active partner login with its password set; an active partner record. Else 403 or 401. */
-async function gate(request: Request, database: D1Database, user: PartnerSession): Promise<{ partnerId: string; accountId: string } | Response> {
+/** Same origin only; an active partner login with its password set; an active partner record. Else 403 or 401. Every partner API starts here (slices B and C). */
+export async function partnerGate(request: Request, database: D1Database, user: PartnerSession): Promise<{ partnerId: string; accountId: string } | Response> {
   if (["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "")) return json({ error: "Forbidden." }, 403);
   if (!user || user.status !== "active" || user.mustChangePassword) return json({ error: "Sign in required." }, 401);
   if (!can(user, "partner.self")) return json({ error: "Forbidden." }, 403);
@@ -116,7 +116,7 @@ async function auditOpen(deps: PartnerPortalDeps, accountId: string, action: "pa
 /** GET /api/partner/players: the partner's players (the allow-listed fields only). */
 export async function partnerPlayersRoute(request: Request, deps: PartnerPortalDeps, user: PartnerSession): Promise<Response> {
   try {
-    const allowed = await gate(request, deps.DB, user);
+    const allowed = await partnerGate(request, deps.DB, user);
     if (allowed instanceof Response) return allowed;
     return json({ players: await listPartnerPlayers(deps, allowed.partnerId) });
   } catch { log("partner_players_failed"); return json({ error: "Your players could not be loaded. Try again." }, 500); }
@@ -125,7 +125,7 @@ export async function partnerPlayersRoute(request: Request, deps: PartnerPortalD
 /** GET /api/partner/players/<ref>/cv: the confirmed contact-free copy (`partnerCv`) as "CV.pdf"; 404 for a ref that is not this partner's; 503 "CV not available". */
 export async function partnerCvRoute(request: Request, deps: PartnerPortalDeps, user: PartnerSession, ref: string): Promise<Response> {
   try {
-    const allowed = await gate(request, deps.DB, user);
+    const allowed = await partnerGate(request, deps.DB, user);
     if (allowed instanceof Response) return allowed;
     const row = await assignment(deps.DB, allowed.partnerId, ref);
     if (!row) return notFound();
@@ -140,7 +140,7 @@ export async function partnerCvRoute(request: Request, deps: PartnerPortalDeps, 
 /** GET /api/partner/players/<ref>/video: the newest finished final video from R2, with Range; 404 for a ref that is not this partner's or no video yet. */
 export async function partnerVideoRoute(request: Request, deps: PartnerPortalDeps, user: PartnerSession, ref: string): Promise<Response> {
   try {
-    const allowed = await gate(request, deps.DB, user);
+    const allowed = await partnerGate(request, deps.DB, user);
     if (allowed instanceof Response) return allowed;
     const row = await assignment(deps.DB, allowed.partnerId, ref);
     if (!row) return notFound();
