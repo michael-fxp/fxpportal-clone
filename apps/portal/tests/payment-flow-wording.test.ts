@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CARD_REASONS, REVOLUT_SAFETY_LINE, REVOLUT_TITLE, TROUBLE_LABEL, sentTickLabel } from "../src/lib/payment-plan";
 import { CLOSER_CARD_LINE, PAYMENT_CLAUSE, PLAYER_STATUS_TEXT, TERMS_OF_SERVICE, wordingProblems } from "../src/lib/payment-plan";
-import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterLines, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "../src/lib/payment-flow-mail";
+import { PLAYER_PACK_LINE, SETUP_INVITE_INTRO, WELCOME_PACK_SUBJECT, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterLines, letterMail, proofRejectedMail, reviewerAlertMail, welcomePackMail, youreInMail } from "../src/lib/payment-flow-mail";
 import { acceptanceLetterPdf } from "../src/server/acceptance-letter";
 import { PaymentScreenView } from "../src/components/payment-screen";
 import type { PaymentScreen } from "../src/server/payment-flow";
@@ -23,7 +23,8 @@ const letter = { playerName: "Test Player", package: "one_window", windows: "Win
 const texts = () => [
   ...letterLines({ ...letter, paymentOption: "full" }), ...letterLines({ ...letter, paymentOption: "split" }),
   ...[false, true].flatMap(copy => { const mail = letterMail({ ...letter, paymentOption: "split", to: "p@example.test", copy, baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html]; }),
-  ...[false, true].flatMap(copy => { const mail = youreInMail({ to: "p@example.test", playerName: "Test", copy, baseUrl: "https://portal.test", welcomePackUrl: "https://portal.test/welcome/x.pdf" }); return [mail.subject, mail.text, mail.html]; }),
+  ...[false, true].flatMap(copy => { const mail = youreInMail({ to: "p@example.test", playerName: "Test", copy, baseUrl: "https://portal.test", packAttached: !copy }); return [mail.subject, mail.text, mail.html]; }),
+  ...[false, true].flatMap(parent => { const mail = welcomePackMail({ to: "p@example.test", playerName: "Test", parent, baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html]; }),
   ...(() => { const mail = proofRejectedMail({ to: "p@example.test", playerName: "Test", reason: "Amount not found", baseUrl: "https://portal.test" }); return [mail.subject, mail.text]; })(),
   ...(["proof", "split"] as const).map(kind => reviewerAlertMail({ to: "a@example.test", kind, playerName: "Test", reviewUrl: "https://portal.test/approvals/x" }).text),
   ...Object.entries(PLAYER_STATUS_TEXT).filter(([status]) => !status.startsWith("card_")).map(([, text]) => text), ...TERMS_OF_SERVICE.filter(section => section.body !== PAYMENT_CLAUSE).flatMap(section => [section.title, section.body]), SETUP_INVITE_INTRO,
@@ -162,4 +163,14 @@ test("issue #300: the split \"You're in\" with the second payment has exactly on
   // "Pay the rest" (a short first payment) keeps its upload as the primary action.
   const rest = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "proof_uploaded", canUpload: true, amountStillDue: "€100.00" }), playerName: "Test" }));
   assert.match(rest, /<button(?=[^>]*type="submit")(?=[^>]*class="[^"]*\bbtn-primary\b)[^>]*>Upload proof of payment<\/button>/);
+});
+
+test("issue #307: no You're in email carries a Welcome Pack link; the payer copy never mentions the pack; the player's says it is attached only when it is", () => {
+  const base = { to: "p@example.test", playerName: "Test Player", baseUrl: "https://portal.test" };
+  for (const mail of [youreInMail({ ...base, copy: false, packAttached: true }), youreInMail({ ...base, copy: true }), youreInMail({ ...base, copy: false, parent: true, packAttached: true })])
+    assert.doesNotMatch(mail.text + mail.html, /\/welcome\/|Welcome Pack \(PDF\)/);
+  assert.doesNotMatch(youreInMail({ ...base, copy: true }).text, /Welcome Pack/);
+  assert.ok(youreInMail({ ...base, copy: false, packAttached: true }).text.includes(PLAYER_PACK_LINE));
+  assert.ok(!youreInMail({ ...base, copy: false }).text.includes(PLAYER_PACK_LINE));
+  assert.equal(welcomePackMail({ ...base, parent: false }).subject, WELCOME_PACK_SUBJECT);
 });

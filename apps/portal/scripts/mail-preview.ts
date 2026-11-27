@@ -16,7 +16,7 @@ import { paymentLinkMail } from "../src/lib/payment-link";
 import { playerInviteMail } from "../src/lib/player-invite-mail";
 import { staffAuthMail } from "../src/lib/staff-auth-mail";
 import { brandButton, brandEmailLayout, brandParagraph, emailSummaryCard } from "../src/lib/email-layout";
-import { cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, payerReminderMail, proofRejectedMail, youreInMail } from "../src/lib/payment-flow-mail";
+import { cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, payerReminderMail, proofRejectedMail, welcomePackMail, youreInMail } from "../src/lib/payment-flow-mail";
 
 const BASE = "http://localhost:3000", OUT = "/tmp/fxp-mail-preview";
 const token = "0123456789abcdef".repeat(4);
@@ -46,9 +46,11 @@ const files: [string, string][] = [
   ["acceptance-letter-split.html", letterMail({ ...letter, paymentOption: "split", splitFirstMinor: 125000, splitSecondMinor: 125000, to: "ana@example.test", copy: false, setPasswordUrl: invite }).html],
   ["acceptance-letter-parent.html", letterMail({ ...letter, to: "pat@example.test", copy: false, parent: true, setPasswordUrl: invite }).html],
   ["acceptance-letter-copy.html", letterMail({ ...letter, to: "payer@example.test", copy: true }).html],
-  ["youre-in.html", youreInMail({ to: "ana@example.test", playerName: "Ana Player", copy: false, baseUrl: BASE, welcomePackUrl: pdf, whatsappUrl }).html],
-  ["youre-in-parent.html", youreInMail({ to: "pat@example.test", playerName: "Ana Player", copy: false, parent: true, baseUrl: BASE, whatsappUrl }).html],
-  ["youre-in-copy.html", youreInMail({ to: "payer@example.test", playerName: "Ana Player", copy: true, baseUrl: BASE, welcomePackUrl: pdf, whatsappUrl }).html],
+  ["youre-in.html", youreInMail({ to: "ana@example.test", playerName: "Ana Player", copy: false, baseUrl: BASE, packAttached: true, whatsappUrl }).html],
+  ["youre-in-parent.html", youreInMail({ to: "pat@example.test", playerName: "Ana Player", copy: false, parent: true, packAttached: true, baseUrl: BASE, whatsappUrl }).html],
+  ["welcome-pack.html", welcomePackMail({ to: "ana@example.test", playerName: "Ana Player", parent: false, baseUrl: BASE, whatsappUrl }).html],
+  ["welcome-pack-parent.html", welcomePackMail({ to: "pat@example.test", playerName: "Ana Player", parent: true, baseUrl: BASE, whatsappUrl }).html],
+  ["youre-in-copy.html", youreInMail({ to: "payer@example.test", playerName: "Ana Player", copy: true, baseUrl: BASE, whatsappUrl }).html],
   ["proof-rejected.html", proofRejectedMail({ to: "ana@example.test", playerName: "Ana Player", reason: "The amount on the proof does not match.", baseUrl: BASE, whatsappUrl }).html],
   ["card-link.html", cardLinkMail({ to: "ana@example.test", playerName: "Ana Player", standardPrice: "€2,630.00", invoiceUrl: "https://shop.example/invoice", baseUrl: BASE, whatsappUrl }).html],
   ["card-declined.html", cardDeclinedMail({ to: "ana@example.test", playerName: "Ana Player", reason: "Use a Wise transfer.", baseUrl: BASE, whatsappUrl }).html],

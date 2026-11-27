@@ -18,7 +18,7 @@ import { STAFF_NO_INVOICE_OFF, STAFF_NO_INVOICE_ON, parentInviteLine } from "@/l
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-type Spot = "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
+type Spot = "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 
 /**
@@ -79,6 +79,17 @@ export function PaymentPlanReview({ initial, invoicing }: { initial: PlanReview;
       if (data.review) setReview(data.review);
       setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at: "login" } : { tone: "error", text: data.error || data.message || "The login link could not be sent. Try again.", at: "login" });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "login" }); }
+    finally { setBusy(false); }
+  }
+  // Issue #307: Resend Welcome Pack to the player or the parent (admins). The answer is the updated review.
+  async function resendPack(recipient: "player" | "parent") {
+    setBusy(true); setMessage(null);
+    try {
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/welcome-pack/resend`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recipient }) });
+      const data = await response.json().catch(() => ({})) as { review?: PlanReview; message?: string; error?: string };
+      if (data.review) setReview(data.review);
+      setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at: "welcomePack" } : { tone: "error", text: data.error || "The Welcome Pack could not be sent. Try again.", at: "welcomePack" });
+    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "welcomePack" }); }
     finally { setBusy(false); }
   }
   const accountStatus = (status: string | null) => status === "invited" ? "Invited, password not set yet" : status === "active" ? "Active" : status === "disabled" ? "Disabled" : "No login yet";
@@ -184,8 +195,32 @@ export function PaymentPlanReview({ initial, invoicing }: { initial: PlanReview;
         )}
         {review.welcomeFailedAt && (
           <Card>
-            <Alert tone="warning" title="Welcome not sent">The You&apos;re in email, the Welcome Pack or the WhatsApp request could not be sent after several tries ({when(review.welcomeFailedAt)}). Check the email address, the mail service and the Welcome Pack service, then retry.</Alert>
+            <Alert tone="warning" title="Welcome not sent">The You&apos;re in email or the WhatsApp request could not be sent after several tries ({when(review.welcomeFailedAt)}). Check the email address and the mail service, then retry.</Alert>
             {reviewer && <ActionStack notice={notice("welcome")}><Button variant="secondary" disabled={busy} onClick={() => void act({ action: "retry_welcome" }, "Welcome retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.", "welcome")}>Retry welcome</Button></ActionStack>}
+          </Card>
+        )}
+        {/* Issue #307: the Welcome Pack sends, the warning when one went without it, and Resend (admins, after Funds received). */}
+        {(review.welcomePack.sends.length > 0 || review.welcomePack.canResend) && (
+          <Card className="plan-welcome-pack">
+            <h2>Welcome Pack</h2>
+            {review.welcomePack.sends.length > 0 && (
+              <PropertyList aria-label="Welcome Pack sends" labelWidth={160}>
+                {review.welcomePack.sends.map((send, index) => (
+                  <PropertyRow key={index} label={`${send.recipient === "parent" ? "Parent" : "Player"} · ${send.kind === "resend" ? "resend" : send.kind === "parent_invite" ? "parent invite" : "welcome"}`}>
+                    {send.status === "attached" ? `Attached${send.versionLabel ? ` (version ${send.versionLabel})` : ""}` : "Not attached"} · {when(send.sentAt)}
+                  </PropertyRow>
+                ))}
+              </PropertyList>
+            )}
+            {review.welcomePack.missing && <Alert tone="warning" title="Welcome Pack not attached">{review.welcomePack.noVersion ? "No Welcome Pack is uploaded, so the welcome email went without it. Upload a version in Settings, then resend it." : "The welcome email went without the Welcome Pack. Resend it below."}</Alert>}
+            {review.welcomePack.canResend && (
+              <ActionStack notice={notice("welcomePack")}>
+                <ButtonGroup label="Resend Welcome Pack">
+                  <ButtonGroupItem disabled={busy} onClick={() => void resendPack("player")}>Resend Welcome Pack to the player</ButtonGroupItem>
+                  {review.welcomePack.parent && <ButtonGroupItem disabled={busy} onClick={() => void resendPack("parent")}>Resend Welcome Pack to the parent</ButtonGroupItem>}
+                </ButtonGroup>
+              </ActionStack>
+            )}
           </Card>
         )}
         {review.card && (

@@ -60,6 +60,7 @@ const EXPECTED: Record<Action, Person[]> = {
   "windowDates.manage": ADMINS,
   "results.manage": ADMINS,
   "lineLibrary.manage": ADMINS,
+  "welcomePack.manage": ADMINS,
   "videos.manage": ADMINS,
   "videos.edit": [...ADMINS, ...withHub("highlight_editors")],
   "messages.inbox": [...ADMINS, ...STAFF],

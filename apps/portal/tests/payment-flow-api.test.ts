@@ -211,7 +211,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const csv = await getExport(REVIEWER, "csv");
     assert.equal(csv.status, 200); assert.match(csv.headers.get("content-disposition") ?? "", /^attachment; filename="evidence-/);
     const text = await csv.text();
-    for (const kind of ["setup_saved", "account_created", "email_sent", "terms_accepted", "payment_screen_shown", "proof_uploaded", "proof_checked", "payment_recorded", "funds_received", "welcome_pack"]) assert.match(text, new RegExp(`,payment,${kind},`), kind);
+    for (const kind of ["setup_saved", "account_created", "email_sent", "terms_accepted", "payment_screen_shown", "proof_uploaded", "proof_checked", "payment_recorded", "funds_received", "welcome_pack_missing"]) assert.match(text, new RegExp(`,payment,${kind},`), kind);
     assert.match(text, new RegExp(TERMS_VERSION));
     const json = await (await getExport(REVIEWER, "json")).json() as { events: { kind: string; at: string }[] };
     assert.ok(json.events.every(event => event.at), "every event has a time");

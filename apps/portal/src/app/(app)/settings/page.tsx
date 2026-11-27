@@ -20,6 +20,8 @@ import { PrivacySettingsCard } from "@/components/privacy-settings-card";
 import { openDeletionRequest } from "@/server/privacy";
 import { can } from "@/lib/permissions";
 import { canWithSettings } from "@/server/permissions";
+import { WelcomePackCard } from "@/components/welcome-pack-card";
+import { listPackVersions } from "@/server/welcome-pack";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await refusePasswordInUrl("/settings", searchParams);
@@ -32,6 +34,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   // Issue #139: the "Play a sound" setting, for accounts with notifications only, read from D1 here.
   const sound = user && canUseNotifications(user) ? await readNotificationSound(await db(), user.id) : null;
   // Issue #279: the player's "Your data" card (download, deletion request) and whether a deletion request is already open.
+  // Issue #307: the Welcome Pack versions, for admins only (the API checks again).
+  const packs = user && user.status === "active" && can(user, "welcomePack.manage") ? await listPackVersions(await db()) : null;
   const privacy = user && can(user, "player.self") ? { requestedAt: (await openDeletionRequest(await db(), user.id))?.requested_at ?? null } : null;
   return (
     <div className="admin-grid">
@@ -49,6 +53,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </Card>
       {sound !== null && <NotificationSettingsCard initialSound={sound} />}
       {payment && <PaymentSettingsCard initial={payment} />}
+      {packs && <WelcomePackCard initial={packs} />}
       {privacy && <PrivacySettingsCard requestedAt={privacy.requestedAt} />}
       <SignInSessions />
       {/* Issue #171: the player frame has no account menu, so its Sign out is here. Staff sign out from their own shell. */}

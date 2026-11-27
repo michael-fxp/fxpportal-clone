@@ -33,6 +33,7 @@ import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardR
  *   Round 4, item 6: as activations: fewest attempts then oldest first, each attempt counted, given up after WELCOME_MAX_ATTEMPTS (`welcome_failed_at`, a `welcome_failed` event,
  *   a notice to the funds reviewers). Round 4, item 2: activation retries run in any new-flow status (a proof upload does not strand an unfinished setup).
  *   Round 4, item 5: a funds reviewer restarts a plan the job gave up on with "Retry setup emails" or "Retry welcome" at /approvals/[id].
+ *   Issue #307: a try that only waited for an unreadable Welcome Pack is not counted, for up to 60 minutes after Funds received; then the emails go without it.
  * - Issue #185: a player's reopen request at least 25 minutes old reopens the offer (`reopenOnRequest`); with this job every 15 minutes the real wait is 25 to 40 minutes.
  */
 export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number };
@@ -196,7 +197,7 @@ async function welcomeFailed(deps: FlowDeps, submissionId: string, at: string, a
   ]);
   if (results[0].meta.changes !== 1) return false;
   const plan = await loadPlan(database, submissionId), audience = await reviewers(database), name = (plan && nameOf(plan)) || "A player";
-  const body = reason === "no_contact" ? `${NO_CONTACT_BODY} Retry welcome on the registration.` : "The You're in email, the Welcome Pack or the WhatsApp request could not be sent after several tries. Check the email address, the mail service and the Welcome Pack service, then use Retry welcome on the registration.";
+  const body = reason === "no_contact" ? `${NO_CONTACT_BODY} Retry welcome on the registration.` : "The You're in email or the WhatsApp request could not be sent after several tries. Check the email address and the mail service, then use Retry welcome on the registration.";
   if (audience.length) await database.batch(audience.map(row => database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(), row.id, "payment_welcome_failed", `Welcome not sent for ${name}`, body, `/approvals/${submissionId}`, at)));
   else log("payment_flag_no_recipient");
@@ -383,6 +384,12 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         if (!attempt) continue;
         const result = await welcomeDelivery(deps, row.id);
         if (result === "done") { counts.welcomes++; continue; }
+        // Issue #307: a try that only waited for an unreadable Welcome Pack is not counted (the attempt is given back). With this job every 15 minutes the plan is tried at about
+        // 15, 30, 45 and 60 minutes after Funds received; from 60 minutes the emails go without the pack (welcome-pack.ts PACK_WAIT_MS), so the attempts cannot run out first.
+        if (result === "failed_pack_wait") {
+          await database.prepare("UPDATE payment_plans SET welcome_attempts = welcome_attempts - 1 WHERE submission_id = ? AND welcome_attempts > 0").bind(row.id).run();
+          continue;
+        }
         // Round 7, item 4: as activations, only a no-contact-only failure is given back; a mail or Welcome Pack failure keeps counting.
         if (result === "failed_no_contact" && await contactMissing(row.id)) {
           const back = await database.prepare("UPDATE payment_plans SET welcome_attempts = welcome_attempts - 1 WHERE submission_id = ? AND welcome_attempts > 0 RETURNING welcome_attempts").bind(row.id).first<{ welcome_attempts: number }>();

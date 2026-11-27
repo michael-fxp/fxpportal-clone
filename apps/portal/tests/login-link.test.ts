@@ -13,6 +13,8 @@ import { INVITE_HOURS, PARENT_INVITE_SUBJECT, playerInviteMail } from "../src/li
 import { NEW_LINK_ANSWER } from "../src/lib/login-link";
 import type { Mail } from "../src/lib/approval-notice";
 import { TEST_SECRET, applyMigrationFile, openPortalDb, sessionCookieFor } from "./portal-db";
+import { TEST_PACK, seedWelcomePack } from "./welcome-pack-fixtures";
+import { WELCOME_PACK_FILE_NAME } from "../src/lib/welcome-pack";
 
 /*
  * Plan 0109 (issue #152): the login goes out with the Acceptance Letter, links last 30 days (issue #172; 72 hours before), "Send me a new link", the approvals resend, the parent's own login and the parent's
@@ -247,20 +249,22 @@ test("payer equal to parent: one letter email to that address (the parent's) and
     const before = await invitations();
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(ID).run();
     await database.prepare("UPDATE payment_plans SET funds_received_at = ?, welcome_sent_at = NULL WHERE submission_id = ?").bind(new Date(NOW).toISOString(), ID).run();
-    const pdf = new TextEncoder().encode("%PDF-1.4 welcome pack bytes");
-    const packId = "0123456789abcdef0123456789abcdef";
-    await files.put(`welcome/${packId}.pdf`, pdf);
+    // Issue #307: the uploaded Welcome Pack; the first bucket read fails (the wait is not over, so the emails wait for a retry).
+    await seedWelcomePack(database, files);
     let reads = 0;
-    const withPack: FlowDeps = { ...flow, welcomePdf: async () => `${ORIGIN}/welcome/${packId}.pdf`, files: { get: async (key: string) => (++reads === 1 ? null : files.get(key)) } as unknown as R2Bucket };
+    const withPack: FlowDeps = { ...flow, files: { get: async (key: string) => (++reads === 1 ? null : files.get(key)) } as unknown as R2Bucket };
     sent.length = 0;
-    assert.equal(await quietly(() => welcome(withPack, ID)), false, "the first bucket read fails: the parent's step only");
-    assert.deepEqual(sent.map(mail => mail.to), [PLAYER_EMAIL]);
+    assert.equal(await quietly(() => welcome(withPack, ID)), false, "the first bucket read fails: nothing that carries the pack goes");
+    assert.deepEqual(sent.map(mail => mail.to), []);
     assert.equal(await quietly(() => welcome(withPack, ID)), true);
     const player = sent.find(mail => mail.to === PLAYER_EMAIL)!, parent = sent.find(mail => mail.to === "pat@example.test")!;
     assert.equal(sent.filter(mail => mail.to === PLAYER_EMAIL).length, 1, "the player is not sent twice");
     assert.equal(player.subject, YOURE_IN_SUBJECT); assert.ok(player.text.includes(YOURE_IN_WELCOME)); assert.ok(player.text.includes(`${START_PROFILE_BUTTON}: ${ORIGIN}${START_PROFILE_PATH}`)); assert.doesNotMatch(player.text, /Step 1/);
+    assert.deepEqual(player.attachments?.map(file => file.filename), [WELCOME_PACK_FILE_NAME], "the player's email carries the pack");
     assert.match(parent.text, new RegExp(PARENT_PACK_LINE));
-    assert.equal(Buffer.from(parent.attachments![0]!.content, "base64").toString("latin1"), Buffer.from(pdf).toString("latin1"), "the stored PDF bytes");
+    assert.deepEqual(parent.attachments?.map(file => file.filename), [WELCOME_PACK_FILE_NAME]);
+    assert.equal(Buffer.from(parent.attachments![0]!.content, "base64").toString("latin1"), Buffer.from(TEST_PACK).toString("latin1"), "the stored PDF bytes");
+    assert.deepEqual((await database.prepare("SELECT recipient || ':' || kind || ':' || status AS v FROM welcome_pack_sends WHERE submission_id = ? ORDER BY recipient").bind(ID).all<{ v: string }>()).results.map(row => row.v), ["parent:welcome:attached", "player:welcome:attached"]);
     assert.ok(!sent.some(mail => mail.subject.endsWith("(copy)")), "payer = parent: one email to that address");
     assert.equal(await invitations(), before, "no new invitation at Funds received");
   } finally { await proxy.dispose(); }

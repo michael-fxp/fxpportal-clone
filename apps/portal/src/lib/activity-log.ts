@@ -57,7 +57,7 @@ export type ActivityRow = {
  * Messaging (#266: message, announcement), fixed prices (#257: price), privacy requests (#279: privacy) and player withdrawals (#163: withdrawal) came this way.
  */
 export type ActivitySourceKey = "plan" | "cv" | "video" | "stage" | "opportunity" | "contact" | "submission" | "decision" | "link" | "pause" | "resume" | "edit"
-  | "message" | "announcement" | "price" | "privacy" | "withdrawal";
+  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack";
 
 /** One entry as the pages show it. `actor` is a name, "Player" or "System"; `href` the related page. */
 export type LogEntry = { id: string; at: string; type: ActivityType; title: string; tone: StatusTone; actor: string; href?: string; contactId: string | null; playerName: string | null };
@@ -89,6 +89,9 @@ function planTitle(row: ActivityRow): [string, StatusTone] {
   // Issue #141: an admin's Double Window dates, and the player's preferred next window.
   if (kind === "window_dates_set") return [`Window dates set: first window ends ${text(detail.firstWindowEndsOn) || "not set"}, program ends ${text(detail.programEndsOn) || "not set"}`, "info"];
   if (kind === "window_preferred") return [`Preferred next window: ${preferredLabel(text(detail.window))}`, "info"];
+  // Issue #307: the Welcome Pack on the welcome emails.
+  if (kind === "welcome_pack_missing") return ["Welcome Pack not attached", "warning"];
+  if (kind === "welcome_pack_resent") return [`Welcome Pack resent to the ${detail.recipient === "parent" ? "parent" : "player"}`, "info"];
   if (kind === "vat_decided") return [`VAT decided: ${detail.decision === "vat" ? "VAT" : "no VAT"}`, "info"];
   if (/cleared/.test(kind)) return [kindLabel(kind), "success"];
   if (/fail|declin|refus|overdue|expired|reject/.test(kind)) return [kindLabel(kind), "danger"];
@@ -147,6 +150,8 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     const title = row.kind === "mode" ? `${currency} prices switched to ${row.detail.to === "fixed" ? "fixed" : "live rate"}` : `Fixed ${currency} price set${program ? `: ${program}` : ""}`;
     return { title, tone: "info", href: "/price-book" };
   },
+  // Issue #307: an admin uploaded a Welcome Pack version.
+  welcome_pack: row => ({ title: `Welcome Pack v${text(row.detail.label) || "?"} uploaded`, tone: "info", href: "/settings" }),
   privacy: row => (row.kind === "anonymised" ? { title: "Personal data anonymised", tone: "warning", href: "/privacy-requests" } : { title: "Data deletion requested", tone: "warning", href: "/privacy-requests" }),
   // Issue #163: the player deleted their uploaded CV or withdrew their highlight submission (its upload and status events are deleted with it).
   withdrawal: row => (row.kind === "cv" ? { title: "Uploaded CV deleted by the player", tone: "warning", href: playerHref(row) } : { title: "Highlight submission withdrawn by the player", tone: "warning", href: playerHref(row) }),

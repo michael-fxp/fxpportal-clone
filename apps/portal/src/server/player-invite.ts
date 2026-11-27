@@ -73,7 +73,7 @@ export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUr
  * happened; throws only when the database fails. `hours` is the link's life (24 by default, the legacy flow; 72 for the new flow, plan 0109), `newFlow` the new-flow wording.
  * Staging (and any non-local run outside production) makes no invitation at all for an address the guard refuses or without mail settings; a local run always makes it and prints the link.
  */
-export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; onLink?: (href: string, invitationId: string) => void | Promise<void> }): Promise<InviteResult> {
+export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; onLink?: (href: string, invitationId: string) => void | Promise<void>; attachments?: { filename: string; content: string }[]; packNote?: string }): Promise<InviteResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, account.email);
   // Issue #188: a set-password email that is not sent is written to a new-flow player's evidence log, so the admin's email alert shows it.
   const problem = (kind: "email_skipped" | "email_failed", reason?: "not_configured" | "mail_guard") => logPlayerMailProblem(database, account.email, "set_password", kind, reason, new Date((deps.now ?? Date.now)()).toISOString());
@@ -96,7 +96,9 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
   }
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
-    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, whatsappUrl: deps.whatsappUrl }));
+    const mail = playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, whatsappUrl: deps.whatsappUrl, packNote: options.attachments?.length ? options.packNote : undefined });
+    // Issue #307: the parent's set-password email after Funds received carries the Welcome Pack (attachments given by the caller only).
+    await deps.mailer(options.attachments?.length ? { ...mail, attachments: options.attachments } : mail);
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");
     // Plan 0108 (owner decision 19 Nov 2026): the payment flow sends this same link by WhatsApp too. Only a link that is live (emailed, or printed locally) is handed out.
     // A failure to store the link must not revoke a link that was emailed: it is logged and the WhatsApp step finds no stored link.

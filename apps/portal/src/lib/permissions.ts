@@ -56,6 +56,7 @@ export const PERMISSIONS = {
   "windowDates.manage": { roles: ADMIN, label: "Window Dates" },
   "results.manage": { roles: ADMIN, label: "Results" },
   "lineLibrary.manage": { roles: ADMIN, label: "Line library" },
+  "welcomePack.manage": { roles: ADMIN, label: "Welcome Pack: upload a version, preview and download it, resend it to a player or parent" },
   // Videos
   "videos.manage": { roles: ADMIN, label: "Videos board, assign, check and review highlights" },
   "videos.edit": { roles: ADMIN, staffHubs: ["highlight_editors"], label: "Editing board (assigned highlights only)" },

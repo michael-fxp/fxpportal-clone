@@ -3,7 +3,6 @@ import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runti
 import { envValue } from "./runtime-env";
 import { newFlowEnabled } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
-import { createWelcomePdf } from "./welcome-pdf";
 import { createLetterPdf } from "./letter-pdf";
 import { ghlConfig } from "./ghl";
 import { supportWhatsappUrl } from "@/lib/email-layout";
@@ -14,7 +13,8 @@ import { appEnvironment } from "./environment";
 
 /**
  * The Worker's settings for the new payment flow (plan 0108). The mailer is the one every email goes through, so the mail guard applies (outside production only the Resend test inbox).
- * The Welcome Pack comes from the welcome-pdf Worker (service binding WELCOME_PDF). A settings problem can only cost an email, never a save.
+ * The Acceptance Letter PDF comes from the welcome-pdf Worker (service binding WELCOME_PDF); issue #307: the Welcome Pack is the admin's upload (welcome-pack.ts), read from
+ * PORTAL_FILES, not that Worker's /generate. A settings problem can only cost an email, never a save.
  */
 export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<FlowDeps> {
   const [{ env, ctx }, mailer, context, base, contact, zone, whatsapp] = await Promise.all([
@@ -24,7 +24,6 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
   const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
   return {
     database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila", whatsappUrl: supportWhatsappUrl(whatsapp), // Issue #177 email footer; issue #180 payment screen "Message us".
-    welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name),
     // Issue #152: the Acceptance Letter from the same Worker (POST /letter), as bytes.
     letterPdf: values => createLetterPdf(worker, values),
     defer: work => ctx.waitUntil(work),

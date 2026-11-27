@@ -1,5 +1,5 @@
 import type { Mail } from "./approval-notice";
-import { bodyLine, brandButton, brandEmailLayout, brandLink, brandNote, emailLogoUrl } from "./email-layout";
+import { bodyLine, brandButton, brandEmailLayout, brandLink, brandNote, brandParagraph, emailLogoUrl } from "./email-layout";
 
 /**
  * The approval email for a new player (plan 0067, from the design of plan 0059; look: plan 0069). Pure. It carries the first name, the one-time activation link and how long it lasts,
@@ -27,7 +27,8 @@ export const WELCOME_GUIDE_LABEL = "Welcome guide (PDF)";
  * password"; `subject` replaces the subject (the parent's own email).
  */
 /** Issue #177: the brand template (first-name headline, the intro as its line, one gold button); `whatsappUrl` is the footer's WhatsApp support link (SUPPORT_WHATSAPP). */
-export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; whatsappUrl?: string }): Mail {
+/** Issue #307: `packNote` is a line about an attached Welcome Pack (the parent's set-password email after Funds received); the caller attaches the file. */
+export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; whatsappUrl?: string; packNote?: string }): Mail {
   const name = bodyLine(input.firstName) || "there";
   const contact = bodyLine(input.contact ?? "");
   const greeting = `Hi ${name},`;
@@ -44,9 +45,10 @@ export function playerInviteMail(input: { to: string; firstName: string; link: s
     blocks: [
       brandButton(input.link, button),
       ...(input.welcomePdfUrl ? [brandLink(input.welcomePdfUrl, WELCOME_GUIDE_LABEL)] : []),
+      ...(input.packNote ? [brandParagraph(input.packNote)] : []),
       brandNote(expiry), brandNote(help), brandNote(never),
     ],
   });
-  const text = [greeting, intro, `${button}: ${input.link}`, ...(input.welcomePdfUrl ? [`${WELCOME_GUIDE_LABEL}: ${input.welcomePdfUrl}`] : []), expiry, help, never].join("\n\n");
+  const text = [greeting, intro, `${button}: ${input.link}`, ...(input.welcomePdfUrl ? [`${WELCOME_GUIDE_LABEL}: ${input.welcomePdfUrl}`] : []), ...(input.packNote ? [input.packNote] : []), expiry, help, never].join("\n\n");
   return { to: input.to, subject: input.subject ?? PLAYER_INVITE_SUBJECT, html, text };
 }

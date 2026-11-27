@@ -60,6 +60,9 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   { key: "price", playerTab: false, sql: `SELECT 'price-' || f.id, ${iso("f.at")}, 'price', f.action, 'payment', NULL, NULL, f.row_id, f.actor_id,
       json_object('currency', f.currency, 'to', CASE WHEN f.action = 'mode' AND json_valid(f.detail_json) THEN json_extract(f.detail_json, '$.to') END, 'program', (SELECT r.program FROM price_book_rows r WHERE r.id = f.row_id))
     FROM price_book_fixed_log f` },
+  // Issue #307: a Welcome Pack version uploaded in Settings. Not one player's: /activity only.
+  { key: "welcome_pack", playerTab: false, sql: `SELECT 'welcome-pack-' || v.id, ${iso("v.uploaded_at")}, 'welcome_pack', 'uploaded', 'contact', NULL, NULL, v.id, v.uploaded_by, json_object('label', v.version_label)
+    FROM welcome_pack_versions v` },
   // Issue #279: a deletion request and its anonymisation.
   { key: "privacy", playerTab: true, sql: `SELECT 'privacy-' || e.id, ${iso("e.at")}, 'privacy', e.kind, 'account', ${contactOfAccount("r.account_id")}, NULL, r.id, e.actor_account_id, '{}'
     FROM deletion_request_events e JOIN deletion_requests r ON r.id = e.request_id` },

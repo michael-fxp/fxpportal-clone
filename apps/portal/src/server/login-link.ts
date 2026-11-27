@@ -72,7 +72,8 @@ export async function getOrMintInvitation(deps: Pick<InviteDeps, "database" | "b
  * today's behaviour); "active": the password is already set (the public routes send the normal reset email instead); "ineligible": on hold, or a parent with no open registration.
  * `skipCooldown`: a staff resend (Users, approvals) or a parent setup. `actorId`: the staff member, for the evidence log (`invite_resent`, never the link).
  */
-export async function sendLoginLink(deps: InviteDeps, accountId: string, reason: LoginReason, options: { skipCooldown?: boolean; actorId?: string | null } = {}): Promise<SendLoginLinkResult> {
+/** Issue #307: `attachments` (and `packNote`) go on the set-password email only: the parent setup after Funds received passes the Welcome Pack. Every other caller passes none. */
+export async function sendLoginLink(deps: InviteDeps, accountId: string, reason: LoginReason, options: { skipCooldown?: boolean; actorId?: string | null; attachments?: { filename: string; content: string }[]; packNote?: string } = {}): Promise<SendLoginLinkResult> {
   const { database } = deps;
   const account = await database.prepare("SELECT id, role, status, name, email FROM account WHERE id = ?").bind(accountId).first<Account>();
   if (!account) return "not_found";
@@ -86,6 +87,7 @@ export async function sendLoginLink(deps: InviteDeps, accountId: string, reason:
     const result = await issueInvitation(deps, account, {
       withPdf: false, hours: NEW_FLOW_INVITE_HOURS, newFlow: true, intro: parent ? PARENT_INVITE_INTRO : SETUP_INVITE_INTRO, subject: parent ? PARENT_INVITE_SUBJECT : undefined,
       onLink: async (href, id) => { for (const submissionId of eligibility.submissionIds) await storeInviteLink(database, submissionId, href, id, eligibility.holder); },
+      ...(options.attachments?.length ? { attachments: options.attachments, packNote: options.packNote } : {}),
     });
     // Plan 0108, round 13 (unchanged): a player's new link also goes by WhatsApp, the same link (best effort, recorded as usual). Parents have no WhatsApp message.
     let whatsapp: string | undefined;

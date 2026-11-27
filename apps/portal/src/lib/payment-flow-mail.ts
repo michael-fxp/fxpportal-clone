@@ -110,39 +110,55 @@ export const NEXT_TWO_DAYS: readonly string[] = [
   "If we need anything from you, we message you on WhatsApp.",
 ];
 export const PARENT_PACK_LINE = "Your child's Welcome Pack is attached";
+export const PLAYER_PACK_LINE = "Your Welcome Pack is attached: read it before your first week.";
 /**
- * "You're in" at Funds received. `copy` is the separate payer's copy (Welcome Pack link). `parent` is the parent's version (Gap 7): the player's Welcome Pack is ATTACHED by the caller,
- * so it has no pack link. Issue #177: the player's own email is the welcome line, the next 2 business days and a "Start your profile" button; WhatsApp support is in the footer.
+ * "You're in" at Funds received. `copy` is the separate payer's copy: no Welcome Pack and no link (issue #307). `parent` is the parent's version (Gap 7). Issue #307: the pack is
+ * ATTACHED by the caller to the player's and the parent's emails (`packAttached`: the body says so); no email carries a pack link. Issue #177: the player's own email is the
+ * welcome line, the next 2 business days and a "Start your profile" button; WhatsApp support is in the footer.
  */
-export function youreInMail(input: { to: string; playerName: string; copy: boolean; baseUrl: string; welcomePackUrl?: string; parent?: boolean; whatsappUrl?: string }): Mail {
+export function youreInMail(input: { to: string; playerName: string; copy: boolean; baseUrl: string; packAttached?: boolean; parent?: boolean; whatsappUrl?: string }): Mail {
   const name = bodyLine(input.playerName) || "there";
   const whatsappUrl = input.whatsappUrl;
   if (input.parent) {
     const lead = `We received the payment for ${name}. ${name} is in, and the team starts work now.`;
-    const pack = `${PARENT_PACK_LINE}. Its steps are ${name}'s steps, so you can follow along.`;
+    const pack = input.packAttached ? [`${PARENT_PACK_LINE}. Its steps are ${name}'s steps, so you can follow along.`] : [];
     const page = new URL("/parent", input.baseUrl).href;
-    const html = brandEmailLayout({ preheader: "You're in. The team starts work now.", logoUrl: emailLogoUrl(page), headline: `${name} is in.`, line: lead, whatsappUrl, blocks: [brandParagraph(pack), brandButton(page, "Open your parent page")] });
-    return { to: input.to, subject: `${YOURE_IN_SUBJECT} (parent)`, html, text: [lead, pack, `Open your parent page: ${page}`].join("\n\n") };
+    const html = brandEmailLayout({ preheader: "You're in. The team starts work now.", logoUrl: emailLogoUrl(page), headline: `${name} is in.`, line: lead, whatsappUrl, blocks: [...pack.map(line => brandParagraph(line)), brandButton(page, "Open your parent page")] });
+    return { to: input.to, subject: `${YOURE_IN_SUBJECT} (parent)`, html, text: [lead, ...pack, `Open your parent page: ${page}`].join("\n\n") };
   }
-  const pack = input.welcomePackUrl ? [brandLink(input.welcomePackUrl, "Welcome Pack (PDF)")] : [];
-  const packText = input.welcomePackUrl ? [`Welcome Pack (PDF): ${input.welcomePackUrl}`] : [];
   if (input.copy) {
     const lead = `We received the payment for ${name}. ${name} is in, and the team starts work now.`;
     const next = "The player can sign in to the portal to follow each step.";
     const portal = new URL("/login", input.baseUrl).href;
-    const html = brandEmailLayout({ preheader: "You're in. The team starts work now.", logoUrl: emailLogoUrl(portal), headline: `${name} is in.`, line: lead, whatsappUrl, blocks: [brandParagraph(next), brandButton(portal, "Open the portal"), ...pack] });
-    return { to: input.to, subject: `${YOURE_IN_SUBJECT} (copy)`, html, text: [lead, next, `Open the portal: ${portal}`, ...packText].join("\n\n") };
+    const html = brandEmailLayout({ preheader: "You're in. The team starts work now.", logoUrl: emailLogoUrl(portal), headline: `${name} is in.`, line: lead, whatsappUrl, blocks: [brandParagraph(next), brandButton(portal, "Open the portal")] });
+    return { to: input.to, subject: `${YOURE_IN_SUBJECT} (copy)`, html, text: [lead, next, `Open the portal: ${portal}`].join("\n\n") };
   }
   const first = firstWord(input.playerName);
   const headline = first ? `${first}, you're in.` : "You're in.";
   const start = new URL(START_PROFILE_PATH, input.baseUrl).href;
+  const pack = input.packAttached ? [PLAYER_PACK_LINE] : [];
   const html = brandEmailLayout({
     preheader: YOURE_IN_WELCOME, logoUrl: emailLogoUrl(start), headline, line: YOURE_IN_WELCOME, whatsappUrl,
-    blocks: [emailStepList(NEXT_TWO_DAYS_TITLE, NEXT_TWO_DAYS), brandButton(start, START_PROFILE_BUTTON), ...pack],
+    blocks: [emailStepList(NEXT_TWO_DAYS_TITLE, NEXT_TWO_DAYS), brandButton(start, START_PROFILE_BUTTON), ...pack.map(line => brandParagraph(line))],
   });
-  const text = [headline, YOURE_IN_WELCOME, `${NEXT_TWO_DAYS_TITLE}:`, ...NEXT_TWO_DAYS.map((item, index) => `${index + 1}. ${item}`), `${START_PROFILE_BUTTON}: ${start}`, ...packText,
+  const text = [headline, YOURE_IN_WELCOME, `${NEXT_TWO_DAYS_TITLE}:`, ...NEXT_TWO_DAYS.map((item, index) => `${index + 1}. ${item}`), `${START_PROFILE_BUTTON}: ${start}`, ...pack,
     ...(whatsappUrl ? [`Questions? Message us on WhatsApp: ${whatsappUrl}`] : [])].join("\n\n");
   return { to: input.to, subject: YOURE_IN_SUBJECT, html, text };
+}
+
+export const WELCOME_PACK_SUBJECT = "Your FUTXPERFORM Welcome Pack";
+/**
+ * Issue #307: the short Welcome Pack email (the pack ATTACHED by the caller): an admin's Resend to the player or the parent, and a parent who already had a login when they were
+ * linked after Funds received (decision D4). No link to the pack.
+ */
+export function welcomePackMail(input: { to: string; playerName: string; parent: boolean; baseUrl: string; whatsappUrl?: string }): Mail {
+  const name = bodyLine(input.playerName) || "there", first = firstWord(input.playerName);
+  const page = new URL(input.parent ? "/parent" : "/login", input.baseUrl).href;
+  const lead = input.parent ? `${PARENT_PACK_LINE}. Its steps are ${name}'s steps, so you can follow along.` : PLAYER_PACK_LINE;
+  const button = input.parent ? "Open your parent page" : "Open the portal";
+  const headline = input.parent ? `${name}'s Welcome Pack` : first ? `${first}, your Welcome Pack` : "Your Welcome Pack";
+  const html = brandEmailLayout({ preheader: "Your FUTXPERFORM Welcome Pack is attached.", logoUrl: emailLogoUrl(page), headline, line: lead, whatsappUrl: input.whatsappUrl, blocks: [brandButton(page, button)] });
+  return { to: input.to, subject: WELCOME_PACK_SUBJECT, html, text: [headline, lead, `${button}: ${page}`, ...(input.whatsappUrl ? [`Questions? Message us on WhatsApp: ${input.whatsappUrl}`] : [])].join("\n\n") };
 }
 
 export const PROOF_REJECTED_SUBJECT = "We could not confirm your payment";

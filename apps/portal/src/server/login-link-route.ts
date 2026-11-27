@@ -36,7 +36,7 @@ export async function loginAction(request: Request, deps: FlowDeps, user: { id: 
     if (action !== "resend_player" && action !== "resend_parent" && action !== "invite_parent" && action !== "remove_parent") return json({ error: "Choose an action." }, 400);
     const plan = await loadPlan(deps.database, id);
     if (!plan) return json({ error: "Not found." }, 404);
-    const review = async (message: string, status = 200) => json({ message, review: await planReview(deps.database, id, { id: user.id, reviewer: await isFundsReviewer(deps.database, user.id), admin: true }) }, status);
+    const review = async (message: string, status = 200) => json({ message, review: await planReview(deps.database, id, { id: user.id, reviewer: await isFundsReviewer(deps.database, user.id), admin: true, welcomePack: can(user, "welcomePack.manage") }) }, status);
     // Issue #270: removing a link works on hold too (it only takes access away).
     if (action === "remove_parent") {
       if (!plan.parent_account_id) return json({ error: "No parent is linked." }, 409);
@@ -54,7 +54,11 @@ export async function loginAction(request: Request, deps: FlowDeps, user: { id: 
       const { outcome } = await setupParent(deps, id, user.id, entered);
       const text: Record<ParentSetupOutcome, string> = {
         letter_sent: "The parent's own letter email with their own login link is on its way.", link_sent: "The parent was linked and a new login link is on its way.",
-        linked: "The parent was linked. They already have a login, so no email was sent.", flagged: "The parent could not be linked. See the reason on this page.",
+        linked: "The parent was linked. They already have a login, so no email was sent.",
+        // Issue #307 (D4): an active parent linked after Funds received gets the Welcome Pack email once.
+        linked_pack_sent: "The parent was linked. They already have a login, so we sent them the Welcome Pack.",
+        linked_pack_no_version: "The parent was linked. They already have a login. No Welcome Pack is uploaded, so nothing was sent: upload one in Settings, then use Resend Welcome Pack.",
+        linked_pack_not_sent: "The parent was linked. They already have a login, but the Welcome Pack email could not be sent. Use Resend Welcome Pack to try again.", flagged: "The parent could not be linked. See the reason on this page.",
         flag_off: "The new payment flow is off, so no parent login was made.", no_guardian: "This registration has no parent email.", failed: "The email could not be sent. Try again.",
         held: "A login link is being sent to this parent right now. Try again in a few minutes.",
       };

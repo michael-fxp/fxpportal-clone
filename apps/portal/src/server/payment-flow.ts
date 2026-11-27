@@ -12,7 +12,7 @@ import {
   publicCode, quoteMinor, rateOk, fixedQuotesOf, receivedEurMinor, revolutTagOk, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
-import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, packageUpgradedMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
+import { PARENT_PACK_LINE, SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, packageUpgradedMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
 import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
@@ -54,7 +54,8 @@ import { laterWindow, pathwayView, windowLabel, windowsText } from "@/lib/pathwa
 import type { PathwayView, PlanPathwayRow } from "@/lib/pathway";
 import type { GoalsView, PlayerGoals, PlayerGoalsRow } from "@/lib/player-goals";
 import { journeyAssets } from "./journey-assets";
-import { WELCOME_DOWNLOAD_NAME, welcomeKey } from "@/lib/welcome-link";
+import { claimPackSend, currentPackVersion, hadAutomaticPack, packMissingAlert, packSends, packWaitOver, readCurrentPack, sendWithPack } from "./welcome-pack";
+import type { PackSendView, PackState } from "./welcome-pack";
 import type { CvStoredStatus } from "@/lib/cv";
 import type { VideoStatus } from "@/lib/video";
 import type { ProviderAnswer } from "./zoho-books";
@@ -91,8 +92,6 @@ export type FlowDeps = {
   whatsappUrl?: string;
   /** Issue #152: the Acceptance Letter PDF from the welcome-pdf Worker (POST /letter), or undefined when it could not be made. Never throws. Without it: the plain letter. */
   letterPdf?: (values: LetterValues) => Promise<Uint8Array | undefined>;
-  /** Makes the Welcome Pack and returns its link (welcome-pdf Worker). Never throws. */
-  welcomePdf?: (playerEmail: string, recipientName: string) => Promise<string | undefined>;
   now?: () => number;
   newId?: () => string;
   /** Finishes background work after the response (`ctx.waitUntil`). Without it the handler waits. */
@@ -360,8 +359,9 @@ export function sendSteps(database: D1Database, prefix: string, submissionId: st
   // The claim token: the time (for the lease) and a nonce, so only this call completes or releases its own claim.
   const at = `${iso(nowMs)}#${crypto.randomUUID()}`, lease = iso(nowMs - SEND_LEASE_MS), keys: string[] = [];
   // Review round 7, item 4: which failures this call saw. `noContactOnly` is true only when every failed step was a WhatsApp request that found no GHL contact.
-  const state = { complete: true, failed: 0, noContact: 0, held: 0 };
-  const run = async (step: string, work: () => Promise<boolean | "no_contact">) => {
+  // Issue #307: `packWait` counts the steps that waited for an unreadable Welcome Pack (before the 60 minutes are over); `packWaitOnly` is true when those were the only failures.
+  const state = { complete: true, failed: 0, noContact: 0, held: 0, packWait: 0 };
+  const run = async (step: string, work: () => Promise<boolean | "no_contact" | "pack_wait">) => {
     const key = `${prefix}:${step}:${submissionId}`;
     keys.push(key);
     const claimed = (await database.prepare(`INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?)
@@ -370,10 +370,10 @@ export function sendSteps(database: D1Database, prefix: string, submissionId: st
       if (!(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ? AND completed_at IS NOT NULL").bind(key).first())) { state.complete = false; state.held++; }
       return;
     }
-    let outcome: boolean | "no_contact" = false;
+    let outcome: boolean | "no_contact" | "pack_wait" = false;
     try { outcome = await work(); } catch { outcome = false; }
     const ok = outcome === true;
-    if (!ok) { state.failed++; if (outcome === "no_contact") state.noContact++; }
+    if (!ok) { state.failed++; if (outcome === "no_contact") state.noContact++; if (outcome === "pack_wait") state.packWait++; }
     if (ok) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ? AND sent_at = ?").bind(iso(nowMs), key, at).run();
     else {
       state.complete = false;
@@ -382,7 +382,8 @@ export function sendSteps(database: D1Database, prefix: string, submissionId: st
   };
   /** SQL true only when every step run so far is completed. No binds (the keys are inlined as quoted literals). */
   const allDoneSql = () => `(SELECT COUNT(*) FROM scheduled_sends WHERE completed_at IS NOT NULL AND key IN (${keys.map(key => `'${key.replaceAll("'", "''")}'`).join(",")})) = ${keys.length}`;
-  return { run, allDoneSql, get complete() { return state.complete; }, get noContactOnly() { return state.failed > 0 && state.failed === state.noContact && state.held === 0; } };
+  return { run, allDoneSql, get complete() { return state.complete; }, get noContactOnly() { return state.failed > 0 && state.failed === state.noContact && state.held === 0; },
+    get packWaitOnly() { return state.failed > 0 && state.failed === state.packWait && state.held === 0; } };
 }
 /** The new-flow statuses, as SQL. */
 export const FLOW_STATUSES_SQL = `(${PLAN_STATUSES.map(status => `'${status}'`).join(", ")})`;
@@ -646,7 +647,33 @@ export const inviteDepsOf = (deps: FlowDeps): InviteDeps => ({
   now: deps.now, newId: deps.newId, contact: deps.contact, ghl: deps.ghl, whatsappUrl: deps.whatsappUrl,
 });
 
-export type ParentSetupOutcome = "letter_sent" | "link_sent" | "linked" | "flagged" | "flag_off" | "no_guardian" | "failed" | "held";
+/**
+ * Issue #307, decision D4: the short Welcome Pack email to a parent already active when linked after Funds received, once per registration (`kind = 'parent_invite'`). No readable
+ * pack: no email, a `missing` row and the admins' notice. Never throws. Answers what happened, for the staff message: "not_due" (already had their automatic pack, or its
+ * missing row), "sent", "no_version" (none uploaded), or "not_sent" (the file could not be read, or the email was refused or failed).
+ */
+type ActiveParentPack = "not_due" | "sent" | "no_version" | "not_sent";
+async function activeParentPack(deps: FlowDeps, plan: PlanRow, email: string): Promise<ActiveParentPack> {
+  try {
+    // Once: a parent who already had their automatic pack (or its missing row) on this registration gets no second email.
+    if (await hadAutomaticPack(deps.database, plan.submission_id, "parent")) return "not_due";
+    const pack = await readCurrentPack(deps), name = nameOf(plan);
+    if (pack.state !== "ready") {
+      if (await claimPackSend(deps, { submissionId: plan.submission_id, recipient: "parent", kind: "parent_invite", status: "missing", versionId: pack.state === "none" ? null : pack.versionId })) await packMissingAlert(deps, plan.submission_id, name);
+      return pack.state === "none" ? "no_version" : "not_sent";
+    }
+    const sent: { outcome: Awaited<ReturnType<typeof sendLoggedResult>> } = { outcome: "failed" };
+    await sendWithPack(deps, { submissionId: plan.submission_id, recipient: "parent", kind: "parent_invite", pack, waitOver: true },
+      async attachments => (sent.outcome = await sendLoggedResult(deps, plan.submission_id, "parent", { ...welcomePackMail({ to: email, playerName: name, parent: true, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), attachments }, "welcome_pack_parent")));
+    return sent.outcome === "sent" ? "sent" : "not_sent";
+  } catch { log("payment_parent_pack_failed"); return "not_sent"; }
+}
+
+/**
+ * Issue #307: `linked_pack_sent`, `linked_pack_no_version` and `linked_pack_not_sent` are an active parent linked after Funds received (decision D4): the Welcome Pack email went,
+ * no version is uploaded, or it could not go. `linked` is an active parent with no pack email due (before Funds received, or already sent).
+ */
+export type ParentSetupOutcome = "letter_sent" | "link_sent" | "linked" | "linked_pack_sent" | "linked_pack_no_version" | "linked_pack_not_sent" | "flagged" | "flag_off" | "no_guardian" | "failed" | "held";
 /**
  * Plan 0109, Gap 5: the parent setup of one registration (at activation, and "Invite parent" on /approvals/[id]). `done` is false only when a retry may help (a failed or held send).
  * A refused or flagged parent is recorded (`parent_flagged`, the reason, no address) and done: retrying does not help. Feature switch off: no parent account is made.
@@ -665,11 +692,22 @@ export async function setupParent(deps: FlowDeps, submissionId: string, actorId:
   const parent = await ensureParentAccount(database, { submissionId, playerAccountId: plan.player_account_id, playerEmail: plan.player_email, guardian, newId: deps.newId });
   if (parent.kind === "refused") { await record(deps, submissionId, "parent_flagged", { reason: parent.reason, ...source }, actorId); return { done: true, outcome: "flagged" }; }
   await record(deps, submissionId, "parent_linked", { status: parent.kind, ...source }, actorId);
-  if (parent.kind === "active") return { done: true, outcome: "linked" };
+  if (parent.kind === "active") {
+    // Issue #307, decision D4: a parent who already has a login, linked after Funds received, gets the short Welcome Pack email once.
+    const pack = plan.funds_received_at ? await activeParentPack(deps, plan, parent.account.email) : "not_due";
+    return { done: true, outcome: pack === "sent" ? "linked_pack_sent" : pack === "no_version" ? "linked_pack_no_version" : pack === "not_sent" ? "linked_pack_not_sent" : "linked" };
+  }
   const inviteDeps = inviteDepsOf(deps);
   if (parent.kind === "invited" || plan.funds_received_at) {
     // Another child's parent (the old link may have expired), or a letter that may no longer go: a fresh link through the one policy.
-    const result = await sendLoginLink(inviteDeps, parent.account.id, "parent_setup", { skipCooldown: true, actorId });
+    // Issue #307: after Funds received the set-password email carries the Welcome Pack (once per registration, `kind = 'parent_invite'`). Without a readable pack it goes without
+    // one, a `missing` row is written and the admins are told.
+    let result: Awaited<ReturnType<typeof sendLoginLink>> = "failed";
+    const send = (attachments: { filename: string; content: string }[] = []) => sendLoginLink(inviteDeps, parent.account.id, "parent_setup", { skipCooldown: true, actorId, attachments, packNote: `${PARENT_PACK_LINE}.` });
+    if (plan.funds_received_at) {
+      const packed = await sendWithPack(deps, { submissionId, recipient: "parent", kind: "parent_invite", pack: await readCurrentPack(deps), waitOver: true }, async attachments => { result = await send(attachments); return result === "sent" ? "sent" : result === "failed" ? "failed" : "skipped"; });
+      if (packed !== "wait" && packed.missing) await packMissingAlert(deps, submissionId, nameOf(plan));
+    } else result = await send();
     const done = result === "in_progress" ? false : deps.environment === "production" ? result === "sent" : result !== "failed";
     return { done, outcome: result === "sent" || result === "not_sent" ? "link_sent" : result === "in_progress" ? "held" : done ? "linked" : "failed" };
   }
@@ -1260,6 +1298,11 @@ export type PlanReview = {
   goals: GoalsReview | null; canClearReview: boolean;
   /** Issue #223: the Pathway section the closer saved (null on a plan from before it). */
   pathway: PathwayView | null;
+  /**
+   * Issue #307: the Welcome Pack sends of this registration (attached or missing), whether one went without the pack (`missing`, the warning), whether no version is uploaded at
+   * all (`noVersion`), and whether this viewer may resend (`canResend`: `welcomePack.manage`, after Funds received; `parent`: a parent is linked).
+   */
+  welcomePack: { sends: PackSendView[]; missing: boolean; noVersion: boolean; canResend: boolean; parent: boolean };
   login: {
     canSend: boolean;
     player: { status: string | null; canResend: boolean };
@@ -1285,7 +1328,7 @@ const cardView = (row: CardRow): CardRequestView => ({
 const openCard = (database: D1Database, id: string) => database.prepare("SELECT * FROM card_requests WHERE submission_id = ? AND closed_at IS NULL").bind(id).first<CardRow>();
 
 /** The review for a funds reviewer, or a read-only one for other admins and the closer who sent it (owner set). Null when not a new-flow record (or not the closer's own). */
-export async function planReview(database: D1Database, id: string, viewer: { id: string; reviewer: boolean; owner?: string; admin?: boolean }, clock: { nowMs?: number; zone?: string } = {}): Promise<PlanReview | null> {
+export async function planReview(database: D1Database, id: string, viewer: { id: string; reviewer: boolean; owner?: string; admin?: boolean; welcomePack?: boolean }, clock: { nowMs?: number; zone?: string } = {}): Promise<PlanReview | null> {
   if (!ID.test(id)) return null;
   const plan = await loadPlan(database, id);
   if (!plan || (viewer.owner && plan.submitted_by_user_id !== viewer.owner)) return null;
@@ -1306,6 +1349,9 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   const onboarding = await onboardStateForSubmission(database, id, clock.zone ?? "UTC", clock.nowMs ?? Date.now()).catch(() => { log("onboard_state_failed"); return null; });
   const login = await loginView(database, plan, viewer.admin ?? viewer.reviewer, events);
   const goals = await loadGoalsView(database, id), pathway = await loadPathwayView(database, id);
+  const [sends, packVersion] = await Promise.all([packSends(database, id), currentPackVersion(database)]);
+  const welcomePack = { sends, missing: (["player", "parent"] as const).some(who => sends.some(row => row.recipient === who && row.status === "missing") && !sends.some(row => row.recipient === who && row.status === "attached")), noVersion: !packVersion,
+    canResend: !!viewer.welcomePack && !!plan.funds_received_at, parent: !!plan.parent_account_id };
   const logged = events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; });
   const due = dueOf(plan, 1);
   // Review round 2, item 9: in Card link sent only card parts count toward the first payment.
@@ -1353,7 +1399,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     secondOverdue: secondPaymentOverdue({ second: second ? { dueOn: second.dueOn, recorded: !!second.recordedAt } : null }, today), clubOutreachStartedAt: plan.club_outreach_started_at,
     onboardingOverdue: !!onboarding?.overdue, dueDateRequest, canActDueDate: viewer.reviewer && dueDateRequest?.status === "open" && !!second && !second.recordedAt,
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at, welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
-    ...assets, login, goals, pathway, canClearReview: (!!viewer.admin || viewer.reviewer) && !!goals?.needsReview, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
+    ...assets, login, welcomePack, goals, pathway, canClearReview: (!!viewer.admin || viewer.reviewer) && !!goals?.needsReview, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
   };
 }
 
@@ -1436,7 +1482,7 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
         THEN (SELECT MIN(received_on) FROM plan_payments WHERE submission_id = ? AND seq = 1 AND rejected_at IS NULL AND recorded_at IS NOT NULL${cardOnly ? " AND method = 'card'" : ""}) ELSE NULL END, updated_at = ?
       WHERE submission_id = ? AND funds_received_at IS NULL AND ${claimed}`).bind(id, dueOf(plan, 1), id, at, id, eventId);
     const clock = { nowMs: (deps.now ?? Date.now)(), zone: deps.zone };
-    const review = async () => json({ ok: true, review: await planReview(database, id, { id: actor, reviewer: true }, clock) });
+    const review = async () => json({ ok: true, review: await planReview(database, id, { id: actor, reviewer: true, welcomePack: true }, clock) });
     /**
      * Issue #178: "I paid in full" is undone when its first payment goes back to nothing (a rejected proof, a voided part): nothing recorded and no proof waiting. The split
      * comes back (the second payment, its date and reminders apply again). Runs after the claim and the payment update.
@@ -1637,7 +1683,7 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
       if (results[0].meta.changes !== 1) return stale();
       // Issue #176: a second payment is a confirmed receipt at once (the first waits for Funds received): its invoice.
       if (seq >= 2) await later(deps, processInvoices(deps, id));
-      return json({ ok: true, review: (await planReview(database, id, { id: actor, reviewer: true }, clock)), ...(shortBy && quote !== undefined ? { shortOfQuote: moneyMinor(shortBy, currency), quote: moneyMinor(quote, currency) } : {}) });
+      return json({ ok: true, review: (await planReview(database, id, { id: actor, reviewer: true, welcomePack: true }, clock)), ...(shortBy && quote !== undefined ? { shortOfQuote: moneyMinor(shortBy, currency), quote: moneyMinor(quote, currency) } : {}) });
     }
     if (body.action === "retry_invoice") {
       // Issue #176: the job gave up on this invoice (INVOICE_MAX_ATTEMPTS). The evidence row is the claim; the row is ready again with its tries reset, and is issued now.
@@ -2056,55 +2102,53 @@ export async function welcome(deps: FlowDeps, submissionId: string): Promise<boo
   return (await welcomeDelivery(deps, submissionId)) === "done";
 }
 
-/** `welcome` with the reason (round 7, item 4): "failed_no_contact" only when the WhatsApp request finding no GHL contact was the sole failed step. */
-export async function welcomeDelivery(deps: FlowDeps, submissionId: string): Promise<"done" | "failed" | "failed_no_contact"> {
+/**
+ * `welcome` with the reason (round 7, item 4): "failed_no_contact" only when the WhatsApp request finding no GHL contact was the sole failed step. Issue #307: "failed_pack_wait"
+ * only when the sole failures were emails waiting for an unreadable Welcome Pack (the job does not count that try).
+ *
+ * Issue #307 (plan 0114): the uploaded Welcome Pack (welcome-pack.ts), read when the step runs, is ATTACHED to the player's and the parent's emails as
+ * FUTXPERFORM-Welcome-Pack.pdf, at most once per recipient (`welcome_pack_sends`, partial unique index). The payer's copy and the WhatsApp request carry no pack and no link.
+ * No version uploaded: the emails go without it at once (decision D2). A version whose file cannot be read: the emails wait for the job's retries until 60 minutes after Funds
+ * received, then go without it. Either way a `missing` row per recipient, a `welcome_pack_missing` event and a notice to the admins (decision D3). The welcome-pdf Worker's
+ * /generate is no longer called here (decision D1).
+ */
+export async function welcomeDelivery(deps: FlowDeps, submissionId: string): Promise<"done" | "failed" | "failed_no_contact" | "failed_pack_wait"> {
   try {
     const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), database = deps.database;
     const plan = await loadPlan(database, submissionId);
-    if (!plan || !plan.funds_received_at || plan.welcome_sent_at) return "failed";
-    const name = nameOf(plan), steps = sendSteps(database, "welcome", submissionId, nowMs);
-    // The pack link is made once per attempt, only when a step that carries it is still open. Review round 4, item 1: the generator returns undefined on a failure; a step
-    // that carries the pack then fails (its key is released and the welcomes job retries it), so no email goes out without the pack. Without a generator (tests, no Worker
-    // binding) the steps go without a link.
-    let pack: string | undefined, packMade = false;
-    const packUrl = async () => {
-      if (!packMade) { packMade = true; pack = deps.welcomePdf ? await deps.welcomePdf(plan.player_email, name) : undefined; }
-      if (deps.welcomePdf && !pack) { log("payment_welcome_pack_failed"); throw new Error("welcome pack not made"); }
-      return pack;
+    if (!plan || !plan.funds_received_at) return "failed";
+    // Issue #307: the second payment of a split plan sends nothing (the stamp is set at the first Funds received).
+    if (plan.welcome_sent_at) return "failed";
+    const name = nameOf(plan), steps = sendSteps(database, "welcome", submissionId, nowMs), waitOver = packWaitOver(plan.funds_received_at, nowMs);
+    // The pack is read once per attempt, only when a step that carries it is still open.
+    let pack: PackState | undefined;
+    const currentPack = async () => (pack ??= await readCurrentPack(deps));
+    let missing = false;
+    const packStep = async (recipient: "player" | "parent", mail: (attached: boolean) => Mail, template: string): Promise<boolean | "pack_wait"> => {
+      const result = await sendWithPack(deps, { submissionId, recipient, kind: "welcome", pack: await currentPack(), waitOver },
+        attachments => sendLoggedResult(deps, submissionId, recipient, { ...mail(attachments.length > 0), ...(attachments.length ? { attachments } : {}) }, template));
+      if (result === "wait") { log("payment_welcome_pack_wait"); return "pack_wait"; }
+      if (result.missing) missing = true;
+      return result.ok;
     };
-    await steps.run("youre_in", async () => await sendLoggedResult(deps, submissionId, "player", youreInMail({ to: plan.player_email, playerName: name, copy: false, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl(), whatsappUrl: deps.whatsappUrl }), "youre_in") !== "failed");
-    // Plan 0109, Gap 7 (J10): the parent's "You're in" carries the player's Welcome Pack as an attachment, read from the private bucket by the pack's id. Its own step: a failed
-    // attachment retries the parent only. When the payer is the parent, that address gets one email, the parent's.
+    await steps.run("youre_in", () => packStep("player", attached => youreInMail({ to: plan.player_email, playerName: name, copy: false, baseUrl: deps.baseUrl, packAttached: attached, whatsappUrl: deps.whatsappUrl }), "youre_in"));
+    // Plan 0109, Gap 7 (J10): the parent's own "You're in", its own step: a failed send retries the parent only. When the payer is the parent, that address gets one email, the parent's.
     const parent = plan.parent_account_id ? await database.prepare("SELECT email FROM account WHERE id = ? AND role = 'parent' AND status <> 'disabled'").bind(plan.parent_account_id).first<{ email: string }>() : null;
     const payerIsParent = !!parent && parent.email.trim().toLowerCase() === plan.payer_email.trim().toLowerCase();
-    if (parent) await steps.run("youre_in_parent", async () => {
-      const attachments = await welcomePackAttachment(deps, await packUrl());
-      return await sendLoggedResult(deps, submissionId, "parent", { ...youreInMail({ to: parent.email, playerName: name, copy: false, parent: true, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), attachments }, "youre_in_parent") !== "failed";
-    });
-    if (payerIsSeparate(plan) && !payerIsParent) await steps.run("youre_in_copy", async () => await sendLoggedResult(deps, submissionId, "payer", youreInMail({ to: plan.payer_email, playerName: name, copy: true, baseUrl: deps.baseUrl, welcomePackUrl: await packUrl(), whatsappUrl: deps.whatsappUrl }), "youre_in_copy") !== "failed");
-    await steps.run("pack_event", async () => { await eventStatement(database, { submissionId, kind: "welcome_pack", at, detail: { made: !!(await packUrl()) }, newId: deps.newId }).run(); return true; });
-    await steps.run("whatsapp", async () => { const url = await packUrl(); return whatsappStep(await requestWhatsapp(deps, submissionId, "youre_in", { name, portalUrl: new URL("/login", deps.baseUrl).href, ...(url ? { welcomePackUrl: url } : {}) })); });
+    if (parent) await steps.run("youre_in_parent", () => packStep("parent", attached => youreInMail({ to: parent.email, playerName: name, copy: false, parent: true, packAttached: attached, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "youre_in_parent"));
+    if (payerIsSeparate(plan) && !payerIsParent) await steps.run("youre_in_copy", async () => await sendLoggedResult(deps, submissionId, "payer", youreInMail({ to: plan.payer_email, playerName: name, copy: true, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "youre_in_copy") !== "failed");
+    if (missing || await database.prepare("SELECT 1 FROM welcome_pack_sends WHERE submission_id = ? AND status = 'missing' AND kind = 'welcome'").bind(submissionId).first())
+      await steps.run("pack_missing", async () => { await packMissingAlert(deps, submissionId, name); return true; });
+    // Issue #307: the WhatsApp request carries no Welcome Pack link (#155 builds its message on this step).
+    await steps.run("whatsapp", async () => whatsappStep(await requestWhatsapp(deps, submissionId, "youre_in", { name, portalUrl: new URL("/login", deps.baseUrl).href })));
     if (plan.player_account_id) await steps.run("notice", async () => { await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), plan.player_account_id, "payment_funds_received", "You're in", "We received your payment. The team starts work now.", "/player/home", at).run(); return true; });
     if (plan.player_account_id && hasSecondPayment(plan)) await steps.run("notice_second", async () => { await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
       .bind(crypto.randomUUID(), plan.player_account_id, "payment_second", "Your second payment", "Your payment screen shows the due date and the bank details. Upload the proof there.", "/player/payment", at).run(); return true; });
-    if (!steps.complete) return steps.noContactOnly ? "failed_no_contact" : "failed";
+    if (!steps.complete) return steps.noContactOnly ? "failed_no_contact" : steps.packWaitOnly ? "failed_pack_wait" : "failed";
     const done = await database.prepare(`UPDATE payment_plans SET welcome_sent_at = ? WHERE submission_id = ? AND welcome_sent_at IS NULL AND funds_received_at IS NOT NULL AND ${steps.allDoneSql()}`).bind(at, submissionId).run();
     return done.meta.changes === 1 ? "done" : "failed";
   } catch { log("payment_welcome_failed"); return "failed"; }
-}
-
-/**
- * The Welcome Pack bytes as an email attachment (plan 0109, Gap 7): the welcome-pdf Worker stored the pack under `welcome/<id>.pdf` in PORTAL_FILES; the id is read from its link.
- * No pack (no generator: tests, a run without the Worker): no attachment. A pack whose bytes cannot be read throws, so the parent's step is retried.
- */
-export async function welcomePackAttachment(deps: Pick<FlowDeps, "files">, packUrl: string | undefined): Promise<{ filename: string; content: string }[]> {
-  if (!packUrl) return [];
-  const file = new URL(packUrl).pathname.split("/").pop() ?? "", key = welcomeKey(file);
-  if (!key || !deps.files) throw new Error("welcome pack not readable");
-  const object = await deps.files.get(key);
-  if (!object) throw new Error("welcome pack not found");
-  return [{ filename: WELCOME_DOWNLOAD_NAME, content: pdfBase64(new Uint8Array(await object.arrayBuffer())) }];
 }
 
 /** GET /api/approvals/[id]/plan/proof/[paymentId]: the stored proof for a funds reviewer, inline, private. */

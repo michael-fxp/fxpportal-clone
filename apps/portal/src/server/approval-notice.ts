@@ -33,6 +33,18 @@ export async function notifyApprovers(database: D1Database, mailer: Mailer | und
   } catch { log("approval_email_failed"); }
 }
 
+/**
+ * Issue #307: a mailer for local QA (MAIL_CAPTURE=on, local runs only; see approval-notice-runtime.ts). It sends nothing: the same recipient guard as `resendMailer`, then one
+ * log line with the subject and the attachment file names (never the body, the address or a link).
+ */
+export function captureMailer(environment: AppEnvironment, testRecipients: readonly string[], print: (line: string) => void = line => console.log(line)): Mailer {
+  if (environment === "production") throw new Error("The capture mailer is for local runs only.");
+  return async mail => {
+    if (!mailAllowed(environment, testRecipients, mail.to)) throw new MailRefusedError(environment);
+    print(JSON.stringify({ event: "local_mail_captured", subject: subjectPrefix(environment) + mail.subject, attachments: (mail.attachments ?? []).map(file => file.filename) }));
+  };
+}
+
 /** Resend's send-email endpoint. Only the status is ever looked at: the response body, which may echo the message, is not read or logged. */
 const RESEND_URL = "https://api.resend.com/emails";
 /**
