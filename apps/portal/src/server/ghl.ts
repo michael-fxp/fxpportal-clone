@@ -268,6 +268,17 @@ export async function searchContactsByPhone(config: GhlConfig, phone: string, li
     .map(contact => ({ id: contact.id, email: contact.email ?? "", firstName: contact.firstName ?? "", lastName: contact.lastName ?? "" }));
 }
 
+/**
+ * Issue #155 (part B): the IDs of every contact, of any type, whose primary phone has exactly these digits. Every page of GHL's fuzzy search is read (`searchComplete`: an
+ * incomplete read throws, never a partial answer), then only exact digit matches are kept. Read only. The phone is never logged.
+ */
+export async function contactIdsByExactPhone(config: GhlConfig, phone: string): Promise<string[]> {
+  const digits = phone.replace(/\D/g, "");
+  if (!digits) return [];
+  const contacts = await searchComplete(config, [], digits);
+  return contacts.filter(contact => (contact.phone ?? "").replace(/\D/g, "") === digits).map(contact => contact.id);
+}
+
 /** Issue #173 (5.1): one contact of any type (a lead), with the location's field list, for the registration prefill; undefined when GHL has no such contact. Read only. */
 export async function getLeadContact(config: GhlConfig, contactId: string): Promise<{ contact: GhlContact & { country?: string }; fields: GhlField[] } | undefined> {
   const fields = await getContactFields(config);

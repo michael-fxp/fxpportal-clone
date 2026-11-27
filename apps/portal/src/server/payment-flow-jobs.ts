@@ -2,8 +2,8 @@ import { addDays, euro, longDate, secondDueOn, todayIn } from "@/lib/payment-pla
 import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
 import { payerReminderMail, staffFlagMail, flagBody, FLAG_TITLE } from "@/lib/payment-flow-mail";
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
-import { ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
-import type { WhatsappTemplate } from "./payment-flow-contact";
+import { SEND, ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
+import type { WhatsappCheck, WhatsappResult, WhatsappTemplate } from "./payment-flow-contact";
 import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow, WhatsappGiveUp } from "./payment-flow";
 import { processInvoices } from "./invoices";
@@ -134,20 +134,86 @@ async function raiseFlag(deps: FlowDeps, plan: PlanRow, kind: FlagKind, at: stri
 const REMINDER_TEMPLATE: Record<ReminderKind, WhatsappTemplate> = {
   "1d": "reminder_1d", "3d": "reminder_3d", expiry: "reminder_expiry", second_7d: "second_reminder_7d", second_2d: "second_reminder_2d", second_due: "second_reminder_due",
 };
-/** The WhatsApp copy of a reminder. True when requested (or stubbed on purpose). */
-async function remindWhatsapp(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string) {
-  const result = await requestWhatsapp(deps, plan.submission_id, REMINDER_TEMPLATE[kind], { name: nameOf(plan), payerName: plan.payer_name, to: plan.payer_whatsapp, amount: euro(amountMinor), date: longDate(date), paymentUrl: new URL("/player/payment", deps.baseUrl).href }, { recipient: "payer" });
-  return result === "requested" || result === "stubbed";
+/**
+ * Issue #155 part B: what a reminder email said, recorded (internal `reminder_fingerprint` event, never in the review payload, the evidence export or the activity log) right
+ * after the email went. Its WhatsApp copy, first try or retry, is sent only while the plan still matches it. `payer` is a SHA-256 of the payer phone's digits (the number
+ * itself is not copied into the event); `mode` is the payment option and the card switch; `deadline` is the effective deadline in epoch seconds (1d, 3d, expiry) or the
+ * due date (second payment); `date` is the date the email named (the offer date, or the due date), so a date edit that leaves a timed deadline alone still ends the copy.
+ */
+type Fingerprint = { waKey: string; payer: string; amountMinor: number; mode: string; deadline: string; date: string };
+const FINGERPRINT = "reminder_fingerprint";
+const hex = (buffer: ArrayBuffer) => [...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+const payerHash = async (phone: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(phone.replace(/\D/g, ""))));
+const modeOf = (plan: Pick<PlanRow, "payment_option" | "paid_in_full_card">) => `${plan.payment_option}:${plan.paid_in_full_card ? 1 : 0}`;
+/** The reminder's WhatsApp key: `<email key>:wa`; the 1-day and 3-day copies also hold the deadline (`reminder:1d:<id>:<epoch>:wa`), their email key has none. */
+const waKeyOf = (kind: ReminderKind, key: string, deadline: string) => kind === "1d" || kind === "3d" ? `${key}:${deadline}:wa` : `${key}:wa`;
+async function fingerprintOf(database: D1Database, submissionId: string, waKey: string): Promise<Fingerprint | null> {
+  const row = await database.prepare(`SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = '${FINGERPRINT}' AND json_extract(detail_json, '$.waKey') = ? ORDER BY at DESC, rowid DESC LIMIT 1`)
+    .bind(submissionId, waKey).first<{ detail_json: string }>();
+  if (!row) return null;
+  try { const value = JSON.parse(row.detail_json) as Fingerprint; return typeof value.amountMinor === "number" && value.payer && value.mode && value.deadline && value.date ? value : null; } catch { return null; }
 }
+/** The second payment still owed for the instalment now payable (after partial recordings). */
+async function secondOwed(database: D1Database, plan: PlanRow): Promise<number> {
+  const seq = plan.next_seq ?? 2;
+  const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ?").bind(plan.submission_id, seq)
+    .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
+  return (plan.next_due_minor ?? plan.split_second_minor ?? 0) - recordedMinor(parts, seq);
+}
+const holds = async (database: D1Database, guard: Guard) => !!(await database.prepare(`SELECT 1 WHERE ${guard.sql}`).bind(...guard.binds).first());
+
+/**
+ * Issue #155 part B, the reminder rows of the pre-send check table, run with a fresh read and clock before the field write and again right before the tag add. Skips (closed for
+ * good, `whatsapp_skipped`): `unverified` (no fingerprint), `paid` (funds in, a proof waiting, or the status moved on), `expired`, `terms_changed` (deadline or due date, amount
+ * or mode, a card switch included), `payer_changed`.
+ */
+async function reminderCheck(deps: FlowDeps, submissionId: string, kind: ReminderKind, waKey: string): Promise<WhatsappCheck> {
+  const database = deps.database, fingerprint = await fingerprintOf(database, submissionId, waKey);
+  if (!fingerprint) return { skip: "unverified" };
+  const plan = await loadPlan(database, submissionId);
+  if (!plan) return { skip: "unverified" };
+  if (kind.startsWith("second_")) {
+    if (modeOf(plan) !== fingerprint.mode) return { skip: "terms_changed" };
+    if (!(await holds(database, secondGuard(submissionId)))) return { skip: "paid" };
+    if (secondDueOn(dueInput(plan)) !== fingerprint.deadline || await secondOwed(database, plan) !== fingerprint.amountMinor) return { skip: "terms_changed" };
+  } else {
+    if (!(await holds(database, unpaidGuard(submissionId, plan.offer_expires_on, plan.offer_deadline_at)))) return { skip: "paid" };
+    const nowMs = (deps.now ?? Date.now)();
+    if (deadlinePassed(plan, deps.zone, nowMs)) return { skip: "expired" };
+    if (deadlineKey(effectiveDeadlineMs(plan, deps.zone)) !== fingerprint.deadline || plan.offer_expires_on !== fingerprint.date || modeOf(plan) !== fingerprint.mode || dueOf(plan, 1) !== fingerprint.amountMinor) return { skip: "terms_changed" };
+  }
+  if (await payerHash(plan.payer_whatsapp) !== fingerprint.payer) return { skip: "payer_changed" };
+  return SEND;
+}
+
+/**
+ * The WhatsApp copy of a reminder, to the payer's own GHL contact (issue #155 part B), with the emailed amount and date. The second-payment copy names the absolute due date.
+ * Answers the request's result: `requested`, `stubbed` and `cancelled` close the `:wa` row.
+ */
+async function remindWhatsapp(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, waKey: string): Promise<WhatsappResult> {
+  const fingerprint = await fingerprintOf(deps.database, plan.submission_id, waKey);
+  const second = kind.startsWith("second_"), amount = fingerprint ? euro(fingerprint.amountMinor) : "";
+  const date = longDate(fingerprint?.date ?? (second ? "" : plan.offer_expires_on));
+  return requestWhatsapp(deps, plan.submission_id, REMINDER_TEMPLATE[kind], { name: nameOf(plan), payerName: plan.payer_name, to: plan.payer_whatsapp, amount, date, paymentUrl: new URL("/player/payment", deps.baseUrl).href },
+    { recipient: "payer", payerPhone: plan.payer_whatsapp, check: () => reminderCheck(deps, plan.submission_id, kind, waKey) });
+}
+const closesRow = (result: WhatsappResult) => result === "requested" || result === "stubbed" || result === "cancelled";
 /**
  * A reminder to the payer: email (logged with its text) and the WhatsApp request through GHL, then the `reminder_sent` event. Review round 8, item 4: the WhatsApp copy has its
- * own key (`<key>:wa`), completed only when the request went; a failed copy leaves the key open and the `whatsapp` job retries the copy alone (the email is never resent).
+ * own key (`<key>:wa`, for 1d and 3d `<key>:<epoch>:wa`), completed only when the request went or was skipped; a failed copy leaves the key open and the `whatsapp` job retries
+ * the copy alone (the email is never resent). Issue #155 part B: only an email that went gets a fingerprint and a `:wa` row; a failed or skipped email gets neither (a crash
+ * between the email and the row misses the WhatsApp, accepted). `deadline`: the effective deadline in epoch seconds, or the second payment's due date.
  */
-async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string, key: string, at: string) {
-  const database = deps.database, separate = payerIsSeparate(plan), deadline = kind.startsWith("second_") ? undefined : timedDeadlineDate(plan) ?? undefined;
-  await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline, whatsappUrl: deps.whatsappUrl }), `reminder_${kind}`);
-  await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(`${key}:wa`, at).run();
-  if (await remindWhatsapp(deps, plan, kind, amountMinor, date)) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, `${key}:wa`).run();
+async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string, key: string, at: string, deadline: string) {
+  const database = deps.database, separate = payerIsSeparate(plan), deadlineText = kind.startsWith("second_") ? undefined : timedDeadlineDate(plan) ?? undefined;
+  const sent = await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline: deadlineText, whatsappUrl: deps.whatsappUrl }), `reminder_${kind}`);
+  if (sent) {
+    const waKey = waKeyOf(kind, key, deadline);
+    const fingerprint: Fingerprint = { waKey, payer: await payerHash(plan.payer_whatsapp), amountMinor, mode: modeOf(plan), deadline, date };
+    await record(deps, plan.submission_id, FINGERPRINT, fingerprint);
+    await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(waKey, at).run();
+    if (closesRow(await remindWhatsapp(deps, plan, kind, waKey))) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, waKey).run();
+  }
   await record(deps, plan.submission_id, "reminder_sent", { kind, recipient: "payer", date });
 }
 /** Round 8, item 4: a reminder's WhatsApp copy is retried for this long after the reminder; then it is given up (`whatsapp_given_up` event). */
@@ -244,11 +310,11 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       const fired = async (prefix: string) => !row.offer_deadline_at && !!(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ?").bind(`${prefix}:${row.id}:${row.offer_expires_on}`).first());
       const expiryText = timedDeadlineDate(row) ?? undefined;
       if (!row.reminder_1d_at && nowMs >= sentAt + DAY && nowMs < sentAt + 3 * DAY
-        && await once(deps, `reminder:1d:${row.id}`, at, stamp("reminder_1d_at"), () => remind(deps, plan, "1d", amount, row.offer_expires_on, `reminder:1d:${row.id}`, at), guard)) counts.reminders++;
+        && await once(deps, `reminder:1d:${row.id}`, at, stamp("reminder_1d_at"), () => remind(deps, plan, "1d", amount, row.offer_expires_on, `reminder:1d:${row.id}`, at, epoch), guard)) counts.reminders++;
       if (!row.reminder_3d_at && nowMs >= sentAt + 3 * DAY
-        && await once(deps, `reminder:3d:${row.id}`, at, stamp("reminder_3d_at"), () => remind(deps, plan, "3d", amount, row.offer_expires_on, `reminder:3d:${row.id}`, at), guard)) counts.reminders++;
+        && await once(deps, `reminder:3d:${row.id}`, at, stamp("reminder_3d_at"), () => remind(deps, plan, "3d", amount, row.offer_expires_on, `reminder:3d:${row.id}`, at, epoch), guard)) counts.reminders++;
       if (lastDay && !(await fired("reminder:expiry")) && await once(deps, `reminder:expiry:${row.id}:${epoch}`, at, database.prepare("UPDATE payment_plans SET reminder_expiry_at = ? WHERE submission_id = ?").bind(at, row.id),
-        () => remind(deps, plan, "expiry", amount, row.offer_expires_on, `reminder:expiry:${row.id}:${epoch}`, at), guard)) counts.reminders++;
+        () => remind(deps, plan, "expiry", amount, row.offer_expires_on, `reminder:expiry:${row.id}:${epoch}`, at, epoch), guard)) counts.reminders++;
       if (lastDay && !(await fired("flag:closer")) && await once(deps, `flag:closer:${row.id}:${epoch}`, at, database.prepare("UPDATE payment_plans SET closer_flag_at = ? WHERE submission_id = ?").bind(at, row.id),
         () => raiseFlag(deps, plan, "closer", at, {}, { date: row.offer_expires_on, today, deadline: expiryText }), guard)) counts.closerFlags++;
     }
@@ -316,7 +382,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       if (!proofSent) {
         const kind: ReminderKind | null = today >= addDays(due, -7) && today < addDays(due, -2) ? "second_7d" : today >= addDays(due, -2) && today < due ? "second_2d" : today >= due && today < addDays(due, 4) ? "second_due" : null;
         const column = kind === "second_7d" ? "second_reminder_7d_at" : kind === "second_2d" ? "second_reminder_2d_at" : "second_reminder_due_at";
-        if (kind && !row[column as keyof typeof row] && await once(deps, `reminder:${kind}:${row.id}:${due}`, at, stamp(column), () => remind(deps, plan, kind, amount, due, `reminder:${kind}:${row.id}:${due}`, at), both(secondGuard(row.id), sameState(row.id, row.state)))) counts.secondReminders++;
+        if (kind && !row[column as keyof typeof row] && await once(deps, `reminder:${kind}:${row.id}:${due}`, at, stamp(column), () => remind(deps, plan, kind, amount, due, `reminder:${kind}:${row.id}:${due}`, at, due), both(secondGuard(row.id), sameState(row.id, row.state)))) counts.secondReminders++;
       }
       // Item 10: the overdue flag at 4 days. Stored for the club presentation and Apply features; cleared when the second payment is recorded in full.
       // Review round 2, item 3: the stamp is the claim and re-checks the balance in the same statement, so a payment recorded after this job read the row is never flagged.
@@ -411,49 +477,37 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     }
   });
 
-  // Round 8, item 4: reminder WhatsApp copies that failed (their `:wa` key is open and older than the lease). Only the copy is retried, and only while the reminder's own
-  // conditions still hold (the reminder's status guard plus the state snapshot read with the amount). The 1-day and 3-day copies name the current offer date;
-  // a copy for an expired offer or for a second due date that moved is closed. After WHATSAPP_RETRY_MS it is given up.
+  // Round 8, item 4: reminder WhatsApp copies that failed (their `:wa` key is open and older than the lease). Only the copy is retried, after WHATSAPP_RETRY_MS it is given up.
+  // Issue #155 part B: each try runs the reminder check (`reminderCheck`) against the fingerprint of the email it copies; a mismatch closes the copy as `whatsapp_skipped`.
   await job("whatsapp", async () => {
+    // Item 6: 1-day and 3-day copies from before part B (`reminder:1d:<id>:wa`, no deadline in the key, no fingerprint) cannot be proven current: closed once as given up.
+    // Rerunnable: only open rows are closed, and the event is written only by the run whose update closed the row.
+    const { results: stale } = await database.prepare(`SELECT key FROM scheduled_sends WHERE completed_at IS NULL AND (key LIKE 'reminder:1d:%:wa' OR key LIKE 'reminder:3d:%:wa')
+      AND length(key) - length(replace(key, ':', '')) = 3`).all<{ key: string }>();
+    for (const row of stale) {
+      const [, kind, id] = row.key.split(":") as [string, "1d" | "3d", string];
+      const closed = await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ? AND completed_at IS NULL").bind(at, row.key).run();
+      if (closed.meta.changes === 1) await record(deps, id, "whatsapp_given_up", { kind, template: REMINDER_TEMPLATE[kind], reason: "unverified_deadline" });
+    }
     const lease = new Date(nowMs - SEND_LEASE_MS).toISOString();
-    const { results } = await database.prepare(`SELECT w.key, w.sent_at, m.sent_at AS first_at FROM scheduled_sends w JOIN scheduled_sends m ON m.key = substr(w.key, 1, length(w.key) - 3)
+    // The join to the email key strips `:wa`, and for 1d and 3d also `:<epoch>` (their email key is `reminder:1d:<id>`; both prefixes are 12 characters).
+    const { results } = await database.prepare(`SELECT w.key, w.sent_at, m.sent_at AS first_at FROM scheduled_sends w JOIN scheduled_sends m ON m.key = CASE
+        WHEN w.key LIKE 'reminder:1d:%' OR w.key LIKE 'reminder:3d:%' THEN substr(w.key, 1, 12) || substr(substr(w.key, 13), 1, instr(substr(w.key, 13), ':') - 1)
+        ELSE substr(w.key, 1, length(w.key) - 3) END
       WHERE w.key LIKE 'reminder:%:wa' AND w.completed_at IS NULL AND w.sent_at <= ? ORDER BY w.sent_at LIMIT 20`).bind(lease).all<{ key: string; sent_at: string; first_at: string }>();
     for (const row of results) {
       try {
-        const [, kind, id, date] = row.key.slice(0, -3).split(":") as [string, ReminderKind, string, string | undefined];
+        const [, kind, id] = row.key.split(":") as [string, ReminderKind, string];
         const close = () => database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ? AND completed_at IS NULL").bind(at, row.key).run();
+        if (!(kind in REMINDER_TEMPLATE)) { await close(); continue; }
         if (nowMs - Date.parse(row.first_at) >= WHATSAPP_RETRY_MS) { if ((await close()).meta.changes === 1) await record(deps, id, "whatsapp_given_up", { kind, template: REMINDER_TEMPLATE[kind] }); continue; }
-        // Round 9b: the state snapshot is read before the amount is worked out, and the claim re-checks it, so a change in between (a card request, a record, a void)
-        // cancels this try; the next run recomputes the amount.
-        const state = (await database.prepare(`SELECT ${stateSql("?")} AS state`).bind(id).first<{ state: string | null }>())?.state ?? null;
+        // One run takes the row (its lease moves on); the check then decides on fresh data.
+        const claimed = await database.prepare("UPDATE scheduled_sends SET sent_at = ? WHERE key = ? AND completed_at IS NULL AND sent_at = ?").bind(at, row.key, row.sent_at).run();
+        if (claimed.meta.changes !== 1) continue;
         const plan = await planOf(id);
-        if (!plan || state === null || !(kind in REMINDER_TEMPLATE)) { await close(); continue; }
-        const second = kind.startsWith("second_");
-        let amount: number, on: string;
-        if (second) {
-          const seq = plan.next_seq ?? 2;
-          const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ?").bind(id, seq)
-            .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
-          amount = (plan.next_due_minor ?? plan.split_second_minor ?? 0) - recordedMinor(parts, seq); on = date ?? "";
-          // Round 9: a void can move the second due date; a copy for the old date is closed, never sent.
-          if (date && date !== secondDueOn(dueInput(plan))) { await close(); continue; }
-        } else {
-          // Round 9: an unpaid offer that has expired gets no more reminder copies (the expiry rule, criterion 15).
-          if (deadlinePassed(plan, deps.zone, nowMs)) { await close(); continue; }
-          amount = dueOf(plan, 1); on = plan.offer_expires_on;
-          // Issue #152 (transitional until #155): an expiry key holds a date (before #152) or the deadline in epoch seconds; either must still name the effective deadline.
-          if (date && (/^\d+$/.test(date) ? date !== deadlineKey(effectiveDeadlineMs(plan, deps.zone)) : date !== plan.offer_expires_on)) { await close(); continue; }
-        }
-        // The expiry and second-payment keys hold their date or deadline: a changed one ends the old copy.
-        const guard = second ? secondGuard(id) : unpaidGuard(id, plan.offer_expires_on, plan.offer_deadline_at);
-        const claim = both(guard, sameState(id, state));
-        const claimed = await database.prepare(`UPDATE scheduled_sends SET sent_at = ? WHERE key = ? AND completed_at IS NULL AND sent_at = ? AND ${claim.sql}`).bind(at, row.key, row.sent_at, ...claim.binds).run();
-        if (claimed.meta.changes !== 1) {
-          // Not claimed: another run took it, or the reminder's conditions no longer hold (then the copy is closed).
-          if (!(await database.prepare(`SELECT 1 WHERE ${guard.sql}`).bind(...guard.binds).first())) await close();
-          continue;
-        }
-        if (await remindWhatsapp(deps, plan, kind, amount, on)) { await close(); counts.whatsappRetries++; }
+        if (!plan) { await close(); continue; }
+        const result = await remindWhatsapp(deps, plan, kind, row.key);
+        if (closesRow(result)) { await close(); if (result !== "cancelled") counts.whatsappRetries++; }
       } catch { log("payment_job_whatsapp_failed"); }
     }
   });

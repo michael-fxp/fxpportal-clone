@@ -1,4 +1,4 @@
-import { WA_FIELDS } from "./whatsapp-ghl-fake";
+import { SEED_PAYER_PHONE, WA_FIELDS } from "./whatsapp-ghl-fake";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
@@ -189,13 +189,17 @@ test("round 8 item 4: a failed WhatsApp copy of a reminder is retried alone; the
       const url = new URL(String(input));
       if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: WA_FIELDS });
       if ((init?.method ?? "GET").toUpperCase() === "POST" && url.pathname.endsWith("/tags")) tags.push(String(init?.body));
+      // Issue #155 part B: the reminder goes to the payer's own contact, found by an exact-phone search and re-read.
+      if (url.pathname === "/contacts/search") return Response.json({ contacts: [{ id: "ghl-payer", phone: SEED_PAYER_PHONE }], total: 1 });
+      if (url.pathname === "/contacts/ghl-payer") return Response.json({ contact: { id: "ghl-payer", email: "payer@example.test", phone: SEED_PAYER_PHONE } });
       return Response.json({});
     }) as typeof fetch });
     const first = await quietly(() => runPaymentJobs({ ...flow, ghl: async () => ghl(false) }));
     assert.equal(first.reminders, 1);
     const mails = sent.length;
-    const wa = await database.prepare("SELECT completed_at FROM scheduled_sends WHERE key = ?").bind(`reminder:1d:${id}:wa`).first<{ completed_at: string | null }>();
-    assert.ok(wa && wa.completed_at === null, "the WhatsApp key stays open");
+    const wa = await database.prepare("SELECT key, completed_at FROM scheduled_sends WHERE key LIKE ?").bind(`reminder:1d:${id}:%:wa`).first<{ key: string; completed_at: string | null }>();
+    assert.ok(wa && wa.completed_at === null, "the WhatsApp key (with the deadline) stays open");
+    assert.match(wa.key, /^reminder:1d:[^:]+:\d+:wa$/);
     // Within the lease nothing is retried; after it, only the copy goes.
     assert.equal((await quietly(() => runPaymentJobs({ ...flow, ghl: async () => ghl(true) }))).whatsappRetries, 0);
     setClock(NOW + 11 * MIN); resetFieldCache();

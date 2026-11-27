@@ -13,7 +13,7 @@ import type { GhlConfig } from "../src/server/ghl";
 import { WHATSAPP_FIELDS, WHATSAPP_TEMPLATES, whatsappFieldName, whatsappTag } from "../src/lib/whatsapp-fields";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
-import { SEED_PHONE, WA_FIELDS } from "./whatsapp-ghl-fake";
+import { SEED_PAYER_PHONE, SEED_PHONE, WA_FIELDS } from "./whatsapp-ghl-fake";
 
 /*
  * Issue #155, part A: the WhatsApp send path (one GHL field per template, the pre-send check right before a one-try tag add, the recipient check), the setup set-password
@@ -37,6 +37,8 @@ function fakeGhl(state: SeedState) {
   const s = {
     writes: true, tagAdd: true, fields: WA_FIELDS as { id: string; name: string }[], contact: { id: "ghl-1", email: `pay-${state.replaceAll("_", "-")}@example.test`, phone: SEED_PHONE } as Record<string, string> | null,
     calls: [] as Call[], onPut: undefined as undefined | (() => Promise<void>),
+    /** Part B: the contacts the exact-phone search can find; the payer has their own contact by default. */
+    others: [{ id: "ghl-payer", email: "payer@example.test", phone: SEED_PAYER_PHONE }] as Record<string, string>[],
   };
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase(), body = String(init?.body ?? "");
@@ -46,6 +48,9 @@ function fakeGhl(state: SeedState) {
     if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: s.fields });
     if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
     if (method === "GET" && url.pathname === "/contacts/ghl-1") return s.contact ? Response.json({ contact: s.contact }) : new Response("missing", { status: 404 });
+    if (method === "POST" && url.pathname === "/contacts/search") { const all = [...(s.contact ? [s.contact] : []), ...s.others]; return Response.json({ contacts: all, total: all.length }); }
+    const other = s.others.find(contact => url.pathname === `/contacts/${contact.id}`);
+    if (method === "GET" && other) return Response.json({ contact: other });
     if (method === "PUT" && s.onPut) await s.onPut();
     if (method === "POST" && url.pathname.endsWith("/tags") && body.includes("fxp-wa-") && !s.tagAdd) return new Response("down", { status: 500 });
     return Response.json({});
@@ -90,10 +95,11 @@ test("issue #155 item 1: one GHL field per template, the config module names all
   const ghl = fakeGhl("awaiting_payment"); resetFieldCache();
   const { proxy, flow, id, events } = await seeded("awaiting_payment", ghl.config);
   try {
-    assert.equal(await quietly(() => requestWhatsapp(flow, id, "reminder_1d", { name: "Pay" }, { recipient: "payer" })), "requested");
+    assert.equal(await quietly(() => requestWhatsapp(flow, id, "reminder_1d", { name: "Pay" }, { recipient: "payer", payerPhone: SEED_PAYER_PHONE })), "requested");
     assert.equal(await quietly(() => requestWhatsapp(flow, id, "acceptance_letter", { name: "Pay" })), "requested");
-    const puts = ghl.state.calls.filter(call => call.method === "PUT").map(call => JSON.parse(call.body) as { customFields: { id: string }[] });
+    const putCalls = ghl.state.calls.filter(call => call.method === "PUT"), puts = putCalls.map(call => JSON.parse(call.body) as { customFields: { id: string }[] });
     assert.deepEqual(puts.map(put => put.customFields.map(field => field.id)), [["f-reminder_1d"], ["f-acceptance_letter"]], "each template writes its own field only");
+    assert.deepEqual(putCalls.map(call => call.path), ["/contacts/ghl-payer", "/contacts/ghl-1"], "the reminder goes to the payer's own contact");
     // A location without the template's field: failed (retried), no field write, no tag.
     ghl.state.fields = WA_FIELDS.filter(field => field.name !== whatsappFieldName("youre_in")); ghl.state.calls.length = 0; resetFieldCache();
     assert.equal(await quietly(() => requestWhatsapp(flow, id, "youre_in", { name: "Pay" })), "failed");
@@ -412,7 +418,7 @@ test("issue #155 item 8: no log line holds a phone number, a link or the message
     ghl.state.writes = false; setClock(NOW + 11 * MIN); resetFieldCache();
     const second = await captured(() => activatePlan(flow, id));
     ghl.state.fields = []; ghl.state.writes = true; setClock(NOW + 22 * MIN); resetFieldCache();
-    const third = await captured(() => requestWhatsapp(flow, id, "reminder_1d", { name: "Pay", to: SEED_PHONE, paymentUrl: `${ORIGIN}/player/payment` }, { recipient: "payer" }));
+    const third = await captured(() => requestWhatsapp(flow, id, "reminder_1d", { name: "Pay", to: SEED_PHONE, paymentUrl: `${ORIGIN}/player/payment` }, { recipient: "payer", payerPhone: SEED_PAYER_PHONE }));
     const lines = [...first.lines, ...second.lines, ...third.lines].join("\n");
     assert.ok(lines.length > 0, "something was logged");
     for (const secret of ["2025550100", "+1202", "accept-invite", "token=", "https://", "Pay awaiting"]) assert.ok(!lines.includes(secret), `no ${secret} in the logs`);

@@ -3,7 +3,7 @@ import type { OnboardingAnswers } from "@/lib/onboarding";
 import { APPROVAL_TAG, buildContact } from "./onboarding-ghl";
 import { whatsappFieldName, whatsappTag } from "@/lib/whatsapp-fields";
 import type { WhatsappTemplate } from "@/lib/whatsapp-fields";
-import { createContact, findContactByEmail, getContactFields, getContactIdentity, updateContact, updateTags } from "./ghl";
+import { contactIdsByExactPhone, createContact, findContactByEmail, getContactFields, getContactIdentity, updateContact, updateTags } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { isPortalOnly } from "./own-contact";
 import { addPortalOnlyFlowPlayer } from "./portal-only-players";
@@ -101,8 +101,13 @@ export type WhatsappResult = "requested" | "stubbed" | "no_contact" | "failed" |
 export type WhatsappCheck = { ok: true } | { wait: string } | { skip: string };
 export const SEND: WhatsappCheck = { ok: true };
 export type WhatsappOptions = {
-  /** Who the message is for. `player` (default): the linked contact, whose email and primary phone must be the registration's. `payer` (reminders): the linked contact, unchecked until issue #155 part B. */
+  /**
+   * Who the message is for. `player` (default): the linked contact, whose email and primary phone must be the registration's. `payer` (reminders, issue #155 part B): the one GHL
+   * contact whose primary phone is `payerPhone` (a paginated exact-phone search, exactly one match, then re-read), so a payer with their own number gets it on their own contact.
+   */
   recipient?: "player" | "payer";
+  /** The payer's WhatsApp number (`payer_whatsapp`), for `recipient: "payer"`. Compared in memory only, never logged. */
+  payerPhone?: string;
   /** The template's pre-send check. Run with a fresh clock first, and again after the field write and the tag removal, right before the one try of the tag add. */
   check?: () => Promise<WhatsappCheck>;
 };
@@ -143,10 +148,43 @@ async function playerRecipient(deps: ContactDeps, config: GhlConfig, submissionI
   return contact.email.trim().toLowerCase() === row.player_email.trim().toLowerCase() && digits(contact.phone) === digits(phone) ? "ok" : "wrong";
 }
 
+type Target = { contactId: string; config: GhlConfig } | { result: "failed" | "no_contact" | "stubbed" };
+/** The player's linked contact (linked first when none is stored) and live GHL; else the result (no contact, GHL failed, or nothing to send: stubbed). */
+async function playerTarget(deps: ContactDeps, submissionId: string): Promise<Target> {
+  const linked = await linkContact(deps, submissionId);
+  if (linked.id === null) return { result: linked.reason === "ghl_failed" ? "failed" : "no_contact" };
+  if (isPortalOnly(linked.id)) return { result: "stubbed" };
+  const config = await liveGhl(deps);
+  return config === "failed" ? { result: "failed" } : config === "stub" ? { result: "stubbed" } : { contactId: linked.id, config };
+}
+/**
+ * Issue #155 part B: live GHL for a payer reminder. The payer contact is searched by phone (`payerContact`), so the player's contact is not linked or created here. A portal-only
+ * player (no GHL at setup) or read-only/absent GHL sends nothing (stubbed). The contact ID is filled in by the payer search.
+ */
+async function payerTarget(deps: ContactDeps, submissionId: string): Promise<Target> {
+  const row = await deps.database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ? AND flow_version = 2").bind(submissionId).first<{ ghl_contact_id: string | null }>();
+  if (!row) return { result: "no_contact" };
+  if (row.ghl_contact_id && isPortalOnly(row.ghl_contact_id)) return { result: "stubbed" };
+  const config = await liveGhl(deps);
+  return config === "failed" ? { result: "failed" } : config === "stub" ? { result: "stubbed" } : { contactId: "", config };
+}
+/**
+ * Issue #155 part B: the payer's GHL contact. A paginated exact-phone search on the payer's number must find exactly one contact, and a re-read of that contact must still show
+ * the number as its primary phone; else undefined (`no_contact`: zero or several matches, or a changed phone). Only the match count is logged, never the number.
+ */
+async function payerContact(config: GhlConfig, phone: string): Promise<string | undefined> {
+  if (!digits(phone)) { log("payment_whatsapp_payer_no_phone"); return undefined; }
+  const ids = await contactIdsByExactPhone(config, phone);
+  if (ids.length !== 1) { console.error(JSON.stringify({ event: "payment_whatsapp_payer_matches", matches: ids.length })); return undefined; }
+  const contact = await getContactIdentity(config, ids[0]);
+  if (!contact || digits(contact.phone) !== digits(phone)) { log("payment_whatsapp_payer_changed"); return undefined; }
+  return ids[0];
+}
+
 /**
  * Asks GHL to send one WhatsApp template, and records the request. Answers the result. Never throws.
  *
- * Issue #155, the order: the pre-send check; the contact (live GHL only); the recipient check (player); the template's own field (missing: failed, no tag); the field write; the
+ * Issue #155, the order: the pre-send check; the contact (live GHL only); the recipient check (player: the registration's email and phone; payer: one exact phone match); the template's own field (missing: failed, no tag); the field write; the
  * tag removal (so the "tag added" trigger fires again for a repeat template; a failed removal fails the request, round 14); the pre-send check again with a fresh clock; then one
  * try of the tag add (GHL's internal retries off, so the check runs before every try: a failed add is retried by the job, which checks again). Staging, read-only GHL, no settings
  * and portal-only contacts send nothing (`stubbed`), after the first check. No log line holds a phone number, a link or the values.
@@ -164,15 +202,16 @@ export async function requestWhatsapp(deps: ContactDeps, submissionId: string, t
   };
   try {
     if (await passes()) {
-      const linked = await linkContact(deps, submissionId);
-      const contactId = linked.id, config = contactId && !isPortalOnly(contactId) ? await liveGhl(deps) : "stub";
-      if (linked.id === null) result = linked.reason === "ghl_failed" ? "failed" : "no_contact";
-      else if (config === "failed") result = "failed";
-      else if (config === "stub") result = "stubbed";
-      else if (contactId) {
+      const target = recipient === "payer" ? await payerTarget(deps, submissionId) : await playerTarget(deps, submissionId);
+      if ("result" in target) result = target.result;
+      else {
+        const { config } = target;
+        let contactId = target.contactId;
         const tag = whatsappTag(template), label = whatsappFieldName(template).toLowerCase();
         try {
-          const who = recipient === "player" ? await playerRecipient(deps, config, submissionId, contactId) : "ok";
+          let who: "ok" | "wrong" | "missing";
+          if (recipient === "player") who = await playerRecipient(deps, config, submissionId, contactId);
+          else { const payer = await payerContact(config, options.payerPhone ?? ""); who = payer ? "ok" : "missing"; contactId = payer ?? contactId; }
           if (who === "missing") result = "no_contact";
           else if (who === "wrong") { result = "cancelled"; reason = "wrong_recipient"; }
           else {

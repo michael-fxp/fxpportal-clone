@@ -552,7 +552,7 @@ const LETTER_INVITE = "letter_invite", SETUP_RENEWAL = "setup_renewal";
  * deliberate resend happened (a resend owns the WhatsApp of its own link).
  */
 async function setupLinkIds(database: D1Database, submissionId: string, current: string): Promise<boolean> {
-  const { results } = await database.prepare(`SELECT kind, detail_json FROM plan_events WHERE submission_id = ? AND kind IN ${INTERNAL_EVENTS_SQL}`).bind(submissionId).all<{ kind: string; detail_json: string }>();
+  const { results } = await database.prepare("SELECT kind, detail_json FROM plan_events WHERE submission_id = ? AND kind IN (?, ?)").bind(submissionId, LETTER_INVITE, SETUP_RENEWAL).all<{ kind: string; detail_json: string }>();
   const ids = new Set<string>();
   for (const row of results) { try { const id = (JSON.parse(row.detail_json) as { invitationId?: unknown }).invitationId; if (typeof id === "string") ids.add(id); } catch { /* ignored */ } }
   if (ids.has(current)) return true;
