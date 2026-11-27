@@ -172,6 +172,8 @@ test("the GHL import: reads only, adds each partner once and links the players o
     assert.deepEqual((await listPartners(database)).map(partner => partner.name), ["Agency B", "Club A, Ltd"], "an existing partner is reused by name; Ghost FC has no player");
     assert.deepEqual(writes(state), [], "only reads reach GHL");
     assert.equal((await importState(database))?.linksAdded, 2);
+    const refs = (await database.prepare("SELECT ref FROM player_partners").all<{ ref: string | null }>()).results.map(row => row.ref);
+    assert.ok(refs.every(ref => ref !== null && /^[0-9a-f]{32}$/.test(ref)) && new Set(refs).size === refs.length, "issue #268: every assignment the import adds gets its own random ref");
     const [entry] = await audits(database, "partners.import");
     assert.deepEqual([entry.actor_user_id, entry.metadata.linksAdded], [ADMIN, 2]);
 

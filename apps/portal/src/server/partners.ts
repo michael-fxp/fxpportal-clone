@@ -24,6 +24,8 @@ export type PartnerDeps = { database: D1Database; now?: () => number; newId?: ()
 const stamp = (deps: PartnerDeps) => new Date((deps.now ?? Date.now)()).toISOString();
 const newId = (deps: PartnerDeps) => (deps.newId ?? (() => crypto.randomUUID()))();
 const firstIssue = (issues: readonly { message: string }[]) => issues[0]?.message ?? "Invalid request.";
+/** Issue #268, slice B (migration 0081): the random reference of a new assignment, 32 lower-case hex characters. The only player identifier a partner sees. */
+export const newAssignmentRef = () => [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, "0")).join("");
 const body = (request: Request) => request.json().catch(() => undefined);
 
 /** One audit row; audit_events is keyed by account, so the admin is actor and affected account and the subject goes in the metadata (as player-edit.ts). */
@@ -236,7 +238,7 @@ export async function setPlayerPartners(deps: PartnerDeps, actorId: string, cont
     const nameOf = (id: string) => known.get(id)?.name ?? id;
     await database.batch([
       ...removed.map(id => database.prepare("DELETE FROM player_partners WHERE contact_id = ? AND partner_id = ?").bind(contactId, id)),
-      ...added.map(id => database.prepare("INSERT INTO player_partners (contact_id, partner_id, assigned_by, assigned_at) VALUES (?, ?, ?, ?)").bind(contactId, id, actorId, at)),
+      ...added.map(id => database.prepare("INSERT INTO player_partners (contact_id, partner_id, assigned_by, assigned_at, ref) VALUES (?, ?, ?, ?, ?)").bind(contactId, id, actorId, at, newAssignmentRef())),
       audit(database, actorId, "player.edited", { contactId, fields: ["Partners"], added: added.map(nameOf), removed: removed.map(nameOf) }, at),
     ]);
   }
@@ -294,7 +296,7 @@ export async function importPartners(config: GhlConfig, deps: PartnerDeps, actor
     await database.batch([
       database.prepare("INSERT INTO partner_import (id, imported_at, imported_by, partners_added, links_added) VALUES (1, ?, ?, ?, ?)").bind(at, actorId, report.partnersAdded, report.linksAdded),
       ...newPartners.map(partner => database.prepare("INSERT INTO partners (id, name, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)").bind(partner.id, partner.name, at, actorId, at, actorId)),
-      ...newLinks.map(link => database.prepare("INSERT INTO player_partners (contact_id, partner_id, assigned_by, assigned_at) VALUES (?, ?, ?, ?)").bind(link.contactId, link.partnerId, actorId, at)),
+      ...newLinks.map(link => database.prepare("INSERT INTO player_partners (contact_id, partner_id, assigned_by, assigned_at, ref) VALUES (?, ?, ?, ?, ?)").bind(link.contactId, link.partnerId, actorId, at, newAssignmentRef())),
       audit(database, actorId, "partners.import", report, at),
     ]);
   } catch (error) {

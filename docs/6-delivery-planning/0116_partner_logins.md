@@ -32,9 +32,20 @@ Spec: the Technical Writer's acceptance criteria and the owner and Senior Develo
 - Accepting the invite signs the partner in and sends them to `/partner`, a placeholder that says what comes next.
 - Users: a partner login has Resend invite (the partner email) and a fixed role. Activity log: `actorRole` partner shows as "Partner". Audit: `partner.invited`, `partner.countries_set`, `invitation.resent`, `partner.updated` with `loginDisabled`.
 
-## PR B: My players (next)
+## PR B: My players with contact-free CV and video (portal 0.78.0)
 
-`/partner` list and detail, contact-free CV and final video through partner-only routes, a random per-assignment `ref` on `player_partners`. Partners never see GHL contact ids, emails or phones.
+### Migration 0081_player_partner_refs.sql (additive)
+
+- `player_partners.ref`: a random 32-hex reference per assignment, filled for every existing row (`lower(hex(randomblob(16)))`), with a unique index. `setPlayerPartners` and `importPartners` set it on every new assignment (`newAssignmentRef`). It is the only player identifier a partner ever sees. Removing and adding an assignment again makes a new ref, so old links stop working.
+
+### App
+
+- `server/partner-portal.ts`: every read starts from the signed-in partner's own active `partners` row (`account_id`, not archived) and finds a player only by `ref`. Players with a deletion request (open or anonymised, #279) are left out.
+- `PartnerPlayer` (`lib/partner-portal.ts`) is the allow-list: `ref`, name, position, age, passport (EU or Non-EU), level, and whether the CV and the video are ready. It is built field by field from D1 (`clubCard`, no GHL call); `ClubCardData` never leaves the server.
+- `/partner`: every assignment (owner decision 3), with "CV not available" and "Video not ready" badges. `/partner/players/<ref>`: the facts, the CV in `CvPartnerViewer` and the video. A malformed, unknown or another partner's ref is 404.
+- `GET /api/partner/players`, `GET /api/partner/players/<ref>/cv` (the confirmed partner copy from `partnerCv()`, else 503 "CV not available") and `GET /api/partner/players/<ref>/video` (the newest `done` final from R2 through `serveFootage`, with Range; else 404). All `partner.self`, same origin, `private, no-store`. An archived partner gets 403.
+- Audit: `partner.cv_opened` and `partner.video_opened` (actor and affected = the partner account, metadata `{ ref }`), at most one per ref and kind every 10 minutes.
+- `tests/partner-portal.test.ts` plants email, phone, WhatsApp, guardian, contact id and file key values and checks none reach the page HTML, the page props (RSC payload) or any partner API answer.
 
 ## PR C: opportunity form (next)
 

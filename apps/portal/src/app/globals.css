@@ -357,3 +357,7 @@
 /* Issue #279: the Privacy Policy link under the sign-in card and at the foot of the payment screen. */
 .auth-legal{margin:var(--space-4) 0 0;text-align:center;font-size:13px}
 .pay-privacy{margin:var(--space-4) 0 0;font-size:13px}
+
+/* Issue #268, slice B: the partner pages (player look). */
+.partner-page__back { display: inline-flex; align-items: center; gap: 0.25rem; }
+.partner-page__badges { display: inline-flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.375rem; }
