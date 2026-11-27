@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BlurredPreview, Button, Card, DeadlineCountdown, Icon, LockedTile, LockedTiles, ProgressBar, ProgressRing, PublicLayout, StatusBadge, StatusDot, StepBar, flipGroups } from "../src/components";
+import { BlurredPreview, Button, Card, DeadlineCountdown, Icon, LockedTile, LockedTiles, PreviewFrame, ProgressBar, SampleBlock, ProgressRing, PublicLayout, StatusBadge, StatusDot, StepBar, flipGroups } from "../src/components";
 
 const styles = (name: string) => readFileSync(new URL(`../src/styles/${name}.css`, import.meta.url), "utf8");
 const theme = styles("player-theme");
@@ -463,3 +463,14 @@ test("issue #310: the auth rules beat the saved-light and the dark auth rules, r
   }
 });
 // ds-allow-hardcode:end
+
+// Issue #272: the portal preview's frame and the Sample tag.
+test("PreviewFrame: the back link and the switcher (the current area marked), the sharp banner, then the paid view, inert; SampleBlock tags its block", () => {
+  const areas = [{ id: "home", label: "Home", icon: "home", href: "/p?preview=home" }, { id: "me", label: "Me", icon: "user", href: "/p?preview=me" }] as const;
+  const html = renderToStaticMarkup(h(PreviewFrame, { banner: "Preview · Unlocks when your payment lands", areas, current: "me", back: h("a", { href: "/p" }, "Back to Home"), onLockedTap: () => undefined },
+    h("button", { type: "button" }, "Paid action")));
+  assert.match(html, /^<section class="ds-preview-frame" aria-label="Preview: Me"><div class="ds-preview-frame__top"><a href="\/p">Back to Home<\/a><nav class="ds-preview-frame__areas" aria-label="Preview areas">/);
+  assert.match(html, /<a class="ds-preview-frame__area" href="\/p\?preview=home"><svg[^>]*>.*?<\/svg>Home<\/a><a class="ds-preview-frame__area" href="\/p\?preview=me" aria-current="page">/);
+  assert.match(html, /<p class="ds-preview-frame__banner"><svg[^>]*>.*?<\/svg>Preview · Unlocks when your payment lands<\/p><div class="ds-preview-frame__view"><div class="ds-preview-frame__inert" inert=""><div class="ds-quiet-primaries"><button type="button">Paid action<\/button><\/div><\/div><\/div><\/section>$/, "inert, with the paid view's gold made quiet (QuietPrimaries)");
+  assert.equal(renderToStaticMarkup(h(SampleBlock, null, "x")), '<div class="ds-sample-block"><span class="ds-sample-badge">Sample</span>x</div>');
+});

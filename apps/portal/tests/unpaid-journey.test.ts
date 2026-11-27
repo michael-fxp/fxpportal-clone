@@ -8,7 +8,10 @@ import type { Opportunity } from "../src/lib/opportunities";
 import { PREPARATION_MESSAGE, SPRING_MESSAGE, regionCountdown, windowMessage } from "../src/lib/window-dates";
 import { REGIONS, regionListText, regionMapping, regionOf } from "../src/lib/regions";
 import type { WindowRow } from "../src/lib/window-dates";
-import { NONE_YET, PAY_LABEL, SECURE_LABEL, UnpaidHomeView, journeyTiles } from "../src/components/unpaid-home";
+import { NONE_YET, PAY_LABEL, SECURE_LABEL, UnpaidGate, UnpaidHomeView, gateView, journeyTiles } from "../src/components/unpaid-home";
+import { PREVIEW_AREAS, PREVIEW_CARD_TITLE, previewArea } from "../src/lib/portal-preview";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { homeRegions, marketLine, planProfile, spotHeldOf } from "../src/server/unpaid-home";
 import type { UnpaidHome } from "../src/server/unpaid-home";
 import { levelTier } from "../src/lib/registration";
@@ -227,4 +230,37 @@ test("#234 spot held: from the payment screen's offer; none once the offer has e
   // No video URL: the coming soon line under the same title.
   const soon = render(fullHome({ videoUrl: null }));
   assert.ok(soon.includes("A message from Jay") && soon.includes("will appear here soon"));
+});
+
+test("#272 the Preview your portal card: after What is waiting for you, before the market; the 5 areas in order, each opening /player/home?preview=<area>", () => {
+  const html = render(fullHome());
+  const at = (needle: string) => { const index = html.indexOf(needle); assert.ok(index >= 0, needle); return index; };
+  assert.ok(at("unpaid-home__tiles") < at("unpaid-home__preview") && at("unpaid-home__preview") < at("unpaid-home__market"));
+  const card = html.slice(at("unpaid-home__preview"), at("unpaid-home__market"));
+  assert.ok(card.includes(PREVIEW_CARD_TITLE));
+  assert.deepEqual([...card.matchAll(/href="([^"]+)"/g)].map(match => match[1]), ["home", "market", "opportunities", "me", "membership"].map(area => `/player/home?preview=${area}`));
+  assert.deepEqual(PREVIEW_AREAS.map(area => area.label), ["Home", "Market", "Opportunities", "Me", "Membership"]);
+  assert.ok(!/btn-primary/.test(card), "the preview links are secondary: Secure my spot stays the one gold button");
+});
+
+test("#272 the gate picks the body by the address: ?step=onboarding wins, then a known ?preview= area; an unknown area shows the unpaid Home", () => {
+  const params = (query: string) => new URLSearchParams(query);
+  assert.deepEqual(gateView(params("")), { body: "unpaid" });
+  assert.deepEqual(gateView(params("preview=home")), { body: "preview", area: "home" }, "the Home preview is not the unpaid Home");
+  assert.deepEqual(gateView(params("preview=market")), { body: "preview", area: "market" });
+  assert.deepEqual(gateView(params("preview=membership")), { body: "preview", area: "membership" });
+  assert.deepEqual(gateView(params("preview=cv")), { body: "unpaid" }, "unknown area");
+  assert.deepEqual(gateView(params("preview=MARKET")), { body: "unpaid" });
+  assert.deepEqual(gateView(params("step=onboarding&preview=market")), { body: "payment" });
+  assert.equal(previewArea(null), null);
+  const gate = (query: string) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: { replace: () => undefined } as never },
+    createElement(PathnameContext.Provider, { value: "/player/home" }, createElement(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never },
+      createElement(UnpaidGate, { home: "HOME", payment: "PAY", previews: { home: "HOME-PREVIEW", market: "MARKET-PREVIEW", me: "ME-PREVIEW" } })))));
+  assert.equal(gate(""), "HOME");
+  assert.equal(gate("preview=market"), "MARKET-PREVIEW");
+  assert.equal(gate("preview=me"), "ME-PREVIEW");
+  assert.equal(gate("preview=nope"), "HOME");
+  assert.equal(gate("preview=home"), "HOME-PREVIEW");
+  assert.equal(gate("preview=opportunities"), "HOME", "a known area with no body built falls back to the unpaid Home");
+  assert.equal(gate("preview=market&step=onboarding"), "PAY");
 });

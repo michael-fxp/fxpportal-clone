@@ -9,7 +9,7 @@ import { isRegion, regionListText } from "@/lib/regions";
 import type { Region } from "@/lib/regions";
 import { savedRegions } from "@/lib/player-goals";
 import { addDays, todayIn } from "@/lib/payment-plan";
-import { cardPosition, eligibleCountries } from "@/lib/player-detail";
+import { cardPosition, countryCode, eligibleCountries } from "@/lib/player-detail";
 import { regionCountdown, windowTile } from "@/lib/window-dates";
 import type { WindowMessage } from "@/lib/window-dates";
 import { countryRegions, listWindows, permittedResults, recentOpportunities } from "./journey-admin";
@@ -29,7 +29,9 @@ export type DraftCv = { name: string; position: string | null; nationality: stri
  */
 export type SpotHeld = { deadlineMs: number | null; expiresText: string; timed: boolean; nowMs: number };
 export type UnpaidHome = { videoUrl: string | null; countdown: WindowMessage; cv: DraftCv; opportunities: OpportunityCard[]; results: ResultCard[];
-  spotHeld: SpotHeld | null; marketLine: string | null; daysToWindow: { days: number; label: string } | null; program: string | null };
+  spotHeld: SpotHeld | null; marketLine: string | null; daysToWindow: { days: number; label: string } | null; program: string | null;
+  /** Issue #272: the player's own values the portal preview's Me card shows, from the same reads (the position code, the nationality's flag, the passports). */
+  own?: { positionCode: string | null; nationalityCode: string; passport: { region: "EU" | "Non-EU" | ""; countries: { code: string; name: string }[] } } };
 /** The parts of the payment screen the unpaid Home reads (issue #234): the layout already loads it, so no second read. */
 export type UnpaidOffer = { deadlineMs?: number; expiresText: string; expired: boolean; timed?: boolean; packageLabel: string };
 
@@ -88,12 +90,13 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
   const lead = planProfile(plan?.profile_json);
   const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
   const passportRegion = profile.passports.length ? profile.passportRegion : getPassportRegion(passports);
-  const nationality = lead.nationality || eligibleCountries(passports).map(item => item.name).join(", ") || null;
+  const countries = eligibleCountries(passports), nationality = lead.nationality || countries.map(item => item.name).join(", ") || null;
+  const position = cardPosition(positions);
   const countdown = regionCountdown({ today, rows: windows, regions, mapping, targetCountry: country });
   return {
     videoUrl,
     countdown,
-    cv: { name, position: cardPosition(positions)?.name ?? null, nationality, level: tier ?? (plan?.playing_level?.trim() || null) },
+    cv: { name, position: position?.name ?? null, nationality, level: tier ?? (plan?.playing_level?.trim() || null) },
     opportunities: matchOpportunities(recent, { positions, passport: passportRegion, tier }, today, regions, mapping).map(opportunityCard),
     results: pickResults(results, resultRegions, mapping).map(resultCard),
     // Issue #234: the same regions as the results (saved, else the target country's), named for the market line.
@@ -101,5 +104,6 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
     marketLine: marketLine(resultRegions),
     daysToWindow: windowTile(countdown, today),
     program: offer?.packageLabel || null,
+    own: { positionCode: position?.code ?? null, nationalityCode: (lead.nationality ? countryCode(lead.nationality) : countries[0]?.code) ?? "", passport: { region: passportRegion, countries } },
   };
 }

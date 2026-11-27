@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { BlurredPreview, Button, ButtonIcon, Card, DeadlineCountdown, Icon, Item, ItemGroup, LockedTile, LockedTiles, Logo, Modal, PrimaryAction, StatTile, StatTiles, StatusDot, buttonClass } from "@fxp/design-system";
+import { BlurredPreview, Button, ButtonIcon, Card, DeadlineCountdown, Icon, Item, ItemGroup, LockedTile, LockedTiles, Logo, Modal, PreviewAreaLinks, PreviewFrame, PrimaryAction, StatTile, StatTiles, StatusDot, buttonClass } from "@fxp/design-system";
 import type { IconName } from "@fxp/design-system";
 import { OPPORTUNITIES_LABEL } from "@/lib/opportunities";
 import { RESULTS_LABEL } from "@/lib/results";
 import { playerDate } from "@/lib/dates";
+import { PREVIEW_AREAS, PREVIEW_BACK, PREVIEW_BANNER, PREVIEW_CARD_LINE, PREVIEW_CARD_TITLE, PREVIEW_PROMPT, previewArea } from "@/lib/portal-preview";
+import type { PreviewAreaId } from "@/lib/portal-preview";
 import type { DraftCv, UnpaidHome } from "@/server/unpaid-home";
 import { WelcomeVideo } from "./welcome-video";
 
@@ -99,6 +101,11 @@ export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
           {journeyTiles(home).map(item => <LockedTile key={item.id} icon={item.icon} title={item.title} line={item.line} onOpen={() => setPrompt({ title: LOCKED_TITLE, text: item.about })} />)}
         </LockedTiles>
       </Card>
+      <Card className="fxp-stack unpaid-home__preview">
+        <h2 className="section-title ds-eyebrow">{PREVIEW_CARD_TITLE}</h2>
+        <p className="muted">{PREVIEW_CARD_LINE}</p>
+        <PreviewAreaLinks label={PREVIEW_CARD_TITLE} areas={PREVIEW_AREAS} wrap linkPrefix="Preview " />
+      </Card>
       <Card className="fxp-stack unpaid-home__market">
         <h2 className="section-title ds-eyebrow">Transfer window</h2>
         {home.marketLine && <p className="unpaid-home__market-line"><Icon name="globe" size={16} />{home.marketLine}</p>}
@@ -133,11 +140,39 @@ export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
 }
 
 /**
- * The gate's body (issue #179): the unpaid Home, or the payment wizard when the address asks for step 1 (`?step=onboarding`). Both are rendered by the layout; this picks one,
+ * Issue #272: one area of the portal preview: the switcher, "Back to Home" and the sharp banner over the paid view (`children`, inert), then "Secure my spot", the one gold
+ * button. A tap on the preview opens the payment prompt.
+ */
+export function PortalPreview({ area, children }: { area: PreviewAreaId; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const label = PREVIEW_AREAS.find(item => item.id === area)?.label ?? "";
+  return (
+    <div className="admin-grid unpaid-home portal-preview">
+      <h1 className="sr-only">{`Preview: ${label}`}</h1>
+      <PreviewFrame banner={PREVIEW_BANNER} areas={PREVIEW_AREAS} current={area} onLockedTap={() => setOpen(true)}
+        back={<Link className={buttonClass({ variant: "secondary", size: "small" })} href="/player/home"><Icon name="arrow-left" size={16} />{PREVIEW_BACK}</Link>}>
+        {children}
+      </PreviewFrame>
+      <PrimaryAction><Link className={buttonClass()} href={PAY_HREF}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></PrimaryAction>
+      {open && <PaymentPromptModal title={LOCKED_TITLE} onClose={() => setOpen(false)}>{PREVIEW_PROMPT[area]}</PaymentPromptModal>}
+    </div>
+  );
+}
+
+/** Which body the gate shows for the address: the payment wizard (`?step=onboarding` wins), a known preview area, else the unpaid Home. */
+export function gateView(params: { get: (name: string) => string | null }): { body: "payment" | "unpaid" } | { body: "preview"; area: PreviewAreaId } {
+  if (params.get("step") === "onboarding") return { body: "payment" };
+  const area = previewArea(params.get("preview"));
+  return area ? { body: "preview", area } : { body: "unpaid" };
+}
+
+/**
+ * The gate's body (issue #179): the unpaid Home, or the payment wizard when the address asks for step 1 (`?step=onboarding`), or (issue #272) a portal preview (`?preview=<area>`). All are rendered by the layout; this picks one,
  * since a layout does not see the address. Any other page is replaced with Home, every other page being locked until the payment is sent.
  */
-export function UnpaidGate({ home, payment }: { home: ReactNode; payment: ReactNode }) {
+export function UnpaidGate({ home, payment, previews }: { home: ReactNode; payment: ReactNode; /** Issue #272: the five preview bodies, picked by `?preview=`. */ previews?: Partial<Record<PreviewAreaId, ReactNode>> }) {
   const pathname = usePathname(), router = useRouter(), params = useSearchParams();
   useEffect(() => { if (pathname !== "/player/home") router.replace("/player/home"); }, [pathname, router]);
-  return params.get("step") === "onboarding" ? payment : home;
+  const view = gateView(params);
+  return view.body === "payment" ? payment : view.body === "preview" ? previews?.[view.area] ?? home : home;
 }

@@ -18,6 +18,8 @@ import { PaymentScreenView } from "@/components/payment-screen";
 import { PlayerPaymentStep } from "@/components/player-payment-step";
 import { UnpaidGate, UnpaidHomeView } from "@/components/unpaid-home";
 import { unpaidHome } from "@/server/unpaid-home";
+import { portalPreviewBodies } from "@/components/portal-preview";
+import { PREVIEW_PAY_HREF, portalPreviews } from "@/lib/portal-preview";
 import { InvoiceDetailsScreen } from "@/components/invoice-details-screen";
 import { invoicePrefill } from "@/server/invoice-details";
 import { INVOICE_DETAILS_GATE } from "@/lib/invoice";
@@ -67,7 +69,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : can(user, "player.self") ? playerNav(live, playerMessages) : buildNav(user, { pendingApprovals, unreadMessages });
   // Issue #309: Released's "Speak to the team" falls back to Messages only when the player can open it (not while the payment gate holds every page).
   const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded canMessage={!!playerMessages} /></PlayerPaymentStep> : null;
-  const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} /> : payment
+  // Issue #272: the portal preview (`?preview=<area>`), built only from this unpaid Home's own values and the fictional sample module: no other read.
+  const previews = home && screen && deps ? portalPreviewBodies(portalPreviews(home, screen, PREVIEW_PAY_HREF, { zone: deps.zone, nowMs: Date.now() }), user.id) : undefined;
+  const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} previews={previews} /> : payment
     : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : children;
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
   // Issue #181: the contacts card (closer and FXP Support) is part of the player frame, so it shows on every player screen, before payment (the gate) and after. A failure only hides it.
