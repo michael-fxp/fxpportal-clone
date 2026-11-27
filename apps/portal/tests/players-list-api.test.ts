@@ -105,9 +105,9 @@ test("GET /api/players: the portal's newest plan beats the snapshot's GHL plan, 
       const second = await plans("positions=ST&pageSize=5&page=2", admin);
       // Ordered by first name, then last name (here the id), then contact id.
       assert.deepEqual(second.body.rows.map(row => row.id), ["d1Split", "ghlBoth", "ghlFull", "ghlOdd", "ghlSplit"], "the second page of a filtered list");
-      assert.deepEqual((await plans("page=2&pageSize=5", admin)).byId, second.byId, "the second page without a filter");
+      assert.deepEqual((await plans("tab=active&page=2&pageSize=5", admin)).byId, second.byId, "the second page without a filter");
       await database.prepare("DELETE FROM player_contacts").run();
-      assert.deepEqual((await plans("", admin)).body.rows, [], "an empty list");
+      assert.deepEqual((await plans("tab=active", admin)).body.rows, [], "an empty list");
     });
   } finally { await proxy.dispose(); }
 });
@@ -124,7 +124,8 @@ test("GET /api/players: a failing plan lookup is logged with no personal data an
     await withBindings(bindings(failing, files), async () => {
       assert.deepEqual((await plans("tab=active", admin)).byId, { c1: "full", c2: "" });
     });
-    assert.deepEqual(logged.mock.calls.map(call => call.arguments), [[JSON.stringify({ event: "players_plan_lookup_failed" })]]);
+    // The Onboarding count reads the same table, so the tab counts are hidden (null) too: logged, with no personal data.
+    assert.deepEqual(logged.mock.calls.map(call => call.arguments), [[JSON.stringify({ event: "players_counts_failed" })], [JSON.stringify({ event: "players_plan_lookup_failed" })]]);
   } finally { await proxy.dispose(); }
 });
 
@@ -176,7 +177,7 @@ async function onboarding(query: string, cookie: string) {
   return await response.json() as { rows: Row[]; total: number };
 }
 
-test("GET /api/players Onboarding: saved registrations not approved yet come first (newest first), then the Onboarding players in D1, paged as one list", async () => {
+test("GET /api/players Onboarding: saved registrations not approved yet list with the Onboarding players in D1, sorted by name (issue #153) and paged as one list", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
     await withBindings(bindings(database, files), async () => {
@@ -193,18 +194,20 @@ test("GET /api/players Onboarding: saved registrations not approved yet come fir
 
       const all = await onboarding("pageSize=100", admin);
       assert.equal(all.total, 9, "four registrations and five contacts");
-      assert.deepEqual(all.rows.map(row => row.id), ["r-await", "r-pending", "r-fixed", "r-new", "g1", "g2", "g3", "g4", "g5"]);
-      assert.deepEqual(all.rows[0], {
+      assert.deepEqual(all.rows.map(row => row.id), ["r-fixed", "r-new", "r-pending", "r-await", "g1", "g2", "g3", "g4", "g5"], "Ari Cruz, Ari Old, Jon Reyes, Mira Stone, then the players");
+      const byId = (id: string) => all.rows.find(row => row.id === id)!;
+      assert.deepEqual(byId("r-await"), {
         id: "r-await", name: "Mira Stone", window: "Double", passportRegion: "", passportCountry: [], positions: [], partners: [], cvUrl: "", videoUrl: "", tmUrl: "",
         age: null, preferredCountries: [], club: "", paymentPlan: "split", registration: { status: "awaiting_payment", submittedAt: "2026-03-03T00:00:00.000Z" },
       } as unknown as Row, "the name, window and the portal's own plan come from the answers");
-      assert.equal(all.rows[1].window, "", "VSL has no window");
-      assert.equal(all.rows[1].paymentPlan, "custom");
-      assert.equal(all.rows[4].registration, undefined, "a player is not a registration");
+      assert.equal(byId("r-pending").window, "", "VSL has no window");
+      assert.equal(byId("r-pending").paymentPlan, "custom");
+      assert.equal(byId("g1").registration, undefined, "a player is not a registration");
 
-      // Pages cross from the registrations into the players at the right offset.
+      // Pages cross from the registrations into the players; a page past the end gives the last page (issue #153).
       const pages = await Promise.all([1, 2, 3, 4].map(page => onboarding(`pageSize=3&page=${page}`, admin)));
-      assert.deepEqual(pages.map(page => page.rows.map(row => row.id)), [["r-await", "r-pending", "r-fixed"], ["r-new", "g1", "g2"], ["g3", "g4", "g5"], []]);
+      assert.deepEqual(pages.map(page => page.rows.map(row => row.id)), [["r-fixed", "r-new", "r-pending"], ["r-await", "g1", "g2"], ["g3", "g4", "g5"], ["g3", "g4", "g5"]]);
+      assert.equal((pages[3] as unknown as { page: number }).page, 3, "the answer says which page it is");
       assert.ok(pages.every(page => page.total === 9));
 
       const search = await onboarding("q=reyes&pageSize=100", admin);
@@ -239,7 +242,7 @@ test("GET /api/players Onboarding: a failing registration lookup is logged with 
       assert.deepEqual(body.rows.map(row => row.id), ["g1"]);
       assert.equal(body.total, 1);
     });
-    assert.deepEqual(logged.mock.calls.map(call => call.arguments), [[JSON.stringify({ event: "players_registrations_lookup_failed" })]]);
+    assert.deepEqual(logged.mock.calls.map(call => call.arguments), [[JSON.stringify({ event: "players_registrations_lookup_failed" })], [JSON.stringify({ event: "players_counts_failed" })]]);
   } finally { await proxy.dispose(); }
 });
 
@@ -256,7 +259,7 @@ test("GET /api/players before the seed: 200 with seeded false and no rows on eve
       // Rows without the marker (as an interrupted QA reset might leave) are still not listed: the seed marker decides.
       await seedPlayers(database, [contact("c1"), { ...contact("c2"), status: "onboarding" }], false);
       await registration(database, "r1", "awaiting_payment", NEW, { firstName: "A" });
-      for (const tab of ["active", "completed", "paused", "onboarding"]) assert.deepEqual(await listing(`tab=${tab}`, admin), { seeded: false, rows: [], total: 0, page: 1, pageSize: 25 } as unknown as Listing, tab);
+      for (const tab of ["active", "completed", "paused", "onboarding"]) assert.deepEqual(await listing(`tab=${tab}`, admin), { seeded: false, rows: [], total: 0, page: 1, pageSize: 20 } as unknown as Listing, tab);
       // The stored rows carry countries and partners, but before the seed the suggestions are empty too.
       await seedPlayers(database, [{ ...contact("c3"), countries: ["Brazilian"], partners: ["Club A"] }], false);
       assert.deepEqual(await (await facetsRoute(new Request(`${ORIGIN}/api/players/facets`, { headers: { host: "portal.test", cookie: admin } }))).json(), { countries: [], partners: [], preferred: [] });
@@ -307,5 +310,126 @@ test("GET /api/players after the seed: each tab lists its D1 status only; full-n
       assert.deepEqual([facets.countries, facets.partners], [["Brazilian", "Korean"], ["Club A", "Club B"]], "facets across every player in D1");
     });
     assert.equal(fetches, 0);
+  } finally { await proxy.dispose(); }
+});
+
+/*
+ * Issue #153 (plan 0115 PR A): one query model. All and tab counts, flow 2 registrations, a registration linked to a listed contact shown once, filters on
+ * registrations, region counts, the wider search, the sort, legacy keys and the row's own status (actions and pause reason) on every tab.
+ */
+type Board = Listing & { page: number; counts: Record<string, number> | null; regionCounts: { EU: number; NonEU: number; unknown: number }; rows: (Listing["rows"][number] & { status?: string; pauseReason?: string })[] };
+async function contactRow(database: D1Database, id: string, status: PlayerTab, created: string, snapshot: Record<string, unknown> | string, first = "Player", last = id) {
+  await database.prepare("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,list_json,added_by,created_at,updated_at) VALUES (?,?,?,?,?,?,'apply-1',?,'t')")
+    .bind(id, first, last, `${id}@example.test`, status, typeof snapshot === "string" ? snapshot : JSON.stringify({ name: `${first} ${last}`, window: "Single", passportRegion: "", passportCountry: [], positions: [], partners: [], club: "", ...snapshot }), created).run();
+}
+async function flowRegistration(database: D1Database, id: string, status: string, flow: 1 | 2, submittedAt: string, answers: Record<string, string>, contactId: string | null = null) {
+  await database.prepare("INSERT INTO onboarding_submissions(id,player_email,ghl_contact_id,answers_json,files_json,status,submitted_at,flow_version) VALUES (?,?,?,?,'[]',?,?,?)")
+    .bind(id, `${id}@example.test`, contactId, JSON.stringify(answers), status, submittedAt, flow).run();
+}
+
+test("GET /api/players (issue #153): All is the default tab; tab counts ignore search and filters; flow 2 registrations list; a linked registration shows once, as the contact", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings(bindings(database, files), async () => {
+      const admin = await signedIn(database, "admin-i", "admin");
+      await database.prepare("INSERT INTO player_seed(id,apply_id,applied_by,applied_at) VALUES (1,'apply-1','admin','t')").run();
+      await contactRow(database, "a1", "active", "2026-01-01", { passportRegion: "EU", passportCountry: ["Italian"], club: "FC Porto", positions: ["CB"] }, "Ana", "Silva");
+      await contactRow(database, "a2", "active", "2026-01-02", { passportRegion: "Non-EU", passportCountry: ["Brazilian"], positions: ["ST"] }, "Bo", "Kim");
+      await contactRow(database, "p1", "paused", "2026-01-03", { passportRegion: "EU", passportCountry: ["Spanish"] }, "Cy", "Paused");
+      await contactRow(database, "o1", "onboarding", "2026-01-04", {}, "Di", "New");
+      await contactRow(database, "c1", "completed", "2026-01-05", {}, "Ed", "Done");
+      // A malformed snapshot still lists, by its D1 name, and is still found by name and email.
+      await contactRow(database, "bad", "active", "2026-01-06", "{not json", "Flo", "Broken");
+      await flowRegistration(database, "r1", "pending_review", 1, "2026-02-01", { firstName: "Gus", lastName: "One" });
+      for (const [id, status, first] of [["f2a", "awaiting_payment", "Hal"], ["f2b", "proof_uploaded", "Ida"], ["f2c", "card_requested", "Jo"], ["f2d", "card_link_sent", "Kai"], ["f2e", "funds_received", "Lu"]] as const) {
+        await flowRegistration(database, id, status, 2, "2026-02-02", { firstName: first, lastName: "Two" });
+      }
+      // Linked to a listed contact: a1 (active) and o1 (onboarding) stand for them, so neither is listed or counted again.
+      await flowRegistration(database, "linked-active", "proof_uploaded", 2, "2026-02-03", { firstName: "Ana", lastName: "Silva" }, "a1");
+      await flowRegistration(database, "linked-onboarding", "pending_review", 1, "2026-02-03", { firstName: "Di", lastName: "New" }, "o1");
+      // Linked to a contact not listed yet: it still lists, as a registration.
+      await flowRegistration(database, "linked-later", "awaiting_payment", 1, "2026-02-04", { firstName: "Max", lastName: "Later" }, "not-yet");
+
+      const all = await listing("", admin) as Board;
+      const expectedCounts = { all: 13, active: 3, paused: 1, onboarding: 8, completed: 1 };
+      assert.deepEqual(all.counts, expectedCounts, "1 + 5 + 1 open registrations plus o1 in Onboarding; All is the four tabs together");
+      assert.equal(all.total, 13);
+      assert.ok(!all.rows.some(row => row.id.startsWith("linked-") && row.id !== "linked-later"), "a linked registration shows once, as the contact");
+      assert.deepEqual(all.rows.filter(row => row.registration).map(row => row.id).sort(), ["f2a", "f2b", "f2c", "f2d", "f2e", "linked-later", "r1"]);
+      for (const tab of ["active", "paused", "onboarding", "completed"] as const) {
+        const page = await listing(`tab=${tab}&pageSize=100`, admin) as Board;
+        assert.equal(page.total, expectedCounts[tab], `${tab}: the count matches the unfiltered list total`);
+        assert.deepEqual(page.counts, expectedCounts, `${tab}: the counts are the same on every tab`);
+      }
+      const filtered = await listing("q=silva&region=EU", admin) as Board;
+      assert.deepEqual([filtered.rows.map(row => row.id), filtered.counts], [["a1"], expectedCounts], "counts ignore the search and filters");
+      assert.equal((await listing("tab=active", admin) as Board).rows.find(row => row.id === "bad")?.name, "Flo Broken");
+      assert.equal(fetches, 0);
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("GET /api/players (issue #153): search by name, email, club and passport country, a registration by its email; region counts; filters leave registrations out", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings(bindings(database, files), async () => {
+      const admin = await signedIn(database, "admin-j", "admin");
+      await database.prepare("INSERT INTO player_seed(id,apply_id,applied_by,applied_at) VALUES (1,'apply-1','admin','t')").run();
+      await contactRow(database, "a1", "active", "2026-01-01", { passportRegion: "EU", passportCountry: ["Italian"], club: "FC Porto", positions: ["CB", "ST"], tmUrl: "https://tm.test/a1" }, "Ana", "Silva");
+      await contactRow(database, "a2", "active", "2026-01-02", { passportRegion: "Non-EU", passportCountry: ["Brazilian"], positions: ["ST"] }, "Bo", "Kim");
+      await contactRow(database, "a3", "paused", "2026-01-03", {}, "Cy", "Nopass");
+      await contactRow(database, "bad", "active", "2026-01-06", "{not json", "Flo", "Broken");
+      await flowRegistration(database, "r1", "card_link_sent", 2, "2026-02-01", { firstName: "Gus", lastName: "Reg" });
+      const ids = async (query: string) => (await listing(query, admin)).rows.map(row => row.id);
+      assert.deepEqual(await ids("q=porto"), ["a1"], "the club");
+      assert.deepEqual(await ids("q=brazil"), ["a2"], "a passport country");
+      assert.deepEqual(await ids("q=ana%20silva"), ["a1"], "the full name");
+      assert.deepEqual(await ids("q=broken"), ["bad"], "a malformed snapshot matches by name");
+      assert.deepEqual(await ids("q=bad%40example"), ["bad"], "and by email");
+      assert.deepEqual(await ids("q=r1%40example"), ["r1"], "a registration by its player_email");
+      assert.deepEqual(await ids("q=gus"), ["r1"], "and by name");
+
+      const board = await listing("", admin) as Board;
+      assert.deepEqual(board.regionCounts, { EU: 1, NonEU: 1, unknown: 3 }, "no passport (a3, the malformed row and the registration) is in neither badge");
+      assert.deepEqual((await listing("region=EU", admin) as Board).regionCounts, { EU: 1, NonEU: 0, unknown: 0 }, "region counts follow the filters");
+      for (const query of ["club=signed", "club=free_agent", "tm=1", "tm=0", "region=Non-EU", "pos=ST", "age=18-21"]) {
+        assert.ok(!(await ids(query)).includes("r1"), `a registration is left out by ${query}`);
+      }
+      assert.deepEqual(await ids("club=free_agent"), ["a2", "a3", "bad"], "contacts with a blank club are free agents");
+      assert.deepEqual(await ids("pos=ST"), ["a1", "a2"], "a position matches any listed position until PR B splits them");
+      // Legacy keys give the same list as before.
+      assert.deepEqual(await ids("tab=active&status=EU&positions=ST"), ["a1"]);
+      assert.deepEqual(await ids("tab=active&positions=ST&pos=CB"), ["a1"], "pos wins over positions");
+      // Bad values fall back to the defaults (200), they are not an error.
+      const fallback = await ask("tab=nope&sort=height&page=-3&pageSize=9999&region=Mars", admin);
+      assert.equal(fallback.status, 200);
+      assert.equal((await fallback.json() as Board).total, 5);
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("GET /api/players (issue #153): sort by name, age, status and date added, both ways, blanks last; the row's own status and pause reason on All", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings(bindings(database, files), async () => {
+      const admin = await signedIn(database, "admin-k", "admin");
+      await database.prepare("INSERT INTO player_seed(id,apply_id,applied_by,applied_at) VALUES (1,'apply-1','admin','t')").run();
+      await contactRow(database, "a1", "active", "2026-01-03", { dateOfBirth: born(25) }, "Ana", "Silva");
+      await contactRow(database, "p1", "paused", "2026-01-01", { dateOfBirth: born(19) }, "Bo", "Kim");
+      await contactRow(database, "c1", "completed", "2026-01-02", {}, "Cy", "Done");
+      await flowRegistration(database, "r1", "pending_review", 1, "2026-02-01", { firstName: "Di", lastName: "Reg" });
+      await database.prepare("INSERT INTO player_pause(id,contact_id,reason,started_at,actor_user_id) VALUES ('pp1','p1','Injured','t','admin-k')").run();
+      const ids = async (query: string) => (await listing(query, admin)).rows.map(row => row.id);
+      assert.deepEqual(await ids(""), ["a1", "p1", "c1", "r1"]);
+      assert.deepEqual(await ids("sort=name&dir=desc"), ["r1", "c1", "p1", "a1"]);
+      assert.deepEqual(await ids("sort=age"), ["p1", "a1", "c1", "r1"], "youngest first, no age last");
+      assert.deepEqual(await ids("sort=age&dir=desc"), ["a1", "p1", "c1", "r1"], "no age still last");
+      assert.deepEqual(await ids("sort=status"), ["a1", "p1", "r1", "c1"], "Active, Paused, Onboarding (registrations), Completed");
+      assert.deepEqual(await ids("sort=added"), ["r1", "a1", "c1", "p1"], "newest first: a registration's submitted_at, a contact's created_at");
+      assert.deepEqual(await ids("sort=added&dir=asc&pageSize=2&page=2"), ["a1", "r1"], "sorted before paging");
+      const all = await listing("", admin) as Board;
+      assert.deepEqual(all.rows.map(row => [row.id, row.status, row.pauseReason]), [["a1", "active", undefined], ["p1", "paused", "Injured"], ["c1", "completed", undefined], ["r1", undefined, undefined]],
+        "each row carries its own status; the paused one its reason, on All");
+    });
   } finally { await proxy.dispose(); }
 });

@@ -59,6 +59,9 @@
 .ds-icon-action--view.btn.is-disabled{background:transparent;color:#85878d}
 
 .tab:disabled{opacity:.5;cursor:not-allowed}
+/* Issue #153: a tab's count, a small muted number after the label. */
+.tab__count{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font-size:12px;font-weight:600;line-height:18px;font-variant-numeric:tabular-nums}
+.tab[aria-selected=true] .tab__count{background:var(--gold-surface);color:var(--gold-text)}
 /* ActionStack: the notice sits under its button and takes the full width. */.fxp-action-stack{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-3)}.fxp-action-stack>:not(.btn,.fxp-row){align-self:stretch}
 /* Plan 0087: RecordDataTable stackOnMobile (cards under 640px, search on its own row), compact pager on phones. */
 .ds-table-cards{display:none;list-style:none;margin:0;padding:0;gap:10px}

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { PlayersPage } from "@/components/players-page";
 import { session } from "@/server/auth";
@@ -14,8 +15,8 @@ export default async function Players() {
   if (!current || !can(current.user, "players.list")) redirect("/forbidden");
   return (
     <div className="admin-grid">
-      <h1 className="sr-only">Players</h1>
-      <PlayersPage />
+      {/* Issue #153: the page reads its view from the URL (useSearchParams), so it renders inside Suspense; the heading is in the page header. */}
+      <Suspense fallback={<h1>Players</h1>}><PlayersPage /></Suspense>
     </div>
   );
 }

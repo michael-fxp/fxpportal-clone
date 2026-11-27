@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { ChoiceGroup, Dropdown, PaymentChannelField, RangeSlider, RadioGroup, SegmentedControl, SelectionDropdown, StartChoice, Switch, TagInput } from "@fxp/design-system";
+import { ChipToggleGroup, ChoiceGroup, Dropdown, PaymentChannelField, RangeSlider, RadioGroup, SegmentedControl, SelectionDropdown, StartChoice, Switch, TagInput } from "@fxp/design-system";
 
 const channels = [
   { value: "zoho", label: "Zoho", icon: "zoho", url: "https://www.zoho.com/" },
@@ -117,6 +117,25 @@ export const Segmented: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("radio", { name: "Closed" }));
     await expect(canvas.getByRole("radio", { name: "Closed" })).toHaveAttribute("aria-checked", "true");
+  },
+};
+
+export const ChipToggles: Story = {
+  name: "ChipToggleGroup",
+  render: () => {
+    function Demo() {
+      const [value, setValue] = useState<string[]>(["CB"]);
+      return <ChipToggleGroup label="Positions" options={positions.map(code => ({ value: code, label: code }))} value={value} onChange={setValue} />;
+    }
+    return <Demo />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "CB" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(canvas.getByRole("button", { name: "ST" }));
+    await expect(canvas.getByRole("button", { name: "ST" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(canvas.getByRole("button", { name: "CB" }));
+    await expect(canvas.getByRole("button", { name: "CB" })).toHaveAttribute("aria-pressed", "false");
   },
 };
 

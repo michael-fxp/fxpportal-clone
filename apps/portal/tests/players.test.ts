@@ -54,7 +54,7 @@ test("contacts map to rows; only http(s) links are kept", () => {
   assert.equal(safeUrl("ftp://x"), ""); assert.deepEqual(toList(""), []);
 });
 
-import { ageFrom, countAdvanced, isFreeAgent, draftFromFilters, filtersFromDraft, filtersToParams, hasAdvanced, matchesAdvanced } from "../src/lib/players";
+import { ageFrom, isFreeAgent, hasAdvanced, matchesAdvanced } from "../src/lib/players";
 import type { Player } from "../src/lib/players";
 
 const base: Player = { paymentPlan: "", id: "1", name: "A", window: "Single", passportRegion: "EU", passportCountry: ["Italian", "USA"], positions: ["CB", "LB"], partners: ["Club A"], cvUrl: "", videoUrl: "", tmUrl: "https://t.test", age: 20, preferredCountries: ["Spain", "Germany"], club: "" };
@@ -84,19 +84,7 @@ test("club text: blanks and placeholders are free agents", () => {
   for (const text of ["RIASA", "FC Porto", "Newcastle Jets U21", "Nova Scotia FC"]) assert.equal(isFreeAgent(text), false, text);
 });
 
-test("filter draft round-trips and only switched-on groups apply", () => {
-  const filters = { countries: ["Italian"], ageMin: 18, ageMax: 23, tm: true, club: "signed" as const, status: "EU" as const, positions: ["CB" as const] };
-  assert.deepEqual(filtersFromDraft(draftFromFilters(filters)), filters);
-  const draft = draftFromFilters({}); draft.countries = ["x"]; draft.positions = ["cb", "banana", "CB"]; draft.on.positions = true; draft.club = "signed";
-  assert.deepEqual(filtersFromDraft(draft), { positions: ["CB"] }, "off groups and unknown positions are dropped");
-  draft.age = [23, 18]; draft.on.age = true; assert.deepEqual([filtersFromDraft(draft).ageMin, filtersFromDraft(draft).ageMax], [18, 23], "reversed age range is ordered");
-  assert.equal(countAdvanced({ ageMin: 18, ageMax: 23, countries: ["x"], tm: false }), 3);
-});
-
-test("filters serialise to query params", () => {
-  const params = filtersToParams({ countries: ["A", "B"], ageMin: 18, tm: false, status: "Non-EU" });
-  assert.deepEqual(params.getAll("countries"), ["A", "B"]); assert.equal(params.get("ageMin"), "18"); assert.equal(params.get("ageMax"), null); assert.equal(params.get("tm"), "0"); assert.equal(params.get("status"), "Non-EU");
-});
+// The query string of the Players page and API (it replaced the filters modal and its draft, issue #153) is covered in player-query.test.ts.
 
 import { profileText } from "../src/lib/players";
 test("profile text lists name, CV, video and TM, with n/a for missing links", () => {

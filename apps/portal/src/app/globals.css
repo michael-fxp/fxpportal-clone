@@ -17,14 +17,40 @@
 /* Dashboard parts inside a page grid: the grid's gap spaces them, so they drop their own margins (plan 0050). */
 .admin-grid>.dash-header{margin:8px 0 0}.admin-grid>.dash-panel{margin-top:0}.dash-aside .btn,.dash-panel>header .btn{text-decoration:none}
 
-/* Players: Advanced filters modal. */
-.pf-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px 28px}.pf-col{display:grid;gap:18px;align-content:start}
-.pf-group{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
-.pf-hint{margin:0;color:var(--muted);font-size:12px}
-.pf-control[aria-disabled]{opacity:.55}
-.pf-age{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
-.pf-age input{width:64px;padding:8px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font:inherit;font-size:14px;text-align:center}
-@media(max-width:640px){.pf-grid{grid-template-columns:1fr}}
+/* Players (issue #153, plan 0115 PR A): header, tabs with counts, the inline filter panel and the results bar. Theme tokens only. */
+.players-board{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.players-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 20px}
+.players-head__eyebrow{margin:0 0 2px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.players-head h1{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em}
+.players-head__tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.players-head__tools .btn{text-decoration:none}
+.players-head__search{width:280px;max-width:100%}
+.players-board>.tabs .tab{white-space:nowrap}.players-board>.tabs{justify-self:start;max-width:100%;overflow-x:auto;scrollbar-width:thin}
+.players-filters.form-card{display:grid;gap:14px;padding:16px 20px;border-radius:16px}
+.players-filters__row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px}
+.players-filters__row--chips{align-items:center}
+.players-filters__search{flex:1 1 240px;min-width:0}
+.players-filters__field{display:grid;gap:4px;min-width:0}
+.players-filters__field .fxp-dropdown{min-width:150px}
+.players-filters__label{color:var(--muted);font-size:12px;font-weight:600}
+.players-filters__buttons{display:flex;gap:8px;align-items:center;margin-left:auto}
+.players-filters__count{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-left:6px;padding:0 5px;border-radius:999px;background:var(--gold-surface);color:var(--gold-text);font-size:11px;font-weight:700}
+.players-filters__more{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 20px;padding-top:14px;border-top:1px solid var(--line)}
+.players-filters__more[hidden]{display:none}
+.players-filters__hint{grid-column:1 / -1;display:flex;align-items:center;gap:6px;margin:0;color:var(--muted);font-size:12px}
+.players-results{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.players-results__count{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.players-results__badges{display:inline-flex;gap:6px}
+.players-results__sort{display:flex;align-items:center;gap:8px;margin-left:auto}
+.players-results__sort .fxp-dropdown{min-width:210px}
+.players-empty{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px}
+@media(max-width:700px){
+  .players-head{align-items:stretch}.players-head__tools{width:100%}.players-head__search{width:100%}
+  .players-filters.form-card{padding:14px}
+  .players-filters__buttons{margin-left:0;width:100%}
+  .players-filters__field,.players-filters__field .fxp-dropdown{width:100%}.players-filters__field .ds-segmented{width:100%}
+  .players-results__sort{margin-left:0;width:100%}.players-results__sort .fxp-dropdown{flex:1;min-width:0}
+}
 
 .settings-password-card.form-card{width:100%;grid-column:1 / -1;box-sizing:border-box}.settings-password-card h2,.settings-guardian-card h2{margin-top:0}
 

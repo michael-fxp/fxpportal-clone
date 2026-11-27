@@ -100,10 +100,15 @@ export type Player = {
   paymentPlan: PaymentPlan;
   /** Set on an Onboarding row that is a saved registration not approved yet (not a GHL contact): its status and when it was saved. */
   registration?: { status: RegistrationStatus; submittedAt: string };
+  /** A contact row's D1 status (issue #153): the row's actions, its pause reason and the Status column follow it on every tab, All included. Unset on a registration. */
+  status?: PlayerTab;
 };
 
-/** The registration statuses listed in the Onboarding tab, before the player is approved and becomes a GHL contact. */
-export const REGISTRATION_STATUSES = ["awaiting_payment", "pending_review", "changes_requested"] as const;
+/**
+ * The registration statuses listed in the Onboarding tab, before the player is approved and becomes a GHL contact: flow 1 (awaiting payment, pending review,
+ * changes requested), then the flow 2 statuses of plan 0108 (issue #153). Also the order of registrations in a Status sort.
+ */
+export const REGISTRATION_STATUSES = ["awaiting_payment", "proof_uploaded", "card_requested", "card_link_sent", "funds_received", "pending_review", "changes_requested"] as const;
 export type RegistrationStatus = typeof REGISTRATION_STATUSES[number];
 
 /** A saved registration as an Onboarding row: the name, window and plan from its answers; the GHL-only columns stay empty. */
@@ -215,7 +220,12 @@ export function hasAdvanced(filters: AdvancedFilters) {
   return !!(filters.countries?.length || filters.partners?.length || filters.preferred?.length || filters.positions?.length || filters.ageMin !== undefined || filters.ageMax !== undefined || filters.tm !== undefined || filters.club || filters.status);
 }
 
+/**
+ * Whether the player passes every filter. Issue #153: a registration has no passport, positions, age, club or TM link yet. Those are unknown, not empty,
+ * so any filter on them leaves it out, Free agent and No TM link included (a blank club on a contact still counts as a free agent).
+ */
 export function matchesAdvanced(player: Player, filters: AdvancedFilters): boolean {
+  if (player.registration && (filters.tm !== undefined || filters.club)) return false;
   if (filters.countries?.length && !anyMatch(filters.countries, player.passportCountry, true)) return false;
   if (filters.partners?.length && !anyPartner(filters.partners, player.partners)) return false;
   if (filters.preferred?.length && !anyMatch(filters.preferred, player.preferredCountries, true)) return false;
@@ -240,56 +250,6 @@ export function facetsOf(players: readonly Pick<Player, "passportCountry" | "par
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([value]) => value).slice(0, 200);
   };
   return { countries: top(players.map(p => p.passportCountry)), partners: top(players.map(p => p.partners)), preferred: top(players.map(p => p.preferredCountries)) };
-}
-
-/** Query string for the players API; empty filters add nothing. */
-export function filtersToParams(filters: AdvancedFilters, params = new URLSearchParams()) {
-  for (const key of ["countries", "partners", "preferred", "positions"] as const) for (const value of filters[key] ?? []) params.append(key, value);
-  if (filters.ageMin !== undefined) params.set("ageMin", String(filters.ageMin));
-  if (filters.ageMax !== undefined) params.set("ageMax", String(filters.ageMax));
-  if (filters.tm !== undefined) params.set("tm", filters.tm ? "1" : "0");
-  if (filters.club) params.set("club", filters.club);
-  if (filters.status) params.set("status", filters.status);
-  return params;
-}
-
-/** Number of filter groups in use (the age range counts once). */
-export function countAdvanced(filters: AdvancedFilters) {
-  return [filters.countries?.length, filters.partners?.length, filters.preferred?.length, filters.positions?.length, filters.ageMin !== undefined || filters.ageMax !== undefined, filters.tm !== undefined, filters.club, filters.status].filter(Boolean).length;
-}
-
-export const AGE_BOUNDS = { min: 14, max: 40 } as const;
-
-/** Editable state of the Advanced filters modal: every group has an on/off checkbox. */
-export type FilterDraft = {
-  on: Record<"countries" | "age" | "partners" | "window" | "preferred" | "positions" | "tm" | "club" | "status", boolean>;
-  countries: string[]; partners: string[]; preferred: string[]; positions: string[];
-  age: [number, number]; tm: boolean; club: "" | "signed" | "free_agent"; status: "" | "EU" | "Non-EU";
-};
-
-export function draftFromFilters(filters: AdvancedFilters): FilterDraft {
-  return {
-    on: { countries: !!filters.countries?.length, age: filters.ageMin !== undefined || filters.ageMax !== undefined, partners: !!filters.partners?.length, window: false, preferred: !!filters.preferred?.length, positions: !!filters.positions?.length, tm: filters.tm !== undefined, club: !!filters.club, status: !!filters.status },
-    countries: filters.countries ?? [], partners: filters.partners ?? [], preferred: filters.preferred ?? [], positions: filters.positions ?? [],
-    age: [filters.ageMin ?? 18, filters.ageMax ?? 23], tm: filters.tm ?? true, club: filters.club ?? "", status: filters.status ?? "",
-  };
-}
-
-/** Only groups that are switched on and have a value become filters. Positions are limited to the known codes. */
-export function filtersFromDraft(draft: FilterDraft): AdvancedFilters {
-  const out: AdvancedFilters = {};
-  if (draft.on.countries && draft.countries.length) out.countries = draft.countries;
-  if (draft.on.partners && draft.partners.length) out.partners = draft.partners;
-  if (draft.on.preferred && draft.preferred.length) out.preferred = draft.preferred;
-  if (draft.on.positions) {
-    const known = draft.positions.map(value => POSITIONS.find(code => code.toLowerCase() === value.trim().toLowerCase())).filter((code): code is typeof POSITIONS[number] => !!code);
-    if (known.length) out.positions = [...new Set(known)];
-  }
-  if (draft.on.age) { out.ageMin = Math.min(...draft.age); out.ageMax = Math.max(...draft.age); }
-  if (draft.on.tm) out.tm = draft.tm;
-  if (draft.on.club && draft.club) out.club = draft.club;
-  if (draft.on.status && draft.status) out.status = draft.status;
-  return out;
 }
 
 /** Text copied by the Profile button: the name, then CV, video and Transfermarkt links ("n/a" when missing). */

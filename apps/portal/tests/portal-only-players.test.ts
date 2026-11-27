@@ -4,10 +4,10 @@ import { HUB_KEYS } from "../src/lib/hubs";
 import type { ApprovalViewer } from "../src/lib/player-approvals";
 import { resetFieldCache } from "../src/server/ghl";
 import type { GhlConfig } from "../src/server/ghl";
-import { onboardingPage } from "../src/server/onboarding-registrations";
 import { decideApproval } from "../src/server/player-approvals";
 import { runSync } from "../src/server/player-sync";
-import { listPlayers, playerCounts, playerStatus } from "../src/server/players-store";
+import { parsePlayerQuery } from "../src/lib/player-query";
+import { playerCounts, playerStatus, queryPlayers } from "../src/server/players-store";
 import { validAnswers } from "./onboarding-fixtures";
 import { applyMigrationFile, openPortalDb } from "./portal-db";
 import { configFor, fakeGhl, ghlFetch, person, ACTIVE } from "./player-import-fixtures";
@@ -59,11 +59,11 @@ test("read-only GHL: an approval lists the player in Onboarding, searchable by n
     assert.equal(await playerStatus(database, contactId), "onboarding");
     assert.equal((await playerCounts(database)).onboarding, 1);
     for (const q of ["Zoë Staging", "staging", "zoe@example"]) {
-      const page = await listPlayers(database, { tab: "onboarding", page: 1, pageSize: 25, q });
+      const page = await queryPlayers(database, parsePlayerQuery({ tab: "onboarding", q }));
       assert.deepEqual(page.rows.map(player => [player.id, player.name, player.paymentPlan]), [[contactId, "Zoë Staging", "split"]], q);
     }
-    assert.equal((await listPlayers(database, { tab: "active", page: 1, pageSize: 25 })).total, 0, "not in another tab");
-    const tab = await onboardingPage(database, { page: 1, pageSize: 25 });
+    assert.equal((await queryPlayers(database, parsePlayerQuery("tab=active"))).total, 0, "not in another tab");
+    const tab = await queryPlayers(database, parsePlayerQuery("tab=onboarding"));
     assert.deepEqual(tab.rows.map(player => player.id), [contactId], "the Onboarding tab lists it once (no longer as a registration)");
   } finally { await proxy.dispose(); }
 });

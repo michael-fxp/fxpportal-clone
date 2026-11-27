@@ -8,7 +8,8 @@ import { partnerOptions } from "../src/lib/partners";
 import type { Player } from "../src/lib/players";
 import { resetFieldCache } from "../src/server/ghl";
 import { createPartner, importPartners, IMPORT_DONE, importState, listPartners, partnerImportRoute, partnerRoute, partnersRoute, playerPartners, playerPartnersRoute, setPlayerPartners, updatePartner } from "../src/server/partners";
-import { listPlayers, playerFacets } from "../src/server/players-store";
+import { parsePlayerQuery } from "../src/lib/player-query";
+import { playerFacets, queryPlayers } from "../src/server/players-store";
 import { audits, configFor, count, fakeGhl, FIELDS, importWorld, person } from "./player-import-fixtures";
 import type { FakeContact, FakeGhl } from "./player-import-fixtures";
 
@@ -119,11 +120,11 @@ test("the Players list, filter and facets read partners from D1, not the GHL cop
     await setPlayerPartners(deps(database), ADMIN, "c1", { partnerIds: [a.id, b.id, c.id] });
     await setPlayerPartners(deps(database), ADMIN, "c2", { partnerIds: [a2.id] });
 
-    const all = await listPlayers(database, { tab: "active", page: 1, pageSize: 25 });
+    const all = await queryPlayers(database, parsePlayerQuery("tab=active&pageSize=25"));
     assert.deepEqual(Object.fromEntries(all.rows.map(row => [row.id, row.partners])), { c1: ["B", "C", "Club A, Ltd"], c2: ["Club A Ltd"], c3: [] }, "the GHL copy is not shown");
-    const filtered = await listPlayers(database, { tab: "active", page: 1, pageSize: 25, advanced: { partners: ["Club A, Ltd"] } });
+    const filtered = await queryPlayers(database, parsePlayerQuery({ tab: "active", pageSize: "25", partners: "Club A, Ltd" }));
     assert.deepEqual(filtered.rows.map(row => row.id), ["c1"], "\"Club A, Ltd\" does not match \"Club A Ltd\"");
-    assert.deepEqual((await listPlayers(database, { tab: "active", page: 1, pageSize: 25, advanced: { partners: ["Old GHL value"] } })).total, 0);
+    assert.deepEqual((await queryPlayers(database, parsePlayerQuery({ tab: "active", partners: "Old GHL value" }))).total, 0);
 
     // An archived partner still on a player stays in the filter; one on no player leaves it.
     await updatePartner(deps(database), ADMIN, b.id, { archived: true });

@@ -1,11 +1,14 @@
 import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/lib/players";
-import type { AdvancedFilters, Player, PlayerFacets, PlayerTab } from "@/lib/players";
+import type { Player, PlayerFacets, PlayerTab } from "@/lib/players";
+import { filtersOf, sortRows } from "@/lib/player-query";
+import type { PlayerQuery, SortableRow, ViewTab } from "@/lib/player-query";
 import type { PlayerSnapshot } from "@/lib/player-import";
+import { countRegistrations, openRegistrations } from "./onboarding-registrations";
 import { listPartners, partnersByPlayer } from "./partners";
 
 /**
  * Players from D1 (plan 0083 PR B): `player_contacts` decides who is a player, the tab (status) and the list columns (`list_json`, the snapshot an import wrote).
- * Lists, counts and the search run in SQL; advanced filters and facets run in memory over the snapshots (a few hundred rows). No GHL call anywhere here.
+ * Counts and the search run in SQL; filters, sort, paging and facets run in memory over the snapshots (a few hundred rows; revisit past a few thousand). No GHL call anywhere here.
  * Issue #140: a player's partners come from `player_partners` (D1), not from the snapshot's GHL copy (`withPartners`).
  */
 export type PlayerPage = { rows: Player[]; total: number; page: number; pageSize: number };
@@ -47,34 +50,76 @@ async function withPartners(database: D1Database, players: Player[]): Promise<Pl
  * (the plan's LIKE search): "Álvaro" and "ÁLVARO" find "Álvaro", "álvaro" does not. Shared with the Onboarding registrations search.
  */
 export const likePattern = (q: string) => `%${q.trim().replace(/[\\%_]/g, match => `\\${match}`)}%`;
-/** First and last name together (so a full-name search works), the last name alone and the email. Search uses these, not the shown name. There is no phone column. */
-const SEARCH = "((first_name || ' ' || last_name) LIKE ?2 ESCAPE '\\' OR last_name LIKE ?2 ESCAPE '\\' OR email LIKE ?2 ESCAPE '\\')";
-const ORDER = "ORDER BY first_name COLLATE NOCASE, last_name COLLATE NOCASE, contact_id";
+/** A snapshot text read only from valid JSON: `json_extract` fails the whole query on a malformed snapshot, and such a row must still list and match by name (issue #153). */
+const snap = (path: string) => `CASE WHEN json_valid(list_json) THEN json_extract(list_json, '${path}') END`;
+/**
+ * First and last name together (so a full-name search works), the last name alone, the email, and (issue #153) the club and the passport countries of the snapshot.
+ * Search uses these, not the shown name. There is no phone column. Passport countries are a JSON list, so a part of one country's name matches.
+ */
+const SEARCH = `((first_name || ' ' || last_name) LIKE ?1 ESCAPE '\\' OR last_name LIKE ?1 ESCAPE '\\' OR email LIKE ?1 ESCAPE '\\'
+  OR ${snap("$.club")} LIKE ?1 ESCAPE '\\' OR ${snap("$.passportCountry")} LIKE ?1 ESCAPE '\\')`;
 
-/** The players of one tab, ordered by first then last name, then contact id: `limit` rows from `offset`, and the tab's total for this search. */
-export async function listTab(database: D1Database, tab: PlayerTab, options: { q?: string; offset: number; limit: number }): Promise<{ rows: Player[]; total: number }> {
-  const q = options.q?.trim(), where = `status = ?1${q ? ` AND ${SEARCH}` : ""}`, binds = q ? [tab, likePattern(q)] : [tab];
-  const [count, page] = await Promise.all([
-    database.prepare(`SELECT count(*) AS n FROM player_contacts WHERE ${where}`).bind(...binds).first<{ n: number }>(),
-    options.limit > 0
-      ? database.prepare(`SELECT contact_id, first_name, last_name, list_json FROM player_contacts WHERE ${where} ${ORDER} LIMIT ${Math.trunc(options.limit)} OFFSET ${Math.max(0, Math.trunc(options.offset))}`).bind(...binds).all<Row>()
-      : Promise.resolve({ results: [] as Row[] }),
-  ]);
-  return { rows: await withPartners(database, page.results.map(row => rowToPlayer(row))), total: count?.n ?? 0 };
+type ContactRow = Row & { status: PlayerTab; created_at: string };
+/** Tab counts (issue #153): the whole tab, whatever the search and filters; All is the four tabs together (they do not overlap). */
+export type TabCounts = Record<ViewTab, number>;
+/** Rows of the filtered set by passport region. Rows with no passport (every registration, and contacts with none) are `unknown`, in neither badge. */
+export type RegionCounts = { EU: number; NonEU: number; unknown: number };
+export type PlayerQueryResult = PlayerPage & { counts: TabCounts | null; regionCounts: RegionCounts };
+
+/** The contacts of a tab (every tab for All) that match the search, with their D1 status and when they were added. */
+async function contactRows(database: D1Database, tab: ViewTab, q: string): Promise<SortableRow[]> {
+  // The search is ?1 when there is one; the status takes the next number. Only the numbers used are bound.
+  const binds = [...(q ? [likePattern(q)] : []), ...(tab === "all" ? [] : [tab])];
+  const where = [q ? SEARCH : "", tab === "all" ? "" : `status = ?${binds.length}`].filter(Boolean).join(" AND ");
+  const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, status, created_at, list_json FROM player_contacts${where ? ` WHERE ${where}` : ""}`)
+    .bind(...binds).all<ContactRow>();
+  return results.map(row => ({ player: { ...rowToPlayer(row), status: row.status }, added: row.created_at, firstName: row.first_name, lastName: row.last_name }));
 }
 
-/** One page of a tab. With advanced filters, the tab's players (after the search) are read whole, filtered in memory and paged there. */
-export async function listPlayers(database: D1Database, options: { tab: PlayerTab; page: number; pageSize: number; q?: string; advanced?: AdvancedFilters }): Promise<PlayerPage> {
-  const pageSize = Math.min(100, Math.max(1, options.pageSize)), page = Math.max(1, options.page);
-  if (!options.advanced || !hasAdvanced(options.advanced)) {
-    const { rows, total } = await listTab(database, options.tab, { q: options.q, offset: (page - 1) * pageSize, limit: pageSize });
-    return { rows, total, page, pageSize };
+/**
+ * One page of the Players list (issue #153, plan 0115 PR A). The rows of the tab: contacts from `player_contacts`, plus on All and Onboarding the open registrations
+ * (flow 1 and flow 2; a registration linked to a listed contact is shown once, as the contact). Then the filters in memory over every row, the sort, and the page
+ * (a page past the end gives the last page). Tab counts ignore the search and filters; region counts are over the filtered set. Partners come from D1 (issue #140),
+ * read for every row only when the partners filter needs them, else for the page. A registration lookup failure is logged and leaves the contacts.
+ */
+export async function queryPlayers(database: D1Database, query: PlayerQuery): Promise<PlayerQueryResult> {
+  const pageSize = Math.min(100, Math.max(1, query.pageSize)), q = query.q.trim(), filters = filtersOf(query);
+  const withRegistrations = query.tab === "all" || query.tab === "onboarding";
+  const [contacts, registrations, counts] = await Promise.all([
+    contactRows(database, query.tab, q),
+    withRegistrations ? openRegistrations(database, q).catch(() => {
+      console.error(JSON.stringify({ event: "players_registrations_lookup_failed" }));
+      return [] as SortableRow[];
+    }) : Promise.resolve([] as SortableRow[]),
+    tabCounts(database),
+  ]);
+  let rows = [...contacts, ...registrations];
+  if (filters.partners?.length) {
+    const players = await withPartners(database, rows.map(row => row.player));
+    rows = rows.map((row, index) => ({ ...row, player: players[index] }));
   }
-  const q = options.q?.trim();
-  const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, list_json FROM player_contacts WHERE status = ?1${q ? ` AND ${SEARCH}` : ""} ${ORDER}`)
-    .bind(...(q ? [options.tab, likePattern(q)] : [options.tab])).all<Row>();
-  const matches = (await withPartners(database, results.map(row => rowToPlayer(row)))).filter(player => matchesAdvanced(player, options.advanced!));
-  return { rows: matches.slice((page - 1) * pageSize, page * pageSize), total: matches.length, page, pageSize };
+  if (hasAdvanced(filters)) rows = rows.filter(row => matchesAdvanced(row.player, filters));
+  const regionCounts: RegionCounts = { EU: 0, NonEU: 0, unknown: 0 };
+  for (const { player } of rows) regionCounts[player.passportRegion === "EU" ? "EU" : player.passportRegion === "Non-EU" ? "NonEU" : "unknown"]++;
+  const total = rows.length, pages = Math.max(1, Math.ceil(total / pageSize)), page = Math.min(Math.max(1, query.page), pages);
+  const shown = sortRows(rows, query.sort, query.dir).slice((page - 1) * pageSize, page * pageSize).map(row => row.player);
+  const contactsShown = filters.partners?.length ? shown : await withPartners(database, shown.filter(player => !player.registration)).then(list => {
+    const byId = new Map(list.map(player => [player.id, player]));
+    return shown.map(player => byId.get(player.id) ?? player);
+  });
+  return { rows: contactsShown, total, page, pageSize, counts, regionCounts };
+}
+
+/** Tab counts: contacts per D1 status plus the open registrations in Onboarding. Null when a count fails, so the page hides the counts instead of showing wrong ones. */
+export async function tabCounts(database: D1Database): Promise<TabCounts | null> {
+  try {
+    const [contacts, registrations] = await Promise.all([playerCounts(database), countRegistrations(database)]);
+    const onboarding = contacts.onboarding + registrations;
+    return { all: contacts.active + contacts.paused + contacts.completed + onboarding, active: contacts.active, paused: contacts.paused, onboarding, completed: contacts.completed };
+  } catch {
+    console.error(JSON.stringify({ event: "players_counts_failed" }));
+    return null;
+  }
 }
 
 /** Players per tab (the tabs do not overlap), for the dashboard. One grouped count. */

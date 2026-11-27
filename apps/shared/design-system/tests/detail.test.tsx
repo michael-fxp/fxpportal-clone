@@ -90,6 +90,15 @@ test("Tabs: the underline variant adds its class, the default stays the pill str
   assert.match(html(createElement(Tabs, { tabs, active: "assets" })), /^<div class="tabs" role="tablist"/);
 });
 
+test("Tabs: a count shows after the label and is in the accessible name (issue #153)", () => {
+  const tabs = [{ label: "All", value: "all", count: 12, countLabel: "12 players" }, { label: "Active", value: "active", count: 0 }, { label: "Paused", value: "paused" }];
+  const markup = html(createElement(Tabs, { tabs, active: "all" }));
+  assert.match(markup, /aria-label="All, 12 players">All<span class="tab__count" aria-hidden="true">12<\/span><\/button>/);
+  assert.match(markup, /aria-label="Active, 0">Active<span class="tab__count" aria-hidden="true">0<\/span>/, "zero is a count too");
+  assert.match(markup, /aria-selected="false"[^>]*>Paused<\/button>/, "no count, no name override");
+  assert.doesNotMatch(markup, /aria-label="Paused/);
+});
+
 test("detail.css is in the bundle, the header band uses tokens with a dark value, and the underline strip scrolls sideways", () => {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/styles");
   const css = fs.readFileSync(path.join(dir, "detail.css"), "utf8");

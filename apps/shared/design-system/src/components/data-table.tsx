@@ -26,7 +26,7 @@ export type DataTableProps<T> = {
   /** With `selectable`: rows this returns false for get no checkbox and are left out of select all. All rows are selectable by default. */
   isRowSelectable?: (row: T) => boolean;
   rowActions?: (row: T) => ReactNode; loading?: boolean; error?: string; onRetry?: () => void;
-  emptyMessage?: string;
+  emptyMessage?: ReactNode;
   /** Under 640px, show each row as a card of label and value pairs instead of the sideways-scrolling table, and give the search its own row. */
   stackOnMobile?: boolean;
   /** Makes each row open something (plan 0101): a click on the row (not on a button, link or input in it) or Enter on the focused row calls this. Rows join the Tab order. */
