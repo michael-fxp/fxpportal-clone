@@ -1,24 +1,25 @@
 "use client";
 import { useEffect, useId, useState } from "react";
-import { Button, Card, ChipToggleGroup, Dropdown, Icon, SearchField, SegmentedControl, SelectionDropdown, TagInput } from "@fxp/design-system";
+import { Button, Card, Checkbox, ChipToggleGroup, Dropdown, Icon, SearchField, SegmentedControl, SelectionDropdown, TagInput } from "@fxp/design-system";
 import { POSITIONS } from "@/lib/players";
-import { activeFilterCount, AGE_BANDS, ageRange, moreFilterCount } from "@/lib/player-query";
-import type { PlayerQuery, Position, Region } from "@/lib/player-query";
+import { LEVEL_TIERS } from "@/lib/levels";
+import type { LevelTier } from "@/lib/levels";
+import { activeFilterCount, AGE_BANDS, ageRange, moreFilterCount, POSITION_NAMES } from "@/lib/player-query";
+import type { PlayerQuery, Region } from "@/lib/player-query";
 
 type Facets = { countries: string[]; partners: string[]; preferred: string[] };
-const POSITION_NAMES: Record<Position, string> = {
-  GK: "Goalkeeper", RB: "Right back", CB: "Centre back", LB: "Left back", CDM: "Defensive midfielder", CM: "Central midfielder", CAM: "Attacking midfielder", RW: "Right winger", LW: "Left winger", ST: "Striker",
-};
+const LEVELS = [{ value: "", label: "Any level" }, ...LEVEL_TIERS.map(tier => ({ value: tier, label: tier }))];
 const REGIONS = [{ value: "all", label: "All" }, { value: "EU", label: "EU" }, { value: "Non-EU", label: "Non-EU" }] as const;
 
 /**
  * The inline filter panel of the Players page (issue #153, plan 0115 PR A; it replaces the Advanced filters modal). First row: a search bound to the same `q` as the
  * header search, EU or Non-EU, Age, More filters and Clear. Second row: the position chips. More filters opens, in the panel, the groups that had no room in the first
  * row: passport and preferred countries, partners, Transfermarkt link and club. Every change goes straight to the URL through `onChange`.
- * PR B adds Level and "Include secondary" here.
+ * PR B adds Level to the first row and "Include secondary" after the position chips (positions match the main position only without it). `folded` hides the panel at
+ * 700px and under, where the page's Filters button opens it.
  */
-export function PlayerFilterPanel({ query, search, onSearch, onChange, onClear }: {
-  query: PlayerQuery; search: string; onSearch: (value: string) => void;
+export function PlayerFilterPanel({ id: panelId, folded = false, query, search, onSearch, onChange, onClear }: {
+  id?: string; folded?: boolean; query: PlayerQuery; search: string; onSearch: (value: string) => void;
   onChange: (change: Partial<PlayerQuery>) => void; onClear: () => void;
 }) {
   const more = moreFilterCount(query), [open, setOpen] = useState(more > 0), id = useId().replaceAll(":", "");
@@ -35,11 +36,15 @@ export function PlayerFilterPanel({ query, search, onSearch, onChange, onClear }
   const count = activeFilterCount(query);
 
   return (
+    <div className={`players-filters-wrap${folded ? " players-filters-wrap--folded" : ""}`} id={panelId}>
     <Card className="players-filters">
       <div className="players-filters__row">
-        <SearchField className="players-filters__search" variant="outline" label="Search in filters" placeholder="Name, email, club or passport country" value={search} onChange={onSearch} shortcut={null} hint={null} />
+        <SearchField className="players-filters__search" variant="outline" label="Search in filters" placeholder="Name, email, club, country" value={search} onChange={onSearch} shortcut={null} hint={null} />
         <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">Passport</span>
           <SegmentedControl label="Passport region" clearable={false} options={REGIONS} value={query.region || "all"} onChange={value => onChange({ region: (value === "all" ? "" : value) as Region })} />
+        </div>
+        <div className="players-filters__field"><span className="players-filters__label" id={`${id}-level`}>Level</span>
+          <Dropdown aria-labelledby={`${id}-level`} size="sm" options={LEVELS} value={query.level} onChange={value => onChange({ level: value as LevelTier | "" })} />
         </div>
         <div className="players-filters__field"><span className="players-filters__label" id={`${id}-age`}>Age</span>
           <Dropdown aria-labelledby={`${id}-age`} size="sm" options={ages} value={query.age} onChange={value => onChange({ age: value })} />
@@ -54,6 +59,8 @@ export function PlayerFilterPanel({ query, search, onSearch, onChange, onClear }
       <div className="players-filters__row players-filters__row--chips">
         <span className="players-filters__label" aria-hidden="true">Positions</span>
         <ChipToggleGroup label="Positions" options={POSITIONS.map(code => ({ value: code, label: code, title: POSITION_NAMES[code] }))} value={query.pos} onChange={pos => onChange({ pos })} />
+        <Checkbox compact wrapperClassName="players-filters__secondary" label="Include secondary" disabled={!query.pos.length}
+          checked={query.secondary && query.pos.length > 0} onChange={event => onChange({ secondary: event.currentTarget.checked })} />
       </div>
       <div className="players-filters__more" id={`${id}-more`} hidden={!open}>
         <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">Passport countries</span>
@@ -73,5 +80,6 @@ export function PlayerFilterPanel({ query, search, onSearch, onChange, onClear }
         <p className="players-filters__hint"><Icon name="info" size={14} />Saved registrations have no passport, positions, age, club or Transfermarkt link yet, so these filters leave them out.</p>
       </div>
     </Card>
+    </div>
   );
 }

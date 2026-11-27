@@ -101,3 +101,28 @@
 .ds-not-found__text{margin:0 0 14px}
 @media(prefers-reduced-motion:no-preference){.ds-not-found__mark{animation:ds-not-found-in .4s ease-out both}@keyframes ds-not-found-in{from{transform:scale(.85);opacity:0}}}
 .ds-record-table tbody tr.ds-table-row--action{cursor:pointer}.ds-record-table tbody tr.ds-table-row--action:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}.ds-record-table tbody tr.ds-table-row--action:focus-visible td{background:#f5f5f6}
+/* Issue #153 (plan 0115 PR B): skeleton rows and cards, position chips, the columns picker and the selectable card list. Theme tokens only. */
+.ds-skeleton{display:block;width:72%;max-width:180px;height:10px;border-radius:999px;background:linear-gradient(90deg,var(--surface-subtle) 25%,var(--line) 50%,var(--surface-subtle) 75%);background-size:200% 100%;animation:ds-shimmer 1.4s linear infinite}
+.ds-skeleton--title{width:88%;height:12px}.ds-skeleton--short{width:40%}.ds-skeleton--box{width:17px;height:17px;border-radius:5px}
+.ds-table-skeleton:hover td{background:transparent!important}
+@media(prefers-reduced-motion:reduce){.ds-skeleton{animation:none}}
+.ds-position-chips{display:flex;flex-wrap:wrap;gap:4px;margin:0;padding:0;list-style:none}
+.ds-position-chip{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.ds-position-chip--main{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+.ds-position-chip--secondary{background:var(--surface);color:var(--text-secondary)}
+.ds-column-picker__count{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-left:6px;padding:0 5px;border-radius:999px;background:var(--surface-subtle);color:var(--ink);font-size:11px;font-weight:700}
+.ds-column-picker{z-index:60;min-width:220px;max-height:min(var(--radix-popover-content-available-height,70vh),480px);overflow:auto;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);box-shadow:0 12px 32px rgb(0 0 0 / .14)}
+.ds-column-picker__list{display:grid;gap:2px;margin:0;padding:0;border:0}
+.ds-column-picker__title{margin:0 0 6px;padding:0;color:var(--muted);font-size:12px;font-weight:600}
+.ds-column-picker__option{display:flex;align-items:center;gap:10px;min-height:30px;padding:3px 6px;border-radius:8px;font-size:14px;cursor:pointer}
+.ds-column-picker__option:hover{background:var(--surface-subtle)}.ds-column-picker__option.is-fixed{color:var(--muted);cursor:default}
+.ds-column-picker__option input{width:16px;height:16px;margin:0;accent-color:var(--ink)}
+.ds-column-picker__reset{margin-top:8px;width:100%}
+.ds-card-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin:0;padding:0;list-style:none}
+.ds-card-list__card{position:relative;display:flex;gap:12px;align-items:flex-start;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.ds-card-list__card[data-selected=true]{border-color:var(--ink);background:var(--surface-subtle)}
+.ds-card-list__card--skeleton{flex-direction:column;gap:10px;min-height:132px}
+.ds-card-list__check{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:var(--ink);cursor:pointer}
+.ds-card-list__body{flex:1;min-width:0}
+.ds-card-list__state{display:grid;place-items:center;min-height:160px;padding:24px;color:var(--muted);text-align:center}
+@media(max-width:700px){.ds-card-list{grid-template-columns:minmax(0,1fr)}}

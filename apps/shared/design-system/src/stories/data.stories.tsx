@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { ActivityTable, DataTable, Icon, IconButton, RecordDataTable, StatusBadge } from "@fxp/design-system";
+import { ActivityTable, ColumnPicker, DataTable, Icon, IconButton, PositionChips, RecordDataTable, SelectableCardList, StatusBadge } from "@fxp/design-system";
 import type { DataTableColumn, TableSort } from "@fxp/design-system";
 
 type Row = { id: string; name: string; position: string; status: "Active" | "Paused" | "Pending"; joined: number };
@@ -29,7 +29,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function TableDemo({ empty = false, loading = false, error = "" }: { empty?: boolean; loading?: boolean; error?: string }) {
+function TableDemo({ empty = false, loading = false, error = "", skeleton = 0 }: { empty?: boolean; loading?: boolean; error?: string; skeleton?: number }) {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<TableSort>({ key: "name", direction: "asc" });
   const [page, setPage] = useState(1);
@@ -74,7 +74,9 @@ function TableDemo({ empty = false, loading = false, error = "" }: { empty?: boo
       rowActions={row => (
         <IconButton aria-label={`Open ${row.name}`}><Icon name="chevron" /></IconButton>
       )}
+      rowName={row => row.name}
       loading={loading}
+      skeletonRows={skeleton}
       error={error}
       emptyMessage="No players yet. Add the first player to start."
     />
@@ -94,6 +96,61 @@ export const Default: Story = {
 export const Empty: Story = { name: "Record table (empty)", render: () => <TableDemo empty /> };
 export const Loading: Story = { name: "Record table (loading)", render: () => <TableDemo loading /> };
 export const ErrorState: Story = { name: "Record table (error)", render: () => <TableDemo error="Players could not be loaded." /> };
+/** Issue #153: placeholder rows shaped like the columns while the page loads; the status text stays for screen readers. */
+export const Skeleton: Story = {
+  name: "Record table (skeleton rows)",
+  render: () => <TableDemo loading skeleton={5} />,
+  play: async ({ canvasElement }) => { await expect(within(canvasElement).getAllByText("Loading records…").length).toBeGreaterThan(0); },
+};
+
+/** Issue #153: main positions solid, secondary muted; an unknown split shows every chip muted. */
+export const Positions: Story = {
+  name: "PositionChips",
+  render: () => <div style={{ display: "grid", gap: 12 }}>
+    <PositionChips primary={["CM"]} secondary={["CDM", "CAM"]} names={{ CM: "Central midfielder", CDM: "Defensive midfielder", CAM: "Attacking midfielder" }} />
+    <PositionChips primary={[]} secondary={["GK"]} />
+    <PositionChips primary={["ST", "RW"]} unknown />
+  </div>,
+};
+
+const pickerColumns = [{ key: "name", label: "Player", fixed: true }, { key: "age", label: "Age" }, { key: "level", label: "Level" }, { key: "window", label: "Window" }, { key: "actions", label: "Actions", fixed: true }];
+/** Issue #153: the Columns menu. The player and the actions cannot be hidden. */
+export const Columns: Story = {
+  name: "ColumnPicker",
+  render: () => {
+    function Demo() {
+      const [value, setValue] = useState(["name", "age", "level", "actions"]);
+      return <div style={{ display: "flex", justifyContent: "flex-end" }}><ColumnPicker options={pickerColumns} value={value} onChange={setValue} onReset={() => setValue(["name", "age", "level", "actions"])} /></div>;
+    }
+    return <Demo />;
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /Columns/ }));
+    const list = within(canvasElement.ownerDocument.body);
+    await expect(list.getByRole("checkbox", { name: "Player" })).toBeDisabled();
+    await userEvent.click(list.getByRole("checkbox", { name: "Window" }));
+    await expect(list.getByRole("checkbox", { name: "Window" })).toBeChecked();
+  },
+};
+
+/** Issue #153: the Players cards, each with a checkbox named by the player. */
+export const Cards: Story = {
+  name: "SelectableCardList",
+  render: () => {
+    function Demo() {
+      const [selected, setSelected] = useState(new Set<string>());
+      return <SelectableCardList label="Players" items={rows.slice(0, 4)} itemKey={row => row.id} itemName={row => row.name} renderCard={row => <strong>{row.name}</strong>}
+        selected={selected} onToggle={key => setSelected(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; })} />;
+    }
+    return <Demo />;
+  },
+  play: async ({ canvasElement }) => {
+    const box = within(canvasElement).getByRole("checkbox", { name: `Select ${rows[0].name}` });
+    await userEvent.click(box);
+    await expect(box).toBeChecked();
+  },
+};
+export const CardsLoading: Story = { name: "SelectableCardList (skeleton)", render: () => <SelectableCardList label="Players" items={[]} itemKey={() => ""} itemName={() => ""} renderCard={() => null} loading skeleton={3} /> };
 
 export const PlainTable: Story = {
   name: "Plain DataTable",

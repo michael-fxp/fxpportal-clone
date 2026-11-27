@@ -104,16 +104,16 @@ test("workflow items start their action for this player", () => {
   assert.deepEqual(calls, ["activate c1", "complete c1", "pause c1", "unpause c1", "renew c1"]);
 });
 
-test("the table has the read-only columns and one Actions column holding a menu labelled with the player's name", () => {
+test("the table has the default columns and one Actions column holding a menu labelled with the player's name (issue #153 PR B)", () => {
   const columns = playerColumns("active", recorder().handlers);
-  assert.deepEqual(columns.map(column => column.header), ["Player name", "Window", "Passport region", "Passport country", "Player position", "Partners", "Payment Plan", "Actions"]);
+  assert.deepEqual(columns.map(column => column.header), ["Player", "Age", "Passport", "Positions", "Level", "Payment", "Issues", "Video", "Partners", "Actions"]);
   const markup = renderToStaticMarkup(columns[columns.length - 1].render(player) as never);
   assert.match(markup, /aria-label="Actions for Ada Lovelace"/);
   assert.match(markup, /aria-haspopup="menu"/);
 });
 
-test("the Window cell is plain text, not a dropdown, and a dash when empty (plan 0064)", () => {
-  const window = playerColumns("active", recorder().handlers).find(column => column.header === "Window")!;
+test("the Window cell (in the picker, hidden by default) is plain text, not a dropdown, and a dash when empty (plan 0064)", () => {
+  const window = playerColumns("active", recorder().handlers, ["name", "window", "actions"]).find(column => column.header === "Window")!;
   const markup = renderToStaticMarkup(window.render(player) as never);
   assert.equal(markup, "Single");
   assert.doesNotMatch(markup, /combobox|<button|<select|aria-haspopup/);
@@ -146,27 +146,27 @@ test("the player name links to the detail page in the same tab; a paused player 
 
 const headers = (tab: ViewTab, visible?: Parameters<typeof playerColumns>[2]) => playerColumns(tab, recorder().handlers, visible).map(column => column.header);
 
-test("each tab has its own column list: Partners is on all but Onboarding; Payment Plan is on all five (plan 0071); Status on All and Onboarding (issue #153)", () => {
-  const all = ["Player name", "Window", "Passport region", "Passport country", "Player position", "Partners", "Payment Plan", "Actions"];
-  for (const tab of ["active", "completed", "paused"] as const) assert.deepEqual(headers(tab), all, tab);
-  assert.deepEqual(headers("all"), ["Player name", "Status", ...all.filter(header => header !== "Player name")], "All adds Status after the name and keeps Partners");
-  assert.deepEqual(headers("onboarding"), ["Player name", "Status", ...all.filter(header => header !== "Partners" && header !== "Player name")], "Onboarding adds Status after the name");
+test("each tab has its own default columns: Status on All and Onboarding, Partners on all but Onboarding; Window, Player ID and YouTube only in the picker (issue #153)", () => {
+  const base = ["Player", "Age", "Passport", "Positions", "Level", "Payment", "Issues", "Video", "Partners", "Actions"];
+  for (const tab of ["active", "completed", "paused"] as const) assert.deepEqual(headers(tab), base, tab);
+  assert.deepEqual(headers("all"), ["Player", "Status", ...base.slice(1)], "All adds Status after the player");
+  assert.deepEqual(headers("onboarding"), ["Player", "Status", ...base.slice(1).filter(header => header !== "Partners")], "Onboarding has Status and no Partners");
   for (const tab of ["all", "active", "completed", "paused", "onboarding"] as const) assert.equal(TAB_COLUMNS[tab].length, headers(tab).length, tab);
 });
 
-test("a custom column list is respected and keeps its order (plan 0071)", () => {
-  assert.deepEqual(headers("onboarding", ["actions", "partners", "name"]), ["Actions", "Partners", "Player name"]);
+test("a chosen column list keeps the registry's order (the picker cannot reorder)", () => {
+  assert.deepEqual(headers("onboarding", ["actions", "partners", "name", "playerId", "youtube"]), ["Player", "Player ID", "YouTube", "Partners", "Actions"]);
   assert.deepEqual(headers("active", []), []);
 });
 
-test("the Payment Plan cell says Full Payment or Split; no plan and custom show the muted dash, never the word Custom (plan 0071)", () => {
-  const plan = playerColumns("active", recorder().handlers).find(column => column.header === "Payment Plan")!;
-  const cell = (paymentPlan: Player["paymentPlan"]) => renderToStaticMarkup(React.createElement(React.Fragment, null, plan.render({ ...player, paymentPlan })));
-  assert.equal(cell("full"), "Full Payment");
-  assert.equal(cell("split"), "Split");
-  const muted = '<span class="muted">—</span>';
-  assert.equal(cell(""), muted);
-  assert.equal(cell("custom"), muted);
+test("the Payment cell shows the plan and its state badge; no plan and no state show the dash (issue #153 payment state rules)", () => {
+  const column = playerColumns("active", recorder().handlers).find(column => column.header === "Payment")!;
+  const cell = (payment: Player["payment"]) => renderToStaticMarkup(React.createElement(React.Fragment, null, column.render({ ...player, payment })));
+  assert.match(cell({ plan: "Custom", state: "Overdue" }), /<span>Custom<\/span><span class="fxp-status fxp-status--danger">Overdue<\/span>/);
+  assert.match(cell({ plan: "Full (card)", state: "Paid in full" }), /Full \(card\).*fxp-status--success">Paid in full/);
+  assert.equal(cell({ plan: "Split" }), '<span class="players-payment"><span>Split</span></span>', "a failed lookup: GHL's plan, no state");
+  assert.equal(cell(undefined), '<span class="muted">—</span>');
+  assert.equal(cell({ plan: "" }), '<span class="muted">—</span>');
 });
 
 const saved: Player = { ...noLinks, id: "sub 1", name: "Mira Stone", window: "Double", passportRegion: "", passportCountry: [], positions: [], registration: { status: "awaiting_payment", submittedAt: "2026-03-03T00:00:00.000Z" } };

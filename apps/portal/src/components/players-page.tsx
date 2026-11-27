@@ -1,14 +1,18 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ActionMenu, Alert, Button, buttonClass, Card, Dropdown, Icon, IconButton, ConfirmModal, ReasonModal, RecordDataTable, SearchField, StatusBadge, Tabs, Tooltip, useToast } from "@fxp/design-system";
+import { ActionMenu, Alert, Button, buttonClass, Card, ColumnPicker, Dropdown, Icon, IconButton, ConfirmModal, PositionChips, ReasonModal, RecordDataTable, SearchField, SegmentedControl, SelectableCardList, StatusBadge, TablePagination, Tabs, Tooltip, useToast } from "@fxp/design-system";
 import type { ActionMenuEntry, ActionMenuItem, DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
 import { PAUSE_REASON_MAX, profileText } from "@/lib/players";
-import type { Player, PlayerTab, WorkflowAction } from "@/lib/players";
-import { activeFilterCount, clearFilters, PAGE_SIZES, parsePlayerQuery, playerQueryString, SORT_OPTIONS, STATUS_LABELS, VIEW_TAB_LABELS, VIEW_TABS, withChange } from "@/lib/player-query";
+import type { PaymentState, Player, PlayerTab, VideoState, WorkflowAction } from "@/lib/players";
+import { activeFilterCount, clearFilters, PAGE_SIZES, parsePlayerQuery, playerQueryString, POSITION_NAMES, SORT_OPTIONS, STATUS_LABELS, VIEW_TAB_LABELS, VIEW_TABS, withChange } from "@/lib/player-query";
+import { COLUMN_HEADERS, defaultColumns, FIXED_COLUMNS, PLAYER_COLUMN_KEYS, visibleColumns } from "@/lib/player-columns";
+import type { PlayerColumnKey } from "@/lib/player-columns";
+import { formatPlayerId } from "@/lib/player-id";
 import type { PlayerQuery, SortDir, SortKey, ViewTab } from "@/lib/player-query";
 import { PlayerFilterPanel } from "./player-filter-panel";
 import { PlayerPartnersEditor } from "./player-partners-editor";
@@ -68,53 +72,111 @@ export function playerMenuItems(player: Player, handlers: PlayerMenuHandlers): A
   return workflow.length ? [...links, { divider: true }, ...workflow] : links;
 }
 
-export type PlayerColumnKey = "name" | "status" | "window" | "region" | "country" | "position" | "partners" | "paymentPlan" | "actions";
-const ALL_COLUMNS: PlayerColumnKey[] = ["name", "window", "region", "country", "position", "partners", "paymentPlan", "actions"];
+export type { PlayerColumnKey };
 /**
- * The columns of each tab, in order (plan 0071). All and Onboarding add Status after the name: where a saved registration is in the flow, or the contact's
- * D1 status (issue #153). Onboarding has no Partners. PR B turns this into the keyed column registry with the columns picker.
+ * The default columns of each tab (lib/player-columns.ts): Status on All and Onboarding, Partners on all but Onboarding, Window, Player ID and YouTube in the picker only.
+ * The columns picker writes another list to the URL (`cols`); `playerColumns` takes it as `visible`.
  */
-export const TAB_COLUMNS: Record<ViewTab, PlayerColumnKey[]> = {
-  all: ["name", "status", ...ALL_COLUMNS.filter(key => key !== "name")], active: ALL_COLUMNS, completed: ALL_COLUMNS, paused: ALL_COLUMNS,
-  onboarding: ["name", "status", ...ALL_COLUMNS.filter(key => key !== "name" && key !== "partners")],
-};
+export const TAB_COLUMNS: Record<ViewTab, PlayerColumnKey[]> = Object.fromEntries(VIEW_TABS.map(tab => [tab, defaultColumns(tab)])) as Record<ViewTab, PlayerColumnKey[]>;
 const STATUS_TONE: Record<PlayerTab, StatusTone> = { active: "success", paused: "warning", onboarding: "neutral", completed: "info" };
-/** The owner's words for the plan. No value and `custom` show the dash; Approvals keeps its own labels. */
-const PLAN_LABELS: Partial<Record<Player["paymentPlan"], string>> = { full: "Full Payment", split: "Split" };
+const PAYMENT_TONE: Record<PaymentState, StatusTone> = { "Paid in full": "success", Overdue: "danger", "Payment recorded": "info", "No payment": "neutral", "No schedule": "neutral" };
+const VIDEO_TONE: Record<Exclude<VideoState, "None">, StatusTone> = { OK: "success", "In progress": "info", Broken: "danger", "Link only": "neutral" };
 
-/** The table's columns: `visible` picks which ones and in what order, by default the tab's list. */
+/** The name links to the detail page in the same tab (plan 0068); a paused player (on any tab, issue #153) shows the pause reason on hover. The club sits under the name. */
+function NameCell({ row }: { row: Player }) {
+  const link = <Link className="player-name-link" href={playerHref(row)}>{row.name}</Link>;
+  const name = row.status === "paused" ? <Tooltip content={row.pauseReason ? `Paused: ${row.pauseReason}` : "No pause reason recorded"}>{link}</Tooltip> : link;
+  return row.club ? <span className="players-name">{name}<small className="muted">{row.club}</small></span> : name;
+}
+const statusCell = (row: Player) => row.registration
+  ? <StatusBadge tone={APPROVAL_TONE[row.registration.status]}>{approvalStatusLabel(row.registration.status)}</StatusBadge>
+  : row.status ? <StatusBadge tone={STATUS_TONE[row.status]}>{STATUS_LABELS[row.status]}</StatusBadge> : dash;
+const passportCell = (row: Player) => row.passportRegion || row.passportCountry.length
+  ? <span className="players-passport">{row.passportRegion && <StatusBadge tone={row.passportRegion === "EU" ? "info" : "neutral"}>{row.passportRegion}</StatusBadge>}{row.passportCountry.length > 0 && <span>{row.passportCountry.join(", ")}</span>}</span>
+  : dash;
+/** Main positions solid, secondary muted; an unknown split (an older snapshot) shows every chip muted (AC 11). */
+const positionsCell = (row: Player) => row.positions.length
+  ? <PositionChips primary={row.primaryPositions ?? row.positions} secondary={row.secondaryPositions ?? []} unknown={!row.primaryPositions} names={POSITION_NAMES} />
+  : dash;
+const levelCell = (row: Player) => row.level ? <StatusBadge tone={row.level === "College or academy" ? "neutral" : "info"}>{row.level}</StatusBadge> : dash;
+/** The plan (Custom included) and its state badge (issue "Payment state rules"). A failed lookup shows GHL's plan with no state. */
+const paymentCell = (row: Player) => {
+  const plan = row.payment?.plan, state = row.payment?.state;
+  if (!plan && !state) return dash;
+  return <span className="players-payment">{plan ? <span>{plan}</span> : dash}{state && <StatusBadge tone={PAYMENT_TONE[state]}>{state}</StatusBadge>}</span>;
+};
+const videoCell = (row: Player) => !row.video ? dash : row.video === "None" ? <span className="muted">None</span> : <StatusBadge tone={VIDEO_TONE[row.video]}>{row.video}</StatusBadge>;
+// Decision 6: the Issues column shows the dash until the owner confirms which issues count (PR C builds it then).
+const issuesCell = () => dash;
+
+/** The table's columns, keyed (the registry of lib/player-columns.ts): `visible` picks which ones, in table order; by default the tab's list. */
 export const playerColumns = (tab: ViewTab, handlers: PlayerMenuHandlers, visible: readonly PlayerColumnKey[] = TAB_COLUMNS[tab]): DataTableColumn<Player>[] => {
   const columns: Record<PlayerColumnKey, DataTableColumn<Player>> = {
-    // The name opens the detail page in the same tab (plan 0068); a paused player (on any tab, issue #153) still shows the pause reason on hover.
-    name: { key: "name", header: "Player name", render: row => row.status === "paused" ? <Tooltip content={row.pauseReason ? `Paused: ${row.pauseReason}` : "No pause reason recorded"}><Link className="player-name-link" href={playerHref(row)}>{row.name}</Link></Tooltip> : <Link className="player-name-link" href={playerHref(row)}>{row.name}</Link> },
-    status: { key: "status", header: "Status", render: row => row.registration
-      ? <StatusBadge tone={APPROVAL_TONE[row.registration.status]}>{approvalStatusLabel(row.registration.status)}</StatusBadge>
-      : row.status ? <StatusBadge tone={STATUS_TONE[row.status]}>{STATUS_LABELS[row.status]}</StatusBadge> : dash },
-    // Window edits arrive in a later phase; until then it is shown read-only.
-    window: { key: "window", header: "Window", render: row => row.window || dash },
-    region: { key: "region", header: "Passport region", render: row => row.passportRegion || dash },
-    country: { key: "country", header: "Passport country", render: row => row.passportCountry.join(", ") || dash },
-    position: { key: "position", header: "Player position", render: row => row.positions.join(", ") || dash },
+    name: { key: "name", header: COLUMN_HEADERS.name, render: row => <NameCell row={row} /> },
+    status: { key: "status", header: COLUMN_HEADERS.status, render: statusCell },
+    playerId: { key: "playerId", header: COLUMN_HEADERS.playerId, render: row => formatPlayerId(row.playerNumber) ?? dash },
+    age: { key: "age", header: COLUMN_HEADERS.age, render: row => row.age ?? dash },
+    passport: { key: "passport", header: COLUMN_HEADERS.passport, render: passportCell },
+    positions: { key: "positions", header: COLUMN_HEADERS.positions, render: positionsCell },
+    level: { key: "level", header: COLUMN_HEADERS.level, render: levelCell },
+    payment: { key: "payment", header: COLUMN_HEADERS.payment, render: paymentCell },
+    issues: { key: "issues", header: COLUMN_HEADERS.issues, render: issuesCell },
+    video: { key: "video", header: COLUMN_HEADERS.video, render: videoCell },
+    youtube: { key: "youtube", header: COLUMN_HEADERS.youtube, render: row => row.youtubeUrl
+      ? <a className="players-link" href={row.youtubeUrl} target="_blank" rel="noopener noreferrer" aria-label={`YouTube video of ${row.name} (opens in a new tab)`}><Icon name="youtube-logo" size={16} />Watch</a> : dash },
     // Issue #140: the partners from D1 (2 chips, then +N), and an Edit partners button for a player (not a saved registration).
-    partners: { key: "partners", header: "Partners", render: row => <span className="ds-hub-chips">
+    partners: { key: "partners", header: COLUMN_HEADERS.partners, render: row => <span className="ds-hub-chips">
       {row.partners.length ? <>{row.partners.slice(0, 2).map(name => <span className="ds-hub-chip" key={name}>{name}</span>)}{row.partners.length > 2 && <span className="ds-hub-chip" title={row.partners.slice(2).join(", ")}>+{row.partners.length - 2}</span>}</> : dash}
       {handlers.editPartners && !row.registration && <IconButton aria-label={`Edit partners for ${row.name}`} onClick={() => handlers.editPartners!(row)}><Icon name="edit" size={14} /></IconButton>}
     </span> },
-    paymentPlan: { key: "paymentPlan", header: "Payment Plan", render: row => PLAN_LABELS[row.paymentPlan] ?? dash },
-    actions: { key: "actions", header: "Actions", render: row => <ActionMenu label={`Actions for ${row.name}`} items={playerMenuItems(row, handlers)} /> },
+    // Window edits arrive in a later phase; until then it is shown read-only.
+    window: { key: "window", header: COLUMN_HEADERS.window, render: row => row.window || dash },
+    actions: { key: "actions", header: COLUMN_HEADERS.actions, render: row => <ActionMenu label={`Actions for ${row.name}`} items={playerMenuItems(row, handlers)} /> },
   };
-  return visible.map(key => columns[key]);
+  return PLAYER_COLUMN_KEYS.filter(key => visible.includes(key)).map(key => columns[key]);
 };
+
+/** One player as a card (the Cards view, and the only view at 700px and under): name, status, age, passport, positions, level, payment, issues, video and the Actions menu. */
+export function PlayerCard({ row, handlers }: { row: Player; handlers: PlayerMenuHandlers }) {
+  const id = formatPlayerId(row.playerNumber);
+  const facts: [string, ReactNode][] = [
+    ["Age", row.age ?? dash], ["Passport", passportCell(row)], ["Positions", positionsCell(row)], ["Level", levelCell(row)],
+    ["Payment", paymentCell(row)], ["Issues", issuesCell()], ["Video", videoCell(row)],
+  ];
+  return (
+    <article className="player-card">
+      <header className="player-card__head">
+        <div className="player-card__who"><NameCell row={row} />{id && <span className="muted player-card__id">ID {id}</span>}</div>
+        <ActionMenu label={`Actions for ${row.name}`} items={playerMenuItems(row, handlers)} />
+      </header>
+      <div className="player-card__status">{statusCell(row)}</div>
+      <dl className="player-card__facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    </article>
+  );
+}
 
 type Counts = Record<ViewTab, number>;
 type Listing = { rows: Player[]; total: number; page?: number; seeded?: boolean; counts?: Counts | null; regionCounts?: { EU: number; NonEU: number; unknown: number } };
 const plural = (count: number) => `${count} ${count === 1 ? "player" : "players"}`;
 
 /**
- * The admin Players page (issue #153, plan 0115 PR A): a header with the search, the status tabs with counts (All first and the default), the inline filter panel,
- * the results bar (total, EU and Non-EU counts, sort) and the table. All view state lives in the URL, read through `parsePlayerQuery` on every navigation:
+ * The admin Players page (issue #153, plan 0115 PR A and B): a header with the search, the status tabs with counts (All first and the default), the inline filter panel,
+ * the results bar (total, EU and Non-EU counts, selection, sort, Table or Cards, columns) and the table or the cards. At 700px and under only the cards show, the filters
+ * fold behind a Filters button and Field check and Import from GHL move into the header's More menu. All view state lives in the URL, read through `parsePlayerQuery` on every navigation:
  * a tab, filter, sort or page change is a new history entry (`router.push`), so Back restores the view before; typing and the page size replace the entry.
  */
+/** True at 700px and under (the Cards-only layout). False on the server and the first client render, so the markup matches. */
+const NARROW = "(max-width: 700px)";
+function useNarrow() {
+  return useSyncExternalStore(change => {
+    const list = window.matchMedia(NARROW);
+    list.addEventListener("change", change);
+    return () => list.removeEventListener("change", change);
+  }, () => window.matchMedia(NARROW).matches, () => false);
+}
+/** The part of the query a selection belongs to: a tab, filter, search or sort change clears it; a page, page size, view or column change keeps it (PR C sends it). */
+const selectionScope = (query: PlayerQuery) => playerQueryString({ ...query, page: 1, pageSize: 20, view: "table", cols: null });
+
 export function PlayersPage() {
   const router = useRouter(), params = useSearchParams(), { toast } = useToast();
   const query = useMemo(() => parsePlayerQuery(params.toString()), [params]);
@@ -152,6 +214,11 @@ export function PlayersPage() {
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<{ player: Player; action: WorkflowAction } | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
   const [partnersFor, setPartnersFor] = useState<Player | null>(null);
+  const narrow = useNarrow(), cards = narrow || query.view === "cards", [filtersOpen, setFiltersOpen] = useState(false);
+  // Selection is by row key, client state only, kept across pages (PR C adds "Select all N matching", Export and Copy on it).
+  const [selected, setSelected] = useState<Set<string>>(() => new Set()), scope = selectionScope(query), shownScope = useRef(scope);
+  useEffect(() => { if (scope !== shownScope.current) { shownScope.current = scope; setSelected(new Set()); } }, [scope]);
+  const toggleSelected = (key: string) => setSelected(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -214,6 +281,14 @@ export function PlayersPage() {
     : filtered ? <span className="players-empty">No players match these filters.<Button type="button" variant="secondary" size="small" onClick={clear}>Clear filters</Button></span>
     : "No players in this list.";
   const regions = data.regionCounts;
+  const columns = visibleColumns(query.tab, query.cols);
+  const pickerOptions = PLAYER_COLUMN_KEYS.map(key => ({ key, label: COLUMN_HEADERS[key], fixed: FIXED_COLUMNS.includes(key) }));
+  const pages = Math.max(1, Math.ceil(data.total / query.pageSize)), page = data.page ?? query.page;
+  const count = activeFilterCount(query);
+  const more: ActionMenuEntry[] = [
+    { label: "Field check", onSelect: () => router.push("/players/field-check") },
+    { label: "Import from GHL", onSelect: () => router.push("/players/import") },
+  ];
 
   return (
     <div className="players-board">
@@ -224,35 +299,53 @@ export function PlayersPage() {
         </div>
         <div className="players-head__tools">
           <SearchField className="players-head__search" variant="outline" label="Search players" placeholder="Search players" value={search} onChange={setSearch} shortcut={null} hint="/" inputRef={searchInput} />
-          {/* Plan 0083: the manual import, the seed and import by email. Players is admin-only, so the links are too. */}
-          <Link className={buttonClass({ variant: "secondary", size: "small" })} href="/players/field-check"><Icon name="warning-circle" size={14} />Field check</Link>
-          <Link className={buttonClass({ variant: "secondary", size: "small" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</Link>
+          {/* Plan 0083: the manual import, the seed and import by email. Players is admin-only, so the links are too. At 700px and under they are in the More menu. */}
+          <Link className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/field-check"><Icon name="warning-circle" size={14} />Field check</Link>
+          <Link className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</Link>
           <Link className={buttonClass({ size: "small" })} href="/onboarding"><Icon name="user-plus" size={14} />New player</Link>
+          <span className="players-head__narrow"><ActionMenu label="More player actions" items={more} /></span>
         </div>
       </header>
       {/* Plan 0083: Players are read from D1, so nothing is listed until the one-time seed has been applied. */}
       {data.seeded === false && <Alert tone="warning" title="Not seeded yet">Players show here after the one-time Lark seed. <Link href="/players/import">Run the seed</Link>.</Alert>}
       <Tabs tabs={tabs} active={query.tab} onChange={value => change({ tab: value as ViewTab })} label="Player lists" id="players-tabs" />
-      <PlayerFilterPanel query={query} search={search} onSearch={setSearch} onChange={patch => change(patch)} onClear={clear} />
+      <Button type="button" variant="secondary" size="small" icon="filter" className="players-filters-toggle" aria-expanded={filtersOpen} aria-controls="players-filters" onClick={() => setFiltersOpen(value => !value)}>
+        Filters{count > 0 && <span className="players-filters__count" aria-label={`, ${count} in use`}>{count}</span>}
+      </Button>
+      <PlayerFilterPanel id="players-filters" folded={!filtersOpen} query={query} search={search} onSearch={setSearch} onChange={patch => change(patch)} onClear={clear} />
       <div className="players-results">
         <p className="players-results__count" role="status" aria-live="polite">{loading && !data.rows.length ? "Loading players…" : plural(data.total)}</p>
         {regions && <span className="players-results__badges">
           <StatusBadge tone="info">EU {regions.EU}</StatusBadge>
           <StatusBadge tone="neutral">Non-EU {regions.NonEU}</StatusBadge>
         </span>}
-        <div className="players-results__sort">
-          <span className="players-filters__label" id="players-sort-label">Sort</span>
-          <Dropdown aria-labelledby="players-sort-label" size="sm" options={SORT_OPTIONS} value={`${query.sort}:${query.dir}`}
-            onChange={value => { const [sort, dir] = value.split(":") as [SortKey, SortDir]; change({ sort, dir }); }} />
+        {selected.size > 0 && <span className="players-results__selected"><span role="status">{selected.size} selected</span>
+          <Button type="button" variant="clear" size="small" onClick={() => setSelected(new Set())}>Clear selection</Button></span>}
+        <div className="players-results__tools">
+          <div className="players-results__sort">
+            <span className="players-filters__label" id="players-sort-label">Sort</span>
+            <Dropdown aria-labelledby="players-sort-label" size="sm" options={SORT_OPTIONS} value={`${query.sort}:${query.dir}`}
+              onChange={value => { const [sort, dir] = value.split(":") as [SortKey, SortDir]; change({ sort, dir }); }} />
+          </div>
+          {!narrow && <SegmentedControl label="View" clearable={false} options={[{ value: "table", label: "Table" }, { value: "cards", label: "Cards" }]} value={query.view}
+            onChange={view => go({ ...query, view: view === "cards" ? "cards" : "table" })} />}
+          {!cards && <ColumnPicker options={pickerOptions} value={columns} onChange={cols => go({ ...query, cols })} onReset={query.cols ? () => go({ ...query, cols: null }) : undefined} />}
         </div>
       </div>
-      <Card className="users-table-card">
-        {notice && <p className="muted" role="status">{notice}</p>}
-        <RecordDataTable label="Players" columns={playerColumns(query.tab, handlers)} rows={data.rows} rowKey={row => row.id}
-          page={data.page ?? query.page} pages={Math.max(1, Math.ceil(data.total / query.pageSize))} total={data.total} onPageChange={page => change({ page })}
+      {notice && <p className="muted" role="status">{notice}</p>}
+      {cards ? <div className="players-cards">
+        <SelectableCardList label="Players" items={data.rows} itemKey={row => row.id} itemName={row => row.name} renderCard={row => <PlayerCard row={row} handlers={handlers} />}
+          selected={selected} onToggle={toggleSelected} loading={loading} skeleton={narrow ? 3 : 6} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={empty} />
+        {/* The cards share the table's pager: the same rows, page and page size. */}
+        <TablePagination label="Players" page={page} pages={pages} total={data.total} shown={data.rows.length} onPageChange={next => change({ page: next })}
+          pageSize={query.pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={pageSize => change({ pageSize }, "replace")} recordNoun={["player", "players"]} loading={loading} />
+      </div> : <Card className="users-table-card">
+        <RecordDataTable label="Players" columns={playerColumns(query.tab, handlers, columns)} rows={data.rows} rowKey={row => row.id} rowName={row => row.name}
+          selectable selectedCount={false} selectedKeys={selected} onSelectionChange={keys => setSelected(new Set(keys))}
+          page={page} pages={pages} total={data.total} onPageChange={next => change({ page: next })}
           pageSize={query.pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={pageSize => change({ pageSize }, "replace")} recordNoun={["player", "players"]}
-          loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={empty} />
-      </Card>
+          loading={loading} skeletonRows={Math.min(query.pageSize, 8)} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={empty} />
+      </Card>}
       {pending?.action === "pause" && <ReasonModal open title="Pause player" description={`Pause ${pending.player.name}? They move to the Paused Players list.`} label="Reason for pausing" placeholder="Why is this player being paused?" maxLength={PAUSE_REASON_MAX} confirmLabel="Pause player" busy={busy} error={actionError} onSubmit={reason => void runAction(reason)} onClose={closeAction} />}
       {pending && pending.action !== "pause" && <ConfirmModal open title={CONFIRM[pending.action].title} description={CONFIRM[pending.action].text(pending.player.name)} confirmLabel={CONFIRM[pending.action].confirm} busy={busy} error={actionError} onConfirm={() => void runAction()} onClose={closeAction} />}
       {partnersFor && <PlayerPartnersEditor contactId={partnersFor.id} playerName={partnersFor.name} onClose={() => setPartnersFor(null)} onSaved={partners => {

@@ -41,15 +41,40 @@
 .players-results{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .players-results__count{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
 .players-results__badges{display:inline-flex;gap:6px}
-.players-results__sort{display:flex;align-items:center;gap:8px;margin-left:auto}
+.players-results__tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-left:auto}
+.players-results__sort{display:flex;align-items:center;gap:8px}
 .players-results__sort .fxp-dropdown{min-width:210px}
+.players-results__selected{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600}
 .players-empty{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px}
+/* Issue #153 PR B: cells, cards and the narrow layout. */
+.players-filters__search{flex-basis:260px}
+.players-filters__secondary.fxp-checkbox{min-height:32px;margin:0 0 0 4px;padding:0;align-items:center}
+.players-name{display:grid;gap:1px;min-width:0}.players-name small{font-size:12px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.players-passport,.players-payment{display:inline-grid;justify-items:start;gap:3px}.players-passport>span:not(.fxp-status){color:var(--muted);font-size:12px;line-height:1.3}
+.players-board .ds-record-table th,.players-board .ds-record-table td{padding-left:10px;padding-right:10px}
+.players-board .ds-record-table .ds-position-chips{flex-wrap:nowrap}
+.players-board .ds-record-table .ds-hub-chips{flex-wrap:nowrap;white-space:nowrap}
+/* The table can be wider than the card at 1280px: the Actions column stays in view at the right edge. */
+.players-board .ds-record-table :is(th,td):last-child{position:sticky;right:0;z-index:1;background:var(--surface)}
+.players-link{display:inline-flex;align-items:center;gap:4px}
+.players-head__narrow,.players-filters-toggle.btn{display:none}
+.players-cards{display:grid;gap:4px;min-width:0}
+.player-card{display:grid;gap:10px;min-width:0}
+.player-card__head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.player-card__who{display:grid;gap:2px;min-width:0;font-weight:600}.player-card__id{font-size:12px;font-weight:500}
+.player-card__facts{display:grid;gap:6px;margin:0}
+.player-card__facts>div{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:baseline}
+.player-card__facts dt{color:var(--muted);font-size:12px}.player-card__facts dd{margin:0;min-width:0;font-size:14px}
 @media(max-width:700px){
-  .players-head{align-items:stretch}.players-head__tools{width:100%}.players-head__search{width:100%}
+  .players-head{align-items:stretch}.players-head__tools{width:100%}.players-head__search{width:100%;flex:1 1 100%}
+  .players-head__wide{display:none!important}.players-head__narrow{display:inline-flex;margin-left:auto}
+  .players-filters-toggle.btn{display:inline-flex;justify-self:start}
+  .players-filters-wrap--folded{display:none}
   .players-filters.form-card{padding:14px}
   .players-filters__buttons{margin-left:0;width:100%}
   .players-filters__field,.players-filters__field .fxp-dropdown{width:100%}.players-filters__field .ds-segmented{width:100%}
-  .players-results__sort{margin-left:0;width:100%}.players-results__sort .fxp-dropdown{flex:1;min-width:0}
+  .players-results__tools{margin-left:0;width:100%}
+  .players-results__sort{width:100%}.players-results__sort .fxp-dropdown{flex:1;min-width:0}
 }
 
 .settings-password-card.form-card{width:100%;grid-column:1 / -1;box-sizing:border-box}.settings-password-card h2,.settings-guardian-card h2{margin-top:0}

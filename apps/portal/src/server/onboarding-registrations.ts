@@ -40,7 +40,8 @@ export async function openRegistrations(database: D1Database, q?: string): Promi
     .bind(...binds).all<Stored>();
   return results.map(row => {
     const answers = answersOf(row);
-    return { player: toPlayer(row, answers), added: row.submitted_at, firstName: answers.firstName, lastName: answers.lastName };
+    // The level comes from the registration's plan (`planLevels` in the store), so it is blank here.
+    return { player: toPlayer(row, answers), added: row.submitted_at, firstName: answers.firstName, lastName: answers.lastName, level: null };
   });
 }
 

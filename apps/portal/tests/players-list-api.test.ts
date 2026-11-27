@@ -72,7 +72,7 @@ async function plans(query: string, cookie: string) {
 }
 const OLD = "2026-01-01T00:00:00.000Z", NEW = "2026-02-01T00:00:00.000Z";
 
-test("GET /api/players: the portal's newest plan beats the snapshot's GHL plan, custom stops there, and only a player with no portal plan falls back; with search and filters too", async () => {
+test("GET /api/players: the newest linked submission's plan beats the snapshot's GHL plan; a newest one with no valid plan falls back to GHL (issue #153 payment state rules); with search and filters too", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
     await withBindings(bindings(database, files), async () => {
@@ -87,7 +87,7 @@ test("GET /api/players: the portal's newest plan beats the snapshot's GHL plan, 
       await submission(database, "d1Custom", "custom", OLD);
       await submission(database, "d1Newer", "full", OLD); await submission(database, "d1Newer", "split", NEW);
       await submission(database, "d1NewerCustom", "split", OLD); await submission(database, "d1NewerCustom", "custom", NEW);
-      // A newer submission with no plan does not hide an older value.
+      // Issue #153: the newest submission gives both plan and state, so a newer one with no plan falls back to GHL (here none), never to an older Custom.
       await submission(database, "d1OlderCustom", "custom", OLD); await submission(database, "d1OlderCustom", undefined, NEW);
       await submission(database, null, "full", NEW, "unlinked@example.test"); await submission(database, null, "split", NEW, "unlinked-none@example.test");
       await submission(database, "junk", "monthly", NEW);
@@ -95,7 +95,7 @@ test("GET /api/players: the portal's newest plan beats the snapshot's GHL plan, 
       await submission(database, "sameTime", "full", NEW); await submission(database, "sameTime", "split", NEW);
       const expected = {
         ghlFull: "full", ghlSplit: "split", ghlBoth: "split", ghlOdd: "", none: "",
-        d1Split: "split", d1Empty: "full", d1Custom: "custom", d1Newer: "split", d1NewerCustom: "custom", d1OlderCustom: "custom",
+        d1Split: "split", d1Empty: "full", d1Custom: "custom", d1Newer: "split", d1NewerCustom: "custom", d1OlderCustom: "",
         unlinked: "split", unlinkedNone: "", junk: "split", sameTime: "split",
       };
       assert.deepEqual((await plans("tab=active&pageSize=100", admin)).byId, expected, "active");
@@ -125,7 +125,7 @@ test("GET /api/players: a failing plan lookup is logged with no personal data an
       assert.deepEqual((await plans("tab=active", admin)).byId, { c1: "full", c2: "" });
     });
     // The Onboarding count reads the same table, so the tab counts are hidden (null) too: logged, with no personal data.
-    assert.deepEqual(logged.mock.calls.map(call => call.arguments), [[JSON.stringify({ event: "players_counts_failed" })], [JSON.stringify({ event: "players_plan_lookup_failed" })]]);
+    assert.deepEqual(logged.mock.calls.map(call => call.arguments[0]).sort(), ["players_counts_failed", "players_level_lookup_failed", "players_payment_lookup_failed"].map(event => JSON.stringify({ event })));
   } finally { await proxy.dispose(); }
 });
 
@@ -198,7 +198,7 @@ test("GET /api/players Onboarding: saved registrations not approved yet list wit
       const byId = (id: string) => all.rows.find(row => row.id === id)!;
       assert.deepEqual(byId("r-await"), {
         id: "r-await", name: "Mira Stone", window: "Double", passportRegion: "", passportCountry: [], positions: [], partners: [], cvUrl: "", videoUrl: "", tmUrl: "",
-        age: null, preferredCountries: [], club: "", paymentPlan: "split", registration: { status: "awaiting_payment", submittedAt: "2026-03-03T00:00:00.000Z" },
+        age: null, preferredCountries: [], club: "", paymentPlan: "split", payment: { plan: "Split", state: "No payment" }, registration: { status: "awaiting_payment", submittedAt: "2026-03-03T00:00:00.000Z" },
       } as unknown as Row, "the name, window and the portal's own plan come from the answers");
       assert.equal(byId("r-pending").window, "", "VSL has no window");
       assert.equal(byId("r-pending").paymentPlan, "custom");
@@ -242,7 +242,7 @@ test("GET /api/players Onboarding: a failing registration lookup is logged with 
       assert.deepEqual(body.rows.map(row => row.id), ["g1"]);
       assert.equal(body.total, 1);
     });
-    assert.deepEqual(logged.mock.calls.map(call => call.arguments), [[JSON.stringify({ event: "players_registrations_lookup_failed" })], [JSON.stringify({ event: "players_counts_failed" })]]);
+    assert.deepEqual(logged.mock.calls.map(call => call.arguments[0]).sort(), ["players_counts_failed", "players_level_lookup_failed", "players_payment_lookup_failed", "players_registrations_lookup_failed"].map(event => JSON.stringify({ event })));
   } finally { await proxy.dispose(); }
 });
 

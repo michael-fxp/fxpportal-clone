@@ -1,10 +1,14 @@
 import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/lib/players";
 import type { Player, PlayerFacets, PlayerTab } from "@/lib/players";
-import { filtersOf, sortRows } from "@/lib/player-query";
+import { filtersOf, rankOf, sortRows } from "@/lib/player-query";
+import { tierOk } from "@/lib/levels";
 import type { PlayerQuery, SortableRow, ViewTab } from "@/lib/player-query";
 import type { PlayerSnapshot } from "@/lib/player-import";
 import { countRegistrations, openRegistrations } from "./onboarding-registrations";
 import { listPartners, partnersByPlayer } from "./partners";
+import { paymentCells, planLevels, videoStateOf, videoStatuses } from "./player-list-extras";
+import { playerNumbersFor } from "./player-numbers";
+import { youtubeLinksFor } from "./shortlist";
 
 /**
  * Players from D1 (plan 0083 PR B): `player_contacts` decides who is a player, the tab (status) and the list columns (`list_json`, the snapshot an import wrote).
@@ -32,6 +36,9 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
     name: text(snapshot.name) || `${row.first_name} ${row.last_name}`.trim() || "Unnamed player",
     window: snapshot.window === "Double" || snapshot.window === "" ? snapshot.window : "Single",
     passportRegion: text(snapshot.passportRegion), passportCountry: list(snapshot.passportCountry), positions: list(snapshot.positions), partners: list(snapshot.partners),
+    // Issue #153 PR B: an older snapshot has no split (unknown until the next sync or import rewrites it) and no level.
+    ...(Array.isArray(snapshot.primaryPositions) && Array.isArray(snapshot.secondaryPositions) ? { primaryPositions: list(snapshot.primaryPositions), secondaryPositions: list(snapshot.secondaryPositions) } : {}),
+    level: tierOk(text(snapshot.level)) ? snapshot.level : "",
     cvUrl: text(snapshot.cvUrl), videoUrl: text(snapshot.videoUrl), tmUrl: text(snapshot.tmUrl),
     age: ageFrom(snapshot.dateOfBirth ?? null, now), preferredCountries: list(snapshot.preferredCountries), club: text(snapshot.club),
     paymentPlan: snapshot.paymentPlan === "full" || snapshot.paymentPlan === "split" || snapshot.paymentPlan === "custom" ? snapshot.paymentPlan : "",
@@ -73,7 +80,7 @@ async function contactRows(database: D1Database, tab: ViewTab, q: string): Promi
   const where = [q ? SEARCH : "", tab === "all" ? "" : `status = ?${binds.length}`].filter(Boolean).join(" AND ");
   const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, status, created_at, list_json FROM player_contacts${where ? ` WHERE ${where}` : ""}`)
     .bind(...binds).all<ContactRow>();
-  return results.map(row => ({ player: { ...rowToPlayer(row), status: row.status }, added: row.created_at, firstName: row.first_name, lastName: row.last_name }));
+  return results.map(row => { const player = { ...rowToPlayer(row), status: row.status }; return { player, added: row.created_at, firstName: row.first_name, lastName: row.last_name, level: rankOf(player) }; });
 }
 
 /**
@@ -85,15 +92,24 @@ async function contactRows(database: D1Database, tab: ViewTab, q: string): Promi
 export async function queryPlayers(database: D1Database, query: PlayerQuery): Promise<PlayerQueryResult> {
   const pageSize = Math.min(100, Math.max(1, query.pageSize)), q = query.q.trim(), filters = filtersOf(query);
   const withRegistrations = query.tab === "all" || query.tab === "onboarding";
-  const [contacts, registrations, counts] = await Promise.all([
+  const [contacts, registrations, counts, levels] = await Promise.all([
     contactRows(database, query.tab, q),
     withRegistrations ? openRegistrations(database, q).catch(() => {
       console.error(JSON.stringify({ event: "players_registrations_lookup_failed" }));
       return [] as SortableRow[];
     }) : Promise.resolve([] as SortableRow[]),
     tabCounts(database),
+    // Decision 2: the newest linked plan's playing level beats GHL's. A failure keeps the snapshot's level.
+    planLevels(database).catch(() => {
+      console.error(JSON.stringify({ event: "players_level_lookup_failed" }));
+      return null;
+    }),
   ]);
   let rows = [...contacts, ...registrations];
+  if (levels) rows = rows.map(row => {
+    const level = row.player.registration ? levels.submissions.get(row.player.id) : levels.contacts.get(row.player.id);
+    return level ? { ...row, player: { ...row.player, level }, level: rankOf({ level }) } : row;
+  });
   if (filters.partners?.length) {
     const players = await withPartners(database, rows.map(row => row.player));
     rows = rows.map((row, index) => ({ ...row, player: players[index] }));
@@ -107,7 +123,35 @@ export async function queryPlayers(database: D1Database, query: PlayerQuery): Pr
     const byId = new Map(list.map(player => [player.id, player]));
     return shown.map(player => byId.get(player.id) ?? player);
   });
-  return { rows: contactsShown, total, page, pageSize, counts, regionCounts };
+  return { rows: await withPageExtras(database, contactsShown), total, page, pageSize, counts, regionCounts };
+}
+
+/**
+ * The page's rows with the columns read for the page only (issue #153 PR B): payment, video, player number (#297) and YouTube link. Each lookup that fails is logged
+ * and hides that column's value only: the payment plan then stays GHL's with no state, the video shows the dash.
+ */
+export async function withPageExtras(database: D1Database, rows: Player[]): Promise<Player[]> {
+  if (!rows.length) return rows;
+  const contacts = rows.filter(row => !row.registration).map(row => row.id);
+  const failed = (event: string) => () => { console.error(JSON.stringify({ event })); return null; };
+  const [payments, videos, numbers, youtube] = await Promise.all([
+    paymentCells(database, rows).catch(failed("players_payment_lookup_failed")),
+    videoStatuses(database, contacts).catch(failed("players_video_lookup_failed")),
+    playerNumbersFor(database, contacts).catch(failed("players_number_lookup_failed")),
+    youtubeLinksFor(database, contacts).catch(failed("players_youtube_lookup_failed")),
+  ]);
+  const GHL = { full: "Full", split: "Split", custom: "Custom", "": "" } as const;
+  return rows.map(row => {
+    const payment = payments?.[row.id] ?? { plan: GHL[row.paymentPlan] };
+    const plan = payment.plan === "Full" || payment.plan === "Full (card)" ? "full" : payment.plan === "Split" ? "split" : payment.plan === "Custom" ? "custom" : "";
+    return {
+      ...row, payment, paymentPlan: plan,
+      ...(row.registration ? {} : {
+        ...(videos ? { video: videoStateOf(videos[row.id], row.videoUrl) } : {}),
+        playerNumber: numbers?.[row.id]?.playerNumber ?? null, youtubeUrl: youtube?.[row.id] ?? "",
+      }),
+    };
+  });
 }
 
 /** Tab counts: contacts per D1 status plus the open registrations in Onboarding. Null when a count fails, so the page hides the counts instead of showing wrong ones. */

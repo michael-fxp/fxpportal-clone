@@ -1,5 +1,9 @@
 import { POSITIONS, REGISTRATION_STATUSES } from "./players";
 import type { AdvancedFilters, Player, PlayerTab } from "./players";
+import { LEVEL_TIERS, levelRank } from "./levels";
+import type { LevelTier } from "./levels";
+import { columnsValue, parseColumns } from "./player-columns";
+import type { PlayerColumnKey } from "./player-columns";
 
 /**
  * The Players view state (issue #153, plan 0115 PR A): one parser for the page URL and `GET /api/players`, so both always agree on the row set.
@@ -7,7 +11,8 @@ import type { AdvancedFilters, Player, PlayerTab } from "./players";
  * normalised query: new keys only, defaults left out, so a copied link, Back and a saved view all give the same view.
  *
  * Keys: `tab`, `q`, `region` (EU, Non-EU), `age` (a band or a custom `min-max`), `pos` (repeat), `secondary=1`, `countries`, `partners`, `preferred` (repeat),
- * `tm` (1 or 0), `club` (signed, free_agent), `sort`, `dir`, `page`, `pageSize`. PR B adds `level`, `view` and `cols`; PR C adds `issues` (seams: `PlayerQuery` and the two functions below).
+ * `tm` (1 or 0), `club` (signed, free_agent), `sort`, `dir`, `page`, `pageSize`, and since PR B `level` (a tier), `view` (cards; table is the default) and `cols` (the optional
+ * columns shown, comma separated, see lib/player-columns.ts). PR C adds `issues` (seams: `PlayerQuery` and the two functions below).
  * Legacy keys (the API before #153): `status` = `region`; `positions` = `pos` with `secondary=1` (they matched any position); `ageMin`/`ageMax` = `age`. A new key beats its legacy key.
  */
 export const VIEW_TABS = ["all", "active", "paused", "onboarding", "completed"] as const;
@@ -34,21 +39,31 @@ export const DEFAULT_PAGE_SIZE = PAGE_SIZES[0];
 
 export type Region = "" | "EU" | "Non-EU";
 export type Position = typeof POSITIONS[number];
+/** Full names of the position codes: the chips' titles and accessible names. */
+export const POSITION_NAMES: Record<Position, string> = {
+  GK: "Goalkeeper", RB: "Right back", CB: "Centre back", LB: "Left back", CDM: "Defensive midfielder", CM: "Central midfielder", CAM: "Attacking midfielder", RW: "Right winger", LW: "Left winger", ST: "Striker",
+};
 export type PlayerQuery = {
   tab: ViewTab; q: string; region: Region;
   /** "" (any), a band value from `AGE_BANDS`, or a custom range "min-max" (a legacy `ageMin`/`ageMax` pair that is no band). */
   age: string;
   pos: Position[];
-  /** Positions also match secondary positions. Until PR B splits main and secondary positions every row matches on any of its positions. */
+  /** Positions also match secondary positions (a row whose split is unknown matches on any position either way). */
   secondary: boolean;
+  /** One level tier, or "" for any level. */
+  level: LevelTier | "";
   countries: string[]; partners: string[]; preferred: string[];
   tm: "" | "1" | "0"; club: "" | "signed" | "free_agent";
   sort: SortKey; dir: SortDir; page: number; pageSize: number;
+  /** Table or Cards (PR B). At 700px and under the page shows Cards whatever this says. */
+  view: "table" | "cards";
+  /** The columns the picker chose, null for the tab's default (lib/player-columns.ts). */
+  cols: PlayerColumnKey[] | null;
 };
 
 export const DEFAULT_QUERY: PlayerQuery = {
-  tab: "all", q: "", region: "", age: "", pos: [], secondary: false, countries: [], partners: [], preferred: [], tm: "", club: "",
-  sort: "name", dir: "asc", page: 1, pageSize: DEFAULT_PAGE_SIZE,
+  tab: "all", q: "", region: "", age: "", pos: [], secondary: false, level: "", countries: [], partners: [], preferred: [], tm: "", club: "",
+  sort: "name", dir: "asc", page: 1, pageSize: DEFAULT_PAGE_SIZE, view: "table", cols: null,
 };
 
 type Source = URLSearchParams | string | Record<string, string | string[] | undefined>;
@@ -113,10 +128,12 @@ export function parsePlayerQuery(input: Source): PlayerQuery {
   return {
     tab, q: (get("q") ?? "").trim().slice(0, 100), region, age,
     pos: usePos ? pos : legacyPositions, secondary: usePos ? get("secondary") === "1" : legacyPositions.length > 0,
+    level: LEVEL_TIERS.find(tier => tier.toLowerCase() === (get("level") ?? "").trim().toLowerCase()) ?? "",
     countries: textList(all("countries")), partners: textList(all("partners")), preferred: textList(all("preferred")),
     tm: get("tm") === "1" || get("tm") === "0" ? get("tm") as "1" | "0" : "",
     club: get("club") === "signed" || get("club") === "free_agent" ? get("club") as "signed" | "free_agent" : "",
     sort, dir, page: int(get("page"), 1, 10_000) ?? 1, pageSize: int(get("pageSize"), 1, 100) ?? DEFAULT_PAGE_SIZE,
+    view: get("view") === "cards" ? "cards" : "table", cols: parseColumns(get("cols")),
   };
 }
 
@@ -129,6 +146,7 @@ export function playerQueryString(query: PlayerQuery): string {
   if (query.age) params.set("age", query.age);
   for (const code of query.pos) params.append("pos", code);
   if (query.secondary && query.pos.length) params.set("secondary", "1");
+  if (query.level) params.set("level", query.level);
   for (const key of ["countries", "partners", "preferred"] as const) for (const value of query[key]) params.append(key, value);
   if (query.tm) params.set("tm", query.tm);
   if (query.club) params.set("club", query.club);
@@ -136,6 +154,9 @@ export function playerQueryString(query: PlayerQuery): string {
   if (query.dir !== DEFAULT_DIR[query.sort]) params.set("dir", query.dir);
   if (query.page > 1) params.set("page", String(query.page));
   if (query.pageSize !== DEFAULT_PAGE_SIZE) params.set("pageSize", String(query.pageSize));
+  if (query.view === "cards") params.set("view", "cards");
+  const cols = columnsValue(query.tab, query.cols);
+  if (cols) params.set("cols", cols);
   return params.toString();
 }
 
@@ -145,7 +166,8 @@ export function filtersOf(query: PlayerQuery): AdvancedFilters {
   if (query.countries.length) out.countries = query.countries;
   if (query.partners.length) out.partners = query.partners;
   if (query.preferred.length) out.preferred = query.preferred;
-  if (query.pos.length) out.positions = query.pos;
+  if (query.pos.length) { out.positions = query.pos; if (query.secondary) out.secondary = true; }
+  if (query.level) out.level = query.level;
   if (range) { out.ageMin = range.min; out.ageMax = range.max; }
   if (query.tm) out.tm = query.tm === "1";
   if (query.club) out.club = query.club;
@@ -155,16 +177,16 @@ export function filtersOf(query: PlayerQuery): AdvancedFilters {
 
 /** The filter groups in use, the search included: what Clear resets. */
 export function activeFilterCount(query: PlayerQuery) {
-  return [query.q.trim(), query.region, query.age, query.pos.length, query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club].filter(Boolean).length;
+  return [query.q.trim(), query.region, query.level, query.age, query.pos.length, query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club].filter(Boolean).length;
 }
 /** The More filters groups in use (the ones not shown in the panel's first row). */
 export function moreFilterCount(query: PlayerQuery) {
   return [query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club].filter(Boolean).length;
 }
 
-/** Clear: every filter and the search reset; the tab, sort and page size stay; back to page 1. */
+/** Clear: every filter and the search reset; the tab, sort, page size, view and columns stay; back to page 1. */
 export function clearFilters(query: PlayerQuery): PlayerQuery {
-  return { ...DEFAULT_QUERY, tab: query.tab, sort: query.sort, dir: query.dir, pageSize: query.pageSize };
+  return { ...DEFAULT_QUERY, tab: query.tab, sort: query.sort, dir: query.dir, pageSize: query.pageSize, view: query.view, cols: query.cols };
 }
 
 /** A change to the view: anything but the page sends the list back to page 1 (a filter, sort or tab change), as the spec asks. */
@@ -175,16 +197,17 @@ export function withChange(query: PlayerQuery, change: Partial<PlayerQuery>): Pl
   return next;
 }
 
-/** The sort dropdown's choices: a key with a direction, as "key:dir". Level is left out until PR B gives rows a level. */
+/** The sort dropdown's choices: a key with a direction, as "key:dir". */
 export const SORT_OPTIONS: { value: `${SortKey}:${SortDir}`; label: string }[] = [
   { value: "name:asc", label: "Name, A to Z" }, { value: "name:desc", label: "Name, Z to A" },
   { value: "age:asc", label: "Age, youngest first" }, { value: "age:desc", label: "Age, oldest first" },
+  { value: "level:desc", label: "Level, highest first" }, { value: "level:asc", label: "Level, lowest first" },
   { value: "status:asc", label: "Status" }, { value: "status:desc", label: "Status, reversed" },
   { value: "added:desc", label: "Date added, newest first" }, { value: "added:asc", label: "Date added, oldest first" },
 ];
 
 /** A row with what sorting needs beyond the `Player`: when it was added (a contact's `created_at`, a registration's `submitted_at`). */
-export type SortableRow = { player: Player; added: string; firstName: string; lastName: string; /** PR B: the level tier's rank (higher is a higher level); blank until then. */ level?: number | null };
+export type SortableRow = { player: Player; added: string; firstName: string; lastName: string; /** The level's rank (`levelRank`): 1 to 5 on the pro scale, 0 College or academy, null none. */ level?: number | null };
 
 /** Status order: the tabs (Active, Paused, Onboarding, Completed); a registration sorts with Onboarding, after the onboarding contacts, in `REGISTRATION_STATUSES` order. */
 function statusRank(player: Player) {
@@ -195,7 +218,8 @@ const fold = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").t
 const byText = (a: string, b: string) => fold(a) < fold(b) ? -1 : fold(a) > fold(b) ? 1 : 0;
 
 /**
- * Sorts the rows by `sort` in `dir`. Blanks (no age, no level, no date) go last in both directions. Ties fall back to first name, last name and id, as the store's SQL order did.
+ * Sorts the rows by `sort` in `dir`. Blanks (no age, no level, no date) go last in both directions. Level (issue #153 decision 2): the `LEVEL_TIERS` order, with College or
+ * academy outside the pro scale, after it in both directions (then the blanks). Ties fall back to first name, last name and id, as the store's SQL order did.
  */
 export function sortRows<T extends SortableRow>(rows: readonly T[], sort: SortKey, dir: SortDir): T[] {
   const sign = dir === "asc" ? 1 : -1;
@@ -203,7 +227,6 @@ export function sortRows<T extends SortableRow>(rows: readonly T[], sort: SortKe
   const value = (row: T): string | number | null => {
     switch (sort) {
       case "age": return row.player.age;
-      case "level": return row.level ?? null;
       case "status": return statusRank(row.player);
       case "added": return row.added || null;
       default: return null;
@@ -211,8 +234,15 @@ export function sortRows<T extends SortableRow>(rows: readonly T[], sort: SortKe
   };
   return [...rows].sort((a, b) => {
     if (sort === "name") return sign * (byText(a.player.name, b.player.name) || tie(a, b));
+    if (sort === "level") {
+      const group = (row: T) => (row.level === null || row.level === undefined ? 2 : row.level === 0 ? 1 : 0);
+      return group(a) - group(b) || sign * ((a.level ?? 0) - (b.level ?? 0)) || tie(a, b);
+    }
     const x = value(a), y = value(b);
     if (x === null || y === null) return x === y ? tie(a, b) : x === null ? 1 : -1;
     return (x < y ? -sign : x > y ? sign : 0) || tie(a, b);
   });
 }
+
+/** A row's level rank for the sort. */
+export const rankOf = (player: Pick<Player, "level">) => levelRank(player.level);

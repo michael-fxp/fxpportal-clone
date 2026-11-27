@@ -1,6 +1,6 @@
 # Plan: Players table rework (scouting board)
 
-Status: PR A of 3 built, not deployed (27 Nov 2026, branch `feat/153-players-table-a`, portal 0.73.0, no migration). PR B and PR C not started.
+Status: PR A merged (047784fe, portal 0.73.0). PR B of 3 built, not deployed (27 Nov 2026, branch `feat/153-players-table-b`, portal 0.74.0, no migration). PR C not started.
 
 The contract is GitHub issue #153: the spec in the issue body, the Technical Writer's acceptance criteria and the owner and Senior Developer decisions of 26 Nov. Where this plan and the issue differ, the issue wins. This file records what each PR built and what the next PR must know.
 
@@ -9,8 +9,8 @@ The contract is GitHub issue #153: the spec in the issue body, the Technical Wri
 | PR | Scope | State |
 |---|---|---|
 | A | One query parser, rows, tab counts, region counts, All tab, flow 2 registrations on Onboarding, sort, wider search, row-based actions, URL state, inline filter panel, DS chip toggle group | Built (portal 0.73.0) |
-| B | Split positions and Level in the snapshot, the column registry and picker, Status/Age/Passport/Positions/Level/Manager/Payment/Video columns, Cards view, mobile (700px and under), DS skeleton rows, position chips, column picker, selectable cards | Not started |
-| C | Selection across pages, Export and Copy, saved views (migration 0078 or next free), Issues column and Needs Attention (dash until the owner confirms) | Not started |
+| B | Split positions and Level in the snapshot, the column registry and picker, Status/Age/Passport/Positions/Level/Payment/Issues (dash)/Video/Player ID/YouTube columns (no Manager: no source), Cards view, mobile (700px and under), DS skeleton rows, position chips, column picker, selectable cards | Built (portal 0.74.0) |
+| C | "Select all N matching", Export and Copy, saved views (migration 0077 is the next free number on main today; 0078 if #155 takes 0077), Issues column and Needs Attention (dash until the owner confirms) | Not started |
 
 ## PR A: what changed
 
@@ -39,3 +39,35 @@ The contract is GitHub issue #153: the spec in the issue body, the Technical Wri
 - Positions: `filtersOf` passes `pos` as `positions`; with split positions, apply `secondary` and the unknown-split rule in `matchesAdvanced`, and show the "Include secondary" checkbox in `PlayerFilterPanel`.
 - #297 is merged: `playerNumbersFor` and `youtubeLinksFor` are available for the Player ID and YouTube columns.
 - Mobile: the page wraps at 390px but the table still scrolls sideways; PR B replaces it with Cards.
+
+## PR B: what changed
+
+- Snapshot (`list_json`, written by `mapPlayer` at import, sync and edit): `primaryPositions`, `secondaryPositions` (a code in both is main only) and `level` (GHL Application Playing Level through `tierOf`). `positions` stays the merged list. A snapshot written before PR B has no split (`primaryPositions` unset = unknown split) and no level until the next sync or import rewrites it. No migration and no stored column: `payment_plans` is untouched.
+- `lib/levels.ts` (new): `LEVEL_TIERS`, `levelTier`, `tierOf`, `asTier`, `levelRank` (Amateur 1 to Mid pro 5, College or academy 0). `lib/registration.ts` re-exports them. `PLAYING_LEVEL_FIELD_ID` moved to `lib/players.ts` (`lib/intake-fields.ts` re-exports it) to avoid an import cycle.
+- `lib/player-columns.ts` (new): the keyed registry `PLAYER_COLUMN_KEYS` (name, status, playerId, age, passport, positions, level, payment, issues, video, youtube, partners, window, actions), `COLUMN_HEADERS`, `FIXED_COLUMNS` (name, actions), `defaultColumns(tab)`, `parseColumns`, `columnsValue`, `visibleColumns`. Defaults: Status on All and Onboarding only, Partners on all but Onboarding, Window, Player ID and YouTube hidden.
+- `lib/player-query.ts`: `level` (one tier), `view` (`cards`; `table` is the default) and `cols` (the optional columns, comma separated in registry order, `none` for none, left out when it is the tab default). `filtersOf` passes `secondary` and `level`. Level sort options added; `sortRows` puts College or academy after the pro scale and blanks last in both directions. `POSITION_NAMES` moved here. Clear keeps the view and the columns.
+- `lib/players.ts`: `matchesAdvanced` matches positions on the main positions only, unless `secondary` is set or the split is unknown; the level filter. New types `PaymentCell`, `PaymentState`, `VideoState`, and page-only `Player` fields (`playerNumber`, `youtubeUrl`, `payment`, `video`) that the snapshot type leaves out.
+- `server/player-list-extras.ts` (new): `planLevels` (the newest linked not-superseded submission's `payment_plans.playing_level`, read for every row because the Level filter and sort need it; a registration row uses its own plan), `paymentCells` (the payment state rules, page only), `flow1State`, `flow2Plan`, `flow2State`, `videoStatuses`, `videoStateOf`. Ids bound as one JSON value with `json_each`, so a page of 100 fits D1's limit.
+- `server/players-store.ts`: rows get the plan level over the snapshot level; `withPageExtras` adds payment, video, player number (`playerNumbersFor`) and YouTube (`youtubeLinksFor`) for the page; each failed lookup is logged and hides that value only. `paymentPlans` (plan 0071 overlay, newest submission with a valid plan) is gone: `paymentPlan` now follows the newest linked submission (a newest one with no valid plan falls back to GHL).
+- Page: the column registry (`playerColumns(tab, handlers, visible)`), Columns picker (DS `ColumnPicker`, table view only), Table/Cards `SegmentedControl`, Cards (DS `SelectableCardList` and `PlayerCard`) with the same pager (DS `TablePagination`), skeleton rows (8) and cards, row and card checkboxes named "Select <player name>", "N selected" with Clear selection (kept across pages, cleared by a tab, filter, search or sort change). At 700px and under: Cards only, the toggle and picker hidden, the filter panel behind a Filters button with a count, Field check and Import from GHL in the header's More menu. Filter panel: Level dropdown, Include secondary checkbox (disabled without a position), shorter search placeholder.
+- DS: `PositionChips`, `ColumnPicker`, `SelectableCardList`, `TablePagination` (split out of `RecordDataTable`), `RecordDataTable` `skeletonRows`, `rowName` and `selectedCount` (off on Players: the results bar shows the count, so no empty toolbar), `Dropdown` `aria-labelledby` (fixes PR A QA: Age and Sort had no name), icons `columns` and `cards`. Stories in `data.stories.tsx`; tests in `tests/players-table-pieces.test.tsx`.
+
+## PR B decisions (not settled by the issue)
+
+1. No migration: split positions and level live in the `list_json` snapshot; the plan level is read from `payment_plans` at request time. Old snapshots are not recovered from `contact_json` (that needs the field list per row); they show the unknown split until the next sync. The next manual import preview lists every contact as changed once (its snapshot gains the new keys).
+2. Manager is left out (no source), per the PR B brief; the spec's dash column is not built.
+3. Issues is a column shown by default with the dash for every row (decision 6), so the layout does not shift when PR C fills it.
+4. Player ID and YouTube are in the picker, hidden by default; the club shows under the player's name.
+5. Cards show a fixed set (name, ID, status, age, passport, positions, level, payment, issues, video, actions); the picker applies to the table only and is hidden in Cards view.
+6. A registration with a flow 2 plan has a level (its own `playing_level`), so the Level filter can match it.
+7. Flow 2 Custom plans: Paid in full needs every instalment of `schedule_json` recorded in full (the rule's seq 1 and 2, extended).
+8. The table is wider than the card at 1280px with the default columns: it scrolls sideways inside the card and the Actions column is pinned to the right edge.
+9. Payment labels are "Full", "Split", "Custom" and "Full (card)" (was "Full Payment"), with a state badge: Paid in full (success), Overdue (danger), Payment recorded (info), No payment and No schedule (neutral).
+
+## What PR C must know
+
+- Selection: page state `selected` (a `Set` of row ids) in `PlayersPage`, cleared when `selectionScope(query)` changes. Add "Select all N matching" and send the ids or the query to export and copy.
+- CSV columns: use `visibleColumns(query.tab, query.cols)` without `actions`, headers from `COLUMN_HEADERS`; cell text from the `Player` fields (`payment`, `video`, `playerNumber` via `formatPlayerId`, `youtubeUrl`, `level`, `primaryPositions`/`secondaryPositions`). Export ignores `page`/`pageSize`, so call `withPageExtras` in batches of 100 over the whole set.
+- Issues: replace `issuesCell` in `players-page.tsx` and the card's Issues fact; add `issues` to `PlayerQuery` next to `level`.
+- Saved views store `playerQueryString(query)`; it already carries `view`, `cols` and `level`.
+- Migration: main's highest is 0076; take the next free number at build time.

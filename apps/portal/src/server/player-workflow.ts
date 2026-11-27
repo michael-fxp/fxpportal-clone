@@ -1,5 +1,5 @@
 import { PAUSE_REASON_MAX, planWorkflow } from "@/lib/players";
-import type { PaymentPlan, PlayerTab, WorkflowAction } from "@/lib/players";
+import type { PlayerTab, WorkflowAction } from "@/lib/players";
 import { can } from "@/lib/permissions";
 import type { Action } from "@/lib/permissions";
 import { assignMissingNumbers } from "./player-numbers";
@@ -20,20 +20,6 @@ export async function openPauseReasons(database: D1Database, contactIds: string[
   if (!contactIds.length) return {};
   const { results } = await database.prepare(`SELECT contact_id, reason FROM player_pause WHERE resumed_at IS NULL AND contact_id IN (${contactIds.map(() => "?").join(",")})`).bind(...contactIds).all<{ contact_id: string; reason: string }>();
   return Object.fromEntries(results.map(row => [row.contact_id, row.reason]));
-}
-
-/**
- * The newest portal payment plan per GHL contact (plan 0071): only submissions linked to the contact, newest first, and only rows with a value, so `custom` beats an older
- * Full or Split. The valid values are literals so only the IDs are bound: D1 allows 100 bound parameters, and a full page of the table is 100 IDs.
- */
-export async function paymentPlans(database: D1Database, contactIds: string[]): Promise<Record<string, Exclude<PaymentPlan, "">>> {
-  if (!contactIds.length) return {};
-  const { results } = await database.prepare(`SELECT ghl_contact_id AS contact_id, json_extract(answers_json, '$.paymentPlan') AS plan FROM onboarding_submissions
-    WHERE ghl_contact_id IN (${contactIds.map(() => "?").join(",")}) AND json_extract(answers_json, '$.paymentPlan') IN ('full', 'split', 'custom')
-    ORDER BY submitted_at DESC, rowid DESC`).bind(...contactIds).all<{ contact_id: string; plan: Exclude<PaymentPlan, ""> }>();
-  const plans: Record<string, Exclude<PaymentPlan, "">> = {};
-  for (const row of results) plans[row.contact_id] ??= row.plan;
-  return plans;
 }
 
 export const WORKFLOW_RACE = "Another change to this player was saved first, so this one was not applied. The list has been refreshed.";

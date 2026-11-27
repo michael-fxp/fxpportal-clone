@@ -2,6 +2,7 @@ import { phoneCountries } from "@fxp/design-system/phone";
 import { COUNTRY_ZONES } from "./country-zones";
 import { isEuPassportCountry, parsePassportCountries } from "./passport-region";
 import { customValue, customValues, matchLabels, FIELD_LABELS } from "./players";
+import { LEVEL_TIERS, tierOf } from "./levels";
 import { MAX_PASSPORTS, MAX_POSITIONS, normalizePassports, normalizePositions } from "./field-lists";
 import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
@@ -76,26 +77,9 @@ export const PAYER_KINDS = [{ value: "parent", label: "Parent" }, { value: "othe
 
 // Issue #198: the goal dropdown and "In their words" are gone; the goal, target regions and struggles are in lib/player-goals.ts.
 
-export const LEVEL_TIERS = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy"] as const;
+export { LEVEL_TIERS, levelTier, tierOf, tierOk } from "./levels";
+export type { LevelTier } from "./levels";
 export const LEVEL_OPTIONS = LEVEL_TIERS.map(tier => ({ value: tier, label: tier }));
-export type LevelTier = typeof LEVEL_TIERS[number];
-export const tierOk = (value: string): value is LevelTier => (LEVEL_TIERS as readonly string[]).includes(value);
-/** The tier a free-text level names (case and spaces ignored), or null: an older plan's free text that is not a tier matches no opportunity (issue #179). */
-export function levelTier(value: string | null | undefined): LevelTier | null {
-  const text = (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-  return LEVEL_TIERS.find(tier => tier.toLowerCase() === text) ?? null;
-}
-
-/** The tier a free-text level from GHL or the pre-call form names, when it names one ("Semi-pro" is Semi pro). Empty when it names none. */
-export function tierOf(text: string): string {
-  const plain = text.toLowerCase().replace(/[^a-z]+/g, " ").trim();
-  if (!plain) return "";
-  const rules: [RegExp, string][] = [
-    [/\b(college|academy|university|ncaa|youth)\b/, "College or academy"], [/\blow(er)? semi\b/, "Low semi pro"], [/\bsemi\b/, "Semi pro"],
-    [/\blow(er)? pro/, "Low pro"], [/\b(mid|middle) pro/, "Mid pro"], [/\bamateur\b/, "Amateur"], [/\bpro(fessional)?\b/, "Mid pro"],
-  ];
-  return rules.find(([pattern]) => pattern.test(plain))?.[1] ?? "";
-}
 /* ---------- Route and target country (5.7) ---------- */
 
 const NORTH_AMERICA = ["US", "CA", "MX"], OCEANIA = ["AU", "NZ"], UK = ["GB"];

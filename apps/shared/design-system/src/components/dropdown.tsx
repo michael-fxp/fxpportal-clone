@@ -14,6 +14,8 @@ export type DropdownProps = {
   value?: string; defaultValue?: string; onChange?: (value: string) => void;
   placeholder?: string; required?: boolean; disabled?: boolean;
   "aria-describedby"?: string; "aria-invalid"?: boolean; "aria-label"?: string;
+  /** The id of a visible label outside a `<label>` (for example a filter's caption). The trigger is named by it, then the chosen option (issue #153). */
+  "aria-labelledby"?: string;
   className?: string;
   /** A class on the open list, which is portaled out of the trigger's parent (for example to size it for short options). */
   menuClassName?: string;
@@ -93,8 +95,8 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
       {/* "" means nothing chosen, unless an option has the value "": then that option is chosen. */}
       <Select value={current === "" && !items.some(item => item.value === "") ? "" : toKey(current)} onValueChange={choose} open={open} onOpenChange={setOpen} disabled={disabled}>
         <SelectTrigger ref={trigger} id={id + "-trigger"} className={cx("fxp-dropdown__trigger", !current && "is-placeholder")}
-          aria-labelledby={labelId ? labelId + " " + id + "-summary" : undefined}
-          aria-label={labelId ? undefined : aria["aria-label"] || name || "Select an option"}
+          aria-labelledby={labelId || aria["aria-labelledby"] ? (labelId || aria["aria-labelledby"]) + " " + id + "-summary" : undefined}
+          aria-label={labelId || aria["aria-labelledby"] ? undefined : aria["aria-label"] || name || "Select an option"}
           aria-describedby={aria["aria-describedby"]} aria-invalid={aria["aria-invalid"] ?? false} aria-required={required}>
           {selected && iconSlot(selected.icon)}
           <span id={id + "-summary"} className="fxp-dropdown__summary">{selected?.label || placeholder}</span>

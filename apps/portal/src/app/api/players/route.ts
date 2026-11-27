@@ -1,8 +1,7 @@
-import type { Player } from "@/lib/players";
 import { parsePlayerQuery } from "@/lib/player-query";
 import { getAuth } from "@/server/auth";
 import { db } from "@/server/db";
-import { openPauseReasons, paymentPlans } from "@/server/player-workflow";
+import { openPauseReasons } from "@/server/player-workflow";
 import { isSeeded, queryPlayers } from "@/server/players-store";
 import { can } from "@/lib/permissions";
 
@@ -27,15 +26,8 @@ export async function GET(request: Request) {
       const reasons = await openPauseReasons(database, paused).catch(() => ({} as Record<string, string>));
       result.rows = result.rows.map(row => row.status === "paused" ? { ...row, pauseReason: reasons[row.id] ?? "" } : row);
     }
-    const contactIds = result.rows.filter(row => !row.registration).map(row => row.id);
-    if (contactIds.length) {
-      // The portal's plan wins, `custom` included; only a player with no portal plan keeps the value GHL had at the last import. A lookup failure leaves those in place.
-      const plans = await paymentPlans(database, contactIds).catch(() => {
-        console.error(JSON.stringify({ event: "players_plan_lookup_failed" }));
-        return {} as Record<string, Player["paymentPlan"]>;
-      });
-      result.rows = result.rows.map(row => row.registration ? row : ({ ...row, paymentPlan: plans[row.id] ?? row.paymentPlan }));
-    }
+    // Issue #153 PR B: the payment plan and state, video, player number and YouTube link are read for the page in `queryPlayers` (plan 0071's overlay is replaced by the
+    // payment state rules: the newest linked submission gives both plan and state).
     return Response.json({ seeded: true, ...result }, { headers: { "cache-control": "no-store" } });
   } catch {
     console.error(JSON.stringify({ event: "players_api_failed" }));
