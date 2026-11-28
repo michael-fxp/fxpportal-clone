@@ -2,16 +2,16 @@
 
 A narrated walkthrough of the whole player onboarding flow as it is on main, in 12 steps:
 
-1. Closer setup: the closer searches the lead (the form fills from it), then sets the Price Book price (Two Window, €2,500.00, Pay in full), the currency, the offer expiry preset, the VAT question, the payer and the Acceptance Letter fields (current level, goal move, what it's for, target regions, struggles, editable Letter opening preview, route, target country, case study), and saves.
+1. Closer setup: the closer searches the lead (the form fills from it), then sets the Price Book price (Two Window, €2,500.00, Pay in full), the currency, the Onboard by preset, the VAT question, the payer, the Pathway (verbal commitment, windows 1 and 2 with their level and line) and the Acceptance Letter fields (current level, goal move, what it's for, target regions, struggles, editable Letter opening preview, route, target country, case study), and saves.
 2. Letter email: one email with the Acceptance Letter and the Open your portal button.
 3. Letter PDF: the personal Acceptance Letter on the letterhead, printing the goal sentence and "where we start" paragraph under Your goal and money amounts in Courier.
 4. Set password: the page welcomes the player by first name.
-5. Home: the unpaid Home with the collapsible contacts bar above page content, welcome video, regional transfer window countdown, journey, CV draft and matching regional opportunities/results, then Complete your payment.
+5. Home: the unpaid Home (black and gold) with the collapsible contacts bar above page content, Spot held countdown, welcome video (A message from Jay), What is waiting for you, regional transfer window and CV draft, then Secure my spot.
 6. Payment: the wizard (plan, bank details with copy buttons, proof, review). Sending needs the "I sent … and agree to the Terms of Service" tick; there is no Terms step.
-7. Proof sent: the compulsory "Generate your Confirmed Payment Invoice" screen, then "Payment sent, we're verifying".
+7. Proof sent: the compulsory invoice details screen ("Your invoice details" while Zoho invoicing is off, "Generate your Confirmed Payment Invoice" when it is on), then "Payment sent, we're verifying".
 8. Funds received: the admin checks the proof, records the payment and ticks Funds received.
 9. You're in: the email, then the You're in screen and unfolding the collapsible contacts card.
-10. CV: the player confirms their details and accepts the rules, then fills in the FXP CV form (no uploads); the CV is generated on the FXP template and the admin opens it and approves it on CV Review.
+10. CV: the player confirms their details and accepts the rules, then picks Start blank (not Upload my CV) and fills in the FXP CV form; the CV is generated on the FXP template and the admin opens it and approves it on CV Review.
 11. Video highlights: two photos, the "How to film your clips" guide, a clip with a title, the clip note and the on-screen label; the card shows In review.
 12. What's next: on the admin's journey, Shortlist and Opportunities are the next locked steps.
 
@@ -24,7 +24,7 @@ Every new recording must meet all of these. Check each one on the snapshots (`np
 - [ ] Every step above is on screen, in order, under its stepper label: Closer setup, Letter email, Letter PDF, Set password, Home, Payment, Proof sent, Funds received, You're in, CV, Video highlights, What's next.
 - [ ] Closer form includes the updated Letter fields (`Current level`, `The move`, `What it's for`, ticked `Target regions`, `Struggles`, and the editable `Letter opening` preview), moving briskly with short holds while voiceover still fits.
 - [ ] The Letter PDF prints the goal sentence and "where we start" paragraph under `Your goal`, plus money amounts in a monospace font (Courier) held long enough to read.
-- [ ] Unpaid Home shows the collapsible `Your contacts` bar above page content, regional transfer window countdown, and regional opportunities/results when matched.
+- [ ] Unpaid Home shows the collapsible `Your contacts` bar above page content, the Spot held countdown, What is waiting for you and the regional transfer window.
 - [ ] Full payment only: the player is registered with Pay in full at €2,500.00. No caption or voiceover line mentions a split payment. (The Price Book option names both prices, and the Pay in full letter shows the portal's own boxes; that is the portal, not demo text.)
 - [ ] Full bank numbers are masked on the payment screen.
 - [ ] The set-password token is never on screen (the email button's link is masked; the address bar is not recorded).

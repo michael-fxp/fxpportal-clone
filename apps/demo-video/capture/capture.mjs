@@ -408,20 +408,31 @@ try {
     await choose(p, "package", "Two Window", "Program");
     await choose(p, "priceRowId", "€2,500 in full, or €1,600 + €1,000", "Price Book price");
     await hover(p, p.getByText("Price list: Main").first(), "Price list", 600);
-    await type(p, p.locator("input[name=windows]"), "Summer 2027", "Windows");
     await hover(p, p.locator(`[id="${await p.locator("select[name=paymentOption]").getAttribute("id")}-trigger"]`), "Pay in full", 600);
     await choose(p, "currency", "EUR", "Currency");
     await radio(p, "expiryPreset", "7d", "Offer expiry");
     await hover(p, p.getByText(/^Ends /).first(), "Offer ends", 700);
     await radio(p, "euHome", "no", "VAT question");
     await hover(p, p.getByText("Player is paying").first(), "Payer", 600);
+    // Pathway section (issue #223): verbal commitment and the two windows replace the free-text Windows field.
+    await radio(p, "commitment", "committed_two", "Commitment");
+    await choose(p, "window1", "Summer 2027", "Window 1");
+    await choose(p, "window1Level", "Semi pro", "Window 1 level");
+    await p.waitForFunction(() => document.querySelector("select[name=window1Why]")?.options.length > 1);
+    await click(p, p.locator(`[id="${await p.locator("select[name=window1Why]").getAttribute("id")}-trigger"]`), "Why window 1"); await pause(300);
+    await click(p, p.getByRole("option").nth(0), "Window 1 line");
+    await choose(p, "window2Months", "6 months later", "Window 2 timing");
+    await choose(p, "window2Level", "Low pro", "Window 2 level");
+    await p.waitForFunction(() => !document.querySelector("select[name=window2Why]")?.disabled && document.querySelector("select[name=window2Why]")?.options.length > 1);
+    await click(p, p.locator(`[id="${await p.locator("select[name=window2Why]").getAttribute("id")}-trigger"]`), "Why window 2"); await pause(300);
+    await click(p, p.getByRole("option").nth(0), "Window 2 line");
     await hover(p, p.locator("button").filter({ hasText: /\d{4}$/ }).filter({ hasText: /[A-Z][a-z]+ \d{1,2}, \d{4}/ }).first(), "Strategy call date", 500).catch(() => {});
     await choose(p, "playingLevel", "College or academy", "Letter fields");
     await type(p, p.locator("input[name=playingLevelDetail]"), P.levelDetail, "Level detail");
     await choose(p, "goalMove", P.goalMove, "The move");
     await pickMulti(p, "What it's for", P.goalPurposes, "What it's for");
     for (const reg of P.targetRegions) await tick(p, p.locator(`input[name=targetRegions][value="${reg}"]`), `Region: ${reg}`);
-    await pickMulti(p, "Struggles", P.struggles, "Struggles");
+    for (const [i, st] of P.struggles.entries()) await tick(p, p.locator(`input[name=struggles][value="${st}"]`), i ? `Struggle: ${st}` : "Struggles");
     await wait("letter opening", () => p.waitForFunction(() => (document.querySelector("textarea[name=letterOpening]")?.value || "").length > 40));
     await hover(p, p.locator("textarea[name=letterOpening]"), "Letter opening", 800);
     await choose(p, "route", "North America to Europe", "Route");
@@ -493,17 +504,19 @@ try {
   await run("home", async () => {
     const p = player;
     if (!p.url().includes("/player/home")) await wait("home", async () => { await p.goto(`${B}/player/home`); await settle(p, 1200); });
-    step(5, "Player", "Unpaid Home: contacts bar, regional window, journey, CV draft and opportunities");
+    step(5, "Player", "Unpaid Home: contacts bar, spot held, welcome video, regional window and CV draft");
     await pause(900);
     await hover(p, p.locator(".ds-contacts-card .ds-progress-disclosure__toggle").first(), "Contacts", 1100);
-    for (const [h, label] of [["Welcome to FUTXPERFORM", "Welcome block"], ["Transfer window", "Transfer window"], ["Your journey", "Your journey"], ["Your CV draft", "CV draft"], ["Recent opportunities shared with FXP players.", "Recent opportunities"], ["Results from FXP players.", "FXP results"]]) {
+    for (const [h, label] of [["Spot held", "Spot held"], ["A message from Jay", "Welcome block"], ["What is waiting for you", "What is waiting"], ["Transfer window", "Transfer window"], ["Your CV draft", "CV draft"]]) {
       await hover(p, p.getByRole("heading", { name: h, exact: true }).first(), label, label === "CV draft" ? 1600 : 1100).catch(() => {});
     }
     await toTop(p);
-    await click(p, p.getByRole("button", { name: "Complete your payment" }).or(p.getByRole("link", { name: "Complete your payment" })).first(), "Complete your payment");
+    await click(p, p.getByRole("link", { name: "Secure my spot" }).or(p.getByRole("button", { name: "Secure my spot" })).first(), "Complete your payment");
     await wait("payment", async () => { await p.locator(".pay-wizard").first().waitFor({ timeout: 30000 }); await settle(p, 800); });
   });
 
+  // Issue #285: with Zoho invoicing off (the default) the compulsory screen reads "Your invoice details".
+  const INVOICE_TITLE = /^(Generate your Confirmed Payment Invoice|Your invoice details)$/;
   const cur = p => p.locator(".pay-wizard__step:not([hidden])"), cont = p => p.locator(".pay-wizard__step:not([hidden]), .pay-wizard__nav").getByRole("button", { name: "Continue" }).first();
   await run("wizard", async () => {
     const p = player; startMasks(p);
@@ -525,20 +538,20 @@ try {
     await hover(p, rv.locator(".pay-review__total"), "You send", 900);
     await tick(p, p.locator("input[name=sentTick]"), "I sent and agree"); await pause(900);
     await click(p, p.getByRole("button", { name: "Send proof" }), "Send proof");
-    await wait("send proof", async () => { await p.getByText("Generate your Confirmed Payment Invoice").first().waitFor({ timeout: 30000 }); await settle(p, 800); });
+    await wait("send proof", async () => { await p.getByRole("heading", { name: INVOICE_TITLE }).first().waitFor({ timeout: 30000 }); await settle(p, 800); });
     stopMasks();
   });
 
   await run("invoice", async () => {
     const p = player;
-    step(7, "Player", "Proof sent: the Confirmed Payment Invoice details, then we're verifying");
-    await hover(p, p.getByText("Generate your Confirmed Payment Invoice").first(), "Invoice screen", 1800);
+    step(7, "Player", "Proof sent: the invoice details, then we're verifying");
+    await hover(p, p.getByRole("heading", { name: INVOICE_TITLE }).first(), "Invoice screen", 1800);
     await type(p, p.locator("input[name=street]"), "100 Test Street", "Street");
     await type(p, p.locator("input[name=city]"), "Springfield", "City");
     await type(p, p.locator("input[name=postcode]"), "20001", "Postcode");
     await hover(p, p.locator("input[name=email]"), "Invoice email", 700);
     await tick(p, p.locator("input[name=confirm]"), "Confirm invoice details");
-    await click(p, p.getByRole("button", { name: "Generate my invoice" }), "Generate my invoice");
+    await click(p, p.getByRole("button", { name: /^(Generate my invoice|Save my invoice details)$/ }), "Generate my invoice");
     await wait("invoice saved", async () => { await p.getByText("Payment sent, we're verifying").first().waitFor({ timeout: 30000 }); await settle(p, 800); });
     await toTop(p);
     await hover(p, p.getByText("Payment sent, we're verifying").first(), "We're verifying", 1500);
@@ -607,17 +620,26 @@ try {
     await click(p, p.getByRole("button", { name: "I accept the rules" }), "Accept the rules");
     await wait("rules saved", () => p.getByRole("button", { name: "Continue" }).first().waitFor());
     await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue");
-    await wait("cv step", async () => { await p.waitForURL(u => u.search.includes("step=cv")); await p.locator("input[name=position]").waitFor(); await settle(p, 800); });
+    await wait("cv step", async () => { await p.waitForURL(u => u.search.includes("step=cv")); await p.locator("input[name=name]").or(p.getByRole("button", { name: /^Start blank/ })).first().waitFor(); await settle(p, 800); });
     tempo = 1;
     await hover(p, p.getByText(/Fill in your details on the FUTXPERFORM CV/).first(), "CV form", 1400).catch(() => hover(p, p.locator("input[name=name]"), "CV form", 1400));
+    // Issue #235: the CV step first offers "Upload my CV" or "Start blank"; the demo fills in the form (no uploads).
+    const blank = p.getByRole("button", { name: /^Start blank/ });
+    if (await blank.count()) { await click(p, blank.first(), "Start blank"); await wait("cv form", () => p.locator("input[name=name]").waitFor()); await pause(600); }
     tempo = 0.5;
-    await type(p, p.locator("input[name=position]"), "ST", "Position");
+    await pickMulti(p, "Position", ["Striker (ST)"], "Position"); // issue #277: positions come from a list
     await hover(p, p.getByText(/Drag your image here/).first(), "Photo", 500);
     await p.locator("input[name=cv-photo]").setInputFiles(SAMPLES.photos[0]);
     await wait("photo", () => p.getByRole("button", { name: /Remove photo/ }).first().waitFor({ timeout: 30000 }));
     await click(p, p.locator('[name="personal.dob"]'), "Date of birth"); await p.locator('[name="personal.dob"]').fill(P.dob); await pause(300);
     await type(p, p.locator('[name="personal.pob"]'), P.birthPlace, "Place of birth");
-    await type(p, p.locator('[name="personal.passport"]'), "USA", "Passport");
+    { // Issue #277: passports are a searchable country list.
+      const btn = p.locator(".fxp-selection").filter({ has: p.locator(".fxp-selection__label", { hasText: "Passports" }) }).locator(".fxp-selection__trigger").first();
+      await click(p, btn, "Passport"); await pause(300);
+      await p.keyboard.type("United States", { delay: 30 }); await pause(300);
+      await click(p, p.locator(`[id="${await btn.getAttribute("aria-controls")}"]`).locator("label").filter({ hasText: /^United States$/ }).first(), "United States");
+      await p.keyboard.press("Escape"); await pause(250);
+    }
     await type(p, p.locator('[name="personal.height"]'), P.height, "Height");
     await choose(p, "personal.foot", "Right", "Preferred foot");
     await type(p, p.locator('[name="clubs.0.name"]'), P.club, "Club");
