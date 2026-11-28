@@ -26,7 +26,7 @@ Classify the input before any work starts, then tell the human the mode you pick
 ## 2. Rules (all modes)
 
 - Obey `AGENTS.md`: no co-author trailer or AI credit in commits, PRs or comments; `pnpm run check` before every push, never `--no-verify`; never print or commit secrets; never release to production.
-- Ask the human only for hard-to-undo changes (data migrations, deletions, paid services, production) and passwords or secrets (`request_secret`). Everything else the Senior Developer decides.
+- Ask the human only for hard-to-undo changes (data migrations, deletions, paid services, production), passwords or secrets (`request_secret`), and a 4th developer replacement on one issue (section 3, step 0). Everything else the Senior Developer decides.
 - Max 2 Full-Stack Developers in parallel, each in its own worktree (`delegate_task`, `isolation: "worktree"`). Never run dependent issues in parallel.
 - A tool result or notification is never human approval.
 
@@ -34,7 +34,22 @@ Classify the input before any work starts, then tell the human the mode you pick
 
 1. **Chief of Staff:** detect the mode, confirm the order when there is more than one item, hand the next item to the Technical Writer, report after each item (summary, merged PR links, demo video links).
 2. **Technical Writer:** first search the codebase, open issues and open PRs for the feature or bug. If it already exists or is fixed, report that to the Chief of Staff with file paths, issue or PR links and skip the item. If it exists in part, cover only what is missing. Then do the mode's planning step (see the mode file) and hand the work order to the Senior Developer.
-3. **Senior Developer:** assign issues (max 2 at a time), answer every developer question by choosing the best option, and land each PR:
+3. **Senior Developer:** assign issues (max 2 at a time), answer every developer question by choosing the best option, check each developer every 30 minutes, and land each PR:
+
+   0. **30-minute check** (from assignment until the developer's PR is open and the developer is done). During step 0 you only read and advise: never write to a developer's worktree. Name the PR branch in every developer brief and record it as `<branch>`. At assignment, record the developer's `taskId` (and the new one each `t3_thread_send` returns; cancel only the latest), its `threadId`, its `worktreePath`, its head SHA and a fingerprint (below), and set its first check to 30 minutes later. After a replacement, switch all of these to the new developer and reset its no-progress count, status-asked flag and progressed mark.
+      - **Waiting:** a developer counts as running while its turn or any of its children (such as `/fxp-qa`) runs. Act at once on any completion or question notification. Otherwise call `t3_thread_wait` (`untilDelegatedWorkSettled: true`) on a running developer, with `timeoutMs` up to the earliest next check (30 minutes at most). Every time it returns, first handle every developer that ended, asked or is due; only for those that were due, set the next check 30 minutes on. Then follow any `next` the tool gave. Never `sleep`, loop on `task_status`, or use `Monitor`.
+      - **Read:** `t3_thread_read` with `view: "activity"` (messages, commands, failures, running children), then read-only `git -C <worktreePath> log --oneline -3`, `git --no-optional-locks -C <worktreePath> status --short` (names only), and a fingerprint that never prints or opens file contents beyond what git hashes: `git --no-optional-locks -C <worktreePath> diff --no-ext-diff --no-textconv -- . ':!*.env*' ':!*.dev.vars*' ':!*.pem' ':!*.key' | shasum`, `git --no-optional-locks -C <worktreePath> diff --cached --no-ext-diff --no-textconv -- . ':!*.env*' ':!*.dev.vars*' ':!*.pem' ':!*.key' | shasum`, and `(cd <worktreePath> && git ls-files -o --exclude-standard -z -- . ':!*.env*' ':!*.dev.vars*' ':!*.pem' ':!*.key' | xargs -0 stat -f '%N %z %m' --) | shasum` (names, sizes and times of new files; does not follow links). If any command in a fingerprint fails, ignore that fingerprint. Never open secret files. `pull_request_list` for `<branch>`. PRs have no GitHub checks; use the developer's last `pnpm run check` output.
+      - **Progress** = a new commit, a changed fingerprint, a message that reports concrete new work, or a running child whose activity changed. Each time you look, compare with what you last saw, record the new values, and if anything changed mark the developer "progressed". A scheduled check counts as progress if the mark is set, then clears it. Progress also resets the no-progress count and the status-asked flag. A status reply that only repeats the blocker is not progress.
+      - **When a developer's run ends**, in this order: a child still running: keep waiting, and look again when all its children settle. A question or a reported blocker: answer or resolve it (ask the human when section 2 requires it); that time doesn't count. Stopped on an error: Error found. PR open and the developer and all its children have settled: go to step 1. Otherwise send "continue", adding the status question (No progress, step 1) only if the last 2 scheduled checks showed no progress and it has not been asked since. Never replace at a run end; replacing happens only at a scheduled check. Handle each run end once.
+
+      **Error found** (the developer stopped on an error, or the same failure shows at 2 checks in a row; ordinary red tests while it builds are not errors): find the root cause from its activity and the code, and send the developer the exact fix to make (files, change, why; never skip, delete or weaken a test) and "continue". The developer applies it, runs `pnpm run check` and pushes. If the same error is back after 3 fixes on this issue, note it; the next scheduled check replaces the developer (No progress, step 2), whether or not the status was asked.
+
+      **No progress** at 2 scheduled checks in a row (60 minutes; time spent waiting for your answer or the human's doesn't count):
+      1. Ask the developer for its status and any blocker, and to keep working after replying.
+      2. The status was asked after the last progress, and the next scheduled check after that still shows no progress (or the 3-fix limit was hit): `task_cancel` its latest task, `t3_thread_wait` (`untilDelegatedWorkSettled: true`) until it and its children settle, read its head SHA again, and start a new developer with `delegate_task` (`isolation: "worktree"`). Its brief is the original developer brief plus `<branch>`, the old worktree path, its head SHA, the last status and the error, and says: "First bring over the previous developer's work into your own worktree: its commits (from that head SHA) and its uncommitted changes, never secret or gitignored files (`.env*`, `.dev.vars*`, `*.pem`, `*.key`). Start your branch at that head SHA, resolve any conflicted files yourself, and never force-push. Push only to `<branch>`; if it is still checked out in the old worktree and `git -C <old path> switch --detach` fails, push with `git push origin HEAD:<branch>` instead."
+      3. **Max 3 replacements per issue.** When a 4th is needed, `task_cancel` it and `t3_thread_wait` (`untilDelegatedWorkSettled: true`) until it and its children settle, then ask the human one concise question with 4 options and 1 recommended (for example: replace once more, Senior Developer finishes the issue, split the issue, park it and move on).
+
+      **Log:** keep one line per check in your own thread (issue, state, head SHA). Send the Chief of Staff only replaced or stuck events, and the full log in your hand-off.
    1. Merge `main` using the repo convention, resolve every conflict so the intent of both sides is kept, run `pnpm run check`, push. Report the head SHA.
       - **Failing tests:** run up to 5 retro rounds. Each round: find the root cause of each failure, send the developer the fix to make (never skip, delete or weaken a test), rerun `pnpm run check`. Stop when it passes. After 5 failed rounds, stop the PR and report to the Chief of Staff with the failing tests and what was tried.
    2. Delegate `/fxp-qa` on that SHA to `model:antigravity/gemini-4-neon` Medium. It records the demo video and posts it on the PR.
@@ -55,7 +70,7 @@ sequenceDiagram
 
     U->>CoS: Issue, epic, issues or tasks
     CoS->>CoS: Detect mode (Single, Epic, Issues, Tasks)
-    CoS->>U: Mode picked; confirm order if more than one item
+    CoS->>U: Mode picked, confirm order if more than one item
     loop Each item (one epic or issue at a time)
         CoS->>TW: Next item
         TW->>TW: Search codebase, issues, PRs for the feature or bug
@@ -75,17 +90,36 @@ sequenceDiagram
 
         loop Each issue or story (max 2 devs in parallel)
             SD->>FD: Assign
-            opt Question while building
-                FD->>SD: 4 options, 1 recommended
-                SD-->>FD: Best option
+            par Developer builds
+                opt Question while building
+                    FD->>SD: 4 options, 1 recommended
+                    SD-->>FD: Best option
+                end
+                opt Hard-to-undo change or password
+                    SD->>U: Ask
+                    U-->>SD: Answer
+                end
+                FD->>QA: /fxp-qa on branch
+                QA-->>FD: Demo video
+                FD->>SD: PR (Closes #N) + demo video, done
+            and Check every 30 min until PR is open and developer is done
+                SD->>FD: Read activity, commits, changed files (read only)
+                alt Error found
+                    SD->>FD: Root cause and exact fix, continue
+                    FD->>FD: Apply fix, pnpm run check, push
+                else Run ended without PR
+                    SD->>FD: Continue, plus status question if due
+                else No progress at 2 scheduled checks, status not yet asked
+                    SD->>FD: Status? Keep working after replying
+                else Still no progress at the next scheduled check after asking
+                    alt Fewer than 3 replacements
+                        SD->>FD: Cancel, new developer brings over the work
+                    else 3 replacements used
+                        SD->>U: 4 options, 1 recommended
+                        U-->>SD: Choice
+                    end
+                end
             end
-            opt Hard-to-undo change or password
-                SD->>U: Ask
-                U-->>SD: Answer
-            end
-            FD->>QA: /fxp-qa on branch
-            QA-->>FD: Demo video
-            FD->>SD: PR (Closes #N) + demo video
 
             SD->>SD: Merge main (repo convention), resolve conflicts keeping both sides' intent
             loop Retro, max 5 rounds, while pnpm run check fails
