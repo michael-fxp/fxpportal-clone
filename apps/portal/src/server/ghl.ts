@@ -1,4 +1,8 @@
 import { appEnvironment } from "./environment";
+import { db } from "./db";
+import { readGhlSync } from "./ghl-sync";
+import { ghlWriteGate, isReadOnly } from "@/lib/ghl-write-gate";
+import type { GhlSyncRead } from "@/lib/ghl-write-gate";
 import { envValue } from "./runtime-env";
 import { matchFieldDefs, mapPlayerDetail } from "@/lib/players";
 import type { GhlContactUpdate } from "@/lib/player-edit";
@@ -6,19 +10,23 @@ import type { FieldDefs, GhlContact, GhlField, GhlFilter, GhlPlayerDetail } from
 
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIELD_TTL_MS = 60 * 60 * 1000;
 
-/** `readOnly` (the setting GHL_READ_ONLY, plan 0055) makes `ghl()` skip every request that would change GHL; reads still go through. */
-export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string; readOnly?: boolean };
+/**
+ * `readOnly` (the write gate, `ghlWriteGate`: GHL_READ_ONLY, plan 0055, and on staging the GHL sync switch, issue #329) makes `ghl()` skip every request that would change GHL;
+ * reads still go through. `stagingWrites`: staging with the switch on, so each write that is sent is logged (`ghl_write_sent_staging`).
+ */
+export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string; readOnly?: boolean; stagingWrites?: boolean };
 
 /** Only a loopback address may replace the GHL API address (to point a local run at a stub); anything else is ignored. */
 export const localBaseUrl = (value: string | undefined) => (value && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value.trim()) ? value.trim() : undefined);
 /** `status` is what the portal answers with; `upstream` is the status GHL itself returned, when it answered. */
 export class GhlError extends Error { constructor(message: string, readonly status = 502, readonly upstream?: number) { super(message); } }
 
-/**
- * The GHL_READ_ONLY setting. Absent or empty means off (production). Anything else means on, except an explicit false, 0, no or off, so a mistyped value
- * in staging fails safe (writes stay skipped) instead of letting a write reach the production location.
- */
-export const isReadOnly = (value: string | undefined) => value !== undefined && !/^(false|0|no|off)?$/i.test(value.trim());
+export { isReadOnly };
+
+/** The GHL sync switch as read for this request (issue #329). Any failure, including no database, is a failed read: read-only. */
+async function syncRead(): Promise<GhlSyncRead> {
+  try { return (await readGhlSync(await db(), Date.now())).read; } catch { return { state: "failed" }; }
+}
 
 /** GHL settings (Worker secrets or the encrypted .env, see runtime-env.ts). The token never leaves the server. */
 export async function ghlConfig(): Promise<GhlConfig> {
@@ -26,8 +34,10 @@ export async function ghlConfig(): Promise<GhlConfig> {
   try { [token, locationId, contactType, baseUrl, readOnly] = await Promise.all([envValue("GHL_PRIVATE_TOKEN"), envValue("GHL_LOCATION_ID"), envValue("REQUIRED_CONTACT_TYPE"), envValue("GHL_API_BASE"), envValue("GHL_READ_ONLY")]); }
   catch { console.error(JSON.stringify({ event: "env_decrypt_failed" })); throw new GhlError("Player data is not configured.", 503); }
   if (!token || !locationId) throw new GhlError("Player data is not configured.", 503);
-  // Staging reads the production GHL location: read-only there whatever the setting says, because no test can see an encrypted value (plan 0081).
-  return { token, locationId, contactType: (contactType || "Customer").toLowerCase(), baseUrl: localBaseUrl(baseUrl), readOnly: isReadOnly(readOnly) || (await appEnvironment()) === "staging" };
+  // Staging reads the production GHL location: read-only there unless an admin turned the GHL sync switch on and it has not expired (issue #329). One gate decides.
+  const environment = await appEnvironment();
+  const gate = ghlWriteGate({ environment, readOnlySetting: readOnly, sync: environment === "staging" ? await syncRead() : { state: "absent" }, now: Date.now() });
+  return { token, locationId, contactType: (contactType || "Customer").toLowerCase(), baseUrl: localBaseUrl(baseUrl), readOnly: gate.readOnly, stagingWrites: gate.reason === "staging_on" };
 }
 
 /** A request that only reads: a GET, or the POST to /contacts/search (GHL's search takes a body, but changes nothing). Everything else writes. */
@@ -44,6 +54,8 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
     console.log(JSON.stringify({ event: "ghl_write_skipped", method, path: logPath(path) }));
     return {};
   }
+  // Issue #329: staging with the GHL sync switch on writes to the production location, so each write sent is logged (method and path only, never the body).
+  if (config.stagingWrites && !isGhlRead(method, path)) console.log(JSON.stringify({ event: "ghl_write_sent_staging", method, path: logPath(path) }));
   const call = config.fetchImpl ?? fetch;
   for (let attempt = 0; ; attempt++) {
     let response: Response;

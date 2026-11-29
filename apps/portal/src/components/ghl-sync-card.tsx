@@ -1,0 +1,62 @@
+"use client";
+import { useState } from "react";
+import { ActionStack, Alert, Card, ConfirmModal, StatusBadge, Switch } from "@fxp/design-system";
+import { GHL_SYNC_MINUTES } from "@/lib/ghl-write-gate";
+import type { GhlSyncState } from "@/lib/ghl-write-gate";
+import { activityTime } from "@/lib/activity-log";
+
+export const GHL_SYNC_RISK = "Staging uses the production GHL location. Writes change real contacts.";
+
+/** "On since 29/11/2026 09:05 by Ana Cruz. Turns off at 29/11/2026 10:05." or "Off. Writes from staging are skipped and logged." */
+export function ghlSyncStatus(state: GhlSyncState, zone?: string): string {
+  if (!state.on) return "Off. Writes from staging are skipped and logged, nothing reaches GHL.";
+  const by = state.byName ? ` by ${state.byName}` : "";
+  return `On since ${activityTime(state.since, zone)}${by}. Turns off at ${activityTime(state.until, zone)}.`;
+}
+
+/**
+ * Issue #329: the GHL sync switch in Settings, for admins on staging only (the page and the API check). Turning it on asks first and names the risk; off needs no
+ * confirmation. Saved with PUT /api/settings/ghl-sync; the server sets the expiry. Notices show under the switch.
+ */
+export function GhlSyncCard({ initial }: { initial: GhlSyncState }) {
+  const [state, setState] = useState(initial), [confirming, setConfirming] = useState(false), [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null), [dialogError, setDialogError] = useState<string>();
+  async function save(enabled: boolean): Promise<boolean> {
+    setBusy(true); setNotice(null); setDialogError(undefined);
+    try {
+      const response = await fetch("/api/settings/ghl-sync", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled }) });
+      const data = await response.json().catch(() => ({})) as { sync?: GhlSyncState; error?: string };
+      if (!response.ok || !data.sync) {
+        const text = data.error || "GHL sync could not be changed, so it is as it was. Try again.";
+        if (enabled) setDialogError(text); else setNotice({ tone: "error", text });
+        return false;
+      }
+      setState(data.sync);
+      setNotice({ tone: "success", text: data.sync.on ? `GHL sync is on for ${GHL_SYNC_MINUTES} minutes.` : "GHL sync is off. Writes from staging are skipped again." });
+      return true;
+    } catch {
+      const text = "We could not reach the server, so GHL sync is as it was. Try again.";
+      if (enabled) setDialogError(text); else setNotice({ tone: "error", text });
+      return false;
+    } finally { setBusy(false); }
+  }
+  return (
+    <Card className="ghl-sync-card">
+      <h2>GHL sync</h2>
+      <p className="muted">Staging only. While this is on, staging sends contact creates and updates, tags and notes to GHL. Reads are not changed. It turns off by itself after {GHL_SYNC_MINUTES} minutes.</p>
+      <ActionStack notice={notice && <Alert tone={notice.tone}>{notice.text}</Alert>}>
+        <div className="approver-setting">
+          <div>
+            <strong>Allow sync to GHL</strong>{" "}
+            {state.on ? <StatusBadge tone="warning" icon="refresh">On</StatusBadge> : <StatusBadge tone="neutral">Off</StatusBadge>}
+            <p className="muted" data-testid="ghl-sync-status">{ghlSyncStatus(state)}</p>
+          </div>
+          <Switch label="Allow sync to GHL" checked={state.on} disabled={busy} onChange={next => { if (next) { setDialogError(undefined); setConfirming(true); } else void save(false); }} />
+        </div>
+      </ActionStack>
+      <p className="muted">Players created on staging while sync was off keep their made-up <code>skipped-…</code> ids. They stay made up and do not link to GHL later.</p>
+      <ConfirmModal open={confirming} tone="danger" title="Allow sync to GHL?" confirmLabel={`Turn on for ${GHL_SYNC_MINUTES} minutes`} busy={busy} error={dialogError}
+        description={GHL_SYNC_RISK} onClose={() => setConfirming(false)} onConfirm={() => void save(true).then(done => { if (done) setConfirming(false); })} />
+    </Card>
+  );
+}

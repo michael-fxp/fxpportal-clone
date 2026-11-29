@@ -76,6 +76,7 @@ const EXPECTED: Record<Action, Person[]> = {
   "manual.view": ADMINS,
   "search.admin": ADMINS,
   "staging.credentials": ADMINS,
+  "ghlSync.manage": ADMINS,
   "player.self": ["player", "playerAllSettings"],
   "parent.self": ["parent"],
   "partner.self": ["partner", "partnerAllSettings"],

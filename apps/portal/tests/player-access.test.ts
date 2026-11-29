@@ -96,8 +96,8 @@ test("a player gets 403 from every API route that is not public, whatever the me
               ? new Request(`${ORIGIN}${route.path}`, { method, headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": "multipart/form-data; boundary=x", "content-length": "5" }, body: "--x--" })
               : request(route.path, { method, cookie, body }),
             { params: Promise.resolve(idParams) });
-          // Issue #307: a stored Welcome Pack version answers 404 to anyone but an admin, like the staging credentials.
-          const hidden = route.key === "onboarding/player-credentials/" || route.key === "welcome-pack/[id]/";
+          // Issue #307: a stored Welcome Pack version answers 404 to anyone but an admin, like the staging credentials. Issue #329: the GHL sync switch is 404 off staging (this run is local).
+          const hidden = route.key === "onboarding/player-credentials/" || route.key === "welcome-pack/[id]/" || route.key === "settings/ghl-sync/";
           assert.equal((await call(player)).status, hidden ? 404 : 403, `player: ${method} ${route.path}`);
           assert.ok((hidden ? [404] : [401, 403]).includes((await call("")).status), `signed out: ${method} ${route.path}`);
         }

@@ -72,6 +72,7 @@ export const PERMISSIONS = {
   "manual.view": { roles: ADMIN, label: "User Manual" },
   "search.admin": { roles: ADMIN, label: "Search index seed and status" },
   "staging.credentials": { roles: ADMIN, label: "Staging player credentials" },
+  "ghlSync.manage": { roles: ADMIN, label: "GHL sync switch in Settings (staging only): let staging write to GHL for 60 minutes" },
   // Players', parents' and partners' own pages
   "player.self": { roles: ["player"], label: "A player's own portal pages and APIs" },
   "parent.self": { roles: ["parent"], label: "A parent's own view of their children" },

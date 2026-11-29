@@ -59,7 +59,7 @@ export type ActivityRow = {
  * Messaging (#266: message, announcement), fixed prices (#257: price), privacy requests (#279: privacy) and player withdrawals (#163: withdrawal) came this way.
  */
 export type ActivitySourceKey = "plan" | "cv" | "video" | "stage" | "opportunity" | "contact" | "submission" | "decision" | "link" | "pause" | "resume" | "edit"
-  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin" | "partner_opportunity";
+  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin" | "partner_opportunity" | "ghl_sync";
 
 /** One entry as the pages show it. `actor` is a name, "Player" or "System"; `href` the related page. */
 export type LogEntry = { id: string; at: string; type: ActivityType; title: string; tone: StatusTone; actor: string; href?: string; contactId: string | null; playerName: string | null };
@@ -168,6 +168,13 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     if (row.kind === "published") return { title: `Partner opportunity published${suffix}`, tone: "success", href: FROM_PARTNERS_HREF };
     if (row.kind === "declined") return { title: `Partner opportunity declined${suffix}`, tone: "warning", href: FROM_PARTNERS_HREF };
     return { title: `Opportunity sent by a partner${suffix}`, tone: "info", href: FROM_PARTNERS_HREF };
+  },
+  // Issue #329: the GHL sync switch on staging, with the time it turns off (an expiry has no actor: System).
+  ghl_sync: row => {
+    const until = activityTime(text(row.detail.until));
+    if (row.kind === "ghl_sync.on") return { title: `GHL sync on staging turned on${until ? ` until ${until}` : ""}`, tone: "warning", href: "/settings" };
+    if (row.kind === "ghl_sync.expired") return { title: "GHL sync on staging turned off: 60 minutes passed", tone: "neutral", href: "/settings" };
+    return { title: "GHL sync on staging turned off", tone: "neutral", href: "/settings" };
   },
   // Issue #163: the player deleted their uploaded CV or withdrew their highlight submission (its upload and status events are deleted with it).
   withdrawal: row => (row.kind === "cv" ? { title: "Uploaded CV deleted by the player", tone: "warning", href: playerHref(row) } : { title: "Highlight submission withdrawn by the player", tone: "warning", href: playerHref(row) }),

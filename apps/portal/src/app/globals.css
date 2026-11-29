@@ -361,3 +361,6 @@
 /* Issue #268, slice B: the partner pages (player look). */
 .partner-page__back { display: inline-flex; align-items: center; gap: 0.25rem; }
 .partner-page__badges { display: inline-flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.375rem; }
+
+/* Issue #329: the GHL sync tag in the staff top bar (staging, while sync is on). */
+.ghl-sync-tag { display: inline-flex; align-items: center; margin-right: 0.5rem; text-decoration: none; white-space: nowrap; }

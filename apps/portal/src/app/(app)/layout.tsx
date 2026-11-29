@@ -31,6 +31,8 @@ import { playerIsLive } from "@/server/player-stage";
 import { canUseInbox } from "@/lib/messages";
 import { playerUnread, staffUnread } from "@/server/messages";
 import { can } from "@/lib/permissions";
+import { appEnvironment } from "@/server/environment";
+import { readGhlSync } from "@/server/ghl-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -79,5 +81,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     const contacts = await ownContacts(await db(), user, await envValue("SUPPORT_WHATSAPP").catch(() => undefined)).catch(() => { console.error(JSON.stringify({ event: "player_contacts_failed" })); return null; });
     return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{body}</PlayerPortalShell>;
   }
-  return <PortalShell user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
+  // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL. A failed read shows no tag (it counts as off).
+  const ghlSync = (await appEnvironment()) === "staging" ? await (async () => (await readGhlSync(await db(), Date.now())).state)().catch(() => ({ on: false as const })) : undefined;
+  return <PortalShell ghlSyncUntil={ghlSync?.on ? ghlSync.until : undefined} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
 }
