@@ -1,6 +1,6 @@
 ---
 name: fxp-workflow-prd
-description: Interview the CEO about the whole FutXPerform player journey, one multiple-choice question at a time (4 options, recommended first, plus a typed answer), then write one HTML PRD with Mermaid diagrams and Given/When/Then acceptance criteria ready to hand off to Playwright. Use when someone says "fxp-workflow-prd", or asks for "a single HTML file for the entire workflow" or "a PRD with acceptance criteria for Playwright". Not for one small idea (use fxp-idea-to-prd).
+description: Interview the CEO about the whole FutXPerform player journey, one multiple-choice question at a time (4 options, recommended first, plus a typed answer), then write one HTML PRD with Mermaid diagrams and Given/When/Then acceptance criteria ready to hand off to Playwright. Use when someone says "fxp-workflow-prd", or asks for "a single HTML file for the entire workflow" or "a PRD with acceptance criteria for Playwright". Not for one small idea (use fxp-to-prd).
 ---
 
 # Workflow PRD
@@ -136,7 +136,7 @@ Write Given, When and Then in ASD-STE100 (follow `.agent/skills/asd-ste100/SKILL
 
 Folder: `~/.fxp/prd/` (create it if missing). File: `~/.fxp/prd/YYYY-MM-DD-workflow-prd.html` (date from `date +%F`). If the name exists, add `-2`, `-3` and so on. Never write inside a repo or worktree, and create no other file.
 
-Follow the **HTML file** and **Diagrams** rules in `.agent/skills/fxp-idea-to-prd/SKILL.md` (one self-contained file, the pinned Mermaid script, print styles, inline SVG when `mmdc` is installed, quoting rules, at most 12 nodes per diagram). Do not copy them here; read them from that file each run. Two differences: the page may be long (no 2-to-3-page target), and use `max-width` about 1100px so the criteria tables fit.
+Follow the **HTML file** and **Diagrams** rules in `.agent/skills/fxp-to-prd/SKILL.md` (one self-contained file, the pinned Mermaid script, print styles, inline SVG when `mmdc` is installed, quoting rules, at most 12 nodes per diagram). Do not copy them here; read them from that file each run. Two differences: the page may be long (no 2-to-3-page target), and use `max-width` about 1100px so the criteria tables fit.
 
 Sections, in this order:
 
