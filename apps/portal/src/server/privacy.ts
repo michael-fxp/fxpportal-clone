@@ -212,6 +212,8 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
     ...inSubs("UPDATE player_goals SET move_other = NULL, purpose_other = NULL, struggle_other = NULL, letter_opening = NULL, other_problem_line = NULL, other_fix_line = NULL WHERE submission_id IN (?ids)"),
     ...inSubs("UPDATE contact_log SET body = '(removed)' WHERE kind = 'staff_note' AND submission_id IN (?ids)"),
     ...inSubs("DELETE FROM letter_files WHERE submission_id IN (?ids)"),
+    // Issue #337, PR D: the plan versions point to letter PDFs under letters/<submission>/, deleted above with the rest of the prefix.
+    ...inSubs("DELETE FROM plan_versions WHERE submission_id IN (?ids)"),
     ...inContacts(`UPDATE player_contacts SET first_name = '', last_name = '', email = '', contact_json = '{}', updated_at = '${at}' WHERE contact_id IN (?ids)`),
     ...inContacts("UPDATE player_cv_answers SET answers = '{}', submitted_answers = NULL WHERE contact_id IN (?ids)"),
     ...inContacts(`UPDATE player_cvs SET player_name = '${ANONYMISED_NAME}', file_key = NULL, file_name = NULL, review_url = NULL, updated_at = '${at}' WHERE contact_id IN (?ids)`),

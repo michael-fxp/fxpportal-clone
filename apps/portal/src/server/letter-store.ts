@@ -72,3 +72,29 @@ export async function readStoredLetter(database: D1Database, files: R2Bucket | u
 }
 export const hasStoredLetter = async (database: D1Database, submissionId: string) =>
   !!(await database.prepare("SELECT 1 FROM letter_files WHERE submission_id = ?").bind(submissionId).first().catch(() => null));
+
+/** Issue #337, PR D (decision 10): the letter number with a plan version mark ("FXP-ACC-2026-0012-V2"); version 1 is the number alone. Also used for a legacy plan's reference. */
+export const versionedLetterName = (name: string, version: number) => version > 1 ? `${name}-V${version}` : name;
+
+/**
+ * Issue #337, PR D: stores the letter PDF of one plan version under its own key (letters/<submission>/<letter number>-V<n>.pdf), records the key on the version, and makes it the
+ * current letter (`letter_files`) only while no newer version exists. The earlier PDFs are never overwritten or deleted. Answers the key and the hash, or null when it could not be
+ * stored (no bucket, or a failed write: the version stays without a letter and no email 27 goes).
+ */
+export async function storeLetterVersion(deps: { database: D1Database; files?: R2Bucket; now?: () => number }, input: { submissionId: string; version: number; name: string; bytes: Uint8Array; values: unknown }): Promise<{ key: string; hash: string } | null> {
+  if (!deps.files) { log("letter_version_no_bucket"); return null; }
+  try {
+    const key = letterKey(input.submissionId, versionedLetterName(input.name, input.version));
+    const hash = await valuesHash(input.values as LetterValues);
+    await deps.files.put(key, input.bytes, { httpMetadata: { contentType: "application/pdf" } });
+    const at = new Date((deps.now ?? Date.now)()).toISOString(), newer = "NOT EXISTS (SELECT 1 FROM plan_versions WHERE submission_id = ? AND version > ?)";
+    await deps.database.batch([
+      deps.database.prepare("UPDATE plan_versions SET letter_key = ?, letter_hash = ? WHERE submission_id = ? AND version = ?").bind(key, hash, input.submissionId, input.version),
+      deps.database.prepare(`INSERT INTO letter_files(submission_id, object_key, values_hash, stored_at) SELECT ?, ?, ?, ? WHERE ${newer}
+        ON CONFLICT(submission_id) DO UPDATE SET object_key = excluded.object_key, values_hash = excluded.values_hash, stored_at = excluded.stored_at`)
+        .bind(input.submissionId, key, hash, at, input.submissionId, input.version),
+    ]);
+    log("letter_version_stored");
+    return { key, hash };
+  } catch { log("letter_version_store_failed"); return null; }
+}

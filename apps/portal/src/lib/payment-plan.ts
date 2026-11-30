@@ -379,12 +379,11 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   }
   if (minor && (playerPays || s.payerKind !== "parent")) errors.payerIsPlayer = "The player is under 18, so a parent pays. Enter the parent's details.";
   else if (!playerPays && s.payerIsPlayer !== "" && !PAYER_KINDS.some(kind => kind.value === s.payerKind)) errors.payerKind = "Choose who pays.";
-  // Issue #174: the row is resolved against the book; its program sets the package. Only an active row of this account's list counts.
-  const row = book ? book.find(item => item.id === s.priceRowId && !item.archived) : undefined;
-  if (book && !book.some(item => !item.archived)) errors.priceRowId = "No price list is assigned to you. Ask an admin to assign one in the Price Book.";
-  else if (book && !row) errors.priceRowId = "Choose a price from your price list.";
-  if (row) s.package = row.program;
-  if (!PACKAGES.some(item => item.value === s.package)) errors.package ??= "Choose One Window or Two Window.";
+  // Issue #174: the row is resolved against the book; its program sets the package. Only an active row of this account's list counts. Issue #337: the price rules are `planPrice`,
+  // shared with the staff plan change before payment.
+  const money = planPrice(s, today, book), row = money.row;
+  s.package = money.package;
+  for (const [key, message] of Object.entries(money.errors)) errors[key] ??= message;
   // Issue #223: the Pathway section. The letter's "Window(s)" line is derived from window 1 (and window 2 on Two Window); a typed one is ignored. Two Window only needs the Two
   // Window program, and a Full letter needs both prices on the closer's list: the server copies them from the list, never from the browser.
   const path = validatePathway(s, today, s.package);
@@ -392,10 +391,6 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   const prices = row && book ? listPrices(book, row) : { oneMinor: null, twoMinor: null };
   if (row && path.pathway?.version === "full" && (prices.oneMinor === null || prices.twoMinor === null)) errors.priceRowId ??= MISSING_PRICE_ERROR;
   if (path.pathway) s.windows = windowsText(s.package, s.window1, s.window2Months);
-  if (!PAYMENT_OPTIONS.some(item => item.value === s.paymentOption)) errors.paymentOption = "Choose Full, Split or Custom.";
-  const btOk = book ? true : amountOk(s.btPrice);
-  if (!btOk) errors.btPrice = "Enter the bank transfer price in euros, for example 2500.";
-  if (s.customAmount && !amountOk(s.customAmount)) errors.customAmount = "Enter the custom amount in euros, for example 1500.";
   if (!dateOk(s.offerExpiresOn)) errors.offerExpiresOn = "Enter the offer expiry date.";
   else if (s.offerExpiresOn < today) errors.offerExpiresOn = "The offer expiry date cannot be in the past.";
   if (!phoneCountries.some(country => country.iso === s.country.toLowerCase())) errors.country = "Choose the player's country.";
@@ -406,6 +401,42 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   if (phoneProblem) errors.payerWhatsappNational = phoneProblem;
   const letter = validateLetterSetup({ ...s, expiresOn: errors.offerExpiresOn ? "" : s.offerExpiresOn }, today, nowMs, lines);
   Object.assign(errors, letter.errors);
+  const { split, custom, schedule, totalMinor, fullMinor } = money;
+  if (Object.keys(errors).length) return { ok: false, errors };
+  const country = phoneCountries.find(item => item.iso === s.payerPhoneCountry)!;
+  return {
+    ok: true,
+    setup: {
+      package: s.package as Setup["package"], windows: s.windows, paymentOption: s.paymentOption as Setup["paymentOption"], price: pricing(totalMinor, fullMinor), split, custom,
+      priceRow: row ? { id: row.id, listName: row.listName } : null, override: custom, schedule,
+      offerExpiresOn: s.offerExpiresOn, country: s.country.toUpperCase(), settlementCurrency: s.currency as BankCurrency,
+      payerKind: playerPays ? "player" : s.payerKind === "parent" ? "parent" : "other", leadContactId: s.leadContactId || null, expiryPreset: s.expiryPreset || "custom",
+      euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, nationality: s.nationality, passports: passports.ok ? passportsText(passports.codes) : "", positions },
+      payer: { name: s.payerName, email: s.payerEmail.toLowerCase(), whatsapp: country.code + s.payerWhatsappNational.replace(/[\s().-]/g, "") }, letter: letter.setup!,
+      planPathway: { ...path.pathway!, oneWindowMinor: prices.oneMinor, twoWindowMinor: prices.twoMinor },
+    },
+  };
+}
+
+/** The answers the price rules read: the closer form's, and the staff plan change's (issue #337). */
+export type PriceAnswers = Pick<SetupAnswers, "package" | "paymentOption" | "btPrice" | "priceRowId" | "customAmount" | "instalments" | "splitFirst" | "splitSecond">;
+/** The price the rules work out: the row, its program, the full price, the total, the split or Custom schedule, and whether it needs approval (`custom`). */
+export type PlanPrice = { errors: Record<string, string>; row: PriceRow | undefined; package: string; split: Setup["split"]; custom: boolean; schedule: Setup["schedule"]; totalMinor: number; fullMinor: number };
+/**
+ * The closer form's price rules (issue #174), on their own: the Price Book row (its program is the package), Full, Split (the row's two payments, or the closer's own with a custom
+ * amount) or Custom (2 to 12 dated instalments), and the "Custom amount" override. `validateSetup` and `validatePlanChange` both use it, so a change follows the same rules.
+ */
+export function planPrice(s: PriceAnswers, today: string, book?: readonly PriceRow[]): PlanPrice {
+  const errors: Record<string, string> = {};
+  const row = book ? book.find(item => item.id === s.priceRowId && !item.archived) : undefined;
+  if (book && !book.some(item => !item.archived)) errors.priceRowId = "No price list is assigned to you. Ask an admin to assign one in the Price Book.";
+  else if (book && !row) errors.priceRowId = "Choose a price from your price list.";
+  const pkg = row ? row.program : s.package;
+  if (!PACKAGES.some(item => item.value === pkg)) errors.package = "Choose One Window or Two Window.";
+  if (!PAYMENT_OPTIONS.some(item => item.value === s.paymentOption)) errors.paymentOption = "Choose Full, Split or Custom.";
+  const btOk = book ? true : amountOk(s.btPrice);
+  if (!btOk) errors.btPrice = "Enter the bank transfer price in euros, for example 2500.";
+  if (s.customAmount && !amountOk(s.customAmount)) errors.customAmount = "Enter the custom amount in euros, for example 1500.";
   let split: Setup["split"] = null, custom = false, schedule: Setup["schedule"] = null, totalMinor = 0;
   // The full price: the custom amount when typed (an override), else the row's (or, without a book, the typed price). Full price and split total are separate amounts.
   const typedMinor = book ? 0 : btOk ? toMinor(s.btPrice) : 0, rowFull = row ? row.fullMinor : typedMinor;
@@ -441,20 +472,45 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
       }
     }
   }
-  if (s.paymentOption !== "custom" && s.instalments && parseInstalments(s.instalments).length) s.instalments = "";
   custom = custom || override || s.paymentOption === "custom";
-  if (Object.keys(errors).length) return { ok: false, errors };
-  const country = phoneCountries.find(item => item.iso === s.payerPhoneCountry)!;
+  return { errors, row, package: pkg, split, custom, schedule, totalMinor, fullMinor };
+}
+
+/* ---------- Staff plan change before payment (issue #337, PR D) ---------- */
+
+/** The fields the plan change form sends: the price row (its program), the payment option and the amounts, as on the closer form. Nothing else may change. */
+export const PLAN_CHANGE_KEYS = ["priceRowId", "paymentOption", "customAmount", "splitFirst", "splitSecond", "instalments"] as const;
+/** The change as the server saves it: the stored payment option (a Custom plan is stored as a split with its schedule, as at setup). */
+export type PlanChange = {
+  package: Setup["package"]; paymentOption: "full" | "split"; chosenOption: Setup["paymentOption"]; price: Pricing; split: Setup["split"]; schedule: Setup["schedule"];
+  custom: boolean; priceRow: { id: string; listName: string }; listPrices: { oneMinor: number | null; twoMinor: number | null };
+};
+/** What the plan's current state allows: its letter version ("two_only" needs the Two Window program) and whether it has a Pathway row (no Pathway: the program cannot change). */
+export type PlanChangeContext = { package: string; letterVersion: string | null; hasPathway: boolean };
+export const PROGRAM_LOCKED_ERROR = "This plan has no Pathway saved, so its program cannot change. Keep the same program.";
+export const TWO_ONLY_ERROR = "This letter offers Two Window only. Choose a Two Window price.";
+
+/**
+ * Issue #337, PR D (acceptance criterion 1): a closer's or an admin's change of the program, the payment option and the amounts of an unpaid plan, checked with the closer form's
+ * price rules (`planPrice`) against the price list of the person changing it. The offer deadline, the payment reference and every other answer stay as they are.
+ */
+export function validatePlanChange(input: unknown, today: string, book: readonly PriceRow[], context: PlanChangeContext): { ok: true; change: PlanChange } | { ok: false; errors: Record<string, string> } {
+  const sent = (typeof input === "object" && input !== null && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+  if (Object.keys(sent).some(key => !(PLAN_CHANGE_KEYS as readonly string[]).includes(key))) return { ok: false, errors: { change: "Only the program, the payment option and the amounts can change." } };
+  const s = { ...emptySetup(), ...Object.fromEntries(PLAN_CHANGE_KEYS.map(key => [key, typeof sent[key] === "string" ? (sent[key] as string).trim() : ""])) } as SetupAnswers;
+  if (!s.paymentOption) s.paymentOption = "full";
+  const money = planPrice(s, today, book), errors = { ...money.errors };
+  if (money.row && money.package !== context.package && !context.hasPathway) errors.priceRowId ??= PROGRAM_LOCKED_ERROR;
+  if (money.row && context.letterVersion === "two_only" && money.package !== "two_window") errors.priceRowId ??= TWO_ONLY_ERROR;
+  const prices = money.row ? listPrices(book, money.row) : { oneMinor: null, twoMinor: null };
+  if (money.row && context.hasPathway && context.letterVersion !== "two_only" && (prices.oneMinor === null || prices.twoMinor === null)) errors.priceRowId ??= MISSING_PRICE_ERROR;
+  if (Object.keys(errors).length || !money.row) return { ok: false, errors: Object.keys(errors).length ? errors : { priceRowId: "Choose a price from your price list." } };
+  const chosen = s.paymentOption as Setup["paymentOption"];
   return {
     ok: true,
-    setup: {
-      package: s.package as Setup["package"], windows: s.windows, paymentOption: s.paymentOption as Setup["paymentOption"], price: pricing(totalMinor, fullMinor), split, custom,
-      priceRow: row ? { id: row.id, listName: row.listName } : null, override: custom, schedule,
-      offerExpiresOn: s.offerExpiresOn, country: s.country.toUpperCase(), settlementCurrency: s.currency as BankCurrency,
-      payerKind: playerPays ? "player" : s.payerKind === "parent" ? "parent" : "other", leadContactId: s.leadContactId || null, expiryPreset: s.expiryPreset || "custom",
-      euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, nationality: s.nationality, passports: passports.ok ? passportsText(passports.codes) : "", positions },
-      payer: { name: s.payerName, email: s.payerEmail.toLowerCase(), whatsapp: country.code + s.payerWhatsappNational.replace(/[\s().-]/g, "") }, letter: letter.setup!,
-      planPathway: { ...path.pathway!, oneWindowMinor: prices.oneMinor, twoWindowMinor: prices.twoMinor },
+    change: {
+      package: money.package as Setup["package"], paymentOption: chosen === "custom" ? "split" : chosen, chosenOption: chosen, price: pricing(money.totalMinor, money.fullMinor),
+      split: money.split, schedule: money.schedule, custom: money.custom, priceRow: { id: money.row.id, listName: money.row.listName }, listPrices: prices,
     },
   };
 }

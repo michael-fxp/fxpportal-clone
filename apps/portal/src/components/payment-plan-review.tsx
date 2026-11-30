@@ -13,6 +13,10 @@ import { journeyProgress } from "@/lib/onboarding-progress";
 import { OnboardingSteps } from "./onboarding-steps";
 import { OfferTimeFields } from "./letter-setup-section";
 import { emptySetup } from "@/lib/payment-plan";
+import { PlanChangeCard } from "./plan-change-card";
+import type { PlanChangeStart } from "./plan-change-card";
+import type { PriceRow } from "@/lib/price-book";
+import type { PlanVersionView } from "@/server/plan-change";
 import { recipientLabel } from "@/lib/email-alerts";
 import { STAFF_NO_INVOICE_OFF, STAFF_NO_INVOICE_ON, parentInviteLine } from "@/lib/invoice";
 
@@ -26,7 +30,8 @@ const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
  * and its export. Actions show only for a funds reviewer (Head of Ops, Lore); the server checks the permission on every request. Each action answers the updated review.
  */
 /** Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server; off, the Invoices card says "Invoicing is off". */
-export function PaymentPlanReview({ initial, invoicing }: { initial: PlanReview; invoicing: boolean }) {
+/** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
+export function PaymentPlanReview({ initial, invoicing, planChange }: { initial: PlanReview; invoicing: boolean; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[] } }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
@@ -462,6 +467,9 @@ export function PaymentPlanReview({ initial, invoicing }: { initial: PlanReview;
             {notice("invoice")}
           </div>
         </Card>
+        {planChange && review.status === "awaiting_payment" && (
+          <PlanChangeCard id={review.id} book={planChange.book} start={planChange.start} versions={planChange.versions} letterRef={review.letterRef} onSaved={setReview} />
+        )}
         {review.canSetExpiry && (
           <Card>
             <h2>Offer expiry</h2>

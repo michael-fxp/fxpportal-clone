@@ -150,7 +150,8 @@ function headerKeys(body: Record<string, unknown>): Partial<LetterValues> {
   const out: Partial<LetterValues> = {};
   if (body.header !== undefined) {
     out.header = lines<LetterHeader>(body.header, "header");
-    if (!/^FXP-ACC-\d{4}-\d{4,}$/.test(out.header.letterRef)) throw new ValidationError("header.letterRef must be a letter number");
+    // Issue #337, PR D (decision 10): an updated letter keeps its number with a plan version mark ("FXP-ACC-2026-0012-V2"): V2 to V999, no leading zero (version 1 has no mark).
+    if (!/^FXP-ACC-\d{4}-\d{4,}(-V([2-9]|[1-9]\d{1,2}))?$/.test(out.header.letterRef)) throw new ValidationError("header.letterRef must be a letter number");
   }
   if (body.player !== undefined) out.player = lines<LetterPlayer>(body.player, "player");
   if (body.parentName !== undefined) { const name = line(body.parentName, "parentName", HEADER_LIMITS.parentName, true); if (name) out.parentName = name; }

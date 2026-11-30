@@ -45,6 +45,7 @@ export const PERMISSIONS = {
   "closers.dashboard": { roles: ["admin", "closer"], label: "Closer Dashboard, My Players, Approvals queue (closers see their own)" },
   "registrations.all": { roles: ADMIN, label: "See every registration, not only your own (closers keep their own-player scope)" },
   "registrations.own": { roles: ["closer"], label: "Manage the payment link and schedule of a player you onboarded" },
+  "plans.change": { roles: ["admin", "closer"], label: "Change a plan before payment: program, payment option and amounts, with a new letter (closers: only plans they onboarded; issue #337)" },
   "approvals.decide": { roles: ADMIN, setting: "isPlayerApprover", label: "Approve, reject or request changes (Player Approver)" },
   "approvals.sendPaymentLink": { roles: ADMIN, label: "Send a payment link from Approvals" },
   "approvals.goalsReview": { roles: ADMIN, label: "Mark goals and struggles as reviewed" },

@@ -14,7 +14,7 @@ import { PARTNER_INVITE_HOURS, PARTNER_INVITE_INTRO, PARTNER_INVITE_PREHEADER, P
 import { paymentLinkMail } from "../src/lib/payment-link";
 import {
   PARENT_INVITE_INTRO, PARENT_PACK_LINE, SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, packageUpgradedMail, payerReminderMail,
-  proofRejectedMail, reviewerAlertMail, staffFlagMail, welcomePackMail, youreInMail, offerEndedMail, offerReopenedMail, smallBalanceMail, fullyPaidMail,
+  proofRejectedMail, reviewerAlertMail, staffFlagMail, welcomePackMail, youreInMail, offerEndedMail, offerReopenedMail, smallBalanceMail, fullyPaidMail, updatedLetterMail,
 } from "../src/lib/payment-flow-mail";
 import { NEW_FLOW_INVITE_HOURS, PARENT_INVITE_SUBJECT, playerInviteMail } from "../src/lib/player-invite-mail";
 import { staffAuthMail } from "../src/lib/staff-auth-mail";
@@ -32,6 +32,8 @@ const letter = {
   paymentOption: "full", btPriceMinor: 250000, standardPriceMinor: 263000, savingMinor: 13000, splitFirstMinor: null, splitSecondMinor: null, splitDueDate: null, firstFundsOn: null, baseUrl: BASE,
 };
 const reminder = { playerName: "Ana Silva", amount: "€2,500.00", date: "2026-11-30", baseUrl: BASE, reference: "FXP-TRGYT4", program: "Two Window" };
+// Issue #337, PR D: email 27, the plan changed before payment (design 27: Two Window, a split of €1,600 now and €1,000 later, the place held until 30/11/2026).
+const updated = { playerName: "Ana Silva", program: "Two Window", payment: "Split, €1,600.00 now and €1,000.00 later", investment: "€2,500.00", heldUntilOn: "2026-11-30", baseUrl: BASE };
 const invoiceFile = { filename: "FXP-invoice-INV-000123.pdf", content: "" };
 
 export type MailSample = { file: string; design: string | null; to: "player" | "payer" | "parent" | "partner" | "staff"; mail: Omit<Mail, "to"> & { to?: string } };
@@ -76,6 +78,9 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "25-offer-ended-payer-no-reopen.html", design: "25", to: "payer", mail: offerEndedMail({ to: "payer@example.test", playerName: "Ana Silva", copy: true, endedOn: "Wednesday 2 December 2026", canReopen: false, baseUrl: BASE }) },
   { file: "26-offer-reopened.html", design: "26", to: "player", mail: offerReopenedMail({ to: "ana@example.test", playerName: "Ana Silva", copy: false, deadline: "Wednesday, December 2, 2026, 23:59 your time", deadlineOn: "2026-12-02", amount: "€2,500.00", reference: "FXP-TRGYT4", baseUrl: BASE }) },
   { file: "26-offer-reopened-parent.html", design: "26", to: "parent", mail: offerReopenedMail({ to: "pat@example.test", playerName: "Ana Silva", copy: true, deadline: "Wednesday, December 2, 2026, 23:59 Europe/Lisbon", deadlineOn: "2026-12-02", amount: "€2,500.00", reference: "FXP-TRGYT4", baseUrl: BASE }) },
+  { file: "27-updated-letter.html", design: "27", to: "player", mail: updatedLetterMail({ ...updated, to: "ana@example.test", copy: false }) },
+  { file: "27-updated-letter-payer.html", design: "27", to: "payer", mail: updatedLetterMail({ ...updated, to: "payer@example.test", copy: true }) },
+  { file: "27-updated-letter-parent.html", design: "27", to: "parent", mail: updatedLetterMail({ ...updated, to: "pat@example.test", copy: true }) },
   { file: "28-small-balance.html", design: "28", to: "player", mail: smallBalanceMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, due: "€2,500.00", received: "€2,470.00", balance: "€30.00", reference: "FXP-TRGYT4", converted: true, later: false, baseUrl: BASE }) },
   { file: "28-small-balance-later-payer.html", design: "28", to: "payer", mail: smallBalanceMail({ to: "payer@example.test", playerName: "Ana Silva", payer: true, due: "€1,000.00", received: "€950.00", balance: "€50.00", reference: "FXP-TRGYT4", converted: false, later: true, baseUrl: BASE }) },
   { file: "30-fully-paid.html", design: "30", to: "player", mail: fullyPaidMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, final: false, paid: "€2,600.00", program: "Two Window", reference: "FXP-TRGYT4", baseUrl: BASE }) },

@@ -19,7 +19,7 @@ import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
 import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, personalised, reopenDeadline, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
 import type { LetterSources } from "@/lib/letter-fields";
 import { INTERNAL_EVENTS_SQL } from "@/lib/internal-events";
-import { assignLetterRef, hasStoredLetter, readStoredLetter, storedLetter } from "./letter-store";
+import { assignLetterRef, hasStoredLetter, readStoredLetter, storeLetterVersion, storedLetter, versionedLetterName } from "./letter-store";
 import { letterRefText } from "@/lib/letter-header";
 import type { LetterSetup, LetterSnapshot, LetterValues } from "@/lib/letter-fields";
 import { OFFER_END_TIME, countryZone } from "@/lib/registration";
@@ -746,6 +746,33 @@ const snapshotWords = (snapshot: LetterSnapshot, audience: "player" | "copy") =>
 /** Issue #173: the email rows and body show the offer's date only (the attached letter and the portal keep the time). */
 const mailWords = (snapshot: LetterSnapshot) => ({ issuedOn: snapshot.issuedOn, heldUntil: deadlineDateText(Date.parse(snapshot.deadlineAt), snapshot.zone), deadlineOn: offerDeadlineDay(snapshot) });
 
+/**
+ * Issue #337, PR D (decision 10): the letter of a changed plan version. A new snapshot from the plan as it is now (the changed program and amounts; the same deadline, reference,
+ * locked rates and letter number, issued today), the letter number carrying the version mark ("FXP-ACC-2026-0012-V2"), drawn by the Worker (production: a Worker failure draws
+ * nothing; elsewhere and on a legacy plan: the plain letter, its title marked with the version) and stored under its own key. The snapshot is saved on the plan only while this is
+ * still the newest version, so later copies (a parent letter, the WhatsApp copy) carry it. Answers the stored key and the bytes, or null when no PDF could be drawn or stored.
+ */
+export async function versionLetter(deps: FlowDeps, plan: PlanRow, version: number, nowMs: number): Promise<{ key: string; bytes: Uint8Array; snapshot: LetterSnapshot } | null> {
+  const database = deps.database, id = plan.submission_id, issuedOn = todayIn(deps.zone, nowMs);
+  const letter = personalised(plan) ? await letterSources(deps, plan, issuedOn, nowMs) : undefined, number = letter?.letterRef ?? plan.reference;
+  if (letter) letter.letterRef = versionedLetterName(letter.letterRef, version);
+  const snapshot = buildSnapshot(plan, { firstName: firstNameOf(plan), issuedOn, businessZone: deps.zone, priceLine: priceLine(letterPlan(plan)), baseUrl: deps.baseUrl, ...(await snapshotSources(database, plan)), ...(letter ? { letter } : {}) });
+  const values = snapshot.personalised && deps.letterPdf ? valuesFor(snapshot, "player", (await readPaymentSettings(database)).banks) : null;
+  let bytes: Uint8Array | undefined;
+  if (values && values !== "missing_bank" && deps.letterPdf) bytes = await deps.letterPdf(values);
+  else if (values === "missing_bank") log("letter_bank_details_missing");
+  if (!bytes && (deps.environment !== "production" || !snapshot.personalised)) {
+    const input = { ...letterPlan(plan), playerName: nameOf(plan), package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl };
+    bytes = acceptanceLetterPdf({ ...input, ...snapshotWords(snapshot, "player"), version });
+  }
+  if (!bytes) { log("letter_version_pdf_failed"); return null; }
+  const stored = await storeLetterVersion(deps, { submissionId: id, version, name: number, bytes, values: values && values !== "missing_bank" ? values : { reference: plan.reference, version, snapshot } });
+  if (!stored) return null;
+  await database.prepare("UPDATE payment_plans SET letter_snapshot_json = ? WHERE submission_id = ? AND NOT EXISTS (SELECT 1 FROM plan_versions WHERE submission_id = ? AND version > ?)")
+    .bind(JSON.stringify(snapshot), id, id, version).run().catch(() => log("letter_version_snapshot_failed"));
+  return { key: stored.key, bytes, snapshot };
+}
+
 /** The invitation settings of the payment flow (the set-password email is written to the evidence log, its link removed). */
 export const inviteDepsOf = (deps: FlowDeps): InviteDeps => ({
   database: deps.database, mailer: withMailEvidence(deps.database, deps.mailer, "set_password"), environment: deps.environment, testRecipients: deps.testRecipients, baseUrl: deps.baseUrl,
@@ -1344,6 +1371,7 @@ export type PlanReview = {
   id: string; status: string; statusLabel: string; playerName: string; playerEmail: string; reference: string;
   package: string; windows: string; paymentOption: string; price: string; standardPrice: string; saving: string; priceLine: string;
   /** Issue #174: the Price Book list the price came from (null before the Price Book) and whether the closer overrode it. */ priceList: string | null; priceOverride: boolean;
+  /** Issue #337, PR D: the Price Book row of the plan (the plan change form starts from it), null before the Price Book. */ priceRowId: string | null;
   split: { first: string; second: string; dueText: string; custom: boolean; approvedAt: string | null; declinedAt: string | null; declineReason: string | null;
     schedule: { seq: number; amount: string; dueOn: string }[]; nextSeq: number } | null;
   offerExpiresOn: string; country: string; settlementCurrency: string; fxCurrency: string | null; fxRate: string | null;
@@ -1477,10 +1505,10 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   } : null;
   const letterRef = await database.prepare("SELECT year, seq FROM letter_refs WHERE submission_id = ?").bind(id).first<{ year: number; seq: number }>().catch(() => null);
   return {
-    letterRef: letterRef ? letterRefText(letterRef.year, letterRef.seq) : null, letterStored: await hasStoredLetter(database, id),
+    letterRef: letterRef ? versionedLetterName(letterRefText(letterRef.year, letterRef.seq), await currentLetterVersion(database, id)) : null, letterStored: await hasStoredLetter(database, id),
     id, status: plan.status, statusLabel: isPlanStatus(plan.status) ? PLAN_STATUS_LABEL[plan.status] : plan.status === "rejected" ? "On hold" : plan.status, playerName: nameOf(plan), playerEmail: plan.player_email, reference: plan.reference,
     package: packageLabel(plan.package), windows: plan.windows, paymentOption: plan.payment_option, price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor),
-    priceLine: priceLine(letterPlan(plan)), priceList: plan.price_list_name, priceOverride: plan.price_override === 1, split, offerExpiresOn: plan.offer_expires_on, offerDeadlineText: timedDeadlineText(plan), offerExpiresTime: plan.offer_expires_time, offerZone: plan.offer_zone, country: plan.country, settlementCurrency: plan.settlement_currency, fxCurrency: plan.fx_currency, fxRate: plan.fx_rate,
+    priceLine: priceLine(letterPlan(plan)), priceList: plan.price_list_name, priceOverride: plan.price_override === 1, priceRowId: plan.price_row_id, split, offerExpiresOn: plan.offer_expires_on, offerDeadlineText: timedDeadlineText(plan), offerExpiresTime: plan.offer_expires_time, offerZone: plan.offer_zone, country: plan.country, settlementCurrency: plan.settlement_currency, fxCurrency: plan.fx_currency, fxRate: plan.fx_rate,
     payer: { name: plan.payer_name, email: plan.payer_email, whatsapp: plan.payer_whatsapp, separate: payerIsSeparate(plan) },
     activatedAt: plan.activated_at, termsAcceptedAt: plan.terms_accepted_at, termsVersion: plan.terms_version, fundsReceivedAt: plan.funds_received_at,
     payments: payments.map(row => ({ id: row.id, seq: row.seq, fileType: row.file_type, fileSize: row.file_size, uploadedAt: row.uploaded_at, checkedAt: row.checked_at, rejectedAt: row.rejected_at, rejectReason: row.reject_reason,
@@ -2304,6 +2332,9 @@ export async function letterFile(request: Request, deps: FlowDeps, user: { id: s
   return new Response(object.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${LETTER_FILE}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
 }
 
+/** Issue #337, PR D: the plan version whose letter is current (the newest with a stored PDF), or 1 when the plan never changed. */
+export const currentLetterVersion = async (database: D1Database, submissionId: string) =>
+  (await database.prepare("SELECT MAX(version) AS v FROM plan_versions WHERE submission_id = ? AND letter_key IS NOT NULL").bind(submissionId).first<{ v: number | null }>().catch(() => null))?.v ?? 1;
 /** Issue #225: the player's own Player Agreement page: their letter number and issue day, whether the PDF is stored, the terms version their letter points to and their acceptance. */
 export type AgreementView = { letterRef: string | null; issuedOn: string | null; letterStored: boolean; termsVersion: string; acceptedAt: string | null; acceptedVersion: string | null };
 export async function agreementView(database: D1Database, accountId: string): Promise<AgreementView | null> {
@@ -2315,7 +2346,7 @@ export async function agreementView(database: D1Database, accountId: string): Pr
   let termsVersion = TERMS_VERSION;
   try { termsVersion = (JSON.parse(plan.letter_snapshot_json ?? "null") as LetterSnapshot | null)?.termsVersion ?? TERMS_VERSION; } catch { /* the current version */ }
   return {
-    letterRef: ref ? letterRefText(ref.year, ref.seq) : null, issuedOn: plan.letter_issued_on, letterStored: await hasStoredLetter(database, plan.submission_id), termsVersion,
+    letterRef: ref ? versionedLetterName(letterRefText(ref.year, ref.seq), await currentLetterVersion(database, plan.submission_id)) : null, issuedOn: plan.letter_issued_on, letterStored: await hasStoredLetter(database, plan.submission_id), termsVersion,
     acceptedAt: plan.terms_accepted_at, acceptedVersion: plan.terms_version,
   };
 }

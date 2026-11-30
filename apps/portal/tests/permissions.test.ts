@@ -52,6 +52,7 @@ const EXPECTED: Record<Action, Person[]> = {
   "closers.dashboard": [...ADMINS, ...CLOSERS],
   "registrations.all": ADMINS,
   "registrations.own": CLOSERS,
+  "plans.change": [...ADMINS, ...CLOSERS],
   "approvals.decide": ["approver"],
   "approvals.sendPaymentLink": ADMINS,
   "approvals.goalsReview": ADMINS,

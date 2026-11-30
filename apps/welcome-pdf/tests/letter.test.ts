@@ -295,6 +295,16 @@ test("issue #225: company block, title block, player table, Dear and parent line
   assert.ok(old.includes("Daniel, you've been accepted.") && old.includes("HOW TO PAY") && old.includes("Ref FXP-867JRS") && old.includes("Company No. HE 496549"), "an old payload: the #178 blocks on the new letterhead");
 });
 
+test("issue #337, PR D: an updated letter keeps its number with a version mark, drawn in the title block", async () => {
+  const marked = parseLetterValues(JSON.parse(JSON.stringify({ ...PACK, header: { ...PACK.header, letterRef: "FXP-ACC-2026-0007-V2" } })));
+  assert.equal(marked.header?.letterRef, "FXP-ACC-2026-0007-V2");
+  const { drawn, pages } = await composeLetter(marked);
+  const text = letterPageTexts(drawn, pages).join("\n").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1");
+  assert.ok(text.includes("Reference: FXP-ACC-2026-0007-V2"), "the mark in the title block");
+  for (const good of ["FXP-ACC-2026-0007", "FXP-ACC-2026-0007-V9", "FXP-ACC-2026-0007-V10", "FXP-ACC-2026-0007-V100", "FXP-ACC-2026-0007-V999"]) assert.equal(parseLetterValues({ ...PACK, header: { ...PACK.header, letterRef: good } }).header?.letterRef, good, good);
+  for (const bad of ["FXP-ACC-2026-0007-V", "FXP-ACC-2026-0007-v2", "FXP-ACC-2026-0007-V2x", "FXP-ACC-2026-0007-V1234", "FXP-ACC-2026-0007-V0", "FXP-ACC-2026-0007-V1", "FXP-ACC-2026-0007-V01", "FXP-ACC-2026-0007-V02", "FXP-ACC-2026-0007-V010"]) assert.throws(() => parseLetterValues({ ...PACK, header: { ...PACK.header, letterRef: bad } }), ValidationError, bad);
+});
+
 test("issue #225: no section heading or subheading is left alone at the foot of a page, wherever the page breaks fall", async () => {
   const heading = /^(\d+\. [A-Z]|\d+\.\d )/;
   for (let words = 0; words <= 180; words += 6) {

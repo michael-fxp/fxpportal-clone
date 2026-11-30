@@ -11,6 +11,9 @@ import { ContactLog } from "@/components/contact-log";
 import { canSeeContactLog, contactLogEntries } from "@/server/contact-log";
 import { can } from "@/lib/permissions";
 import { canWithSettings } from "@/server/permissions";
+import { bookFor } from "@/server/price-book";
+import { planVersions } from "@/server/plan-change";
+import type { PlanReview } from "@/server/payment-flow";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +31,20 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   // Issue #181: the contact log (WhatsApp taps and staff notes) under both the new-flow and the v1 detail, for admins and the closer who onboarded the player.
   const log = await canSeeContactLog(database, user, id) ? <ContactLog id={id} initial={await contactLogEntries(database, id)} /> : null;
   // Issue #285: the invoice copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
-  if (review) return <><PaymentPlanReview initial={review} invoicing={await invoicingOn()} />{log}</>;
+  // Issue #337, PR D: "Change plan" for the closer who onboarded the player (planReview already scoped `owner`) or an admin, while the plan waits for payment with no proof.
+  const planChange = review && can(user, "plans.change") && user.status === "active" && changeable(review)
+    ? { book: await bookFor(database, user), start: startOf(review), versions: await planVersions(database, id) } : undefined;
+  if (review) return <><PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} />{log}</>;
   return <><PlayerApprovalDetail id={id} />{log}</>;
+}
+
+/** Decision 11: Awaiting payment, nothing paid and no proof waiting or recorded. The server checks again on save. */
+const changeable = (review: PlanReview) => review.status === "awaiting_payment" && !review.fundsReceivedAt && !review.paidInFullCard && !review.paidInFull && review.payments.every(payment => !!payment.rejectedAt);
+/** The form starts from the plan as it is: its row, its payment option (a schedule is Custom) and, for Custom, its instalments. */
+function startOf(review: PlanReview) {
+  const schedule = review.split?.schedule ?? [], custom = schedule.length > 0;
+  return {
+    package: review.package, priceRowId: review.priceRowId ?? "", paymentOption: custom ? "custom" : review.paymentOption === "split" ? "split" : "full", customAmount: "", splitFirst: "", splitSecond: "",
+    instalments: custom ? JSON.stringify(schedule.map(item => ({ amount: item.amount.replace(/[^0-9.]/g, ""), dueOn: item.dueOn }))) : "",
+  };
 }

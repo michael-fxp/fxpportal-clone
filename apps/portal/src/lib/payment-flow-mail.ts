@@ -21,10 +21,12 @@ export type LetterInput = LetterPlan & {
   issuedOn?: string; heldUntil?: string;
   /** Issue #177: the offer deadline's day (YYYY-MM-DD) in the deadline's zone, from the snapshot (`offerDeadlineDay`), for the email's summary. Without it: `offerExpiresOn`. */
   deadlineOn?: string;
+  /** Issue #337, PR D (decision 10): the plan version of an updated letter (2 and up); the title carries the mark. Without it: the first letter. */
+  version?: number;
 };
 export function letterLines(input: LetterInput): string[] {
   return [
-    "Acceptance Letter",
+    input.version && input.version > 1 ? `Acceptance Letter (updated, version ${input.version})` : "Acceptance Letter",
     ...(input.issuedOn ? [longDate(input.issuedOn)] : []),
     `Dear ${bodyLine(input.playerName) || "Player"},`,
     `Congratulations. FUTXPERFORM has accepted you onto the ${packageLabel(input.package)} Program for: ${bodyLine(input.windows)}.`,
@@ -119,6 +121,38 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
   return { to: input.to, subject: playerLetterSubject(first), ...renderEmail({ preheader: "You have been accepted. Your letter is attached.", logoUrl: emailLogoUrl(signIn), label: LETTER_LABEL, headline: first ? `${first}, you've been accepted.` : "You've been accepted.", blocks }) };
 }
 const LETTER_LABEL = "Letter of acceptance";
+
+/* ---------- Email 27: Updated Acceptance Letter (issue #337, PR D) ---------- */
+
+export const UPDATED_LETTER_SUBJECT = "Your updated Acceptance Letter";
+/** The player's subject ("Ana, your updated Acceptance Letter"); the payer's and the parent's name the player ("Ana's updated Acceptance Letter"). No amount, reference or file name. */
+export const updatedLetterSubject = (playerName: string, copy: boolean) => {
+  const name = firstWord(playerName);
+  return !name ? UPDATED_LETTER_SUBJECT : copy ? `${name}'s updated Acceptance Letter` : `${name}, your updated Acceptance Letter`;
+};
+/** The summary's "Payment" row: "In full", "Split, €1,600.00 now and €1,000.00 later", or the Custom schedule. */
+export function updatedPaymentText(plan: Pick<LetterPlan, "paymentOption" | "btPriceMinor" | "splitFirstMinor" | "splitSecondMinor" | "schedule">): string {
+  if (plan.schedule?.length) return `${plan.schedule.length} payments: ${scheduleText(plan.schedule, playerDate)}`;
+  if (plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor) return `Split, ${euro(plan.splitFirstMinor)} now and ${euro(plan.splitSecondMinor)} later`;
+  return "In full";
+}
+/**
+ * Email 27 (PRD section 8, design 27): a closer or an admin changed the plan before payment; the new letter PDF is attached by the caller. The summary shows the program, the payment,
+ * the investment and the place-held date, which does not change. `copy`: the payer's or the parent's version, which names the player.
+ */
+export function updatedLetterMail(input: { to: string; playerName: string; copy: boolean; program: string; payment: string; investment: string; heldUntilOn: string; baseUrl: string }): Mail {
+  const signIn = new URL("/login", input.baseUrl).href, first = firstWord(input.playerName);
+  const blocks = input.copy ? [
+    emailParagraph(`${capital(possessive(input.playerName))} plan has changed, so the updated Acceptance Letter is attached. It replaces the earlier version, which no longer applies. The offer deadline stays the same.`),
+    emailButton(signIn, "Open the payment screen"),
+  ] : [
+    emailParagraph("Your plan has changed, so your updated Acceptance Letter is attached. It replaces the earlier version, which no longer applies. Your offer deadline stays the same."),
+    emailButton(signIn, OPEN_PORTAL_BUTTON),
+  ];
+  blocks.push(emailRows([["Program", input.program], ["Payment", input.payment], ["Investment", input.investment], ["Place held until", playerDate(input.heldUntilOn), true]]));
+  const headline = input.copy ? `${capital(possessive(input.playerName))} updated Acceptance Letter.` : first ? `${first}, your updated Acceptance Letter.` : "Your updated Acceptance Letter.";
+  return { to: input.to, subject: updatedLetterSubject(input.playerName, input.copy), ...renderEmail({ preheader: "Your plan has changed. The new letter is attached.", logoUrl: emailLogoUrl(signIn), label: "Updated letter", headline, blocks }) };
+}
 
 /** The invitation lead for a new-flow player: the account exists before any payment, so it must not say "approved". */
 export const SETUP_INVITE_INTRO = "Set your password to open your Player Portal and complete your payment.";
