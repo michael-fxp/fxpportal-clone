@@ -167,12 +167,10 @@ test("rates are locked on the offer and shown on the admin record; every amount 
     // Instalment 2 (€800), switched to GBP: the exact quoted £685 clears it (€801.45); a cent less in EUR terms would not.
     assert.equal((await w.proof(user)).status, 200);
     assert.equal((await w.act(id, { action: "record_payment", seq: 2, method: "bank_transfer", amount: "683.76", currency: "GBP", receivedOn: "2026-12-10" })).status, 200);
-    let second = (await planReview(w.database, id, { id: "lore", reviewer: true }))?.second;
-    assert.equal(second?.recorded, false); assert.equal(second?.stillDue, "€0.01", "£683.76 is €799.99: no tolerance");
-    assert.equal((await w.proof(user)).status, 200);
-    assert.equal((await w.act(id, { action: "record_payment", seq: 2, method: "bank_transfer", amount: "1", receivedOn: "2026-12-11" })).status, 200, "a EUR top-up");
-    second = (await planReview(w.database, id, { id: "lore", reviewer: true }))?.second;
-    assert.equal(second?.recorded, true);
+    // Issue #344: £683.76 is €799.99, a cent short: within the €15 tolerance, so the instalment is paid in full and the cent is logged as FX variance.
+    const second = (await planReview(w.database, id, { id: "lore", reviewer: true }))?.second;
+    assert.equal(second?.recorded, true); assert.equal(second?.stillDue, null);
+    assert.equal(JSON.parse((await w.database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'fx_variance' AND json_extract(detail_json, '$.seq') = 2").bind(id).first<{ detail_json: string }>())!.detail_json).variance, "-€0.01");
     const event = await w.database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'payment_recorded' AND json_extract(detail_json, '$.currency') = 'GBP' AND json_extract(detail_json, '$.seq') = 2").bind(id).first<{ detail_json: string }>();
     assert.deepEqual(JSON.parse(event!.detail_json).received, "£683.76");
   } finally { await w.proxy.dispose(); }

@@ -1,6 +1,6 @@
 import { euro, longDate, packageLabel, todayIn } from "@/lib/payment-plan";
 import { deadlineText, timedDeadlineDate } from "@/lib/letter-fields";
-import { SMALL_BALANCE_THRESHOLD_MINOR, fullyPaidMail, offerEndedMail, offerReopenedMail, payerReminderMail, smallBalanceMail } from "@/lib/payment-flow-mail";
+import { fullyPaidMail, offerEndedMail, offerReopenedMail, payerReminderMail, smallBalanceMail } from "@/lib/payment-flow-mail";
 import { normalAddress, recipients, sendOnce } from "./mail-once";
 import type { MailGuard, MailTarget } from "./mail-once";
 import { dueOf, nameOf, nextDueSql, payerIsSeparate, reopenState, scheduleOf, sendLogged } from "./payment-flow";
@@ -12,7 +12,7 @@ import type { FlowDeps, PlanRow } from "./payment-flow";
  * - 24, offer ends soon: the payer reminder keeps its own key and WhatsApp copy (payment-flow-jobs.ts); the player and the linked parent get their own copy here, deduped against
  *   the payer and each other.
  * - 25, offer ended; 26, offer reopened: the player, plus the payer and the linked parent, deduped.
- * - 28, small balance; 30, fully paid: the player, or the payer when someone else pays (PRD section 2: "Player, or payer").
+ * - 28, small balance (issue #344: only from Request balance); 30, fully paid: the player, or the payer when someone else pays (PRD section 2: "Player, or payer").
  *
  * Every send goes through `sendLogged`, so the recipient guard outside production and the evidence log apply; the mailer adds the `[staging]` or `[local]` subject prefix.
  */
@@ -77,26 +77,17 @@ export async function offerReopenedMails(deps: FlowDeps, plan: PlanRow, deadline
 const recordedSql = (seq: number) => `(SELECT COALESCE(SUM(amount_minor), 0) FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NOT NULL)`;
 
 /**
- * Emails 28 and 30 after a payment was recorded (`record_payment`). `eventId` is the `payment_recorded` event; `due` the instalment's amount, `total` what is recorded on it now.
- * - 28: more than SMALL_BALANCE_THRESHOLD_MINOR (€15, decision 10) still due on this instalment, for a bank transfer. Once per recording; the guard re-checks that the instalment's
- *   recorded total is still this one (a further recording or a void before the send stops it).
- * - 30: the last instalment (2, or a Custom plan's last) recorded in full. Once per plan; the guard re-checks that it is still covered.
- * Never throws.
+ * Email 30 after a payment was recorded (`record_payment`): the last instalment (2, or a Custom plan's last) paid in full (issue #344: recorded within the tolerance, or over).
+ * Once per plan; the guard re-checks that it is still covered (the allowance of an accepted instalment counts). Issue #344: email 28 no longer goes here (owner decisions 6 and 7):
+ * a short payment opens a funds reviewer task, and Request balance sends it (`requestBalanceMails`). Never throws.
  */
-export async function paymentRecordedMails(deps: FlowDeps, plan: PlanRow, input: { eventId: string; seq: number; due: number; total: number; currency: string; method: string }): Promise<{ smallBalance: number; fullyPaid: number }> {
-  const out = { smallBalance: 0, fullyPaid: 0 };
+export async function paymentRecordedMails(deps: FlowDeps, plan: PlanRow, input: { seq: number; accepted: boolean }): Promise<{ fullyPaid: number }> {
+  const out = { fullyPaid: 0 };
   try {
     const database = deps.database, id = plan.submission_id, at = new Date((deps.now ?? Date.now)()).toISOString(), name = nameOf(plan), targets = paymentTarget(plan);
-    const balance = input.due - input.total;
-    if (balance > SMALL_BALANCE_THRESHOLD_MINOR && input.method === "bank_transfer") {
-      out.smallBalance = await sendOnce(database, { email: "28", event: input.eventId, targets, at,
-        guard: { sql: `EXISTS (SELECT 1 FROM plan_events WHERE id = ?) AND ${recordedSql(input.seq)} = ?`, binds: [input.eventId, id, input.total] },
-        deliver: target => sendLogged(deps, id, target.audience, smallBalanceMail({ to: target.to, playerName: name, payer: target.audience !== "player", due: euro(input.due), received: euro(input.total), balance: euro(balance),
-          reference: plan.reference, converted: input.currency !== "EUR", later: input.seq >= 2, baseUrl: deps.baseUrl }), "small_balance") });
-    }
     const instalments = scheduleOf(plan)?.length ?? 2;
-    if (input.seq >= 2 && input.seq === instalments && input.total >= input.due) {
-      const paid = (await database.prepare("SELECT COALESCE(SUM(amount_minor), 0) AS paid FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL").bind(id).first<{ paid: number }>())?.paid ?? input.total;
+    if (input.seq >= 2 && input.seq === instalments && input.accepted) {
+      const paid = (await database.prepare("SELECT COALESCE(SUM(amount_minor), 0) AS paid FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL").bind(id).first<{ paid: number }>())?.paid ?? 0;
       out.fullyPaid = await sendOnce(database, { email: "30", event: `${id}:${input.seq}`, targets, at,
         guard: { sql: `EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND next_seq = ? AND ${recordedSql(input.seq)} >= ${nextDueSql("payment_plans")})`, binds: [id, input.seq, id] },
         deliver: target => sendLogged(deps, id, target.audience, fullyPaidMail({ to: target.to, playerName: name, payer: target.audience !== "player", final: instalments >= 3, paid: euro(paid), program: packageLabel(plan.package),
@@ -104,4 +95,20 @@ export async function paymentRecordedMails(deps: FlowDeps, plan: PlanRow, input:
     }
   } catch { console.error(JSON.stringify({ event: "payment_recorded_mail_failed" })); }
   return out;
+}
+
+/**
+ * Issue #344: email 28 (small balance) when a funds reviewer clicks Request balance on a short payment task: the same reference and bank details, to the payer when someone else
+ * pays, else the player. Once per task (`mail:28:<task id>:<recipient hash>`); the guard re-checks that the instalment's recorded total is still the one the task holds (a further
+ * recording or a void before the send stops it). Answers how many were claimed. Never throws.
+ */
+export async function requestBalanceMails(deps: FlowDeps, plan: PlanRow, task: { id: string; seq: number; dueMinor: number; eurMinor: number; currency: string | null }): Promise<number> {
+  try {
+    const id = plan.submission_id, at = new Date((deps.now ?? Date.now)()).toISOString(), name = nameOf(plan), balance = task.dueMinor - task.eurMinor;
+    if (balance <= 0) return 0;
+    return await sendOnce(deps.database, { email: "28", event: task.id, targets: paymentTarget(plan), at,
+      guard: { sql: `${recordedSql(task.seq)} = ?`, binds: [id, task.eurMinor] },
+      deliver: target => sendLogged(deps, id, target.audience, smallBalanceMail({ to: target.to, playerName: name, payer: target.audience !== "player", due: euro(task.dueMinor), received: euro(task.eurMinor), balance: euro(balance),
+        reference: plan.reference, converted: !!task.currency && task.currency !== "EUR", later: task.seq >= 2, baseUrl: deps.baseUrl }), "small_balance") });
+  } catch { console.error(JSON.stringify({ event: "request_balance_mail_failed" })); return 0; }
 }

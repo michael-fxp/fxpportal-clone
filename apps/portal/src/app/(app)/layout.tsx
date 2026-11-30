@@ -11,7 +11,8 @@ import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { canUseNotifications } from "@/server/notifications";
 import { pendingApprovalCount } from "@/server/player-approvals";
-import { paymentScreen, playerRedirect } from "@/server/payment-flow";
+import { isFundsReviewer, paymentScreen, playerRedirect } from "@/server/payment-flow";
+import { openTaskCount } from "@/server/payment-tasks";
 import { flowDeps } from "@/server/payment-flow-runtime";
 import { lockNav, paymentGateSteps, usesPlayerShell } from "@/lib/player-wizard";
 import { PaymentScreenView } from "@/components/payment-screen";
@@ -68,7 +69,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const unread = (read: () => Promise<number>) => read().catch(() => { console.error(JSON.stringify({ event: "messages_unread_failed" })); return 0; });
   const unreadMessages = !locked && canUseInbox(user) ? await unread(async () => staffUnread(await db())) : undefined;
   const playerMessages = !locked && can(user, "player.self") ? { unread: await unread(async () => playerUnread(await db(), user.id)) } : undefined;
-  const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : can(user, "player.self") ? playerNav(live, playerMessages) : buildNav(user, { pendingApprovals, unreadMessages });
+  // Issue #344: Payment tasks shows for funds reviewers only (the setting is read from D1 for admins), with the open task count as its badge. A failed read hides both.
+  const fundsReviewer = !locked && can(user, "dashboard.admin") ? await isFundsReviewer(await db(), user.id).catch(() => false) : false;
+  const paymentTasks = fundsReviewer ? await openTaskCount(await db()) : undefined;
+  const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : can(user, "player.self") ? playerNav(live, playerMessages) : buildNav({ ...user, fundsReviewer }, { pendingApprovals, unreadMessages, paymentTasks });
   // Issue #309: Released's "Speak to the team" falls back to Messages only when the player can open it (not while the payment gate holds every page).
   const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded canMessage={!!playerMessages} /></PlayerPaymentStep> : null;
   // Issue #272: the portal preview (`?preview=<area>`), built only from this unpaid Home's own values and the fictional sample module: no other read.

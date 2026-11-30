@@ -8,6 +8,8 @@ import { ghlConfig } from "./ghl";
 import { supportWhatsappUrl } from "@/lib/whatsapp";
 import { zohoProvider } from "./zoho-books";
 import { airwallexSource, fakeSource } from "./fx-rates";
+import { airwallexApi } from "./airwallex";
+import type { AirwallexApi } from "./airwallex";
 import type { FxSource } from "./fx-rates";
 import { appEnvironment } from "./environment";
 
@@ -35,6 +37,8 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
     invoices: () => zohoProvider(),
     // Issue #175: the Airwallex rates, taken again when an expired offer is reopened.
     fx: await fxSource(),
+    // Issue #344 (PR B): the deposits and conversions, with the same Airwallex credentials and base URL (the demo API on staging). Without credentials: none.
+    airwallex: await airwallexClient(),
     // Issue #225: the Acceptance Letter's sender and BCC (plain settings, not secrets). Without LETTER_MAIL_FROM the mailer's RESEND_MAIL_FROM sends it; without LETTER_MAIL_BCC there is no BCC.
     letterMail: { from: await envValue("LETTER_MAIL_FROM").catch(() => undefined), bcc: await envValue("LETTER_MAIL_BCC").catch(() => undefined) },
   };
@@ -49,6 +53,13 @@ export async function fxSource(): Promise<FxSource> {
   const [environment, fake, clientId, apiKey, baseUrl] = await Promise.all([appEnvironment(), read("FX_FAKE_RATES"), read("AIRWALLEX_CLIENT_ID"), read("AIRWALLEX_API_KEY"), read("AIRWALLEX_BASE_URL")]);
   if (fake === "on" && environment !== "production") return fakeSource();
   return airwallexSource({ clientId, apiKey, baseUrl });
+}
+
+/** Issue #344 (PR B): the Airwallex client for deposits and conversions (AIRWALLEX_CLIENT_ID, AIRWALLEX_API_KEY, AIRWALLEX_BASE_URL), or undefined without credentials. */
+export async function airwallexClient(): Promise<AirwallexApi | undefined> {
+  const read = (key: string) => envValue(key).catch(() => undefined);
+  const [clientId, apiKey, baseUrl] = await Promise.all([read("AIRWALLEX_CLIENT_ID"), read("AIRWALLEX_API_KEY"), read("AIRWALLEX_BASE_URL")]);
+  return airwallexApi({ clientId, apiKey, baseUrl });
 }
 
 /** The switch (item 13): the D1 setting or PAYMENT_FLOW_V2=on. */

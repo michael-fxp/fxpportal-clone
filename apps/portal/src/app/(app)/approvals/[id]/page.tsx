@@ -27,7 +27,8 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   if (!current?.user || !canViewApprovals(current.user)) redirect("/forbidden");
   const { id } = await params, database = await db(), user = current.user;
   const reviewer = await canWithSettings(database, user, "funds.review");
-  const review = await planReview(database, id, { id: user.id, reviewer, owner: can(user, "registrations.all") ? undefined : user.id, admin: can(user, "registrations.all") && user.status === "active", welcomePack: can(user, "welcomePack.manage") && user.status === "active" }, { zone: (await flowDeps()).zone });
+  const approver = reviewer && await canWithSettings(database, user, "funds.approve");
+  const review = await planReview(database, id, { id: user.id, reviewer, approver, owner: can(user, "registrations.all") ? undefined : user.id, admin: can(user, "registrations.all") && user.status === "active", welcomePack: can(user, "welcomePack.manage") && user.status === "active" }, { zone: (await flowDeps()).zone });
   // Issue #181: the contact log (WhatsApp taps and staff notes) under both the new-flow and the v1 detail, for admins and the closer who onboarded the player.
   const log = await canSeeContactLog(database, user, id) ? <ContactLog id={id} initial={await contactLogEntries(database, id)} /> : null;
   // Issue #285: the invoice copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).

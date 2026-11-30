@@ -16,6 +16,20 @@ export const FX_NOT_CONFIGURED = "The Airwallex exchange rates are not set up (n
 export type AirwallexConfig = { clientId?: string; apiKey?: string; baseUrl?: string; fetch?: typeof fetch; now?: () => number };
 const DEFAULT_BASE = "https://api.airwallex.com";
 
+/** The API base: AIRWALLEX_BASE_URL (the demo API on staging), else the live API. */
+export const airwallexBase = (config: Pick<AirwallexConfig, "baseUrl">) => (config.baseUrl || DEFAULT_BASE).replace(/\/+$/, "");
+/**
+ * Airwallex login: POST /api/v1/authentication/login with x-client-id and x-api-key answers `{ token, expires_at }` (30 minutes). Null when the credentials are missing or the call
+ * fails. Issue #344 (PR B) reuses it for the deposits and conversions.
+ */
+export async function airwallexLogin(config: AirwallexConfig): Promise<string | null> {
+  if (!config.clientId || !config.apiKey) return null;
+  const call = config.fetch ?? fetch;
+  const login = await call(`${airwallexBase(config)}/api/v1/authentication/login`, { method: "POST", headers: { "x-client-id": config.clientId, "x-api-key": config.apiKey, "content-type": "application/json" } }).catch(() => null);
+  const token = login?.ok ? ((await login.json().catch(() => null)) as { token?: string } | null)?.token : undefined;
+  return typeof token === "string" && token ? token : null;
+}
+
 /**
  * Airwallex: POST /api/v1/authentication/login (x-client-id, x-api-key) for a token, then GET /api/v1/fx/rates/current?buy_currency=EUR&sell_currency=X for each currency.
  * The answer's `rate` is quoted for its `currency_pair`: "XEUR" is EUR per X (kept; perEur is its inverse rounded up), "EURX" is X per EUR (perEur rounded up; inverted for `rates`).
@@ -25,9 +39,8 @@ export function airwallexSource(config: AirwallexConfig): FxSource {
   return {
     async ratesNow() {
       if (!config.clientId || !config.apiKey) throw new FxUnavailable(FX_NOT_CONFIGURED);
-      const call = config.fetch ?? fetch, base = (config.baseUrl || DEFAULT_BASE).replace(/\/+$/, ""), takenAt = new Date((config.now ?? Date.now)()).toISOString();
-      const login = await call(`${base}/api/v1/authentication/login`, { method: "POST", headers: { "x-client-id": config.clientId, "x-api-key": config.apiKey, "content-type": "application/json" } }).catch(() => null);
-      const token = login?.ok ? ((await login.json().catch(() => null)) as { token?: string } | null)?.token : undefined;
+      const call = config.fetch ?? fetch, base = airwallexBase(config), takenAt = new Date((config.now ?? Date.now)()).toISOString();
+      const token = await airwallexLogin(config);
       if (!token) throw new FxUnavailable(FX_UNAVAILABLE);
       const entries = await Promise.all(FOREIGN_CURRENCIES.map(async currency => {
         const response = await call(`${base}/api/v1/fx/rates/current?buy_currency=EUR&sell_currency=${currency}`, { headers: { authorization: `Bearer ${token}` } }).catch(() => null);

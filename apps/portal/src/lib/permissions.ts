@@ -17,9 +17,11 @@ export type PermissionUser = {
   fundsReviewer?: boolean | null;
   /** The VAT reviewer setting (issue #176), read from D1 by the caller. */
   vatReviewer?: boolean | null;
+  /** The funds approver setting (issue #344), read from D1 by the caller: only on a funds reviewer (`isFundsApprover`). */
+  fundsApprover?: boolean | null;
 };
 
-type Setting = "isPlayerApprover" | "fundsReviewer" | "vatReviewer";
+type Setting = "isPlayerApprover" | "fundsReviewer" | "vatReviewer" | "fundsApprover";
 /** `roles` may always do it; `staffHubs` lets staff holding any one of those hubs do it too; `setting` must also be on. */
 export type Rule = { roles: readonly Role[]; staffHubs?: readonly HubKey[]; setting?: Setting; label: string };
 
@@ -51,6 +53,7 @@ export const PERMISSIONS = {
   "approvals.goalsReview": { roles: ADMIN, label: "Mark goals and struggles as reviewed" },
   "approvals.loginLink": { roles: ADMIN, label: "Send a login link to a player or parent" },
   "funds.review": { roles: ADMIN, setting: "fundsReviewer", label: "Record and verify funds, approve a custom price, payment settings, monthly report, grant VAT reviewer" },
+  "funds.approve": { roles: ADMIN, setting: "fundsApprover", label: "Funds approver (Jaden): the tolerance and auto convert settings, override a short payment, refund or keep as credit, adjust the amount due, grant funds approver (issue #344)" },
   "vat.review": { roles: ADMIN, setting: "vatReviewer", label: "Decide VAT on an offer" },
   "vat.queue": { roles: ADMIN, label: "See the VAT queue" },
   // Money and journey tables

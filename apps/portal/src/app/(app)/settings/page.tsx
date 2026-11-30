@@ -33,6 +33,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const guardian = user && can(user, "player.self") ? await guardianCardState(await db(), user, ghlConfig) : null;
   // Plan 0108: the payment settings are for funds reviewers only (the API checks again).
   const payment = user && await canWithSettings(await db(), user, "funds.review") ? await readPaymentSettings(await db()) : null;
+  // Issue #344: the tolerance and auto convert are editable by the funds approver only (the API checks again).
+  const approver = !!payment && !!user && await canWithSettings(await db(), user, "funds.approve");
   // Issue #139: the "Play a sound" setting, for accounts with notifications only, read from D1 here.
   const sound = user && canUseNotifications(user) ? await readNotificationSound(await db(), user.id) : null;
   // Issue #279: the player's "Your data" card (download, deletion request) and whether a deletion request is already open.
@@ -56,7 +58,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <SettingsPasswordForm />
       </Card>
       {sound !== null && <NotificationSettingsCard initialSound={sound} />}
-      {payment && <PaymentSettingsCard initial={payment} />}
+      {payment && <PaymentSettingsCard initial={payment} approver={approver} />}
       {packs && <WelcomePackCard initial={packs} />}
       {ghlSync && <GhlSyncCard initial={ghlSync} />}
       {privacy && <PrivacySettingsCard requestedAt={privacy.requestedAt} />}

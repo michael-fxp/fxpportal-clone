@@ -9,8 +9,8 @@ type GroupSpec = { pinned?: boolean; hideWhen?: Action; items: NavSpec[] };
 
 const soon = { disabled: true, hint: "Soon" } as const;
 /** Badge counts the layout supplies, each shown only to those who may do its action. The approvals count is the admins' work queue (a closer never gets it); the unread messages count (issue #266) is the team's. */
-type Count = "pendingApprovals" | "unreadMessages";
-const COUNT_ACTIONS: Record<Count, Action> = { pendingApprovals: "registrations.all", unreadMessages: "messages.inbox" };
+type Count = "pendingApprovals" | "unreadMessages" | "paymentTasks";
+const COUNT_ACTIONS: Record<Count, Action> = { pendingApprovals: "registrations.all", unreadMessages: "messages.inbox", paymentTasks: "funds.review" };
 
 /**
  * Sidebar navigation. Every item names the action of its page in `lib/permissions.ts`, so an item shows only when `can()` lets the user open the page (issue #274).
@@ -27,6 +27,8 @@ const GROUPS: GroupSpec[] = [
     { label: "Players", icon: "players", href: "/players", action: "players.list" },
     { label: "Onboard Player", icon: "user-plus", href: "/onboarding", action: "players.list", nested: true },
     { label: "Approvals", icon: "check-circle", href: "/approvals", action: "registrations.all", count: "pendingApprovals", nested: true },
+    // Issue #344: the payment tasks of the funds reviewers (the layout reads the funds reviewer setting); the badge is the open count.
+    { label: "Payment tasks", icon: "hand-coins", href: "/payment-tasks", action: "funds.review", count: "paymentTasks", nested: true },
     { label: "CV Review", icon: "file-pdf", href: "/cv-review", action: "cv.review", nested: true },
     { label: "Videos", icon: "film", href: "/video", action: "videos.manage", nested: true },
   ] },
@@ -127,6 +129,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/video") return [home, { label: "Videos" }];
   if (path === "/video/editing") return [home, { label: "Editing" }];
   if (path === "/approvals") return [home, { label: "Approvals" }];
+  if (path === "/payment-tasks") return [home, { label: "Payment tasks" }];
   if (path.startsWith("/approvals/")) return [home, { label: "Approvals", href: "/approvals" }, { label: "Review" }];
   if (path === "/cv-review") return [home, { label: "CV Review" }];
   if (path.startsWith("/cv-review/")) return [home, { label: "CV Review", href: "/cv-review" }, { label: title?.trim() || "Review" }];

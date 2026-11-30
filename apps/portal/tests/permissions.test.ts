@@ -11,24 +11,25 @@ const PEOPLE = {
   approver: { role: "admin", isPlayerApprover: true },
   fundsReviewer: { role: "admin", fundsReviewer: true },
   vatReviewer: { role: "admin", vatReviewer: true },
+  fundsApprover: { role: "admin", fundsReviewer: true, fundsApprover: true },
   staffAdministration: { role: "staff", hubs: ["administration"] },
   staffRecruitment: { role: "staff", hubs: ["recruitment"] },
   staffCreatives: { role: "staff", hubs: ["creatives"] },
   staffHighlight: { role: "staff", hubs: ["highlight_editors"] },
   staffAllHubs: { role: "staff", hubs: [...STAFF_HUB_KEYS] },
-  staffAllSettings: { role: "staff", hubs: [...STAFF_HUB_KEYS, "closers"], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true },
+  staffAllSettings: { role: "staff", hubs: [...STAFF_HUB_KEYS, "closers"], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true, fundsApprover: true },
   closer: { role: "closer", hubs: ["closers"] },
-  closerAllSettings: { role: "closer", hubs: ["closers", ...STAFF_HUB_KEYS], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true },
+  closerAllSettings: { role: "closer", hubs: ["closers", ...STAFF_HUB_KEYS], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true, fundsApprover: true },
   player: { role: "player", hubs: [] },
-  playerAllSettings: { role: "player", hubs: [...STAFF_HUB_KEYS], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true },
+  playerAllSettings: { role: "player", hubs: [...STAFF_HUB_KEYS], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true, fundsApprover: true },
   parent: { role: "parent", hubs: [] },
   partner: { role: "partner", hubs: [] },
-  partnerAllSettings: { role: "partner", hubs: [...STAFF_HUB_KEYS, "closers"], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true },
-  unknownRole: { role: "coach", hubs: [...STAFF_HUB_KEYS], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true },
+  partnerAllSettings: { role: "partner", hubs: [...STAFF_HUB_KEYS, "closers"], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true, fundsApprover: true },
+  unknownRole: { role: "coach", hubs: [...STAFF_HUB_KEYS], isPlayerApprover: true, fundsReviewer: true, vatReviewer: true, fundsApprover: true },
 } satisfies Record<string, PermissionUser>;
 type Person = keyof typeof PEOPLE;
 
-const ADMINS: Person[] = ["admin", "approver", "fundsReviewer", "vatReviewer"];
+const ADMINS: Person[] = ["admin", "approver", "fundsReviewer", "vatReviewer", "fundsApprover"];
 const STAFF: Person[] = ["staffAdministration", "staffRecruitment", "staffCreatives", "staffHighlight", "staffAllHubs", "staffAllSettings"];
 const CLOSERS: Person[] = ["closer", "closerAllSettings"];
 const withHub = (hub: "recruitment" | "creatives" | "highlight_editors"): Person[] =>
@@ -57,7 +58,8 @@ const EXPECTED: Record<Action, Person[]> = {
   "approvals.sendPaymentLink": ADMINS,
   "approvals.goalsReview": ADMINS,
   "approvals.loginLink": ADMINS,
-  "funds.review": ["fundsReviewer"],
+  "funds.review": ["fundsReviewer", "fundsApprover"],
+  "funds.approve": ["fundsApprover"],
   "vat.review": ["vatReviewer"],
   "vat.queue": ADMINS,
   "priceBook.manage": ADMINS,

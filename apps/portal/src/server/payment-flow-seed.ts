@@ -35,14 +35,18 @@ export const PLACEHOLDER_BANKS = {
 };
 export const PLACEHOLDER_RATES = { USD: "1.08", GBP: "0.85" };
 
-/** Settings: the switch on, placeholder bank details, rates; and the funds reviewer and VAT reviewer (issue #176) flags on `reviewerEmail` when given (an admin). */
+/**
+ * Settings: the switch on, placeholder bank details, rates; and the funds reviewer and VAT reviewer (issue #176) flags on `reviewerEmail` when given (an admin). Issue #344: that
+ * admin is also the funds approver (Senior Developer default: the seeded admin is the approver on staging).
+ */
 export function seedSettingsSql(now: string, reviewerEmail?: string): string {
   const setting = (key: string, value: string) => `INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES (${quoted(key)}, ${quoted(value)}, ${quoted(now)}, 'seed') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`;
   return [
     setting(FLOW_SETTING, "on"),
     ...Object.entries(PLACEHOLDER_BANKS).map(([currency, details]) => setting(`bank:${currency}`, JSON.stringify(details))),
     ...Object.entries(PLACEHOLDER_RATES).map(([currency, rate]) => setting(`fx:${currency}`, rate)),
-    ...(reviewerEmail ? [`UPDATE account SET is_funds_reviewer = 1, is_vat_reviewer = 1 WHERE email = ${quoted(reviewerEmail)} COLLATE NOCASE AND role = 'admin'`] : []),
+    ...(reviewerEmail ? [`UPDATE account SET is_funds_reviewer = 1, is_vat_reviewer = 1 WHERE email = ${quoted(reviewerEmail)} COLLATE NOCASE AND role = 'admin'`,
+      `UPDATE account SET is_funds_approver = 1 WHERE email = ${quoted(reviewerEmail)} COLLATE NOCASE AND role = 'admin'`] : []),
   ].join(";\n");
 }
 
@@ -51,6 +55,14 @@ export function seedSettingsSql(now: string, reviewerEmail?: string): string {
  * (`pnpm --filter @fxp/portal funds-reviewer:bootstrap --email <admin email> --env staging|production`). One statement: it sets the flag on that active admin only while no
  * active funds reviewer exists, so it cannot be used to add a second one. Later reviewers are granted on the user page by an existing reviewer.
  */
+/**
+ * Issue #344: the first funds approver (`funds-reviewer:bootstrap --approver`). The same rule: it sets the flag on that active admin, who must already be a funds reviewer, only
+ * while no active funds approver exists. Later changes are made on the user page by the approver.
+ */
+export function bootstrapFundsApproverSql(email: string): string {
+  return `UPDATE account SET is_funds_approver = 1, updatedAt = CURRENT_TIMESTAMP WHERE email = ${quoted(email.trim().toLowerCase())} COLLATE NOCASE AND role = 'admin' AND status = 'active' AND is_funds_reviewer = 1
+    AND NOT EXISTS (SELECT 1 FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1 AND is_funds_approver = 1)`;
+}
 export function bootstrapFundsReviewerSql(email: string): string {
   return `UPDATE account SET is_funds_reviewer = 1, updatedAt = CURRENT_TIMESTAMP WHERE email = ${quoted(email.trim().toLowerCase())} COLLATE NOCASE AND role = 'admin' AND status = 'active'
     AND NOT EXISTS (SELECT 1 FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1)`;
@@ -120,9 +132,9 @@ export function clearSeedPlayerSql(state: SeedState): string {
   const id = `seed-pay-${state}`, submission = seedSubmissionId(state), legacy = `seed-sub-${state}`;
   return [
     // Rows from the first seed version used underscores in the submission ID.
-    ...(legacy !== submission ? [`DELETE FROM plan_events WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM due_date_requests WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM player_goals WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM plan_pathway WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM letter_files WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM payment_plan_extras WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM upgrade_offers WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM plan_versions WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM membership_upgrade_requests WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM onboarding_submissions WHERE id = ${quoted(legacy)}`] : []),
+    ...(legacy !== submission ? [`DELETE FROM plan_events WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM due_date_requests WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM player_goals WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM plan_pathway WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM letter_files WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM payment_plan_extras WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM upgrade_offers WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM plan_versions WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM membership_upgrade_requests WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM payment_tasks WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM airwallex_deposits WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(legacy)}`, `DELETE FROM onboarding_submissions WHERE id = ${quoted(legacy)}`] : []),
     `DELETE FROM scheduled_sends WHERE key LIKE ${quoted(`%:${submission}%`)} OR key IN (SELECT 'flag:check:' || id FROM plan_payments WHERE submission_id = ${quoted(submission)}) OR key IN (SELECT 'flag:funds:' || id FROM plan_payments WHERE submission_id = ${quoted(submission)}) OR key IN (SELECT 'flag:card:' || id FROM card_requests WHERE submission_id = ${quoted(submission)})`,
-    `DELETE FROM player_tasks WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_invoices WHERE submission_id = ${quoted(submission)}`, `DELETE FROM invoice_details WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_events WHERE submission_id = ${quoted(submission)}`, `DELETE FROM card_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(submission)}`, `DELETE FROM due_date_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM player_goals WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_pathway WHERE submission_id = ${quoted(submission)}`, `DELETE FROM letter_files WHERE submission_id = ${quoted(submission)}`, `DELETE FROM payment_plan_extras WHERE submission_id = ${quoted(submission)}`, `DELETE FROM upgrade_offers WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_versions WHERE submission_id = ${quoted(submission)}`, `DELETE FROM membership_upgrade_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(submission)}`,
+    `DELETE FROM player_tasks WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_invoices WHERE submission_id = ${quoted(submission)}`, `DELETE FROM invoice_details WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_events WHERE submission_id = ${quoted(submission)}`, `DELETE FROM card_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_payments WHERE submission_id = ${quoted(submission)}`, `DELETE FROM due_date_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM player_goals WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_pathway WHERE submission_id = ${quoted(submission)}`, `DELETE FROM letter_files WHERE submission_id = ${quoted(submission)}`, `DELETE FROM payment_plan_extras WHERE submission_id = ${quoted(submission)}`, `DELETE FROM upgrade_offers WHERE submission_id = ${quoted(submission)}`, `DELETE FROM plan_versions WHERE submission_id = ${quoted(submission)}`, `DELETE FROM membership_upgrade_requests WHERE submission_id = ${quoted(submission)}`, `DELETE FROM payment_tasks WHERE submission_id = ${quoted(submission)}`, `DELETE FROM airwallex_deposits WHERE submission_id = ${quoted(submission)}`, `DELETE FROM payment_plans WHERE submission_id = ${quoted(submission)}`,
     `DELETE FROM player_contacts WHERE contact_id = ${quoted(seedContactId(state))}`,
     `DELETE FROM notifications WHERE account_id = ${quoted(id)}`, `DELETE FROM onboarding_submissions WHERE id = ${quoted(submission)}`, `DELETE FROM credential WHERE userId = ${quoted(id)}`, `DELETE FROM session WHERE userId = ${quoted(id)}`, `DELETE FROM account WHERE id = ${quoted(id)}`,
   ].join(";\n");
