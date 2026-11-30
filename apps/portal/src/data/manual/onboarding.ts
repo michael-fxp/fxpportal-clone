@@ -19,14 +19,14 @@ const image = (name: string, alt: string, caption?: string) => shot(ID, name, al
 const hours = (value: number) => `${value} hours`;
 
 /** The subject of the review email. It ends with the name of the player (see `approvalMail`). */
-export const APPROVAL_SUBJECT_NEW = "New registration awaiting approval: <player name>";
-export const APPROVAL_SUBJECT_CORRECTED = "Corrected registration awaiting approval: <player name>";
+export const APPROVAL_SUBJECT_NEW = "New registration to review: <player name>";
+export const APPROVAL_SUBJECT_CORRECTED = "Corrected registration to review: <player name>";
 
 export const onboardingManual: Manual = {
   id: ID,
   title: "Onboarding",
   summary: "Register a player, send the payment link, review and approve. The manual shows each email of the flow.",
-  lastChecked: "19 Nov 2026",
+  lastChecked: "24 Nov 2026",
   sections: [
     {
       title: "Before you start",
@@ -58,15 +58,22 @@ export const onboardingManual: Manual = {
       lines: [
         "With the new payment flow, the form has a Payment setup part and an Acceptance Letter part.",
         "The portal puts these answers into the Acceptance Letter of the player.",
-        "Offer expiry date and Offer ends at: type the date and the local time when the offer stops.",
+        "Onboard by: select 48 hours, 72 hours or 7 days. Or select Custom date, then pick the date you agreed on the call.",
+        "The offer ends at 23:59 in the player's country.",
+        "Pathway: select the verbal commitment of the player. Tick Proven spender if the player paid FXP before.",
+        "Committed Two Window or Proven spender sends the Two Window only letter. It needs the Two Window program. Other answers send the Full letter.",
+        "Window 1: select the upcoming window, the target level and the why line.",
+        "Window 2: select 6 or 12 months, a level higher than window 1 and the why line. The why lines change with the timing.",
+        "The letter version and the prices show under the windows. The portal calculates them from your price list. You cannot change them.",
+        "The Full letter needs a One Window price and a Two Window price on your price list. If one is missing, ask an admin to add it in the Price Book.",
         "Player's time zone: select the time zone of the player. Confirm it with the player.",
         "The time must be in the future. It must occur one time on that day, not during a clock change.",
         "Strategy call date: the date of your call with the player. It is today by default. It cannot be in the future.",
         "The move: select the move that the player wants to make. Select one.",
         "What it's for: select 1 or 2 reasons for the move.",
-        "Target regions: tick one or more regions. Open to anywhere clears the other regions.",
-        "Struggles: select up to 2. This field is optional. The player does not see these labels.",
-        `If you select Other, in their words, type the words of the player. The limit is ${OTHER_MAX} characters.`,
+        "Target regions: tick one or more of the 8 regions.",
+        "Struggles: tick each struggle that the player has. This field is optional. The letter uses at most 3. The player does not see these labels.",
+        `If you select Other, in their words, type the words of the player. The limit is ${OTHER_MAX} characters. Struggles do not have Other now. An older plan keeps it.`,
         "These fields fill from GHL when the lead has them. Do a check of each value with the player.",
         "Where the player is now: the portal finds the playing level in the application, from the email of the player.",
         "Do a check of the level with the player, or type a different level.",

@@ -5,7 +5,7 @@ description: Take a task from request to a reviewed PR with five agent roles (Se
 
 # fxp-full-stop
 
-Run as `/fxp-full-stop <task>`, for example "show the default password in the Invite user modal". You are the **orchestrator**: the main session. Each role runs as a **fresh subagent** (Agent tool, `general-purpose`) that gets only its role file and its handoff, never the earlier chat. Subagents cannot ask the human, so **you** hold every gate. Plan: `docs/6-delivery-planning/0066_agent_skill_task_delivery_workflow.md`.
+Run as `/fxp-full-stop <task>`, for example "show the default password in the Invite user modal". You are the **orchestrator**: the main session. Each role runs as a **fresh subagent** (Agent tool, `general-purpose`) that gets only its role file and its handoff, never the earlier chat. Subagents cannot ask the human, so **you** hold every gate. Plan: `docs/prd/0066_agent_skill_task_delivery_workflow.md`.
 
 ## Rules (read before doing anything)
 
@@ -20,7 +20,7 @@ Run as `/fxp-full-stop <task>`, for example "show the default password in the In
 ## Steps
 
 1. **Senior Developer** (`roles/senior-developer.md`, mode `assess`). Input: the task text. Output: a **Brief** (format in the role file). Show the human the Brief in three lines; no gate here.
-2. **Technical Spec Writer** (`roles/spec-writer.md`). Input: the Brief. Output: a plan file `docs/6-delivery-planning/00NN_<slug>.md` (scope, approach, risks, acceptance criteria, **To confirm** with four options each, one marked recommended) and a `Proposed` row in `PLAN_STATUS.md`.
+2. **Technical Spec Writer** (`roles/spec-writer.md`). Input: the Brief. Output: a plan file `docs/prd/00NN_<slug>.md` (scope, approach, risks, acceptance criteria, **To confirm** with four options each, one marked recommended) and a `Proposed` row in `PLAN_STATUS.md`.
 3. **Options Advisor** (`roles/options-advisor.md`). Input: each To confirm question and the plan path. Output: four options per question, recommended first. Any question covered by the Decisions rule goes to the human with `AskUserQuestion` (recommended option first and labelled "(Recommended)"; at most four questions per call). Wait for those answers. Do not ask about the rest.
 4. **Senior Developer** (mode `decide`). Input: the plan path, the options, any human answers and feedback. Output: the plan's **Decisions** table filled in (the chosen option, or the closest fit to the feedback with the reason) and the **Approved plan** handoff. If feedback fits no option, say so; do not invent a new option silently.
 5. **Full-Stack Developer** (`roles/full-stack-developer.md`). Input: the approved plan path. Output: a branch, the implementation, tests, version bump, plan **As built**, `PLAN_STATUS.md`, a pushed branch and a **PR**. It returns the PR number and URL. Link the PR to the thread if the host offers `link_pull_request`.

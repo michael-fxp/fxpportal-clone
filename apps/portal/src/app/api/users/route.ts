@@ -4,12 +4,13 @@ import { db } from "@/server/db";
 import { requireSameOrigin } from "@/server/security";
 import { MANAGED_ROLES, validateHubs } from "@/lib/hubs";
 import { z } from "zod";
+import { can } from "@/lib/permissions";
 
 const body = z.object({ email: z.string().email(), name: z.string().min(1).max(120), role: z.enum(MANAGED_ROLES), hubs: z.array(z.string()).optional() });
 
 async function admin(request: Request) {
   const auth = await getAuth(), current = await auth.api.getSession({ headers: request.headers });
-  if (!current?.user || current.user.role !== "admin" || current.user.status !== "active") throw new Response("Forbidden", { status: 403 });
+  if (!current?.user || !can(current.user, "users.manage") || current.user.status !== "active") throw new Response("Forbidden", { status: 403 });
   return current.user;
 }
 

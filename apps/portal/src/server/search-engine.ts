@@ -5,6 +5,7 @@ import { sameOrigin } from "./onboarding-contacts";
 import { withinRateLimit } from "./onboarding";
 import type { OnboardingActor } from "./onboarding";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
 
 /**
  * The portal side of the search engine (plan 0034). The engine is a separate Worker with its own D1 copy of the GHL contacts; the portal reaches it only
@@ -85,7 +86,7 @@ function sameOriginPost(request: Request): boolean {
 /** Common checks for the two admin routes: same origin, then an active admin past the first password change. */
 async function adminGate(request: Request, deps: SearchDeps, event: string): Promise<Gate> {
   if (!(request.method === "GET" ? sameOrigin(request) : sameOriginPost(request))) return { response: denied(403, "Forbidden.") };
-  return gate(request, deps, event, actor => actor.role === "admin", ADMIN_ONLY, ADMIN_FAILED);
+  return gate(request, deps, event, actor => can(actor, "search.admin"), ADMIN_ONLY, ADMIN_FAILED);
 }
 
 /** POST /api/search/seed: starts a full load. 202 with the run id; 409 while a run is going; 429 after 3 calls an hour; 502 when the engine cannot be reached. */

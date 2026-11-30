@@ -14,7 +14,7 @@ import { requireSameOrigin } from "@/server/security";
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     requireSameOrigin(request);
-    const user = await cvUser(request, "admin"), { id } = await params;
+    const user = await cvUser(request, "cv.review"), { id } = await params;
     if (!CONTACT_ID.test(id)) return cvAnswer({ error: "CV not found." }, 404);
     const database = await db(), row = await readStaffCv(database, id);
     if (!row) return cvAnswer({ error: "CV not found." }, 404);

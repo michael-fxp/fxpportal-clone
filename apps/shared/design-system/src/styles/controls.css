@@ -19,3 +19,12 @@
 .ds-tags__menu{display:grid;gap:2px;position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);max-height:200px;overflow:auto;margin:0;padding:6px;list-style:none;border-radius:12px;background:#fff;box-shadow:0 12px 32px rgba(16,24,40,.16),0 0 0 1px rgba(16,24,40,.05)}
 .ds-tags__menu li{padding:8px 10px;border-radius:8px;font-size:14px;cursor:pointer}.ds-tags__menu li:hover{background:#f4f4f6}
 @media(prefers-reduced-motion:reduce){.ds-switch,.ds-switch>span{transition:none}}
+/* ChipToggleGroup (issue #153): pill buttons that switch on and off. On = the segmented control's gold fill, with a gold-text border; the pressed state, not only the colour, says which are on. */
+.ds-chip-toggles{display:flex;flex-wrap:wrap;gap:6px}
+.ds-chip-toggle{min-height:32px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text-secondary);font:inherit;font-size:13px;font-weight:600;line-height:20px;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.ds-chip-toggle:hover:not(:disabled){background:var(--surface-subtle);color:var(--ink)}
+.ds-chip-toggle[aria-pressed=true],.ds-chip-toggle[aria-pressed=true]:hover:not(:disabled){background:var(--gold-surface);border-color:var(--gold-text);color:var(--gold-text)}
+.ds-chip-toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-chip-toggle:disabled{opacity:.6;cursor:not-allowed}
+@media (prefers-reduced-motion:reduce){.ds-chip-toggle{transition:none}}
+@media (forced-colors:active){.ds-chip-toggle[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}}

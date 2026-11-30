@@ -7,7 +7,7 @@ import { db } from "@/server/db";
 /** Download photo (issue #164): the photo in the submitted answers, as a download. Admins only, through `readStaffCv`, so a held player is a 404. */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await cvUser(request, "admin");
+    await cvUser(request, "cv.review");
     const { id } = await params, database = await db();
     if (!CONTACT_ID.test(id) || !(await readStaffCv(database, id))) return cvPhotoNotFound();
     return await serveCvPhoto(await cvFiles(), await submittedPhotoKey(database, id), { download: "cv-photo" });

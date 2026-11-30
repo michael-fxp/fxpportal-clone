@@ -25,9 +25,9 @@ const STALE = "Your answers changed in another tab or device. Reload to see the 
 const CLOSED = "Your CV form is not open right now.";
 /** Where the player may save, upload a photo and send: not started, own_failed, form_sent, or revision_requested for a portal CV (issue #182). */
 const OPEN_SQL = "(NOT EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1) OR EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1 AND (c.status IN ('form_sent', 'own_failed') OR (c.status = 'revision_requested' AND EXISTS (SELECT 1 FROM player_cv_answers o WHERE o.contact_id = ?1 AND o.portal_flow = 1)))))";
-const isOpen = (status: CvStatus | undefined, portal: boolean) => !status || status === "not_started" || status === "own_failed" || status === "form_sent" || (status === "revision_requested" && portal);
+export const isOpen = (status: CvStatus | undefined, portal: boolean) => !status || status === "not_started" || status === "own_failed" || status === "form_sent" || (status === "revision_requested" && portal);
 
-async function ownContactOf(config: GhlConfig, database: D1Database, account: OwnAccount) {
+export async function ownContactOf(config: GhlConfig, database: D1Database, account: OwnAccount) {
   // Issue #176: the CV form opens only when the first funds are confirmed and the invoice details are in.
   if (!(await workOpenFor(database, account.id))) throw new CvError(WORK_LOCKED_MESSAGE, 403);
   const own = await resolveOwnContact(config, database, account);

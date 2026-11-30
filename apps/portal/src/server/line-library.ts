@@ -1,4 +1,4 @@
-import { orderedLines, validateLineEdit } from "@/lib/line-library";
+import { letterLines, validateLineEdit } from "@/lib/line-library";
 import type { StruggleLine } from "@/lib/line-library";
 import { gate } from "./journey-admin";
 import type { JourneyDeps } from "./journey-admin";
@@ -22,13 +22,13 @@ export async function listLines(database: D1Database): Promise<StruggleLine[]> {
   const { results } = await database.prepare("SELECT key, label, problem_line, fix_line, fix_group, sort_order, active, updated_at, updated_by FROM struggle_lines ORDER BY sort_order, key").all<LineRecord>();
   return results.map(toLine);
 }
-/** The library lines of a plan's struggles in the letter's fix order (`orderedLines`). For the letter paragraph (#200), read when the letter snapshot is built. */
-export const linesFor = async (database: D1Database, keys: readonly string[]) => orderedLines(await listLines(database), keys);
+/** The rows the letter prints for a plan's struggles: at most 3, in library sort order (`letterLines`, issue #243). Read when the letter snapshot is built. */
+export const linesFor = async (database: D1Database, keys: readonly string[]) => letterLines(await listLines(database), keys);
 
 /** GET /api/line-library: the rows. */
 export async function lineLibraryRoute(request: Request, deps: JourneyDeps, user: Actor): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "lineLibrary.manage");
     if (denial) return denial;
     return json({ rows: await listLines(deps.database) });
   } catch { log("line_library_route_failed"); return json({ error: "The Line library could not be loaded. Try again." }, 500); }
@@ -37,7 +37,7 @@ export async function lineLibraryRoute(request: Request, deps: JourneyDeps, user
 /** PATCH /api/line-library/[key]: `{ problemLine, fixLine, fixGroup, sortOrder, active }`. Errors are keyed by field (`errors`), with the first as `error`. */
 export async function lineRoute(request: Request, deps: JourneyDeps, user: Actor, key: string): Promise<Response> {
   try {
-    const denial = gate(request, user);
+    const denial = gate(request, user, "lineLibrary.manage");
     if (denial) return denial;
     if (!KEY.test(key)) return json({ error: "Line not found." }, 404);
     const { edit, errors } = validateLineEdit(await request.json().catch(() => undefined));

@@ -1,4 +1,4 @@
-import { requestWhatsapp } from "./payment-flow-contact";
+import { SEND, requestWhatsapp } from "./payment-flow-contact";
 import type { ContactDeps } from "./payment-flow-contact";
 
 /**
@@ -35,17 +35,37 @@ export async function storeInviteLink(database: D1Database, submissionId: string
   return result.meta.changes === 1;
 }
 
-export type StoredLink = { state: "live"; link: string } | { state: "accepted" } | { state: "none" };
+export type StoredLink = { state: "live"; link: string; id: string } | { state: "accepted" } | { state: "none" };
 /** The plan's stored link, as it stands now: live (open and not expired at `nowMs`), accepted (the player set a password: the account is active or the invitation was used), or none. */
 export async function currentInviteLink(database: D1Database, submissionId: string, accountId: string, nowMs: number, holder: LinkHolder = "player"): Promise<StoredLink> {
   const column = COLUMNS[holder];
-  const row = await database.prepare(`SELECT p.${column.link} AS link, i.accepted_at AS accepted, (i.revoked_at IS NULL AND i.expires_at > datetime(?, 'unixepoch')) AS open,
+  const row = await database.prepare(`SELECT p.${column.link} AS link, p.${column.id} AS id, i.accepted_at AS accepted, (i.revoked_at IS NULL AND i.expires_at > datetime(?, 'unixepoch')) AS open,
       (SELECT status FROM account WHERE id = ?) AS status
     FROM payment_plans p LEFT JOIN invitations i ON i.id = p.${column.id} AND i.user_id = ? WHERE p.submission_id = ?`)
-    .bind(Math.floor(nowMs / 1000), accountId, accountId, submissionId).first<{ link: string | null; accepted: string | null; open: number | null; status: string | null }>();
+    .bind(Math.floor(nowMs / 1000), accountId, accountId, submissionId).first<{ link: string | null; id: string | null; accepted: string | null; open: number | null; status: string | null }>();
   if (!row) return { state: "none" };
   if (row.status === "active" || row.accepted) return { state: "accepted" };
-  return row.link && row.open === 1 ? { state: "live", link: row.link } : { state: "none" };
+  return row.link && row.id && row.open === 1 ? { state: "live", link: row.link, id: row.id } : { state: "none" };
+}
+
+/**
+ * Issue #155: the player's stored invitation as the setup WhatsApp reads it (read only: it never mints or revokes). `accepted`: the player set a password. `live`: open and not
+ * expired. `expired`: still open but past its expiry (renewed by email first). `revoked`: replaced or withdrawn. `none`: no
+ * invitation is stored.
+ */
+export type SetupInvite = { state: "accepted" } | { state: "live"; id: string; link: string } | { state: "expired"; id: string } | { state: "revoked"; id: string } | { state: "none" };
+export async function setupInvite(database: D1Database, submissionId: string, accountId: string, nowMs: number): Promise<SetupInvite> {
+  const row = await database.prepare(`SELECT p.invite_link AS link, p.invite_id AS id, i.id AS found, i.accepted_at AS accepted, i.revoked_at AS revoked,
+      (i.expires_at > datetime(?, 'unixepoch')) AS unexpired, (SELECT status FROM account WHERE id = ?) AS status
+    FROM payment_plans p LEFT JOIN invitations i ON i.id = p.invite_id AND i.user_id = ? WHERE p.submission_id = ?`)
+    .bind(Math.floor(nowMs / 1000), accountId, accountId, submissionId)
+    .first<{ link: string | null; id: string | null; found: string | null; accepted: string | null; revoked: string | null; unexpired: number | null; status: string | null }>();
+  if (!row) return { state: "none" };
+  if (row.status === "active" || row.accepted) return { state: "accepted" };
+  if (!row.id || !row.found || !row.link) return { state: "none" };
+  if (row.revoked) return { state: "revoked", id: row.id };
+  if (row.unexpired !== 1) return { state: "expired", id: row.id };
+  return { state: "live", id: row.id, link: row.link };
 }
 
 /**
@@ -57,9 +77,9 @@ export async function requestSetPasswordWhatsapp(deps: ContactDeps, submissionId
   Promise<Awaited<ReturnType<typeof requestWhatsapp>> | "no_link" | "accepted"> {
   const current = await currentInviteLink(deps.database, submissionId, accountId, (deps.now ?? Date.now)());
   if (current.state !== "live") return current.state === "accepted" ? "accepted" : "no_link";
-  return requestWhatsapp(deps, submissionId, "set_password", { ...values, setPasswordUrl: current.link }, "player", async () => {
-    // Re-checked as close to the GHL write as possible (after the contact and field reads): never a revoked, used or replaced link.
+  return requestWhatsapp(deps, submissionId, "set_password", { ...values, setPasswordUrl: current.link }, { check: async () => {
+    // Issue #155: checked first, and again with a fresh clock right before the tag add: never a revoked, used, expired or replaced link (closed, no retry: the resend owns it).
     const now = await currentInviteLink(deps.database, submissionId, accountId, (deps.now ?? Date.now)());
-    return now.state === "live" && now.link === current.link;
-  });
+    return now.state === "live" && now.link === current.link ? SEND : { skip: now.state === "accepted" ? "password_set" : "link_changed" };
+  } });
 }

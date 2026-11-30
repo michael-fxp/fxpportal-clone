@@ -1,6 +1,6 @@
 # GHL contact import and daily sync
 
-Two flows (proposal, not built). Delivery plan with sequence diagrams: [0083](../6-delivery-planning/0083_ghl_contact_import_and_daily_sync.md). **Superseded in part:** 0083 makes D1 the source of truth for Players and the sync one-way (GHL to portal), uses the Lark sheet as **seed data only** (one seed import per environment; later imports and the sync read GHL only), keeps the preview stateless (no batch tables), and runs the nightly sync in the portal Worker over the full player list (no `dateAdded` cursor, no queue). Where this page differs, the plan wins.
+Two flows (proposal, not built). Delivery plan with sequence diagrams: [0083](../prd/0083_ghl_contact_import_and_daily_sync.md). **Superseded in part:** 0083 makes D1 the source of truth for Players and the sync one-way (GHL to portal), uses the Lark sheet as **seed data only** (one seed import per environment; later imports and the sync read GHL only), keeps the preview stateless (no batch tables), and runs the nightly sync in the portal Worker over the full player list (no `dateAdded` cursor, no queue). Where this page differs, the plan wins.
 
 1. **Import (seed)**: one-off load of the GHL players, with each player's starting status taken from the Lark sheet *From GHL players*, shown in a preview table before anything is written. The sheet is not read again after the seed.
 2. **Daily sync**: a cron that adds GHL contacts created since the last run, every 24 hours. It only adds new contacts; it never changes existing ones.

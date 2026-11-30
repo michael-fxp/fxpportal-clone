@@ -1,6 +1,6 @@
 # Portal search engine
 
-This Worker supplies contact suggestions for the portal's onboarding form. See plan 0034 in `docs/6-delivery-planning/0034_portal_search_engine.md`.
+This Worker supplies contact suggestions for the portal's onboarding form. See plan 0034 in `docs/prd/0034_portal_search_engine.md`.
 
 Its D1 database holds a copy of GoHighLevel (GHL) contacts with the player contact type. It refreshes the copy hourly. Prefix searches use first name, last name and email, with responses in a fraction of a second. The Worker only reads GHL. It never writes to GHL.
 

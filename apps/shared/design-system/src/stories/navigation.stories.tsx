@@ -32,6 +32,22 @@ export const TabsStory: Story = {
   },
 };
 
+function CountTabsDemo() {
+  const [active, setActive] = useState("all");
+  const tabs = [{ value: "all", label: "All", count: 162 }, { value: "active", label: "Active", count: 149 }, { value: "paused", label: "Paused", count: 4 }, { value: "onboarding", label: "Onboarding", count: 9 }]
+    .map(tab => ({ ...tab, countLabel: `${tab.count} players` }));
+  return <Tabs tabs={tabs} active={active} onChange={setActive} label="Player lists" />;
+}
+export const TabsWithCounts: Story = {
+  name: "Tabs with counts",
+  render: () => <CountTabsDemo />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("tab", { name: "Active, 149 players" }));
+    await expect(canvas.getByRole("tab", { name: "Active, 149 players" })).toHaveAttribute("aria-selected", "true");
+  },
+};
+
 export const BreadcrumbsAndNavbar: Story = {
   name: "Navbar and breadcrumbs",
   render: () => (

@@ -96,7 +96,7 @@
 .ds-edit-group>legend{padding:0;margin-bottom:4px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .ds-edit-group__fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
 .ds-edit-group__fields>.wide{grid-column:1/-1}
-.ds-edit-group .wizard-field.is-dirty>label::after{content:"";display:inline-block;width:6px;height:6px;margin-left:8px;border-radius:50%;background:var(--accent,var(--focus));vertical-align:middle}
+.ds-edit-group .wizard-field.is-dirty>label::after,.ds-edit-group .ds-list-picker.is-dirty .fxp-selection__label::after{content:"";display:inline-block;width:6px;height:6px;margin-left:8px;border-radius:50%;background:var(--accent,var(--focus));vertical-align:middle}
 @media(max-width:560px){.ds-edit-group__fields{grid-template-columns:minmax(0,1fr)}}
 /* ActivityTable with maxHeight (plan 0098): a capped log on the tinted surface that scrolls inside itself; the header stays in view and focus shows a ring. */
 .ds-activity-scroll{padding:8px 12px;border-radius:8px;background:var(--surface-subtle);overscroll-behavior:contain}

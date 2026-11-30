@@ -5,24 +5,33 @@ import { useLocalTable } from "@/hooks/use-local-table";
 import type { StatusTone } from "@fxp/design-system";
 import { PAYMENT_METHODS, countryName, moneyMinor } from "@/lib/payment-plan";
 import { longDate, longDateTime } from "@/lib/dates";
+import { STAFF_LOCK_LINE } from "@/lib/opportunities";
+import { ONBOARDING_OVERDUE, STAFF_ONBOARDING_BODY } from "@/lib/onboard-by";
 import type { PlanReview } from "@/server/payment-flow";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { journeyProgress } from "@/lib/onboarding-progress";
 import { OnboardingSteps } from "./onboarding-steps";
 import { OfferTimeFields } from "./letter-setup-section";
 import { emptySetup } from "@/lib/payment-plan";
+import { PlanChangeCard } from "./plan-change-card";
+import type { PlanChangeStart } from "./plan-change-card";
+import type { PriceRow } from "@/lib/price-book";
+import type { PlanVersionView } from "@/server/plan-change";
 import { recipientLabel } from "@/lib/email-alerts";
+import { STAFF_NO_INVOICE_OFF, STAFF_NO_INVOICE_ON, parentInviteLine } from "@/lib/invoice";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-type Spot = "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
+type Spot = "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 
 /**
  * A new-flow registration at /approvals/[id] (plan 0108): the setup, the split approval, the proofs (Proof checked, Reject proof), Record payment and Funds received, the evidence log
  * and its export. Actions show only for a funds reviewer (Head of Ops, Lore); the server checks the permission on every request. Each action answers the updated review.
  */
-export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
+/** Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server; off, the Invoices card says "Invoicing is off". */
+/** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
+export function PaymentPlanReview({ initial, invoicing, planChange }: { initial: PlanReview; invoicing: boolean; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[] } }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
@@ -32,6 +41,8 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
   const declaredOf = (seq: number) => initial.payments.find(payment => payment.seq === seq && payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt)?.declaredCurrency ?? initial.paymentCurrency;
   const [currency, setCurrency] = useState(declaredOf(1)), [secondCurrency, setSecondCurrency] = useState(declaredOf(initial.second?.seq ?? 2));
   const [linkUrl, setLinkUrl] = useState(""), [linkReason, setLinkReason] = useState(""), [dueReason, setDueReason] = useState("");
+  // Issue #270: the parent staff invite (prefilled with the guardian answer, when there is one).
+  const [parentEmail, setParentEmail] = useState(initial.login.parent?.linked ? "" : initial.login.parent?.email ?? ""), [parentName, setParentName] = useState("");
   const { reviewer } = review;
   // UI refresh: each result shows under the button that caused it (repo rule: alerts below the button), not at the top of the page.
   const notice = (at: Spot) => message?.at === at ? <Alert tone={message.tone} title={message.tone === "error" ? "Not saved" : "Saved"}>{message.text}</Alert> : undefined;
@@ -63,14 +74,27 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     finally { setBusy(false); }
   }
   // Plan 0109, Gap 4: Resend login link (player or parent) and Invite parent. The answer is the updated review; the link itself never reaches the page.
-  async function login(action: "resend_player" | "resend_parent" | "invite_parent") {
+  // Issue #270: Invite parent sends the email and name typed here; Remove parent takes the link away.
+  async function login(action: "resend_player" | "resend_parent" | "invite_parent" | "remove_parent") {
     setBusy(true); setMessage(null);
     try {
-      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
+      const body = action === "invite_parent" ? { action, email: parentEmail, name: parentName } : { action };
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({})) as { review?: PlanReview; message?: string; error?: string };
       if (data.review) setReview(data.review);
       setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at: "login" } : { tone: "error", text: data.error || data.message || "The login link could not be sent. Try again.", at: "login" });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "login" }); }
+    finally { setBusy(false); }
+  }
+  // Issue #307: Resend Welcome Pack to the player or the parent (admins). The answer is the updated review.
+  async function resendPack(recipient: "player" | "parent") {
+    setBusy(true); setMessage(null);
+    try {
+      const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/welcome-pack/resend`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recipient }) });
+      const data = await response.json().catch(() => ({})) as { review?: PlanReview; message?: string; error?: string };
+      if (data.review) setReview(data.review);
+      setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at: "welcomePack" } : { tone: "error", text: data.error || "The Welcome Pack could not be sent. Try again.", at: "welcomePack" });
+    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "welcomePack" }); }
     finally { setBusy(false); }
   }
   const accountStatus = (status: string | null) => status === "invited" ? "Invited, password not set yet" : status === "active" ? "Active" : status === "disabled" ? "Disabled" : "No login yet";
@@ -101,7 +125,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
     // Issue #185: the player's one reopen request and the reopen it led to.
     ...(review.reopenRequestedAt ? [{ label: "Reopen", value: `Reopen requested at ${when(review.reopenRequestedAt)}${review.reopenedAt ? `. Reopened at ${when(review.reopenedAt)} (player request)` : ""}` }] : []),
     { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
-    { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rate.rate} ${rate.currency}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)}${review.ratesSource === "airwallex" ? ", Airwallex" : ""})` : ""}` : "EUR only" },
+    { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rate.rate} ${rate.currency}${rate.fixed ? " (fixed price)" : ""}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)}${review.ratesSource === "airwallex" ? ", Airwallex" : ""})` : ""}` : "EUR only" },
     { label: "Reference", value: review.reference, figure: true },
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
     // Issue #186: fully paid, so the team presents the player to clubs.
@@ -130,7 +154,11 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
       <EmailAlerts alerts={review.emailAlerts} />
       {!reviewer && <Alert tone="info">Only the Head of Ops or Lore (funds reviewers) can check proofs, record payments and tick Funds received.</Alert>}
       <OnboardingSteps progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, video: review.videoStatus })} />
+      {/* Issue #276: a paid player not live after the onboard-by date. Requests stay locked until onboarding is complete; the lock lifts by itself. */}
+      {review.onboardingOverdue && <Alert tone="error" title={ONBOARDING_OVERDUE}>{STAFF_ONBOARDING_BODY}</Alert>}
       <ReceiptSlip title="Payment plan" layout="columns" details={setup} total={{ label: "Amount due now", value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} />
+      {/* Issue #225: the Acceptance Letter as first made and sent (stored PDF). */}
+      {review.letterStored && <div className="fxp-row"><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(review.id)}/letter`} target="_blank" rel="noopener">Open the Acceptance Letter{review.letterRef ? ` ${review.letterRef}` : ""} (PDF)</a></div>}
         {/* Issue #198: the goal, target regions and struggles confirmed on the call. Staff only: the player never sees the struggles. */}
         {review.goals && (
           <Card className="plan-goals">
@@ -151,6 +179,19 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             )}
           </Card>
         )}
+        {/* Issue #223: the Pathway section the closer saved, with the letter version and the list prices the server froze. */}
+        {review.pathway && (
+          <Card className="plan-goals">
+            <div className="plan-review__head"><h2>Pathway</h2><StatusBadge tone={review.pathway.version === "Full" ? "neutral" : "success"}>{review.pathway.version}</StatusBadge></div>
+            <PropertyList aria-label="Pathway" labelWidth={160}>
+              <PropertyRow label="Verbal commitment">{review.pathway.commitment}</PropertyRow>
+              <PropertyRow label="Proven spender">{review.pathway.provenSpender ? "Yes" : "No"}</PropertyRow>
+              <PropertyRow label="Window 1">{review.pathway.window1}</PropertyRow>
+              <PropertyRow label="Window 2">{review.pathway.window2}</PropertyRow>
+              <PropertyRow label="List prices">{[review.pathway.oneWindowMinor !== null ? `One Window ${moneyMinor(review.pathway.oneWindowMinor, "EUR")}` : "", review.pathway.twoWindowMinor !== null ? `Two Window ${moneyMinor(review.pathway.twoWindowMinor, "EUR")}` : ""].filter(Boolean).join(" · ") || "Not saved"}</PropertyRow>
+            </PropertyList>
+          </Card>
+        )}
         {review.activationFailedAt && (
           <Card>
             <Alert tone="warning" title="Setup not sent">The account, letter or set-password email could not be sent after several tries ({when(review.activationFailedAt)}). Check the email address and the mail service, then retry.</Alert>
@@ -159,8 +200,32 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
         )}
         {review.welcomeFailedAt && (
           <Card>
-            <Alert tone="warning" title="Welcome not sent">The You&apos;re in email, the Welcome Pack or the WhatsApp request could not be sent after several tries ({when(review.welcomeFailedAt)}). Check the email address, the mail service and the Welcome Pack service, then retry.</Alert>
+            <Alert tone="warning" title="Welcome not sent">The You&apos;re in email or the WhatsApp request could not be sent after several tries ({when(review.welcomeFailedAt)}). Check the email address and the mail service, then retry.</Alert>
             {reviewer && <ActionStack notice={notice("welcome")}><Button variant="secondary" disabled={busy} onClick={() => void act({ action: "retry_welcome" }, "Welcome retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.", "welcome")}>Retry welcome</Button></ActionStack>}
+          </Card>
+        )}
+        {/* Issue #307: the Welcome Pack sends, the warning when one went without it, and Resend (admins, after Funds received). */}
+        {(review.welcomePack.sends.length > 0 || review.welcomePack.canResend) && (
+          <Card className="plan-welcome-pack">
+            <h2>Welcome Pack</h2>
+            {review.welcomePack.sends.length > 0 && (
+              <PropertyList aria-label="Welcome Pack sends" labelWidth={160}>
+                {review.welcomePack.sends.map((send, index) => (
+                  <PropertyRow key={index} label={`${send.recipient === "parent" ? "Parent" : "Player"} · ${send.kind === "resend" ? "resend" : send.kind === "parent_invite" ? "parent invite" : "welcome"}`}>
+                    {send.status === "attached" ? `Attached${send.versionLabel ? ` (version ${send.versionLabel})` : ""}` : "Not attached"} · {when(send.sentAt)}
+                  </PropertyRow>
+                ))}
+              </PropertyList>
+            )}
+            {review.welcomePack.missing && <Alert tone="warning" title="Welcome Pack not attached">{review.welcomePack.noVersion ? "No Welcome Pack is uploaded, so the welcome email went without it. Upload a version in Settings, then resend it." : "The welcome email went without the Welcome Pack. Resend it below."}</Alert>}
+            {review.welcomePack.canResend && (
+              <ActionStack notice={notice("welcomePack")}>
+                <ButtonGroup label="Resend Welcome Pack">
+                  <ButtonGroupItem disabled={busy} onClick={() => void resendPack("player")}>Resend Welcome Pack to the player</ButtonGroupItem>
+                  {review.welcomePack.parent && <ButtonGroupItem disabled={busy} onClick={() => void resendPack("parent")}>Resend Welcome Pack to the parent</ButtonGroupItem>}
+                </ButtonGroup>
+              </ActionStack>
+            )}
           </Card>
         )}
         {review.card && (
@@ -256,15 +321,23 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
           <h2>Logins</h2>
           <PropertyList aria-label="Logins" labelWidth={160}>
             <PropertyRow label="Player">{accountStatus(review.login.player.status)}</PropertyRow>
-            {review.login.parent && <PropertyRow label="Parent">{review.login.parent.email} · {review.login.parent.linked ? accountStatus(review.login.parent.status) : "Not linked"}</PropertyRow>}
+            {review.login.parent && <PropertyRow label="Parent">{review.login.parent.email ? `${review.login.parent.email} · ` : ""}{review.login.parent.linked ? accountStatus(review.login.parent.status) : "Not linked"}</PropertyRow>}
           </PropertyList>
           {review.login.parent?.flag && <Alert tone="warning" title="Parent not linked">{review.login.parent.flag}</Alert>}
-          {(review.login.player.canResend || review.login.parent?.canResend || review.login.parent?.canInvite) ? (
+          {review.login.parent?.canInvite && (
+            <form className="fxp-stack" aria-label="Invite parent" onSubmit={event => { event.preventDefault(); void login("invite_parent"); }}>
+              <FormField label="Parent email" required><Input name="parentEmail" type="email" value={parentEmail} onChange={event => setParentEmail(event.target.value)} autoComplete="off" /></FormField>
+              <FormField label="Parent name"><Input name="parentName" value={parentName} onChange={event => setParentName(event.target.value)} autoComplete="off" /></FormField>
+              <p className="muted">{parentInviteLine(invoicing)}</p>
+            </form>
+          )}
+          {(review.login.player.canResend || review.login.parent?.canResend || review.login.parent?.canInvite || review.login.parent?.canRemove) ? (
             <ActionStack notice={notice("login")}>
               <ButtonGroup label="Login actions">
                 {review.login.player.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_player")}>Resend login link</ButtonGroupItem>}
                 {review.login.parent?.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_parent")}>Resend parent login link</ButtonGroupItem>}
-                {review.login.parent?.canInvite && <ButtonGroupItem disabled={busy} onClick={() => void login("invite_parent")}>Invite parent</ButtonGroupItem>}
+                {review.login.parent?.canInvite && <ButtonGroupItem disabled={busy || !parentEmail.trim()} onClick={() => void login("invite_parent")}>Invite parent</ButtonGroupItem>}
+                {review.login.parent?.canRemove && <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm("Remove this parent? They stop seeing this player at once. Their login stays for any other child.")) void login("remove_parent"); }}>Remove parent</ButtonGroupItem>}
               </ButtonGroup>
             </ActionStack>
           ) : notice("login")}
@@ -323,8 +396,10 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             <h2>{review.second.title}</h2>
             <div className="fxp-stack">
               <p>{review.second.amount} due {review.second.dueOn ? longDate(review.second.dueOn) : "28 days after the first funds"}{review.second.recorded ? " · recorded" : ""}</p>
-              {/* Issue #186: overdue from the day after the due date until recorded in full (the 4-day flag below is separate). Opportunities Apply must block while this is true. */}
+              {/* Issue #186: overdue from the day after the due date until recorded in full (the 4-day flag below is separate). Opportunity requests lock while this is true (#264). */}
               {review.secondOverdue && <Alert tone="error" title="Second payment overdue">The due date has passed and the second payment is not recorded in full.</Alert>}
+              {/* Issue #264: the same rule locks the player's opportunity requests (`requestLock`). */}
+              {review.secondOverdue && <Alert tone="error" title={STAFF_LOCK_LINE}>The player cannot send opportunity requests until this payment is recorded in full.</Alert>}
               {review.dueDateRequest && (
                 <div className="fxp-stack" aria-label="Date change request">
                   <h3>Date change request</h3>
@@ -376,7 +451,7 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
                 : "Not sent yet. The player sees the invoice details screen after the payment."}</PropertyRow>
             </PropertyList>
             {review.vat.state === "potential" && !review.vat.decision && <p className="muted">A Potential VAT offer. Its invoices wait for the VAT reviewer&apos;s tick in Approvals, VAT tab.</p>}
-            {review.invoices.length === 0 && <p className="muted">No invoice yet. One is made for each confirmed receipt: the first payment at Funds received, a second payment when it is recorded.</p>}
+            {review.invoices.length === 0 && <p className="muted">{invoicing ? STAFF_NO_INVOICE_ON : STAFF_NO_INVOICE_OFF}</p>}
             {review.invoices.map(invoice => (
               <div key={invoice.paymentId} className="plan-review__payment">
                 <p><strong>{invoice.seq === 1 ? "First payment" : "Second payment"}</strong> · {invoice.amount} · <StatusBadge tone={invoice.status === "issued" ? "success" : invoice.status === "failed" || invoice.status === "void_pending" ? "warning" : "info"}>{invoice.statusLabel}</StatusBadge></p>
@@ -392,6 +467,9 @@ export function PaymentPlanReview({ initial }: { initial: PlanReview }) {
             {notice("invoice")}
           </div>
         </Card>
+        {planChange && review.status === "awaiting_payment" && (
+          <PlanChangeCard id={review.id} book={planChange.book} start={planChange.start} versions={planChange.versions} letterRef={review.letterRef} onSaved={setReview} />
+        )}
         {review.canSetExpiry && (
           <Card>
             <h2>Offer expiry</h2>

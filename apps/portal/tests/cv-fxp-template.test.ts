@@ -12,7 +12,8 @@ import { GET as reviewFile } from "../src/app/api/cv-review/[id]/file/route";
 import { POST as videoCheck } from "../src/app/api/videos/[id]/check/route";
 import { GET as hostedFile } from "../src/app/cv/[slug]/file/route";
 import { CvCard } from "../src/components/cv-card";
-import { CV_OWN_UPLOAD_REMOVED, CV_VIEWER_HEADER, canMoveCv, hostedCvFile, hostedCvPage } from "../src/lib/cv";
+import { CV_IMPORT_MESSAGES } from "../src/lib/cv-import";
+import { CV_VIEWER_HEADER, canMoveCv, hostedCvFile, hostedCvPage } from "../src/lib/cv";
 import type { CvAnswers } from "../src/lib/cv-answers";
 import { FXP_CONTACT_BLOCK, FXP_ENQUIRIES_EMAIL, FXP_FOOTER, FXP_VIDEO_PENDING, buildFxpCvTemplate } from "../src/lib/cv-template";
 import { videoUnlocked } from "../src/lib/video-gate";
@@ -159,9 +160,10 @@ test("issue #182: Upload my own CV is removed in UI, rules, and API", async () =
     const res = await upload(new Request(`${ORIGIN}/api/player/cv/upload`, {
       method: "POST", headers: headers(cookie, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body,
     }));
-    assert.equal(res.status, 410, "upload route rejected with 410 Gone");
+    // Issue #235: the route now reads a PDF only to prefill the form; a file that is not a readable PDF is refused, and it never becomes the CV.
+    assert.equal(res.status, 422, "an unreadable PDF is refused");
     const json = await res.json() as { error: string };
-    assert.equal(json.error, CV_OWN_UPLOAD_REMOVED);
+    assert.equal(json.error, CV_IMPORT_MESSAGES.unreadable);
     assert.equal(await database.prepare("SELECT status FROM player_cvs WHERE contact_id = 'c-p-upload'").first(), null, "nothing written to D1");
   });
 });

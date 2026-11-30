@@ -4,6 +4,7 @@ import { CAPCUT_STATUSES, finalLinkVisible } from "@/lib/video";
 import type { VideoActor, VideoStatus, VideoSubmission } from "@/lib/video";
 import { VideoError } from "./videos";
 import { notHeldSql } from "./held-players";
+import { deletedKeys } from "./deleted-keys";
 
 /**
  * The player's uploaded photos and clips in the private bucket (issue #88), under `videos/<contact id>/`. The upload stores the object with no D1 row: the submission links it.
@@ -84,7 +85,8 @@ export async function storeFootage(files: R2Bucket | undefined, contactId: strin
 
 /** A photo or clip row as the submission stores it: the R2 key of an uploaded file, else null. Every uploaded file must be the player's own and still in the bucket. */
 export type StoredFootage = { photos: { url: string; fileKey: string | null }[]; clips: (VideoSubmission["clips"][number] & { fileKey: string | null })[] };
-export async function resolveFootage(files: Pick<R2Bucket, "head"> | undefined, contactId: string, input: Pick<VideoSubmission, "photos" | "clips">): Promise<StoredFootage> {
+/** Issue #163: with `database`, a file of a deleted CV or withdrawn submission (`deleted_file_keys`) is refused as missing, even if its R2 object is still there. */
+export async function resolveFootage(files: Pick<R2Bucket, "head"> | undefined, contactId: string, input: Pick<VideoSubmission, "photos" | "clips">, database?: D1Database): Promise<StoredFootage> {
   const keyOf = async (url: string) => {
     const id = footageIdOf(url);
     if (!id) return null;
@@ -92,15 +94,23 @@ export async function resolveFootage(files: Pick<R2Bucket, "head"> | undefined, 
     if (!files || !(await files.head(key).catch(() => null))) throw new VideoError(UPLOAD_MESSAGES.gone, 400);
     return key;
   };
-  return {
+  const stored = {
     photos: await Promise.all(input.photos.map(async url => ({ url, fileKey: await keyOf(url) }))),
     clips: await Promise.all(input.clips.map(async clip => ({ ...clip, fileKey: await keyOf(clip.url) }))),
   };
+  const keys = [...stored.photos, ...stored.clips].flatMap(item => (item.fileKey ? [item.fileKey] : []));
+  if (database && (await deletedKeys(database, keys)).size) throw new VideoError(UPLOAD_MESSAGES.gone, 400);
+  return stored;
 }
 
 /** Who may open an uploaded file: the owning player (their own folder), an admin, or the video's assigned editor. Anything else, and anything not of the exact shape, answers 404. */
 export type FootageViewer = { kind: "player"; contactId: string } | { kind: "admin" } | { kind: "editor"; id: string };
+/** Issue #163: a file of a withdrawn submission (`deleted_file_keys`) answers 404 to everyone, even if its R2 delete failed. */
 export async function footageKeyFor(database: D1Database, viewer: FootageViewer, id: string): Promise<string | undefined> {
+  const key = await viewableKey(database, viewer, id);
+  return key && !(await deletedKeys(database, [key])).size ? key : undefined;
+}
+async function viewableKey(database: D1Database, viewer: FootageViewer, id: string): Promise<string | undefined> {
   if (!isFootageId(id)) return undefined;
   if (viewer.kind === "player") {
     // Never a CapCut zip (plan 0094). A final video under `edits/` only through its `final` row of the player's own video, and only once it passed the admin's check.
@@ -115,8 +125,12 @@ export async function footageKeyFor(database: D1Database, viewer: FootageViewer,
   // A held player's files stay closed to staff until Funds received (review round 5, item 2).
   const row = await database.prepare(`SELECT f.file_key, v.assigned_editor_id FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE f.file_key LIKE ? AND f.url = ? AND ${notHeldSql("v.ghl_contact_id")} LIMIT 1`)
     .bind(`videos/%/${id}`, FOOTAGE_FILE_PATH + id).first<{ file_key: string; assigned_editor_id: string | null }>();
-  if (!row || (viewer.kind === "editor" && row.assigned_editor_id !== viewer.id)) return undefined;
-  return row.file_key;
+  if (row) return viewer.kind === "editor" && row.assigned_editor_id !== viewer.id ? undefined : row.file_key;
+  // Issue #230: a player's extra clips (sent for a club feedback card) open for admins only.
+  if (viewer.kind !== "admin") return undefined;
+  const extra = await database.prepare(`SELECT file_key FROM player_extra_clips WHERE file_key LIKE ? AND url = ? AND ${notHeldSql("contact_id")} LIMIT 1`)
+    .bind(`videos/%/${id}`, FOOTAGE_FILE_PATH + id).first<{ file_key: string }>();
+  return extra?.file_key;
 }
 
 /** The object, inline, with its stored type; a single `Range` is answered with 206 so a video can seek. */

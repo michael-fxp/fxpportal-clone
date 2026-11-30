@@ -3,10 +3,9 @@ import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runti
 import { envValue } from "./runtime-env";
 import { newFlowEnabled } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
-import { createWelcomePdf } from "./welcome-pdf";
 import { createLetterPdf } from "./letter-pdf";
 import { ghlConfig } from "./ghl";
-import { supportWhatsappUrl } from "@/lib/email-layout";
+import { supportWhatsappUrl } from "@/lib/whatsapp";
 import { zohoProvider } from "./zoho-books";
 import { airwallexSource, fakeSource } from "./fx-rates";
 import type { FxSource } from "./fx-rates";
@@ -14,7 +13,8 @@ import { appEnvironment } from "./environment";
 
 /**
  * The Worker's settings for the new payment flow (plan 0108). The mailer is the one every email goes through, so the mail guard applies (outside production only the Resend test inbox).
- * The Welcome Pack comes from the welcome-pdf Worker (service binding WELCOME_PDF). A settings problem can only cost an email, never a save.
+ * The Acceptance Letter PDF comes from the welcome-pdf Worker (service binding WELCOME_PDF); issue #307: the Welcome Pack is the admin's upload (welcome-pack.ts), read from
+ * PORTAL_FILES, not that Worker's /generate. A settings problem can only cost an email, never a save.
  */
 export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<FlowDeps> {
   const [{ env, ctx }, mailer, context, base, contact, zone, whatsapp] = await Promise.all([
@@ -23,8 +23,7 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
   ]);
   const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
   return {
-    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila", whatsappUrl: supportWhatsappUrl(whatsapp), // Issue #177 email footer; issue #180 payment screen "Message us".
-    welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name),
+    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila", whatsappUrl: supportWhatsappUrl(whatsapp), // Issue #180: the payment screen's "Message us" (issue #337: no longer in the emails).
     // Issue #152: the Acceptance Letter from the same Worker (POST /letter), as bytes.
     letterPdf: values => createLetterPdf(worker, values),
     defer: work => ctx.waitUntil(work),
@@ -33,9 +32,11 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
     // Plan 0109: the switch as it stands (D1 setting or env); off, no parent account is made.
     flowEnabled: () => flowEnabled(env.DB as D1Database),
     // Issue #176: Zoho Books for the Confirmed Payment Invoices. Without credentials, or read-only (always on staging), the invoices wait and the job retries.
-    invoices: zohoProvider,
+    invoices: () => zohoProvider(),
     // Issue #175: the Airwallex rates, taken again when an expired offer is reopened.
     fx: await fxSource(),
+    // Issue #225: the Acceptance Letter's sender and BCC (plain settings, not secrets). Without LETTER_MAIL_FROM the mailer's RESEND_MAIL_FROM sends it; without LETTER_MAIL_BCC there is no BCC.
+    letterMail: { from: await envValue("LETTER_MAIL_FROM").catch(() => undefined), bcc: await envValue("LETTER_MAIL_BCC").catch(() => undefined) },
   };
 }
 
@@ -59,4 +60,9 @@ export async function flowEnabled(database: D1Database): Promise<boolean> {
 export async function sessionUser(request: Request) {
   const { getAuth } = await import("./auth");
   return (await (await getAuth()).api.getSession({ headers: request.headers }))?.user ?? null;
+}
+/** Issue #270: the signed-in parent of a parent-only route (/api/parent/...). Every other route uses `sessionUser`, which sees no session for a parent. */
+export async function parentSessionUser(request: Request) {
+  const { getAuth } = await import("./auth");
+  return (await (await getAuth()).api.getSession({ headers: request.headers, allowParent: true }))?.user ?? null;
 }

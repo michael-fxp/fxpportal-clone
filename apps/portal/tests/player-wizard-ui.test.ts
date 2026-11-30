@@ -114,7 +114,7 @@ test("onboarding approved: steps 2 and 3 open, 4 and 5 locked; step 1 is done, r
   assert.doesNotMatch(html, /Your CV<\/h3>|ds-wizard-panel__eyebrow/);
   const first = view({ onboarding: "approved", cv: null, video: null }, "onboarding");
   assert.match(first, /<dt>Registration<\/dt><dd>Approved<\/dd>/);
-  assert.match(first, /ds-wizard-panel__action"><button[^>]*>Continue<\/button>/);
+  assert.match(first, /ds-wizard-panel__action"><button[^>]*><svg [^>]*class="ds-icon-motion ds-icon-motion--nudge"[^]*?<\/svg>Continue<\/button>/); // issue #300: the nudge icon
   assert.doesNotMatch(first, /Pay and upload/);
 });
 
@@ -182,7 +182,7 @@ test("owner, 18 Nov: the player sidebar's steps are numbered, Continue keeps the
   const sidebar = view({ onboarding: "approved", cv: null, video: null }, "onboarding").slice(wizard.length);
   assert.deepEqual([...sidebar.matchAll(/<span class="ds-step-list__number">(\d)(?:<!-- -->)?\. <\/span>([^<]+)/g)].map(match => `${match[1]}. ${match[2]}`),
     ["1. Payment & approval", "2. CV upload", "3. Video highlights", "4. Shortlist", "5. Opportunities"].map(text => text.replace("&", "&amp;")));
-  assert.match(wizard, /ds-wizard-panel__action"><button class="btn btn-primary" type="button">Continue<\/button>/, "a default button, not the large one");
+  assert.match(wizard, /ds-wizard-panel__action"><button class="btn btn-primary" type="button"><svg [^>]*class="ds-icon-motion ds-icon-motion--nudge"[^]*?<\/svg>Continue<\/button>/, "a default button, not the large one (issue #300: with the nudge icon)");
   assert.doesNotMatch(css("../../shared/design-system/src/styles/wizard-layout.css"), /\.ds-wizard-panel__action>[^{]*\{width:100%/, "no rule stretches Continue");
   assert.match(css("../src/components/portal-shell.tsx"), /inset=\{user\.key === "player"\}/, "only players get the inset card");
   assert.match(css("../src/components/player-sidebar-steps.tsx"), /<StepList variant="sidebar" numbered /, "the portal's sidebar list is the numbered one rendered above");
@@ -198,6 +198,6 @@ test("owner, 18 Nov: no visible Done badge, title or description on any step (th
   }
   const first = renderToStaticMarkup(createElement(PlayerWizardView, { detail, steps, selected: "onboarding", onSelect: () => undefined }));
   assert.match(first, /ds-wizard-panel--wide/);
-  assert.match(first, /<section class="[^"]*onboarding-step__main[^"]*"><dl class="player-info">[^]*<\/dl><\/section><\/div><div class="ds-wizard-panel__action"><button[^>]*>Continue/, "the rows in one card, Continue under it");
+  assert.match(first, /<section class="[^"]*onboarding-step__main[^"]*"><dl class="player-info">[^]*<\/dl><\/section><\/div><div class="ds-wizard-panel__action"><button[^>]*><svg [^]*?<\/svg>Continue/, "the rows in one card, Continue under it");
   assert.match(css("../src/components/player-wizard.tsx"), /useCrumbTitle\(`\$\{steps\.indexOf\(step\) \+ 1\}\. \$\{step\.title\}`\)/, "the step names the last breadcrumb, numbered as in the sidebar");
 });

@@ -1,7 +1,7 @@
-/* Issue #171: the player's own frame. Mobile first (375px), one column; FXP gold #C9A050 on dark #091418.
-   Premium and flat: no gradients. 16px side margins, solid surfaces that step up in tone (page, card, row), 16px card and 12px control corners,
+/* Issue #171, restyled by issue #300: the player's own frame. Mobile first (375px), one column; premium black and gold: matte gold #C6A05A on warm near-black #0A0908.
+   Gradients only in the named brushed-gold and glass recipes (player-theme.css and the --brush/--grain tokens here). 16px side margins, glass cards over the warm page, 20px card and 12px control corners,
    hairline separators (decorative; controls, markers and connectors use --control-line, 3:1), spacing from the --space-* scale (theme.css; --card-pad/--card-gap, one step down in compact), semibold (600) type in a tight scale (24/17/15/13), gold only for the current item, the main action and small accents. */
-.ds-player-shell,.ds-player-menu{--fxp-gold:#c9a050;--fxp-night:#091418;--canvas:#091418;--surface:#0f1e23;--surface-subtle:#14272d;--sidebar:#091418;--ink:#f7f4ec;--text-secondary:#d9d4c7;--muted:#b4b0a6;--line:#24383e;--accent:#c9a050;--action:#c9a050;--pressed:#dcb66b;--focus:#e3c27a;--soft:#c9a050;--gold-surface:#2a2616;--gold-text:#e3c27a;--menu-surface:#14272d;--menu-hover:#1d343b;--raised:#122429;--success:#6bdd9c;--error:#ff9ba8;--error-surface:#352022;--control-line:#69818a;--disabled-ink:#8e9a9d;--tabbar-bg:#0c1a1f;--btn-primary-hover:var(--pressed);--btn-disabled-bg:var(--surface-subtle);--btn-disabled-ink:var(--muted);--btn-disabled-line:var(--control-line);--card-pad:var(--space-4);--card-gap:var(--space-3);--card-radius:20px;--inner-radius:calc(var(--card-radius) - var(--space-2));--control-off:var(--control-line);--tabbar-h:64px;--tabbar-inset:var(--space-3);--tabbar-clear:calc(var(--tabbar-h) + var(--tabbar-inset) + env(safe-area-inset-bottom));--island-space:0px;--tab-current-bg:var(--gold-surface);--glass-tint:#0f1e23;--glass-alpha:.78;--glass-solid:#13252b;--glow-gold:#c9a050;--glow-gold-alpha:.16;--glow-teal:#2f7d80;--glow-teal-alpha:.2;--sheen-alpha:.06;--btn-pressed:var(--menu-hover);color-scheme:dark}
+.ds-player-shell,.ds-player-menu,.ds-player-theme{--ink-0:#0a0908;--ink-1:#121110;--ink-2:#1a1815;--ink-3:#24211d;--fxp-gold:#c6a05a;--fxp-night:#0a0908;--canvas:#0a0908;--surface:#121110;--surface-subtle:#1a1815;--sidebar:#0a0908;--ink:#f3eee5;--text-secondary:#d9d2c6;--muted:#a39b8e;--dim:#8c8478;--line:#2a2622;--hairline-gold:rgba(214,182,118,.16);--accent:#c6a05a;--action:#c6a05a;--pressed:#e3c88f;--focus:#e3c88f;--soft:#c6a05a;--gold-surface:#272117;--gold-text:#e3c88f;--gold-low:#8f7238;--gold-wash:rgba(198,160,90,.08);--menu-surface:#1a1815;--menu-hover:#24211d;--raised:#1a1815;--success:#3dd68c;--success-surface:#17291f;--positive:#3dd68c;--positive-wash:rgba(61,214,140,.12);--error:#ff5b4a;--error-surface:#2e1a17;--urgent:#ff5b4a;--urgent-wash:rgba(255,91,74,.12);--control-line:#7a7268;--disabled-ink:#9a9286;--tabbar-bg:#121110;--btn-primary-hover:var(--pressed);--btn-disabled-bg:var(--surface-subtle);--btn-disabled-ink:var(--muted);--btn-disabled-line:var(--control-line);--card-pad:var(--space-4);--card-gap:var(--space-3);--card-radius:20px;--inner-radius:calc(var(--card-radius) - var(--space-2));--control-off:var(--control-line);--tabbar-h:64px;--tabbar-inset:var(--space-3);--tabbar-clear:calc(var(--tabbar-h) + var(--tabbar-inset) + env(safe-area-inset-bottom));--island-space:0px;--tab-current-bg:var(--gold-surface);--glass-tint:#14120f;--glass-rgb:20 18 15;--glass-alpha:.72;--glass-solid:#171512;--glass-edge:rgb(255 236 200 / .09);--glass-top:rgb(255 240 215 / .07);--glass-shadow:0 2px 8px rgba(0,0,0,.18);--glow-gold:#c6a05a;--glow-gold-alpha:.14;--sheen-alpha:.06;--brush:linear-gradient(135deg,#e3c88f 0%,#c6a05a 42%,#a8843f 100%);--brush-rim:linear-gradient(180deg,#f0ddb0,#8a6a2e);--brush-hi:#e3c88f;--brush-mid:#c6a05a;--brush-lo:#a8843f;--brush-ink:#2a1f08;--grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 .92  0 0 0 0 .8  0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");--btn-pressed:var(--menu-hover);color-scheme:dark}
 .ds-player-shell{min-width:0;max-width:100vw;overflow-x:clip;min-height:100dvh;background:var(--fxp-night);color:var(--ink);font-size:16px;line-height:1.5;display:flex;flex-direction:column}
 .ds-player-shell__skip{position:absolute;left:-9999px}.ds-player-shell__skip:focus{left:var(--space-3);top:var(--space-3);z-index:30;padding:var(--space-2) var(--space-4);background:var(--fxp-gold);color:var(--fxp-night);border-radius:8px}
 /* Top bar: three cells, the outer two the same width, so the logo sits in the true centre; the bell on the right in a squircle, the left cell empty. */
@@ -45,12 +45,12 @@
 /* In the card the next-step row is flat: no edge or shadow of its own, a hover tone only. */
 .ds-player-card .ds-next-card{min-height:56px;padding:var(--space-2);margin:0 calc(-1 * var(--space-2));width:calc(100% + 2 * var(--space-2));border-radius:var(--inner-radius);background:transparent;box-shadow:none}
 .ds-player-card button.ds-next-card:hover{background:var(--surface-subtle)}
-/* The wide next-step card: a flat card, a solid gold icon tile, a hairline edge and a soft shadow for lift. */
+/* The wide next-step card: a flat card, an outlined gold icon tile (issue #300: one solid-gold element per screen, the main action), a hairline edge and a soft shadow for lift. */
 .ds-next-card{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:72px;padding:var(--space-4);border:0;border-radius:var(--card-radius,16px);text-align:left;color:var(--ink);font:inherit;
   background:var(--surface);box-shadow:inset 0 0 0 1px var(--line),0 8px 24px rgba(0,0,0,.28)}
 button.ds-next-card{cursor:pointer}button.ds-next-card:hover{background:var(--surface-subtle)}
 .ds-next-card:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.ds-next-card__icon{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border-radius:var(--inner-radius,12px);background:var(--fxp-gold);color:var(--fxp-night)}
+.ds-next-card__icon{display:inline-grid;place-items:center;flex:none;width:44px;height:44px;border-radius:var(--inner-radius,12px);background:var(--gold-surface,#272117);color:var(--gold-text,#e3c88f);box-shadow:inset 0 0 0 1px var(--accent,#c6a05a)}
 .ds-next-card__text{display:grid;min-width:0;flex:1}
 .ds-next-card__eyebrow{font-size:13px;color:var(--text-secondary)}
 .ds-next-card__title{font-size:17px;font-weight:600;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -95,8 +95,8 @@ button.ds-next-card{cursor:pointer}button.ds-next-card:hover{background:var(--su
 /* Currency tabs: inactive labels in --muted (beats the light-root #545d6e rule), the selected pill marked by a 2px inset accent edge (the pill alone is 1.10:1 on the strip). */
 .ds-player-shell[data-theme] .tabs .tab:not([aria-selected=true]){color:var(--muted)}
 .ds-player-shell[data-theme] .tabs .tab[aria-selected=true]{box-shadow:inset 0 0 0 2px var(--accent)}
-/* Current ProgressSteps marker in the shell: a solid accent fill, a dark numeral, no halo. */
-.ds-player-shell .progress-step--current .progress-step__marker{border-color:var(--accent);background:var(--accent);color:var(--fxp-night);box-shadow:none}
+/* Current ProgressSteps marker in the shell (issue #300): outlined, not filled: a 1.5px accent ring on a gold wash, the numeral in gold highlight, no halo. Done markers are brushed (player-theme.css). */
+.ds-player-shell .progress-step--current .progress-step__marker{border-color:var(--accent);background:var(--gold-surface);color:var(--gold-text);box-shadow:none}
 /* Narrow ProgressSteps in the shell: rows on the scale (staff keep 18px and 3px). */
 @media(max-width:760px){.ds-player-shell .progress-steps:not(.progress-steps--compact){gap:var(--space-4)}.ds-player-shell .progress-steps:not(.progress-steps--compact) .progress-step__text{padding-top:var(--space-1)}}
 .ds-player-shell .progress-steps--vertical{gap:var(--space-4)}.ds-player-shell .progress-steps--vertical .progress-step__text{padding-top:var(--space-1)}
@@ -127,7 +127,7 @@ button.ds-next-card{cursor:pointer}button.ds-next-card:hover{background:var(--su
 .ds-player-tabs__items{display:flex;gap:var(--space-1);margin:0;padding:0;list-style:none}
 .ds-player-tabs__items>li{flex:1 1 auto;display:flex;min-width:0}
 .ds-player-tabs__tab{display:inline-grid;justify-items:center;align-content:center;gap:var(--space-1);flex:1;min-width:76px;min-height:44px;height:calc(var(--tabbar-h) - 2 * var(--space-1));padding:0 var(--space-2);border-radius:var(--inner-radius);color:var(--muted);font-size:12px;font-weight:500;letter-spacing:.01em;text-decoration:none;white-space:nowrap}
-.ds-player-tabs__tab[aria-current=page]{color:var(--fxp-gold);background:var(--tab-current-bg)}
+.ds-player-tabs__tab[aria-current=page]{color:var(--gold-text);background:var(--tab-current-bg)}
 .ds-player-tabs__tab:hover:not([aria-current=page]){background:var(--menu-hover);color:var(--ink)}
 .ds-player-tabs__tab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 /* The one main action: pinned to the bottom of the screen on a phone, above the tab island; its strip runs behind the island so no content shows between them. The wizard's Continue is a main action too. */
@@ -214,12 +214,12 @@ button.ds-next-card{cursor:pointer}button.ds-next-card:hover{background:var(--su
 .ds-player-shell :is(.ds-readiness,.ds-prep){padding:var(--space-4)}
 /* Review 8/10 (#171). Portaled layers: PlayerShell's portal theme puts `.ds-player-menu` and data-theme=dark on every dialog, list, popover and tooltip opened in the shell.
    A dialog takes the player surface; its edges use the 3:1 control line, as the shell's inputs do. (0,3,0) beats `.modal` and `[data-theme=dark] .modal` (0,2,0). */
-.modal.ds-player-menu[data-theme]{--line:var(--control-line);--muted:#b4b0a6;--text-secondary:#d9d4c7;background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line),0 24px 64px #0009}
+.modal.ds-player-menu[data-theme]{--line:var(--control-line);--muted:#a39b8e;--text-secondary:#d9d2c6;background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line),0 24px 64px #0009}
 .modal.ds-player-menu[data-theme] .modal__close:hover{background:var(--menu-hover);color:var(--ink)}
 .ds-player-menu[data-theme] :is(button,.fxp-button,a.fxp-button,[role=tab],select,input:not([type=checkbox]):not([type=radio])){min-height:44px}
 /* Tone icons in the portaled bell card (light root too): the dark tone pairs. (0,3,0) beats review.css (0,1,0) and its dark rules (0,2,0). */
 .ds-player-menu .fxp-notices__icon.fxp-notices__icon--neutral{--tone-bg:var(--surface-subtle);--tone-fg:var(--text-secondary);--tone-line:var(--muted)}
-.ds-player-menu .fxp-notices__icon.fxp-notices__icon--success{--tone-bg:#17382a;--tone-fg:#91e7b5;--tone-line:#2d6b4d}
+.ds-player-menu .fxp-notices__icon.fxp-notices__icon--success{--tone-bg:var(--success-surface);--tone-fg:var(--positive);--tone-line:var(--positive)}
 .ds-player-menu .fxp-notices__icon.fxp-notices__icon--warning{--tone-bg:var(--gold-surface);--tone-fg:var(--gold-text);--tone-line:var(--soft)}
 .ds-player-menu .fxp-notices__icon.fxp-notices__icon--danger{--tone-bg:var(--error-surface);--tone-fg:var(--error);--tone-line:var(--error)}
 .ds-player-menu .fxp-notices__icon.fxp-notices__icon--info{--tone-bg:#17294a;--tone-fg:#9dc2f5;--tone-line:#3b6fbf}
@@ -267,9 +267,10 @@ button.ds-next-card{cursor:pointer}button.ds-next-card:hover{background:var(--su
 /* Focus: every focusable element in the player flow uses the player --focus colour, not the base #64646d (2.91:1). Colour only, so each control keeps its own offset and any outline:none rule stays in force. */
 .ds-player-shell :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible,.ds-player-menu :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline-color:var(--focus)}
 .ds-player-shell :is(.pay-review__change,.pay-review__file):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-/* Notification sound switch: a 3:1 off track on any root theme, a gold on track with a night thumb, full opacity while saving. */
+/* Notification sound switch: a 3:1 off track on any root theme, full opacity while saving. On (issue #300, one solid gold per screen): the selection rule, a gold-surface wash with a 2px gold edge
+   and a gold-highlight thumb, not a solid gold fill; the thumb's side and the 2px edge mark the state, not colour alone. */
 .ds-player-shell .ds-switch:not([aria-checked=true]){background:var(--control-off)}
-.ds-player-shell .ds-switch[aria-checked=true]{background:var(--action)}.ds-player-shell .ds-switch[aria-checked=true]>span{background:var(--fxp-night)}
+.ds-player-shell .ds-switch[aria-checked=true]{background:var(--gold-surface);box-shadow:inset 0 0 0 2px var(--accent)}.ds-player-shell .ds-switch[aria-checked=true]>span{background:var(--gold-text)}
 .ds-player-shell .ds-switch:disabled{opacity:1}
 /* Disabled PDF zoom buttons: a readable disabled colour, not opacity. */
 .modal.ds-player-menu .ds-pdf-modal__tool:disabled{opacity:1;color:var(--disabled-ink);background:var(--surface-subtle);border-color:var(--control-line)}

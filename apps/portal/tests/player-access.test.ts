@@ -32,8 +32,8 @@ test.after(() => { globalThis.fetch = realFetch; });
 const PUBLIC = [/^auth\//, /^health\//, /^pay\//, /^webhooks\/ghl\/contact-sync\//, /^cv-generator\//];
 /** The cron entries (the nightly sync, plan 0083 PR C; the payment jobs, plan 0108): no session at all, their only credential is the shared secret in x-fxp-cron, so anyone without it (a player included) gets 401. Tested in player-sync-api and payment-flow-cron. */
 const MACHINE = [/^players\/sync\/cron\//, /^payment-flow\/cron\//];
-/** The routes a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role) their own guardian (plan 0073, tested in player-guardian-api), their own video (plan 0076, tested in player-video-api) and their own CV (plan 0075, tested in player-cv-api) and their own terms and payment screen (plan 0108, tested in payment-flow-api) and their own Steps 1 to 5 tasks (plan 0108, tested in payment-flow-review-fixes) and their own contacts card's WhatsApp tap log (issue #181, tested in player-contacts). */
-const OWN_ACCOUNT = [/^sign-in-sessions\//, /^player\/payment\//, /^player\/guardian\//, /^player\/video/, /^player\/cv\//, /^player\/tasks\//, /^player\/invoice-details\//, /^player\/contacts\//, /^notifications\//];
+/** The routes a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role) their own guardian (plan 0073, tested in player-guardian-api), their own video (plan 0076, tested in player-video-api) and their own CV (plan 0075, tested in player-cv-api) and their own terms and payment screen (plan 0108, tested in payment-flow-api) and their own Steps 1 to 5 tasks (plan 0108, tested in payment-flow-review-fixes) and their own contacts card's WhatsApp tap log (issue #181, tested in player-contacts) and their own stored Acceptance Letter (issue #225) and their own extra clips for a club feedback card (issue #230, tested in market) and their own opportunity requests (issue #231, tested in opportunity-requests) and their own message thread with the FXP team (issue #266, tested in messages) and their own privacy data export and deletion request (issue #279) and their own settle date (issue #297, tested in shortlist), their own check-in (issue #265, tested in checkins). */
+const OWN_ACCOUNT = [/^player\/check-in\//, /^player\/letter\//, /^player\/market\//, /^player\/opportunities\//, /^sign-in-sessions\//, /^player\/payment\//, /^player\/guardian\//, /^player\/video/, /^player\/cv\//, /^player\/tasks\//, /^player\/invoice-details\//, /^player\/contacts\//, /^player\/invoices\//, /^player\/membership\//, /^player\/messages\//, /^player\/privacy\//, /^player\/window\//, /^player\/settle-date\//, /^notifications\//];
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, run: () => Promise<T>) {
@@ -96,8 +96,10 @@ test("a player gets 403 from every API route that is not public, whatever the me
               ? new Request(`${ORIGIN}${route.path}`, { method, headers: { host: "portal.test", origin: ORIGIN, cookie, "content-type": "multipart/form-data; boundary=x", "content-length": "5" }, body: "--x--" })
               : request(route.path, { method, cookie, body }),
             { params: Promise.resolve(idParams) });
-          assert.equal((await call(player)).status, route.key === "onboarding/player-credentials/" ? 404 : 403, `player: ${method} ${route.path}`);
-          assert.ok((route.key === "onboarding/player-credentials/" ? [404] : [401, 403]).includes((await call("")).status), `signed out: ${method} ${route.path}`);
+          // Issue #307: a stored Welcome Pack version answers 404 to anyone but an admin, like the staging credentials. Issue #329: the GHL sync switch is 404 off staging (this run is local).
+          const hidden = route.key === "onboarding/player-credentials/" || route.key === "welcome-pack/[id]/" || route.key === "settings/ghl-sync/";
+          assert.equal((await call(player)).status, hidden ? 404 : 403, `player: ${method} ${route.path}`);
+          assert.ok((hidden ? [404] : [401, 403]).includes((await call("")).status), `signed out: ${method} ${route.path}`);
         }
       }
       // The own-account route works for a player and shows only that account's rows.
@@ -149,25 +151,28 @@ test("the Welcome PDF route is public like /pay and /accept-invite: a signed-in 
   } finally { await proxy.dispose(); }
 });
 
-test("CV Review (plan 0075) is admins only: anyone else is redirected to /forbidden before anything is read, and the sidebar item is an admin's", () => {
-  const rule = 'if (current?.user.role !== "admin") redirect("/forbidden");';
+test("CV Review (plan 0075) is for admins and, since issue #274, Creatives staff: anyone else is redirected to /forbidden before anything is read; the sidebar item follows", () => {
+  const rule = 'if (!current || !can(current.user, "cv.review")) redirect("/forbidden");';
   for (const [file, read] of [["src/app/(app)/cv-review/page.tsx", "listCvQueue("], ["src/app/(app)/cv-review/[id]/page.tsx", "loadReview("]] as const) {
     const page = readFileSync(resolve(file), "utf8");
     assert.ok(page.includes(rule), file); assert.ok(page.indexOf(rule, page.indexOf("export default")) < page.indexOf(read, page.indexOf("export default")), `${file}: the check runs first`);
-    if (page.includes("generateMetadata")) assert.match(page, /generateMetadata[^\n]*\n  if \(\(await session\(\)\)\?\.user\.role !== "admin"\) return \{\};/, `${file}: the title reads nothing for non-admins`);
+    if (page.includes("generateMetadata")) assert.match(page, /generateMetadata[^\n]*\n  if \(!can\(\(await session\(\)\)\?\.user, "cv\.review"\)\) return \{\};/, `${file}: the title reads nothing for anyone refused`);
   }
-  const labels = (role: string) => buildNav({ role, hubs: ["recruitment", "creatives"] }).flatMap(group => group.items.map(item => item.label));
-  assert.ok(labels("admin").includes("CV Review"));
-  for (const role of ["staff", "closer", "player"]) assert.ok(!labels(role).includes("CV Review"), role);
+  const labels = (role: string, hubs: string[]) => buildNav({ role, hubs }).flatMap(group => group.items.map(item => item.label));
+  assert.ok(labels("admin", []).includes("CV Review"));
+  assert.ok(labels("staff", ["creatives"]).includes("CV Review"), "issue #274: Creatives staff");
+  assert.ok(!labels("staff", ["recruitment", "highlight_editors", "administration"]).includes("CV Review"), "staff without Creatives");
+  for (const role of ["closer", "player"]) assert.ok(!labels(role, ["recruitment", "creatives"]).includes("CV Review"), role);
 });
 
-test("Player Detail (plan 0068) has the Players page's own access rule: anyone but an admin is redirected to /forbidden before anything is loaded", () => {
-  const rule = 'if (current?.user.role !== "admin") redirect("/forbidden");';
+test("Player Detail (plan 0068): admins, and since issue #274 Recruitment or Creatives staff (their cards only); anyone else is redirected to /forbidden before anything is loaded", () => {
   const list = readFileSync(resolve("src/app/(app)/players/page.tsx"), "utf8"), detail = readFileSync(resolve("src/app/(app)/players/[id]/page.tsx"), "utf8");
-  assert.ok(list.includes(rule), "the list page still uses the rule");
-  assert.ok(detail.includes(rule), "the detail page uses the same rule");
+  assert.ok(list.includes('if (!current || !can(current.user, "players.list")) redirect("/forbidden");'), "the list page stays admin-only");
+  const rule = 'if (!current || !can(current.user, "players.detail")) redirect("/forbidden");';
+  assert.ok(detail.includes(rule), "the detail page uses players.detail");
   const page = detail.indexOf("export default");
   assert.ok(detail.indexOf(rule, page) < detail.indexOf("loadDetail(", page), "the check runs before GHL or D1 is read");
-  assert.match(detail, /generateMetadata[^\n]*\n  if \(\(await session\(\)\)\?\.user\.role !== "admin"\) return \{\};/, "the title reads nothing for non-admins");
+  assert.match(detail, /generateMetadata[^\n]*\n  if \(!can\(\(await session\(\)\)\?\.user, "players\.detail"\)\) return \{\};/, "the title reads nothing for anyone refused");
   assert.match(detail, /if \(!detail\) notFound\(\);/, "an unknown ID is the not-found page");
+  assert.ok(detail.indexOf("if (!full) return") < detail.indexOf("<PlayerDetail "), "staff never get the full Player Detail");
 });

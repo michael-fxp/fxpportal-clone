@@ -1,3 +1,4 @@
+import { WA_FIELDS, isContactRead, seedContact } from "./whatsapp-ghl-fake";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
@@ -63,13 +64,14 @@ test("round 7 item 1: a GHL settings failure in production leaves the player unl
     const id = sub("awaiting_payment"), calls: string[] = [];
     await resetActivation(database, id); await unlink(database, id);
     const broken: FlowDeps = { ...flow, ghl: async () => { throw new Error("Player data is not configured."); } };
-    assert.equal(await quietly(() => activatePlan(broken, id)), "failed");
+    assert.equal(await quietly(() => activatePlan(broken, id)), "failed_whatsapp", "issue #155: only the WhatsApp step failed");
     assert.equal(await contactOf(database, id), null, "no portal-only contact made");
     assert.deepEqual((await whatsappResults(database, id)).map(row => row.result), ["failed"], "failed, not stubbed");
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input)); calls.push(`${(init?.method ?? "GET").toUpperCase()} ${url.pathname}`);
-      if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [] });
+      if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: WA_FIELDS });
       if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-7" } });
+      if (isContactRead(url, init)) return seedContact("ghl-7", "awaiting_payment");
       return Response.json({});
     }) as typeof fetch;
     const restored: FlowDeps = { ...flow, ghl: async () => ({ token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" }) };
@@ -125,8 +127,10 @@ test("round 7 item 3: the no_contact give-up counts from the first no_contact tr
     assert.equal(await col("awaiting_payment", "activation_failed_at"), null);
     setClock(NOW + 23 * HOUR); await quietly(() => runPaymentJobs(down));
     assert.equal(await col("awaiting_payment", "activation_failed_at"), null, "under 24 hours since the first try");
+    // Issue #155, item 2: only the WhatsApp step is open: it is given up and the setup completes.
     setClock(NOW + 25 * HOUR); await quietly(() => runPaymentJobs(down));
-    assert.ok(await col("awaiting_payment", "activation_failed_at"));
+    assert.equal(await col("awaiting_payment", "activation_failed_at"), null);
+    assert.ok(await col("awaiting_payment", "activated_at"));
   } finally { resetFieldCache(); await proxy.dispose(); }
 });
 

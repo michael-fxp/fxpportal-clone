@@ -3,12 +3,14 @@ import type { InvoiceStatus, VatState } from "@/lib/invoice";
 import { PLAN_STATUS_LABEL, countryName, isPlanStatus, packageLabel, withSign } from "@/lib/payment-plan";
 import { invoiceMail } from "@/lib/payment-flow-mail";
 import { pdfBase64 } from "./acceptance-letter";
-import { loadPlan, nameOf, record, reviewerGate, sendLoggedResult } from "./payment-flow";
+import { loadPlan, nameOf, playerPlan, record, reviewerGate, sendLoggedResult } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { requireSameOrigin } from "./security";
 import { audit } from "./users";
 import { ZohoError } from "./zoho-books";
 import type { InvoiceProvider } from "./zoho-books";
+import { can } from "@/lib/permissions";
+import { canWithSettings } from "./permissions";
 
 /**
  * The Confirmed Payment Invoices (issue #176). Every confirmed receipt of a new-flow plan (a recorded, not voided `plan_payments` row; the first payment once Funds received is
@@ -19,6 +21,8 @@ import type { InvoiceProvider } from "./zoho-books";
  * A row is claimed (status `issuing`, a random claim) before any call; every write checks the claim, so two runs never issue the same row. A claim older than the lease is taken
  * over. A failure marks it `failed`; the scheduled job retries it up to INVOICE_MAX_ATTEMPTS, then the funds reviewers are told once. Without Zoho credentials the rows stay
  * `ready` and the job retries later (decision Q5); this never blocks the player's unlock. Logs carry an event name only.
+ * Issue #217: all of this runs only with ZOHO_BOOKS_ENABLED=true. Off (the default), no row is made and nothing is called.
+ * The rows come from `plan_payments`, so turning it on picks up the receipts confirmed while it was off (receipts before migration 0046 stay out, `no_invoice`).
  */
 export const INVOICE_MAX_ATTEMPTS = 5;
 const LEASE_MS = 10 * 60_000;
@@ -58,13 +62,16 @@ export async function syncInvoices(database: D1Database, at: string, submissionI
 export async function processInvoices(deps: FlowDeps, submissionId?: string): Promise<number> {
   try {
     const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), lease = iso(nowMs - LEASE_MS);
+    // Issue #217: with ZOHO_BOOKS_ENABLED off, nothing at all: no invoice row, no Zoho call, no retry, no report. The invoice details are still collected (invoice-details.ts).
+    const provider = deps.invoices ? await deps.invoices().catch(() => "unconfigured" as const) : "unconfigured";
+    if (provider === "disabled") return 0;
     await syncInvoices(database, at, submissionId);
     const { results } = await database.prepare(`SELECT payment_id FROM plan_invoices WHERE ${CLAIMABLE}${submissionId ? " AND submission_id = ?" : ""} ORDER BY attempts, created_at, payment_id LIMIT 20`)
       .bind(INVOICE_MAX_ATTEMPTS, lease, ...(submissionId ? [submissionId] : [])).all<{ payment_id: string }>();
     let issued = 0;
     if (results.length) {
-      const provider = deps.invoices ? await deps.invoices().catch(() => "unconfigured" as const) : "unconfigured";
-      if (provider === "unconfigured" || provider === "read_only") log(provider === "read_only" ? "zoho_read_only" : "zoho_unconfigured");
+      // Switch on but no usable credentials: the rows wait unclaimed (no try is used up) and each run logs it; they are issued once the settings are there.
+      if (provider === "unconfigured" || provider === "read_only") log(provider === "read_only" ? "zoho_read_only" : "zoho_enabled_unconfigured");
       else for (const row of results) if (await issueInvoice(deps, provider, row.payment_id, nowMs)) issued++;
     }
     await reportGivenUp(deps, at);
@@ -128,7 +135,7 @@ async function issueInvoice(deps: FlowDeps, provider: InvoiceProvider, paymentId
         if (!object) throw new ZohoError("pdf_missing");
         bytes = new Uint8Array(await object.arrayBuffer());
       }
-      const mail = invoiceMail({ to: details.email, name: details.legal_name, invoiceNumber: number, amount: withSign(row.amount_minor / 100, row.currency), baseUrl: deps.baseUrl, attachment: { filename: invoiceFileName(number), content: pdfBase64(bytes) }, whatsappUrl: deps.whatsappUrl });
+      const mail = invoiceMail({ to: details.email, name: details.legal_name, invoiceNumber: number, amount: withSign(row.amount_minor / 100, row.currency), baseUrl: deps.baseUrl, attachment: { filename: invoiceFileName(number), content: pdfBase64(bytes) } });
       const recipient = details.email === plan.player_email.trim().toLowerCase() ? "player" : "payer";
       const sent = await sendLoggedResult(deps, submissionId, recipient, mail, "invoice");
       if (sent === "failed") throw new ZohoError("email_failed");
@@ -213,6 +220,43 @@ export async function invoicePdfFile(request: Request, deps: FlowDeps, user: Par
   return new Response(object.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${invoiceFileName(row.invoice_number)}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" } });
 }
 
+/* ---------- The player's own invoices (issue #233) ---------- */
+
+/** The issued invoices (a stored PDF) of one plan, oldest payment first. Callers pass the session's own plan, never one from a URL. */
+export type PlayerInvoiceRow = { payment_id: string; seq: number; invoice_number: string | null; issued_at: string | null };
+export async function playerInvoices(database: D1Database, submissionId: string): Promise<PlayerInvoiceRow[]> {
+  const { results } = await database.prepare("SELECT payment_id, seq, invoice_number, issued_at FROM plan_invoices WHERE submission_id = ? AND pdf_key IS NOT NULL ORDER BY seq, created_at, payment_id")
+    .bind(submissionId).all<PlayerInvoiceRow>();
+  return results;
+}
+
+/**
+ * GET /api/player/invoices/<payment id> (issue #233): the signed-in player's own invoice PDF. The plan comes from the session (`playerPlan`), never from the URL; a payment id of another
+ * player's plan, an invoice without a PDF or an unknown id all answer 404, so the route never tells one from another.
+ */
+export async function playerInvoicePdf(deps: Pick<FlowDeps, "database" | "files">, user: { id: string; role: string; status: string } | null | undefined, paymentId: string): Promise<Response> {
+  if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
+  if (!can(user, "player.self")) return json({ error: "Forbidden." }, 403);
+  if (!ID.test(paymentId)) return json({ error: "Not found." }, 404);
+  try {
+    const plan = await playerPlan(deps.database, user.id);
+    return await planInvoicePdf(deps, plan?.submission_id ?? null, paymentId);
+  } catch { log("player_invoice_failed"); return json({ error: "Your invoice could not be opened. Try again." }, 500); }
+}
+
+/**
+ * One plan's issued invoice PDF, or 404 (no plan, an unknown payment id, a payment of another plan or no stored PDF all answer the same). The caller has already decided which plan
+ * the signed-in account may read: the player's own (above) or, issue #270, a linked child's for a parent (`parentInvoicePdf`). Throws on a read failure; the caller answers 500.
+ */
+export async function planInvoicePdf(deps: Pick<FlowDeps, "database" | "files">, submissionId: string | null, paymentId: string): Promise<Response> {
+  if (!submissionId || !ID.test(paymentId)) return json({ error: "Not found." }, 404);
+  const row = await deps.database.prepare("SELECT pdf_key, invoice_number FROM plan_invoices WHERE payment_id = ? AND submission_id = ? AND pdf_key IS NOT NULL")
+    .bind(paymentId, submissionId).first<{ pdf_key: string; invoice_number: string | null }>();
+  const object = row && deps.files ? await deps.files.get(row.pdf_key) : null;
+  if (!row || !object) return json({ error: "Not found." }, 404);
+  return new Response(object.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${invoiceFileName(row.invoice_number)}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox" } });
+}
+
 /* ---------- VAT reviewer (decision Q6) ---------- */
 
 /** An active admin with the VAT reviewer flag, read from the database on every request. */
@@ -242,7 +286,7 @@ export async function decideVat(request: Request, deps: FlowDeps, user: { id: st
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
     if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
-    if (user.role !== "admin" || user.mustChangePassword || !(await isVatReviewer(deps.database, user.id))) return json({ error: "Only a VAT reviewer can decide VAT." }, 403);
+    if (user.mustChangePassword || !(await canWithSettings(deps.database, user, "vat.review"))) return json({ error: "Only a VAT reviewer can decide VAT." }, 403);
     if (!ID.test(id)) return json({ error: "Registration not found." }, 404);
     const parsed = vatDecisionSchema.safeParse(await request.json().catch(() => undefined));
     if (!parsed.success) return json({ error: parsed.error.issues[0]?.message ?? "Choose VAT or No VAT." }, 400);
@@ -271,7 +315,7 @@ export async function setVatReviewer(request: Request, database: D1Database, act
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
     if (!actor || actor.status !== "active") return json({ error: "Sign in required." }, 401);
-    if (actor.role !== "admin" || actor.mustChangePassword || !(await fundsReviewer(database, actor.id))) return json({ error: "Only a funds reviewer can grant or remove this permission." }, 403);
+    if (actor.mustChangePassword || !(await canWithSettings(database, actor, "funds.review"))) return json({ error: "Only a funds reviewer can grant or remove this permission." }, 403);
     if (actor.id === id) return json({ error: "You cannot change your own VAT reviewer permission. Ask a funds reviewer." }, 403);
     const body = await request.json().catch(() => null) as { enabled?: unknown } | null;
     if (!body || typeof body.enabled !== "boolean" || !ID.test(id)) return json({ error: "Invalid request." }, 400);

@@ -14,6 +14,7 @@ import { requireSameOrigin } from "./security";
 import { withinRateLimit } from "./onboarding";
 import { LEDGER_CURRENCY, LEDGER_TOTAL, loadLedger } from "./payments-ledger";
 import { newFlowSummary } from "./new-flow-summary";
+import { can } from "@/lib/permissions";
 
 /**
  * Closer Dashboard API (plan 0031): the signed-in closer's players with their approval status and balance, and one player's read-only summary.
@@ -97,7 +98,7 @@ export async function listCloserPlayers(request: Request, deps: CloserDeps) {
   try {
     const denial = await gate(request, deps);
     if (denial instanceof Response) return denial;
-    const { user } = denial, admin = user.role === "admin";
+    const { user } = denial, admin = can(user, "registrations.all");
     const parsed = listQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
     if (!parsed.success) return denied(400, "Invalid request.");
     const { tab, q, closer, page, pageSize } = parsed.data;
@@ -149,7 +150,7 @@ export async function getCloserPlayer(request: Request, deps: CloserDeps, id: st
   try {
     const denial = await gate(request, deps);
     if (denial instanceof Response) return denial;
-    const { user } = denial, admin = user.role === "admin";
+    const { user } = denial, admin = can(user, "registrations.all");
     if (!ID.test(id)) return denied(404, "Player not found.");
     const row = await deps.database.prepare(`SELECT s.id, s.status, s.flow_version, s.ghl_contact_id, s.answers_json, s.submitted_at, s.decided_at, s.decision_reason, s.submitted_by_user_id, s.submitted_by_email, c.name AS closer_name,
         EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) AS replaced

@@ -8,7 +8,7 @@ import { requireSameOrigin } from "@/server/security";
 export async function POST(request: Request) {
   try {
     requireSameOrigin(request);
-    const user = await cvUser(request, "player");
+    const user = await cvUser(request, "player.self");
     return cvAnswer(await chooseCvForm(await ghlConfig(), await db(), user));
   } catch (error) { return cvFailure(error, "player_cv_choice_failed", "Your choice could not be saved. Try again."); }
 }

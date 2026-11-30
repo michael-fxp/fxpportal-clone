@@ -51,7 +51,40 @@
 .ds-result--start .ds-result__action{display:flex;width:auto;margin-top:var(--space-3)}.ds-result--start .ds-result__action>.btn{width:auto}
 .ds-result--start .ds-result__details{margin-top:var(--space-4)}
 .ds-result--start .ds-result__action{display:flex;width:auto;margin-top:var(--space-3)}.ds-result--start .ds-result__action>.btn{width:auto}
+/* Issue #309: PaymentResult `terms`, a short panel between the details and the action (Released: "If reopened" / "Same price, 24 hours") and a line under it.
+   With more than one action (Released: "Request to reopen", then "Speak to the team") the actions wrap with a gap. */
+.ds-result__terms{display:grid;gap:var(--space-3);width:100%;margin-top:var(--space-4);text-align:left}
+.ds-result--start .ds-result__terms{grid-column:1/-1;margin-top:var(--space-3)}
+.ds-result__terms-panel{display:grid;gap:2px;margin:0;padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:12px;background:var(--surface-subtle,var(--surface))}
+.ds-result__terms-label{color:var(--muted);font-size:13px}
+.ds-result__terms-value{color:var(--ink);font-size:14px;font-weight:600}
+.ds-result__terms-note{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.ds-result--start .ds-result__action{flex-wrap:wrap;align-items:flex-start;gap:var(--space-3)}
 /* Issue #171: each detail has its own copy button. */
 .ds-bank__row{align-items:center}
 .ds-bank__amount{display:flex;flex-wrap:wrap;gap:8px 16px}
 .ds-bank__reference-value.ds-copy-value{justify-content:flex-start}
+/* Issue #226: the upgrade offer ("Add window 2 before you pay"). */
+.ds-upgrade{display:grid;gap:var(--space-4);min-width:0}
+.ds-upgrade__head{display:grid;gap:4px}
+.ds-upgrade__eyebrow{color:var(--gold-text);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.ds-upgrade__title{margin:0;color:var(--ink);font-size:22px;font-weight:700;letter-spacing:-.01em;line-height:1.15;text-transform:uppercase}
+.ds-upgrade__steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:6px;margin:0;padding:0;list-style:none}
+.ds-upgrade__step{display:grid;gap:6px;min-width:0}
+.ds-upgrade__step-label{color:var(--muted);font-size:12px}
+.ds-upgrade__bar{position:relative;display:grid;place-items:center;height:40px;border-radius:2px;background:var(--surface-subtle)}
+.ds-upgrade__step:nth-child(2) .ds-upgrade__bar{height:64px}
+.ds-upgrade__step:nth-child(3) .ds-upgrade__bar{height:88px}
+.ds-upgrade__step--covered .ds-upgrade__bar{background:var(--ink)}
+.ds-upgrade__step--open .ds-upgrade__bar{background:transparent;border:1.5px dashed var(--gold-text)}
+.ds-upgrade__step--open .ds-upgrade__step-label{color:var(--gold-text)}
+.ds-upgrade__caption{padding:0 6px;color:var(--gold-text);font-size:12px;text-align:center}
+.ds-upgrade__offer{display:grid;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--gold-text);border-radius:var(--radius);background:var(--gold-surface)}
+.ds-upgrade__offer-title{display:flex;align-items:center;gap:8px;margin:0;color:var(--ink);font-size:16px;font-weight:700;text-transform:uppercase}
+.ds-upgrade__price{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin:0}
+.ds-upgrade__price>strong{color:var(--gold-text);font-size:36px;font-weight:700;letter-spacing:-.02em;line-height:1}
+.ds-upgrade__later{color:var(--muted);font-size:14px}
+.ds-upgrade__line{margin:0;color:var(--text-secondary);font-size:14px}
+.ds-upgrade__deadline{display:flex;align-items:center;gap:6px;margin:0;color:var(--gold-text);font-size:13px;font-weight:600}
+.ds-upgrade__action>*{width:100%}
+.ds-upgrade__note{margin:0;color:var(--muted);font-size:12px;text-align:center}

@@ -4,7 +4,10 @@ import { Button as ButtonPrimitive, buttonVariants } from "./ui/button";
 
 export type ButtonVariant = "primary" | "secondary" | "destructive" | "clear";
 export type ButtonSize = "small" | "medium" | "large";
-type ButtonProps = ComponentProps<"button"> & { variant?: ButtonVariant; size?: ButtonSize; loading?: boolean; /** Decorative Phosphor icon before the text; hidden while `loading`. */ icon?: IconName };
+/** Issue #300: one move of the button icon about every 3.2s, CSS only, styled inside the player frame only and still under reduced motion. zap (lightning, crown), pop (check), fly (paper plane), twinkle (sparkle), nudge (door, arrow), spin (refresh), drop (download). */
+export type ButtonIconMotion = "zap" | "pop" | "fly" | "twinkle" | "nudge" | "spin" | "drop";
+type ButtonProps = ComponentProps<"button"> & { variant?: ButtonVariant; size?: ButtonSize; loading?: boolean; /** Decorative Phosphor icon before the text; hidden while `loading`. */ icon?: IconName;
+  /** Animates `icon` (player frame only, issue #300); ignored without an icon. */ motion?: ButtonIconMotion };
 
 const iconSize: Record<ButtonSize, number> = { small: 14, medium: 16, large: 18 };
 
@@ -14,12 +17,20 @@ export function buttonClass({ variant = "primary", size = "medium", className }:
 }
 
 /** `primary` is filled gold, `secondary` outlined neutral, `destructive` filled red and `clear` has no fill or border until hover. Like a native button it submits its form unless you pass `type="button"`. */
-export function Button({ variant = "primary", size = "medium", loading = false, icon, children, disabled, ...props }: ButtonProps) {
+export function Button({ variant = "primary", size = "medium", loading = false, icon, motion, children, disabled, ...props }: ButtonProps) {
   return (
     <ButtonPrimitive variant={variant} size={size} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
-      {loading ? "Loading…" : <>{icon ? <Icon name={icon} size={iconSize[size]} /> : null}{children}</>}
+      {loading ? "Loading…" : <>{icon ? <Icon name={icon} size={iconSize[size]} className={motion ? `ds-icon-motion ds-icon-motion--${motion}` : undefined} /> : null}{children}</>}
     </ButtonPrimitive>
   );
+}
+
+/**
+ * Issue #300: the decorative, optionally animated icon of a link styled with `buttonClass()` (a link cannot take `Button`'s `icon` prop):
+ * `<Link className={buttonClass()} href="..."><ButtonIcon name="bolt" motion="zap" />Secure my spot</Link>`. The move plays only inside the player frame.
+ */
+export function ButtonIcon({ name, motion, size = "medium" }: { name: IconName; motion?: ButtonIconMotion; size?: ButtonSize }) {
+  return <Icon name={name} size={iconSize[size]} className={motion ? `ds-icon-motion ds-icon-motion--${motion}` : undefined} />;
 }
 
 /** Round, borderless button for a single glyph such as ×. Needs an accessible name. */

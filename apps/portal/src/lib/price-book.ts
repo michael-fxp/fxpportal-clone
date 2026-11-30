@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { amountOk, normalizeAmount } from "./onboarding";
+import { FOREIGN_CURRENCIES, PRICE_MODES } from "./fx";
+import type { PriceMode } from "./fx";
 
 /**
  * The Price Book (issue #174, brief 5.3, 5.4, 6.1). Pure: shared by the admin page, the closer form, the server and the tests. A price list (Main, Declan, Kaz) has one row
@@ -40,6 +42,32 @@ export const priceRowSchema = z.strictObject({
 });
 export type PriceRowInput = z.infer<typeof priceRowSchema>;
 export const assignSchema = z.strictObject({ accountId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), listId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/).nullable() });
+
+/* ---------- Issue #257: live rate or fixed price per currency ---------- */
+
+/** The currencies an admin can switch between live rate and fixed price (every currency FXP receives except EUR). */
+export const FIXED_CURRENCIES = FOREIGN_CURRENCIES;
+export const MODE_OPTIONS = [{ value: "live", label: "Live rate" }, { value: "fixed", label: "Fixed price" }] as const;
+export const modeLabel = (mode: string) => MODE_OPTIONS.find(option => option.value === mode)?.label ?? mode;
+/** One currency's setting as the admin page shows it. */
+export type CurrencyMode = { currency: string; mode: PriceMode; updatedAt: string; updatedBy: string | null };
+/** One row's fixed amounts in one currency (minor units), as the admin page shows them. */
+export type FixedPrice = { rowId: string; currency: string; fullMinor: number; firstMinor: number; secondMinor: number; updatedAt: string; updatedBy: string | null };
+/** "GBP 1,400" or "GBP 1,399.50", like `bookEuro`. */
+export function bookMoney(minor: number, currency: string): string {
+  const units = minor / 100;
+  return `${currency} ${units.toLocaleString("en", { minimumFractionDigits: Number.isInteger(units) ? 0 : 2, maximumFractionDigits: 2 })}`;
+}
+const localMoney = (label: string) => z.string().trim().refine(amountOk, `Enter the ${label} in the currency, for example 1400.`).transform(toMinor);
+const currencyField = z.enum(FIXED_CURRENCIES as unknown as [string, ...string[]], { message: "Choose a currency." });
+/** What the admin sends to switch a currency. */
+export const modeSchema = z.strictObject({ currency: currencyField, mode: z.enum(PRICE_MODES, { message: "Choose Live rate or Fixed price." }) });
+/** What the admin sends to save one row's fixed amounts in one currency. */
+export const fixedPriceSchema = z.strictObject({
+  rowId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/, "Choose a Price Book row."), currency: currencyField,
+  full: localMoney("full price"), first: localMoney("first payment"), second: localMoney("second payment"),
+});
+export type FixedPriceInput = z.infer<typeof fixedPriceSchema>;
 
 /** The rows a closer form shows for one program: active, on the closer's list. */
 export const rowsFor = (rows: readonly PriceRow[], program?: string) => rows.filter(row => !row.archived && (!program || row.program === program));

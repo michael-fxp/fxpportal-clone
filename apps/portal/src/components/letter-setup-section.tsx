@@ -5,7 +5,7 @@ import { DEFAULT_PATHWAY, LETTER_LIMITS, NO_CASE_STUDY, ROUTES, zoneOptions } fr
 import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { LEVEL_OPTIONS, pathwayText, suggestRoute } from "@/lib/registration";
-import { GOAL_MOVES, GOAL_PURPOSES, MAX_PURPOSES, MAX_STRUGGLES, OPEN_TO_ANYWHERE, OTHER, OTHER_MAX, STRUGGLES, TARGET_REGIONS, joinKeys, keyList, toggleRegion } from "@/lib/player-goals";
+import { GOAL_MOVES, GOAL_PURPOSES, LETTER_STRUGGLES, MAX_PURPOSES, OTHER, OTHER_MAX, KNOWN_STRUGGLES, STRUGGLES, TARGET_REGIONS, joinKeys, keyList, toggleKey } from "@/lib/player-goals";
 import { FIX_GROUPS, LINE_MAX, struggleOptions } from "@/lib/line-library";
 import { FIX_GROUP_DEFAULT, OPENING_MAX, letterOpening } from "@/lib/letter-opening";
 import type { StruggleLine } from "@/lib/line-library";
@@ -121,14 +121,14 @@ export function LetterSetupSection({ setup, errors, onChange, today, lines }: {
 
 /**
  * Issue #198 (Addendum A1): the goal in two parts, the target regions and the struggles, prefilled from GHL when the lead has them and confirmed on the call. "Other, in their
- * words" shows a required line under its field; ticking "Open to anywhere" clears and disables the other regions. The struggles are for FXP only: the player never sees them.
+ * words" shows a required line under its field. Issue #243: the pack's 8 regions and 7 struggles, both as tick boxes; "Other" shows only on an old plan that has it.
+ * The struggles are for FXP only: the player never sees them.
  */
 function GoalFields({ setup, errors, onChange, lines }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; lines?: readonly StruggleLine[] }) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
   const purposes = keyList(setup.goalPurposes), regions = keyList(setup.targetRegions), struggles = keyList(setup.struggles);
-  const anywhere = regions.includes(OPEN_TO_ANYWHERE.value);
-  // Issue #199: the active Line library rows in sort order, then "Other"; a struggle already picked stays listed (and selected) even when its row is now inactive.
-  const struggleChoices = lines ? struggleOptions(lines, struggles) : STRUGGLES;
+  // Issue #199: the active Line library rows in sort order; a struggle already picked stays listed (and ticked) even when its row is now inactive.
+  const struggleChoices = lines ? struggleOptions(lines, struggles) : struggles.includes(OTHER) ? KNOWN_STRUGGLES : STRUGGLES;
   const list = (value: string | string[]) => joinKeys(Array.isArray(value) ? value : value ? [value] : []);
   return (
     <>
@@ -149,17 +149,18 @@ function GoalFields({ setup, errors, onChange, lines }: { setup: SetupAnswers; e
           </FormField>
         )}
       </div>
-      <CheckboxGroup label="Target regions" name="targetRegions" required options={TARGET_REGIONS} value={regions} disabledValues={anywhere ? TARGET_REGIONS.filter(item => item.value !== OPEN_TO_ANYWHERE.value).map(item => item.value) : []}
-        help="Tick at least one. Open to anywhere clears the others." error={err("targetRegions")} onChange={(value, checked) => onChange({ targetRegions: toggleRegion(setup.targetRegions, value, checked) })} />
-      <div className="wizard-grid">
-        <SelectionDropdown label="Struggles" name="struggles" multiple maxSelections={MAX_STRUGGLES} options={struggleChoices} value={struggles} placeholder="Optional"
-          help={`Optional. Up to ${MAX_STRUGGLES}. For FXP only: the player never sees these labels.`} error={err("struggles")} onChange={value => onChange({ struggles: list(value) })} />
-        {struggles.includes(OTHER) && (
+      <CheckboxGroup label="Target regions" name="targetRegions" required options={TARGET_REGIONS} value={regions}
+        help="Tick at least one." error={err("targetRegions")} onChange={(value, checked) => onChange({ targetRegions: toggleKey(setup.targetRegions, value, checked) })} />
+      <CheckboxGroup label="Struggles" name="struggles" options={struggleChoices} value={struggles}
+        help={`Optional. The letter uses the first ${LETTER_STRUGGLES} in Line library order. For FXP only: the player never sees these labels.`} error={err("struggles")}
+        onChange={(value, checked) => onChange({ struggles: toggleKey(setup.struggles, value, checked) })} />
+      {struggles.includes(OTHER) && (
+        <div className="wizard-grid">
           <FormField label="The struggle, in their words" required error={err("struggleOther")}>
             <Input name="struggleOther" value={setup.struggleOther} maxLength={OTHER_MAX} onChange={event => onChange({ struggleOther: event.target.value })} />
           </FormField>
-        )}
-      </div>
+        </div>
+      )}
       {/* Issue #200: an "Other" struggle has no library lines, so the closer writes them (lower case, no final full stop) and Jaden reviews the letter opening. */}
       {struggles.includes(OTHER) && (
         <div className="wizard-grid">

@@ -1,7 +1,7 @@
 import { TEST_MAIL_RECIPIENTS } from "@/lib/mail-guard";
 import { appEnvironment } from "./environment";
 import { envValue } from "./runtime-env";
-import { resendMailer } from "./approval-notice";
+import { captureMailer, resendMailer } from "./approval-notice";
 import type { Mailer } from "./approval-notice";
 
 /**
@@ -10,6 +10,8 @@ import type { Mailer } from "./approval-notice";
  * marks the subject (see lib/mail-guard.ts). Values are read through `envValue`, so they come from a Worker secret or variable, `process.env` or the encrypted .env.
  */
 export async function approvalMailer(): Promise<Mailer | undefined> {
+  // Issue #307: local QA only. A local run with MAIL_CAPTURE=on sends nothing: the capture mailer keeps the guard and prints the subject and the attachment names.
+  if (await appEnvironment() === "local" && await envValue("MAIL_CAPTURE").catch(() => undefined) === "on") return captureMailer("local", [...TEST_MAIL_RECIPIENTS]);
   const [apiKey, from, environment] = await Promise.all([envValue("RESEND_API_KEY"), envValue("RESEND_MAIL_FROM"), appEnvironment()]);
   return apiKey && from ? resendMailer({ apiKey, from, environment, testRecipients: [...TEST_MAIL_RECIPIENTS] }) : undefined;
 }

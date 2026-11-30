@@ -1,6 +1,7 @@
+import { can } from "./permissions";
 import { formatMoney } from "./closers";
 import { formatMinor } from "./payments";
-import { bodyLine, emailButton, emailLayout, emailLogoUrl, emailNote, emailParagraph } from "./email-layout";
+import { EMAIL_SUPPORT_ADDRESS, emailButton, emailLogoUrl, emailNote, emailParagraph, renderEmail } from "./email-layout";
 import type { Mail } from "./approval-notice";
 import { paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
@@ -47,7 +48,7 @@ export const canSendPaymentLink = (input: SendCheck) => paymentLinkBlock(input) 
  * Who may send a link: an admin, or the closer who submitted the player. Not other closers, not staff. The API enforces this, the buttons only follow it.
  * `submittedBy` is the account that saved the Player Details.
  */
-export const canManagePaymentLink = (viewer: { id: string; role: string }, submittedBy: string | null) => viewer.role === "admin" || (viewer.role === "closer" && submittedBy !== null && submittedBy === viewer.id);
+export const canManagePaymentLink = (viewer: { id: string; role: string }, submittedBy: string | null) => can(viewer, "registrations.all") || (can(viewer, "registrations.own") && submittedBy !== null && submittedBy === viewer.id);
 
 export const PAYMENT_URL_MAX = 2000;
 export const PAYMENT_URL_MESSAGE = "Enter a full https:// link, or leave this blank.";
@@ -113,23 +114,16 @@ export function payReceipt(stored: Partial<OnboardingAnswers>, figures?: PayFigu
   return { title: "Program and payment", details, ...(figures ? { total: { label: "Remaining balance", value: ledger(figures.remainingMinor) } } : {}) };
 }
 
-export const PAYMENT_LINK_SUBJECT = "FUTXPERFORM: upload your payment receipt";
-export const PAYMENT_LINK_BUTTON = "Upload receipt";
+export const PAYMENT_LINK_SUBJECT = "Your secure FUTXPERFORM payment page";
+export const PAYMENT_LINK_BUTTON = "Open your payment page";
 /**
- * The email with the link (look: plan 0069). Plain and short: the link, how long it lasts, and what it is for. Only the player's first name; no amounts, no program, no other detail.
- * The text part is the same sentences in the same order, with the link after the button label.
+ * The email with the link (issue #337, design 09). Plain and short: the link, how long it lasts, and what it is for. No name, no amounts, no program, no other detail.
+ * The text part has the same sentences and the link after the button label.
  */
 export function paymentLinkMail(input: { to: string; firstName: string; link: string }): Mail {
-  const name = bodyLine(input.firstName) || "there";
-  const greeting = `Hi ${name},`;
-  const intro = "Your secure FUTXPERFORM page is ready. Check your details, pay and upload your payment receipt there.";
-  const expiry = `The link expires in ${PAYMENT_LINK_HOURS} hours and stops working once your receipt is uploaded. If it has expired, ask the FUTXPERFORM team for a new one.`;
-  const safety = "We never ask for passwords or card details by email. If you did not expect this message, you can ignore it.";
-  const html = emailLayout({
-    preheader: "Your secure page to upload your payment receipt.",
-    logoUrl: emailLogoUrl(input.link),
-    blocks: [emailParagraph(greeting), emailParagraph(intro), emailButton(input.link, PAYMENT_LINK_BUTTON), emailNote(expiry), emailNote(safety)],
-  });
-  const text = [greeting, intro, `${PAYMENT_LINK_BUTTON}: ${input.link}`, expiry, safety].join("\n\n");
-  return { to: input.to, subject: PAYMENT_LINK_SUBJECT, html, text };
+  const expiry = `This link expires in ${PAYMENT_LINK_HOURS} hours and stops working once your receipt is uploaded. If it has expired, email ${EMAIL_SUPPORT_ADDRESS}. We never ask for passwords or card details by email.`;
+  return { to: input.to, subject: PAYMENT_LINK_SUBJECT, ...renderEmail({
+    preheader: "Pay and upload your receipt.", logoUrl: emailLogoUrl(input.link), label: "Payment", headline: "Your payment page is ready.",
+    blocks: [emailParagraph("Check your details, make your payment and upload your receipt on your secure page."), emailButton(input.link, PAYMENT_LINK_BUTTON), emailNote(expiry)],
+  }) };
 }

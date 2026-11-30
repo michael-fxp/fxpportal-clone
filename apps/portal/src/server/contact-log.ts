@@ -2,6 +2,7 @@ import { z } from "zod";
 import { canUseCloserDashboard } from "@/lib/hubs";
 import { CONTACT_TARGETS } from "@/lib/whatsapp";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
 
 /**
  * The contact log (issue #181): each WhatsApp tap from the player's contacts card (when, closer or support) and each staff note on the player record, in one table, add only.
@@ -24,7 +25,7 @@ export async function canSeeContactLog(database: D1Database, viewer: ContactLogV
   if (!viewer || !ID.test(submissionId)) return false;
   // The Approvals rule (canViewApprovals): an active admin or closer past the default password.
   if (viewer.status !== "active" || viewer.mustChangePassword || !canUseCloserDashboard(viewer.role)) return false;
-  const owner = viewer.role === "admin" ? null : viewer.id;
+  const owner = can(viewer, "registrations.all") ? null : viewer.id;
   const row = await database.prepare(`SELECT 1 AS ok FROM onboarding_submissions WHERE id = ?${owner ? " AND submitted_by_user_id = ?" : ""}`).bind(submissionId, ...(owner ? [owner] : [])).first();
   return !!row;
 }
@@ -45,7 +46,7 @@ export async function recordContactTap(request: Request, deps: ContactLogDeps): 
     try { requireSameOrigin(request); } catch { return answer({ error: "Forbidden." }, 403); }
     const user = await deps.session(request);
     if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
-    if (user.role !== "player" || user.mustChangePassword) return answer({ error: "Not allowed." }, 403);
+    if (!can(user, "player.self") || user.mustChangePassword) return answer({ error: "Not allowed." }, 403);
     let raw: unknown;
     try { raw = JSON.parse((await request.text()).slice(0, 1000)); } catch { raw = undefined; }
     const parsed = tapBody.safeParse(raw);

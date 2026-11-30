@@ -8,7 +8,7 @@ import { getOrMintInvitation, sendLoginLink } from "../src/server/login-link";
 import { createAccountAuth } from "../src/server/account-auth";
 import { extendInvitations, inviteLanding, inviteLifetimeMs } from "../src/server/invite-landing";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
-import { NEW_FLOW_EXPIRY_NOTE, NEW_FLOW_INVITE_DAYS, playerInviteMail } from "../src/lib/player-invite-mail";
+import { SET_PASSWORD_EXPIRY_NOTE, NEW_FLOW_INVITE_DAYS, playerInviteMail } from "../src/lib/player-invite-mail";
 import { inviteGreeting } from "../src/lib/invite-greeting";
 import { ThemeProvider } from "@fxp/design-system";
 import { AUTH_TAGLINE, PortalAuthLayout } from "../src/components/portal-auth-layout";
@@ -99,8 +99,14 @@ test("the signed-out screen: player tagline, no staff chips, the greeting replac
   assert.ok(html.includes("Jamie, welcome to FUTXPERFORM") && !html.includes("Welcome back"));
   for (const staff of ["Role-based", "Player pipeline", "Approvals", "Payment links", "Closer dashboard", "every role", "auth-features"]) assert.ok(!html.includes(staff), staff);
   assert.ok(render({ page: "Sign in", children: null }).includes("Welcome back"));
+  // Issue #310: every signed-out screen is in the player theme for every visitor (staff too: a route can't tell them apart before sign-in), with no light/dark switch.
+  for (const screen of [html, render({ page: "Sign in", children: null })]) {
+    assert.match(screen, /<main class="auth-screen ds-player-theme" data-theme="dark">/);
+    assert.ok(!/theme-toggle|auth-signin__theme/.test(screen), "no theme switch");
+    assert.ok(screen.includes('<figure class="auth-showcase"><img src="/login-player.webp" alt=""/></figure>'), "the photo panel stays");
+  }
   const mail = playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true });
-  assert.ok(mail.text.includes(NEW_FLOW_EXPIRY_NOTE) && /30 days/.test(NEW_FLOW_EXPIRY_NOTE));
+  assert.ok(mail.text.includes(SET_PASSWORD_EXPIRY_NOTE) && /30 days/.test(SET_PASSWORD_EXPIRY_NOTE));
 });
 
 /* QA on PR #193: the token is checked (read-only) before the form renders; a dead link shows "Invalid or expired link" and "Send me a new link", no password form. */

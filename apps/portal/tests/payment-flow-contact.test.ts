@@ -3,13 +3,12 @@ import test from "node:test";
 import { activatePlan, evidenceExport, planReview } from "../src/server/payment-flow";
 import { issueInvitation, resendPlayerInvitation } from "../src/server/player-invite";
 import type { FlowDeps } from "../src/server/payment-flow";
-import { requestWhatsapp, whatsappTag } from "../src/server/payment-flow-contact";
+import { WHATSAPP_TEMPLATES, requestWhatsapp, whatsappFieldName, whatsappTag } from "../src/server/payment-flow-contact";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { resolveOwnContact } from "../src/server/own-contact";
 import { chooseCvForm } from "../src/server/cv";
 import { listAdminVideos, submitPlayerVideo } from "../src/server/videos";
 import { resetFieldCache } from "../src/server/ghl";
-import { tokenHash } from "../src/server/password";
 import type { GhlConfig } from "../src/server/ghl";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
@@ -21,6 +20,9 @@ import { openPortalDb } from "./portal-db";
 const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-18T02:00:00Z");
 const ID = seedSubmissionId("awaiting_payment"), ACCOUNT = { id: "seed-pay-awaiting_payment", email: "pay-awaiting-payment@example.test", name: "Pay awaiting payment" };
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
+/** Issue #155: the 9 per-template fields (`f-<template>`), and the linked contact as the registration has it (the seed's email and WhatsApp number). */
+const WA_FIELDS = WHATSAPP_TEMPLATES.map(template => ({ id: `f-${template}`, name: whatsappFieldName(template) }));
+const PLAYER_CONTACT = { id: "ghl-1", email: ACCOUNT.email, phone: "+12025550100" };
 const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error, warn = console.warn; console.log = console.error = console.warn = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; console.warn = warn; } };
 
 /** A seeded Awaiting payment player put back to just before activation: no contact, nothing sent. */
@@ -76,7 +78,8 @@ test("live GHL: the contact is found by email and tagged; each WhatsApp message 
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase();
     calls.push({ method, path: url.pathname, body: String(init?.body ?? "") });
-    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: WA_FIELDS });
+    if (url.pathname === "/contacts/ghl-1" && (init?.method ?? "GET").toUpperCase() === "GET") return Response.json({ contact: PLAYER_CONTACT });
     if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
     return Response.json({});
   }) as typeof fetch;
@@ -90,7 +93,7 @@ test("live GHL: the contact is found by email and tagged; each WhatsApp message 
     const tagged = calls.filter(call => call.method === "POST" && call.path === "/contacts/ghl-1/tags").map(call => call.body);
     assert.ok(tagged.some(body => body.includes(whatsappTag("acceptance_letter"))));
     assert.ok(calls.some(call => call.method === "DELETE" && call.body.includes(whatsappTag("acceptance_letter"))), "the tag is removed first so the workflow fires again");
-    assert.ok(calls.some(call => call.method === "PUT" && call.body.includes("f-wa") && call.body.includes("acceptance_letter")));
+    assert.ok(calls.some(call => call.method === "PUT" && call.body.includes("f-acceptance_letter") && call.body.includes("acceptance_letter")));
     assert.deepEqual((await events("whatsapp_requested")).map(event => [event.template, event.result]), [["acceptance_letter", "requested"]]);
     assert.ok(!JSON.stringify(await events("whatsapp_requested")).includes("FXP-"), "no reference in the evidence detail");
 
@@ -106,7 +109,8 @@ test("owner decision 19 Nov 2026 (criterion 3): the set-password WhatsApp carrie
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     calls.push({ method: (init?.method ?? "GET").toUpperCase(), body: String(init?.body ?? "") });
-    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: WA_FIELDS });
+    if (url.pathname === "/contacts/ghl-1" && (init?.method ?? "GET").toUpperCase() === "GET") return Response.json({ contact: PLAYER_CONTACT });
     if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
     return Response.json({});
   }) as typeof fetch;
@@ -134,7 +138,8 @@ function fakeGhl() {
     const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase();
     if (!state.up) return new Response("down", { status: 500 });
     state.calls.push({ method, body: String(init?.body ?? "") });
-    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: WA_FIELDS });
+    if (url.pathname === "/contacts/ghl-1" && (init?.method ?? "GET").toUpperCase() === "GET") return Response.json({ contact: PLAYER_CONTACT });
     if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
     return Response.json({});
   }) as typeof fetch;
@@ -199,7 +204,8 @@ function writeRejectingGhl() {
     if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
     if (!state.writes && method !== "GET") return new Response("down", { status: 500 });
     state.calls.push({ method, body: String(init?.body ?? "") });
-    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: WA_FIELDS });
+    if (url.pathname === "/contacts/ghl-1" && (init?.method ?? "GET").toUpperCase() === "GET") return Response.json({ contact: PLAYER_CONTACT });
     return Response.json({});
   }) as typeof fetch;
   return { state, config: async (): Promise<GhlConfig> => ({ token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" }) };
@@ -250,9 +256,9 @@ test("round 13 (Sol repro 2): Users > Resend invite while setup's email is in fl
   } finally { resetFieldCache(); await proxy.dispose(); }
 });
 
-test("round 13: a writer outside the lock revokes setup's link mid-email: WhatsApp sends only a live link, never the revoked one", async () => {
+test("round 13, issue #155: a writer outside the lock revokes setup's link mid-email: WhatsApp never sends the revoked link and closes as link_changed (never renewed)", async () => {
   const ghl = fakeGhl(); resetFieldCache();
-  const { proxy, database, flow, sent } = await unactivated(ghl.config);
+  const { proxy, database, flow, sent, events } = await unactivated(ghl.config);
   try {
     await database.prepare("UPDATE account SET status = 'invited' WHERE id = ?").bind(ACCOUNT.id).run();
     const mailer = flow.mailer!;
@@ -266,15 +272,10 @@ test("round 13: a writer outside the lock revokes setup's link mid-email: WhatsA
       return mailer(mail);
     };
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
-    const revoked = await database.prepare("SELECT token_hash FROM invitations WHERE user_id = ? AND revoked_at IS NOT NULL").bind(ACCOUNT.id).all();
-    assert.equal(revoked.results.length >= 1, true);
-    const writes = setPasswordWrites(ghl.state.calls);
-    assert.equal(writes.length, 1);
-    const carried = linksIn(sent).filter(link => writes[0]!.includes(link));
-    assert.equal(carried.length, 1, "WhatsApp carries one emailed link");
-    const hash = await tokenHash(new URL(carried[0]!).searchParams.get("token")!);
-    assert.ok(await database.prepare("SELECT 1 FROM invitations WHERE token_hash = ? AND revoked_at IS NULL").bind(hash).first(), "and it is live, not the revoked one");
-    assert.equal(await liveInvites(database), 1);
+    assert.ok((await database.prepare("SELECT 1 FROM invitations WHERE user_id = ? AND revoked_at IS NOT NULL").bind(ACCOUNT.id).first()), "the letter's link was revoked");
+    assert.deepEqual(setPasswordWrites(ghl.state.calls), [], "no set-password WhatsApp: the letter's link is revoked");
+    assert.deepEqual(await events("whatsapp_skipped"), [{ template: "set_password", reason: "link_changed" }]);
+    assert.equal(linksIn(sent).length, 2, "the letter and the other writer's email; no renewal email");
   } finally { resetFieldCache(); await proxy.dispose(); }
 });
 
@@ -336,7 +337,8 @@ test("round 14: a failed tag removal fails the WhatsApp request (retried), since
     const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase();
     calls.push(method);
     if (method === "DELETE" && !deleteUp) return new Response("down", { status: 500 });
-    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [{ id: "f-wa", name: "FXP WhatsApp Message" }] });
+    if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: WA_FIELDS });
+    if (url.pathname === "/contacts/ghl-1" && (init?.method ?? "GET").toUpperCase() === "GET") return Response.json({ contact: PLAYER_CONTACT });
     if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "ghl-1" } });
     return Response.json({});
   }) as typeof fetch;

@@ -2,7 +2,7 @@
 
 When an admin approves a player, the portal asks this Worker to create a Welcome PDF. The Worker stores it under `welcome/` in the portal's private R2 bucket. It returns the file ID. The portal adds `APP_URL/welcome/<id>.pdf` to the approval email and serves the file.
 
-See [plan 0067](../../docs/6-delivery-planning/0067_send_payment_link_from_approvals.md).
+See [plan 0067](../../docs/prd/0067_send_payment_link_from_approvals.md).
 
 ## Environments and access
 
@@ -20,9 +20,15 @@ The Worker has **no public address**. It disables `workers_dev` and preview URLs
 
 Issue #178 puts the letter on the FXP letterhead (logo, wordmark and company block on page 1, a slim header after, a grey footer band, numbered gold headings). The body carries the chosen plan only (`plan`: `full`, `split` with an optional pay-in-full line, or `custom`), the guarantee lines by program, the offer currency's bank details (`pay`, read by the portal from its settings at render time) and the public Terms of Service link (`termsUrl`). During the rollout the #152 body (`fullPrice`, `selected`, `amountNow`...) is still accepted: it gets the same plan and the "see your portal" payment line. Deploy this Worker before the portal.
 
+Issue #224 (0.4.0) follows the Portal Pack's sections 1 to 6: 1 Where you are now, 2 What is holding you back (`struggleRows`, at most 3, a two-column table), 3 Your pathway (`pathwaySection`: the staircase Now, window 1 and window 2 drawn with pdf-lib rectangles, the coverage lines, the price cards and a line from Jay; `version` is `full` or `two_only`), 4 Where we will focus (`focus`, 1 or 2 paragraphs), 5 What is included (`included` is 5.1 Every pathway and `includedTwoWindow` 5.2 Added with Two Window) and 6 Our guarantee (`guaranteeSection`). Each key is optional and worded by the portal; the Worker computes nothing. `pathway` stays the closer's "Why this pathway" text, drawn under section 3 only when `pathwaySection` is missing. The staircase, its cards and the quote are kept on one page. The case study block is no longer drawn (`caseStudy` is still accepted). A body without the new keys renders as before, without sections 2 and 4. Deploy this Worker before the portal: the old Worker refuses the new keys.
+
+Issue #225 (0.5.0) adds the pack's page 1 and payment page: the full company block and the footer company line on every page, the title block (`header`: the letter number FXP-ACC-YYYY-NNNN, the full name, the FXP contact), the player table (`player`), "Dear [First name]," with the congratulations line and the optional parent line (`parentName`), section 7 Your investment and payment (`payment`: pathway, investment in EUR, the converted amount with the Airwallex rate date, the plan line; then 7.1 the bank details of `pay` with the payment reference, the proof line and the small print with the Player Agreement link `agreementUrl` and the Terms link) and section 8 Your place and next steps (`nextSteps`: the window, the day, four boxes and the reopen line), then "Welcome to FUTXPERFORM." and the signature. Each key is optional: a body without `payment` keeps the #178 blocks. A heading always moves to the next page with its first lines. Deploy this Worker before the portal: the old Worker refuses the new keys.
+
+Signature: put Jaden's signature as `assets/signature.png` (transparent background, about 600 x 200 px) and run `pnpm run signature:embed`; it writes `src/signature-png.ts`. Until then the module is empty and the letter prints the text signature (rule, name, title).
+
 The logo is `assets/futxperform-logo.png` (the design system badge at 1024 px), embedded as `src/logo-png.ts` by `pnpm run logo:embed`. To use the owner's letterhead artwork, replace the PNG and run the script again.
 
-The letter uses the same WinAnsi fonts. Accented Latin letters and `€` draw as they are. Other letters are drawn without their accent (`ł` as `l`, `ș` as `s`); anything else becomes `?`. The case study link is a clickable PDF link.
+The letter uses the same WinAnsi fonts. Accented Latin letters and `€` draw as they are. Other letters are drawn without their accent (`ł` as `l`, `ș` as `s`); anything else becomes `?`. The Terms of Service link is a clickable PDF link.
 
 Local check: `pnpm dev`, then `curl -X POST localhost:8787/letter -H 'content-type: application/json' -d @letter.json -o letter.pdf` with a body like `SAMPLE` in `tests/letter.test.ts`.
 

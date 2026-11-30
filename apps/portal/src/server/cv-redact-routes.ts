@@ -17,7 +17,7 @@ export function partnerRoute(method: "GET" | "POST", event: string, message: str
   return async (request: Request, { params }: { params: Promise<{ id: string }> }) => {
     try {
       if (method === "POST") requireSameOrigin(request);
-      const user = await cvUser(request, "admin"), { id } = await params;
+      const user = await cvUser(request, "cv.review"), { id } = await params;
       if (!CONTACT_ID.test(id)) throw new CvError("CV not found.", 404);
       const env = await redactEnv(), { row, version } = await approvedFor(env, await readStaffCv(env.DB, id));
       return await run(request, { env, row, version, adminId: user.id });

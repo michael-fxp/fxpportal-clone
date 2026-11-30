@@ -7,6 +7,9 @@ interface CloudflareEnv {
   /** Resend API key and the sender address for the approvers' notification email (plan 0039). Without both, no email is sent. Read through envValue, which decrypts them. */
   RESEND_API_KEY?: string;
   RESEND_MAIL_FROM?: string;
+  /** Issue #225: the Acceptance Letter emails' sender (FutXPerform <onboarding@futxperform.com>; falls back to RESEND_MAIL_FROM) and one BCC (Jaden; unset: none). Not secrets. */
+  LETTER_MAIL_FROM?: string;
+  LETTER_MAIL_BCC?: string;
   /** Outside production the portal emails only these addresses (comma separated, exact, case-insensitive), plan 0067. Unset or empty: nothing is sent. Read through envValue. */
   /** Plain-text support contact (an email and a phone number) shown in the Welcome PDF and the approval email, plan 0067. Read through envValue. */
   SUPPORT_CONTACT?: string;

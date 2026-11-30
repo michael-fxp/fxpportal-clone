@@ -43,6 +43,24 @@ export const INVOICE_SCREEN_TITLE = "Generate your Confirmed Payment Invoice";
 /** The required tick, verbatim (issue #176). */
 export const INVOICE_CONFIRM_TEXT = "I confirm these details are accurate and can be used on my invoice and for legal and tax records.";
 export const INVOICE_SUBMIT_LABEL = "Generate my invoice";
+export const INVOICE_INTRO = "Your invoice goes to the email below once we confirm your payment. Use the details of the person or company paying. They cannot be changed here after you send them.";
+/**
+ * Issue #285: the copy while ZOHO_BOOKS_ENABLED is off. The details are still collected, but no invoice is made now, so nothing promises an invoice now or by email.
+ * With the switch on, the copy above is unchanged.
+ */
+export const INVOICE_OFF_SCREEN_TITLE = "Your invoice details";
+export const INVOICE_OFF_SUBMIT_LABEL = "Save my invoice details";
+export const INVOICE_OFF_INTRO = "FXP will send your invoice. Use the details of the person or company paying. They cannot be changed here after you send them.";
+/** The invoice screen copy for the switch state. */
+export const invoiceScreenCopy = (invoicing: boolean) => invoicing
+  ? { title: INVOICE_SCREEN_TITLE, intro: INVOICE_INTRO, submit: INVOICE_SUBMIT_LABEL }
+  : { title: INVOICE_OFF_SCREEN_TITLE, intro: INVOICE_OFF_INTRO, submit: INVOICE_OFF_SUBMIT_LABEL };
+/** Issue #285: the staff Invoices card with no invoice yet, for the switch state. */
+export const STAFF_NO_INVOICE_ON = "No invoice yet. One is made for each confirmed receipt: the first payment at Funds received, a second payment when it is recorded.";
+/** Issue #285: the staff Invite parent line (issue #270) for the switch state: with invoicing off it does not promise the parent invoices. */
+export const parentInviteLine = (invoicing: boolean) =>
+  `The parent gets their own login. They see payments, progress, the status${invoicing ? ", the Acceptance Letter and invoices" : " and the Acceptance Letter"}; never club feedback, messages, requests or CV answers.`;
+export const STAFF_NO_INVOICE_OFF = "Invoicing is off. No invoice is made for a receipt; the player's invoice details are still collected.";
 /** The gate's marker: the layout shows the screen in place of any page (there is no page at this address). */
 export const INVOICE_DETAILS_GATE = "/player/invoice-details";
 

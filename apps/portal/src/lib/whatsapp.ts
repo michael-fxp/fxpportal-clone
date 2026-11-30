@@ -1,8 +1,17 @@
-import { supportWhatsappUrl } from "./email-layout";
+/**
+ * SUPPORT_WHATSAPP (an E.164 number such as "+44 7700 900123") to its wa.me link, or undefined when unset or not a phone number (issue #177). Only digits, spaces, dots, dashes and
+ * brackets after an optional "+"; 8 to 15 digits. Issue #337: the emails no longer carry it; the payment screen's "Message us" and the contacts card still do.
+ */
+export function supportWhatsappUrl(value: string | undefined): string | undefined {
+  const trimmed = value?.trim() ?? "";
+  if (!/^\+?[\d\s().-]+$/.test(trimmed)) return undefined;
+  const digits = trimmed.replace(/\D/g, "");
+  return digits.length >= 8 && digits.length <= 15 ? `https://wa.me/${digits}` : undefined;
+}
 
 /**
- * WhatsApp links for the player's contacts card (issue #181). One number rule for the portal: `supportWhatsappUrl` (issue #177), so the cards, the emails and the
- * payment screen accept the same numbers. Anything it rejects gives no link, so the button is hidden.
+ * WhatsApp links for the player's contacts card (issue #181). One number rule for the portal: `supportWhatsappUrl`, so the cards and the payment screen accept the same numbers.
+ * Anything it rejects gives no link, so the button is hidden.
  */
 export function whatsappDigits(number: string | null | undefined): string | null {
   return supportWhatsappUrl(number ?? undefined)?.replace("https://wa.me/", "") ?? null;

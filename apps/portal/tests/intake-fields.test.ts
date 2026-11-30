@@ -16,7 +16,7 @@ import { openPortalDb } from "./portal-db";
 /* Plan 0086: the football intake field map on Player Detail, its resolution and values, the Intake tab, and the player-audience filter on the server. */
 Object.assign(globalThis, { React });
 
-// A slice of the location's field list (docs/6-delivery-planning/0084 field list), with the confirmed ids where the repo has them.
+// A slice of the location's field list (docs/prd/0084 field list), with the confirmed ids where the repo has them.
 const FIELDS: GhlField[] = [
   { id: "rLlV5qRoMkRVYgch85zQ", name: "Instagram Handle", fieldKey: "contact.instagram_handle", dataType: "TEXT" },
   { id: "QP5lJfuYXgq35z3dVK4a", name: "Passport Countries", fieldKey: "contact.passport_countries", dataType: "TEXT" },

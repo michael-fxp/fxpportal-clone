@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { effectiveHubs, ROLES } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
+import { can } from "@/lib/permissions";
 
 export { ROLES };
 export type { Role };
@@ -19,7 +20,7 @@ async function first<T>(sql: string, values: unknown[], database?: D1Database): 
 
 export async function assertAdmin(actorId: string) {
   const actor = await first<{ role: Role; status: Status }>("SELECT role,status FROM account WHERE id=?", [actorId]);
-  if (!actor || actor.role !== "admin" || actor.status !== "active") throw new Response("Forbidden", { status: 403 });
+  if (!actor || !can(actor, "users.manage") || actor.status !== "active") throw new Response("Forbidden", { status: 403 });
 }
 
 export function userOrderBy(sort: string, direction: string) {

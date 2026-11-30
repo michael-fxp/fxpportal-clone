@@ -5,6 +5,7 @@ import { hashPassword } from "./password";
 import { setPasswordStatement } from "./credentials";
 import { requireSameOrigin } from "./security";
 import type { AppEnvironment } from "@/lib/version";
+import { can } from "@/lib/permissions";
 
 const input = z.strictObject({ contactId: z.string().min(1).max(100), password: z.string().min(8).max(256), mustChangePassword: z.boolean() });
 type Deps = { environment: AppEnvironment; database: D1Database; session: (request: Request) => Promise<SessionUser | null>; contact: (id: string) => Promise<GhlContact | undefined> };
@@ -16,7 +17,7 @@ export async function createStagingPlayerCredentials(request: Request, deps: Dep
     requireSameOrigin(request);
     const actor = await deps.session(request);
     if (!actor) return Response.json({ error: "Sign in required." }, { status: 401 });
-    if (actor.role !== "admin" || actor.status !== "active" || actor.mustChangePassword) return Response.json({ error: "Not allowed." }, { status: 403 });
+    if (!can(actor, "staging.credentials") || actor.status !== "active" || actor.mustChangePassword) return Response.json({ error: "Not allowed." }, { status: 403 });
     const body = input.parse(await request.json());
     const contact = await deps.contact(body.contactId);
     if (!contact) return Response.json({ error: "GHL player not found." }, { status: 404 });

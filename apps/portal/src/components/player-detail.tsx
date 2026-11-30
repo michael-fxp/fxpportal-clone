@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Alert, Avatar, Button, PlayerShieldCard, ButtonGroup, ButtonGroupItem, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, EmptyState, Icon, FieldSheet, Item, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Alert, Avatar, Button, PlayerShieldCard, ButtonGroup, ButtonGroupItem, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, Item, Pagination, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
@@ -12,13 +12,18 @@ import { OnboardingSteps } from "./onboarding-steps";
 import { NOT_RECORDED, birthLabel, cardPosition, detailTab, detailTabs, eligibleCountries, eventDate, flagEmoji, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
+import { ACTIVITY_TYPES, ACTIVITY_TYPE_LABEL, activityTime } from "@/lib/activity-log";
 import { manilaTime } from "@/lib/player-sync";
 import { VIDEO_STATUS_LABEL } from "@/lib/video";
 import { useCrumbTitle } from "./crumb-title";
 import { CvAdminSummary, CvCard } from "./cv-card";
 import { PaymentsCard } from "./payments-card";
 import { PlayerEditModal } from "./player-edit-modal";
+import { PlayerPartnersEditor } from "./player-partners-editor";
 import { PlayerVideoBoard } from "./player-video-board";
+import { PLAYER_ID_LABEL, PLAYER_ID_PENDING } from "@/lib/player-id";
+
+const playerIdLine = (id: string | null) => (id ? `${PLAYER_ID_LABEL} ${id}` : PLAYER_ID_PENDING);
 
 /** How many events the Overview shows; the Activity tab shows all of them. */
 export const RECENT_ACTIVITY = 5;
@@ -28,9 +33,37 @@ const missing = <span className="player-info__empty">{NOT_RECORDED}</span>;
 const orMissing = (value: ReactNode) => (value === "" || value === null || value === undefined ? missing : value);
 const timeline = (events: readonly ActivityEvent[], now: number, dmy = false): TimelineItem[] => events.map(event => ({ id: event.id, title: event.title, tone: event.tone, date: eventDate(event.at, undefined, dmy), dateTime: event.at, time: relativeTime(event.at, now) }));
 
-/** A disabled header button with a "Coming soon" tooltip (plans 0068 and 0088: Send Message is not built yet). */
-function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
-  return <Tooltip content="Coming soon"><ButtonGroupItem disabled icon={icon}>{label}</ButtonGroupItem></Tooltip>;
+/** How many events one page of the staff Activity tab shows (issue #275). */
+export const ACTIVITY_PAGE = 20;
+const ACTIVITY_TYPE_OPTIONS = [{ value: "", label: "All types" }, ...ACTIVITY_TYPES.map(type => ({ value: type, label: ACTIVITY_TYPE_LABEL[type] }))];
+
+/**
+ * The staff Activity tab (issue #275): every source in one list, newest first, with the time (DD/MM/YYYY HH:mm in the business time zone), who did it and a link to the
+ * related page; filtered by type and paged. A link back to this same player page is left out. The player's own view keeps the plain timeline.
+ */
+export function ActivityLog({ events, now, zone = "Asia/Manila", contactId }: { events: readonly ActivityEvent[]; now: number; zone?: string; contactId: string }) {
+  const [type, setType] = useState(""), [page, setPage] = useState(1);
+  const shown = type ? events.filter(event => event.type === type) : events;
+  const pages = Math.max(1, Math.ceil(shown.length / ACTIVITY_PAGE)), current = Math.min(page, pages), self = `/players/${encodeURIComponent(contactId)}`;
+  const items: TimelineItem[] = shown.slice((current - 1) * ACTIVITY_PAGE, current * ACTIVITY_PAGE).map(event => ({
+    id: event.id, title: event.title, tone: event.tone, date: activityTime(event.at, zone), dateTime: event.at, time: relativeTime(event.at, now),
+    ...(event.actor ? { actor: event.actor } : {}), ...(event.href && event.href !== self ? { href: event.href } : {}),
+  }));
+  return (
+    <section aria-labelledby="player-activity-all" className="player-activity">
+      <div className="player-activity__head">
+        <h2 id="player-activity-all" className="section-title">Activity</h2>
+        <FormField label="Type"><Dropdown name="activityType" options={ACTIVITY_TYPE_OPTIONS} value={type} onChange={value => { setType(value); setPage(1); }} /></FormField>
+      </div>
+      <Timeline items={items} label="All activity" empty={type ? "No activity of this type." : "No recent activity."} />
+      {pages > 1 && <Pagination page={current} pages={pages} onPageChange={setPage} />}
+    </section>
+  );
+}
+
+/** A disabled header button with a tooltip saying why (plans 0068 and 0088; issue #266: Message needs the player's portal account). */
+function Soon({ label, icon, why = "Coming soon" }: { label: string; icon: "paper-plane"; why?: string }) {
+  return <Tooltip content={why}><ButtonGroupItem disabled icon={icon}>{label}</ButtonGroupItem></Tooltip>;
 }
 
 /**
@@ -41,9 +74,9 @@ function Soon({ label, icon }: { label: string; icon: "paper-plane" }) {
  * Plan 0088: the header band is back on top (it was removed on 9 Nov 2026): initials, the name as the h1, one "position • age" line, the flag with the passport region and the pathway, the badge.
  * My profile (`audience="player"`, issue #171 owner review) shows the same `PlayerIdentity` as the player shell: the avatar on the left, the name (the h1), every eligible-country flag
  * and the position with its mini pitch, from the same passport countries and positions; the age, pathway and list badge follow on one muted line, all in one player card.
- * For an admin the band's right edge holds Message (coming soon), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
+ * For an admin the band's right edge holds Message (issue #266: opens the player's thread at `messagesHref`; disabled without a portal account), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
  */
-export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false }: { detail: Detail; now: number; tab: DetailTab; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean }) {
+export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true, messagesHref, zone, playerId }: { detail: Detail; now: number; tab: DetailTab; /** Issue #297: "00350", null (pending) or missing (the Shortlist is off: nothing shown). */ playerId?: string | null; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #266: the player's thread for the team; null or missing: no portal account. */ messagesHref?: string | null; /** Issue #232: false on Me, where the club card above leads with the shield; the age, pathway and list line stays. */ identity?: boolean; /** BUSINESS_TIME_ZONE, for the Activity tab's times (issue #275). */ zone?: string }) {
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
   const [editing, setEditing] = useState(editingAtStart), [notice, setNotice] = useState<Notice>(null), [syncing, setSyncing] = useState(false);
   async function sync() {
@@ -65,10 +98,10 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
     <div className={admin ? "player-detail" : "player-detail ds-glass-backdrop"}>
       {!admin ? (
         <header className="player-detail__identity">
-          <PlayerShieldCard className="ds-player-shell__shield" as="h1" name={player.name} country={primaryCountry?.name} flag={primaryCountry?.code} position={cardPosition(player.positions)}
-            avatar={avatarSeed ? <Avatar name={player.name} seed={avatarSeed} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} />
+          {identity && <PlayerShieldCard className="ds-player-shell__shield" as="h1" name={player.name} country={primaryCountry?.name} flag={primaryCountry?.code} position={cardPosition(player.positions)}
+            avatar={avatarSeed ? <Avatar name={player.name} seed={avatarSeed} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} />}
           <p className="player-detail__facts">
-            {[player.age === null ? "" : `Age ${player.age}`, `${pathwayLabel(player.window)} Pathway`].filter(Boolean).join(" · ")}
+            {[player.age === null ? "" : `Age ${player.age}`, `${pathwayLabel(player.window)} Pathway`, playerId === undefined ? "" : playerIdLine(playerId)].filter(Boolean).join(" · ")}
             {badge && <span className="player-detail__badge"><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></span>}
           </p>
         </header>
@@ -84,11 +117,12 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           <>
             <DetailHeaderMeta>{flag ? <span className="player-flag" role="img" aria-label={country}>{flag}</span> : country ? <Icon name="flag" size={16} /> : null}{player.passportRegion || "Passport not recorded"}</DetailHeaderMeta>
             <DetailHeaderMeta>{pathwayLabel(player.window)} Pathway</DetailHeaderMeta>
+            {playerId !== undefined && <DetailHeaderMeta><Icon name="membership" size={16} />{playerIdLine(playerId)}</DetailHeaderMeta>}
           </>,
         ]}
         actionsEnd={admin}
         actions={admin ? <ButtonGroup label="Player actions" stack>
-          <Soon label="Message" icon="paper-plane" />
+          {messagesHref ? <ButtonGroupItem icon="paper-plane" onClick={() => window.location.assign(messagesHref)}>Message</ButtonGroupItem> : <Soon label="Message" icon="paper-plane" why="The player has no portal account yet" />}
           <ButtonGroupItem icon="edit" disabled={!detail.edit} onClick={() => setEditing(true)}>Edit</ButtonGroupItem>
           <ButtonGroupItem icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</ButtonGroupItem>
         </ButtonGroup> : undefined}
@@ -110,8 +144,8 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           {/* Plan 0091: the player's own Home has CV Upload and Video Highlights where its Assets tab was. */}
           {tab === "cv" && <section aria-labelledby="player-cv-title" className="player-assets"><h2 id="player-cv-title" className="sr-only">CV Upload</h2><CvCard cv={detail.cv} oldLink={player.cvUrl} publicLink={detail.cv?.status === "approved" ? (detail.cv.portalFlow ? hostedCvPage(player.id) : publicCvPage(detail.cv.version ?? 1, player.id)) : ""} onChanged={onCvChanged} /></section>}
           {tab === "video" && <PlayerVideoBoard />}
-          {tab === "opportunities" && <Opportunities detail={detail} />}
-          {tab === "activity" && <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now, !admin)} label="All activity" /></section>}
+          {tab === "opportunities" && <Opportunities detail={detail} editable={admin && detail.player.list !== null} onSaved={onRefreshed} />}
+          {tab === "activity" && (admin ? <ActivityLog events={detail.activity} now={now} zone={zone} contactId={player.id} /> : <section aria-labelledby="player-activity-all"><h2 id="player-activity-all" className="section-title">Activity</h2><Timeline items={timeline(detail.activity, now, !admin)} label="All activity" /></section>)}
           {tab === "social" && <ComingSoon title="Social Media" />}
           {tab === "payments" && <Payments detail={detail} audience={audience} />}
         </div>
@@ -236,12 +270,17 @@ function Intake({ collections }: { collections: readonly IntakeCollection[] }) {
   );
 }
 
-function Opportunities({ detail }: { detail: Detail }) {
-  const { partners } = detail.player;
+/** Issue #140: the player's partners from D1. An admin edits them here (a player on a Players list only), as on the Players table. */
+function Opportunities({ detail, editable = false, onSaved }: { detail: Detail; editable?: boolean; onSaved?: () => void }) {
+  const { partners } = detail.player, [editing, setEditing] = useState(false), [saved, setSaved] = useState<string[] | null>(null);
+  const shown = saved ?? partners;
   return (
     <section aria-labelledby="player-partners-title">
       <h2 id="player-partners-title" className="section-title">Partner access</h2>
-      {partners.length ? <ul className="ds-hub-chips player-partners">{partners.map(name => <li className="ds-hub-chip" key={name}>{name}</li>)}</ul> : <p className="muted">No partners recorded for this player.</p>}
+      {shown.length ? <ul className="ds-hub-chips player-partners">{shown.map(name => <li className="ds-hub-chip" key={name}>{name}</li>)}</ul> : <p className="muted">No partners recorded for this player.</p>}
+      {editable && <Button variant="secondary" size="small" icon="edit" onClick={() => setEditing(true)}>Edit partners</Button>}
+      {editing && <PlayerPartnersEditor contactId={detail.player.id} playerName={detail.player.name} onClose={() => setEditing(false)}
+        onSaved={list => { setSaved(list.map(partner => partner.name)); setEditing(false); onSaved?.(); }} />}
     </section>
   );
 }
@@ -256,7 +295,7 @@ function ComingSoon({ title }: { title: string }) {
 }
 
 /** The page's client part: keeps the tab in `?tab=` (the browser's back button returns to the previous tab) and names the breadcrumb after the player. A player's own Home sets no title: the crumb stays Home. */
-export function PlayerDetail({ detail, now, audience = "admin", avatarSeed }: { detail: Detail; now: number; audience?: DetailAudience; avatarSeed?: string }) {
+export function PlayerDetail({ detail, now, audience = "admin", avatarSeed, identity = true, messagesHref, zone, playerId }: { detail: Detail; now: number; audience?: DetailAudience; avatarSeed?: string; identity?: boolean; messagesHref?: string | null; zone?: string; playerId?: string | null }) {
   const params = useSearchParams(), tab = detailTab(params.get("tab"), audience), router = useRouter();
   useCrumbTitle(audience === "admin" ? detail.player.name : "");
   function select(next: DetailTab) {
@@ -265,5 +304,5 @@ export function PlayerDetail({ detail, now, audience = "admin", avatarSeed }: { 
     query.set("tab", next);
     window.history.pushState(null, "", `?${query}`);
   }
-  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} avatarSeed={avatarSeed} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
+  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} avatarSeed={avatarSeed} identity={identity} messagesHref={messagesHref} zone={zone} playerId={playerId} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
 }

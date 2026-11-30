@@ -6,9 +6,15 @@ import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction,
 import { setPasswordSql } from "./credentials";
 import { notHeldSql } from "./held-players";
 import { notifyVideoMove } from "./notifications";
+import { videoWithdrawable } from "@/lib/withdrawals";
+import { deletedKeys, notDeletedSql } from "./deleted-keys";
+import type { PlayerMailDeps } from "./player-event-mail";
+import { upgradeOfferOnReview } from "./upgrade-offers";
+import { footageReceivedMails, videoReadyMails } from "./video-mails";
 
 /**
- * D1 side of the Video Highlights workflow (plan 0076). No GHL call and no mail anywhere in this file.
+ * D1 side of the Video Highlights workflow (plan 0076). No GHL call here. Issue #337 (PR C): a submission and a pass to Player review send the player's emails 21, 22 and 23
+ * after their batch, when the route passes a mailer (`PlayerMailDeps`); those sends never fail the move.
  * Every write is one batch that is conditional on the status the rules saw: the event and file rows go first, each `INSERT ... SELECT` from the video only if it is still in that status,
  * and the UPDATE comes last and is what the loser of a race sees change nothing. So a double click or a race writes nothing and answers 409.
  * A move that told someone (issue #89) writes its notifications after its batch, best effort (`notifyVideoMove`), so they can never fail the move.
@@ -169,9 +175,12 @@ const eventIf = (database: D1Database, id: string, from: VideoStatus, actor: Vid
   database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at, event_kind) SELECT ?, id, ?, status, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}`).bind(eventId, actor.id, to, note, now, kind, id, from, ...(owner === undefined ? [] : [owner]));
 /** A file row: a link, or an uploaded file with its R2 key; a clip with its title, timestamps and length (issue #88). */
 type FileDetails = { title?: string; timestamps?: string; durationSeconds?: number | null; fileKey?: string | null };
-const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string, details: FileDetails = {}, owner?: string | null, fileId: string = crypto.randomUUID()) =>
-  database.prepare(`INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, file_key, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}`)
-    .bind(fileId, kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.fileKey ?? null, now, id, from, ...(owner === undefined ? [] : [owner]));
+/** `guard` adds a SQL condition (issue #163: none of the submission's files was deleted). */
+type SqlGuard = { sql: string; values: unknown[] } | undefined;
+const andGuard = (guard: SqlGuard) => (guard ? ` AND ${guard.sql}` : "");
+const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string, details: FileDetails = {}, owner?: string | null, fileId: string = crypto.randomUUID(), guard?: SqlGuard) =>
+  database.prepare(`INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, file_key, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}${andGuard(guard)}`)
+    .bind(fileId, kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.fileKey ?? null, now, id, from, ...(owner === undefined ? [] : [owner]), ...(guard?.values ?? []));
 
 async function finish(database: D1Database, statements: D1PreparedStatement[]) {
   const results = await database.batch(statements);
@@ -219,17 +228,25 @@ export async function assignEditor(database: D1Database, id: string, actor: Vide
   ]);
 }
 
-/** Step 5a: an admin passes the video to the player, which restarts the 3-day clock, or returns it to the editor with a note. */
-export async function finalCheck(database: D1Database, id: string, actor: VideoActor, input: { decision: "pass" } | { decision: "return"; note: string }, now = new Date().toISOString()) {
+/**
+ * Step 5a: an admin passes the video to the player, which restarts the 3-day clock, or returns it to the editor with a note. Issue #337: a pass sends email 22 (every pass, keyed
+ * by this move's event) and, on the video's first pass for a One Window plan, stores and sends the Two Window upgrade offer (email 23).
+ */
+export async function finalCheck(database: D1Database, id: string, actor: VideoActor, input: { decision: "pass" } | { decision: "return"; note: string }, now = new Date().toISOString(), mail?: PlayerMailDeps) {
   const action = input.decision === "pass" ? "pass_check" : "return_check";
   const { state, move } = checked(await readState(database, id), action, actor);
+  const eventId = crypto.randomUUID();
   await finish(database, [
-    eventIf(database, id, state.status, actor, move.status, input.decision === "return" ? input.note : null, now),
+    eventIf(database, id, state.status, actor, move.status, input.decision === "return" ? input.note : null, now, undefined, null, eventId),
     input.decision === "pass"
       ? database.prepare("UPDATE player_videos SET status = ?, review_sent_at = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, now, id, state.status)
       : database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, id, state.status),
   ]);
   await notifyVideoMove(database, id, move.status, actor, now);
+  if (move.status === "player_review" && state.ghl_contact_id) {
+    await videoReadyMails(database, mail, { videoId: id, eventId, contactId: state.ghl_contact_id, revisionCount: state.revision_count, passedAt: now });
+    await upgradeOfferOnReview(database, mail, { videoId: id, eventId, contactId: state.ghl_contact_id });
+  }
 }
 
 /** Step 5: the editor starts. */
@@ -338,13 +355,17 @@ export async function readPlayerVideo(database: D1Database, contactId: string, p
     status: row.status, onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.status === "files_missing" ? row.missing_files_note : null,
     revisionsLeft: Math.max(0, MAX_REVISIONS - row.revision_count), photos: urls("photo"), clips: results.filter(file => file.kind === "clip").map(clipOf), finalUrl: finalLinkVisible(row.status) ? urls("final").at(-1) ?? "" : "",
     revisions: playerRevisions(moves, results, playerId, row.status),
+    // Issue #163: the video's ID reaches the player only while they may withdraw it (before an editor has it); otherwise it stays on the server.
+    ...(videoWithdrawable({ status: row.status, assignedEditorId: row.assigned_editor_id }) ? { id: row.id, canWithdraw: true } : {}),
   };
 }
 
 const COMPLETE = "Your highlight video is already complete.";
+/** `UPLOAD_MESSAGES.gone` in video-files.ts, which imports this file. */
+const UPLOAD_GONE = "An uploaded file could not be found. Upload it again.";
 /** A row of the event log with a from status of its own: the `uploaded` stop of a submission is logged, but the row only moves once, in the UPDATE that ends the batch. */
-const stepIf = (database: D1Database, id: string, current: VideoStatus, actor: VideoActor, from: VideoStatus | null, to: VideoStatus, now: string) =>
-  database.prepare("INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at) SELECT ?, id, ?, ?, ?, NULL, ? FROM player_videos WHERE id = ? AND status = ?").bind(crypto.randomUUID(), actor.id, from, to, now, id, current);
+const stepIf = (database: D1Database, id: string, current: VideoStatus, actor: VideoActor, from: VideoStatus | null, to: VideoStatus, now: string, guard?: SqlGuard) =>
+  database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at) SELECT ?, id, ?, ?, ?, NULL, ? FROM player_videos WHERE id = ? AND status = ?${andGuard(guard)}`).bind(crypto.randomUUID(), actor.id, from, to, now, id, current, ...(guard?.values ?? []));
 
 /**
  * Steps 1, 2 and 2b. A submission goes straight on to Review, because `uploaded` has no button for anyone: the admin's actions start at `admin_review` (acceptance 14 and 16). Both steps are in the event log.
@@ -352,35 +373,42 @@ const stepIf = (database: D1Database, id: string, current: VideoStatus, actor: V
  */
 /** A checked submission whose uploaded files were matched to the player's own R2 keys (`resolveFootage`): a link has a null key. */
 export type StoredSubmission = Omit<VideoSubmission, "photos" | "clips"> & { photos: { url: string; fileKey: string | null }[]; clips: (VideoClip & { fileKey: string | null })[] };
-export async function submitPlayerVideo(database: D1Database, player: { contactId: string; name: string; cvUrl: string; videoUrl: string }, actor: VideoActor, input: StoredSubmission, now = new Date().toISOString()) {
+/** Issue #337: each submission that wrote sends email 21 after its batch (at most one a day per player: `footageReceivedMails`). */
+export async function submitPlayerVideo(database: D1Database, player: { contactId: string; name: string; cvUrl: string; videoUrl: string }, actor: VideoActor, input: StoredSubmission, now = new Date().toISOString(), mail?: PlayerMailDeps) {
   const row = await ownRow(database, player.contactId);
   if (row && !PLAYER_EDITABLE.includes(row.status)) throw new VideoError(row.status === "done" ? COMPLETE : "You already have a video in progress.", 409);
   if (!row && player.videoUrl) throw new VideoError(COMPLETE, 409);
-  const links = (id: string, current: VideoStatus) => [...input.photos.map(photo => fileIf(database, id, current, "photo", photo.url, now, { fileKey: photo.fileKey })), ...input.clips.map(clip => fileIf(database, id, current, "clip", clip.url, now, clip))];
+  // Issue #163: a file of a withdrawn submission is never linked again. Every statement repeats the check, so a withdrawal that commits between `resolveFootage` and this batch
+  // makes the whole batch write nothing, and the answer is the "upload it again" 400.
+  const keys = [...input.photos, ...input.clips].flatMap(item => (item.fileKey ? [item.fileKey] : [])), clean = notDeletedSql(keys);
+  const goneOr = async (error: unknown) => { if ((await deletedKeys(database, keys)).size) throw new VideoError(UPLOAD_GONE, 400); throw error; };
+  const links = (id: string, current: VideoStatus) => [...input.photos.map(photo => fileIf(database, id, current, "photo", photo.url, now, { fileKey: photo.fileKey }, undefined, undefined, clean)), ...input.clips.map(clip => fileIf(database, id, current, "clip", clip.url, now, clip, undefined, undefined, clean))];
   const cv = player.cvUrl || null;
   if (!row) {
     const { move } = checked({ status: "uploaded", revision_count: 0, assigned_editor_id: null }, "submit", actor), id = crypto.randomUUID();
     const results = await database.batch([
       database.prepare(`INSERT INTO player_videos (id, ghl_contact_id, player_name, status, on_screen_label, clip_note, cv_url, created_at, updated_at)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM player_videos WHERE ghl_contact_id = ?)`).bind(id, player.contactId, player.name, move.status, input.onScreenLabel, input.clipNote, cv, now, now, player.contactId),
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM player_videos WHERE ghl_contact_id = ?)${andGuard(clean)}`).bind(id, player.contactId, player.name, move.status, input.onScreenLabel, input.clipNote, cv, now, now, player.contactId, ...(clean?.values ?? [])),
       stepIf(database, id, move.status, actor, null, "uploaded", now),
       stepIf(database, id, move.status, actor, "uploaded", move.status, now),
       ...links(id, move.status),
     ]);
-    if ((results[0]?.meta.changes ?? 0) !== 1) throw new VideoError("You already have a video in progress.", 409);
+    if ((results[0]?.meta.changes ?? 0) !== 1) await goneOr(new VideoError("You already have a video in progress.", 409));
     await notifyVideoMove(database, id, move.status, actor, now);
+    await footageReceivedMails(database, mail, { contactId: player.contactId, accountId: actor.id, videoId: id, clips: input.clips });
     return;
   }
   const first = row.status === "files_missing" ? checked(row, "correct", actor).move : null;
   const { move } = checked({ ...row, status: first ? first.status : row.status }, "submit", actor);
   await finish(database, [
-    ...(first ? [stepIf(database, row.id, row.status, actor, row.status, first.status, now)] : []),
-    stepIf(database, row.id, row.status, actor, "uploaded", move.status, now),
-    database.prepare("DELETE FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip') AND EXISTS (SELECT 1 FROM player_videos WHERE id = ? AND status = ?)").bind(row.id, row.id, row.status),
+    ...(first ? [stepIf(database, row.id, row.status, actor, row.status, first.status, now, clean)] : []),
+    stepIf(database, row.id, row.status, actor, "uploaded", move.status, now, clean),
+    database.prepare(`DELETE FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip') AND EXISTS (SELECT 1 FROM player_videos WHERE id = ? AND status = ?)${andGuard(clean)}`).bind(row.id, row.id, row.status, ...(clean?.values ?? [])),
     ...links(row.id, row.status),
-    database.prepare("UPDATE player_videos SET status = ?, on_screen_label = ?, clip_note = ?, cv_url = ?, missing_files_note = NULL, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, input.onScreenLabel, input.clipNote, cv, now, row.id, row.status),
-  ]);
+    database.prepare(`UPDATE player_videos SET status = ?, on_screen_label = ?, clip_note = ?, cv_url = ?, missing_files_note = NULL, updated_at = ? WHERE id = ? AND status = ?${andGuard(clean)}`).bind(move.status, input.onScreenLabel, input.clipNote, cv, now, row.id, row.status, ...(clean?.values ?? [])),
+  ]).catch(goneOr);
   await notifyVideoMove(database, row.id, move.status, actor, now);
+  await footageReceivedMails(database, mail, { contactId: player.contactId, accountId: actor.id, videoId: row.id, clips: input.clips });
 }
 
 /** Steps 6 to 9 and 6 to 7. The limit of 3 is in `nextStatus`; the UPDATE repeats the status and the count it read, so a double click cannot pass it. The note goes to the editor through the event log. */

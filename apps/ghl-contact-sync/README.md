@@ -1,6 +1,6 @@
 # ghl-contact-sync
 
-This private cron Worker starts the nightly GHL contact sync. See plan 0083, PR C, decisions 10 and 12 in `docs/6-delivery-planning/0083_ghl_contact_import_and_daily_sync.md`.
+This private cron Worker starts the nightly GHL contact sync. See plan 0083, PR C, decisions 10 and 12 in `docs/prd/0083_ghl_contact_import_and_daily_sync.md`.
 
 Once a day, it asks the portal to add missing GHL players and refresh existing contact details. It holds no GHL token or database. The portal runs the sync at `POST /api/players/sync/cron`. The portal checks the seed, reads GHL, writes D1 and records the run in `ghl_sync_runs`. See [Players and GHL](../portal/README.md#players-and-ghl).
 

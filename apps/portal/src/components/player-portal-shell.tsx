@@ -37,6 +37,7 @@ export function playerContactRows(contacts: OwnContacts | null | undefined, onTa
 
 /** My profile: its own header is the same PlayerIdentity (avatar, name, flags, position), so the shell hides its identity there. */
 const PLAYER_PROFILE = "/player/profile";
+const PLAYER_MARKET = "/player/market";
 
 /** The player's pages (the tab island): every open page in the navigation (Home first), never a locked one. The profile tab is labelled "Me". */
 export function playerMenuPages(groups: readonly SidebarGroupData[]): { label: string; href: string }[] {
@@ -45,8 +46,12 @@ export function playerMenuPages(groups: readonly SidebarGroupData[]): { label: s
 }
 /** The bottom tab bar: Home and every open page with its icon, the page on screen marked current (issue #171). */
 export function playerTabs(groups: readonly SidebarGroupData[], pathname: string): PlayerTab[] {
-  const icons = new Map(groups.flatMap(group => group.items).map(item => [item.href, item.icon]));
-  return playerMenuPages(groups).map(page => ({ ...page, icon: page.href === PLAYER_HOME ? "home" : icons.get(page.href) ?? "dashboard", current: pathname === page.href || pathname.startsWith(`${page.href}/`) }));
+  const items = new Map(groups.flatMap(group => group.items).map(item => [item.href, item]));
+  return playerMenuPages(groups).map(page => {
+    const item = items.get(page.href), badge = typeof item?.badge === "number" && item.badge > 0 ? item.badge : undefined;
+    // Issue #266: an unread count (Messages) rides on the tab; tabs without one stay as they were.
+    return { ...page, icon: page.href === PLAYER_HOME ? "home" : item?.icon ?? "dashboard", current: pathname === page.href || pathname.startsWith(`${page.href}/`), ...(badge ? { badge } : {}) };
+  });
 }
 /**
  * The player's own portal frame (issue #171), in place of the staff `PortalShell`: no sidebar, breadcrumbs, "Go to page" search or role label.
@@ -55,9 +60,11 @@ export function playerTabs(groups: readonly SidebarGroupData[], pathname: string
  * Compact (a step screen) when the page was opened on a `?step=` or the player picked a step here. Home's wizard writes `?step=` into the address on load,
  * so the address alone cannot tell Home from a step screen; the choice is kept in state and follows client navigation without a reload.
  */
-export function PlayerPortalShell({ name, accountId, email, countries, position, groups, notifications, steps, payment = false, contacts, children }: { name: string; accountId: string; email: string; countries?: readonly PlayerCountry[]; position?: PlayerPosition; groups: readonly SidebarGroupData[]; notifications: boolean; steps?: readonly WizardStep[];
+export function PlayerPortalShell({ name, accountId, email, countries, position, groups, notifications, steps, payment = false, live = false, contacts, children }: { name: string; accountId: string; email: string; countries?: readonly PlayerCountry[]; position?: PlayerPosition; groups: readonly SidebarGroupData[]; notifications: boolean; steps?: readonly WizardStep[];
   /** The payment step (the gate before the payment is sent: terms, the payment wizard, proof sent): no hero, the step has its own stepper. */
   payment?: boolean;
+  /** Issue #229: the profile is live, so plain Home is the live Home (its own greeting and status): no hero there. */
+  live?: boolean;
   /** Issue #181: the closer and FXP Support for the contacts card, loaded by the layout; part of the frame, not of the page's blocks. */
   contacts?: OwnContacts | null; children: ReactNode }) {
   const pathname = usePathname(), params = useSearchParams(), router = useRouter();
@@ -83,7 +90,11 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
   }
   // No hero on My profile (its own header shows the avatar, name and flags) nor on the payment step: the gate (terms, payment wizard, proof sent) and, after it,
   // Home's Payment step (the receipt). There the journey card would only repeat "Payment, 1 of 6" above the payment's own stepper, with every other step locked.
-  const hero = pathname !== PLAYER_PROFILE && !payment && selected !== "onboarding";
+  // Issue #227: a new-flow player's plain Home is the readiness screen (score ring, rows, Continue), which replaces the journey card.
+  const readinessHome = pathname === PLAYER_HOME && !params.get("step") && !params.get("tab") && !!steps?.some(item => item.id === "welcome");
+  const liveHome = live && pathname === PLAYER_HOME && !params.get("step") && !params.get("tab");
+  // Issue #230: the Market tab has its own header (YOUR MARKET), so no hero there.
+  const hero = pathname !== PLAYER_PROFILE && pathname !== PLAYER_MARKET && !payment && selected !== "onboarding" && !readinessHome && !liveHome;
   // One tab (Home, the rest locked) is no island: the logo goes Home, and the page keeps no room for it.
   const tabs = playerTabs(groups, pathname);
   const nextStep = steps?.find(item => item.state === "current");

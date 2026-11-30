@@ -1,4 +1,8 @@
 import { appEnvironment } from "./environment";
+import { db } from "./db";
+import { readGhlSync } from "./ghl-sync";
+import { ghlWriteGate, isReadOnly } from "@/lib/ghl-write-gate";
+import type { GhlSyncRead } from "@/lib/ghl-write-gate";
 import { envValue } from "./runtime-env";
 import { matchFieldDefs, mapPlayerDetail } from "@/lib/players";
 import type { GhlContactUpdate } from "@/lib/player-edit";
@@ -6,19 +10,23 @@ import type { FieldDefs, GhlContact, GhlField, GhlFilter, GhlPlayerDetail } from
 
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIELD_TTL_MS = 60 * 60 * 1000;
 
-/** `readOnly` (the setting GHL_READ_ONLY, plan 0055) makes `ghl()` skip every request that would change GHL; reads still go through. */
-export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string; readOnly?: boolean };
+/**
+ * `readOnly` (the write gate, `ghlWriteGate`: GHL_READ_ONLY, plan 0055, and on staging the GHL sync switch, issue #329) makes `ghl()` skip every request that would change GHL;
+ * reads still go through. `stagingWrites`: staging with the switch on, so each write that is sent is logged (`ghl_write_sent_staging`).
+ */
+export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string; readOnly?: boolean; stagingWrites?: boolean };
 
 /** Only a loopback address may replace the GHL API address (to point a local run at a stub); anything else is ignored. */
 export const localBaseUrl = (value: string | undefined) => (value && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value.trim()) ? value.trim() : undefined);
 /** `status` is what the portal answers with; `upstream` is the status GHL itself returned, when it answered. */
 export class GhlError extends Error { constructor(message: string, readonly status = 502, readonly upstream?: number) { super(message); } }
 
-/**
- * The GHL_READ_ONLY setting. Absent or empty means off (production). Anything else means on, except an explicit false, 0, no or off, so a mistyped value
- * in staging fails safe (writes stay skipped) instead of letting a write reach the production location.
- */
-export const isReadOnly = (value: string | undefined) => value !== undefined && !/^(false|0|no|off)?$/i.test(value.trim());
+export { isReadOnly };
+
+/** The GHL sync switch as read for this request (issue #329). Any failure, including no database, is a failed read: read-only. */
+async function syncRead(): Promise<GhlSyncRead> {
+  try { return (await readGhlSync(await db(), Date.now())).read; } catch { return { state: "failed" }; }
+}
 
 /** GHL settings (Worker secrets or the encrypted .env, see runtime-env.ts). The token never leaves the server. */
 export async function ghlConfig(): Promise<GhlConfig> {
@@ -26,32 +34,40 @@ export async function ghlConfig(): Promise<GhlConfig> {
   try { [token, locationId, contactType, baseUrl, readOnly] = await Promise.all([envValue("GHL_PRIVATE_TOKEN"), envValue("GHL_LOCATION_ID"), envValue("REQUIRED_CONTACT_TYPE"), envValue("GHL_API_BASE"), envValue("GHL_READ_ONLY")]); }
   catch { console.error(JSON.stringify({ event: "env_decrypt_failed" })); throw new GhlError("Player data is not configured.", 503); }
   if (!token || !locationId) throw new GhlError("Player data is not configured.", 503);
-  // Staging reads the production GHL location: read-only there whatever the setting says, because no test can see an encrypted value (plan 0081).
-  return { token, locationId, contactType: (contactType || "Customer").toLowerCase(), baseUrl: localBaseUrl(baseUrl), readOnly: isReadOnly(readOnly) || (await appEnvironment()) === "staging" };
+  // Staging reads the production GHL location: read-only there unless an admin turned the GHL sync switch on and it has not expired (issue #329). One gate decides.
+  const environment = await appEnvironment();
+  const gate = ghlWriteGate({ environment, readOnlySetting: readOnly, sync: environment === "staging" ? await syncRead() : { state: "absent" }, now: Date.now() });
+  return { token, locationId, contactType: (contactType || "Customer").toLowerCase(), baseUrl: localBaseUrl(baseUrl), readOnly: gate.readOnly, stagingWrites: gate.reason === "staging_on" };
 }
 
 /** A request that only reads: a GET, or the POST to /contacts/search (GHL's search takes a body, but changes nothing). Everything else writes. */
 export const isGhlRead = (method: string, path: string) => { const verb = method.toUpperCase(); return verb === "GET" || verb === "HEAD" || (verb === "POST" && path.split("?")[0] === "/contacts/search"); };
 
-async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, failure?: string): Promise<unknown> {
+/** Issue #155, item 8: a request path for a log line, without its query (the duplicate search carries an email or a phone number there). */
+export const logPath = (path: string) => path.split("?")[0];
+
+/** `retry` false (issue #155): one try only, so the caller can re-check its own conditions before trying again (the WhatsApp tag add). */
+async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, failure?: string, retry = true): Promise<unknown> {
   const method = (init.method ?? "GET").toUpperCase();
   if (config.readOnly && !isGhlRead(method, path)) {
     // Staging uses the production location (plan 0055), so a write is not sent: it is logged (method and path only, never the body) and answered with an empty success.
-    console.log(JSON.stringify({ event: "ghl_write_skipped", method, path }));
+    console.log(JSON.stringify({ event: "ghl_write_skipped", method, path: logPath(path) }));
     return {};
   }
+  // Issue #329: staging with the GHL sync switch on writes to the production location, so each write sent is logged (method and path only, never the body).
+  if (config.stagingWrites && !isGhlRead(method, path)) console.log(JSON.stringify({ event: "ghl_write_sent_staging", method, path: logPath(path) }));
   const call = config.fetchImpl ?? fetch;
   for (let attempt = 0; ; attempt++) {
     let response: Response;
     try {
       response = await call(`${config.baseUrl ?? BASE}${path}`, { ...init, headers: { Authorization: `Bearer ${config.token}`, Version: VERSION, Accept: "application/json", "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000) });
     } catch {
-      if (attempt < 2) { await new Promise(resolve => setTimeout(resolve, 300 * 2 ** attempt)); continue; }
+      if (retry && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 300 * 2 ** attempt)); continue; }
       throw new GhlError(failure ?? "Player data is unavailable. Try again.", 504);
     }
     if (response.ok) return response.json();
-    if ((response.status === 429 || response.status >= 500) && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 400 * 2 ** attempt)); continue; }
-    console.error(JSON.stringify({ event: "ghl_request_failed", path, status: response.status }));
+    if (retry && (response.status === 429 || response.status >= 500) && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 400 * 2 ** attempt)); continue; }
+    console.error(JSON.stringify({ event: "ghl_request_failed", path: logPath(path), status: response.status }));
     throw new GhlError(failure ?? "Player data could not be loaded.", response.status === 429 ? 503 : response.status === 404 ? 404 : 502, response.status);
   }
 }
@@ -164,10 +180,21 @@ export async function getPlayer(config: GhlConfig, contactId: string): Promise<G
   return found && mapPlayerDetail(found.contact, found.defs);
 }
 
-/** Add or remove tags on one contact. Repeating the call is harmless. */
-export async function updateTags(config: GhlConfig, contactId: string, method: "add" | "remove", tags: string[]) {
+/** Add or remove tags on one contact. Repeating the call is harmless. `retry` false: one try (issue #155, the WhatsApp tag add re-checks its link before every try). */
+export async function updateTags(config: GhlConfig, contactId: string, method: "add" | "remove", tags: string[], options: { retry?: boolean } = {}) {
   if (!tags.length) return;
-  await ghl(config, `/contacts/${encodeURIComponent(contactId)}/tags`, { method: method === "add" ? "POST" : "DELETE", body: JSON.stringify({ tags }) }, WRITE_FAILED);
+  await ghl(config, `/contacts/${encodeURIComponent(contactId)}/tags`, { method: method === "add" ? "POST" : "DELETE", body: JSON.stringify({ tags }) }, WRITE_FAILED, options.retry ?? true);
+}
+
+/**
+ * Issue #155: the email and primary phone of one contact of any type, to check a WhatsApp goes to the right person. Undefined when GHL has no such contact (404, or its 400 for an
+ * unknown ID). Read only. The values never leave the server and are never logged.
+ */
+export async function getContactIdentity(config: GhlConfig, contactId: string): Promise<{ email: string; phone: string } | undefined> {
+  let data: { contact?: { id?: string; email?: string | null; phone?: string | null } };
+  try { data = await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The contact could not be loaded.") as typeof data; }
+  catch (error) { if (error instanceof GhlError && (error.status === 404 || error.upstream === 400)) return undefined; throw error; }
+  return data.contact?.id ? { email: data.contact.email ?? "", phone: data.contact.phone ?? "" } : undefined;
 }
 
 const APPROVAL_FAILED = "The approval could not be recorded. Try again.";
@@ -251,6 +278,17 @@ export async function searchContactsByPhone(config: GhlConfig, phone: string, li
   const result = await searchPage(config, [], 1, Math.max(limit * 4, 20), digits);
   return result.contacts.filter(contact => (contact.phone ?? "").replace(/\D/g, "").endsWith(digits)).slice(0, limit)
     .map(contact => ({ id: contact.id, email: contact.email ?? "", firstName: contact.firstName ?? "", lastName: contact.lastName ?? "" }));
+}
+
+/**
+ * Issue #155 (part B): the IDs of every contact, of any type, whose primary phone has exactly these digits. Every page of GHL's fuzzy search is read (`searchComplete`: an
+ * incomplete read throws, never a partial answer), then only exact digit matches are kept. Read only. The phone is never logged.
+ */
+export async function contactIdsByExactPhone(config: GhlConfig, phone: string): Promise<string[]> {
+  const digits = phone.replace(/\D/g, "");
+  if (!digits) return [];
+  const contacts = await searchComplete(config, [], digits);
+  return contacts.filter(contact => (contact.phone ?? "").replace(/\D/g, "") === digits).map(contact => contact.id);
 }
 
 /** Issue #173 (5.1): one contact of any type (a lead), with the location's field list, for the registration prefill; undefined when GHL has no such contact. Read only. */

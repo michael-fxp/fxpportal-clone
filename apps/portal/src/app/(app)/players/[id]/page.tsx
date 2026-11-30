@@ -7,8 +7,24 @@ import { PlayerDetail } from "@/components/player-detail";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
+import { envValue } from "@/server/runtime-env";
 import { GhlError, ghlConfig } from "@/server/ghl";
 import { getPlayerDetail } from "@/server/player-detail";
+import { PlayerStageCard } from "@/components/player-stage-card";
+import { adminStage } from "@/server/player-stage";
+import { MarketAdminCard } from "@/components/market-admin-card";
+import { adminMarket } from "@/server/market";
+import { OpportunityRequestsAdminCard } from "@/components/opportunity-requests-admin-card";
+import { adminPlayerRequests } from "@/server/opportunity-requests";
+import { staffThreadHref } from "@/lib/messages";
+import { can } from "@/lib/permissions";
+import { WindowsAdminCard } from "@/components/windows-admin-card";
+import { adminWindows } from "@/server/player-windows";
+import { ShortlistAdminCard } from "@/components/shortlist-admin-card";
+import { adminShortlist, playerIdFor } from "@/server/shortlist";
+import { CheckinsAdminCard } from "@/components/checkins-admin-card";
+import { adminCheckins } from "@/server/checkins";
+import { todayIn } from "@/lib/payment-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -21,22 +37,44 @@ const loadDetail = cache(async (id: string): Promise<{ detail?: Detail; failure:
   }
 });
 
-/** A missing player gets the not-found title (Next ignores `metadata` in a nested not-found.tsx). Admins only, as the page. */
+/** A missing player gets the not-found title (Next ignores `metadata` in a nested not-found.tsx). Same access as the page. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
-  if ((await session())?.user.role !== "admin") return {};
+  if (!can((await session())?.user, "players.detail")) return {};
   const { detail, failure } = await loadDetail((await params).id);
   return !detail && !failure ? notFoundMetadata : {};
 }
 
 /**
- * Player Detail (plan 0068): one player by GHL contact ID, for admins only (same rule as /players). Rendered on the server once; the tabs switch in the browser.
+ * Player Detail (plan 0068): one player by GHL contact ID. Rendered on the server once; the tabs switch in the browser.
  * An unknown ID, or a contact of another type, is the not-found page. Read only: nothing is written to GHL or D1 and no email is sent.
+ * Issue #274: admins see the whole page (`players.list`). Staff with the Recruitment or Creatives hub (`players.detail`) see the player's name and only the cards their hubs allow:
+ * the stage and the opportunity requests (Recruitment), the Market (Creatives). They reach it from the Opportunities log and CV Review.
  */
 export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
   const current = await session();
-  if (current?.user.role !== "admin") redirect("/forbidden");
+  if (!current || !can(current.user, "players.detail")) redirect("/forbidden");
+  const user = current!.user, full = can(user, "players.list");
   const { detail, failure } = await loadDetail((await params).id);
   if (failure) return <div className="admin-grid"><h1 className="sr-only">Player</h1><Alert tone="error">{failure}</Alert></div>;
   if (!detail) notFound();
-  return <PlayerDetail detail={detail} now={Date.now()} />;
+  // Issue #229: the player's status stage (admins set 2 to 5). A player with no portal account has none; a failed read hides the card.
+  const contactId = (await params).id;
+  const stage = await adminStage(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_stage_read_failed" })); return null; });
+  // Issue #230: the player's Market (markets, club feedback, extra clips), admins only like the page. A failed read hides the section.
+  const market = stage && can(user, "players.market") ? await adminMarket(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_market_read_failed" })); return null; }) : null;
+  // Issue #231: the player's opportunity requests and the request pause. A failed read hides the section.
+  const requests = stage && can(user, "opportunities.manage") ? await adminPlayerRequests(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_requests_read_failed" })); return null; }) : null;
+  // Issue #141: the Double Window dates and the player's preferred next window, admins only, one block per eligible registration. None (or a failed read): no card.
+  const windows = can(user, "players.windows") ? await adminWindows(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_windows_read_failed" })); return []; }) : [];
+  const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila";
+  // Issue #297: the Shortlist card (behind shortlist_v1) for anyone who may open the page; admins also check an unknown payment and record the sheet row. A failed read hides it.
+  const shortlist = stage ? await adminShortlist({ database: await db(), zone }, contactId, detail.player.videoUrl ?? "").catch(() => { console.error(JSON.stringify({ event: "player_shortlist_read_failed" })); return null; }) : null;
+  const playerId = full ? await playerIdFor(await db(), contactId) : undefined;
+  // Issue #265: the Check-ins card (`checkins.manage`): cycles, answers and holds. A failed read hides it.
+  const checkins = stage && can(user, "checkins.manage") ? await adminCheckins({ database: await db(), zone }, contactId).catch(() => { console.error(JSON.stringify({ event: "player_checkins_read_failed" })); return null; }) : null;
+  // Issue #266: Message opens the player's thread (a player with no portal account has none).
+  const cards = stage && <div className="admin-grid">{can(user, "players.stage") && <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />}{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}{shortlist && <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} />}{checkins && <CheckinsAdminCard data={checkins} today={todayIn(zone, Date.now())} />}</div>;
+  if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
+  const windowsCard = windows.length > 0 && <WindowsAdminCard contactId={contactId} blocks={windows} />;
+  return <><PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} playerId={playerId} />{cards}{windowsCard && <div className="admin-grid">{windowsCard}</div>}</>;
 }

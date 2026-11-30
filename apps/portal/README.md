@@ -43,7 +43,8 @@ Settings are committed as dotenvx ciphertext in `.env.production` and `.env.stag
 | `CV_PHOTO_SIGNING_KEY` | Random 32-byte secret that signs the 5-minute photo URLs the CV Generator fetches (issue #164) |
 | `SEARCH_ENGINE_TOKEN` | Must match the search engine's token |
 | `SYNC_CRON_SECRET` | Must match the contact-sync Worker's secret |
-| `ZOHO_BOOKS_CLIENT_ID`, `ZOHO_BOOKS_CLIENT_SECRET`, `ZOHO_BOOKS_REFRESH_TOKEN`, `ZOHO_BOOKS_ORGANIZATION_ID` | Zoho Books self-client OAuth (issue #176): the Confirmed Payment Invoices. Without them the invoices wait and the payment job retries |
+| `ZOHO_BOOKS_ENABLED` | Zoho Books switch (issue #217). Off unless `true`; unset or empty is off. Off: confirmed payments make no invoice record, no Zoho call and no retry (the invoice details are still collected). On without the four credentials: `zoho_enabled_unconfigured` is logged and the invoices wait. Staging stays read-only either way. Needs a redeploy |
+| `ZOHO_BOOKS_CLIENT_ID`, `ZOHO_BOOKS_CLIENT_SECRET`, `ZOHO_BOOKS_REFRESH_TOKEN`, `ZOHO_BOOKS_ORGANIZATION_ID` | Zoho Books self-client OAuth (issue #176): the Confirmed Payment Invoices. Used only with `ZOHO_BOOKS_ENABLED=true`; without them the invoices wait |
 | `ZOHO_BOOKS_API_BASE`, `ZOHO_ACCOUNTS_BASE` | The data centre's Books API and accounts addresses (https Zoho addresses only) |
 | `ZOHO_BOOKS_ITEM_ID`, `ZOHO_BOOKS_VAT_TAX_ID`, `ZOHO_BOOKS_READ_ONLY` | Optional program item, the inclusive VAT tax for a VAT tick, and read-only (always on in staging) |
 
@@ -94,9 +95,11 @@ Imports and sync add eligible GHL contacts and refresh existing profiles **witho
 
 Production sync runs daily at **02:30 Manila** through the private contact-sync Worker. Staging has no schedule. Admins can use **Sync now**. The cron endpoint uses `x-fxp-cron` authentication. An incomplete GHL read is refused. Failed refresh chunks can be retried.
 
+The `/players` list (issue #153, plan 0115) keeps its whole view in the URL: tab (All by default), search, filters, sort and page. `parsePlayerQuery` in `src/lib/player-query.ts` reads it for both the page and `GET /api/players`; unknown or bad values fall back to their defaults. The tabs show counts, Onboarding lists open flow 1 and flow 2 registrations, and each row's actions follow its own status. Export (`POST /api/players/export`, CSV of the visible columns) and Copy (`POST /api/players/copy`) take `{ query, ids? }`: the whole filtered set, or the selected rows that still match. Saved views (`/api/players/views`, table `player_views`, migration 0077) belong to one admin each, 20 at most.
+
 `POST /api/webhooks/ghl/contact-sync` currently echoes valid JSON and returns 400 for invalid JSON. It does not update D1.
 
-See [import/sync design](../../docs/6-delivery-planning/0083_ghl_contact_import_and_daily_sync.md), [`players-store.ts`](src/server/players-store.ts) and [contact-sync README](../ghl-contact-sync/README.md).
+See [import/sync design](../../docs/prd/0083_ghl_contact_import_and_daily_sync.md), [`players-store.ts`](src/server/players-store.ts) and [contact-sync README](../ghl-contact-sync/README.md).
 
 ### Onboarding, approvals and payments
 
@@ -156,7 +159,7 @@ Migration `0032_video_assignment_events.sql` adds nullable assignment fields to 
 
 Video workflow changes currently send no email and write nothing to GHL. Reminders and final-link synchronization remain separate work.
 
-Rules: [`cv.ts`](src/lib/cv.ts), [`video.ts`](src/lib/video.ts). Detailed [CV](../../docs/6-delivery-planning/0075_cv_upload_workflow.md) and [video](../../docs/6-delivery-planning/0076_video_highlights_workflow.md) plans.
+Rules: [`cv.ts`](src/lib/cv.ts), [`video.ts`](src/lib/video.ts). Detailed [CV](../../docs/prd/0075_cv_upload_workflow.md) and [video](../../docs/prd/0076_video_highlights_workflow.md) plans.
 
 ## Authentication and email
 

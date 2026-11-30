@@ -1,5 +1,5 @@
-import { OPEN_TO_ANYWHERE, TARGET_REGIONS } from "./regions";
-import { MAX_STRUGGLES, OTHER, STRUGGLES } from "./struggles";
+import { TARGET_REGIONS, mapLegacyRegions } from "./regions";
+import { KNOWN_STRUGGLES, LEGACY_STRUGGLES, LETTER_STRUGGLES, OTHER, STRUGGLES, mapLegacyStruggles } from "./struggles";
 
 /**
  * Issue #198 (Addendum A1): the player's goal in two parts (the move, then what it is for), the target regions and the struggles. Pure: the options, the checks the closer form
@@ -26,7 +26,7 @@ export const GOAL_PURPOSES = [
   { value: "rebuild_form", label: "Rebuild my form and confidence" },
   { value: OTHER, label: "Other, in their words" },
 ] as const;
-export { TARGET_REGIONS, STRUGGLES, MAX_STRUGGLES, OPEN_TO_ANYWHERE };
+export { TARGET_REGIONS, STRUGGLES, KNOWN_STRUGGLES, LETTER_STRUGGLES };
 export const MAX_PURPOSES = 2;
 /** The limit of each "Other, in their words" line. */
 export const OTHER_MAX = 200;
@@ -44,13 +44,9 @@ export const emptyGoalAnswers = (): GoalAnswers => ({ goalMove: "", goalMoveOthe
 /** A comma-joined key list as an array (trimmed, empties dropped), and back. */
 export const keyList = (value: string) => value.split(",").map(item => item.trim()).filter(Boolean);
 export const joinKeys = (values: readonly string[]) => values.join(",");
-/**
- * Ticking a target region. "Open to anywhere" clears the others; a region can only be ticked while "Open to anywhere" is not (the form disables them then).
- */
-export function toggleRegion(current: string, value: string, checked: boolean): string {
+/** Ticking a tick box (a target region or a struggle): the list in tick order, each key once. */
+export function toggleKey(current: string, value: string, checked: boolean): string {
   const list = keyList(current);
-  if (value === OPEN_TO_ANYWHERE.value) return checked ? OPEN_TO_ANYWHERE.value : "";
-  if (list.includes(OPEN_TO_ANYWHERE.value)) return current;
   return joinKeys(checked ? [...new Set([...list, value])] : list.filter(item => item !== value));
 }
 
@@ -78,8 +74,8 @@ function otherText(picked: boolean, raw: string, errors: Record<string, string>,
 }
 
 /**
- * The four fields of Addendum A1: the move (one, required), what it is for (1 or 2, required), the target regions (1 or more, required; "Open to anywhere" only alone) and the
- * struggles (0 to 2). Each "Other" needs its own text (1 to 200 characters). Unknown keys and repeats are refused. Errors are keyed by field.
+ * The four fields of Addendum A1: the move (one, required), what it is for (1 or 2, required), the target regions (1 or more of the pack's 8, required) and the
+ * struggles (0 or more of the pack's 7, issue #243). Each "Other" needs its own text (1 to 200 characters). Unknown keys and repeats are refused. Errors are keyed by field.
  */
 export function validateGoals(sent: Partial<GoalAnswers>): { goals?: PlayerGoals; errors: Record<string, string> } {
   const errors: Record<string, string> = {}, s: GoalAnswers = { ...emptyGoalAnswers(), ...sent };
@@ -88,9 +84,9 @@ export function validateGoals(sent: Partial<GoalAnswers>): { goals?: PlayerGoals
   const moveOther = otherText(move === OTHER, s.goalMoveOther, errors, "goalMoveOther", "Enter the move in the player's words.");
   const purposes = picks(s.goalPurposes, GOAL_PURPOSES, MAX_PURPOSES, errors, "goalPurposes", "Choose what the move is for (1 or 2).");
   const purposeOther = otherText(purposes.includes(OTHER), s.goalPurposeOther, errors, "goalPurposeOther", "Enter what it is for in the player's words.");
-  const regions = picks(s.targetRegions, TARGET_REGIONS, TARGET_REGIONS.length, errors, "targetRegions", "Choose at least one target region, or Open to anywhere.");
-  if (!errors.targetRegions && regions.includes(OPEN_TO_ANYWHERE.value) && regions.length > 1) errors.targetRegions = "Open to anywhere goes alone. Untick it to choose regions.";
-  const struggles = picks(s.struggles, STRUGGLES, MAX_STRUGGLES, errors, "struggles");
+  const regions = picks(s.targetRegions, TARGET_REGIONS, TARGET_REGIONS.length, errors, "targetRegions", "Choose at least one target region.");
+  // Issue #243: no limit on ticks (the letter takes the first 3 in library order). "Other" is accepted only so a reopened old plan that has it can be saved again.
+  const struggles = picks(s.struggles, KNOWN_STRUGGLES, KNOWN_STRUGGLES.length, errors, "struggles");
   const struggleOther = otherText(struggles.includes(OTHER), s.struggleOther, errors, "struggleOther", "Enter the struggle in the player's words.");
   if (Object.keys(errors).length) return { errors };
   return { errors, goals: { move, moveOther, purposes, purposeOther, regions, struggles, struggleOther } };
@@ -104,19 +100,21 @@ export const moveText = (goals: Pick<PlayerGoals, "move" | "moveOther">) => (goa
 export type PlayerGoalsRow = {
   move_key: string; move_other: string | null; purposes_json: string; purpose_other: string | null; regions_json: string; struggles_json: string; struggle_other: string | null;
 };
-const keysOf = (json: string, options: readonly Option[]) => {
-  try { const value = JSON.parse(json) as unknown; return Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === "string" && options.some(option => option.value === item)))] : []; }
+const stringsOf = (json: string): string[] => {
+  try { const value = JSON.parse(json) as unknown; return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []; }
   catch { return []; }
 };
+const keysOf = (json: string, options: readonly Option[]) => [...new Set(stringsOf(json).filter(item => options.some(option => option.value === item)))];
 /**
  * The stored row read back, every key checked against the options (an unknown key is dropped; an unreadable list is empty). Struggles are checked against every key of
- * `lib/struggles.ts`, not only the active Line library rows (#199): a struggle whose row is now inactive stays on the saved record.
+ * `lib/struggles.ts`, not only the active Line library rows (#199): a struggle whose row is now inactive stays on the saved record. Issue #243: an Addendum A key still
+ * stored (a row written by the old code during the release) reads as its pack key, the same mapping as migration 0059.
  */
 export function goalsOfRow(row: PlayerGoalsRow): PlayerGoals {
-  const purposes = keysOf(row.purposes_json, GOAL_PURPOSES), struggles = keysOf(row.struggles_json, STRUGGLES);
+  const purposes = keysOf(row.purposes_json, GOAL_PURPOSES), struggles = mapLegacyStruggles(stringsOf(row.struggles_json));
   return {
     move: GOAL_MOVES.some(option => option.value === row.move_key) ? row.move_key : "", moveOther: row.move_key === OTHER ? row.move_other : null,
-    purposes, purposeOther: purposes.includes(OTHER) ? row.purpose_other : null, regions: keysOf(row.regions_json, TARGET_REGIONS), struggles, struggleOther: struggles.includes(OTHER) ? row.struggle_other : null,
+    purposes, purposeOther: purposes.includes(OTHER) ? row.purpose_other : null, regions: savedRegions(row.regions_json), struggles, struggleOther: struggles.includes(OTHER) ? row.struggle_other : null,
   };
 }
 
@@ -126,7 +124,7 @@ export function goalsView(goals: PlayerGoals): GoalsView {
   const named = (options: readonly Option[], keys: readonly string[], other: string | null) => keys.map(key => (key === OTHER ? `Other: ${other ?? ""}` : labelOf(options, key)));
   return {
     move: goals.move === OTHER ? `Other: ${goals.moveOther ?? ""}` : labelOf(GOAL_MOVES, goals.move),
-    purposes: named(GOAL_PURPOSES, goals.purposes, goals.purposeOther), regions: named(TARGET_REGIONS, goals.regions, null), struggles: named(STRUGGLES, goals.struggles, goals.struggleOther),
+    purposes: named(GOAL_PURPOSES, goals.purposes, goals.purposeOther), regions: named(TARGET_REGIONS, goals.regions, null), struggles: named(KNOWN_STRUGGLES, goals.struggles, goals.struggleOther),
   };
 }
 
@@ -176,12 +174,20 @@ export function matchOptions(value: unknown, options: readonly Option[]): { keys
   return { keys, rest: rest.join("; ").slice(0, OTHER_MAX) };
 }
 
+/** Issue #243: the Addendum A region labels, so an old GHL value still prefills (mapped by `mapLegacyRegions`). */
+const LEGACY_REGION_LABELS: readonly Option[] = [
+  { value: "europe", label: "Europe" }, { value: "nordic_baltic", label: "Scandinavia and the Baltics" }, { value: "oceania", label: "Australia and NZ" },
+  { value: "anywhere", label: "Open to anywhere" },
+];
 /** Issue #201: the saved target regions only (unknown keys dropped, like `goalsOfRow`). The unpaid Home reads this column alone, never the struggles. */
-export const savedRegions = (json: string | null | undefined): string[] => json ? keysOf(json, TARGET_REGIONS) : [];
+export const savedRegions = (json: string | null | undefined): string[] => json ? mapLegacyRegions(stringsOf(json)) : [];
+/** Issue #224: the saved struggles only (pack keys, like `goalsOfRow`), for the letter snapshot's section 2. */
+export const savedStruggles = (json: string | null | undefined): string[] => json ? mapLegacyStruggles(stringsOf(json)) : [];
 
 /**
- * What the four GHL fields prefill (form strings). Missing or empty fields stay empty; a value that names no option goes to "Other" (regions: dropped).
- * Issue #199: `activeStruggles` is the keys of the active Line library rows; a struggle whose row is inactive is matched (so its label does not go to "Other") but not filled.
+ * What the four GHL fields prefill (form strings). Missing or empty fields stay empty; a value that names no option goes to "Other" (regions and struggles: dropped).
+ * Issue #199: `activeStruggles` is the keys of the active Line library rows; a struggle whose row is inactive is matched but not filled.
+ * Issue #243: struggles and regions also match their Addendum A labels, mapped to the pack keys (`mapLegacyStruggles`, `mapLegacyRegions`).
  */
 export type GoalPrefill = GoalAnswers;
 export function goalPrefill(values: { goalMove: unknown; goalPurpose: unknown; targetRegions: unknown; struggles: unknown; legacyGoal: unknown }, activeStruggles?: readonly string[]): GoalPrefill {
@@ -195,10 +201,10 @@ export function goalPrefill(values: { goalMove: unknown; goalPurpose: unknown; t
     if (rest && list.length < max) list.push(OTHER);
     return { list: joinKeys(list), other: list.includes(OTHER) ? rest : "" };
   };
-  const purposes = many(values.goalPurpose, GOAL_PURPOSES, MAX_PURPOSES), struggles = many(values.struggles, STRUGGLES, MAX_STRUGGLES, activeStruggles);
+  const purposes = many(values.goalPurpose, GOAL_PURPOSES, MAX_PURPOSES);
   out.goalPurposes = purposes.list; out.goalPurposeOther = purposes.other;
-  out.struggles = struggles.list; out.struggleOther = struggles.other;
-  const regions = matchOptions(values.targetRegions, [...TARGET_REGIONS]).keys;
-  out.targetRegions = regions.includes(OPEN_TO_ANYWHERE.value) ? OPEN_TO_ANYWHERE.value : joinKeys(regions);
+  const struggles = mapLegacyStruggles(matchOptions(values.struggles, [...STRUGGLES, ...LEGACY_STRUGGLES]).keys);
+  out.struggles = joinKeys(struggles.filter(key => !activeStruggles || activeStruggles.includes(key)));
+  out.targetRegions = joinKeys(mapLegacyRegions(matchOptions(values.targetRegions, [...TARGET_REGIONS, ...LEGACY_REGION_LABELS]).keys));
   return out;
 }

@@ -265,14 +265,15 @@ test("a pre-release form_sent player sees the new form: their first save makes a
     assert.equal((await reviewStatus(json("POST", "/api/cv-review/c-cy/status", admin, { to: "for_review" }), params("c-cy"))).status, 200, "the GHL submission, by hand");
     assert.equal((await submit(cy)).status, 409, "the admin went first");
     assert.equal((await reviewUpload(await multipart("/api/cv-review/c-cy/file", admin), params("c-cy"))).status, 200, "a legacy CV needs no submission id");
-    // Issue #182: uploading an own PDF is rejected (410) and leaves the portal answers row intact.
+    // Issue #182: an own PDF never becomes the CV. Issue #235: the upload only reads a PDF to prefill; this one is not readable (422), and the portal answers row is left intact.
     const dee = await player(database, "dee");
     await choice(json("POST", "/api/player/cv/choice", dee));
     const form = new FormData(); form.append("file", new File([PDF], "cv.pdf", { type: "application/pdf" }));
     const probe = new Response(form), body = await probe.arrayBuffer();
     const { POST: upload } = await import("../src/app/api/player/cv/upload/route");
-    assert.equal((await upload(new Request(`${ORIGIN}/api/player/cv/upload`, { method: "POST", headers: headers(dee, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body }))).status, 410);
+    assert.equal((await upload(new Request(`${ORIGIN}/api/player/cv/upload`, { method: "POST", headers: headers(dee, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body }))).status, 422);
     assert.ok(await database.prepare("SELECT 1 FROM player_cv_answers WHERE contact_id = 'c-dee'").first());
+    assert.equal((await database.prepare("SELECT status FROM player_cvs WHERE contact_id = 'c-dee'").first<{ status: string }>())!.status, "form_sent", "the status did not move");
   });
 });
 

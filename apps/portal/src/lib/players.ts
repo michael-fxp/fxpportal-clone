@@ -1,4 +1,6 @@
 import { getPassportRegion, parsePassportCountries } from "./passport-region";
+import { tierOf } from "./levels";
+import type { LevelTier } from "./levels";
 
 /** Pure helpers for the Players page: GHL field matching, tab filters and contact → row mapping. */
 export const PLAYER_TABS = ["active", "completed", "paused", "onboarding"] as const;
@@ -25,6 +27,8 @@ export const FIELD_LABELS = {
   paymentPlan: ["Payment Plan"],
 } as const;
 export type FieldKey = keyof typeof FIELD_LABELS;
+/** Issue #152, row 7: the GHL "Application Playing Level" id (the Application collection). Issue #153: the Players snapshot keeps its tier as `level`. */
+export const PLAYING_LEVEL_FIELD_ID = "QLlLDsofbMdl5ZRlrfq0";
 export type FieldDefs = Record<FieldKey, GhlField[]>;
 
 const normalize = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -51,7 +55,9 @@ export function matchFieldDefs(fields: readonly GhlField[]): FieldDefs {
   return matchLabels(fields, FIELD_LABELS) as FieldDefs;
 }
 
-export const POSITIONS = ["GK", "RB", "CB", "LB", "CDM", "CM", "CAM", "RW", "LW", "ST"] as const;
+/** The position codes (issue #277: the list lives in lib/field-lists.ts). */
+import { POSITIONS } from "./field-lists";
+export { POSITIONS };
 
 export function customValue(contact: GhlContact, defs: readonly GhlField[]): unknown {
   for (const def of defs) {
@@ -96,12 +102,38 @@ export type Player = {
   pauseReason?: string;
   /** From GHL here; `/api/players` lays the portal's own value over it (plan 0071). */
   paymentPlan: PaymentPlan;
+  /**
+   * Issue #153 (plan 0115 PR B): GHL's primary and secondary positions apart (`positions` stays the two merged, for older readers). Unset when the split is unknown:
+   * a snapshot written before PR B (until the next sync or import rewrites it) and a registration. An unknown split shows every chip muted and a main-only position
+   * filter matches any of its positions.
+   */
+  primaryPositions?: string[]; secondaryPositions?: string[];
+  /** The level tier, "" or unset when unknown. The snapshot keeps GHL's Application Playing Level as a tier; the list lays the newest linked plan's playing level over it. */
+  level?: LevelTier | "";
+  /** Set by the list for its page only (issue #153 PR B), never stored: the permanent player number (#297), the newest finished video's YouTube link, payment and video. */
+  playerNumber?: number | null; youtubeUrl?: string; payment?: PaymentCell; video?: VideoState;
   /** Set on an Onboarding row that is a saved registration not approved yet (not a GHL contact): its status and when it was saved. */
   registration?: { status: RegistrationStatus; submittedAt: string };
+  /** A contact row's D1 status (issue #153): the row's actions, its pause reason and the Status column follow it on every tab, All included. Unset on a registration. */
+  status?: PlayerTab;
 };
 
-/** The registration statuses listed in the Onboarding tab, before the player is approved and becomes a GHL contact. */
-export const REGISTRATION_STATUSES = ["awaiting_payment", "pending_review", "changes_requested"] as const;
+/** Issue #153 PR B: the plan the Payment column shows. Flow 2 reads it from `payment_plans` ("Full (card)": a split paid by one card payment); flow 1 and GHL give Full, Split or Custom. */
+export type PaymentPlanLabel = "Full" | "Split" | "Custom" | "Full (card)" | "";
+/** The payment state per the issue's "Payment state rules"; "No schedule" when the contact has no linked submission. */
+export const PAYMENT_STATES = ["Paid in full", "Overdue", "Payment recorded", "No payment", "No schedule"] as const;
+export type PaymentState = typeof PAYMENT_STATES[number];
+/** `state` is unset when the lookup failed: the plan then comes from GHL and the state is hidden. */
+export type PaymentCell = { plan: PaymentPlanLabel; state?: PaymentState };
+/** Issue #153 PR B: the newest `player_videos` row (done = OK, files_missing = Broken, any other = In progress), else Link only (a GHL video link) or None. */
+export const VIDEO_STATES = ["OK", "In progress", "Broken", "Link only", "None"] as const;
+export type VideoState = typeof VIDEO_STATES[number];
+
+/**
+ * The registration statuses listed in the Onboarding tab, before the player is approved and becomes a GHL contact: flow 1 (awaiting payment, pending review,
+ * changes requested), then the flow 2 statuses of plan 0108 (issue #153). Also the order of registrations in a Status sort.
+ */
+export const REGISTRATION_STATUSES = ["awaiting_payment", "proof_uploaded", "card_requested", "card_link_sent", "funds_received", "pending_review", "changes_requested"] as const;
 export type RegistrationStatus = typeof REGISTRATION_STATUSES[number];
 
 /** A saved registration as an Onboarding row: the name, window and plan from its answers; the GHL-only columns stay empty. */
@@ -141,14 +173,18 @@ export const isFreeAgent = (club: string) => !club.trim() || /^(n\/?a|none|nil|n
 
 export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
   const text = (key: FieldKey) => toList(customValue(contact, defs[key]));
-  const positions = [...new Set([...text("primaryPosition"), ...text("secondaryPosition")].map(cleanPosition).filter(Boolean))];
+  const primaryPositions = [...new Set(text("primaryPosition").map(cleanPosition).filter(Boolean))];
+  const secondaryPositions = [...new Set(text("secondaryPosition").map(cleanPosition).filter(code => code && !primaryPositions.includes(code)))];
+  const positions = [...primaryPositions, ...secondaryPositions];
+  const level = customValue(contact, [{ id: PLAYING_LEVEL_FIELD_ID }]);
   const countries = parsePassportCountries(customValue(contact, defs.passportCountry));
   const name = titleCase((contact.contactName || `${contact.firstName ?? ""} ${contact.lastName ?? ""}`).trim()) || "Unnamed player";
   return {
     id: contact.id, name,
     // Window has no GHL field; it lives in the legacy overlay until phase 2.
     window: "Single",
-    passportRegion: getPassportRegion(countries), passportCountry: countries, positions,
+    passportRegion: getPassportRegion(countries), passportCountry: countries, positions, primaryPositions, secondaryPositions,
+    level: tierOf(Array.isArray(level) ? level.map(String).join(" ") : String(level ?? "")),
     partners: text("partnerAccess"), paymentPlan: planFromGhl(customValue(contact, defs.paymentPlan)),
     age: ageFrom(contact.dateOfBirth), preferredCountries: customValues(contact, defs.preferredCountries), club: toList(customValue(contact, defs.currentClub)).join(", "),
     cvUrl: safeUrl(customValue(contact, defs.cvUrl)), videoUrl: safeUrl(customValue(contact, defs.videoUrl)), tmUrl: safeUrl(customValue(contact, defs.tmUrl)),
@@ -194,6 +230,10 @@ export function mapPlayerDetail(contact: GhlContact, defs: FieldDefs): GhlPlayer
 /** Advanced filters, applied in memory over the tab's players (their `list_json` snapshots, plan 0083). Lists match any entry. */
 export type AdvancedFilters = {
   countries?: string[]; partners?: string[]; preferred?: string[]; positions?: string[];
+  /** With `positions`: match secondary positions too. Without it a position matches the main positions only, except on a row whose split is unknown (any position). */
+  secondary?: boolean;
+  /** One level tier. A row with no level is left out. */
+  level?: LevelTier;
   ageMin?: number; ageMax?: number;
   /** Has a Transfermarkt link. */
   tm?: boolean;
@@ -205,16 +245,26 @@ export type AdvancedFilters = {
 const fold = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const anyMatch = (wanted: readonly string[], have: readonly string[], loose: boolean) =>
   wanted.some(item => have.some(entry => (loose ? fold(entry).includes(fold(item)) : fold(entry) === fold(item))));
+/** Issue #140: a partner name matches as written, ignoring only case and outer spaces, so "Club A, Ltd" never matches "Club A Ltd" (partner names are unique without case). */
+const sameName = (value: string) => value.trim().toLowerCase();
+const anyPartner = (wanted: readonly string[], have: readonly string[]) => wanted.some(item => have.some(entry => sameName(entry) === sameName(item)));
 
 export function hasAdvanced(filters: AdvancedFilters) {
-  return !!(filters.countries?.length || filters.partners?.length || filters.preferred?.length || filters.positions?.length || filters.ageMin !== undefined || filters.ageMax !== undefined || filters.tm !== undefined || filters.club || filters.status);
+  return !!(filters.countries?.length || filters.partners?.length || filters.preferred?.length || filters.positions?.length || filters.level || filters.ageMin !== undefined || filters.ageMax !== undefined || filters.tm !== undefined || filters.club || filters.status);
 }
 
+/**
+ * Whether the player passes every filter. Issue #153: a registration has no passport, positions, age, club or TM link yet. Those are unknown, not empty,
+ * so any filter on them leaves it out, Free agent and No TM link included (a blank club on a contact still counts as a free agent). A flow 2 registration can have a
+ * level (its plan's playing level). Positions match the main positions only unless `secondary` is set or the row's split is unknown (PR B).
+ */
 export function matchesAdvanced(player: Player, filters: AdvancedFilters): boolean {
+  if (player.registration && (filters.tm !== undefined || filters.club)) return false;
   if (filters.countries?.length && !anyMatch(filters.countries, player.passportCountry, true)) return false;
-  if (filters.partners?.length && !anyMatch(filters.partners, player.partners, false)) return false;
+  if (filters.partners?.length && !anyPartner(filters.partners, player.partners)) return false;
   if (filters.preferred?.length && !anyMatch(filters.preferred, player.preferredCountries, true)) return false;
-  if (filters.positions?.length && !anyMatch(filters.positions, player.positions, false)) return false;
+  if (filters.positions?.length && !anyMatch(filters.positions, filters.secondary || !player.primaryPositions ? player.positions : player.primaryPositions, false)) return false;
+  if (filters.level && player.level !== filters.level) return false;
   if (filters.ageMin !== undefined || filters.ageMax !== undefined) {
     if (player.age === null || player.age < (filters.ageMin ?? 0) || player.age > (filters.ageMax ?? 120)) return false;
   }
@@ -235,56 +285,6 @@ export function facetsOf(players: readonly Pick<Player, "passportCountry" | "par
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([value]) => value).slice(0, 200);
   };
   return { countries: top(players.map(p => p.passportCountry)), partners: top(players.map(p => p.partners)), preferred: top(players.map(p => p.preferredCountries)) };
-}
-
-/** Query string for the players API; empty filters add nothing. */
-export function filtersToParams(filters: AdvancedFilters, params = new URLSearchParams()) {
-  for (const key of ["countries", "partners", "preferred", "positions"] as const) for (const value of filters[key] ?? []) params.append(key, value);
-  if (filters.ageMin !== undefined) params.set("ageMin", String(filters.ageMin));
-  if (filters.ageMax !== undefined) params.set("ageMax", String(filters.ageMax));
-  if (filters.tm !== undefined) params.set("tm", filters.tm ? "1" : "0");
-  if (filters.club) params.set("club", filters.club);
-  if (filters.status) params.set("status", filters.status);
-  return params;
-}
-
-/** Number of filter groups in use (the age range counts once). */
-export function countAdvanced(filters: AdvancedFilters) {
-  return [filters.countries?.length, filters.partners?.length, filters.preferred?.length, filters.positions?.length, filters.ageMin !== undefined || filters.ageMax !== undefined, filters.tm !== undefined, filters.club, filters.status].filter(Boolean).length;
-}
-
-export const AGE_BOUNDS = { min: 14, max: 40 } as const;
-
-/** Editable state of the Advanced filters modal: every group has an on/off checkbox. */
-export type FilterDraft = {
-  on: Record<"countries" | "age" | "partners" | "window" | "preferred" | "positions" | "tm" | "club" | "status", boolean>;
-  countries: string[]; partners: string[]; preferred: string[]; positions: string[];
-  age: [number, number]; tm: boolean; club: "" | "signed" | "free_agent"; status: "" | "EU" | "Non-EU";
-};
-
-export function draftFromFilters(filters: AdvancedFilters): FilterDraft {
-  return {
-    on: { countries: !!filters.countries?.length, age: filters.ageMin !== undefined || filters.ageMax !== undefined, partners: !!filters.partners?.length, window: false, preferred: !!filters.preferred?.length, positions: !!filters.positions?.length, tm: filters.tm !== undefined, club: !!filters.club, status: !!filters.status },
-    countries: filters.countries ?? [], partners: filters.partners ?? [], preferred: filters.preferred ?? [], positions: filters.positions ?? [],
-    age: [filters.ageMin ?? 18, filters.ageMax ?? 23], tm: filters.tm ?? true, club: filters.club ?? "", status: filters.status ?? "",
-  };
-}
-
-/** Only groups that are switched on and have a value become filters. Positions are limited to the known codes. */
-export function filtersFromDraft(draft: FilterDraft): AdvancedFilters {
-  const out: AdvancedFilters = {};
-  if (draft.on.countries && draft.countries.length) out.countries = draft.countries;
-  if (draft.on.partners && draft.partners.length) out.partners = draft.partners;
-  if (draft.on.preferred && draft.preferred.length) out.preferred = draft.preferred;
-  if (draft.on.positions) {
-    const known = draft.positions.map(value => POSITIONS.find(code => code.toLowerCase() === value.trim().toLowerCase())).filter((code): code is typeof POSITIONS[number] => !!code);
-    if (known.length) out.positions = [...new Set(known)];
-  }
-  if (draft.on.age) { out.ageMin = Math.min(...draft.age); out.ageMax = Math.max(...draft.age); }
-  if (draft.on.tm) out.tm = draft.tm;
-  if (draft.on.club && draft.club) out.club = draft.club;
-  if (draft.on.status && draft.status) out.status = draft.status;
-  return out;
 }
 
 /** Text copied by the Profile button: the name, then CV, video and Transfermarkt links ("n/a" when missing). */

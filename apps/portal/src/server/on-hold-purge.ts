@@ -8,6 +8,23 @@ export const ON_HOLD_DAYS = 180;
 /** The receipt store: only listing and deleting are needed. */
 export type ReceiptFiles = Pick<R2Bucket, "list" | "delete">;
 
+/** Deletes every object under `prefix`, page by page. Throws when a list or delete fails (the caller then keeps the row for another try). Shared with the admin's anonymise (#279). */
+export async function deleteFilesUnder(files: ReceiptFiles, prefix: string) {
+  for (let cursor: string | undefined, more = true; more;) {
+    const page = await files.list({ prefix, cursor });
+    if (page.objects.length) await files.delete(page.objects.map(object => object.key));
+    more = page.truncated; cursor = page.truncated ? page.cursor : undefined;
+  }
+}
+
+/**
+ * The soft delete of one registration (#85): answers, both emails, the receipt list and the decision reason blanked, `purged_at` set; id, status, dates and decision history
+ * stay. `where` narrows it (the On hold purge adds its status rule). Shared with the admin's "Anonymise player" (#279).
+ */
+export const anonymiseSubmissionStatement = (database: D1Database, id: string, at: string, where = "") =>
+  database.prepare(`UPDATE onboarding_submissions SET answers_json = '{}', player_email = '', guardian_email = NULL, files_json = '[]', decision_reason = NULL,
+    purged_at = ?, updated_at = ? WHERE id = ? ${where}`).bind(at, at, id);
+
 /**
  * Anonymises every on-hold registration decided at least 180 days before `now`. Returns how many rows it changed.
  * Its receipts (every object under `submissions/<id>/`, including replaced ones) are deleted from R2 first; a row is blanked only after that succeeds, so the keys are
@@ -20,16 +37,8 @@ export async function purgeOnHold(database: D1Database, files: ReceiptFiles | un
     .bind(cutoff).all<{ id: string }>();
   let changed = 0;
   for (const { id } of results) {
-    try {
-      const prefix = `submissions/${id}/`;
-      for (let cursor: string | undefined, more = true; more;) {
-        const page = await files.list({ prefix, cursor });
-        if (page.objects.length) await files.delete(page.objects.map(object => object.key));
-        more = page.truncated; cursor = page.truncated ? page.cursor : undefined;
-      }
-    } catch { console.error(JSON.stringify({ event: "on_hold_receipt_delete_failed" })); continue; }
-    const result = await database.prepare(`UPDATE onboarding_submissions SET answers_json = '{}', player_email = '', guardian_email = NULL, files_json = '[]', decision_reason = NULL,
-        purged_at = ?, updated_at = ? WHERE id = ? AND status = 'rejected' AND purged_at IS NULL`).bind(at, at, id).run();
+    try { await deleteFilesUnder(files, `submissions/${id}/`); } catch { console.error(JSON.stringify({ event: "on_hold_receipt_delete_failed" })); continue; }
+    const result = await anonymiseSubmissionStatement(database, id, at, "AND status = 'rejected' AND purged_at IS NULL").run();
     changed += result.meta.changes ?? 0;
   }
   return changed;

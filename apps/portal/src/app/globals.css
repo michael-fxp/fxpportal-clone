@@ -17,14 +17,77 @@
 /* Dashboard parts inside a page grid: the grid's gap spaces them, so they drop their own margins (plan 0050). */
 .admin-grid>.dash-header{margin:8px 0 0}.admin-grid>.dash-panel{margin-top:0}.dash-aside .btn,.dash-panel>header .btn{text-decoration:none}
 
-/* Players: Advanced filters modal. */
-.pf-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px 28px}.pf-col{display:grid;gap:18px;align-content:start}
-.pf-group{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
-.pf-hint{margin:0;color:var(--muted);font-size:12px}
-.pf-control[aria-disabled]{opacity:.55}
-.pf-age{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
-.pf-age input{width:64px;padding:8px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font:inherit;font-size:14px;text-align:center}
-@media(max-width:640px){.pf-grid{grid-template-columns:1fr}}
+/* Players (issue #153, plan 0115 PR A): header, tabs with counts, the inline filter panel and the results bar. Theme tokens only. */
+.players-board{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.players-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 20px}
+.players-head__eyebrow{margin:0 0 2px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.players-head h1{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em}
+.players-head__tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.players-head__tools .btn{text-decoration:none}
+.players-head__search{width:280px;max-width:100%}
+.players-board>.tabs .tab{white-space:nowrap}.players-board>.tabs{justify-self:start;max-width:100%;overflow-x:auto;scrollbar-width:thin}
+.players-filters.form-card{display:grid;gap:14px;padding:16px 20px;border-radius:16px}
+.players-filters__row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px}
+.players-filters__row--chips{align-items:center}
+.players-filters__search{flex:1 1 240px;min-width:0}
+.players-filters__field{display:grid;gap:4px;min-width:0}
+.players-filters__field .fxp-dropdown{min-width:150px}
+.players-filters__label{color:var(--muted);font-size:12px;font-weight:600}
+.players-filters__buttons{display:flex;gap:8px;align-items:center;margin-left:auto}
+.players-filters__count{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-left:6px;padding:0 5px;border-radius:999px;background:var(--gold-surface);color:var(--gold-text);font-size:11px;font-weight:700}
+.players-filters__more{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 20px;padding-top:14px;border-top:1px solid var(--line)}
+.players-filters__more[hidden]{display:none}
+.players-filters__hint{grid-column:1 / -1;display:flex;align-items:center;gap:6px;margin:0;color:var(--muted);font-size:12px}
+.players-results{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.players-results__count{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.players-results__badges{display:inline-flex;gap:6px}
+.players-results__tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-left:auto}
+.players-results__sort{display:flex;align-items:center;gap:8px}
+.players-results__sort .fxp-dropdown{min-width:210px}
+.players-results__selected{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600}
+.players-empty{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px}
+/* Issue #153 PR B: cells, cards and the narrow layout. */
+.players-filters__search{flex-basis:260px}
+.players-filters__secondary.fxp-checkbox{min-height:32px;margin:0 0 0 4px;padding:0;align-items:center}
+.players-name{display:grid;gap:1px;min-width:0}.players-name small{font-size:12px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.players-passport,.players-payment{display:inline-grid;justify-items:start;gap:3px}.players-passport>span:not(.fxp-status){color:var(--muted);font-size:12px;line-height:1.3}
+.players-board .ds-record-table th,.players-board .ds-record-table td{padding-left:10px;padding-right:10px}
+.players-board .ds-record-table .ds-position-chips{flex-wrap:nowrap}
+.players-board .ds-record-table .ds-hub-chips{flex-wrap:nowrap;white-space:nowrap}
+/* The table can be wider than the card at 1280px: the Actions column stays in view at the right edge. */
+.players-board .ds-record-table :is(th,td):last-child{position:sticky;right:0;z-index:1;background:var(--surface)}
+/* Issue #153 PR C (PR B QA): a hairline and a soft shadow on the pinned Actions column's left edge, so rows scrolling under it read as passing beneath. */
+.players-board .ds-record-table :is(th,td):last-child{box-shadow:inset 1px 0 0 var(--line),-8px 0 8px -8px color-mix(in srgb,var(--ink) 22%,transparent)}
+.players-link{display:inline-flex;align-items:center;gap:4px}
+.players-head__narrow,.players-filters-toggle.btn{display:none}
+.players-cards{display:grid;gap:4px;min-width:0}
+.player-card{display:grid;gap:10px;min-width:0}
+.player-card__head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.player-card__who{display:grid;gap:2px;min-width:0;font-weight:600}.player-card__id{font-size:12px;font-weight:500}
+.player-card__facts{display:grid;gap:6px;margin:0}
+.player-card__facts>div{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:baseline}
+.player-card__facts dt{color:var(--muted);font-size:12px}.player-card__facts dd{margin:0;min-width:0;font-size:14px}
+/* Issue #153 PR C: Export and Copy keep their notice below the button; saved views next to the count; the selection's buttons. */
+.players-action{display:inline-grid;justify-items:start;gap:6px;max-width:100%}
+.players-action__note{display:block;max-width:340px}
+.players-views{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+.players-views__trigger{gap:6px}.players-views__name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.players-views__list{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.players-views__list li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.players-views__list li:last-child{border-bottom:0}
+.players-views__item{flex:1 1 160px;min-width:0;font-weight:600;overflow-wrap:anywhere}
+@media(max-width:700px){
+  .players-head{align-items:stretch}.players-head__tools{width:100%}.players-head__search{width:100%;flex:1 1 100%}
+  .players-head__wide{display:none!important}.players-head__narrow{display:inline-flex;margin-left:auto}
+  .players-filters-toggle.btn{display:inline-flex;justify-self:start}
+  .players-filters-wrap--folded{display:none}
+  .players-filters.form-card{padding:14px}
+  .players-filters__buttons{margin-left:0;width:100%}
+  .players-filters__field,.players-filters__field .fxp-dropdown{width:100%}.players-filters__field .ds-segmented{width:100%}
+  .players-results__tools{margin-left:0;width:100%}
+  .players-results__sort{width:100%}.players-results__sort .fxp-dropdown{flex:1;min-width:0}
+  .players-views{width:100%}
+}
 
 .settings-password-card.form-card{width:100%;grid-column:1 / -1;box-sizing:border-box}.settings-password-card h2,.settings-guardian-card h2{margin-top:0}
 
@@ -51,6 +114,11 @@
 /* My profile (#171): standalone shield centred over the ambient glow, then one muted facts block under it. */
 .player-detail__identity{display:grid;justify-items:center;gap:var(--card-gap);min-width:0}
 .player-detail__facts{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--space-2);margin:0;color:var(--muted);font-size:14px}
+/* Issue #232: the club card's passport flags, and the Me tab's stack (club card, then the profile tabs, then Settings). */
+.club-card__flags{display:inline-flex;flex-wrap:wrap;gap:6px}
+.club-card__flag{width:22px;height:16px;border-radius:2px;background-size:cover}
+.player-me{display:grid;gap:var(--space-4);min-width:0}
+.club-share-page{display:grid;gap:var(--space-4);width:100%;max-width:720px;margin:0 auto}
 .ds-detail-header__part:has(+.player-detail__badge){margin-right:-13px}
 .player-detail__panel{min-width:0}
 /* The pay page (plan 0088): one card; the receipt opens it with no space of its own above. */
@@ -73,6 +141,9 @@
 .player-overview{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 40px}
 .player-overview--single{grid-template-columns:minmax(0,1fr)}
 .player-overview__activity{grid-column:1/-1;padding-top:24px;border-top:1px solid var(--line)}
+.player-activity{display:grid;gap:16px}
+.player-activity__head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+.player-activity__head .section-title{margin:0}
 .player-overview__heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .player-overview__heading .section-title{margin-bottom:6px}
 .player-info{display:grid;gap:12px;margin:0}
@@ -172,7 +243,7 @@
 .video-step{display:grid;gap:16px;min-width:0}.video-step__progress{margin:0}.video-step__main{display:grid;gap:14px;min-width:0;margin:0}.video-step__main .video-player-card{margin-top:0}
 .cv-card__open{justify-self:start}
 @media(max-width:560px){.cv-card{padding:14px}.cv-card__actions .btn{flex:1 1 100%}.cv-card__open{justify-self:stretch}.cv-card .ds-embedded-frame{height:min(70svh,960px);min-height:0}.cv-review--action-first .form-card{padding:14px}}
-/* Players › Import from GHL (plan 0083). */.players-tools{display:flex;justify-content:flex-end;margin-bottom:12px}.import-problems{margin:6px 0 0;padding-left:18px}.import-id{font-size:12px;overflow-wrap:anywhere}.import-person{display:grid;gap:2px;min-width:0}.import-person>*{overflow-wrap:anywhere}.import-badges{display:inline-flex;flex-wrap:wrap;gap:4px}.import-card .ds-upload{max-width:560px}
+/* Players › Import from GHL (plan 0083). */.players-tools{display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px}.import-problems{margin:6px 0 0;padding-left:18px}.import-id{font-size:12px;overflow-wrap:anywhere}.import-person{display:grid;gap:2px;min-width:0}.import-person>*{overflow-wrap:anywhere}.import-badges{display:inline-flex;flex-wrap:wrap;gap:4px}.import-card .ds-upload{max-width:560px}
 .manual-summary{display:block;min-width:16em;white-space:normal}
 .manual-title{margin:0 0 .5rem}
 .manual-lede{margin:0;color:var(--muted);max-width:75ch;line-height:1.5}
@@ -248,6 +319,7 @@
 .pay-trouble__list{display:grid;gap:var(--space-3);margin:0;padding:0;list-style:none}.pay-trouble__list>li{display:grid;gap:var(--space-1);justify-items:start}
 /* Terms of Service: one clear hierarchy (owner, 19 Nov): the title is the biggest text, then the section headings, then the body. */
 .terms-card>h1{margin:0 0 var(--space-2);font-size:32px;line-height:1.15;letter-spacing:-.02em}.terms-card>.muted{margin:0 0 var(--space-5)}
+.terms-card>.privacy-draft{margin:0 0 var(--space-5)}
 .terms-card>section{margin-bottom:var(--space-5)}.terms-card>section>.section-title{margin:0 0 var(--space-2);font-size:18px;line-height:1.3;letter-spacing:-.01em}.terms-card>section>p{margin:0}
 /* Review and send (UI refresh): one details card and a sticky summary. */
 .pay-review{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-5);align-items:start}
@@ -269,3 +341,26 @@
 .pay-review__actions{flex-wrap:wrap}.pay-review__actions>.btn:last-child{flex:1}
 /* The summary sits below the details at every width (owner, 19 Nov). */
 .pay-review__actions{justify-content:flex-start}.pay-review__actions>.btn:last-child{flex:none}
+/* Issue #234: the unpaid Home's market line (the pack's accepted screen). */
+.unpaid-home__market-line{margin:0;font-weight:600}
+/* Issue #300 PR 2 (player frame only): the Accepted screen's logo halo, the held line with its red dot, the market line as a gold-tinted quote panel, a display title;
+   Invoice details' display title. Gradients and the shared pieces are in the design system's player-theme.css. */
+.ds-player-shell:has(.unpaid-home) .ds-player-shell__logo{box-shadow:0 0 0 4px rgb(198 160 90 / .1),0 0 24px rgb(198 160 90 / .35)}
+.ds-player-shell .unpaid-home__spot .ds-display{font-size:26px}
+.ds-player-shell .unpaid-home>.form-card>.section-title.ds-eyebrow{margin:0;font-family:"Geist Mono",var(--font-mono);font-size:12px;font-weight:500;line-height:1.4;letter-spacing:.18em}
+.ds-player-shell .unpaid-home__held{display:flex;align-items:center;gap:var(--space-2);margin:0}
+.ds-player-shell .unpaid-home__market-line{display:flex;align-items:flex-start;gap:var(--space-2);padding:var(--space-3);border-radius:var(--inner-radius);background:var(--gold-wash);box-shadow:inset 0 0 0 1px var(--hairline-gold);color:var(--text-secondary);font-size:14px;font-weight:500;line-height:1.45}
+.ds-player-shell .unpaid-home__market-line>svg{flex:none;margin-top:2px;color:var(--gold-text)}
+.ds-player-shell .invoice-details .section-title.ds-display{display:flex;align-items:center;gap:var(--space-2);font-size:24px}
+.ds-player-shell .invoice-details .section-title.ds-display>svg{flex:none;color:var(--gold-text)}
+/* Players › Field check (issue #277). */.field-check{display:grid;gap:8px;margin-top:12px}
+/* Issue #279: the Privacy Policy link under the sign-in card and at the foot of the payment screen. */
+.auth-legal{margin:var(--space-4) 0 0;text-align:center;font-size:13px}
+.pay-privacy{margin:var(--space-4) 0 0;font-size:13px}
+
+/* Issue #268, slice B: the partner pages (player look). */
+.partner-page__back { display: inline-flex; align-items: center; gap: 0.25rem; }
+.partner-page__badges { display: inline-flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.375rem; }
+
+/* Issue #329: the GHL sync tag in the staff top bar (staging, while sync is on). */
+.ghl-sync-tag { display: inline-flex; align-items: center; margin-right: 0.5rem; text-decoration: none; white-space: nowrap; }

@@ -31,7 +31,7 @@ test("the player frame has no breadcrumbs, search box, sidebar or role label", (
 
 test("no hero (shield and journey card) on the payment step: the gate (terms, payment wizard, proof sent) and Home's Payment step; My profile keeps its own header", () => {
   const shell = source("../src/components/player-portal-shell.tsx").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-  assert.match(shell, /const hero = pathname !== PLAYER_PROFILE && !payment && selected !== "onboarding";/);
+  assert.match(shell, /const hero = pathname !== PLAYER_PROFILE && pathname !== PLAYER_MARKET && !payment && selected !== "onboarding" && !readinessHome && !liveHome;/);
   assert.match(shell, /card=\{hero\}/);
   assert.match(source("../src/app/(app)/layout.tsx"), /steps=\{steps\} payment=\{locked\}[ >]/);
 });

@@ -20,7 +20,7 @@ export function CvAnswersPanel({ answers, latestNote, generated }: { answers: Cv
       <Rows label="Player identity" items={[{ label: "Full name", value: shown(answers.name) }, { label: "Position", value: shown(answers.position) }, { label: "Photo", value: answers.photoFileId ? "Uploaded" : "Not given" }]} />
       <h3 className="cv-answers__title">Personal details</h3>
       <Rows label="Personal details" items={[
-        { label: "Date of birth", value: shown(birthDay(answers.personal.dob)) }, { label: "Place of birth", value: shown(answers.personal.pob) }, { label: "Passport or nationality", value: shown(answers.personal.passport) },
+        { label: "Date of birth", value: shown(birthDay(answers.personal.dob)) }, { label: "Place of birth", value: shown(answers.personal.pob) }, { label: "Passports", value: shown(answers.personal.passport) },
         { label: "Current club", value: answers.personal.currentClub || "Free Agent" }, { label: "Height", value: shown(answers.personal.height) }, { label: "Weight", value: shown(answers.personal.weight) },
         { label: "Preferred foot", value: shown(answers.personal.foot) }, { label: "Phone", value: shown(answers.contact.phone) }, { label: "Email", value: shown(answers.contact.email) },
       ]} />

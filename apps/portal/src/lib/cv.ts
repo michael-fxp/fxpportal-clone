@@ -144,7 +144,7 @@ export async function checkCvFile(file: { name: string; type: string; size: numb
  * What Player Detail holds about the CV. The admin's copy has `contactId` and `reviewUrl`; `toPlayerView` drops both. Issue #164: `portalFlow` marks a portal CV (answers from the
  * portal form), and `pdfRef` (player view, `ready_for_player` with a PDF) names the PDF shown, for the decision and the file link.
  */
-export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string | null; hasFile: boolean; contactId?: string; reviewUrl?: string | null; portalFlow?: boolean; pdfRef?: string; /** Times approved (issue #87), for the public link. */ version?: number; /** Staff view: the player is held before Funds received (review round 5, item 2), so CV Review is not linked. */ held?: boolean };
+export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string | null; hasFile: boolean; contactId?: string; reviewUrl?: string | null; portalFlow?: boolean; pdfRef?: string; /** Times approved (issue #87), for the public link. */ version?: number; /** Staff view: the player is held before Funds received (review round 5, item 2), so CV Review is not linked. */ held?: boolean; /** Issue #163: an own CV the player may delete, by its file's ID. */ fileId?: string };
 
 /** One row of the admin's queue. */
 export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string; portalFlow?: boolean };

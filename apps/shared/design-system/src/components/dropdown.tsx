@@ -14,6 +14,8 @@ export type DropdownProps = {
   value?: string; defaultValue?: string; onChange?: (value: string) => void;
   placeholder?: string; required?: boolean; disabled?: boolean;
   "aria-describedby"?: string; "aria-invalid"?: boolean; "aria-label"?: string;
+  /** The id of a visible label outside a `<label>` (for example a filter's caption). The trigger is named by it, then the chosen option (issue #153). */
+  "aria-labelledby"?: string;
   className?: string;
   /** A class on the open list, which is portaled out of the trigger's parent (for example to size it for short options). */
   menuClassName?: string;
@@ -55,6 +57,15 @@ export function DropdownOptions({ id, items, current, index, iconSlot, onChoose 
 }
 
 /**
+ * How the open list is named: by the same label as the trigger (a `<label>` for the field, else the caller's `aria-labelledby`), else its `aria-label` or name, else "Options".
+ * Issue #153 PR C: a Dropdown named only by `aria-labelledby` used to name its list "Options".
+ */
+export function listNaming(labelId: string | undefined, labelledBy: string | undefined, label: string | undefined): { "aria-labelledby"?: string; "aria-label"?: string } {
+  const by = labelId || labelledBy;
+  return by ? { "aria-labelledby": by } : { "aria-label": label || "Options" };
+}
+
+/**
  * Single-select listbox on the shadcn/Radix Select. A hidden native select carries the value, the name, the label and
  * validation for forms; Radix handles opening, arrow keys, Home/End, Enter/Space, Escape, type-to-select and placement.
  * An option can carry an `icon` (any node, for example a provider logo): it shows left of the label in the list and in the trigger.
@@ -93,8 +104,8 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
       {/* "" means nothing chosen, unless an option has the value "": then that option is chosen. */}
       <Select value={current === "" && !items.some(item => item.value === "") ? "" : toKey(current)} onValueChange={choose} open={open} onOpenChange={setOpen} disabled={disabled}>
         <SelectTrigger ref={trigger} id={id + "-trigger"} className={cx("fxp-dropdown__trigger", !current && "is-placeholder")}
-          aria-labelledby={labelId ? labelId + " " + id + "-summary" : undefined}
-          aria-label={labelId ? undefined : aria["aria-label"] || name || "Select an option"}
+          aria-labelledby={labelId || aria["aria-labelledby"] ? (labelId || aria["aria-labelledby"]) + " " + id + "-summary" : undefined}
+          aria-label={labelId || aria["aria-labelledby"] ? undefined : aria["aria-label"] || name || "Select an option"}
           aria-describedby={aria["aria-describedby"]} aria-invalid={aria["aria-invalid"] ?? false} aria-required={required}>
           {selected && iconSlot(selected.icon)}
           <span id={id + "-summary"} className="fxp-dropdown__summary">{selected?.label || placeholder}</span>
@@ -108,7 +119,7 @@ export function Dropdown({ options, id: idProp, name, value, defaultValue = "", 
             event.preventDefault(); tabTo.current = target; setOpen(false);
           }}
           onCloseAutoFocus={event => { const target = tabTo.current; tabTo.current = null; if (target) { event.preventDefault(); target.focus(); } }}
-          aria-labelledby={labelId} aria-label={labelId ? undefined : aria["aria-label"] || name || "Options"}>
+          {...listNaming(labelId, aria["aria-labelledby"], aria["aria-label"] || name)}>
           <InSelect.Provider value={true}>
             <DropdownOptions id={id} items={items} current={current} index={-1} iconSlot={iconSlot} onChoose={position => choose(items[position].value)} />
           </InSelect.Provider>

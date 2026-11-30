@@ -1,10 +1,11 @@
 // Issue #171: WCAG 2.2 AA contrast of the player shell. The ratios are computed from the token values in player-shell.css (its scoped dark theme), so a token change that breaks a pair fails here.
+// Issue #300: the scoped palette is the premium black and gold (warm inks, matte gold, urgency red, positive green); the auth card's glass is computed from glass.css alone, so it is checked unchanged.
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 const css = readFileSync(new URL("../src/styles/player-shell.css", import.meta.url), "utf8");
-const block = /\.ds-player-shell,\.ds-player-menu\{([^}]*)\}/.exec(css)?.[1] ?? "";
+const block = /\.ds-player-shell,\.ds-player-menu,\.ds-player-theme\{([^}]*)\}/.exec(css)?.[1] ?? "";
 const tokens = Object.fromEntries([...block.matchAll(/--([\w-]+):([^;]+);/g)].map(match => [match[1], match[2].trim()]));
 function resolve(name: string): string {
   let value = tokens[name];
@@ -80,7 +81,10 @@ const authCss = readFileSync(new URL("../src/styles/auth.css", import.meta.url),
 const themeCss = readFileSync(new URL("../src/styles/theme.css", import.meta.url), "utf8");
 const parseTokens = (source: string, pattern: RegExp) => Object.fromEntries([...((pattern.exec(source)?.[1] ?? "").matchAll(/--([\w-]+):([^;]+)/g))].map(match => [match[1], match[2].trim()]));
 const glassTokens = parseTokens(glassCss, /\.ds-glass,\.ds-glass-backdrop,\.auth-signin__body\{([^}]*)\}/);
-const authDarkTokens = { ...tokens, ...parseTokens(themeCss, /\[data-theme=dark\] \.auth-screen\{([^}]*)\}/) };
+// The default auth screen (AuthLayout without playerTheme) is not in the player scope: its dark tokens are the auth block over the shared glass tokens, and --error from the dark root (theme.css).
+// The player sign-in screens (issue #310) are checked at the end of this file, against the player tokens.
+const rootDarkError = /:root\[data-theme=dark\]\{[^}]*--error:(#[0-9a-f]{6})/i.exec(themeCss)?.[1] ?? "";
+const authDarkTokens = { error: rootDarkError, ...glassTokens, ...parseTokens(themeCss, /\[data-theme=dark\] \.auth-screen\{([^}]*)\}/) };
 const authLightTokens = { ink: "#151518", "text-secondary": "#41434a", error: "#a03138", canvas: "#ededf0", ...parseTokens(authCss, /:root:not\(\[data-theme=dark\]\) \.auth-screen\{([^}]*)\}/) };
 const authLightGlassTokens = parseTokens(glassCss, /:root:not\(\[data-theme=dark\]\) \.auth-signin__body,:root:not\(\[data-theme=dark\]\) \.auth-card\.ds-glass\{([^}]*)\}/);
 const resolveFrom = (map: Record<string, string>, name: string): string => {
@@ -89,24 +93,33 @@ const resolveFrom = (map: Record<string, string>, name: string): string => {
   assert.match(value ?? "", /^#[0-9a-f]{6}$/i, `--${name} resolves to a hex colour`);
   return value;
 };
+// The player glass (issue #300): the two gold glows of the backdrop (full and .6 strength) overlapping on the page, under the warm tint, under the top sheen (taken as white, the worst case).
 const page = rgb(resolve("fxp-night"));
-const glowed = over(rgb(resolve("glow-teal")), num("glow-teal-alpha"), over(rgb(resolve("glow-gold")), num("glow-gold-alpha"), page));
+const glowed = over(rgb(resolve("glow-gold")), num("glow-gold-alpha") * 0.6, over(rgb(resolve("glow-gold")), num("glow-gold-alpha"), page));
 const glassWorst = toHex(over([255, 255, 255], num("sheen-alpha"), over(rgb(resolve("glass-tint")), num("glass-alpha"), glowed)));
+// The auth card's glass, from glass.css only (gold and teal glow at full strength on the auth page, the night tint, the sheen).
+const authPage = rgb(resolveFrom(authDarkTokens, "fxp-night"));
+const authGlowed = over(rgb(glassTokens["glow-teal"]), Number(glassTokens["glow-teal-alpha"]), over(rgb(glassTokens["glow-gold"]), Number(glassTokens["glow-gold-alpha"]), authPage));
+const authGlassWorst = toHex(over([255, 255, 255], Number(glassTokens["sheen-alpha"]), over(rgb(glassTokens["glass-tint"]), Number(glassTokens["glass-alpha"]), authGlowed)));
 const lightPage = rgb(authLightTokens.canvas);
-const lightGlowed = over(rgb(resolve("glow-teal")), Number(authLightGlassTokens["glow-teal-alpha"]), over(rgb(resolve("glow-gold")), Number(authLightGlassTokens["glow-gold-alpha"]), lightPage));
+const lightGlowed = over(rgb(glassTokens["glow-teal"]), Number(authLightGlassTokens["glow-teal-alpha"]), over(rgb(glassTokens["glow-gold"]), Number(authLightGlassTokens["glow-gold-alpha"]), lightPage));
 const lightGlassWorst = toHex(over(rgb(authLightGlassTokens["glass-tint"]), Number(authLightGlassTokens["glass-alpha"]), lightGlowed));
 
 test("the shared .ds-glass recipe matches its declared tint, glow, fallbacks and auth centring", () => {
   assert.match(glassCss, /\.ds-glass,\.ds-glass\.form-card\{background:linear-gradient\(180deg,rgb\(255 255 255 \/ var\(--sheen-alpha\)\),transparent 40%\),rgb\(var\(--glass-rgb\) \/ var\(--glass-alpha\)\);-webkit-backdrop-filter:blur\(20px\) saturate\(160%\);backdrop-filter:blur\(20px\) saturate\(160%\)/);
-  assert.equal(glassTokens["glass-tint"], resolve("glass-tint"));
-  assert.equal(glassTokens["glass-rgb"], rgb(resolve("glass-tint")).join(" "));
-  assert.equal(glassTokens["glass-solid"], resolve("glass-solid"));
-  assert.equal(glassTokens["glass-alpha"], tokens["glass-alpha"]);
-  assert.equal(glassTokens["sheen-alpha"], tokens["sheen-alpha"]);
+  // Issue #300: the shared recipe (the auth card) keeps its night tint and gold/teal glow; the player scope has its own warm values (player-shell.css) and its own fill (player-theme.css).
+  assert.equal(glassTokens["glass-tint"], "#0f1e23");
+  assert.equal(glassTokens["glass-rgb"], rgb(glassTokens["glass-tint"]).join(" "));
+  assert.equal(glassTokens["glass-solid"], "#13252b");
+  assert.equal(glassTokens["glass-alpha"], ".78");
+  assert.equal(glassTokens["sheen-alpha"], ".06");
+  assert.equal(tokens["glass-rgb"], rgb(resolve("glass-tint")).join(" "), "the player glass rgb matches its tint");
+  assert.ok(!("glow-teal" in tokens) && !("glow-teal-alpha" in tokens), "no teal glow in the player scope");
   assert.match(glassCss, /rgb\(201 160 80 \/ var\(--glow-gold-alpha\)\)/);
   assert.match(glassCss, /rgb\(47 125 128 \/ var\(--glow-teal-alpha\)\)/);
-  assert.deepEqual(rgb(resolve("glow-gold")), [201, 160, 80]);
-  assert.deepEqual(rgb(resolve("glow-teal")), [47, 125, 128]);
+  assert.deepEqual(rgb(glassTokens["glow-gold"]), [201, 160, 80]);
+  assert.deepEqual(rgb(glassTokens["glow-teal"]), [47, 125, 128]);
+  assert.deepEqual(rgb(resolve("glow-gold")), [198, 160, 90], "the player glow is the matte gold");
   assert.match(glassCss, /@supports not \(\(backdrop-filter:blur\(1px\)\) or \(-webkit-backdrop-filter:blur\(1px\)\)\)\{\.ds-glass,\.ds-glass\.form-card\{background:var\(--glass-solid\)\}\}/);
   assert.match(glassCss, /@media \(prefers-reduced-transparency:reduce\)\{\.ds-glass,\.ds-glass\.form-card\{background:var\(--glass-solid\);-webkit-backdrop-filter:none;backdrop-filter:none\}:is\(\.ds-glass-backdrop,\.auth-signin__body\)::before\{display:none\}\}/);
   assert.match(authCss, /\.auth-screen\{min-height:100dvh;/);
@@ -132,7 +145,7 @@ const authGlassDark: [fg: string, bg: string, min: number, what: string][] = [
 ];
 for (const [fg, bg, min, what] of authGlassDark) {
   test(`auth dark glass: --${fg} on ${bg === "glass" ? "worst-case dark glass" : "--" + bg} >= ${min}:1 (${what})`, () => {
-    const ratio = contrast(resolveFrom(authDarkTokens, fg), bg === "glass" ? glassWorst : resolveFrom(authDarkTokens, bg));
+    const ratio = contrast(resolveFrom(authDarkTokens, fg), bg === "glass" ? authGlassWorst : resolveFrom(authDarkTokens, bg));
     assert.ok(ratio >= min, `${ratio.toFixed(2)}:1 < ${min}:1`);
   });
 }
@@ -172,6 +185,13 @@ const glass: [fg: string, bg: string, min: number, what: string][] = [
   ["muted", "glass-solid", TEXT, "muted text on the solid fallback"],
   ["disabled-ink", "glass-solid", TEXT, "locked steps on the solid fallback"],
   ["gold-text", "glass-solid", TEXT, "the current step on the solid fallback"],
+  // Issue #309: the step bar's later segments (CV and Highlights) and the gold hairlines (Strong fit card, the Released "If reopened" panel, the Profile Target tile) at 3:1.
+  ["control-line", "glass", UI, "the step bar's warm-grey track on the glass card"],
+  ["control-line", "glass-solid", UI, "the step bar's track on the solid fallback"],
+  ["gold-low", "glass", UI, "the Strong fit card's and the If reopened panel's gold hairline on the glass"],
+  ["gold-low", "glass-solid", UI, "the gold hairlines on the solid fallback"],
+  ["gold-low", "surface", UI, "the Profile Target tile's gold hairline on its tile"],
+  ["gold-low", "ink-1", UI, "the gold hairline on the card fill"],
 ];
 for (const [fg, bg, min, what] of glass) {
   test(`contrast --${fg} on ${bg === "glass" ? "the worst-case glass" : "--" + bg} is at least ${min}:1 (${what})`, () => {
@@ -209,7 +229,7 @@ test("controls, markers and connectors use the 3:1 control line, not the decorat
 test("owner review (#171): the tab island floats inset with the card corners, shrinks to its tabs, no marker above it, the logo is centred, the identity has no frame of its own and a mini pitch", () => {
   assert.match(css, /\.ds-player-tabs\{position:fixed;left:50%;bottom:calc\(var\(--tabbar-inset\) \+ env\(safe-area-inset-bottom\)\);[^}]*transform:translateX\(-50%\);width:max-content;max-width:min\(420px,calc\(100% - 2 \* var\(--space-4\)\)\);[^}]*border-radius:var\(--card-radius\);[^}]*inset 0 0 0 1px var\(--control-line\)/);
   assert.ok(!/\.ds-player-tabs__tab\[aria-current=page\]::before/.test(css), "no gold marker sticking up above the island");
-  assert.match(css, /\.ds-player-tabs__tab\[aria-current=page\]\{color:var\(--fxp-gold\);background:var\(--tab-current-bg\)\}/);
+  assert.match(css, /\.ds-player-tabs__tab\[aria-current=page\]\{color:var\(--gold-text\);background:var\(--tab-current-bg\)\}/, "issue #300: the gold highlight on the current tab");
   assert.match(css, /\.ds-player-tabs__tab\{[^}]*min-width:76px;min-height:44px;[^}]*border-radius:var\(--inner-radius\)/);
   assert.match(css, /\.ds-player-card\{[^}]*border-radius:var\(--card-radius\)/, "the island and the card share one radius token");
   assert.ok(!/\.ds-player-tabs[^{]*\{[^}]*border-radius:999px/.test(css), "no pill island or pill tabs");
@@ -249,7 +269,7 @@ test("the winning selectors carry the contrast fixes (menu focus, currency tabs,
   assert.match(css, /\.ds-player-shell\[data-theme\] \.tabs \.tab\[aria-selected=true\]\{box-shadow:inset 0 0 0 2px var\(--accent\)\}/);
   assert.match(css, /\.ds-player-shell\[data-theme\] \.textarea-bare>\.textarea-bare__box:not\(:focus,\.is-focus,\[aria-invalid=true\]\)\{border-color:var\(--control-line\)\}/);
   assert.match(css, /\.ds-player-shell :is\(input,textarea\)::placeholder\{color:var\(--muted\);opacity:1\}/);
-  assert.match(css, /\.ds-player-shell \.progress-step--current \.progress-step__marker\{[^}]*background:var\(--accent\);color:var\(--fxp-night\);box-shadow:none\}/);
+  assert.match(css, /\.ds-player-shell \.progress-step--current \.progress-step__marker\{border-color:var\(--accent\);background:var\(--gold-surface\);color:var\(--gold-text\);box-shadow:none\}/, "issue #300: the current marker is outlined, not solid gold");
   assert.ok(!/(--accent|--fxp-gold)[^;]*%,transparent/.test(css), "no translucent gold halo in the shell");
   assert.match(css, /\.ds-player-card\{[^}]*gap:var\(--card-gap\)/);
   assert.match(steps, /\.ds-player-shell \.progress-step__text\{gap:var\(--space-1\)\}/);
@@ -304,7 +324,7 @@ test("a portaled player dropdown (the CV form's foot; issue #180 removed the pay
   const form = readFileSync(new URL("../../../portal/src/components/cv-answers-form.tsx", import.meta.url), "utf8");
   assert.match(form, /<Dropdown name="personal.foot".*menuClassName="ds-player-menu"/);
   assert.match(readFileSync(new URL("../src/components/dropdown.tsx", import.meta.url), "utf8"), /className=\{cx\("fxp-dropdown__menu"[^}]*menuClassName\)\}/);
-  assert.match(css, /\.ds-player-shell,\.ds-player-menu\{--fxp-gold/, "the menu gets the shell tokens outside the shell");
+  assert.match(css, /\.ds-player-shell,\.ds-player-menu,\.ds-player-theme\{--ink-0/, "the menu gets the shell tokens outside the shell");
   const focus = /(\.ds-player-menu \.fxp-dropdown__option:is\(\[data-highlighted\],\.is-highlighted,:focus-visible\))\{outline:2px solid var\(--focus\);outline-offset:-6px\}/.exec(css);
   assert.ok(focus, "focus outline rule");
   assert.ok(wins(specificity(focus[1]), specificity(".fxp-dropdown__option:focus")), "beats the onboarding.css outline:none");
@@ -452,13 +472,13 @@ test("review 2: footage focus and upload progress sit on an opaque night perimet
   assert.match(rule(ring), /z-index:2/);
   assert.match(rule(".ds-player-shell .ds-thumb-button:focus-visible"), /outline:none/);
   assert.ok(wins(specificity(".ds-player-shell .ds-thumb-button:focus-visible"), specificity(".ds-thumb-button:focus-visible")));
-  assert.equal(ratio("focus", "fxp-night").toFixed(2), "10.90");
+  assert.equal(ratio("focus", "fxp-night").toFixed(2), "12.25");
   const bar = ".ds-player-shell .ds-file-slot__frame>.ds-file-slot__bar";
   assert.match(rule(bar), /top:calc\(100% \+ var\(--space-1\)\);bottom:auto;[^}]*background:var\(--fxp-night\)/);
   assert.ok(wins(specificity(bar), specificity(".ds-file-slot__bar")));
   assert.match(rule(".ds-player-shell .ds-file-slot__frame>.ds-file-slot__bar>span"), /background:var\(--fxp-gold\)/);
   assert.match(rule(".ds-player-shell .ds-file-slot__frame:has(>.ds-file-slot__bar)"), /overflow:visible/);
-  assert.equal(ratio("fxp-gold", "fxp-night").toFixed(2), "7.67");
+  assert.equal(ratio("fxp-gold", "fxp-night").toFixed(2), "8.13");
   assert.match(rule(".ds-player-shell :is(.ds-thumb__play,.ds-thumb__length)"), /background:var\(--fxp-night\);color:var\(--ink\)/);
   assert.ok(ratio("ink", "fxp-night") >= TEXT, "length chip text");
   const footage = styles("footage");
@@ -500,7 +520,7 @@ test("round 2, 1: the default ButtonGroup presses to the menu hover in player sc
   const item = styles("item");
   assert.match(item, /\.ds-button-group\{[^}]*--bg-press:var\(--soft\)/, "staff press unchanged");
   assert.match(item, /\.ds-button-group__item:active:not\(:disabled\):not\(\.ds-button-group__text\)[^{]*\{background:var\(--bg-press\)\}/);
-  assert.equal(fixed(hex(resolve("ink"), "#c9a050")), "2.21", "the gold press fails under --ink");
+  assert.equal(fixed(hex(resolve("ink"), resolve("fxp-gold"))), "2.12", "the gold press fails under --ink");
   const sel = ".ds-player-shell .ds-button-group--default,.ds-player-menu .ds-button-group--default";
   assert.match(rule(sel), /^--bg-press:var\(--menu-hover\)$/);
   assert.ok(wins(specificity(".ds-player-shell .ds-button-group--default"), specificity(".ds-detail-header__actions .ds-button-group--default")));
@@ -521,7 +541,7 @@ test("round 2, 2: disabled dropdown triggers and portaled dialog fields use the 
   const arrow = ".ds-player-shell[data-theme] .fxp-dropdown__trigger:disabled .fxp-dropdown__arrow";
   assert.match(rule(arrow + ",.ds-player-menu[data-theme] .fxp-dropdown__trigger:disabled .fxp-dropdown__arrow"), /color:var\(--disabled-ink\)/);
   assert.ok(wins(specificity(arrow), specificity(".fxp-dropdown__trigger:disabled .fxp-dropdown__arrow")));
-  assert.equal(fixed(ratio("disabled-ink", "surface-subtle")), "5.35");
+  assert.equal(fixed(ratio("disabled-ink", "surface-subtle")), "5.76");
   assert.match(styles("onboarding"), /\.fxp-dropdown__trigger:disabled\{background:#f2f4f7;color:#98a2b3/, "staff trigger unchanged");
   const field = ".modal.ds-player-menu :is(.field:has(:disabled),.field.is-disabled)";
   assert.match(rule(field), /opacity:1;color:var\(--disabled-ink\)/);
@@ -539,7 +559,7 @@ test("round 2, 3: the final-video play chip is opaque night; the upload track ha
   assert.ok(ratio("ink", "fxp-night") >= TEXT);
   assert.match(styles("review"), /\.ds-media__play\{[^}]*color:#fff;filter:drop-shadow/, "staff glyph unchanged");
   assert.match(rule(".ds-player-shell .ds-file-slot__frame>.ds-file-slot__bar"), /box-shadow:0 0 0 1px var\(--control-line\)/);
-  assert.equal(fixed(ratio("control-line", "surface")), "4.15", "stroke against the slot"); assert.ok(ratio("control-line", "fxp-night") >= UI, "stroke against the night track");
+  assert.equal(fixed(ratio("control-line", "surface")), "3.98", "stroke against the slot"); assert.ok(ratio("control-line", "fxp-night") >= UI, "stroke against the night track");
   assert.ok(ratio("fxp-night", "surface") < UI, "the night track alone is not enough");
 });
 
@@ -580,7 +600,7 @@ test("round 2, sweep: disabled ButtonGroup items use the disabled ink at full op
 
 test("review finding 1: payment review buttons and every player control use the --focus outline, not the base #64646d", () => {
   const base = /button:focus-visible,\[tabindex\]:focus-visible\{outline:2px solid (#[0-9a-f]{6})/.exec(styles("base"))![1];
-  assert.ok(contrast(base, resolve("surface")) < UI, "the base colour fails on the card");
+  assert.ok(contrast(base, resolve("menu-hover")) < UI, "the base colour fails on a hovered row");
   const review = ".ds-player-shell :is(.pay-review__change,.pay-review__file):focus-visible";
   assert.equal(rule(review), "outline:2px solid var(--focus);outline-offset:2px");
   assert.ok(wins(specificity(review), specificity("button:focus-visible")));
@@ -590,14 +610,16 @@ test("review finding 1: payment review buttons and every player control use the 
   assert.ok(ratio("focus", "surface") >= UI && ratio("focus", "surface-subtle") >= UI);
 });
 
-test("review finding 2: the notification sound switch has a 3:1 off track on any root, a night thumb on gold, and full opacity while saving", () => {
+test("review finding 2: the notification sound switch has a 3:1 off track on any root, an outlined on state (issue #300: no solid gold), and full opacity while saving", () => {
   assert.equal(tokens["control-off"], "var(--control-line)");
   assert.ok(ratio("control-off", "surface") >= UI, `${ratio("control-off", "surface").toFixed(2)}:1`);
   assert.equal(rule(".ds-player-shell .ds-switch:not([aria-checked=true])"), "background:var(--control-off)");
   assert.ok(wins(specificity(".ds-player-shell .ds-switch:not([aria-checked=true])"), specificity("[data-theme=dark] .ds-switch:not([aria-checked=true])")));
-  assert.equal(rule(".ds-player-shell .ds-switch[aria-checked=true]"), "background:var(--action)");
-  assert.equal(rule(".ds-player-shell .ds-switch[aria-checked=true]>span"), "background:var(--fxp-night)");
-  assert.ok(ratio("fxp-night", "action") >= TEXT && ratio("action", "surface") >= UI);
+  // On: the selection rule (a gold-surface wash, a 2px gold edge, a gold-highlight thumb), so the switch is not a second solid-gold element next to the main action.
+  assert.equal(rule(".ds-player-shell .ds-switch[aria-checked=true]"), "background:var(--gold-surface);box-shadow:inset 0 0 0 2px var(--accent)");
+  assert.equal(rule(".ds-player-shell .ds-switch[aria-checked=true]>span"), "background:var(--gold-text)");
+  assert.ok(ratio("gold-text", "gold-surface") >= UI, "the on thumb against its track");
+  assert.ok(ratio("accent", "surface") >= UI && ratio("accent", "surface-subtle") >= UI, "the on track's edge against the card");
   assert.equal(rule(".ds-player-shell .ds-switch:disabled"), "opacity:1");
   assert.ok(wins(specificity(".ds-player-shell .ds-switch:disabled"), specificity(".ds-switch:disabled")));
 });
@@ -614,7 +636,7 @@ test("review 8/10, 1: password show and copy buttons keep --ink on a dark fill o
   assert.match(rule(sel + ",.ds-player-menu :is(.auth-password-toggle,.auth-password-copy).btn:is(:hover,:active)"), /background:var\(--menu-hover\);color:var\(--ink\)/);
   assert.ok(wins(specificity(sel), specificity(".auth-password-toggle.btn:hover")));
   assert.ok(ratio("ink", "soft") < TEXT, "the base gold hover fails in the shell");
-  assert.equal(fixed(ratio("ink", "menu-hover")), "11.89");
+  assert.equal(fixed(ratio("ink", "menu-hover")), "13.87");
   assert.match(styles("auth"), /\.auth-password-toggle\.btn:hover,\.auth-password-copy\.btn:hover\{background:var\(--soft\);color:var\(--ink\)\}/, "staff hover unchanged");
 });
 
@@ -724,8 +746,8 @@ test("card round 3: sign-in sessions stack on a phone, with no sideways scroll",
 test("council round 10, High: the phone picker on a light root takes the dark menu fill, a 3:1 edge and readable text", () => {
   assert.equal(rule(".ds-player-menu.phone-picker"), "background:var(--menu-surface);border-color:var(--control-line);color:var(--ink)");
   assert.ok(wins(specificity(".ds-player-menu.phone-picker"), specificity(".phone-picker")));
-  assert.equal(fixed(ratio("ink", "menu-surface")), "14.07");
-  assert.equal(fixed(ratio("control-line", "menu-surface")), "3.76");
+  assert.equal(fixed(ratio("ink", "menu-surface")), "15.33");
+  assert.equal(fixed(ratio("control-line", "menu-surface")), "3.74");
   assert.equal(rule(".ds-player-menu.phone-picker .phone-search::placeholder"), "color:var(--muted);opacity:1");
   assert.match(rule(".ds-player-menu.phone-picker .phone-search"), /background:var\(--surface-subtle\);color:var\(--ink\)/);
   assert.ok(ratio("muted", "surface-subtle") >= TEXT, "placeholder on the search fill");
@@ -800,3 +822,126 @@ test("PlayerShieldCard: all text and UI pairs pass WCAG AA contrast for both gol
     assert.match(shieldCss.slice(shieldCss.indexOf(part)).split("}")[0], /font-family:var\(--font\)/, `${part} uses var(--font)`);
   }
 });
+
+// Issue #300: the premium black-and-gold palette. Every text token on Ink 0, 1 and 2 and on the worst-case glass; the brushed button label on every stop of the brush;
+// the urgency red and the positive green on the inks and on their badge washes; the control line at 3:1; the current tab on its tinted pill at its brightest point.
+test("issue #300: the token table values are in the player scope", () => {
+  const expected: Record<string, string> = { "ink-0": "#0a0908", "ink-1": "#121110", "ink-2": "#1a1815", "ink-3": "#24211d", line: "#2a2622", "fxp-gold": "#c6a05a", "gold-text": "#e3c88f", "gold-low": "#8f7238",
+    urgent: "#ff5b4a", positive: "#3dd68c", ink: "#f3eee5", muted: "#a39b8e", dim: "#8c8478", "brush-hi": "#e3c88f", "brush-mid": "#c6a05a", "brush-lo": "#a8843f", "brush-ink": "#2a1f08" };
+  for (const [name, value] of Object.entries(expected)) assert.equal(tokens[name], value, `--${name}`);
+  assert.equal(tokens.brush, "linear-gradient(135deg,#e3c88f 0%,#c6a05a 42%,#a8843f 100%)");
+  assert.equal(tokens["hairline-gold"], "rgba(214,182,118,.16)");
+  assert.equal(tokens["gold-wash"], "rgba(198,160,90,.08)");
+  assert.equal(tokens["urgent-wash"], "rgba(255,91,74,.12)");
+  assert.equal(tokens["positive-wash"], "rgba(61,214,140,.12)");
+  assert.match(tokens.grain ?? "", /^url\("data:image\/svg\+xml,.*feTurbulence/, "a film-grain token");
+  for (const name of ["fxp-night", "canvas"]) assert.equal(resolve(name), tokens["ink-0"], `--${name} is Ink 0`);
+  assert.equal(resolve("surface"), tokens["ink-1"]);
+  assert.equal(resolve("surface-subtle"), tokens["ink-2"]);
+  assert.equal(resolve("menu-hover"), tokens["ink-3"]);
+  assert.equal(resolve("success"), tokens.positive);
+  assert.equal(resolve("error"), tokens.urgent);
+  assert.equal(resolve("accent"), tokens["fxp-gold"]);
+  assert.equal(resolve("action"), tokens["fxp-gold"]);
+});
+const inks = ["ink-0", "ink-1", "ink-2"] as const;
+const textTokens: [token: string, min: number][] = [["ink", TEXT], ["text-secondary", TEXT], ["muted", TEXT], ["dim", TEXT], ["disabled-ink", TEXT], ["gold-text", TEXT], ["fxp-gold", TEXT], ["urgent", TEXT], ["positive", TEXT]];
+for (const [fg, min] of textTokens) for (const bg of inks) {
+  test(`issue #300: --${fg} on --${bg} is at least ${min}:1`, () => {
+    const value = contrast(resolve(fg), resolve(bg));
+    assert.ok(value >= min, `${value.toFixed(2)}:1 < ${min}:1`);
+  });
+}
+// --dim is for small print on the solid inks; on the glass it is large text only (3:1).
+for (const [fg, min] of [...textTokens.filter(([token]) => token !== "dim"), ["dim", UI] as [string, number]]) {
+  test(`issue #300: --${fg} on the worst-case player glass is at least ${min}:1`, () => {
+    const value = contrast(resolve(fg), glassWorst);
+    assert.ok(value >= min, `${value.toFixed(2)}:1 < ${min}:1`);
+  });
+}
+test("issue #300: the brushed button label passes AA on every stop of the brush (the mockup's #3a2a0a does not on the bottom stop)", () => {
+  for (const stop of ["brush-hi", "brush-mid", "brush-lo"]) assert.ok(contrast(resolve("brush-ink"), resolve(stop)) >= TEXT, `--brush-ink on --${stop}: ${contrast(resolve("brush-ink"), resolve(stop)).toFixed(2)}:1`);
+  const stops = [...tokens.brush!.matchAll(/#[0-9a-f]{6}/gi)].map(match => match[0]);
+  assert.deepEqual(stops, [resolve("brush-hi"), resolve("brush-mid"), resolve("brush-lo")], "the stop tokens are the brush's stops");
+  assert.equal(fixed(contrast(resolve("brush-ink"), resolve("brush-lo"))), "4.65");
+  assert.ok(contrast("#3a2a0a", "#b08840") < TEXT, "the mockup label fails on its own bottom stop");
+});
+test("issue #300: the urgency red and the positive green pass on their badge washes; the control line is 3:1 on every ink and on the glass", () => {
+  assert.ok(contrast(resolve("urgent"), resolve("error-surface")) >= TEXT);
+  assert.ok(contrast(resolve("positive"), resolve("success-surface")) >= TEXT);
+  assert.ok(contrast(resolve("ink"), resolve("error-surface")) >= TEXT);
+  for (const bg of ["ink-0", "ink-1", "ink-2"]) assert.ok(contrast(resolve("control-line"), resolve(bg)) >= UI, `--control-line on --${bg}`);
+  assert.ok(contrast(resolve("control-line"), glassWorst) >= UI, "--control-line on the glass");
+  assert.ok(contrast(resolve("line"), resolve("ink-1")) < UI, "the hairline stays decorative");
+  assert.ok(contrast(resolve("focus"), glassWorst) >= UI && contrast(resolve("focus"), resolve("ink-0")) >= UI, "the focus outline");
+});
+test("issue #300: the current tab label on its pill at the pill's brightest point, and flip digits on their tile", () => {
+  const pill = toHex(over(rgb(resolve("fxp-gold")), 0.16, rgb(resolve("tab-current-bg"))));
+  assert.ok(contrast(resolve("gold-text"), pill) >= TEXT, `${contrast(resolve("gold-text"), pill).toFixed(2)}:1`);
+  const tile = toHex(over([255, 236, 200], 0.04, rgb(resolve("surface"))));
+  for (const fg of ["gold-text", "urgent"]) assert.ok(contrast(resolve(fg), tile) >= TEXT, `--${fg} on a flip tile`);
+  assert.ok(contrast(resolve("brush-ink"), resolve("brush-lo")) >= TEXT, "a brushed done marker's check");
+  assert.ok(contrast(resolve("gold-text"), resolve("gold-surface")) >= TEXT, "a chosen tab, option or pill");
+});
+
+// Issue #310: the player sign-in screens (AuthLayout playerTheme). player-theme.css re-points the auth tokens to the player values and the card's glass variables to the player
+// glass, at a specificity that beats the saved-light rules, so the same values hold whether <html> is data-theme="light" or "dark". The worst case is computed for each root:
+// the backdrop glow is gold only, at the player strength, in both (the light glass variables are overridden, checked in player-theme.test.tsx).
+const themeSource = readFileSync(new URL("../src/styles/player-theme.css", import.meta.url), "utf8");
+const playerAuth = Object.fromEntries([...((/:root \.auth-screen\.ds-player-theme\[data-theme\]\{([^}]*)\}/.exec(themeSource)?.[1]) ?? "").matchAll(/--([\w-]+):([^;]+)/g)].map(match => [match[1], match[2].trim()]));
+const playerAuthTokens = (root: "light" | "dark") => ({ ...tokens, ...(root === "light" ? parseTokens(authCss, /:root:not\(\[data-theme=dark\]\) \.auth-screen\{([^}]*)\}/) : parseTokens(themeCss, /\[data-theme=dark\] \.auth-screen\{([^}]*)\}/)), ...playerAuth });
+const authPlayer: [fg: string, bg: string, min: number, what: string][] = [
+  ["ink", "glass", TEXT, "the brand, the card title and field text on the player auth glass"],
+  ["text-secondary", "glass", TEXT, "field labels and the clear button on the glass"],
+  ["muted", "glass", TEXT, "the brand sub-label, the card description, the password toggle and the footnote on the glass"],
+  ["error", "glass", TEXT, "field errors on the glass"],
+  ["gold-text", "glass", TEXT, "links (Forgot password?, Privacy Policy) on the glass"],
+  ["control-line", "glass", UI, "input and secondary button edges on the glass"],
+  ["control-line", "auth-input-bg", UI, "input edges against the input fill"],
+  ["ink", "auth-input-bg", TEXT, "input text"],
+  ["muted", "auth-input-bg", TEXT, "placeholders"],
+  ["focus", "glass", UI, "the focus outline on the glass"],
+  ["focus", "auth-input-bg", UI, "the focus outline on a field"],
+  ["ink", "menu-hover", TEXT, "the password toggle and the clear button on hover"],
+  ["ink", "glass-solid", TEXT, "copy on the solid fallback"],
+  ["muted", "glass-solid", TEXT, "muted copy on the solid fallback"],
+  ["control-line", "glass-solid", UI, "input edges on the solid fallback"],
+  ["urgent", "error-surface", TEXT, "the error alert's title and icon"],
+  ["text-secondary", "error-surface", TEXT, "the error alert's text"],
+  ["positive", "success-surface", TEXT, "the success alert's title and icon"],
+  ["text-secondary", "success-surface", TEXT, "the success alert's text"],
+  ["gold-text", "surface-subtle", TEXT, "the info alert's icon (the #306 rule)"],
+  ["ink", "surface-subtle", TEXT, "the info alert's text"],
+  ["ink", "canvas", TEXT, "the headline on the page (phone, no showcase)"],
+  ["ink", "ink-1", TEXT, "the headline on the showcase panel"],
+  ["text-secondary", "ink-1", TEXT, "the tagline on the showcase panel"],
+  ["muted", "canvas", TEXT, "the footnote and the Privacy Policy line on the page"],
+  ["gold-text", "canvas", TEXT, "the Privacy Policy link on the page"],
+  ["gold-text", "ink-1", TEXT, "the brand sub-label in gold highlight on the card fill"],
+  ["focus", "canvas", UI, "the focus outline on the brand link"],
+];
+for (const root of ["light", "dark"] as const) {
+  const map = playerAuthTokens(root);
+  const pick = (name: string) => resolveFrom(map, name);
+  // The gold glows (full and .6 strength) on the canvas, under the warm tint, under the white sheen.
+  const on = rgb(pick("canvas"));
+  const lit = over(rgb(pick("glow-gold")), Number(map["glow-gold-alpha"]) * 0.6, over(rgb(pick("glow-gold")), Number(map["glow-gold-alpha"]), on));
+  const worst = toHex(over([255, 255, 255], Number(map["sheen-alpha"]), over(rgb(pick("glass-tint")), Number(map["glass-alpha"]), lit)));
+  test(`player auth (<html data-theme="${root}">): the auth tokens resolve to the player values`, () => {
+    for (const name of ["ink", "text-secondary", "muted", "line", "control-line", "focus", "surface", "surface-subtle", "menu-hover", "accent"]) assert.equal(pick(name), resolve(name), `--${name}`);
+    assert.equal(pick("auth-input-bg"), resolve("ink-1"));
+    assert.equal(pick("fxp-night"), resolve("ink-0"));
+  });
+  for (const [fg, bg, min, what] of authPlayer) {
+    test(`player auth (<html data-theme="${root}">): --${fg} on ${bg === "glass" ? "the worst-case player auth glass" : "--" + bg} >= ${min}:1 (${what})`, () => {
+      const ratio = contrast(pick(fg), bg === "glass" ? worst : pick(bg));
+      assert.ok(ratio >= min, `${ratio.toFixed(2)}:1 < ${min}:1`);
+    });
+  }
+  for (const stop of ["brush-hi", "brush-mid", "brush-lo"]) {
+    test(`player auth (<html data-theme="${root}">): the brushed submit label on --${stop} >= 4.5:1`, () => {
+      const ratio = contrast(pick("brush-ink"), pick(stop));
+      assert.ok(ratio >= TEXT, `${ratio.toFixed(2)}:1`);
+    });
+  }
+}

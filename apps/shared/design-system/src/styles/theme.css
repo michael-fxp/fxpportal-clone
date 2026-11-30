@@ -172,7 +172,8 @@
 [data-theme=dark] .fxp-dropdown__trigger.is-placeholder{color:var(--muted)}
 [data-theme=dark] .fxp-dropdown__trigger[aria-expanded=true],[data-theme=dark] .fxp-selection__trigger[aria-expanded=true]{border-color:var(--accent)}
 [data-theme=dark] .fxp-dropdown__menu,[data-theme=dark] .fxp-selection__menu{box-shadow:0 18px 44px #00000066}
-[data-theme=dark] .fxp-selection__status,[data-theme=dark] .fxp-selection__help{color:var(--muted)}
+[data-theme=dark] .fxp-selection__status,[data-theme=dark] .fxp-selection__help,[data-theme=dark] .fxp-selection__group,[data-theme=dark] .fxp-selection__empty{color:var(--muted)}
+[data-theme=dark] .fxp-selection__search{border-color:var(--line);background:var(--surface-2,var(--surface));color:var(--ink)}
 [data-theme=dark] .fxp-selection__remove{color:inherit}
 [data-theme=dark] .fxp-selection__remove:hover{background:var(--surface-subtle)}
 [data-theme=dark] .fxp-selection__trigger,[data-theme=dark] .fxp-selection__control,[data-theme=dark] .fxp-selection{color:var(--ink)}

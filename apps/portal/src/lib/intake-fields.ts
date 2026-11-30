@@ -1,4 +1,4 @@
-import { FIELD_LABELS, customValue, customValues, matchLabels, safeUrl, toList } from "./players";
+import { FIELD_LABELS, PLAYING_LEVEL_FIELD_ID, customValue, customValues, matchLabels, safeUrl, toList } from "./players";
 import type { GhlContact, GhlField } from "./players";
 
 /**
@@ -176,8 +176,8 @@ export function intakeEditSpecs(fields: readonly GhlField[]): IntakeEditSpec[] {
   return out;
 }
 
-/** Issue #152, row 7: the GHL "Application Playing Level" id (the Application collection). Setup reads this one field for closers; the collection stays staff only. */
-export const PLAYING_LEVEL_FIELD_ID = "QLlLDsofbMdl5ZRlrfq0";
+/** Issue #152, row 7: the GHL "Application Playing Level" id, defined in lib/players.ts since issue #153 (the Players snapshot reads it too). */
+export { PLAYING_LEVEL_FIELD_ID };
 /** The contact's Application Playing Level as plain text, "" when empty. */
 export function playingLevelOf(contact: GhlContact): string {
   return plain(customValue(contact, [{ id: PLAYING_LEVEL_FIELD_ID } as GhlField])).slice(0, 200);

@@ -1,6 +1,7 @@
 import { isFundsReviewer, planReview } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
 
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -13,7 +14,7 @@ export async function clearGoalsReview(request: Request, deps: FlowDeps, user: {
   try {
     requireSameOrigin(request);
     if (!user) return json({ error: "Sign in required." }, 401);
-    if (user.role !== "admin" || user.status !== "active" || user.mustChangePassword) return json({ error: "Only an admin can mark this as reviewed." }, 403);
+    if (!can(user, "approvals.goalsReview") || user.status !== "active" || user.mustChangePassword) return json({ error: "Only an admin can mark this as reviewed." }, 403);
     if (!ID.test(id)) return json({ error: "Not found." }, 404);
     const at = new Date((deps.now ?? Date.now)()).toISOString(), eventId = crypto.randomUUID();
     const results = await deps.database.batch([
@@ -22,7 +23,7 @@ export async function clearGoalsReview(request: Request, deps: FlowDeps, user: {
       deps.database.prepare("UPDATE player_goals SET needs_review = 0, updated_at = ? WHERE submission_id = ? AND needs_review = 1 AND EXISTS (SELECT 1 FROM plan_events WHERE id = ?)").bind(at, id, eventId),
     ]);
     if (results[0].meta.changes !== 1) return json({ error: "This plan has nothing waiting for review. Reload the page." }, 409);
-    return json({ ok: true, review: await planReview(deps.database, id, { id: user.id, reviewer: await isFundsReviewer(deps.database, user.id), admin: true }) });
+    return json({ ok: true, review: await planReview(deps.database, id, { id: user.id, reviewer: await isFundsReviewer(deps.database, user.id), admin: true, welcomePack: can(user, "welcomePack.manage") }) });
   } catch (error) {
     if (error instanceof Response) return error;
     console.error(JSON.stringify({ event: "goals_review_clear_failed" }));

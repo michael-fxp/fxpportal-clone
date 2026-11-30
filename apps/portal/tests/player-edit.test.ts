@@ -54,7 +54,9 @@ test("the form: Profile, Contact, Links and Intake, each GHL field once, files l
   assert.deepEqual(byTab("assets"), ["CV Link"]);
   assert.deepEqual(byTab("intake"), ["Height (cm)", "How would you describe your playing style?"]);
   const field = (label: string) => form.fields.find(entry => entry.label === label)!;
-  assert.deepEqual([field("Date of Birth").value, field("Primary Position").value, field("Target Markets").value, field("Primary Position").kind, field("How would you describe your playing style?").kind], ["2003-05-01", "ST", "Poland, Thailand", "list", "textarea"]);
+  assert.deepEqual([field("Date of Birth").value, field("Primary Position").value, field("Target Markets").value, field("Primary Position").kind, field("How would you describe your playing style?").kind], ["2003-05-01", "ST", "Poland, Thailand", "positions", "textarea"]);
+  // Issue #277: the passports are picked from the country list too.
+  assert.equal(field("Passport Countries").kind, "passports");
   assert.equal(field("First Name").required, true);
   assert.ok(!JSON.stringify(form).includes("write"), "the browser never gets the write instructions");
   assert.ok(!form.fields.some(entry => entry.label === "CV Image Upload"));

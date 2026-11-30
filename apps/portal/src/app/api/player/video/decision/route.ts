@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     const input = await parsedBody(request, decisionSchema);
     if (own.status !== "ready") return videoAnswer({ error: SETTING_UP }, 409);
     // Clips added with a revision (plan 0096) must be the player's own uploads, as on submit.
-    const stored = input.decision === "revise" && input.clips?.length ? { ...input, clips: (await resolveFootage(await cvFiles(), own.contactId, { photos: [], clips: input.clips })).clips } : input;
+    const stored = input.decision === "revise" && input.clips?.length ? { ...input, clips: (await resolveFootage(await cvFiles(), own.contactId, { photos: [], clips: input.clips }, database)).clips } : input;
     await decidePlayerVideo(database, own.contactId, actor, stored);
     return videoAnswer({ ok: true });
   });

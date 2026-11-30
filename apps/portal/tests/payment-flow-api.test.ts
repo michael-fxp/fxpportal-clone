@@ -6,7 +6,7 @@ import { acceptTerms, evidenceExport, paymentScreen, planAction, planReview, pla
 import type { FlowDeps } from "../src/server/payment-flow";
 import { NEW_FLOW_REFUSED, decideApproval } from "../src/server/player-approvals";
 import { TERMS_VERSION } from "../src/lib/payment-plan";
-import { LETTER_SUBJECT, YOURE_IN_SUBJECT, playerLetterSubject } from "../src/lib/payment-flow-mail";
+import { namedLetterSubject, playerLetterSubject } from "../src/lib/payment-flow-mail";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
 import { LETTER_SETUP, SIGNATURES, receiptFile, validAnswers, TEST_PRICE_ROW, seedTestPriceList } from "./onboarding-fixtures";
@@ -74,13 +74,13 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal(account?.role, "player"); assert.equal(account?.status, "invited"); assert.equal(row?.player_account_id, account?.id);
     // Plan 0109, Gap 1: ONE setup email to the player, the letter with the set-password link (issue #177: the "Open your portal" button); the payer's copy has no login.
     assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [
-      ["paul.player@example.test", playerLetterSubject("Test")], ["parent@example.test", `${LETTER_SUBJECT} (copy)`],
+      ["paul.player@example.test", playerLetterSubject("Test")], ["parent@example.test", namedLetterSubject("Test")],
     ]);
     assert.match(sent[0].text, /Open your portal: https:\/\/portal\.test\/accept-invite\?token=/); assert.doesNotMatch(sent[0].text, /approved/);
-    assert.match(sent[0].text, /stays valid for 30 days/); assert.doesNotMatch(sent[1].text, /accept-invite/);
+    assert.match(sent[0].text, /works for 30 days/); assert.doesNotMatch(sent[1].text, /accept-invite/);
     assert.equal(sent[0].attachments?.[0].filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.ok(Buffer.from(sent[0].attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
-    assert.match(sent[0].text, /Your price: €2,500.00 by bank transfer\./); assert.doesNotMatch(sent[0].text, /standard price|You save/);
+    assert.match(sent[0].text, /Investment: €2,500.00 by bank transfer/); assert.doesNotMatch(sent[0].text, /standard price|You save/);
     // One registration per player: the open new-flow record blocks a second one.
     assert.equal((await onboard(deps, "paul.player@example.test")).status, 409);
 
@@ -93,9 +93,9 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE account_id = 'lore' AND kind = 'payment_split'").first<{ n: number }>())?.n, 1);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "approve_split" }), flow, OTHER_ADMIN, customId)).status, 403);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "approve_split" }), flow, REVIEWER, customId)).status, 200);
-    assert.deepEqual(sent.slice(1).map(mail => mail.subject), [playerLetterSubject("Test"), `${LETTER_SUBJECT} (copy)`]);
+    assert.deepEqual(sent.slice(1).map(mail => mail.subject), [playerLetterSubject("Test"), namedLetterSubject("Test")]);
     // Issue #186: a new Split offer says the player picks the second date in the portal (no 28-day default).
-    assert.match(sent[1].text, /Split payment by bank transfer: €1,600.00 now, €900.00 due on a date you choose in your portal, within 6 weeks\./);
+    assert.match(sent[1].text, /First payment: €1,600.00 now\nSecond payment: €900.00 due on a date you choose in your portal, within 6 weeks/);
 
     // Issue #180: no separate Terms step. The payment screen opens at once; the old Terms route is gone (410, nothing stored).
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(account!.id).run();
@@ -176,7 +176,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const { results: stored } = await database.prepare("SELECT method, amount_minor, received_on FROM plan_payments WHERE submission_id = ? ORDER BY created_at, amount_minor DESC").bind(id).all();
     assert.deepEqual(stored, [{ method: "bank_transfer", amount_minor: 235294, received_on: "2026-11-19" }, { method: "bank_transfer", amount_minor: 14706, received_on: "2026-11-19" }]);
     assert.equal((await database.prepare("SELECT first_funds_on FROM payment_plans WHERE submission_id = ?").bind(id).first<{ first_funds_on: string }>())?.first_funds_on, "2026-11-19");
-    assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [["paul.player@example.test", YOURE_IN_SUBJECT], ["parent@example.test", `${YOURE_IN_SUBJECT} (copy)`]]);
+    assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [["paul.player@example.test", "Test, you're in"], ["parent@example.test", "Payment received for Test"]]);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "funds_received" }), flow, REVIEWER, id)).status, 409, "a second tick changes nothing");
 
     // AC8 / item 8: a rejected first proof sends the split player back to Awaiting payment with the reason.
@@ -211,7 +211,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const csv = await getExport(REVIEWER, "csv");
     assert.equal(csv.status, 200); assert.match(csv.headers.get("content-disposition") ?? "", /^attachment; filename="evidence-/);
     const text = await csv.text();
-    for (const kind of ["setup_saved", "account_created", "email_sent", "terms_accepted", "payment_screen_shown", "proof_uploaded", "proof_checked", "payment_recorded", "funds_received", "welcome_pack"]) assert.match(text, new RegExp(`,payment,${kind},`), kind);
+    for (const kind of ["setup_saved", "account_created", "email_sent", "terms_accepted", "payment_screen_shown", "proof_uploaded", "proof_checked", "payment_recorded", "funds_received", "welcome_pack_missing"]) assert.match(text, new RegExp(`,payment,${kind},`), kind);
     assert.match(text, new RegExp(TERMS_VERSION));
     const json = await (await getExport(REVIEWER, "json")).json() as { events: { kind: string; at: string }[] };
     assert.ok(json.events.every(event => event.at), "every event has a time");

@@ -26,13 +26,19 @@ export type DataTableProps<T> = {
   /** With `selectable`: rows this returns false for get no checkbox and are left out of select all. All rows are selectable by default. */
   isRowSelectable?: (row: T) => boolean;
   rowActions?: (row: T) => ReactNode; loading?: boolean; error?: string; onRetry?: () => void;
-  emptyMessage?: string;
+  emptyMessage?: ReactNode;
   /** Under 640px, show each row as a card of label and value pairs instead of the sideways-scrolling table, and give the search its own row. */
   stackOnMobile?: boolean;
   /** Makes each row open something (plan 0101): a click on the row (not on a button, link or input in it) or Enter on the focused row calls this. Rows join the Tab order. */
   onRowClick?: (row: T) => void;
   /** With `onRowClick`: the accessible name of each row, for example "Open User management". */
   rowLabel?: (row: T) => string;
+  /** With `selectable`: what each row is called, for its checkbox "Select <name>" (issue #153). Without it the checkbox says "Select row <key>". */
+  rowName?: (row: T) => string;
+  /** While `loading`, show this many placeholder rows (and cards) shaped like the columns instead of one "Loading records…" cell. The status text stays for screen readers. */
+  skeletonRows?: number;
+  /** With `selectable`: show "N selected" in the toolbar (default). Off when the page shows its own selection count (issue #153), so no empty toolbar shows. */
+  selectedCount?: boolean;
 };
 
 const fromControl = (target: EventTarget | null, row: Element) => {
@@ -57,11 +63,23 @@ export function tablePageNumbers(page: number, pages: number): (number | "gap")[
   return result;
 }
 
+/** Placeholder rows while a table loads: one shimmer bar per cell, hidden from screen readers, with the "Loading records…" status kept for them in the first row. */
+function SkeletonRows({ count, columns, selectable, actions }: { count: number; columns: readonly { key: string; className?: string }[]; selectable: boolean; actions: boolean }) {
+  return <>{Array.from({ length: count }, (_, index) => <tr key={index} className="ds-table-skeleton" aria-hidden={index === 0 ? undefined : true}>
+    {selectable && <td className="ds-table-check"><span className="ds-skeleton ds-skeleton--box" aria-hidden="true" /></td>}
+    {columns.map((column, cell) => <td key={column.key} className={column.className}>
+      {index === 0 && cell === 0 && <span className="sr-only" role="status">Loading records…</span>}
+      <span className={cx("ds-skeleton", cell === 0 && "ds-skeleton--title")} aria-hidden="true" />
+    </td>)}
+    {actions && <td className="ds-table-actions"><span className="ds-skeleton ds-skeleton--box" aria-hidden="true" /></td>}
+  </tr>)}</>;
+}
+
 const glyphs = { add: "plus", filter: "filter", sort: "sort", search: "search", left: "left", right: "right" } as const;
 function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={glyphs[type]} size={18} />; }
 
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
-export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found.", stackOnMobile = false, onRowClick, rowLabel }: DataTableProps<T>) {
+export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found.", stackOnMobile = false, onRowClick, rowLabel, rowName, skeletonRows = 0, selectedCount: showSelected = true }: DataTableProps<T>) {
   const id = useId();
   const selectAllRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [localSelection, setLocalSelection] = useState(new Set<string>());
@@ -76,7 +94,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
   const sortable = columns.find(column => column.sortable);
   const span = columns.length + (selectable ? 1 : 0) + (rowActions ? 1 : 0);
   // A table with no tools, search or start content (a read-only history, say) has no empty toolbar band above it.
-  const toolbar = !!(toolbarStart || onAdd || onFilterClick || filters || (onSortChange && sortable) || selectable || onSearchChange);
+  const toolbar = !!(toolbarStart || onAdd || onFilterClick || filters || (onSortChange && sortable) || (selectable && showSelected) || onSearchChange);
   return (
     <Collapsible asChild open={filtersOpen} onOpenChange={setFiltersOpen}>
     <section className={cx("ds-data-table", stackOnMobile && "ds-data-table--stack")} id={id} aria-label={label} aria-busy={loading}>
@@ -88,7 +106,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
             ? <button type="button" className="ds-table-filter-btn" aria-label={activeFilters ? `${filterLabel} (${activeFilters} active)` : filterLabel} onClick={onFilterClick}><Glyph type="filter" /><span>{filterLabel}</span>{activeFilters > 0 && <span className="ds-table-filter__count" aria-hidden="true">{activeFilters}</span>}</button>
             : filters && <CollapsibleTrigger asChild><IconButton className="ds-table-tool" aria-label="Toggle filters" aria-expanded={filtersOpen} aria-controls={`${id}-filters`}><Glyph type="filter" /></IconButton></CollapsibleTrigger>}
           {onSortChange && sortable && <IconButton className="ds-table-tool" aria-label={`Sort ${columns.find(c => c.key === sort?.key)?.header ?? sortable.header} ${sort?.direction === "asc" ? "descending" : "ascending"}`} onClick={() => changeSort(sort?.key ?? sortable.key)}><Glyph type="sort" /></IconButton>}
-          {selectedCount > 0 && <span className="ds-table-selected" role="status">{selectedCount} selected</span>}
+          {showSelected && selectedCount > 0 && <span className="ds-table-selected" role="status">{selectedCount} selected</span>}
         </div>
         {onSearchChange && <SearchField className="ds-table-search" variant="outline" label={`Search ${label}`} value={search} onChange={onSearchChange} placeholder={searchPlaceholder} shortcut="mod+k" />}
       </div>}
@@ -102,7 +120,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
             {columns.map(column => <th key={column.key} className={column.className} scope="col" aria-sort={column.sortable && sort?.key === column.key ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}>{column.sortable && onSortChange ? <button type="button" onClick={() => changeSort(column.key)}>{column.header}<span aria-hidden="true">{sort?.key === column.key ? (sort.direction === "asc" ? " ↑" : " ↓") : ""}</span></button> : column.header}</th>)}
             {rowActions && <th scope="col" className="ds-table-actions"><span className="sr-only">Actions</span></th>}
           </tr></thead>
-          <tbody>{loading || error || !rows.length ? <tr><td colSpan={span} className="ds-table-state">{loading ? <span role="status">Loading records…</span> : error ? <div role="alert">{error}{onRetry && <Button type="button" variant="clear" onClick={onRetry}>Try again</Button>}</div> : emptyMessage}</td></tr> : rows.map(row => {
+          <tbody>{loading && skeletonRows > 0 ? <SkeletonRows count={skeletonRows} columns={columns} selectable={selectable} actions={!!rowActions} /> : loading || error || !rows.length ? <tr><td colSpan={span} className="ds-table-state">{loading ? <span role="status">Loading records…</span> : error ? <div role="alert">{error}{onRetry && <Button type="button" variant="clear" onClick={onRetry}>Try again</Button>}</div> : emptyMessage}</td></tr> : rows.map(row => {
             const key = rowKey(row);
             const open = onRowClick ? {
               tabIndex: 0, className: "ds-table-row--action", "aria-label": rowLabel?.(row),
@@ -110,7 +128,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
               onKeyDown: (event: KeyboardEvent<HTMLTableRowElement>) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); onRowClick(row); } },
             } : {};
             return <tr key={key} data-selected={selectable && selected.has(key) || undefined} {...open}>
-              {selectable && <td className="ds-table-check">{canSelect(row) && <input type="checkbox" aria-label={`Select row ${key}`} checked={selected.has(key)} onChange={() => toggle(key)} />}</td>}
+              {selectable && <td className="ds-table-check">{canSelect(row) && <input type="checkbox" aria-label={rowName ? `Select ${rowName(row)}` : `Select row ${key}`} checked={selected.has(key)} onChange={() => toggle(key)} />}</td>}
               {columns.map(column => <td key={column.key} className={column.className}>{column.render(row)}</td>)}
               {rowActions && <td className="ds-table-actions">{rowActions(row)}</td>}
             </tr>;
@@ -118,10 +136,28 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
         </table>
       </div>
       {stackOnMobile && <ul className="ds-table-cards" aria-label={`${label} rows`}>
-        {loading || error || !rows.length
+        {loading && skeletonRows > 0 ? Array.from({ length: skeletonRows }, (_, index) => <li className="ds-table-card" key={index} aria-hidden="true">{index === 0 && <span className="sr-only" role="status">Loading records…</span>}<span className="ds-skeleton ds-skeleton--title" /><span className="ds-skeleton" /><span className="ds-skeleton ds-skeleton--short" /></li>)
+          : loading || error || !rows.length
           ? <li className="ds-table-card ds-table-card--state">{loading ? <span role="status">Loading records…</span> : error ? <div role="alert">{error}{onRetry && <Button type="button" variant="clear" onClick={onRetry}>Try again</Button>}</div> : emptyMessage}</li>
           : rows.map(row => <li className="ds-table-card" key={rowKey(row)}><dl>{columns.map(column => <div key={column.key}><dt>{column.header}</dt><dd>{column.render(row)}</dd></div>)}</dl>{rowActions && <div className="ds-table-card__actions">{rowActions(row)}</div>}</li>)}
       </ul>}
+      <TablePagination label={label} page={page} pages={pages} total={total} shown={rows.length} onPageChange={onPageChange} pageSize={pageSize} pageSizeOptions={pageSizeOptions}
+        onPageSizeChange={onPageSizeChange} recordNoun={recordNoun} loading={loading} />
+    </section>
+    </Collapsible>
+  );
+}
+
+/**
+ * The pager and the "Showing 1–20 of 149" footer with the rows-per-page choice, as under `RecordDataTable`. Exported for lists that are not a table, such as the
+ * Players cards (issue #153), so both share one pager. `shown` is the number of rows on this page.
+ */
+export function TablePagination({ label, page = 1, pages = 1, total = 0, shown, onPageChange, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], loading = false }: {
+  label: string; page?: number; pages?: number; total?: number; shown: number; onPageChange?: (page: number) => void;
+  pageSize: number; pageSizeOptions?: readonly number[]; onPageSizeChange: (size: number) => void; recordNoun?: [string, string]; loading?: boolean;
+}) {
+  return (
+    <>
       {/* One page needs no pager: the footer already says "Page 1 of 1". */}
       {onPageChange && pages > 1 && <nav className="ds-table-pagination" aria-label={`${label} pagination`}>
         {tablePageNumbers(page, pages).map((value, index) => value === "gap" ? <span className="ds-table-gap" key={`gap-${index}`}>…</span> : <button type="button" key={value} aria-label={`Page ${value}`} aria-current={value === page ? "page" : undefined} disabled={loading} onClick={() => onPageChange(value)}>{value}</button>)}
@@ -133,10 +169,10 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
         // One page (plan 0087, 4b): no "Page 1 of 1", and no rows-per-page choice while every record already fits in the smallest page size.
         const single = pages <= 1, sizeChoice = loading || !single || total > Math.min(...pageSizeOptions, pageSize);
         const split = !!(pageSize && onPageChange) && !single;
-        const shown = pageSize && total > 0 && rows.length > 0 ? `Showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + rows.length} of ${total} ${noun}` : `${total} ${noun}`;
+        const summary = pageSize && total > 0 && shown > 0 ? `Showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + shown} of ${total} ${noun}` : `${total} ${noun}`;
         return (
           <div className={cx("ds-table-footer", split && "is-split")}>
-            <p className="ds-table-count" role="status">{shown}{onPageChange && !split && !single ? ` · Page ${page} of ${pages}` : ""}</p>
+            <p className="ds-table-count" role="status">{summary}{onPageChange && !split && !single ? ` · Page ${page} of ${pages}` : ""}</p>
             {split && <p className="ds-table-page" aria-live="polite">Page {page} of {pages}</p>}
             {sizeChoice && <div className="ds-table-size">
               <span>Rows per page</span>
@@ -147,7 +183,6 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
           </div>
         );
       })()}
-    </section>
-    </Collapsible>
+    </>
   );
 }

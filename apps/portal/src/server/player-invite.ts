@@ -9,6 +9,7 @@ import type { GhlConfig } from "./ghl";
 import { sendLoginLink } from "./login-link";
 import { offerDeadlineMs } from "./invite-landing";
 import { logPlayerMailProblem, unconfiguredKind } from "./player-mail-evidence";
+import { can } from "@/lib/permissions";
 
 /**
  * The player's approval email (plan 0067, from the design of plan 0059). After an admin approves a registration, `inviteApprovedPlayer` creates the player account (or reuses and
@@ -35,8 +36,6 @@ export type InviteDeps = {
   welcomePdf?: (playerEmail: string, recipientName: string) => Promise<string | undefined>;
   /** SUPPORT_CONTACT: the support text shown in the email. */
   contact?: string;
-  /** Issue #177: the WhatsApp support link of the email's footer (SUPPORT_WHATSAPP as https://wa.me/<digits>). */
-  whatsappUrl?: string;
   /** GHL settings (plan 0108, round 13): Resend invite for a new-flow player also asks GHL to send the new link by WhatsApp. Without it that request is stubbed. */
   ghl?: () => Promise<GhlConfig>;
 };
@@ -72,7 +71,7 @@ export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUr
  * happened; throws only when the database fails. `hours` is the link's life (24 by default, the legacy flow; 72 for the new flow, plan 0109), `newFlow` the new-flow wording.
  * Staging (and any non-local run outside production) makes no invitation at all for an address the guard refuses or without mail settings; a local run always makes it and prints the link.
  */
-export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; onLink?: (href: string, invitationId: string) => void | Promise<void> }): Promise<InviteResult> {
+export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; onLink?: (href: string, invitationId: string) => void | Promise<void>; attachments?: { filename: string; content: string }[]; packNote?: string; preheader?: string; expiry?: string }): Promise<InviteResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, account.email);
   // Issue #188: a set-password email that is not sent is written to a new-flow player's evidence log, so the admin's email alert shows it.
   const problem = (kind: "email_skipped" | "email_failed", reason?: "not_configured" | "mail_guard") => logPlayerMailProblem(database, account.email, "set_password", kind, reason, new Date((deps.now ?? Date.now)()).toISOString());
@@ -95,7 +94,9 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
   }
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
-    await deps.mailer(playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, whatsappUrl: deps.whatsappUrl }));
+    const mail = playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, packNote: options.attachments?.length ? options.packNote : undefined, preheader: options.preheader, expiry: options.expiry });
+    // Issue #307: the parent's set-password email after Funds received carries the Welcome Pack (attachments given by the caller only).
+    await deps.mailer(options.attachments?.length ? { ...mail, attachments: options.attachments } : mail);
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");
     // Plan 0108 (owner decision 19 Nov 2026): the payment flow sends this same link by WhatsApp too. Only a link that is live (emailed, or printed locally) is handed out.
     // A failure to store the link must not revoke a link that was emailed: it is logged and the WhatsApp step finds no stored link.
@@ -137,7 +138,7 @@ export async function inviteApprovedPlayer(deps: InviteDeps, submission: { id: s
         .bind((deps.newId ?? crypto.randomUUID.bind(crypto))(), name, email).run();
       account = await find();
     }
-    if (!account || account.role !== "player") { log("player_account_not_player"); return; }
+    if (!account || !can(account, "player.self")) { log("player_account_not_player"); return; }
     const claim = await database.prepare("UPDATE onboarding_submissions SET player_account_id=? WHERE id=? AND player_account_id IS NULL").bind(account.id, submission.id).run();
     if (claim.meta.changes !== 1) { log("player_invite_already_handled"); return; }
     if (account.status === "active") { log("player_invite_already_active"); return; }
@@ -168,10 +169,10 @@ export const inviteRefusal = (environment: AppEnvironment) => mailRefusalMessage
  */
 export async function resendPlayerInvitation(deps: InviteDeps, accountId: string, actorId: string | null = null): Promise<InviteResult | "not_found" | "not_pending" | "in_progress"> {
   const account = await deps.database.prepare("SELECT id,role,status,name,email FROM account WHERE id=?").bind(accountId).first<{ id: string; role: string; status: string; name: string; email: string }>();
-  if (!account || (account.role !== "player" && account.role !== "parent")) return "not_found";
+  if (!account || (!can(account, "player.self") && !can(account, "parent.self"))) return "not_found";
   if (account.status !== "invited") return "not_pending";
   const result = await sendLoginLink(deps, account.id, "users_resend", { skipCooldown: true, actorId });
-  if (result === "legacy") return account.role === "player" ? issueInvitation(deps, account, { withPdf: false }) : "not_found";
+  if (result === "legacy") return can(account, "player.self") ? issueInvitation(deps, account, { withPdf: false }) : "not_found";
   if (result === "ineligible") return "not_pending";
   if (result === "cooldown" || result === "not_found" || result === "active") return result === "active" ? "not_pending" : result === "not_found" ? "not_found" : "sent";
   return result;

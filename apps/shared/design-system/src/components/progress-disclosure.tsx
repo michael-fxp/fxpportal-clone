@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import { ProgressSteps, PROGRESS_STATE_TEXT, progressStepStates } from "./progress-steps";
+import { StepBar } from "./progress-bar";
 import type { ProgressStep, ProgressStepState } from "./progress-steps";
 import { cx } from "./utils";
 
@@ -23,8 +24,9 @@ const COLLAPSE_QUERY = PROGRESS_COLLAPSE_QUERY;
  * Interactive mode: `children` (a node, or a render prop given `close`) replaces the read-only `ProgressSteps` in the panel, e.g. a list of step buttons.
  * `flush` drops the card edge and padding so the row sits in a parent card, its panel split off by the card's inner divider (`--card-pad`/`--card-gap`).
  * `flush="head"` is the same row as the first thing in a card (the CV and video step cards): a full-width inner divider also splits it from the card's content.
+ * Issue #300: `bar` adds a 2px step bar under the row (done steps gold, the current one half filled), drawn inside the player frame only (the CV and Highlights steps).
  */
-export function ProgressStepsDisclosure({ steps, current, error = false, label = "Progress", className, states: given, defaultOpen, flush, orientation, children }: {
+export function ProgressStepsDisclosure({ steps, current, error = false, label = "Progress", className, states: given, defaultOpen, flush, orientation, bar = false, children }: {
   steps: readonly ProgressStep[];
   current: number;
   error?: boolean;
@@ -37,6 +39,8 @@ export function ProgressStepsDisclosure({ steps, current, error = false, label =
   flush?: boolean | "head";
   /** The open list's layout (see `ProgressSteps`); `"vertical"` keeps it a vertical list at every width. */
   orientation?: "auto" | "vertical";
+  /** Issue #300: a 2px step bar under the row (player frame only). Decorative: the row already says "2 of 4". */
+  bar?: boolean;
   /** The panel's content in place of the read-only steps; a function gets `close` to fold the row (e.g. after a step is picked on a phone). */
   children?: ReactNode | ((api: { close: () => void }) => ReactNode);
 }) {
@@ -50,7 +54,8 @@ export function ProgressStepsDisclosure({ steps, current, error = false, label =
     </>
   );
   return (
-    <DisclosureCard label={label} summary={summary} className={className} defaultOpen={defaultOpen} flush={flush}>
+    <DisclosureCard label={label} summary={summary} className={className} defaultOpen={defaultOpen} flush={flush}
+      bar={bar ? <span className="ds-progress-disclosure__bar" aria-hidden="true"><StepBar total={steps.length} current={at} states={states.map(one => (one === "complete" ? "done" : one === "upcoming" ? "todo" : "current"))} /></span> : undefined}>
       {children === undefined ? <ProgressSteps steps={steps} current={current} error={error} label={label} states={states} orientation={orientation} /> : children}
     </DisclosureCard>
   );
@@ -62,13 +67,15 @@ export function ProgressStepsDisclosure({ steps, current, error = false, label =
  * `defaultOpen` left out follows the screen width (closed on a phone, open wider). The button carries `aria-expanded` and `aria-controls`, and a polite
  * status says when the panel is shown or hidden. `children` may be a render prop given `close`.
  */
-export function DisclosureCard({ label, summary, className, defaultOpen, flush, children }: {
+export function DisclosureCard({ label, summary, className, defaultOpen, flush, bar, children }: {
   label: string;
   /** The closed row's text, such as the active step and its count. */
   summary: ReactNode;
   className?: string;
   defaultOpen?: boolean;
   flush?: boolean | "head";
+  /** Issue #300: a decorative line under the header row (the step bar). */
+  bar?: ReactNode;
   children: ReactNode | ((api: { close: () => void }) => ReactNode);
 }) {
   const [open, setOpen] = useState<boolean | null>(defaultOpen ?? null);
@@ -95,6 +102,7 @@ export function DisclosureCard({ label, summary, className, defaultOpen, flush, 
         <span className="ds-progress-disclosure__summary">{summary}</span>
         <Icon name="chevron" size={18} className="ds-progress-disclosure__caret" />
       </button>
+      {bar}
       <div id={id} className="ds-progress-disclosure__panel" hidden={open === false}>
         {typeof children === "function" ? children({ close }) : children}
       </div>

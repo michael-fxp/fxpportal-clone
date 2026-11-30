@@ -8,11 +8,16 @@ import { createAccountAuth } from "../src/server/account-auth";
 import { resendPlayerInvitation } from "../src/server/player-invite";
 import { parentChildren } from "../src/server/parent-accounts";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
-import { OPEN_PORTAL_BUTTON, PARENT_LETTER_SUBJECT, PARENT_PACK_LINE, START_PROFILE_BUTTON, START_PROFILE_PATH, YOURE_IN_SUBJECT, YOURE_IN_WELCOME, letterMail, playerLetterSubject } from "../src/lib/payment-flow-mail";
+import { OPEN_PORTAL_BUTTON, START_PROFILE_BUTTON, START_PROFILE_PATH, letterMail, namedLetterSubject, playerLetterSubject } from "../src/lib/payment-flow-mail";
+
+/** Issue #337 (design 04): the parent's letter email is the one with the parent login line. */
+const isParentLetter = (mail: { subject: string; text: string }) => mail.subject === namedLetterSubject("Pay") && mail.text.includes("You have your own parent login");
 import { INVITE_HOURS, PARENT_INVITE_SUBJECT, playerInviteMail } from "../src/lib/player-invite-mail";
 import { NEW_LINK_ANSWER } from "../src/lib/login-link";
 import type { Mail } from "../src/lib/approval-notice";
 import { TEST_SECRET, applyMigrationFile, openPortalDb, sessionCookieFor } from "./portal-db";
+import { TEST_PACK, seedWelcomePack } from "./welcome-pack-fixtures";
+import { WELCOME_PACK_FILE_NAME } from "../src/lib/welcome-pack";
 
 /*
  * Plan 0109 (issue #152): the login goes out with the Acceptance Letter, links last 30 days (issue #172; 72 hours before), "Send me a new link", the approvals resend, the parent's own login and the parent's
@@ -60,7 +65,7 @@ test("Gap 1 and 2: setup sends ONE player email (letter attached, Open your port
     assert.equal(toPlayer[0]!.subject, playerLetterSubject("Pay"));
     assert.equal(toPlayer[0]!.attachments?.[0]?.filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.equal(linkIn(toPlayer[0]), stored, "the current valid link, never a revoked one");
-    assert.match(toPlayer[0]!.text, /stays valid for 30 days/); assert.match(toPlayer[0]!.html, new RegExp(`>${OPEN_PORTAL_BUTTON}<`));
+    assert.match(toPlayer[0]!.text, /works for 30 days/); assert.match(toPlayer[0]!.html, new RegExp(`>${OPEN_PORTAL_BUTTON}<`));
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ?").bind(PLAYER).first<{ n: number }>())?.n, 1, "one invitation across the retry");
     assert.equal((await database.prepare("SELECT (expires_at - created_at) / 3600.0 AS h FROM auth_tokens WHERE account_id = ?").bind(PLAYER).first<{ h: number }>())?.h, 720, "a 30-day link");
     const evidence = (await events("email_sent")).map(row => JSON.parse(row.detail_json) as { template: string; text: string; attachments: string[] });
@@ -88,7 +93,7 @@ test("AC3 and 4: a link sets the password once; Send me a new link revokes the o
     assert.ok(answers.every(answer => answer === JSON.stringify({ status: true, message: NEW_LINK_ANSWER })), answers.join(" | "));
     const resent = sent.filter(mail => mail.to === PLAYER_EMAIL).slice(1);
     assert.equal(resent.length, 1, "the cooldown sends once");
-    assert.match(resent[0]!.text, /stays valid for 30 days/);
+    assert.match(resent[0]!.text, /works for 30 days/);
     const second = linkIn(resent[0])!;
     assert.notEqual(second, first);
     const reset = (token: string) => post("reset-password", { token: tokenOf(token), newPassword: "a-new-password" });
@@ -166,7 +171,7 @@ test("Gap 5 (AC7): a guardian registration gives the parent their own letter ema
   try {
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
     const parentMail = sent.find(mail => mail.to === "gina@example.test")!;
-    assert.equal(parentMail.subject, PARENT_LETTER_SUBJECT);
+    assert.ok(isParentLetter(parentMail));
     assert.equal(parentMail.attachments?.[0]?.filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     const parent = await database.prepare("SELECT id, role, status FROM account WHERE email = 'gina@example.test'").first<{ id: string; role: string; status: string }>();
     assert.deepEqual([parent?.role, parent?.status], ["parent", "invited"]);
@@ -201,7 +206,7 @@ test("Gap 5 collisions: the player's own email, another role's email and a disab
       assert.deepEqual((await events("parent_flagged")).map(row => JSON.parse(row.detail_json).reason), [expected], label);
       assert.equal((await database.prepare("SELECT parent_account_id FROM payment_plans WHERE submission_id = ?").bind(ID).first<{ parent_account_id: string | null }>())?.parent_account_id, null, label);
       assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM parent_links").first<{ n: number }>())?.n, 0, label);
-      assert.ok(!sent.some(mail => mail.subject === PARENT_LETTER_SUBJECT), label);
+      assert.ok(!sent.some(isParentLetter), label);
       const review = await planReview(database, ID, { id: "lore", reviewer: true, admin: true });
       assert.ok(review?.login.parent?.flag, `${label}: flagged on the page`);
     } finally { await proxy.dispose(); }
@@ -241,27 +246,29 @@ test("payer equal to parent: one letter email to that address (the parent's) and
   const { proxy, database, sent, flow, files } = await setup({ guardian: "pat@example.test", payer: "Pat@Example.test" });
   try {
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
-    assert.deepEqual(sent.filter(mail => mail.to.toLowerCase() === "pat@example.test").map(mail => mail.subject), [PARENT_LETTER_SUBJECT]);
+    assert.deepEqual(sent.filter(mail => mail.to.toLowerCase() === "pat@example.test").map(isParentLetter), [true]);
     // Funds received: no invitation is created; the player email says You're in. Go do Step 1; the parent's carries the pack.
     const invitations = async () => (await database.prepare("SELECT COUNT(*) AS n FROM invitations").first<{ n: number }>())?.n;
     const before = await invitations();
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(ID).run();
     await database.prepare("UPDATE payment_plans SET funds_received_at = ?, welcome_sent_at = NULL WHERE submission_id = ?").bind(new Date(NOW).toISOString(), ID).run();
-    const pdf = new TextEncoder().encode("%PDF-1.4 welcome pack bytes");
-    const packId = "0123456789abcdef0123456789abcdef";
-    await files.put(`welcome/${packId}.pdf`, pdf);
+    // Issue #307: the uploaded Welcome Pack; the first bucket read fails (the wait is not over, so the emails wait for a retry).
+    await seedWelcomePack(database, files);
     let reads = 0;
-    const withPack: FlowDeps = { ...flow, welcomePdf: async () => `${ORIGIN}/welcome/${packId}.pdf`, files: { get: async (key: string) => (++reads === 1 ? null : files.get(key)) } as unknown as R2Bucket };
+    const withPack: FlowDeps = { ...flow, files: { get: async (key: string) => (++reads === 1 ? null : files.get(key)) } as unknown as R2Bucket };
     sent.length = 0;
-    assert.equal(await quietly(() => welcome(withPack, ID)), false, "the first bucket read fails: the parent's step only");
-    assert.deepEqual(sent.map(mail => mail.to), [PLAYER_EMAIL]);
+    assert.equal(await quietly(() => welcome(withPack, ID)), false, "the first bucket read fails: nothing that carries the pack goes");
+    assert.deepEqual(sent.map(mail => mail.to), []);
     assert.equal(await quietly(() => welcome(withPack, ID)), true);
     const player = sent.find(mail => mail.to === PLAYER_EMAIL)!, parent = sent.find(mail => mail.to === "pat@example.test")!;
     assert.equal(sent.filter(mail => mail.to === PLAYER_EMAIL).length, 1, "the player is not sent twice");
-    assert.equal(player.subject, YOURE_IN_SUBJECT); assert.ok(player.text.includes(YOURE_IN_WELCOME)); assert.ok(player.text.includes(`${START_PROFILE_BUTTON}: ${ORIGIN}${START_PROFILE_PATH}`)); assert.doesNotMatch(player.text, /Step 1/);
-    assert.match(parent.text, new RegExp(PARENT_PACK_LINE));
-    assert.equal(Buffer.from(parent.attachments![0]!.content, "base64").toString("latin1"), Buffer.from(pdf).toString("latin1"), "the stored PDF bytes");
-    assert.ok(!sent.some(mail => mail.subject.endsWith("(copy)")), "payer = parent: one email to that address");
+    assert.equal(player.subject, "Pay, you're in"); assert.ok(player.text.includes("Your payment is confirmed.")); assert.ok(player.text.includes(`${START_PROFILE_BUTTON}: ${ORIGIN}${START_PROFILE_PATH}`)); assert.doesNotMatch(player.text, /Step 1/);
+    assert.deepEqual(player.attachments?.map(file => file.filename), [WELCOME_PACK_FILE_NAME], "the player's email carries the pack");
+    assert.match(parent.text, /The Welcome Pack is attached so you can follow each step with them\./);
+    assert.deepEqual(parent.attachments?.map(file => file.filename), [WELCOME_PACK_FILE_NAME]);
+    assert.equal(Buffer.from(parent.attachments![0]!.content, "base64").toString("latin1"), Buffer.from(TEST_PACK).toString("latin1"), "the stored PDF bytes");
+    assert.deepEqual((await database.prepare("SELECT recipient || ':' || kind || ':' || status AS v FROM welcome_pack_sends WHERE submission_id = ? ORDER BY recipient").bind(ID).all<{ v: string }>()).results.map(row => row.v), ["parent:welcome:attached", "player:welcome:attached"]);
+    assert.ok(!sent.some(mail => mail.subject.startsWith("Payment received for")), "payer = parent: one email to that address");
     assert.equal(await invitations(), before, "no new invitation at Funds received");
   } finally { await proxy.dispose(); }
 });

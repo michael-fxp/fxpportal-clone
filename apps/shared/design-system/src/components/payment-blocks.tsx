@@ -75,19 +75,31 @@ export function BankDetailsList({ accounts, reference, referenceLabel = "Payment
 /**
  * A payment's result (UI refresh, "Payment sent"): one icon, a short title, one next-step line, a details card and one primary action. The words come from the caller.
  */
-export function PaymentResult({ icon = "check-circle", tone = "success", title, line, details, action, align = "center", children }: {
+export function PaymentResult({ icon = "check-circle", tone = "success", title, line, details, terms, action, align = "center", celebrate = false, children }: {
   icon?: IconName; /** Issue #185: `expired` for an offer that ended (the icon in the error colour). */ tone?: "success" | "pending" | "expired"; /** `start`: left-aligned, for a step inside a page (the player portal). */ align?: "center" | "start"; title: string; line: ReactNode; details: { label: string; value: ReactNode }[]; action?: ReactNode;
   /** Issue #181: more content between the line and the receipt (the "You're in" next steps). */ children?: ReactNode;
+  /** Issue #300: the celebratory moment ("You're in"): in the player frame the icon sits in a brushed ring with a gold glow, as on the Live screen. */ celebrate?: boolean;
+  /**
+   * Issue #309: a short panel between the details and the action ("If reopened" / "Same price, 24 hours" on Released), with an optional line under it. In the player frame
+   * the panel has the gold hairline, so it is the screen's one highlighted surface.
+   */
+  terms?: { label: string; value: ReactNode; note?: ReactNode };
 }) {
   return (
-    <section className={cx("ds-result", `ds-result--${tone}`, align === "start" && "ds-result--start")} aria-label={title}>
+    <section className={cx("ds-result", `ds-result--${tone}`, align === "start" && "ds-result--start", celebrate && "ds-result--celebrate")} aria-label={title}>
       <span className="ds-result__icon" aria-hidden="true"><Icon name={icon} size={28} /></span>
-      <h1 className="ds-result__title">{title}</h1>
+      <h1 className="ds-result__title ds-display">{title}</h1>
       <p className="ds-result__line">{line}</p>
       {children && <div className="ds-result__extra">{children}</div>}
       <dl className="ds-result__details">
         {details.map(row => <div key={row.label} className="ds-result__row"><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
       </dl>
+      {terms && (
+        <div className="ds-result__terms">
+          <p className="ds-result__terms-panel"><span className="ds-result__terms-label">{terms.label}</span><strong className="ds-result__terms-value">{terms.value}</strong></p>
+          {terms.note && <p className="ds-result__terms-note">{terms.note}</p>}
+        </div>
+      )}
       {action && <div className="ds-result__action">{action}</div>}
     </section>
   );

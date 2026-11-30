@@ -50,7 +50,8 @@ test("the player avatar has local artwork tied to the account ID and falls back 
 });
 
 test("brand colours, 16px body text, 44px tap targets and the main action pinned to the bottom on a phone", () => {
-  assert.match(css, /--fxp-gold:#c9a050;--fxp-night:#091418/);
+  // Issue #300 replaced #171's gold #C9A050 on night #091418 with the premium matte gold on warm near-black.
+  assert.match(css, /--fxp-gold:#c6a05a;--fxp-night:#0a0908/);
   assert.match(css, /font-size:max\(1em,16px\)/);
   assert.match(css, /min-height:44px/);
   assert.match(css, /\.ds-copy\{[^}]*width:44px;height:44px/);
@@ -82,8 +83,26 @@ test("the position: shield renders abbreviated code over mini pitch with full na
   assert.match(compact, /<div class="ds-player-id__meta"><span class="ds-player-id__position" title="CM · Central Midfielder"><svg class="ds-position-pitch" width="28" height="20" viewBox="0 0 28 20" aria-hidden="true" focusable="false" data-position="CM">/);
 });
 
-test("flat frame: no gradients in the player shell CSS (the shared liquid-glass recipe lives in glass.css with sheen and backdrop only); a step screen tightens the card on a phone, keeps the stepper and hides the next step; the stepper is not sticky", () => {
-  assert.ok(!/-gradient\(/.test(css), "no linear or radial gradients in player-shell.css");
+test("gradients only in the named brushed and glass recipes (issue #300 replaces #171's flat frame); a step screen tightens the card on a phone, keeps the stepper and hides the next step; the stepper is not sticky", () => {
+  // player-shell.css: gradients only in the --brush and --brush-rim token values; its rules stay flat.
+  const gradedTokens = [...css.matchAll(/--([\w-]+):[^;{}]*-gradient\(/g)].map(match => match[1]);
+  assert.deepEqual(gradedTokens, ["brush", "brush-rim"], "only the brushed-gold tokens carry a gradient");
+  assert.ok(!/[^-\w](background|background-image|border-image):[^;}]*-gradient\(/.test(css), "no gradient fill in a player-shell.css rule");
+  // player-theme.css: gradients only in the named recipes.
+  const theme = readFileSync(new URL("../src/styles/player-theme.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const recipes = [...theme.matchAll(/([^{}]+)\{[^{}]*-gradient\(/g)].map(match => match[1]!.trim().replace(/^@[^{]*\{/, ""));
+  const named = [/\.btn-primary:not\(:disabled,\[aria-disabled=true\]\)(::after)?$/, /\.ds-glass-backdrop::before$/, /:is\(\.ds-glass,\.ds-glass\.form-card,\.card,\.ds-card,\.form-card:not\(\.receipt-slip,\.cv-card--flat,\.auth-card\)\)$/,
+    /\.ds-glass--highlight$/, /\.ds-player-tabs$/, /\.ds-player-tabs__tab\[aria-current=page\]$/, /\.ds-flip__tile$/, /\.ds-step-bar__step\[data-state=current\]$/,
+    // PR 2 (the paid journey screens): the brushed "One thing today" card, the "You're in" glow and brushed icon ring, the completion moment's light and brushed ring.
+    /\.ds-action-card$/, /\.ds-result--celebrate$/, /\.ds-result--celebrate \.ds-result__icon$/, /\.ds-completion$/, /\.ds-completion__mark::before$/,
+    // PR 3 (the remaining screens): the gold-hairline feedback and Strong fit cards, the brushed "Request this opportunity", the trading-card hero, the metal member card.
+    /\.ds-feedback-card$/, /\.ds-opportunity-card\[data-highlight\]$/, /\.ds-opportunity-action:not\(:disabled\)$/, /\.ds-club-card__hero$/, /\.ds-member-card__face$/,
+    // Issue #309: the player Profile's rectangular trading card (mockup frame 11), its warm light.
+    /\.ds-trading-card$/,
+    // Issue #310: the player sign-in screens, the gold-only ambient glow behind the card and the card's player glass (the player glass rule skips .auth-card).
+    /^:root \.auth-screen\.ds-player-theme\[data-theme\] \.auth-signin__body::before$/, /^:root \.auth-screen\.ds-player-theme\[data-theme\] \.auth-card\.ds-glass\.form-card$/];
+  assert.ok(recipes.length >= named.length, "every recipe found");
+  for (const selector of recipes) assert.ok(named.some(name => name.test(selector)), `a gradient outside the named recipes: ${selector}`);
   const glass = readFileSync(new URL("../src/styles/glass.css", import.meta.url), "utf8");
   const start = glass.indexOf("/* glass:start"), end = glass.indexOf("/* glass:end */");
   assert.ok(start >= 0 && end > start, "one marked glass block in glass.css");

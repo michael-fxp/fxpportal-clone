@@ -84,9 +84,12 @@ test("lead prefill: names, email, WhatsApp, country, nationality, passports, up 
   }, fields);
   assert.deepEqual(lead, {
     id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "2025550147", country: "US", nationality: "American",
-    passports: "USA, Italy", positions: "Striker, Winger, Attacking midfielder", level: "Semi pro", levelDetail: "", dateOfBirth: "2004-05-06",
+    // Issue #277: known answers become list codes (passports ISO, positions in GHL order); "Winger" (left or right?) and "Full back" do not map to one position, so they are
+    // returned for the closer to fix, never typed into the form.
+    passports: "US, IT", positions: "ST, CAM", level: "Semi pro", levelDetail: "", dateOfBirth: "2004-05-06",
     // Issue #198: the old "Goal" field only fills the move as "Other" with its words (no "Goal Move" field on this location).
     goals: { goalMove: "other", goalMoveOther: "Play abroad in Europe", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "" },
+    unmapped: { positions: ["Winger", "Full back"], passports: [] },
   });
   // A location without the pre-call fields: only what GHL holds, the rest stays for the closer.
   const bare = leadPrefill({ id: "lead-2", firstName: "Ana", email: "ana@example.test" }, []);
@@ -158,14 +161,14 @@ test("editing the prefilled email keeps the stored GHL contact ID: the offer sto
     const flow: FlowDeps = { database, files, mailer: async () => undefined, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "Asia/Manila", now: () => NOW, ghl: async () => live };
     const deps = { database, session: async () => CLOSER, newFlow: true, zone: "Asia/Manila", now: () => NOW };
     // The lead was prefilled as paul@old.example; the closer corrected the email before saving.
-    const saved = await quietly(() => onboard(deps, { playerEmail: "paul.new@example.test" }, { leadContactId: "lead-77", dateOfBirth: "2004-05-06", positions: "Striker, Winger", nationality: "American" }));
+    const saved = await quietly(() => onboard(deps, { playerEmail: "paul.new@example.test" }, { leadContactId: "lead-77", dateOfBirth: "2004-05-06", positions: "ST, RW", nationality: "American" }));
     assert.equal(saved.status, 200, await saved.clone().text());
     const { id } = await saved.json() as { id: string };
     const plan = await database.prepare("SELECT lead_contact_id, payer_kind, payer_email, eu_home, expiry_preset, target_country, goal_key, profile_json, settlement_currency, offer_zone, offer_expires_time FROM payment_plans WHERE submission_id = ?")
       .bind(id).first<Record<string, string>>();
     assert.deepEqual({ ...plan, profile_json: JSON.parse(plan!.profile_json) }, {
       lead_contact_id: "lead-77", payer_kind: "player", payer_email: "paul.new@example.test", eu_home: "no", expiry_preset: "72h", target_country: "SE", goal_key: "first_abroad",
-      profile_json: { dateOfBirth: "2004-05-06", nationality: "American", passports: "", positions: ["Striker", "Winger"] }, settlement_currency: "USD", offer_zone: "America/New_York", offer_expires_time: "23:59",
+      profile_json: { dateOfBirth: "2004-05-06", nationality: "American", passports: "", positions: ["ST", "RW"] }, settlement_currency: "USD", offer_zone: "America/New_York", offer_expires_time: "23:59",
     });
     await quietly(() => activatePlan(flow, id));
     const contact = await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(id).first<{ ghl_contact_id: string }>();

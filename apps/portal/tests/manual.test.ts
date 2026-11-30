@@ -45,7 +45,7 @@ test("the breadcrumb is Dashboard > User Manual, and Dashboard > User Manual > <
 
 test("the layout sends anyone but an admin to /forbidden", () => {
   const layout = readFileSync(resolve("src/app/(app)/manual/layout.tsx"), "utf8");
-  assert.ok(layout.includes('if (current?.user.role !== "admin") redirect("/forbidden");'));
+  assert.ok(layout.includes('if (!current || !can(current.user, "manual.view")) redirect("/forbidden");'), "issue #274: through can()");
 });
 
 test("every role has one part with all five subsections, no empty step, labels from hubs.ts", () => {

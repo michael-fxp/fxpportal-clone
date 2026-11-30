@@ -2,7 +2,7 @@
 
 Partners (anyone with a public CV link) must not see a player's contact details. When a CV is approved, the portal sends the PDF and the player's contact values (read from D1 only) to this Worker. The Worker removes the matching text and returns a *redacted copy*. An admin renders that copy in CV Review, the Worker turns the page images into an image-only *partner copy*, and the admin confirms it. Partners only ever get that confirmed copy.
 
-See [plan 0113](../../docs/6-delivery-planning/0113_cv_contact_redaction.md) (issue #142).
+See [plan 0113](../../docs/prd/0113_cv_contact_redaction.md) (issue #142).
 
 ## Environments and access
 

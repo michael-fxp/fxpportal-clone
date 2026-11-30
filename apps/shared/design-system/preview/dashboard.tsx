@@ -370,7 +370,7 @@ function UploadAndFiles() {
 function ComponentReference() {
   return (
     <>
-      <DashboardHeader eyebrow="Pages · Component reference" title="Component reference" subtitle="Each widget with its typical props. Full props and usage are in docs/6-delivery-planning/SNOW_UI_PROGRESS.md." />
+      <DashboardHeader eyebrow="Pages · Component reference" title="Component reference" subtitle="Each widget with its typical props. Full props and usage are in docs/prd/SNOW_UI_PROGRESS.md." />
       <CardGrid min={300}>
         <figure className="ds-specimen"><figcaption>Avatar and AvatarGroup</figcaption><div className="fxp-row"><Avatar name="Sizes Small" size="sm" tone={1} /><Avatar name="Sizes Medium" size="md" tone={2} /><Avatar name="Sizes Large" size="lg" tone={3} /></div><AvatarGroup people={people.slice(0, 5)} max={3} /></figure>
         <figure className="ds-specimen"><figcaption>StatusChip</figcaption><div className="fxp-row"><StatusChip tone="green">Completed</StatusChip><StatusChip tone="blue">In progress</StatusChip><StatusChip tone="amber">Pending</StatusChip><StatusChip tone="red">Rejected</StatusChip><StatusChip>Draft</StatusChip></div></figure>

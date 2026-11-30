@@ -212,8 +212,8 @@ test("the email says who, what, how much and where to look, and every interpolat
   const hostile = `<img src=x onerror=alert(1)>`;
   const answers = validAnswers({ firstName: hostile, lastName: `O'Neil & "Sons"`, program: "VSL", currency: "USD", totalPrice: "1200", amountPaid: "600.50" });
   const message = approvalMail({ submissionId: "11111111-2222-3333-4444-555555555555", answers, closer: `<script>steal()</script> Ann`, resubmitted: false, baseUrl: BASE });
-  assert.equal(message.subject, `New registration awaiting approval: ${hostile} O'Neil & "Sons"`, "the subject is plain text");
-  for (const text of ["VSL", "$1,200.00", "$600.50", "Amount on the form", "https://portal.example/approvals/11111111-2222-3333-4444-555555555555"]) assert.ok(message.html.includes(text) && message.text.includes(text), text);
+  assert.equal(message.subject, `New registration to review: ${hostile} O'Neil & "Sons"`, "the subject is plain text (issue #337, design 31)");
+  for (const text of ["VSL", "$1,200.00", "$600.50", "Amount entered", "https://portal.example/approvals/11111111-2222-3333-4444-555555555555"]) assert.ok(message.html.includes(text) && message.text.includes(text), text);
   assert.ok(message.html.includes("&lt;img src=x onerror=alert(1)&gt; O&#39;Neil &amp; &quot;Sons&quot;"), "the player name is escaped");
   assert.ok(message.html.includes("&lt;script&gt;steal()&lt;/script&gt; Ann"), "the closer is escaped");
   assert.doesNotMatch(message.html, /<img(?! src="https:\/\/portal\.example\/email\/futxperform-logo\.png")|<script/, "no value opens a tag (the only image is the logo)");
@@ -222,27 +222,30 @@ test("the email says who, what, how much and where to look, and every interpolat
   assert.equal(escapeHtml(`&<>"'`), "&amp;&lt;&gt;&quot;&#39;");
 
   const noMoney = approvalMail({ submissionId: "s", answers: validAnswers({ currency: "", totalPrice: "", amountPaid: "" }), closer: "Ann", resubmitted: false, baseUrl: BASE });
-  assert.match(noMoney.text, /Program price: Not given/); assert.match(noMoney.text, /Amount on the form: Not given/);
+  assert.match(noMoney.text, /List price: Not given/); assert.match(noMoney.text, /Amount entered: Not given/);
   const header = approvalMail({ submissionId: "s", answers: validAnswers({ firstName: "Ada\r\nBcc: attacker@example.test" }), closer: "Ann", resubmitted: false, baseUrl: BASE });
   assert.doesNotMatch(header.subject, /[\r\n]/, "a line break in a name cannot add a header");
   const again = approvalMail({ submissionId: "s", answers: validAnswers(), closer: "Ann", resubmitted: true, baseUrl: BASE });
-  assert.match(again.subject, /^Corrected registration/); assert.match(again.text, /corrected and sent again/);
+  assert.match(again.subject, /^Corrected registration to review/); assert.match(again.text, /Ann corrected and resent the registration/);
 });
 
-test("the approvers' email: the agreed wording in the text part, the same lines on the themed layout", () => {
+test("the approvers' email (issue #337, design 31 and 32): the design wording in the text part, the same lines on the staff Black Card", () => {
   const answers = validAnswers({ firstName: "Ana", lastName: "Player", program: "VSL", currency: "USD", totalPrice: "1200", amountPaid: "600.50" });
   const message = approvalMail({ submissionId: "s-1", answers, closer: "Ann Closer", resubmitted: false, baseUrl: BASE });
-  assert.equal(message.subject, "New registration awaiting approval: Ana Player", "subject unchanged");
+  assert.equal(message.subject, "New registration to review: Ana Player");
   assert.equal(message.text, [
-    "A new registration is waiting for your decision in Approvals.", "",
-    "Player: Ana Player", "Program: VSL", "Program price: $1,200.00", "Amount on the form: $600.50", "Submitted by: Ann Closer", "",
-    "Review registration: https://portal.example/approvals/s-1", "",
-    "The amount on the form is what the closer entered. Verify the payment before you approve.",
-  ].join("\n"));
-  for (const text of ["A new registration is waiting for your decision in Approvals.", "Amount on the form", "$600.50", "Submitted by", "Ann Closer", "The amount on the form is what the closer entered. Verify the payment before you approve."]) assert.ok(message.html.includes(text), text);
-  assert.ok(message.html.includes('content="light"'));
+    "New registration to review.",
+    "Ann Closer submitted a registration for Ana Player. It is waiting for your decision in Approvals.",
+    "Review registration: https://portal.example/approvals/s-1",
+    "Player: Ana Player\nProgram: VSL\nList price: $1,200.00\nAmount entered: $600.50\nSubmitted by: Ann Closer",
+    "The amount entered is what the closer typed. Check it before you approve.",
+    "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://portal.example/privacy",
+  ].join("\n\n"));
+  for (const text of ["Ann Closer submitted a registration for Ana Player. It is waiting for your decision in Approvals.", "Amount entered", "$600.50", "Submitted by", "Ann Closer", "The amount entered is what the closer typed. Check it before you approve.", ">Approval needed</div>"]) assert.ok(message.html.includes(text), text);
+  assert.ok(message.html.includes('content="dark"') && !message.html.includes("The FUTXPERFORM Team") && !message.html.includes("onboarding@futxperform.com"), "the staff card: no sign-off, no support line");
   const again = approvalMail({ submissionId: "s-1", answers, closer: "Ann Closer", resubmitted: true, baseUrl: BASE });
-  assert.ok(again.text.startsWith("A registration was corrected and sent again. It is waiting for your decision in Approvals.\n") && again.html.includes("corrected and sent again"));
+  assert.equal(again.subject, "Corrected registration to review: Ana Player");
+  assert.ok(again.text.startsWith("Corrected registration to review.\n\nAnn Closer corrected and resent the registration for Ana Player. It is waiting for your decision in Approvals.\n") && again.html.includes("corrected and resent"));
 });
 
 test("the Resend mailer posts one message to Resend's API with the key in a header only, reads no response body, and fails on a refusal; with no settings there is no mailer", async () => {

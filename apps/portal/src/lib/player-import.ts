@@ -13,7 +13,7 @@ export const statusLabels: Record<PlayerStatus, string> = { onboarding: "Onboard
 export const isPlayerStatus = (value: unknown): value is PlayerStatus => PLAYER_STATUSES.includes(value as PlayerStatus);
 
 /** The list columns kept in `player_contacts.list_json` (decision 9): the Players row with the date of birth instead of the age, which changes by itself. */
-export type PlayerSnapshot = Omit<Player, "age" | "pauseReason" | "registration"> & { dateOfBirth: string | null };
+export type PlayerSnapshot = Omit<Player, "age" | "pauseReason" | "registration" | "status" | "playerNumber" | "youtubeUrl" | "payment" | "video"> & { dateOfBirth: string | null };
 
 /**
  * One GHL contact as the import uses it. `ghlStatus` is the tab the GHL rule gives it (null: not in a list); `listJson` is the snapshot as stored; `copy` is the

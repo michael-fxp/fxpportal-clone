@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AppShell, Icon, Navbar, SearchField, SidebarNav, SidebarToggle, SidebarUser, ToastProvider } from "@fxp/design-system";
+import { AppShell, Icon, Navbar, SearchField, SidebarNav, SidebarToggle, SidebarUser, StatusBadge, ToastProvider } from "@fxp/design-system";
 import type { ShellLink, SidebarGroupData } from "@fxp/design-system";
 import { breadcrumbsFor, findDestination, searchPages } from "@/lib/nav";
 import { CrumbTitleContext } from "./crumb-title";
@@ -11,6 +11,7 @@ import { NotificationsBell } from "./notifications";
 import { PlayerSidebarSteps, SidebarStepsContext } from "./player-sidebar-steps";
 import type { WizardStep } from "@/lib/player-wizard";
 import { FootageDraftOwner, clearFootageDraft } from "@/lib/footage-draft";
+import { activityTime } from "@/lib/activity-log";
 
 /** The sidebar's brand text: the wordmark in capitals for every role (issue #143; UI refresh). */
 export const SHELL_BRAND = "FUTXPERFORM";
@@ -18,8 +19,9 @@ export const SHELL_BRAND = "FUTXPERFORM";
 /**
  * Sidebar frame for every signed-in page. The server layout supplies the user and navigation, and whether the account has notifications (players and admins, issue #89).
  * `steps`: a player's wizard steps, shown at the top of the sidebar above the navigation (issue #143).
+ * `ghlSyncUntil`: staging with GHL sync on (issue #329): a tag in the top bar, on every page, until that moment.
  */
-export function PortalShell({ user, groups, defaultCollapsed, notifications = false, steps, children }: { user: { name: string; email?: string; role: string; badges?: string[]; /** The role key (admin, staff, closer); `role` is the label shown in the sidebar. */ key: string }; groups: SidebarGroupData[]; defaultCollapsed: boolean; notifications?: boolean; steps?: readonly WizardStep[]; children: ReactNode }) {
+export function PortalShell({ user, groups, defaultCollapsed, notifications = false, steps, ghlSyncUntil, children }: { ghlSyncUntil?: string; user: { name: string; email?: string; role: string; badges?: string[]; /** The role key (admin, staff, closer); `role` is the label shown in the sidebar. */ key: string }; groups: SidebarGroupData[]; defaultCollapsed: boolean; notifications?: boolean; steps?: readonly WizardStep[]; children: ReactNode }) {
   const pathname = usePathname(), router = useRouter(), [jump, setJump] = useState(""), [missed, setMissed] = useState(false), [crumbTitle, setCrumbTitle] = useState("");
   async function signOut() {
     clearFootageDraft();
@@ -37,7 +39,7 @@ export function PortalShell({ user, groups, defaultCollapsed, notifications = fa
         navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname, user.key, crumbTitle)}
           search={<SearchField className="navbar__search" collapsible value={jump} onChange={value => { setJump(value); setMissed(false); }} onSubmit={go} placeholder="Go to page" label="Go to page" invalid={missed}
             results={searchPages(groups, jump)} onSelectResult={href => { setJump(""); router.push(href); }} emptyText="No page matches" />}
-          actions={notifications ? <NotificationsBell /> : <button type="button" className="app-icon-button" disabled aria-label="Notifications (none yet)" title="No notifications yet"><Icon name="bell" /></button>} />}
+          actions={<>{ghlSyncUntil && <Link href="/settings" className="ghl-sync-tag" title={`Staging writes reach GHL until ${activityTime(ghlSyncUntil)}`}><StatusBadge tone="warning" icon="refresh">GHL sync on</StatusBadge></Link>}{notifications ? <NotificationsBell /> : <button type="button" className="app-icon-button" disabled aria-label="Notifications (none yet)" title="No notifications yet"><Icon name="bell" /></button>}</>} />}
         sidebar={<>{steps && <PlayerSidebarSteps steps={steps} />}<SidebarNav groups={groups} /></>}
         sidebarFooter={<SidebarUser name={user.name} email={user.email} role={user.role} badges={user.badges} menu={[{ label: "Sign out", tone: "danger", onSelect: () => void signOut() }]} />}>
         <CrumbTitleContext.Provider value={setCrumbTitle}><SidebarStepsContext.Provider value={steps}><FootageDraftOwner.Provider value={user.email ?? ""}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider></CrumbTitleContext.Provider>

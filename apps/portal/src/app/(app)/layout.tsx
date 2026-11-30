@@ -18,45 +18,70 @@ import { PaymentScreenView } from "@/components/payment-screen";
 import { PlayerPaymentStep } from "@/components/player-payment-step";
 import { UnpaidGate, UnpaidHomeView } from "@/components/unpaid-home";
 import { unpaidHome } from "@/server/unpaid-home";
+import { portalPreviewBodies } from "@/components/portal-preview";
+import { PREVIEW_PAY_HREF, portalPreviews } from "@/lib/portal-preview";
 import { InvoiceDetailsScreen } from "@/components/invoice-details-screen";
 import { invoicePrefill } from "@/server/invoice-details";
 import { INVOICE_DETAILS_GATE } from "@/lib/invoice";
 import { ownContacts } from "@/server/own-contacts";
 import { envValue } from "@/server/runtime-env";
+import { invoicingOn } from "@/server/zoho-books";
+import { playerNav } from "@/lib/player-stage";
+import { playerIsLive } from "@/server/player-stage";
+import { canUseInbox } from "@/lib/messages";
+import { playerUnread, staffUnread } from "@/server/messages";
+import { can } from "@/lib/permissions";
+import { appEnvironment } from "@/server/environment";
+import { readGhlSync } from "@/server/ghl-sync";
 
 export const dynamic = "force-dynamic";
 
 /** Signed-in frame: sidebar navigation for every page in this group. */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const current = await session({ allowParent: true });
+  const current = await session({ allowParent: true, allowPartner: true });
   if (!current?.user || current.user.status === "disabled") redirect("/login");
   // Plan 0109: a parent's only page is /parent (read only).
-  if (current.user.role === "parent") redirect("/parent");
+  if (can(current.user, "parent.self")) redirect("/parent");
+  // Issue #268: a placement partner's pages are under /partner only.
+  if (can(current.user, "partner.self")) redirect("/partner");
   if (current.user.mustChangePassword) redirect("/change-password");
   // Plan 0108, UI refresh: a new-flow player who has not accepted the terms, or who has not paid, sees the unpaid Home (issue #179) and the payment as step 1 inside the portal, in place of any page here;
   // the other steps, My profile and Settings are locked until the payment is sent.
   const gate = await playerRedirect(await db(), current.user);
   const deps = gate === "/player/payment" ? await flowDeps() : null, screen = deps ? await paymentScreen(deps, current.user) : null;
-  // Issue #179: before the payment, Home shows what the journey unlocks (five blocks, the payment as the main button); the payment wizard opens at ?step=onboarding.
-  const home = deps && screen ? await unpaidHome(deps, current.user, await ownPlayerProfile()).catch(() => null) : null;
+  // Issue #179: before the payment, Home shows what the journey unlocks (issue #234: the spot held to the offer deadline of this `screen`, the video, four locked tiles, the market line and days to the window; the payment as the main button); the payment wizard opens at ?step=onboarding.
+  const home = deps && screen ? await unpaidHome(deps, current.user, await ownPlayerProfile(), screen).catch(() => null) : null;
   // Issue #176: after the payment, the compulsory invoice details screen, in place of any page, until it is sent (no skip, no close).
   const invoice = gate === INVOICE_DETAILS_GATE ? await invoicePrefill(await db(), current.user.id) : null;
+  // Issue #285: its copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
+  const invoicing = invoice ? await invoicingOn() : false;
   const locked = !!screen || !!invoice;
   const { user } = current, collapsed = (await cookies()).get("fxp_sidebar")?.value === "1";
   // The approvals badge is the admins' work queue: it is not counted for closers, who can open the queue read only (plan 0053).
   const pendingApprovals = canView(user) ? await pendingApprovalCount(await db()) : undefined;
   // A player's wizard steps go at the top of the sidebar (issue #143): the same gate and statuses as Home (`getOwnPlayerSteps`); D1 contact copy first, GHL only without a copy. A shared layout is not re-rendered on in-app navigation,
   // so Home compares its own fresh steps with these and refreshes when they differ (PlayerWizard).
-  const steps = locked ? paymentGateSteps() : user.role === "player" ? await ownPlayerSteps() : undefined;
-  const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : buildNav(user, { pendingApprovals });
-  const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : null;
-  const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} /> : payment
-    : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} /></PlayerPaymentStep> : children;
+  const steps = locked ? paymentGateSteps() : can(user, "player.self") ? await ownPlayerSteps() : undefined;
+  // Issue #229: a paid player's tabs are Home and Me until the profile is live (new flow: `profile_live_at`; old flow: every old step done), then Home, Market, Opportunities and Me.
+  const live = !locked && can(user, "player.self") ? await playerIsLive(await db(), user.id, steps) : false;
+  // Issue #266: the Messages badge. A player's unread messages and announcements; for admins and staff, the team's unread threads. A failed count shows no badge.
+  const unread = (read: () => Promise<number>) => read().catch(() => { console.error(JSON.stringify({ event: "messages_unread_failed" })); return 0; });
+  const unreadMessages = !locked && canUseInbox(user) ? await unread(async () => staffUnread(await db())) : undefined;
+  const playerMessages = !locked && can(user, "player.self") ? { unread: await unread(async () => playerUnread(await db(), user.id)) } : undefined;
+  const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : can(user, "player.self") ? playerNav(live, playerMessages) : buildNav(user, { pendingApprovals, unreadMessages });
+  // Issue #309: Released's "Speak to the team" falls back to Messages only when the player can open it (not while the payment gate holds every page).
+  const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded canMessage={!!playerMessages} /></PlayerPaymentStep> : null;
+  // Issue #272: the portal preview (`?preview=<area>`), built only from this unpaid Home's own values and the fictional sample module: no other read.
+  const previews = home && screen && deps ? portalPreviewBodies(portalPreviews(home, screen, PREVIEW_PAY_HREF, { zone: deps.zone, nowMs: Date.now() }), user.id) : undefined;
+  const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} previews={previews} /> : payment
+    : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : children;
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
   // Issue #181: the contacts card (closer and FXP Support) is part of the player frame, so it shows on every player screen, before payment (the gate) and after. A failure only hides it.
   if (usesPlayerShell(user.role)) {
     const contacts = await ownContacts(await db(), user, await envValue("SUPPORT_WHATSAPP").catch(() => undefined)).catch(() => { console.error(JSON.stringify({ event: "player_contacts_failed" })); return null; });
-    return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} contacts={contacts}>{body}</PlayerPortalShell>;
+    return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{body}</PlayerPortalShell>;
   }
-  return <PortalShell user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
+  // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL. A failed read shows no tag (it counts as off).
+  const ghlSync = (await appEnvironment()) === "staging" ? await (async () => (await readGhlSync(await db(), Date.now())).state)().catch(() => ({ on: false as const })) : undefined;
+  return <PortalShell ghlSyncUntil={ghlSync?.on ? ghlSync.until : undefined} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
 }

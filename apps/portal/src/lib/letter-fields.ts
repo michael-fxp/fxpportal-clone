@@ -10,7 +10,13 @@ import type { OtherLines } from "./letter-opening";
 import { LINE_MAX } from "./line-library";
 import type { StruggleLine } from "./line-library";
 import { OTHER } from "./struggles";
+import { pathwaySnapshot } from "./pathway";
+import { INCLUDED_EVERY, INCLUDED_TWO_WINDOW, focusParagraphs, guaranteeSection, letterPrograms, pathwaySection, struggleRows } from "./letter-sections";
+import type { LetterGuarantee, LetterPathway, StruggleRow } from "./letter-sections";
+import type { PathwaySnapshot, PlanPathwayRow } from "./pathway";
 import { phoneCountries } from "@fxp/design-system/phone";
+import { fullNameOf, letterHeader, nextSteps, parentNameOf, paymentSection, playerTable } from "./letter-header";
+import type { LetterHeader, LetterNextSteps, LetterPayment, LetterPlayer, PlanMinors } from "./letter-header";
 
 /**
  * Issue #152, "Acceptance Letter: personalised fields". Pure: the closer's letter fields and their checks, the offer deadline (local date and time in an IANA zone, one UTC instant),
@@ -42,39 +48,10 @@ export const DEFAULT_PATHWAY: Record<string, string> = {
   one_window: "",
 };
 
-/** Per-package fixed copy (Owner question 5): the mock's Two Window text. One Window is held until supplied (empty: the block is left out). */
-export const INCLUDED: Record<string, readonly string[]> = {
-  two_window: [
-    "Club ready CV, professional highlight video and player profile",
-    "Active outreach to decision makers in your target markets, two full pushes",
-    "Private opportunity network",
-    "Founder strategy call, plus a window one debrief and a re targeted strategy for window two",
-    "Profile rebuild using club feedback from window one",
-    "Bi weekly progress reviews, app access, trial and travel logistics",
-    "Your own player portal, where your strategy, opportunities and updates live",
-  ],
-  one_window: [],
-};
 /**
- * The guarantee intro. Row 15 (the wording about a push that produces no opportunity) is awaiting approval and must not go live, so it is not here; the approved intro sentence of
- * the mock is, for Two Window only.
+ * Issue #224: "What is included" and the guarantee are the pack's copy, word for word (lib/letter-sections.ts): 5.1 Every pathway and 5.2 Added with Two Window, the guarantee of
+ * each program the letter speaks for and what an opportunity is. They replace the #152 lists, the guarantee intro and the Brief 9.2 guarantee lines. Frozen in the snapshot.
  */
-export const GUARANTEE_INTRO: Record<string, string> = {
-  two_window: "Two 3 month pushes across two transfer windows within 18 months, six months of planned work in total, each working toward a genuine trial or contract opportunity.",
-  one_window: "",
-};
-
-/**
- * Issue #178: the guarantee by program, word for word from Brief 9.2, then the line for both. Frozen in the letter snapshot, so a later edit never changes a sent letter.
- */
-export const GUARANTEE: Record<string, string> = {
-  one_window: "a trial or signing at the level agreed within 3 months, or FXP keeps working up to 3 more months at no cost.",
-  two_window: "an opportunity (trial or signing) in each window. A window without one does not count and FXP pushes again next window at no cost.",
-};
-export const GUARANTEE_DECLINE = "If we present a suitable opportunity and you decline it, it counts as delivered.";
-/** The guarantee lines of a program: its own line and the decline line; none for an unknown program. */
-export const guaranteeLines = (pkg: string): string[] => GUARANTEE[pkg] ? [GUARANTEE[pkg], GUARANTEE_DECLINE] : [];
-
 /**
  * What the closer types for the letter. Strings, like the rest of the setup. Issue #198: the goal is the four fields of Addendum A1 (`GoalAnswers`); `playingLevel` is
  * the tier dropdown; `targetCountry` and the route are suggested from country and passport and confirmed (`routeConfirmed`). `offerExpiresTime` and `offerZone` are not typed any
@@ -296,12 +273,25 @@ export type LetterValues = {
   /** Issue #200: the letter opening (welcome-pdf 0.3.0 and later); left out on a plan saved before it, so the letter keeps the quoted goal. */
   opening?: string;
   included: string[]; guaranteeIntro: string; guarantee: string[];
+  /**
+   * Issue #224 (welcome-pdf 0.4.0): section 2 rows, section 3 (`pathwaySection`; `pathway` stays the closer's "Why this pathway" text), section 4 paragraphs, 5.2 Added with Two
+   * Window (then `included` is 5.1 Every pathway) and section 6. Each left out on a snapshot frozen before #224, which still renders.
+   */
+  struggleRows?: StruggleRow[]; pathwaySection?: LetterPathway; focus?: string[]; includedTwoWindow?: string[]; guaranteeSection?: LetterGuarantee;
+  /**
+   * Issue #225 (welcome-pdf 0.5.0): the title block, the player table, the parent line, section 7, section 8 and the Player Agreement link. Left out on a snapshot frozen
+   * before #225, which keeps the #178 blocks.
+   */
+  header?: LetterHeader; player?: LetterPlayer; parentName?: string; payment?: LetterPayment; nextSteps?: LetterNextSteps; agreementUrl?: string;
   plan: LetterPlanShape; pay: LetterPay | null; termsUrl: string;
   heldUntil: string;
   caseStudy: { name: string; text: string; url: string; sameRoute: boolean } | null;
 };
-/** The letter values as frozen in the snapshot: How to pay keeps the currency and the amount only; the bank details are read when the PDF is made (issue #178). */
-export type SnapshotValues = Omit<LetterValues, "pay"> & { pay: { currency: string; amount: string } };
+/**
+ * The letter values as frozen in the snapshot: How to pay keeps the currency and the amount only; the bank details are read when the PDF is made (issue #178).
+ * Issue #225: `eurFallback` is section 7 and the amount in EUR, frozen with the rest, for a currency whose bank details are gone when the PDF is made. Never sent to the Worker.
+ */
+export type SnapshotValues = Omit<LetterValues, "pay"> & { pay: { currency: string; amount: string }; eurFallback?: { amount: string; payment: LetterPayment } };
 /** The plan as the letter reads it. */
 export type LetterPlanRow = {
   reference: string; package: string; windows: string; payment_option: string; bt_price_minor: number; split_first_minor: number | null; split_second_minor: number | null;
@@ -314,7 +304,20 @@ export type LetterPlanRow = {
   pathway_text: string | null; case_study_choice: string | null; case_study_name: string | null; case_study_text: string | null; case_study_url: string | null; case_study_match: number | null;
   /** Issue #200: the saved letter opening (`player_goals.letter_opening`); NULL or missing on a plan saved before it. */
   letter_opening?: string | null;
+  /** Issue #223: the plan's pathway (`plan_pathway`, joined as `pw_*`); NULL or missing on a plan saved before it. */
+  pw_commitment?: string | null; pw_proven_spender?: number | null; pw_window1?: string | null; pw_window1_level?: string | null; pw_window1_why?: string | null;
+  pw_window2_months?: number | null; pw_window2_level?: string | null; pw_window2_why?: string | null; pw_letter_version?: string | null;
+  pw_one_window_minor?: number | null; pw_two_window_minor?: number | null;
 };
+/** Issue #223: the pathway columns of a plan as a `plan_pathway` row, or null when the plan has none. */
+export function pathwayRowOf(plan: LetterPlanRow): PlanPathwayRow | null {
+  if (!plan.pw_commitment || !plan.pw_window1 || !plan.pw_window2_months || !plan.pw_letter_version) return null;
+  return {
+    commitment: plan.pw_commitment, proven_spender: plan.pw_proven_spender ?? 0, window1: plan.pw_window1, window1_level: plan.pw_window1_level ?? "", window1_why: plan.pw_window1_why ?? "",
+    window2_months: plan.pw_window2_months, window2_level: plan.pw_window2_level ?? "", window2_why: plan.pw_window2_why ?? "", letter_version: plan.pw_letter_version,
+    one_window_minor: plan.pw_one_window_minor ?? null, two_window_minor: plan.pw_two_window_minor ?? null,
+  };
+}
 /**
  * The letter snapshot (Letter snapshot): saved on the plan before the first delivery attempt. `personalised` holds the Worker's values with the player's deadline wording; a copy
  * swaps in `pdfCopyHeldUntil`. `plain` is the legacy letter (Fallbacks). Both carry the issue date and the deadline (UTC and zone) used.
@@ -327,6 +330,8 @@ export type LetterSnapshot = {
   priceLine: string;
   pdfCopyHeldUntil?: string; termsVersion?: string;
   personalised: SnapshotValues | null;
+  /** Issue #223: the Pathway section as saved on the plan (version, staircase, prices, onboard-by date), for #224 to draw. Missing on a plan from before it. */
+  pathway?: PathwaySnapshot;
 };
 /** Has every required new field: else it is a legacy plan and keeps the plain letter. */
 export const personalised = (plan: LetterPlanRow) => !!(plan.strategy_call_on && plan.letter_goal?.trim() && plan.playing_level?.trim() && plan.target_level?.trim()
@@ -367,7 +372,49 @@ export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_pric
  * Builds the snapshot from the live plan. `issuedOn` (YYYY-MM-DD, business zone) is kept from an earlier snapshot. Row 14 for a date-only plan: the end of the day in the business
  * zone, labelled with that zone, never "your time". `baseUrl` (APP_URL) gives the absolute Terms of Service link.
  */
-export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; issuedOn: string; businessZone: string; priceLine: string; baseUrl: string }): LetterSnapshot {
+/**
+ * Issue #224: `lines` are the Line library rows of the plan's struggles (`letterLines`: at most 3, library order), `regions` the target regions and `passports` the closer form's
+ * passports. They are read when the snapshot is built and frozen with it, so a later library or profile edit never changes a sent letter.
+ */
+export type SnapshotSources = { lines?: readonly Pick<StruggleLine, "problemLine" | "fixLine">[]; regions?: readonly string[]; passports?: readonly string[]; letter?: LetterSources };
+/**
+ * Issue #225: what the title block, the player table and sections 7 and 8 read, all at snapshot time and then frozen: the letter number (assigned once), the closer's name, the
+ * registration answers and the closer form's profile, the offer currency (`offerCurrencyOf` with the bank details and the locked rates now) with its rates and the day they
+ * were taken (YYYY-MM-DD, business zone; null: the issue day).
+ */
+export type LetterSources = {
+  letterRef: string; closerName: string | null; answersJson: string; profileJson: string | null; email: string; country: string;
+  currency: string; perEur: Partial<Record<string, string>>; ratesOn: string | null;
+  /** Issue #257: the fixed amounts locked on the offer (by currency, then EUR cents); absent or empty for live-rate pricing. */
+  fixed?: Partial<Record<string, Record<string, number>>>;
+};
+/** Issue #225: the plan's payments in EUR cents with the letter's "when" words. */
+export function planMinors(plan: Parameters<typeof letterPlan>[0], shape: LetterPlanShape = letterPlan(plan)): PlanMinors {
+  const schedule = shape.kind === "custom" ? letterSchedule(plan.schedule_json) : null;
+  const minors = schedule ? schedule.map(item => item.amountMinor) : shape.kind === "split" ? [plan.split_first_minor ?? 0, plan.split_second_minor ?? 0] : [plan.bt_price_minor];
+  return { kind: shape.kind, lines: minors.map((minor, index) => ({ minor, when: shape.lines[index]?.when ?? "" })) };
+}
+/** Issue #225: the title block, the player table, the parent line and sections 7 and 8 for the snapshot, or {} when the sources are missing (a caller before #225). */
+function packSections(plan: LetterPlanRow, input: { issuedOn: string; baseUrl: string; letter?: LetterSources }, shape: LetterPlanShape, deadlineDay: string, window: string): Partial<SnapshotValues> {
+  const source = input.letter;
+  if (!source) return {};
+  const minors = planMinors(plan, shape), pathway = LETTER_PACKAGE_LABEL[plan.package] ?? plan.package, rateOn = playerDate(source.ratesOn ?? input.issuedOn);
+  const eur = paymentSection({ pathway, plan: minors, currency: "EUR", perEur: {}, rateOn, payBy: deadlineDay })!;
+  // The offer currency, or EUR when its rate is missing (the payment screen would show EUR too).
+  const local = source.currency !== "EUR" ? paymentSection({ pathway, plan: minors, currency: source.currency, perEur: source.perEur, fixed: source.fixed, rateOn, payBy: deadlineDay }) : null;
+  const chosen = local ?? eur, parentName = parentNameOf(source.answersJson);
+  return {
+    header: letterHeader(source.letterRef, fullNameOf(source.answersJson), source.closerName),
+    player: playerTable({ answersJson: source.answersJson, profileJson: source.profileJson, email: source.email, country: source.country, issuedOn: input.issuedOn }),
+    ...(parentName ? { parentName } : {}),
+    payment: chosen.payment, nextSteps: nextSteps(window, deadlineDay), agreementUrl: new URL(AGREEMENT_PATH, input.baseUrl).href,
+    pay: { currency: local ? source.currency : "EUR", amount: chosen.amount },
+    ...(local ? { eurFallback: { amount: eur.amount, payment: eur.payment } } : {}),
+  };
+}
+/** Issue #225: the player's own agreement page (their letter and the terms version), the Player Agreement link of the small print. */
+export const AGREEMENT_PATH = "/player/agreement";
+export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; issuedOn: string; businessZone: string; priceLine: string; baseUrl: string } & SnapshotSources): LetterSnapshot {
   const deadlineMs = effectiveDeadlineMs(plan, input.businessZone), timed = !!(plan.offer_deadline_at && plan.offer_zone);
   const zone = timed ? plan.offer_zone! : input.businessZone;
   const heldUntil = timed ? deadlineText(deadlineMs, zone, "player") : `${DATE_ONLY_PREFIX}${weekdayDate(plan.offer_expires_on)} (${zone})`;
@@ -375,22 +422,32 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
   const pdfHeldUntil = timed ? deadlineText(deadlineMs, zone, "player", playerDate) : `${DATE_ONLY_PREFIX}${playerDate(plan.offer_expires_on)} (${zone})`;
   const pdfCopyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy", playerDate) : pdfHeldUntil;
   const base = { issuedOn: input.issuedOn, deadlineAt: new Date(deadlineMs).toISOString(), zone, heldUntil, copyHeldUntil, priceLine: input.priceLine, pdfCopyHeldUntil, termsVersion: TERMS_VERSION };
-  if (!personalised(plan)) return { ...base, personalised: null };
+  const row = pathwayRowOf(plan), frozen = row ? pathwaySnapshot(row, plan.playing_level ?? "", plan.offer_expires_on) : null, path = frozen ? { pathway: frozen } : {};
+  if (!personalised(plan)) return { ...base, ...path, personalised: null };
+  const rows = struggleRows(input.lines ?? []), name = headlineName(input.firstName);
+  const section = frozen ? pathwaySection(frozen, name, rows[0]?.found ?? "") : null, programs = letterPrograms(frozen?.version ?? null, plan.package);
+  const focus = focusParagraphs(input.regions ?? [], input.passports ?? []), guarantee = guaranteeSection(programs);
   const shape = letterPlan(plan);
+  const pack = packSections(plan, input, shape, offerDeadlineDay({ deadlineAt: base.deadlineAt, zone, heldUntil }), frozen?.window1.label ?? plan.windows);
   const story = plan.case_study_choice !== NO_CASE_STUDY && plan.case_study_name && plan.case_study_text && plan.case_study_url
     ? { name: plan.case_study_name, text: plan.case_study_text, url: plan.case_study_url, sameRoute: plan.case_study_match === 1 } : null;
   return {
-    ...base,
+    ...base, ...path,
     personalised: {
-      issuedOn: playerDate(input.issuedOn), reference: plan.reference, headlineName: headlineName(input.firstName), strategyCallOn: playerDate(plan.strategy_call_on!),
+      issuedOn: playerDate(input.issuedOn), reference: plan.reference, headlineName: name, strategyCallOn: playerDate(plan.strategy_call_on!),
       packageLabel: LETTER_PACKAGE_LABEL[plan.package] ?? plan.package, windows: plan.windows,
       goal: plan.letter_goal!, playingLevel: plan.playing_level!, playingLevelDetail: plan.playing_level_detail?.trim() ?? "", pathway: plan.pathway_text!,
       // Issue #200: the saved opening, never rebuilt from the Line library here, so a library edit after the save does not change this plan's letter.
       ...(plan.letter_opening?.trim() ? { opening: plan.letter_opening.trim() } : {}),
-      included: [...(INCLUDED[plan.package] ?? [])], guaranteeIntro: GUARANTEE_INTRO[plan.package] ?? "", guarantee: guaranteeLines(plan.package),
+      // Issue #224: sections 2 to 6. `guarantee` and `guaranteeIntro` stay empty: `guaranteeSection` replaces them.
+      included: [...INCLUDED_EVERY], includedTwoWindow: programs.includes("two_window") ? [...INCLUDED_TWO_WINDOW] : [], guaranteeIntro: "", guarantee: [],
+      ...(guarantee.rows.length ? { guaranteeSection: guarantee } : {}),
+      ...(rows.length ? { struggleRows: rows } : {}), ...(section ? { pathwaySection: section } : {}), ...(focus.length ? { focus } : {}),
       // Issue #178, How to pay: the offer currency (EUR: every offer is priced in euros) and the amount due now. The bank details are added at render time.
       plan: shape, pay: { currency: "EUR", amount: shape.lines[0].amount }, termsUrl: new URL(TERMS_PATH, input.baseUrl).href,
       heldUntil: pdfHeldUntil, caseStudy: story,
+      // Issue #225: the title block, the player table, sections 7 and 8, and How to pay in the offer currency.
+      ...pack,
     },
   };
 }
@@ -408,13 +465,20 @@ const DATE_ONLY_PREFIX = "the end of ";
  * The Worker's values for one recipient: the player reads "your time", a copy (payer, parent) the zone name. Issue #178: the bank details of the snapshot's currency come from
  * the settings now; "missing_bank" when there are none (the letter step fails and is retried). Null for a legacy plan (the plain letter). A snapshot frozen before #178 goes as it is.
  */
+/**
+ * Issue #225: a snapshot with section 7 is the same letter for every reader (section 8 names the day only, never "your time"), so the player's PDF can be stored and attached to
+ * the copies. A currency whose bank details are gone falls back to the EUR account with the EUR amounts frozen in the snapshot (`eurFallback`).
+ */
 export function valuesFor(snapshot: LetterSnapshot, audience: "player" | "copy", banks: Partial<Record<string, BankDetails>>): LetterValues | null | "missing_bank" {
   const values = snapshot.personalised;
   if (!values) return null;
-  const heldUntil = audience === "player" ? values.heldUntil : snapshot.pdfCopyHeldUntil ?? snapshot.copyHeldUntil;
+  const heldUntil = audience === "player" || values.payment ? values.heldUntil : snapshot.pdfCopyHeldUntil ?? snapshot.copyHeldUntil;
   if (!("plan" in values)) return { ...(values as unknown as LetterValues), heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil };
-  const bank = banks[values.pay.currency];
+  const { eurFallback, ...rest } = values;
+  const fallback = !banks[values.pay.currency] && eurFallback && banks.EUR;
+  const sent = fallback ? { ...rest, pay: { currency: "EUR", amount: eurFallback.amount }, payment: eurFallback.payment } : rest;
+  const bank = banks[sent.pay.currency];
   if (!bank) return "missing_bank";
   const { accountName, bankName, accountNumber, routing, address } = bank;
-  return { ...values, heldUntil, pay: { ...values.pay, bank: { accountName, bankName, accountNumber, routing: routing ?? "", address: address ?? "" } } };
+  return { ...sent, heldUntil, pay: { ...sent.pay, bank: { accountName, bankName, accountNumber, routing: routing ?? "", address: address ?? "" } } };
 }

@@ -6,6 +6,7 @@ import type { GhlConfig } from "./ghl";
 import { refreshStatement, saveFields, writeChunks } from "./ghl-copy";
 import { APPLY_JSON_LIMIT } from "./player-import";
 import { envValue } from "./runtime-env";
+import { assignMissingNumbers } from "./player-numbers";
 
 /**
  * The GHL contact sync (plan 0083, PR C; plan 0084): run nightly by the ghl-contact-sync cron Worker through POST /api/players/sync/cron, or by an admin's "Sync now".
@@ -79,6 +80,8 @@ export async function runSync(database: D1Database, trigger: SyncTrigger, config
         ON CONFLICT (contact_id) DO NOTHING`).bind(base.id, now, now, rowsJson),
       database.prepare(`UPDATE player_pause SET resumed_at = ? WHERE resumed_at IS NULL
         AND contact_id IN (SELECT contact_id FROM player_contacts WHERE added_by = ? AND status <> 'paused')`).bind(now, base.id),
+      // Issue #297: a contact added already Active, Paused or Completed gets its permanent player number.
+      assignMissingNumbers(database, "sync", now),
     ]);
   } catch { return writeFailed(); }
 

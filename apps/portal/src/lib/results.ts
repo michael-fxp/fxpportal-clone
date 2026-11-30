@@ -35,7 +35,7 @@ export const isShowable = (row: Result) => row.permissionConfirmed && !row.archi
 
 /**
  * The rule (issue #184): if 3 or more permitted results are in the player's regions, the 3 strongest of them; otherwise FXP's 3 strongest permitted results overall
- * (also when the player has no region, or is open to anywhere: pass an empty list). Fewer than 3 in total: those that exist. `mapping` is the country to region map.
+ * (also when the player has no region: pass an empty list). Fewer than 3 in total: those that exist. `mapping` is the country to region map.
  */
 export function pickResults(rows: readonly Result[], regions: readonly Region[], mapping: (country: string) => Region | null = regionOf): Result[] {
   const shown = rows.filter(isShowable).sort(compareStrongest), wanted = new Set(regions);

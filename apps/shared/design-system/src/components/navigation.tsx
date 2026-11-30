@@ -13,7 +13,9 @@ export function tabTarget(current: number, key: string, length: number) {
 }
 
 /** A disabled tab is shown but cannot be chosen (for a section that is not built yet). `hint` explains why on hover. */
-type Tab = { label: string; value: string; disabled?: boolean; hint?: string };
+type Tab = { label: string; value: string; disabled?: boolean; hint?: string;
+  /** Issue #153: a number after the label (for example the players in a list). Screen readers hear `countLabel` when given ("Active, 149 players"), else "Active, 149". */
+  count?: number; countLabel?: string };
 
 /**
  * Pill tabs with roving tabindex and arrow, Home and End key navigation. `variant="underline"` is the flat strip of a detail page (plan 0068):
@@ -37,7 +39,7 @@ export function Tabs({ tabs, active, onChange, children, id = "fxp-tabs", panelI
             event.preventDefault();
             onChange?.(tabs[next].value);
             buttons.current[next]?.focus();
-          }}>{tab.label}</button>
+          }} aria-label={tab.count === undefined ? undefined : `${tab.label}, ${tab.countLabel ?? tab.count}`}>{tab.label}{tab.count !== undefined && <span className="tab__count" aria-hidden="true">{tab.count}</span>}</button>
       ))}
     </div>
   );

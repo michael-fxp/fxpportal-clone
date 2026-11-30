@@ -1,0 +1,232 @@
+import { can } from "@/lib/permissions";
+import { euro, packageLabel, todayIn, validatePlanChange } from "@/lib/payment-plan";
+import type { PlanChange } from "@/lib/payment-plan";
+import { windowsText } from "@/lib/pathway";
+import { offerDeadlineDay } from "@/lib/letter-fields";
+import type { LetterSnapshot } from "@/lib/letter-fields";
+import { updatedLetterMail, updatedPaymentText } from "@/lib/payment-flow-mail";
+import type { LockedRates } from "@/lib/fx";
+import { pdfBase64 } from "./acceptance-letter";
+import { offerTargets } from "./event-mails";
+import { lockWithFixedPrices } from "./fixed-prices";
+import { sendOnce } from "./mail-once";
+import type { MailGuard } from "./mail-once";
+import { letterSender, loadPlan, nameOf, planReview, scheduleOf, sendLogged, versionLetter } from "./payment-flow";
+import type { FlowDeps, PlanRow } from "./payment-flow";
+import { bookFor } from "./price-book";
+import { canWithSettings } from "./permissions";
+import { requireSameOrigin } from "./security";
+
+/**
+ * Issue #337, PR D (PRD "Email redesign (Black Card)", section 8, "Email 27 needs a new staff action"; Senior Developer decisions 10 and 11): a closer (their own plan) or an admin
+ * changes the program, the payment option and the amounts of a plan before payment, on /approvals/[id].
+ *
+ * - Allowed only in Awaiting payment with no proof and no recorded part (decision 11): 409 otherwise, and in the card statuses. A closer changing another closer's plan: 403.
+ * - One guarded batch: the `plan_changed` event is the claim and goes in only while the plan is as this request read it (submission version) and still unpaid with no proof. It adds
+ *   the plan version (version 1 is the plan before its first change, with the letter already stored), updates the plan, and bumps the submission version.
+ * - Then the version's letter PDF is drawn and stored under its own key (`versionLetter`); the earlier PDFs stay, and the current letter moves to the newest.
+ * - Email 27 goes only after both are saved, with the new PDF, once per version and recipient (server/mail-once.ts), to the player and the payer or parent, deduped. The claim's
+ *   guard re-checks that this version is still the newest, has its letter, and that no payment or proof came in.
+ *
+ * The offer deadline and the payment reference never change. The player's own upgrade (#226, `upgradePackage`) is separate and unchanged.
+ */
+
+const log = (event: string) => console.error(JSON.stringify({ event }));
+const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+const iso = (ms: number) => new Date(ms).toISOString();
+const ID = /^[A-Za-z0-9-]{1,64}$/;
+
+export const PLAN_CHANGE_CLOSED = "This plan can't change now: a payment or a proof came in, or the plan is no longer waiting for payment. Reload the page.";
+export const PLAN_CHANGE_STALE = "This plan changed since you opened it. Reload the page and try again.";
+export const PLAN_CHANGE_NOT_OWNER = "Only the closer who onboarded this player, or an admin, can change this plan.";
+export const PLAN_CHANGE_CUSTOM = "A custom price or a Custom plan needs a funds reviewer. Ask one to make this change.";
+export const PLAN_CHANGE_SAME = "Nothing changed. Choose a different price, payment option or amount.";
+
+type Staff = { id: string; role: string; status: string; mustChangePassword?: boolean | null; hubs?: readonly string[] | null };
+
+/** What a version holds: the program, the windows, the payment option and the amounts, and where the price came from. */
+export type VersionValues = {
+  package: string; windows: string; paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null;
+  schedule: { amountMinor: number; dueOn: string }[] | null; priceRowId: string | null; priceList: string | null; custom: boolean;
+};
+const valuesOfPlan = (plan: PlanRow): VersionValues => ({
+  package: plan.package, windows: plan.windows, paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, savingMinor: plan.saving_minor,
+  splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, schedule: scheduleOf(plan), priceRowId: plan.price_row_id, priceList: plan.price_list_name,
+  custom: plan.split_custom === 1 || plan.price_override === 1,
+});
+const valuesOfChange = (change: PlanChange, windows: string): VersionValues => ({
+  package: change.package, windows, paymentOption: change.paymentOption, btPriceMinor: change.price.btMinor, standardPriceMinor: change.price.standardMinor, savingMinor: change.price.savingMinor,
+  splitFirstMinor: change.split?.firstMinor ?? null, splitSecondMinor: change.split?.secondMinor ?? null, schedule: change.schedule, priceRowId: change.priceRow.id, priceList: change.priceRow.listName,
+  custom: change.custom,
+});
+/** The event log's short form of a version: program, payment and investment, as staff read them. */
+const summary = (values: VersionValues) => ({
+  program: packageLabel(values.package), windows: values.windows,
+  payment: updatedPaymentText({ paymentOption: values.paymentOption, btPriceMinor: values.btPriceMinor, splitFirstMinor: values.splitFirstMinor, splitSecondMinor: values.splitSecondMinor, schedule: values.schedule }),
+  investment: euro(values.btPriceMinor), priceList: values.priceList,
+});
+const sameValues = (a: VersionValues, b: VersionValues) => JSON.stringify({ ...a, priceList: null }) === JSON.stringify({ ...b, priceList: null });
+
+/** The plan versions on /approvals/[id], newest first: the number, when, by whom, the short form and whether its letter PDF is stored. */
+export type PlanVersionView = { version: number; at: string; by: string; current: boolean; letterStored: boolean; program: string; payment: string; investment: string };
+export async function planVersions(database: D1Database, submissionId: string): Promise<PlanVersionView[]> {
+  const { results } = await database.prepare(`SELECT v.version, v.values_json, v.letter_key, v.changed_at, COALESCE(a.name, a.email, v.changed_by) AS who FROM plan_versions v
+    LEFT JOIN account a ON a.id = v.changed_by WHERE v.submission_id = ? ORDER BY v.version DESC`).bind(submissionId).all<{ version: number; values_json: string; letter_key: string | null; changed_at: string; who: string }>()
+    .catch(() => ({ results: [] as { version: number; values_json: string; letter_key: string | null; changed_at: string; who: string }[] }));
+  const current = results.find(row => row.letter_key)?.version ?? null;
+  return results.map(row => {
+    let values: Partial<VersionValues> = {};
+    try { values = JSON.parse(row.values_json) as VersionValues; } catch { /* shown empty */ }
+    const short = values.package ? summary(values as VersionValues) : { program: "", payment: "", investment: "" };
+    return { version: row.version, at: row.changed_at, by: row.who, current: row.version === current, letterStored: !!row.letter_key, program: short.program, payment: short.payment, investment: short.investment };
+  });
+}
+
+/**
+ * Email 27's guard: this version is the newest and has its letter; the plan is still in Awaiting payment, unpaid, with no proof and no recorded part; and the first letter went (before
+ * that, the activation letter is drawn from the changed plan, so no "updated" letter goes).
+ */
+export const updatedLetterGuard = (id: string, version: number): MailGuard => ({
+  sql: `EXISTS (SELECT 1 FROM plan_versions v WHERE v.submission_id = ? AND v.version = ? AND v.letter_key IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM plan_versions v WHERE v.submission_id = ? AND v.version > ?)
+    AND EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2 AND s.status = 'awaiting_payment'
+      AND p.funds_received_at IS NULL AND p.paid_in_full_card = 0 AND p.paid_in_full_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = ? AND pp.rejected_at IS NULL)
+    AND EXISTS (SELECT 1 FROM scheduled_sends ss WHERE ss.key = 'activation:letter:' || ? AND ss.completed_at IS NOT NULL)`,
+  binds: [id, version, id, version, id, id, id],
+});
+
+/**
+ * Email 27 for one plan version: the player first, then the payer and the linked parent (one copy per address), each once (`mail:27:<submission>:v<n>:<recipient hash>`), with the
+ * version's letter PDF. Answers how many were claimed. Never throws. A version replaced by a newer one, or a plan paid or with a proof before the send, sends nothing.
+ */
+export async function updatedLetterMails(deps: FlowDeps, submissionId: string, version: number, letter: { bytes: Uint8Array; snapshot: Pick<LetterSnapshot, "deadlineAt" | "zone" | "heldUntil"> }): Promise<number> {
+  try {
+    const plan = await loadPlan(deps.database, submissionId);
+    if (!plan) return 0;
+    const at = iso((deps.now ?? Date.now)()), values = summary(valuesOfPlan(plan)), heldUntilOn = offerDeadlineDay(letter.snapshot);
+    const attachment = { filename: `FUTXPERFORM-Acceptance-Letter-V${version}.pdf`, content: pdfBase64(letter.bytes) };
+    return await sendOnce(deps.database, {
+      email: "27", event: `${submissionId}:v${version}`, targets: await offerTargets(deps.database, plan), at, guard: updatedLetterGuard(submissionId, version),
+      deliver: target => sendLogged(deps, submissionId, target.audience, {
+        ...updatedLetterMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", program: values.program, payment: values.payment, investment: values.investment, heldUntilOn, baseUrl: deps.baseUrl }),
+        attachments: [attachment], ...letterSender(deps),
+      }, target.audience === "player" ? "updated_letter" : "updated_letter_copy"),
+    });
+  } catch { log("updated_letter_mail_failed"); return 0; }
+}
+
+/**
+ * POST /api/approvals/[id]/plan-change `{ planVersion?, priceRowId, paymentOption, customAmount?, splitFirst?, splitSecond?, instalments? }`. Answers the updated review with the
+ * version, whether its letter PDF is stored and whether email 27 is on its way. `planVersion` is the version the form was opened on (409 when a newer one exists). The same values
+ * again, while the newest version has no stored letter, make that version's letter and send email 27 (`retried: true`).
+ */
+export async function changePlan(request: Request, deps: FlowDeps, user: Staff | null, id: string): Promise<Response> {
+  try {
+    try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
+    if (!user || user.status !== "active" || user.mustChangePassword) return json({ error: "Sign in required." }, 401);
+    if (!can(user, "plans.change")) return json({ error: PLAN_CHANGE_NOT_OWNER }, 403);
+    if (!ID.test(id)) return json({ error: "Registration not found." }, 404);
+    const database = deps.database, plan = await loadPlan(database, id);
+    if (!plan) return json({ error: "Registration not found." }, 404);
+    if (!can(user, "registrations.all") && plan.submitted_by_user_id !== user.id) return json({ error: PLAN_CHANGE_NOT_OWNER }, 403);
+    const open = await database.prepare("SELECT COUNT(*) AS n FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL").bind(id).first<{ n: number }>();
+    if (plan.status !== "awaiting_payment" || (open?.n ?? 0) > 0 || plan.funds_received_at || plan.paid_in_full_card === 1 || plan.paid_in_full_at) { log("plan_change_refused_state"); return json({ error: PLAN_CHANGE_CLOSED }, 409); }
+    // The form sends the plan version it was opened on (`planVersion`); a newer version since then answers 409, so a change never replaces one its sender has not seen.
+    let body = await request.json().catch(() => null) as unknown, seen: number | undefined;
+    if (body && typeof body === "object" && !Array.isArray(body) && "planVersion" in body) {
+      const { planVersion, ...rest } = body as Record<string, unknown>;
+      if (typeof planVersion !== "number" || !Number.isInteger(planVersion) || planVersion < 1) return json({ error: "Check the form and try again." }, 400);
+      seen = planVersion; body = rest;
+    }
+    const latest = await database.prepare("SELECT version, letter_key FROM plan_versions WHERE submission_id = ? ORDER BY version DESC LIMIT 1").bind(id).first<{ version: number; letter_key: string | null }>();
+    if (seen !== undefined && seen !== (latest?.version ?? 1)) { log("plan_change_refused_stale"); return json({ error: PLAN_CHANGE_STALE }, 409); }
+    const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), today = todayIn(deps.zone, nowMs);
+    const hasPathway = !!plan.pw_window1 && !!plan.pw_window2_months;
+    const result = validatePlanChange(body, today, await bookFor(database, user), { package: plan.package, letterVersion: plan.pw_letter_version, hasPathway });
+    if (!result.ok) return json({ error: Object.values(result.errors)[0] ?? "Check the form and try again.", fields: result.errors }, 400);
+    const change = result.change;
+    const windows = change.package === plan.package || !hasPathway ? plan.windows : windowsText(change.package, plan.pw_window1!, String(plan.pw_window2_months));
+    const before = valuesOfPlan(plan), after = valuesOfChange(change, windows);
+    // The same change again while the newest version has no stored letter (its PDF failed): draw and store that version's letter now, then email 27 under the same rules.
+    if (sameValues(before, after) && latest && latest.version > 1 && !latest.letter_key) return await retryLetter(deps, user, id, latest.version, nowMs);
+    if (change.custom && !(await canWithSettings(database, user, "funds.review"))) return json({ error: PLAN_CHANGE_CUSTOM, fields: { priceRowId: PLAN_CHANGE_CUSTOM } }, 403);
+    if (sameValues(before, after)) return json({ error: PLAN_CHANGE_SAME }, 400);
+    // The locked rates stay; the fixed prices follow the new row and amounts (a custom price takes the live lock), as at setup.
+    let fxRates = plan.fx_rates_json;
+    if (fxRates) {
+      try {
+        const lock = JSON.parse(fxRates) as LockedRates;
+        if (lock && typeof lock === "object" && lock.perEur) fxRates = JSON.stringify(await lockWithFixedPrices(database, lock, { price_row_id: change.priceRow.id, price_override: change.custom ? 1 : 0, bt_price_minor: change.price.btMinor,
+          standard_price_minor: change.price.standardMinor, saving_minor: change.price.savingMinor, split_first_minor: change.split?.firstMinor ?? null, split_second_minor: change.split?.secondMinor ?? null }));
+      } catch { log("plan_change_lock_unreadable"); }
+    }
+    const version = Math.max(latest?.version ?? 1, 1) + 1;
+    const eventId = (deps.newId ?? (() => crypto.randomUUID()))(), claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
+    const detail = { version, by: can(user, "registrations.all") ? "admin" : "closer", from: summary(before), to: summary(after) };
+    const pick = change.paymentOption === "split" && !change.schedule ? 1 : 0;
+    let done = false;
+    try {
+      const results = await database.batch([
+        // The claim: Awaiting payment, unchanged since read (submission version), unpaid, no proof or recorded part, and no newer version taken.
+        database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'plan_changed',?,?
+          WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2 AND version = ?)
+          AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND funds_received_at IS NULL AND paid_in_full_card = 0 AND paid_in_full_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM plan_versions WHERE submission_id = ? AND version >= ?)`)
+          .bind(eventId, id, at, user.id, JSON.stringify(detail), id, plan.version, id, id, id, version),
+        // Version 1, once: the plan before its first change, with the letter already stored (kept, no longer current).
+        database.prepare(`INSERT INTO plan_versions(submission_id, version, values_json, letter_key, letter_hash, changed_by, changed_at)
+          SELECT ?, 1, ?, (SELECT object_key FROM letter_files WHERE submission_id = ?), (SELECT values_hash FROM letter_files WHERE submission_id = ?), ?, ?
+          WHERE ${claimed} AND NOT EXISTS (SELECT 1 FROM plan_versions WHERE submission_id = ? AND version = 1)`)
+          .bind(id, JSON.stringify(before), id, id, plan.submitted_by_user_id ?? "setup", plan.activated_at ?? plan.letter_sent_at ?? at, eventId, id),
+        database.prepare(`INSERT INTO plan_versions(submission_id, version, values_json, letter_key, letter_hash, changed_by, changed_at) SELECT ?, ?, ?, NULL, NULL, ?, ? WHERE ${claimed}`)
+          .bind(id, version, JSON.stringify(after), user.id, at, eventId),
+        database.prepare(`UPDATE payment_plans SET package = ?, windows = ?, payment_option = ?, bt_price_minor = ?, standard_price_minor = ?, saving_minor = ?, split_first_minor = ?, split_second_minor = ?,
+            split_custom = ?, price_row_id = ?, price_list_name = ?, price_override = ?, schedule_json = ?, next_due_minor = ?, split_approved_at = ?, split_approved_by = ?, split_declined_at = NULL,
+            split_decline_reason = NULL, fx_rates_json = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`)
+          .bind(change.package, windows, change.paymentOption, change.price.btMinor, change.price.standardMinor, change.price.savingMinor, change.split?.firstMinor ?? null, change.split?.secondMinor ?? null,
+            change.custom ? 1 : 0, change.priceRow.id, change.priceRow.listName, change.custom ? 1 : 0, change.schedule ? JSON.stringify(change.schedule) : null, change.schedule?.[1]?.amountMinor ?? null,
+            change.custom ? at : null, change.custom ? user.id : null, fxRates, at, id, eventId),
+        database.prepare(`UPDATE payment_plan_extras SET second_due_pick_required = ? WHERE submission_id = ? AND ${claimed}`).bind(pick, id, eventId),
+        database.prepare(`UPDATE plan_pathway SET one_window_minor = ?, two_window_minor = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(change.listPrices.oneMinor, change.listPrices.twoMinor, at, id, eventId),
+        // A new version, so the scheduled reminders decide again on the new amounts.
+        database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, id, eventId),
+      ]);
+      done = results[0].meta.changes === 1 && results[3].meta.changes === 1;
+    } catch { log("plan_change_database_failed"); }
+    if (!done) return json({ error: PLAN_CHANGE_STALE }, 409);
+    const changed = (await loadPlan(database, id))!;
+    // The letter of this version, under its own key; only then email 27 (sent in the background, once per version and recipient).
+    const letter = await versionLetter(deps, changed, version, nowMs).catch(() => { log("plan_change_letter_failed"); return null; });
+    if (letter) {
+      const work = updatedLetterMails(deps, id, version, letter);
+      if (deps.defer) deps.defer(work); else await work;
+    }
+    return json({ ok: true, version, letterStored: !!letter, ...(await reviewAnswer(deps, user, id, nowMs)) });
+  } catch { log("plan_change_failed"); return json({ error: "The change could not be saved. Try again." }, 500); }
+}
+
+/** The updated review and the version list, as the card shows them after a save. */
+async function reviewAnswer(deps: FlowDeps, user: Staff, id: string, nowMs: number) {
+  const reviewer = await canWithSettings(deps.database, user, "funds.review");
+  const review = await planReview(deps.database, id, { id: user.id, reviewer, owner: can(user, "registrations.all") ? undefined : user.id, admin: can(user, "registrations.all"), welcomePack: can(user, "welcomePack.manage") }, { zone: deps.zone, nowMs });
+  return { review, versions: await planVersions(deps.database, id) };
+}
+
+/**
+ * QA of PR #342: the letter of the newest version failed (drawn or stored), so the plan has the new values but no letter or email 27 went. The caller already checked the sender
+ * (closer on their own plan, or an admin) and the state (Awaiting payment, no proof, nothing paid). This draws and stores that version's letter, then sends email 27 under the same
+ * once-per-version rules (its guard needs the stored letter). Nothing else changes and no new version is made.
+ */
+async function retryLetter(deps: FlowDeps, user: Staff, id: string, version: number, nowMs: number): Promise<Response> {
+  const plan = await loadPlan(deps.database, id);
+  if (!plan) return json({ error: "Registration not found." }, 404);
+  const letter = await versionLetter(deps, plan, version, nowMs).catch(() => { log("plan_change_letter_failed"); return null; });
+  log(letter ? "plan_change_letter_retried" : "plan_change_letter_retry_failed");
+  if (letter) {
+    const work = updatedLetterMails(deps, id, version, letter);
+    if (deps.defer) deps.defer(work); else await work;
+  }
+  return json({ ok: true, version, retried: true, letterStored: !!letter, ...(await reviewAnswer(deps, user, id, nowMs)) });
+}

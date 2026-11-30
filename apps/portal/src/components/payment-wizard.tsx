@@ -5,6 +5,7 @@ import { ActionStack, Alert, BankAccountTabs, Button, ChoiceGroup, DatePicker, D
 import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
 import { CurrencyChoice, SENT_TICK_MISSING, SentTick, sendProof } from "./payment-forms";
+import { PAY_HREF } from "./unpaid-home";
 import { RevolutCard, TroublePanel } from "./payment-help";
 
 type StepKey = "plan" | "pay" | "review";
@@ -33,6 +34,7 @@ export type PaymentWizardProps = {
   secondPick?: { min: string; max: string; highlight: string; value: string; amount: string } | null;
   /** The page title, shown inside the step card (owner, 19 Nov). */ title?: string;
   /** Shown below the step card, e.g. the offer expiry alert (owner, 19 Nov). */ after?: ReactNode;
+  /** Issue #226: the "Add window 2 before you pay" card, on the first step under the plan (above the bank details of the next step). */ upgrade?: ReactNode;
 };
 
 /**
@@ -94,7 +96,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
     if (picking && !dueOn) { setSendError(PICK_MISSING); return; }
     setBusy(true); setSendError("");
     const problem = await sendProof(file, currency, full && !!props.payInFull, picking ? dueOn : undefined);
-    if (!problem) { window.location.replace("/player/home?step=onboarding"); return; }
+    if (!problem) { window.location.replace(PAY_HREF); return; }
     setSendError(problem); setBusy(false);
   }
 
@@ -116,7 +118,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
         {/* Owner, 23 Nov: the expandable stepper as the card's flush head, as in the CV and video steps. Done steps go back; later steps are locked. */}
         <ProgressStepsDisclosure className="pay-wizard__progress" flush="head" orientation="vertical" label="Payment steps" current={index}
           steps={STEPS.map((item, at) => ({ title: item.title, ...(at < index ? { onSelect: () => go(at) } : at > index ? { locked: true } : {}) }))} />
-        {props.title && <h1 className="pay-wizard__heading">{props.title}</h1>}
+        {props.title && <h1 className="pay-wizard__heading ds-display">{props.title}</h1>}
         {panel("plan", <>
           {props.notice}
           <PriceWithSaving label="Your price by bank transfer" price={props.price} />
@@ -125,6 +127,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
             <PropertyRow label="Payment">{props.payment}</PropertyRow>
             <PropertyRow label="How you pay">Bank transfer</PropertyRow>
           </PropertyList>
+          {props.upgrade}
         </>)}
         {panel("pay", <>
           {/* The chosen currency only: its amount, its bank details and the reference, each with a copy button. */}
@@ -153,7 +156,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
           footer={<ActionStack notice={sendError ? <Alert tone="error" title="Not sent">{sendError}</Alert> : undefined}>
             <div className="fxp-row pay-review__actions">
               <Button variant="clear" onClick={() => go(index - 1)} disabled={busy}>Back</Button>
-              <Button onClick={() => void send()} disabled={busy}>{busy ? "Sending…" : "Send proof"}</Button>
+              <Button onClick={() => void send()} disabled={busy} icon={busy ? undefined : "check-circle"} motion="pop">{busy ? "Sending…" : "Send proof"}</Button>
             </div>
           </ActionStack>} />)}
         {!last && <div className="pay-wizard__nav">

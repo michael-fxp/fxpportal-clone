@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.25.0",
+  "version": "0.85.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -39,6 +39,7 @@
   },
   "dependencies": {
     "@better-auth/infra": "0.4.27",
+    "@fxp/cv-info-redact": "workspace:*",
     "@fxp/design-system": "workspace:*",
     "@opennextjs/cloudflare": "1.20.12",
     "better-auth": "1.7.18",

@@ -5,6 +5,7 @@ import { offerDeadlineMs } from "./invite-landing";
 import type { InviteDeps, InviteResult } from "./player-invite";
 import { currentInviteLink, requestSetPasswordWhatsapp, storeInviteLink, withInviteLock } from "./set-password-link";
 import type { LinkHolder } from "./set-password-link";
+import { can } from "@/lib/permissions";
 
 /**
  * Plan 0109, "One invitation policy": every way a new-flow player or parent gets a set-password link, through shared primitives, under the account's invitation lock (`withInviteLock`).
@@ -28,13 +29,13 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 
 /** Who may get a new-flow login link, and on which plans it is stored. */
 export async function isLoginEligible(database: D1Database, account: Pick<Account, "id" | "role" | "status">): Promise<Eligibility> {
-  if (account.role === "player") {
+  if (can(account, "player.self")) {
     const newest = await database.prepare("SELECT id, flow_version, status FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1")
       .bind(account.id).first<{ id: string; flow_version: number; status: string }>();
     if (!newest || newest.flow_version !== 2) return { kind: "legacy" };
     return account.status === "invited" && newest.status !== "rejected" ? { kind: "eligible", holder: "player", submissionIds: [newest.id] } : { kind: "ineligible" };
   }
-  if (account.role === "parent") {
+  if (can(account, "parent.self")) {
     if (account.status !== "invited") return { kind: "ineligible" };
     const { results } = await database.prepare(`SELECT p.submission_id FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id
       JOIN parent_links l ON l.parent_account_id = p.parent_account_id AND l.player_account_id = s.player_account_id
@@ -56,14 +57,14 @@ export async function claimCooldown(database: D1Database, accountId: string, now
  * The plan's current link for this account, or a new one (older revoked, stored on the plan). Call it holding the account's invitation lock. A local run prints a new link, because
  * nothing is emailed there and the developer has to open it.
  */
-export async function getOrMintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId" | "environment">, accountId: string, submissionId: string, holder: LinkHolder = "player"): Promise<{ href: string; reused: boolean }> {
+export async function getOrMintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId" | "environment">, accountId: string, submissionId: string, holder: LinkHolder = "player"): Promise<{ href: string; id: string; reused: boolean }> {
   const nowMs = (deps.now ?? Date.now)();
   const current = await currentInviteLink(deps.database, submissionId, accountId, nowMs, holder);
-  if (current.state === "live") return { href: current.link, reused: true };
+  if (current.state === "live") return { href: current.link, id: current.id, reused: true };
   const minted = await mintInvitation(deps, accountId, NEW_FLOW_INVITE_HOURS, await offerDeadlineMs(deps.database, accountId));
   if (!(await storeInviteLink(deps.database, submissionId, minted.href, minted.id, holder))) log("login_link_store_failed");
   if (deps.environment === "local") console.log(JSON.stringify({ event: "player_invite_local_link", link: minted.href }));
-  return { href: minted.href, reused: false };
+  return { href: minted.href, id: minted.id, reused: false };
 }
 
 /**
@@ -71,7 +72,8 @@ export async function getOrMintInvitation(deps: Pick<InviteDeps, "database" | "b
  * today's behaviour); "active": the password is already set (the public routes send the normal reset email instead); "ineligible": on hold, or a parent with no open registration.
  * `skipCooldown`: a staff resend (Users, approvals) or a parent setup. `actorId`: the staff member, for the evidence log (`invite_resent`, never the link).
  */
-export async function sendLoginLink(deps: InviteDeps, accountId: string, reason: LoginReason, options: { skipCooldown?: boolean; actorId?: string | null } = {}): Promise<SendLoginLinkResult> {
+/** Issue #307: `attachments` (and `packNote`) go on the set-password email only: the parent setup after Funds received passes the Welcome Pack. Every other caller passes none. */
+export async function sendLoginLink(deps: InviteDeps, accountId: string, reason: LoginReason, options: { skipCooldown?: boolean; actorId?: string | null; attachments?: { filename: string; content: string }[]; packNote?: string } = {}): Promise<SendLoginLinkResult> {
   const { database } = deps;
   const account = await database.prepare("SELECT id, role, status, name, email FROM account WHERE id = ?").bind(accountId).first<Account>();
   if (!account) return "not_found";
@@ -85,6 +87,7 @@ export async function sendLoginLink(deps: InviteDeps, accountId: string, reason:
     const result = await issueInvitation(deps, account, {
       withPdf: false, hours: NEW_FLOW_INVITE_HOURS, newFlow: true, intro: parent ? PARENT_INVITE_INTRO : SETUP_INVITE_INTRO, subject: parent ? PARENT_INVITE_SUBJECT : undefined,
       onLink: async (href, id) => { for (const submissionId of eligibility.submissionIds) await storeInviteLink(database, submissionId, href, id, eligibility.holder); },
+      ...(options.attachments?.length ? { attachments: options.attachments, packNote: options.packNote } : {}),
     });
     // Plan 0108, round 13 (unchanged): a player's new link also goes by WhatsApp, the same link (best effort, recorded as usual). Parents have no WhatsApp message.
     let whatsapp: string | undefined;

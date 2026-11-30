@@ -161,9 +161,23 @@ const toOut = t => {
   return s.outA + (Math.min(Math.max(t, s.a), s.b) - s.a) / s.rate;
 };
 
+// ---------- Overlays (info cards, bank masks, voiceovers, captions) ----------
+const cards = [];
+for (const s of steps) {
+  const roles = roleMarks(s.n), id = k => roles.length ? `info-${s.n}${"abcdefgh"[k]}` : `info-${s.n}`;
+  let a = s.outStart, role = s.role, caption = s.caption;
+  roles.forEach((m, k) => {
+    const cut = toOut(sec(m.t));
+    if (cut > a + 0.05) cards.push({ id: id(k), role, caption, a, b: cut });
+    a = cut; role = m.label; caption = m.caption;
+  });
+  cards.push({ id: id(roles.length), role, caption, a, b: s.outEnd });
+}
+
 // ---------- Device frames (macOS browser frame per URL change on desktop, iPhone 11 frame on phone) ----------
 const chromeEvents = (marks.chrome ?? []).slice().sort((a, b) => a.t - b.t);
 const frameClips = [];
+const roleAt = t => (cards.find(cd => t >= cd.a - 0.01 && t < cd.b) ?? {}).role ?? "";
 let macIdx = 0, phoneIdx = 0;
 
 for (const vc of videoClips) {
@@ -179,7 +193,7 @@ for (const vc of videoClips) {
   } else {
     // Split desktop chrome frames cleanly whenever the neutral URL or tab title changes inside this segment.
     const sa = vc.tStart, sb = vc.tEnd;
-    const initial = [...chromeEvents].reverse().find(e => e.t <= sa + 50) ?? { url: "portal.futxperform.com", title: "FUTXPERFORM Portal", theme: "dark" };
+    const initial = [...chromeEvents].reverse().find(e => e.t <= sa + 50) ?? { url: "portal-staging.futxperform1.workers.dev", title: "FUTXPERFORM Portal", theme: "dark" };
     const inside = chromeEvents.filter(e => e.t > sa + 50 && e.t < sb - 50);
     const cuts = [{ tOut: vc.outStart, url: initial.url, title: initial.title, theme: initial.theme ?? "dark" }];
     for (const ev of inside) {
@@ -188,6 +202,12 @@ for (const vc of videoClips) {
         cuts.push({ tOut, url: ev.url, title: ev.title, theme: ev.theme ?? "dark" });
       }
     }
+    // Also cut at every role change so the toolbar shows who is using the portal.
+    for (const cd of cards) if (cd.a > vc.outStart + 0.15 && cd.a < vc.outEnd - 0.1) {
+      const prev = [...cuts].reverse().find(c => c.tOut <= cd.a);
+      if (Math.abs(prev.tOut - cd.a) > 0.05) cuts.push({ ...prev, tOut: cd.a });
+    }
+    cuts.sort((x, y) => x.tOut - y.tOut);
     for (let k = 0; k < cuts.length; k++) {
       const a = cuts[k].tOut, b = k + 1 < cuts.length ? cuts[k + 1].tOut : vc.outEnd;
       if (b - a < 0.05) continue;
@@ -199,23 +219,10 @@ for (const vc of videoClips) {
         src: "compositions/macos-browser-frame.html",
         a,
         b,
-        vars: { url: safeUrl, title: cuts[k].title, theme: cuts[k].theme },
+        vars: { url: safeUrl, title: cuts[k].title, theme: cuts[k].theme, role: roleAt(a) },
       });
     }
   }
-}
-
-// ---------- Overlays (info cards, bank masks, voiceovers, captions) ----------
-const cards = [];
-for (const s of steps) {
-  const roles = roleMarks(s.n), id = k => roles.length ? `info-${s.n}${"abcdefgh"[k]}` : `info-${s.n}`;
-  let a = s.outStart, role = s.role, caption = s.caption;
-  roles.forEach((m, k) => {
-    const cut = toOut(sec(m.t));
-    if (cut > a + 0.05) cards.push({ id: id(k), role, caption, a, b: cut });
-    a = cut; role = m.label; caption = m.caption;
-  });
-  cards.push({ id: id(roles.length), role, caption, a, b: s.outEnd });
 }
 
 const masks = [];

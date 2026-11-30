@@ -4,8 +4,9 @@
   data-composition-id="macos-browser-frame"
   data-composition-duration="5"
   data-composition-variables='[
-    { "id": "url", "type": "string", "role": "content", "label": "Address bar URL", "description": "Neutral or masked URL shown in the address bar (never a token).", "default": "portal.futxperform.com" },
+    { "id": "url", "type": "string", "role": "content", "label": "Address bar URL", "description": "Neutral or masked URL shown in the address bar (never a token).", "default": "portal-staging.futxperform1.workers.dev" },
     { "id": "title", "type": "string", "role": "content", "label": "Tab title", "description": "Title shown in the active browser tab.", "default": "FUTXPERFORM Portal" },
+    { "id": "role", "type": "string", "role": "content", "label": "User role", "description": "Who is using the portal in this shot, shown on the left of the toolbar.", "default": "" },
     { "id": "theme", "type": "enum", "role": "style", "label": "Window chrome theme", "default": "dark", "options": [{ "value": "dark", "label": "Dark" }, { "value": "light", "label": "Light" }] }
   ]'
 >
@@ -122,6 +123,24 @@
           background: #c9a050;
           flex: none;
         }
+        .mac-role {
+          display: inline-flex;
+          align-items: center;
+          height: 22px;
+          padding: 0 10px;
+          border-radius: 999px;
+          background: rgba(201, 160, 80, 0.16);
+          border: 1px solid rgba(201, 160, 80, 0.42);
+          color: #e3c27f;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+          white-space: nowrap;
+          flex: none;
+        }
+        .mac-role[hidden] { display: none; }
+        .mac-win--light .mac-role { background: rgba(161, 120, 40, 0.12); color: #7a5a18; border-color: rgba(161, 120, 40, 0.4); }
         .mac-url {
           display: inline-flex;
           align-items: center;
@@ -179,6 +198,7 @@
                 <span class="mac-dot mac-dot--min"></span>
                 <span class="mac-dot mac-dot--max"></span>
               </div>
+              <span class="mac-role" data-layout-ignore hidden></span>
               <div class="mac-nav" aria-hidden="true">
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -190,7 +210,7 @@
                 <rect x="3.5" y="7" width="9" height="6.5" rx="1.8" stroke="currentColor" stroke-width="1.5"/>
                 <path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
               </svg>
-              <span class="mac-url-text" data-layout-ignore>portal.futxperform.com</span>
+              <span class="mac-url-text" data-layout-ignore>portal-staging.futxperform1.workers.dev</span>
             </div>
             <div class="mac-right" aria-hidden="true">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M12.5 8a4.5 4.5 0 1 1-1.32-3.18M12.5 3.5v2.3h-2.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -203,13 +223,16 @@
         (function () {
           var root = document.getElementById("root");
           var vars = window.__hyperframes && window.__hyperframes.getVariables ? window.__hyperframes.getVariables() : {};
-          var urlText = vars.url != null ? String(vars.url) : "portal.futxperform.com";
+          var urlText = vars.url != null ? String(vars.url) : "portal-staging.futxperform1.workers.dev";
           var titleText = vars.title != null ? String(vars.title) : "FUTXPERFORM Portal";
           var theme = vars.theme === "light" ? "light" : "dark";
           var win = root.querySelector(".mac-win");
           if (theme === "light") win.classList.add("mac-win--light");
           root.querySelector(".mac-url-text").textContent = urlText;
           root.querySelector(".mac-tab-text").textContent = titleText;
+          var roleText = vars.role != null ? String(vars.role).trim() : "";
+          var roleEl = root.querySelector(".mac-role");
+          if (roleText) { roleEl.textContent = roleText; roleEl.hidden = false; }
           var duration = Math.max(0.001, parseFloat(root.dataset.duration || "5"));
           var tl = gsap.timeline({ paused: true });
           tl.to({}, { duration: duration });

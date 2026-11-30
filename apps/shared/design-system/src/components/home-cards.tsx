@@ -1,0 +1,72 @@
+import type { ReactNode } from "react";
+import { StatusDot } from "./status-badge";
+import { cx } from "./utils";
+
+/**
+ * The live player's Home (issue #229, Premium Directions screen 08), mobile first in the player shell. Flat solid surfaces, FXP gold on dark, no gradients.
+ * - `HomeGreeting`: "Good morning" over the first name in capitals.
+ * - `StatusCard`: an eyebrow ("YOUR STATUS"), the stage name, a meta line ("Stage 2 of 5 · updated today") and one dot per stage, filled bottom up; reached stages are gold.
+ * - `ActionCard`: the gold "ONE THING TODAY" card: an eyebrow, a title and one action.
+ * - `StatTile` in `StatTiles`: a large number over a short label, two to a row; a tile with `href` is a link.
+ */
+export function HomeGreeting({ greeting, name, className }: { greeting: string; name: string; className?: string }) {
+  return (
+    <header className={cx("ds-home-greeting", className)}>
+      <p className="ds-home-greeting__line">{greeting}</p>
+      <h1 className="ds-home-greeting__name ds-display">{name}</h1>
+    </header>
+  );
+}
+
+/** Issue #300: `dot` puts a status dot before the eyebrow (green `positive` for a good status), next to its text. */
+export function StatusCard({ eyebrow, title, meta, stage, total, dot, className }: { eyebrow: string; title: string; meta?: ReactNode; stage: number; total: number; dot?: "positive" | "urgent"; className?: string }) {
+  const dots = Array.from({ length: total }, (_, index) => total - index);
+  return (
+    <section className={cx("ds-status-card", className)} aria-label={eyebrow}>
+      <div className="ds-status-card__text">
+        <p className="ds-status-card__eyebrow">{dot && <StatusDot tone={dot} />}{eyebrow}</p>
+        <h2 className="ds-status-card__title ds-display">{title}</h2>
+        {meta && <p className="ds-status-card__meta">{meta}</p>}
+      </div>
+      <ol className="ds-status-card__dots" aria-label={`Stage ${stage} of ${total}`}>
+        {dots.map(dot => <li key={dot} className="ds-status-card__dot" data-reached={dot <= stage ? "true" : undefined} data-current={dot === stage ? "true" : undefined} />)}
+      </ol>
+    </section>
+  );
+}
+
+/** Issue #265: `alert` is a warning line under the title, in the urgency red after a pulsing dot, on a dark band so it reads on the gold (a missed check-in). */
+export function ActionCard({ eyebrow, title, action, alert, className }: { eyebrow: string; title: string; action?: ReactNode; alert?: string; className?: string }) {
+  return (
+    // A long title (club feedback in its own words, issue #230) is set smaller and in sentence case.
+    <section className={cx("ds-action-card", className)} aria-label={eyebrow} data-long={title.length > 60 ? "true" : undefined}>
+      <p className="ds-action-card__eyebrow">{eyebrow}</p>
+      <h2 className="ds-action-card__title ds-display">{title}</h2>
+      {alert && <p className="ds-action-card__alert"><StatusDot tone="urgent" />{alert}</p>}
+      {action && <div className="ds-action-card__action">{action}</div>}
+    </section>
+  );
+}
+/** The class for the action card's button (a link or a button): black on gold. */
+export const actionCardButtonClass = "ds-action-card__button";
+
+/** Issue #300: `urgent` (a deadline) sets the number in the urgency red with a dot before it; `muted` keeps a number quiet (the unpaid Home's days to the window). */
+export function StatTile({ value, label, href, tone = "gold", className }: { value: ReactNode; label: string; href?: string; tone?: "gold" | "ink" | "urgent" | "muted"; className?: string }) {
+  const body = <><span className="ds-stat-tile__value">{tone === "urgent" && <StatusDot tone="urgent" />}{value}</span><span className="ds-stat-tile__label">{label}</span></>;
+  return href
+    ? <a className={cx("ds-stat-tile", "ds-stat-tile--link", className)} href={href} data-tone={tone}>{body}</a>
+    : <div className={cx("ds-stat-tile", className)} data-tone={tone}>{body}</div>;
+}
+export function StatTiles({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("ds-stat-tiles", className)}>{children}</div>;
+}
+
+/** A labelled block of the Home ("FROM THE FXP NETWORK"): the eyebrow, then its content. */
+export function HomeSection({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={cx("ds-home-section", className)} aria-label={title}>
+      <h2 className="ds-home-section__title">{title}</h2>
+      {children}
+    </section>
+  );
+}

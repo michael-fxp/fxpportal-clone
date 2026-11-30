@@ -7,6 +7,7 @@ import { requireSameOrigin } from "./security";
 import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import { whatsappDigits } from "@/lib/whatsapp";
+import { can } from "@/lib/permissions";
 
 /**
  * Account changes by an admin: the user PATCH and the Player Approver switch. Each handler takes its database and auth so tests can run it
@@ -32,7 +33,7 @@ const STALE = "This account changed since you opened it. Reload and try again.";
 async function actingAdmin(deps: UserAdminDeps, request: Request) {
   const current = await deps.auth.api.getSession({ headers: request.headers });
   if (!current) throw Response.json({ error: "Sign in required." }, { status: 401 });
-  if (current.user.role !== "admin" || current.user.status !== "active" || current.user.mustChangePassword) throw Response.json({ error: "Not allowed." }, { status: 403 });
+  if (!can(current.user, "users.manage") || current.user.status !== "active" || current.user.mustChangePassword) throw Response.json({ error: "Not allowed." }, { status: 403 });
   return current.user;
 }
 
@@ -42,6 +43,8 @@ export async function patchUser(deps: UserPatchDeps, request: Request, id: strin
     requireSameOrigin(request);
     const actor = await actingAdmin(deps, request), input = patch.parse(await request.json()), target = await userById(id, deps.database);
     if (!target) return new Response("Not found", { status: 404 });
+    // Issue #268: a partner login keeps its role (it is linked to a partner on /partners); disable it here or archive the partner instead.
+    if (input.role && input.role !== target.role && can(target, "partner.self")) return Response.json({ error: "A partner login keeps the Partner role." }, { status: 409 });
     const role = input.role ?? target.role;
     const status = input.status ?? target.status;
     if (target.role === "admin" && target.status === "active" && ((input.role && input.role !== "admin") || input.status === "disabled")) {

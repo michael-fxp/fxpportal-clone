@@ -20,6 +20,9 @@ const NOTICE_LOOK: Record<string, { icon: IconName; tone: StatusTone }> = {
   video_submitted: { icon: "upload", tone: "neutral" },
   video_done: { icon: "check-circle", tone: "success" },
   video_approved: { icon: "check-circle", tone: "success" },
+  // Issue #266: messages and announcements.
+  message: { icon: "messages", tone: "info" },
+  announcement: { icon: "megaphone", tone: "info" },
 };
 export const noticeLook = (kind?: string) => NOTICE_LOOK[kind ?? ""] ?? { icon: "bell" as IconName, tone: "neutral" as StatusTone };
 const withLook = (item: Notice): Notice => ({ ...item, ...noticeLook(item.kind) });

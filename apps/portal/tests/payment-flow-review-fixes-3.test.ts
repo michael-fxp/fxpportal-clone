@@ -131,7 +131,8 @@ test("round 3 item 3: welcome_sent_at is stamped only when every delivery comple
     assert.ok(await planCol(database, id, "welcome_sent_at"));
     assert.equal(youreIn("pay-funds-received@example.test"), 1, "the player's email is not sent again");
     assert.equal(youreIn("payer@example.test"), 1);
-    assert.equal(await count("funds_received", "welcome_pack"), 1);
+    // Issue #307: no Welcome Pack is uploaded here, so the welcome went without it: one missing row per recipient and one admins' alert.
+    assert.equal(await count("funds_received", "welcome_pack_missing"), 1);
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'payment_funds_received'").first<{ n: number }>())?.n, 1);
     assert.equal((await quietly(() => runPaymentJobs(flow))).welcomes, 0);
   } finally { await proxy.dispose(); }

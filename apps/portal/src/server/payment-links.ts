@@ -18,6 +18,10 @@ import { RATE_WINDOW_SECONDS, readCapped, withinRateLimit } from "./onboarding";
 import { entryStatements, linkPaymentEntry, loadLedger } from "./payments-ledger";
 import { randomToken, tokenHash } from "./password";
 import { requireSameOrigin } from "./security";
+import { consentStatement } from "./privacy-consent";
+
+/** Who the receipt form's tick speaks for (issue #279): the guardian when a guardian filled the registration, else the player. */
+const payerRespondent = (answersJson: string): "player" | "guardian" => { try { return (JSON.parse(answersJson) as { respondentRole?: unknown }).respondentRole === "guardian" ? "guardian" : "player"; } catch { return "player"; } };
 
 /**
  * The one-time payment link (plan 0067, rebuilt from the design of plan 0063). Two halves.
@@ -285,6 +289,10 @@ export async function uploadReceipt(request: Request, deps: PayDeps, token: stri
         ...(entry ? entryStatements(deps.database, entry) : []),
       ]);
       done = results[0].meta.changes === 1 && results[1].meta.changes === 1;
+      // Issue #279: the receipt form's privacy tick, with the policy version and the time, once this upload used the link. Its own statement after the save: a failure to
+      // record it is logged and never costs the player their receipt.
+      if (done) await deps.database.batch([consentStatement(deps.database, { kind: "pay_form_tick", at, actorId: null, submissionId: link.submission_id, respondent: payerRespondent(link.answers_json),
+        onlyIf: { sql: "EXISTS (SELECT 1 FROM payment_links WHERE id = ? AND used_at = ?)", binds: [link.id, at] } })]).catch(() => fail("consent_record"));
       // The receipt is in, and the review page still lists the upload. The balance moved between the read and the batch, so an admin adds the amount by hand.
       if (done && entry && results[2].meta.changes !== 1) fail("entry_skipped");
     } catch { fail("database"); }

@@ -452,6 +452,11 @@ test("sign-in layout shows the theme switch in the form panel by default and hid
   assert.match(html, /<section class="auth-signin"[^>]*><div class="auth-signin__body"><a class="auth-brand"[^]*?<\/a><p>Card<\/p><\/div><div class="auth-signin__theme"><button type="button" aria-pressed="false" data-state="off" class="theme-toggle" aria-label="Dark mode"/, "the brand and the card come first; the switch follows them in the markup");
   const bare = renderToStaticMarkup(createElement(AuthLayout, { ...props, themeToggle: false }, null));
   assert.doesNotMatch(bare, /theme-toggle/);
+  // Issue #310: the player theme keeps the brand and the card first and never shows the switch, whatever themeToggle says.
+  const player = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "system" }, createElement(AuthLayout, { ...props, playerTheme: true, themeToggle: true }, createElement("p", null, "Card"))));
+  assert.match(player, /<main class="auth-screen ds-player-theme" data-theme="dark">/);
+  assert.match(player, /<section class="auth-signin"[^>]*><div class="auth-signin__body"><a class="auth-brand"[^]*?<\/a><p>Card<\/p><\/div><\/section><\/main>/, "the brand and the card, then nothing");
+  assert.doesNotMatch(player, /theme-toggle|auth-signin__theme/);
 });
 
 test("theme toggle needs a provider and carries a fixed name with a pressed state", async () => {

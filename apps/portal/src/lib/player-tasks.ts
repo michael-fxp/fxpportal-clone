@@ -11,6 +11,8 @@ export type PlayerTask = typeof PLAYER_TASKS[number];
 
 /** The portal setting with the welcome video's embed link (https), set on the payment settings card. Without it the video's place shows a placeholder. */
 export const WELCOME_VIDEO_SETTING = "welcome_video_url";
+/** Issue #227: the portal setting with the "Your first week, from Jay" video's embed link (https), next to the welcome video on the payment settings card. Empty: a placeholder card. */
+export const FIRST_WEEK_VIDEO_SETTING = "first_week_video_url";
 /** Only an https link is embedded. */
 export const welcomeVideoUrl = (value: string | null | undefined) => {
   const text = value?.trim() ?? "";

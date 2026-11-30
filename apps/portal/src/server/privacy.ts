@@ -1,0 +1,253 @@
+import { ANONYMISED_NAME, EXPORT_FORMAT, EXPORT_RATE_LIMIT, PRIVACY_COPY, PRIVACY_VERSION, anonymisedEmail, exportFileName, playerAnswers, receiptNames } from "@/lib/privacy";
+import type { DeletionStatus } from "@/lib/privacy";
+import { clearPasswordStatements } from "./credentials";
+import { readGuardian } from "./guardian";
+import { anonymiseSubmissionStatement, deleteFilesUnder } from "./on-hold-purge";
+import type { ReceiptFiles } from "./on-hold-purge";
+import { withinRateLimit } from "./onboarding";
+import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
+
+/*
+ * Issue #279: GDPR basics on the server (migration 0069). Consent records, the player's own data export, the deletion request and the admin's manual "Anonymise player".
+ * Every player read is keyed by the session's account id, never by an id from the URL or the body. Logs carry an event name only, never names or emails.
+ */
+const log = (event: string) => console.error(JSON.stringify({ event }));
+const NO_STORE = { "cache-control": "no-store" };
+const answer = (body: Record<string, unknown>, status = 200, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { ...NO_STORE, ...headers } });
+type SessionUser = { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null | undefined;
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Export
+
+const marks = (values: readonly unknown[]) => values.map(() => "?").join(",");
+async function rowsIn<T>(database: D1Database, sql: string, ids: readonly string[], ...before: unknown[]): Promise<T[]> {
+  if (!ids.length) return [];
+  return (await database.prepare(sql.replace("(?ids)", `(${marks(ids)})`)).bind(...before, ...ids).all<T>()).results;
+}
+const parsed = (text: string | null | undefined): unknown => { try { return text ? JSON.parse(text) : null; } catch { return null; } };
+
+export type FileEntry = { name: string; kind: string; href: string | null };
+export type PlayerExport = { format: string; exportedAt: string; privacyVersion: string; [section: string]: unknown };
+
+/** The registrations, contacts and videos that belong to this account. Shared by the export and the anonymise, so both see the same player. */
+async function ownership(database: D1Database, accountId: string) {
+  const { results: submissions } = await database.prepare("SELECT id, ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?").bind(accountId).all<{ id: string; ghl_contact_id: string | null }>();
+  const linked = await database.prepare("SELECT contact_id FROM player_account_contacts WHERE account_id = ?").bind(accountId).first<{ contact_id: string }>();
+  const contactIds = [...new Set([...(linked ? [linked.contact_id] : []), ...submissions.map(row => row.ghl_contact_id).filter((id): id is string => !!id)])];
+  const videoIds = (await rowsIn<{ id: string }>(database, "SELECT id FROM player_videos WHERE ghl_contact_id IN (?ids)", contactIds)).map(row => row.id);
+  return { submissionIds: submissions.map(row => row.id), contactIds, videoIds };
+}
+
+/**
+ * Everything the portal holds about the signed-in player, as JSON: profile, registrations (without the closer's payment notes and decision reasons), plans, payments,
+ * invoices, plan and CV/video events (kind, status and time only: no staff notes), CV answers, guardian, consents, deletion requests and a list of their files, with links to
+ * the player's own file routes. Never another player's rows: every query is keyed by this account or by ids read from this account's own rows.
+ */
+export async function exportPlayerData(database: D1Database, accountId: string, now = Date.now()): Promise<PlayerExport | null> {
+  const account = await database.prepare("SELECT id, name, email, whatsapp, createdAt FROM account WHERE id = ? AND role = 'player'").bind(accountId).first<Record<string, unknown>>();
+  if (!account) return null;
+  const { submissionIds, contactIds, videoIds } = await ownership(database, accountId);
+  const [submissions, plans, payments, invoices, billing, planEvents, goals, cvAnswers, cvs, cvVersions, cvEvents, videos, videoEvents, videoFiles, clips, opportunityRequests, consents, deletions, letters, guardian] = await Promise.all([
+    rowsIn<{ id: string; submitted_at: string; status: string; player_email: string; guardian_email: string | null; answers_json: string; files_json: string }>(database,
+      "SELECT id, submitted_at, status, player_email, guardian_email, answers_json, files_json FROM onboarding_submissions WHERE id IN (?ids) ORDER BY submitted_at", submissionIds),
+    rowsIn<Record<string, unknown>>(database, `SELECT submission_id, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, split_first_minor, split_second_minor,
+      split_due_date, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, terms_accepted_at, terms_version, letter_sent_at, funds_received_at, created_at
+      FROM payment_plans WHERE submission_id IN (?ids)`, submissionIds),
+    rowsIn<Record<string, unknown>>(database, `SELECT submission_id, seq, method, amount_minor, currency, received_on, uploaded_at, recorded_at, rejected_at, voided_at, file_type
+      FROM plan_payments WHERE submission_id IN (?ids) ORDER BY submission_id, seq, created_at`, submissionIds),
+    rowsIn<{ payment_id: string; invoice_number: string | null; issued_at: string | null; amount_minor: number; currency: string; status: string }>(database,
+      "SELECT payment_id, invoice_number, issued_at, amount_minor, currency, status FROM plan_invoices WHERE submission_id IN (?ids) ORDER BY seq", submissionIds),
+    rowsIn<Record<string, unknown>>(database, "SELECT legal_name, street, city, postcode, country, email, submitted_at FROM invoice_details WHERE account_id = ? AND submission_id IN (?ids)", submissionIds, accountId),
+    rowsIn<Record<string, unknown>>(database, "SELECT kind, at FROM plan_events WHERE submission_id IN (?ids) ORDER BY at", submissionIds),
+    rowsIn<Record<string, unknown>>(database, "SELECT move_key, move_other, purposes_json, purpose_other, regions_json, struggles_json, struggle_other, updated_at FROM player_goals WHERE submission_id IN (?ids)", submissionIds),
+    rowsIn<{ answers: string; submitted_answers: string | null; submitted_at: string | null; updated_at: string }>(database, "SELECT answers, submitted_answers, submitted_at, updated_at FROM player_cv_answers WHERE contact_id IN (?ids)", contactIds),
+    rowsIn<{ status: string; file_name: string | null; approved_at: string | null; source: string }>(database, "SELECT status, source, file_name, approved_at FROM player_cvs WHERE contact_id IN (?ids)", contactIds),
+    rowsIn<{ version_number: number; file_name: string; created_at: string }>(database, "SELECT version_number, file_name, created_at FROM player_cv_versions WHERE contact_id IN (?ids) ORDER BY version_number", contactIds),
+    rowsIn<Record<string, unknown>>(database, "SELECT to_status AS status, created_at AS at FROM player_cv_events WHERE contact_id IN (?ids) ORDER BY created_at", contactIds),
+    rowsIn<Record<string, unknown>>(database, "SELECT status, created_at, approved_at FROM player_videos WHERE id IN (?ids)", videoIds),
+    rowsIn<Record<string, unknown>>(database, "SELECT to_status AS status, created_at AS at FROM player_video_events WHERE video_id IN (?ids) ORDER BY created_at", videoIds),
+    rowsIn<{ kind: string; title: string | null; created_at: string }>(database, "SELECT kind, title, created_at FROM player_video_files WHERE video_id IN (?ids) ORDER BY created_at", videoIds),
+    database.prepare("SELECT title, url, status, created_at FROM player_extra_clips WHERE account_id = ? ORDER BY created_at").bind(accountId).all<{ title: string; url: string; status: string; created_at: string }>().then(result => result.results),
+    database.prepare("SELECT opportunity_id, status, created_at FROM opportunity_requests WHERE account_id = ? ORDER BY created_at").bind(accountId).all<Record<string, unknown>>().then(result => result.results),
+    rowsIn<Record<string, unknown>>(database, "SELECT kind, version, accepted_at, respondent, guardian_agreed FROM privacy_consents WHERE account_id = ? OR submission_id IN (?ids) ORDER BY accepted_at", submissionIds.length ? submissionIds : [""], accountId),
+    database.prepare("SELECT status, requested_at, handled_at FROM deletion_requests WHERE account_id = ? ORDER BY requested_at").bind(accountId).all<Record<string, unknown>>().then(result => result.results),
+    rowsIn<{ submission_id: string }>(database, "SELECT submission_id FROM letter_files WHERE submission_id IN (?ids)", submissionIds),
+    readGuardian(database, accountId),
+  ]);
+
+  const files: FileEntry[] = [
+    ...submissions.flatMap(row => receiptNames(row.files_json).map(name => ({ name, kind: "payment receipt", href: null }))),
+    ...cvs.filter(row => row.file_name).map(row => ({ name: row.file_name!, kind: "CV", href: "/api/player/cv/file" })),
+    ...cvVersions.map(row => ({ name: row.file_name, kind: `CV version ${row.version_number}`, href: null })),
+    ...videoFiles.map(row => ({ name: row.title || row.kind, kind: `video ${row.kind}`, href: null })),
+    ...clips.map(row => ({ name: row.title || "Clip", kind: "extra clip", href: null })),
+    ...letters.map(() => ({ name: "Acceptance Letter.pdf", kind: "letter", href: "/api/player/letter" })),
+    ...invoices.filter(row => row.invoice_number).map(row => ({ name: `Invoice ${row.invoice_number}.pdf`, kind: "invoice", href: `/api/player/invoices/${encodeURIComponent(row.payment_id)}` })),
+  ];
+  return {
+    format: EXPORT_FORMAT, exportedAt: new Date(now).toISOString(), privacyVersion: PRIVACY_VERSION,
+    profile: account,
+    guardian,
+    registrations: submissions.map(row => ({ id: row.id, submittedAt: row.submitted_at, status: row.status, playerEmail: row.player_email, guardianEmail: row.guardian_email, answers: playerAnswers(row.answers_json) })),
+    plans, payments, invoices: invoices.map(row => ({ invoiceNumber: row.invoice_number, issuedAt: row.issued_at, amountMinor: row.amount_minor, currency: row.currency, status: row.status })), invoiceDetails: billing,
+    goals: goals.map(row => ({ ...row, purposes_json: parsed(row.purposes_json as string), regions_json: parsed(row.regions_json as string), struggles_json: parsed(row.struggles_json as string) })),
+    cvAnswers: cvAnswers.map(row => ({ answers: parsed(row.answers), submittedAnswers: parsed(row.submitted_answers), submittedAt: row.submitted_at, updatedAt: row.updated_at })),
+    cv: cvs.map(row => ({ status: row.status, source: row.source, approvedAt: row.approved_at })),
+    videos, events: { plan: planEvents, cv: cvEvents, video: videoEvents },
+    extraClips: clips, opportunityRequests, consents, deletionRequests: deletions, files,
+  };
+}
+
+/** A same-origin GET: the Origin header when the browser sends one, else Sec-Fetch-Site (same-origin fetches and downloads). Anything else (another site, no headers) is refused. */
+export function requireSameOriginGet(request: Request) {
+  if (request.headers.get("origin")) { requireSameOrigin(request); return; }
+  if (request.headers.get("sec-fetch-site") !== "same-origin") throw new Response("Forbidden", { status: 403 });
+}
+
+const playerProblem = (user: SessionUser) => !user || user.status !== "active" ? answer({ error: "Sign in required." }, 401) : !can(user, "player.self") || user.mustChangePassword ? answer({ error: "Not allowed." }, 403) : null;
+
+/** GET /api/player/privacy/export: the signed-in player's own data as a JSON download. Same origin, players only, EXPORT_RATE_LIMIT per hour. */
+export async function exportRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: SessionUser): Promise<Response> {
+  try { requireSameOriginGet(request); } catch { return answer({ error: "Not allowed." }, 403); }
+  const problem = playerProblem(user);
+  if (problem) return problem;
+  const now = (deps.now ?? Date.now)();
+  try {
+    if (!await withinRateLimit(deps.database, user!.id, now, "privacy-export", EXPORT_RATE_LIMIT)) return answer({ error: PRIVACY_COPY.tooMany }, 429, { "retry-after": "3600" });
+    const data = await exportPlayerData(deps.database, user!.id, now);
+    if (!data) return answer({ error: "Not allowed." }, 403);
+    return new Response(JSON.stringify(data, null, 2), { headers: { ...NO_STORE, "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="${exportFileName(data.exportedAt)}"` } });
+  } catch { log("privacy_export_failed"); return answer({ error: "Your data could not be prepared. Try again." }, 500); }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Deletion request
+
+export const openDeletionRequest = (database: D1Database, accountId: string) =>
+  database.prepare("SELECT id, requested_at FROM deletion_requests WHERE account_id = ? AND status = 'open'").bind(accountId).first<{ id: string; requested_at: string }>();
+
+export type DeletionRequestResult = { requestedAt: string; created: boolean };
+
+/**
+ * "Ask to delete my account": one open request per player (the partial unique index). A second ask changes nothing and answers the first one's time. The first ask, in one
+ * batch with the row: a `requested` event, a `privacy_deletion_requested` plan event on each of the player's registrations, and an in-app notice to every active admin.
+ * Nothing is deleted: an admin anonymises by hand from the Privacy requests page.
+ */
+export async function requestDeletion(database: D1Database, account: { id: string; name?: string }, now = Date.now()): Promise<DeletionRequestResult> {
+  const existing = await openDeletionRequest(database, account.id);
+  if (existing) return { requestedAt: existing.requested_at, created: false };
+  const at = new Date(now).toISOString(), id = crypto.randomUUID();
+  const inserted = "EXISTS (SELECT 1 FROM deletion_requests WHERE id = ?1 AND status = 'open')";
+  const name = account.name?.trim() || "A player";
+  await database.batch([
+    database.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) SELECT ?, ?, 'open', ? WHERE NOT EXISTS (SELECT 1 FROM deletion_requests WHERE account_id = ? AND status = 'open') ON CONFLICT DO NOTHING")
+      .bind(id, account.id, at, account.id),
+    database.prepare(`INSERT INTO deletion_request_events(id, request_id, at, kind, actor_account_id) SELECT ?2, ?1, ?3, 'requested', ?4 WHERE ${inserted}`).bind(id, crypto.randomUUID(), at, account.id),
+    database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT lower(hex(randomblob(16))), s.id, ?2, 'privacy_deletion_requested', ?3, '{}'
+      FROM onboarding_submissions s WHERE s.player_account_id = ?3 AND ${inserted}`).bind(id, at, account.id),
+    database.prepare(`INSERT INTO notifications(id, account_id, kind, title, body, href, created_at) SELECT lower(hex(randomblob(16))), a.id, 'privacy_deletion', ?2, ?3, '/privacy-requests', ?4
+      FROM account a WHERE a.role = 'admin' AND a.status = 'active' AND ${inserted}`).bind(id, `${name} asked to delete their account`, "Review the request and anonymise the player when ready.", at),
+  ]);
+  const saved = await openDeletionRequest(database, account.id);
+  return { requestedAt: saved?.requested_at ?? at, created: saved?.id === id };
+}
+
+/** POST /api/player/privacy/deletion: an active player, same origin. The account is the session's. */
+export async function deletionRequestRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: (SessionUser & { name?: string }) | null | undefined): Promise<Response> {
+  try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
+  const problem = playerProblem(user);
+  if (problem) return problem;
+  try {
+    const result = await requestDeletion(deps.database, user!, (deps.now ?? Date.now)());
+    return answer({ ok: true, requestedAt: result.requestedAt });
+  } catch { log("privacy_deletion_request_failed"); return answer({ error: PRIVACY_COPY.deleteFailed }, 500); }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Admin: list and anonymise
+
+export type DeletionRequestRow = { id: string; accountId: string; name: string; email: string; status: DeletionStatus; requestedAt: string; handledAt: string | null; handledBy: string | null };
+
+export async function listDeletionRequests(database: D1Database): Promise<DeletionRequestRow[]> {
+  const { results } = await database.prepare(`SELECT r.id, r.account_id, a.name, a.email, r.status, r.requested_at, r.handled_at, h.name AS handled_by
+    FROM deletion_requests r JOIN account a ON a.id = r.account_id LEFT JOIN account h ON h.id = r.handled_by
+    ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END, r.requested_at DESC`).all<{ id: string; account_id: string; name: string; email: string; status: DeletionStatus; requested_at: string; handled_at: string | null; handled_by: string | null }>();
+  return results.map(row => ({ id: row.id, accountId: row.account_id, name: row.name, email: row.email, status: row.status, requestedAt: row.requested_at, handledAt: row.handled_at, handledBy: row.handled_by }));
+}
+
+export class PrivacyError extends Error { constructor(message: string, readonly status: number) { super(message); } }
+
+/** The R2 folders anonymise empties: receipts, the letter, the CV (own, generated, redacted, photos) and the video files. Invoices and payment proofs are kept (financial records). */
+export const personalPrefixes = (submissionIds: readonly string[], contactIds: readonly string[]) => [
+  ...submissionIds.flatMap(id => [`submissions/${id}/`, `letters/${id}/`]),
+  ...contactIds.flatMap(id => [`cv/${id}/`, `cv-upload/${id}/`, `cv-redacted/${id}/`, `cvs/${id}/`, `videos/${id}/`]),
+];
+
+/**
+ * "Anonymise player" (admin only, by hand from an open request). The same soft delete as the On hold purge (#85), for every registration of the player, plus the rest of
+ * their personal data: R2 files first (a failed delete changes no row, like the purge), then one batch that blanks names, emails, phone numbers, answers and free text,
+ * removes guardian, file pointers, sessions and the password (`clearPasswordStatements`: the login is revoked; the account row stays, disabled, under a placeholder name), and closes the request with
+ * its events. Kept: ledger amounts (`plan_payments`, `payments`), invoices (`plan_invoices`, `invoice_details`, their PDFs), payment proofs and every date. GHL is not touched.
+ */
+export async function anonymisePlayer(deps: { database: D1Database; files: ReceiptFiles | undefined; now?: () => number }, requestId: string, admin: { id: string }) {
+  const database = deps.database;
+  const request = await database.prepare("SELECT r.id, r.account_id, r.status, a.role FROM deletion_requests r JOIN account a ON a.id = r.account_id WHERE r.id = ?").bind(requestId).first<{ id: string; account_id: string; status: string; role: string }>();
+  if (!request) throw new PrivacyError("Request not found.", 404);
+  if (request.status !== "open") throw new PrivacyError("This request is already handled.", 409);
+  if (request.role !== "player") throw new PrivacyError("Only player accounts can be anonymised here.", 409);
+  if (!deps.files) throw new PrivacyError("Files cannot be deleted right now. Try again later.", 503);
+  const accountId = request.account_id, { submissionIds, contactIds, videoIds } = await ownership(database, accountId);
+  try { for (const prefix of personalPrefixes(submissionIds, contactIds)) await deleteFilesUnder(deps.files, prefix); }
+  catch { log("privacy_anonymise_files_failed"); throw new PrivacyError("Some files could not be deleted, so nothing was changed. Try again.", 500); }
+
+  const at = new Date((deps.now ?? Date.now)()).toISOString(), subs = marks(submissionIds), contacts = marks(contactIds), videos = marks(videoIds);
+  const inSubs = (sql: string) => submissionIds.length ? [database.prepare(sql.replace("(?ids)", `(${subs})`)).bind(...submissionIds)] : [];
+  const inContacts = (sql: string) => contactIds.length ? [database.prepare(sql.replace("(?ids)", `(${contacts})`)).bind(...contactIds)] : [];
+  await database.batch([
+    database.prepare("UPDATE deletion_requests SET status = 'anonymised', handled_at = ?, handled_by = ? WHERE id = ? AND status = 'open'").bind(at, admin.id, requestId),
+    ...submissionIds.map(id => anonymiseSubmissionStatement(database, id, at)),
+    ...inSubs(`UPDATE payment_plans SET payer_name = '', payer_email = '', payer_whatsapp = '', profile_json = NULL, letter_snapshot_json = NULL, letter_goal = NULL, pathway_text = NULL,
+      invite_link = NULL, parent_invite_link = NULL, updated_at = '${at}' WHERE submission_id IN (?ids)`),
+    ...inSubs("UPDATE player_goals SET move_other = NULL, purpose_other = NULL, struggle_other = NULL, letter_opening = NULL, other_problem_line = NULL, other_fix_line = NULL WHERE submission_id IN (?ids)"),
+    ...inSubs("UPDATE contact_log SET body = '(removed)' WHERE kind = 'staff_note' AND submission_id IN (?ids)"),
+    ...inSubs("DELETE FROM letter_files WHERE submission_id IN (?ids)"),
+    // Issue #337, PR D: the plan versions point to letter PDFs under letters/<submission>/, deleted above with the rest of the prefix.
+    ...inSubs("DELETE FROM plan_versions WHERE submission_id IN (?ids)"),
+    ...inContacts(`UPDATE player_contacts SET first_name = '', last_name = '', email = '', contact_json = '{}', updated_at = '${at}' WHERE contact_id IN (?ids)`),
+    ...inContacts("UPDATE player_cv_answers SET answers = '{}', submitted_answers = NULL WHERE contact_id IN (?ids)"),
+    ...inContacts(`UPDATE player_cvs SET player_name = '${ANONYMISED_NAME}', file_key = NULL, file_name = NULL, review_url = NULL, updated_at = '${at}' WHERE contact_id IN (?ids)`),
+    ...inContacts("DELETE FROM player_cv_versions WHERE contact_id IN (?ids)"),
+    ...inContacts("UPDATE player_cv_events SET note = NULL WHERE contact_id IN (?ids)"),
+    ...(videoIds.length ? [
+      database.prepare(`UPDATE player_videos SET player_name = '${ANONYMISED_NAME}', on_screen_label = '', clip_note = '', missing_files_note = NULL, cv_url = NULL, updated_at = ? WHERE id IN (${videos})`).bind(at, ...videoIds),
+      database.prepare(`DELETE FROM player_video_files WHERE video_id IN (${videos})`).bind(...videoIds),
+    ] : []),
+    database.prepare("DELETE FROM player_extra_clips WHERE account_id = ?").bind(accountId),
+    database.prepare("DELETE FROM guardian_contacts WHERE player_profile_id IN (SELECT id FROM player_profiles WHERE user_id = ?)").bind(accountId),
+    database.prepare("DELETE FROM player_profiles WHERE user_id = ?").bind(accountId),
+    database.prepare("DELETE FROM session WHERE userId = ?").bind(accountId),
+    ...clearPasswordStatements(database, accountId),
+    database.prepare("DELETE FROM sign_in_sessions WHERE account_id = ?").bind(accountId),
+    database.prepare("DELETE FROM notifications WHERE account_id = ?").bind(accountId),
+    database.prepare("UPDATE account SET name = ?, email = ?, image = NULL, whatsapp = NULL, status = 'disabled', updatedAt = ? WHERE id = ?").bind(ANONYMISED_NAME, anonymisedEmail(accountId), at, accountId),
+    database.prepare("INSERT INTO deletion_request_events(id, request_id, at, kind, actor_account_id, detail_json) VALUES (?, ?, ?, 'anonymised', ?, ?)")
+      .bind(crypto.randomUUID(), requestId, at, admin.id, JSON.stringify({ registrations: submissionIds.length, contacts: contactIds.length })),
+    ...inSubs(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT lower(hex(randomblob(16))), id, '${at}', 'privacy_anonymised', '${admin.id.replaceAll("'", "''")}', '{}' FROM onboarding_submissions WHERE id IN (?ids)`),
+    database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'player.anonymised', ?, '{}')").bind(crypto.randomUUID(), admin.id, accountId),
+  ]);
+  return { anonymisedAt: at };
+}
+
+/** POST /api/privacy-requests/<id>/anonymise: admins only, same origin. */
+export async function anonymiseRoute(request: Request, deps: { database: D1Database; files: ReceiptFiles | undefined; now?: () => number }, user: SessionUser, requestId: string): Promise<Response> {
+  try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
+  if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
+  if (!can(user, "privacy.requests") || user.mustChangePassword) return answer({ error: "Not allowed." }, 403);
+  try { return answer({ ok: true, ...await anonymisePlayer(deps, requestId, user) }); }
+  catch (error) {
+    if (error instanceof PrivacyError) return answer({ error: error.message }, error.status);
+    log("privacy_anonymise_failed");
+    return answer({ error: "The player could not be anonymised. Try again." }, 500);
+  }
+}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PASSPORTS, MAX_POSITIONS, normalizePassports, normalizePositions } from "./field-lists";
 
 /**
  * Create CV with us (issue #164, plan 0112): the player's CV answers. The shape is the Shopify CV Generator's own (`defaultData`), so the generator needs no field mapping.
@@ -81,8 +82,8 @@ export function prefillCvAnswers(contact: { name?: string; email?: string; phone
 }
 
 export const CV_REQUIRED_MESSAGES = {
-  name: "Enter your full name.", position: "Enter your position.", photoFileId: "Add a photo of yourself.",
-  "personal.dob": "Enter your date of birth.", "personal.pob": "Enter your place of birth.", "personal.passport": "Enter your passport or nationality.",
+  name: "Enter your full name.", position: "Choose your position.", photoFileId: "Add a photo of yourself.",
+  "personal.dob": "Enter your date of birth.", "personal.pob": "Enter your place of birth.", "personal.passport": "Choose your passport countries.",
   "personal.height": "Enter your height.", "personal.foot": "Choose your preferred foot.", "contact.phone": "Enter your phone number.", "contact.email": "Enter your email address.",
   clubs: "Add at least one club.", languages: "Add at least one language.",
 } as const;
@@ -99,6 +100,10 @@ export function cvSubmitErrors(answers: CvAnswers): Record<string, string> {
   need("personal.height", answers.personal.height); need("personal.foot", answers.personal.foot);
   need("contact.phone", answers.contact.phone); need("contact.email", answers.contact.email);
   if (answers.contact.email && !EMAIL.test(answers.contact.email)) errors["contact.email"] = "Enter a valid email address.";
+  // Issue #277: the position and passports come from the lists. A draft may hold older free text (autosave takes anything); Send to team needs list values.
+  const positions = normalizePositions(answers.position), passports = normalizePassports(answers.personal.passport);
+  if (answers.position.trim() && (positions.unknown.length || positions.codes.length > MAX_POSITIONS)) errors.position = `Pick up to ${MAX_POSITIONS} positions from the list.`;
+  if (answers.personal.passport.trim() && (passports.unknown.length || passports.codes.length > MAX_PASSPORTS)) errors["personal.passport"] = `Pick up to ${MAX_PASSPORTS} passport countries from the list.`;
   const clubs = answers.clubs.map((row, index) => ({ row, index })).filter(({ row }) => row.name || row.country || row.years);
   if (!clubs.length) errors.clubs = CV_REQUIRED_MESSAGES.clubs;
   for (const { row, index } of clubs) {

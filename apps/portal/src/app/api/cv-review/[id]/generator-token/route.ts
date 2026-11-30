@@ -8,7 +8,7 @@ import { requireSameOrigin } from "@/server/security";
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     requireSameOrigin(request);
-    const user = await cvUser(request, "admin"), { id } = await params;
+    const user = await cvUser(request, "cv.review"), { id } = await params;
     if (!CONTACT_ID.test(id)) return cvAnswer({ error: "CV not found." }, 404);
     return cvAnswer(await issueGeneratorToken(await db(), id, user.id));
   } catch (error) { return cvFailure(error, "cv_generator_token_failed", "The generator could not be opened. Try again."); }

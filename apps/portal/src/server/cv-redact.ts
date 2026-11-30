@@ -94,6 +94,9 @@ export async function partnerCv(env: RedactEnv, contactId: string, version: numb
   return object;
 }
 
+/** Issue #268, slice B: whether partners may see a confirmed copy of this approved CV now (the same checks as `partnerCv`, without reading the file). Throws on a read error. */
+export const partnerCvReady = async (env: RedactEnv, contactId: string, version: number) => Boolean(await validPointer(env, contactId, version, await readPointer(env.DB, contactId, version)));
+
 /** What `<stem>` holds now: the redacted copy (`.pdf` wins), a stored failure, or nothing yet. */
 async function stemState(files: R2Bucket, stem: string): Promise<{ state: "ready"; sha256?: string; pages?: string } | { state: "failed"; reason: StoredFailure } | { state: "pending" }> {
   const pdf = await files.head(`${stem}.pdf`);

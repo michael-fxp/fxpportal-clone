@@ -1,3 +1,4 @@
+import type { ActivityType } from "./activity-log";
 import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
 import { phoneCountries } from "@fxp/design-system/phone";
@@ -10,6 +11,8 @@ import type { PaymentLinkState } from "./payment-link";
 import { LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, formatMinor } from "./payments";
 import type { ApprovalStatus, RegistrationStatus } from "./player-approvals";
 import { tabLabels } from "./players";
+import { POSITION_NAMES, countryCode, normalizePosition } from "./field-lists";
+
 import type { Player, PlayerDetailFields, PlayerTab } from "./players";
 import type { VideoStatus, VideoSummary } from "./video";
 
@@ -48,19 +51,12 @@ export const detailTab = (value: unknown, audience: DetailAudience = "admin"): D
 /** "1-Window" for a Single-window player, "2-Window" for Double. */
 export const pathwayLabel = (window: Player["window"]) => (window === "Double" ? "2-Window" : "1-Window");
 
-const POSITION_NAMES: Record<string, string> = {
-  GK: "Goalkeeper", RB: "Right Back", CB: "Centre Back", LB: "Left Back", CDM: "Defensive Midfielder", CM: "Central Midfielder", CAM: "Attacking Midfielder",
-  RW: "Right Winger", LW: "Left Winger", ST: "Striker",
-};
 /** Issue #179: the positions an opportunity can name, code and full name, for the Opportunities log. */
 export const POSITION_OPTIONS = Object.entries(POSITION_NAMES).map(([value, name]) => ({ value, label: `${name} (${value})` }));
 /** "Central Midfielder" for "CM"; anything else as it is. */
-export const positionName = (code: string) => POSITION_NAMES[code.toUpperCase()] ?? code;
+export const positionName = (code: string) => POSITION_NAMES[code.toUpperCase() as keyof typeof POSITION_NAMES] ?? code;
 /** The position code of a GHL answer ("CM" or "Central Midfielder"), or null when it is not one of the known positions. */
-export function positionCode(value: string): string | null {
-  const text = value.trim(), upper = text.toUpperCase();
-  return POSITION_NAMES[upper] ? upper : Object.keys(POSITION_NAMES).find(key => POSITION_NAMES[key].toLowerCase() === text.toLowerCase()) ?? null;
-}
+export const positionCode = (value: string): string | null => normalizePosition(value);
 /**
  * The player card's position chip (issue #171): the first position, as a short code with its full name. A known code ("CM") or full name ("Central Midfielder") maps to
  * the code; anything else keeps GHL's text for both. undefined without a position.
@@ -68,12 +64,11 @@ export function positionCode(value: string): string | null {
 export function cardPosition(positions: readonly string[]): { code: string; name: string } | undefined {
   const value = positions.map(item => item.trim()).find(Boolean);
   if (!value) return undefined;
-  const upper = value.toUpperCase();
-  const code = POSITION_NAMES[upper] ? upper : Object.keys(POSITION_NAMES).find(key => POSITION_NAMES[key].toLowerCase() === value.toLowerCase());
+  const code = normalizePosition(value);
   return code ? { code, name: POSITION_NAMES[code] } : { code: value, name: value };
 }
 /** "Striker (ST)" for a known code; anything else as GHL has it. */
-export const positionLabel = (code: string) => (POSITION_NAMES[code.toUpperCase()] ? `${POSITION_NAMES[code.toUpperCase()]} (${code.toUpperCase()})` : code);
+export const positionLabel = (code: string) => { const upper = code.toUpperCase() as keyof typeof POSITION_NAMES; return POSITION_NAMES[upper] ? `${POSITION_NAMES[upper]} (${upper})` : code; };
 
 /** `dmy`: the player's own screens read DD/MM/YYYY (issue #171). */
 const day = (iso: string, zone = "UTC", dmy = false) => new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso).toLocaleDateString(dmy ? "en-GB" : "en-US", dmy ? { day: "2-digit", month: "2-digit", year: "numeric", timeZone: zone } : { month: "short", day: "2-digit", year: "numeric", timeZone: zone });
@@ -95,30 +90,8 @@ export function relativeTime(iso: string, now: number): string {
   return plural(Math.floor(days / 365), "year");
 }
 
-/** GHL passport answers that are not country names in the phone list. */
-const COUNTRY_ALIASES: Record<string, string> = { england: "gb", scotland: "gb", wales: "gb", "northern ireland": "gb", uk: "gb", "great britain": "gb", usa: "us", "united states of america": "us", america: "us", korea: "kr", "south korea": "kr", "ivory coast": "ci", "czech republic": "cz", holland: "nl" };
-/** GHL passport answers given as a nationality ("Canadian"): the common ones, comma separated, by ISO code. */
-const NATIONALITIES: Record<string, string> = Object.fromEntries(Object.entries({
-  us: "american", ca: "canadian", mx: "mexican", br: "brazilian", ar: "argentine,argentinian,argentinean", cl: "chilean", co: "colombian", uy: "uruguayan", pe: "peruvian",
-  ec: "ecuadorian,ecuadorean", py: "paraguayan", ve: "venezuelan", bo: "bolivian", cr: "costa rican", jm: "jamaican", ht: "haitian", tt: "trinidadian", pa: "panamanian", hn: "honduran",
-  sv: "salvadoran,salvadorian", gt: "guatemalan", gb: "british,english,scottish,welsh,northern irish", ie: "irish", fr: "french", de: "german", es: "spanish", pt: "portuguese", it: "italian",
-  nl: "dutch", be: "belgian", ch: "swiss", at: "austrian", se: "swedish", no: "norwegian", dk: "danish", fi: "finnish", is: "icelandic", pl: "polish", cz: "czech", sk: "slovak,slovakian",
-  hu: "hungarian", ro: "romanian", bg: "bulgarian", gr: "greek", hr: "croatian", rs: "serbian", si: "slovenian,slovene", ba: "bosnian", al: "albanian", ua: "ukrainian", ru: "russian",
-  tr: "turkish", il: "israeli", ng: "nigerian", gh: "ghanaian,ghanian", ci: "ivorian", sn: "senegalese", cm: "cameroonian", ke: "kenyan", za: "south african", eg: "egyptian", ma: "moroccan",
-  dz: "algerian", tn: "tunisian", ml: "malian", gn: "guinean", ug: "ugandan", tz: "tanzanian", zw: "zimbabwean", zm: "zambian", et: "ethiopian", cd: "congolese", lr: "liberian",
-  sl: "sierra leonean", gm: "gambian", au: "australian,aussie", nz: "kiwi,new zealander", jp: "japanese", kr: "korean,south korean", cn: "chinese", ph: "filipino,filipina,philippine",
-  th: "thai", vn: "vietnamese", id: "indonesian", my: "malaysian", sg: "singaporean", in: "indian", pk: "pakistani", sa: "saudi", ae: "emirati", ir: "iranian", iq: "iraqi", jo: "jordanian",
-  lb: "lebanese", fj: "fijian", ws: "samoan", to: "tongan",
-}).flatMap(([iso, words]) => words.split(",").map(word => [word, iso])));
-/** ISO code of a country name, nationality ("Canadian") or two-letter code, or "" when unknown. */
-export function countryCode(country: string): string {
-  const name = country.trim().toLowerCase().replace(/\s+(passport|citizen)$/, "").replace(/\s+/g, " ");
-  if (!name) return "";
-  if (COUNTRY_ALIASES[name]) return COUNTRY_ALIASES[name];
-  if (NATIONALITIES[name]) return NATIONALITIES[name];
-  if (/^[a-z]{2}$/.test(name) && phoneCountries.some(item => item.iso === name)) return name;
-  return phoneCountries.find(item => item.name.toLowerCase() === name)?.iso ?? "";
-}
+/** ISO code of a country name, nationality or code (moved to lib/field-lists.ts, issue #277). */
+export { countryCode };
 /** The emoji flag of a country ("🇵🇭" for Philippines or PH), or "" when the country is not known. */
 export function flagEmoji(country: string): string {
   const code = countryCode(country);
@@ -154,12 +127,15 @@ export function paymentStatusLabel(summary: { priceMinor: number; verifiedMinor:
 /** Rows of the portal's own tables for one player, as `activityFrom` reads them. */
 export type ActivityInput = {
   submissions: readonly { id: string; submittedAt: string; resubmittedFrom: string | null; closerName: string | null }[];
-  decisions: readonly { id: string; decision: "approved" | "changes_requested" | "rejected"; decidedAt: string }[];
+  /** `actorName`: who decided (staff only; the player's own view drops it). */
+  decisions: readonly { id: string; decision: "approved" | "changes_requested" | "rejected"; decidedAt: string; actorName?: string | null }[];
   links: readonly { id: string; sentAt: string }[];
   payments: readonly { entryId: string; type: "payment_reported" | "payment_verified" | "reversal"; amountMinor: number; currency: string; createdAt: string; reversesPayment: boolean; entryKey?: string | null }[];
   pauses: readonly { id: string; startedAt: string; resumedAt: string | null; reason: string }[];
   /** The player's own uploads (CV file sent for the check, highlight footage sent). Shown to both audiences. */
   uploads?: readonly { id: string; kind: "cv" | "video"; at: string }[];
+  /** Issue #163: an own CV the player deleted, or a highlight submission they withdrew. Shown to both audiences. */
+  withdrawals?: readonly { id: string; kind: "cv" | "video"; at: string }[];
   /** Admin only: edits saved in the Edit player modal and Sync with GHL clicks (audit_events), with who did them. Never in the player's own view. */
   changes?: readonly PlayerChange[];
 };
@@ -171,15 +147,16 @@ export function changeTitle(change: Pick<PlayerChange, "action" | "actorName" | 
   const by = change.actorName ? ` by ${change.actorName}` : "";
   return change.action === "synced" ? `Synced with GHL${by}` : `Edited player details${change.fields.length ? `: ${change.fields.join(", ")}` : ""}${by}`;
 }
-export type ActivityEvent = { id: string; at: string; title: string; tone: StatusTone };
+/** `type` is the Activity tab's filter (issue #275); `actor` who did it, where known and not already in the title; `href` the related page. */
+export type ActivityEvent = { id: string; at: string; title: string; tone: StatusTone; type?: ActivityType; actor?: string; href?: string };
 
 /** Every recorded event, newest first: submitted, decided, payment link sent, payments reported, verified or reversed, paused and unpaused, and (admin only) edits and GHL syncs. Price changes are not events. */
 export function activityFrom(input: ActivityInput): ActivityEvent[] {
   const events: ActivityEvent[] = [];
-  for (const row of input.submissions) events.push({ id: `submitted-${row.id}`, at: row.submittedAt, tone: "info", title: `${row.resubmittedFrom ? "Corrected registration resubmitted" : "Registration submitted"}${row.closerName ? ` by ${row.closerName}` : ""}` });
+  for (const row of input.submissions) events.push({ id: `submitted-${row.id}`, at: row.submittedAt, tone: "info", type: "status", title: `${row.resubmittedFrom ? "Corrected registration resubmitted" : "Registration submitted"}${row.closerName ? ` by ${row.closerName}` : ""}` });
   const DECIDED = { approved: ["Registration approved", "success"], changes_requested: ["Changes requested", "warning"], rejected: ["Registration rejected", "danger"] } as const;
-  for (const row of input.decisions) events.push({ id: `decision-${row.id}`, at: row.decidedAt, title: DECIDED[row.decision][0], tone: DECIDED[row.decision][1] });
-  for (const row of input.links) events.push({ id: `link-${row.id}`, at: row.sentAt, title: "Payment link sent", tone: "info" });
+  for (const row of input.decisions) events.push({ id: `decision-${row.id}`, at: row.decidedAt, title: DECIDED[row.decision][0], tone: DECIDED[row.decision][1], type: "status", ...(row.actorName?.trim() ? { actor: row.actorName.trim() } : {}) });
+  for (const row of input.links) events.push({ id: `link-${row.id}`, at: row.sentAt, title: "Payment link sent", tone: "info", type: "payment" });
   // A form amount with its automatic verification (plan 0079) is one event.
   const keys = new Set(input.payments.map(row => row.entryKey));
   const fromForm = (key: string | null | undefined) => key?.startsWith(OPEN_PAID_PREFIX) && keys.has(`${OPEN_VERIFIED_PREFIX}${key.slice(OPEN_PAID_PREFIX.length)}`);
@@ -187,14 +164,15 @@ export function activityFrom(input: ActivityInput): ActivityEvent[] {
     if ((row.type === "reversal" && !row.reversesPayment) || row.entryKey?.startsWith(OPEN_VERIFIED_PREFIX)) continue;
     const money = formatMinor(row.amountMinor, row.currency);
     const [title, tone]: [string, StatusTone] = fromForm(row.entryKey) ? [`Payment of ${money} entered on the form, counted as verified`, "success"] : row.entryKey?.startsWith(LINK_PAID_PREFIX) ? [`Payment of ${money} reported by payment link`, "neutral"] : row.type === "payment_reported" ? [`Payment of ${money} reported`, "neutral"] : row.type === "payment_verified" ? [`Payment of ${money} verified`, "success"] : [`Payment of ${money} reversed`, "danger"];
-    events.push({ id: `payment-${row.entryId}`, at: row.createdAt, title, tone });
+    events.push({ id: `payment-${row.entryId}`, at: row.createdAt, title, tone, type: "payment" });
   }
   for (const row of input.pauses) {
-    events.push({ id: `paused-${row.id}`, at: row.startedAt, title: row.reason ? `Paused: ${row.reason}` : "Paused", tone: "warning" });
-    if (row.resumedAt) events.push({ id: `resumed-${row.id}`, at: row.resumedAt, title: "Unpaused", tone: "success" });
+    events.push({ id: `paused-${row.id}`, at: row.startedAt, title: row.reason ? `Paused: ${row.reason}` : "Paused", tone: "warning", type: "status" });
+    if (row.resumedAt) events.push({ id: `resumed-${row.id}`, at: row.resumedAt, title: "Unpaused", tone: "success", type: "status" });
   }
-  for (const row of input.uploads ?? []) events.push({ id: `upload-${row.id}`, at: row.at, title: row.kind === "cv" ? "CV uploaded" : "Highlight footage sent", tone: "info" });
-  for (const row of input.changes ?? []) events.push({ id: `${row.action}-${row.id}`, at: row.at, title: changeTitle(row), tone: row.action === "synced" ? "neutral" : "info" });
+  for (const row of input.uploads ?? []) events.push({ id: `upload-${row.id}`, at: row.at, title: row.kind === "cv" ? "CV uploaded" : "Highlight footage sent", tone: "info", type: row.kind });
+  for (const row of input.withdrawals ?? []) events.push({ id: `withdrawn-${row.id}`, at: row.at, title: row.kind === "cv" ? "Uploaded CV deleted by the player" : "Highlight submission withdrawn by the player", tone: "warning", type: row.kind });
+  for (const row of input.changes ?? []) events.push({ id: `${row.action}-${row.id}`, at: row.at, title: changeTitle(row), tone: row.action === "synced" ? "neutral" : "info", type: "account" });
   return events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.id.localeCompare(a.id));
 }
 
@@ -271,7 +249,7 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
 /**
  * The page's data as a player may see it (plan 0073), applied on the server because `PlayerDetail` is a client component and everything passed to it reaches the browser.
  * No partners, no raw Program Status (the Players list stays, for the badge), no pause reason, no registration ID, no guardian, and the staff name from the submitter's account name only, never an email.
- * Of the CV (plan 0075): status, source, the latest note and whether a PDF exists. No CV review link, event actors or history.
+ * Of the CV (plan 0075): status, source, the latest note and whether a PDF exists; for an own CV the player may delete, its file ID (issue #163). No CV review link, event actors or history.
  */
 export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null; videoStarted?: boolean }): PlayerDetail {
   const { detail, activityInput, staffName, videoStarted } = source, staff = staffName?.trim() ?? "";
@@ -283,8 +261,8 @@ export function toPlayerView(source: { detail: PlayerDetail; activityInput: Acti
     pause: null,
     guardian: null,
     doneVideoUrl: detail.doneVideoUrl,
-    cv: detail.cv && { status: detail.cv.status, source: detail.cv.source, note: detail.cv.note, hasFile: detail.cv.hasFile, ...(detail.cv.portalFlow ? { portalFlow: true } : {}), ...(detail.cv.pdfRef ? { pdfRef: detail.cv.pdfRef } : {}) },
-    activity: activityFrom({ ...activityInput, changes: [], submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
+    cv: detail.cv && { status: detail.cv.status, source: detail.cv.source, note: detail.cv.note, hasFile: detail.cv.hasFile, ...(detail.cv.portalFlow ? { portalFlow: true } : {}), ...(detail.cv.pdfRef ? { pdfRef: detail.cv.pdfRef } : {}), ...(detail.cv.fileId ? { fileId: detail.cv.fileId } : {}) },
+    activity: activityFrom({ ...activityInput, changes: [], submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), decisions: activityInput.decisions.map(row => ({ ...row, actorName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
     nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, cv: detail.cv, videoStarted }),
   };
 }

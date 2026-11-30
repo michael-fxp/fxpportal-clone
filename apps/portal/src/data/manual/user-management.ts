@@ -167,7 +167,7 @@ export const userManagement: ManualSection = {
     },
     {
       role: "parent", label: roleLabels.parent,
-      summary: "A parent follows the first step of their child. The parent has an own login, never the login of the player.",
+      summary: "A parent follows the payments and the progress of their child. The parent has an own login, never the login of the player.",
       create: [
         "You cannot make a parent account with Invite user.",
         "The portal makes a parent account when a guardian filled in the registration with the new payment flow.",
@@ -176,6 +176,9 @@ export const userManagement: ManualSection = {
         "The portal does not use a parent email that is the email of the player.",
         "In these cases, the registration in Approvals shows the reason. Nothing is linked.",
         "To send the parent setup later, open the registration in Approvals. Click Invite parent.",
+        "To invite a parent for any player, open the registration in Approvals. Type the parent email and, if you know it, the name. Click Invite parent.",
+        "To remove a parent, open the registration in Approvals. Click Remove parent. The parent stops seeing the player at once. The parent account stays.",
+        "The registration log records each invite and each removal with your name. It does not record the email.",
       ],
       resendInvite: [
         "Use this procedure only when the account status is Invited.",
@@ -192,7 +195,57 @@ export const userManagement: ManualSection = {
         "A parent has no workspaces.",
       ],
       deactivate,
-      access: ["A parent sees only the Parent page.", "The Parent page shows the step 1 status of each linked child.", "A parent cannot pay, upload or change data."],
+      access: [
+        "A parent sees only the Parent page.",
+        "For each linked child, the Parent page shows the payment status, the next payment and an overdue payment.",
+        "It also shows the Window ready score or the status stage, the Acceptance Letter and the invoices.",
+        "A parent does not see club feedback, messages, opportunity requests or the CV form answers.",
+        "A parent cannot pay, upload or change data.",
+      ],
+    },
+    {
+      role: "partner", label: roleLabels.partner,
+      summary: "A partner is a placement partner, such as an agency or a scout. The partner has an own login for the partner portal.",
+      create: [
+        "You cannot make a partner account with Invite user.",
+        "Go to Partners. Find the row of the partner. Click Invite login.",
+        "Type the name and the email of the person. Click Send invite.",
+        "The portal makes the account and links it to the partner. Then it sends a Set your password email. That link is valid for 7 days.",
+        "If the email does not go, the portal does not keep the account. Correct the problem and try again.",
+        "A partner can have one login. An archived partner cannot get a login.",
+      ],
+      resendInvite: [
+        "Use this procedure only when the login status is Invited.",
+        "Go to Partners. Click Resend invite on the row of the partner.",
+        "You can also go to Users. Open the row menu of the partner. Click Resend invite.",
+        "The portal sends a new link. The new link is valid for 7 days and stops all older links.",
+      ],
+      edit: [
+        "Go to Users.",
+        "Open the row menu of the partner. Click Edit.",
+        "Change the name or the login email.",
+        "Save the changes.",
+        "You cannot change the role of a partner. A partner has no workspaces.",
+        "To set the countries of a partner, go to Partners. Click Countries on the row of the partner.",
+      ],
+      deactivate: [
+        ...deactivate,
+        "When you archive a partner on the Partners page, the portal also disables the login of that partner and signs it out.",
+        "When you restore the partner, the login stays disabled. To enable it, go to Users.",
+      ],
+      access: [
+        "A partner sees only the Partner pages: My players and Opportunities.",
+        "A partner cannot open staff, player or parent pages.",
+        "A partner never sees the email, the phone or the GHL contact of a player.",
+        "On the Partner page, the partner sees every player you assigned to that partner on Partners: the name, position, age, passport and level.",
+        "The partner can open the CV without contact details, but only after an admin confirmed the partner copy in CV Review. Until then the page says CV not available.",
+        "The partner can watch the finished highlight video when it is uploaded to the portal. Until then the page says Video not ready.",
+        "When you remove a player from a partner, the partner cannot open that player any more.",
+        "A partner can send an opportunity at a club: Partner page, Send an opportunity. When you set countries for the partner, the partner can choose only those countries. When you set none, the partner can choose any country.",
+        "A new opportunity from a partner shows under From partners on the Opportunities log. Admins and Recruitment staff get a notification.",
+        "Click Publish to open the opportunity form with the values of the partner. Check them and click Publish. The portal adds an open opportunity and alerts the live players it fits. The team and the offer stay with the submission. Players never see them.",
+        "Click Decline to refuse it. Enter the reason. The partner sees the reason and the status of each opportunity that the partner sent.",
+      ],
     },
   ],
 };
@@ -222,7 +275,7 @@ const workspaceLines = userManagement.staffWorkspaces.map(row => `${row.label}: 
 export const userManagementManual: Manual = {
   id: ID,
   title: userManagement.title,
-  summary: "Create, invite, edit and disable the accounts of admins, staff, closers, players and parents.",
+  summary: "Create, invite, edit and disable the accounts of admins, staff, closers, players, parents and partners.",
   lastChecked: userManagement.lastChecked,
   sections: [
     { title: "Roles and the Users page", lines: userManagement.intro, image: image("users-list", "The Users page with the list of accounts, the search field and the Invite user button.") },

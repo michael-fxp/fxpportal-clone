@@ -4,6 +4,7 @@ import { applicantName } from "@/lib/player-approvals";
 import { processInvoices } from "./invoices";
 import type { FlowDeps, PlayerSession } from "./payment-flow";
 import { requireSameOrigin } from "./security";
+import { can } from "@/lib/permissions";
 
 /**
  * The player's side of the invoice details (issue #176): the compulsory "Generate your Confirmed Payment Invoice" screen after the payment, POST /api/player/invoice-details,
@@ -44,7 +45,7 @@ export async function invoicePrefill(database: D1Database, accountId: string): P
 export async function submitInvoiceDetails(request: Request, deps: FlowDeps, user: PlayerSession | null): Promise<Response> {
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
-    if (!user || user.status !== "active" || user.role !== "player") return json({ error: "Sign in required." }, 401);
+    if (!user || user.status !== "active" || !can(user, "player.self")) return json({ error: "Sign in required." }, 401);
     const database = deps.database, row = await newest(database, user.id);
     if (!row || row.flow_version !== 2 || !row.terms_accepted_at || !INVOICE_GATE_STATUSES.includes(row.status)) return json({ error: "Your invoice details are asked for after your payment is sent." }, 409);
     if (row.details === 1) return json({ error: "Your invoice details are already sent. Contact FXP to change them." }, 409);

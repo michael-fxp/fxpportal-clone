@@ -1,8 +1,13 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Alert, Button, Dropdown, FormField, Icon, Input, MediaThumbnail, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { CV_ACCEPT, CV_PROMPT, CV_TYPE_LABEL, checkCvFile } from "@/lib/cv";
 import { CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS } from "@/lib/cv-answers";
 import type { CvAnswers } from "@/lib/cv-answers";
+import { CV_IMPORT_LABEL, applyCvFacts, cvStillNeeded } from "@/lib/cv-import";
+import type { CvFacts, CvImportField } from "@/lib/cv-import";
+import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
+import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionClash } from "@/lib/field-lists";
 import { failureMessage } from "@/lib/http";
 import { MAX_IMAGE_BYTES, PHOTO_ACCEPT, PHOTO_TYPE_LABEL } from "@/lib/video-files";
 
@@ -10,6 +15,20 @@ import { MAX_IMAGE_BYTES, PHOTO_ACCEPT, PHOTO_TYPE_LABEL } from "@/lib/video-fil
 export const AUTOSAVE_MS = 800;
 type Loaded = { answers: CvAnswers; revision: number; editable: boolean };
 type Errors = Record<string, string>;
+/** Issue #235: the start of the CV step. `choose` offers "Upload my CV" or "Start blank"; `upload` takes the PDF; `form` is the form. */
+type Mode = "choose" | "upload" | "form";
+/** What an upload filled in, shown until the player saves or clears it. */
+type Imported = { filled: CvImportField[] };
+
+/** The words of the start choice (issue #235, owner decision 8). */
+export const CV_START_OPTIONS = [
+  { value: "upload", title: "Upload my CV", description: "We read the facts from your PDF (date of birth, passports, club, height, foot and clubs). You check them and fill the gaps.", icon: "upload" },
+  { value: "blank", title: "Start blank", description: "Fill in the FUTXPERFORM CV form yourself.", icon: "edit" },
+] as const;
+/** The notice after an upload: what was filled, and that nothing is saved until the player saves. */
+export const cvImportedNotice = (filled: readonly CvImportField[]) => filled.length
+  ? `We filled ${filled.map(field => CV_IMPORT_LABEL[field].toLowerCase()).join(", ")} from your CV. Check each one, then save. Nothing is saved until you do.`
+  : "We read your CV but found no date of birth, passport, club, height, foot or club history to fill in. Fill in the form below.";
 
 /** The section each error path belongs to, so Send to team can open the sections with a problem. */
 export function sectionOf(path: string): typeof CV_SECTIONS[number] {
@@ -28,11 +47,14 @@ export function sectionOf(path: string): typeof CV_SECTIONS[number] {
  * Send to team flushes any pending save first, then sends the revision it got back, so the team always gets the latest answers. Errors show under each field.
  * Fields come from `@fxp/design-system`. `onSubmitted` reloads the page's data (the CV moves to For Review and the form locks).
  */
-export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void; intro?: string }) {
+export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onSubmitted?: () => void; intro?: string; /** Issue #235: offer "Upload my CV" or "Start blank" first. */ startChoice?: boolean }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null), [problem, setProblem] = useState("");
   const [errors, setErrors] = useState<Errors>({}), [notice, setNotice] = useState(""), [status, setStatus] = useState(""), [sending, setSending] = useState(false);
   const [open, setOpen] = useState<string[]>([...CV_SECTIONS]), [photoBusy, setPhotoBusy] = useState(false), [photoError, setPhotoError] = useState("");
   const answers = useRef<CvAnswers | null>(null), revision = useRef(0), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), saving = useRef<Promise<boolean> | null>(null), dirty = useRef(false);
+  // Issue #235: values filled from an uploaded CV wait for the player: no autosave runs until they press Save (owner decision 7).
+  const [mode, setMode] = useState<Mode>(startChoice ? "choose" : "form"), [cvFiles, setCvFiles] = useState<File[]>([]), [reading, setReading] = useState(false), [uploadError, setUploadError] = useState("");
+  const [imported, setImported] = useState<Imported | null>(null), [refused, setRefused] = useState(""), holding = useRef(false);
 
   const load = useCallback(async () => {
     setProblem("");
@@ -40,8 +62,8 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
       const response = await fetch("/api/player/cv/answers", { cache: "no-store" });
       if (!response.ok) { setProblem(await failureMessage(response, "Your answers could not be loaded.")); return; }
       const data = await response.json() as Loaded;
-      answers.current = data.answers; revision.current = data.revision; dirty.current = false;
-      setLoaded(data);
+      answers.current = data.answers; revision.current = data.revision; dirty.current = false; holding.current = false;
+      setLoaded(data); setImported(null);
     } catch { setProblem("Unable to connect. Please try again."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -79,7 +101,41 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
     setLoaded(current => current && { ...current, answers: answers.current! });
     if (path) setErrors(current => { if (!(path in current)) return current; const rest = { ...current }; delete rest[path]; return rest; });
     clearTimeout(timer.current);
+    if (holding.current) return;
     timer.current = setTimeout(() => void save(), AUTOSAVE_MS);
+  }
+
+  /** Issue #235: sends the PDF; the facts found fill only the blank fields, unsaved. A scan is refused with a message and the player goes on with the form (owner decision 3). */
+  async function readCv() {
+    const file = cvFiles[0];
+    if (!file) { setUploadError(uploadError || "Choose your CV as a PDF file."); return; }
+    const checked = await checkCvFile(file);
+    if (!checked.ok) { setUploadError(checked.message); return; }
+    setReading(true); setUploadError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const response = await fetch("/api/player/cv/upload", { method: "POST", body: form });
+      if (response.status === 422) { setRefused(await failureMessage(response, "We could not read this PDF. Fill in the form below instead.")); setMode("form"); return; }
+      if (!response.ok) { setUploadError(await failureMessage(response, "Your CV could not be read.")); return; }
+      const { facts } = await response.json() as { facts: CvFacts };
+      if (!answers.current) return;
+      const merged = applyCvFacts(answers.current, facts);
+      if (merged.filled.length) {
+        clearTimeout(timer.current);
+        answers.current = merged.answers; dirty.current = true; holding.current = true;
+        setLoaded(current => current && { ...current, answers: merged.answers });
+        setStatus("Not saved yet");
+      }
+      setImported({ filled: merged.filled }); setRefused(""); setMode("form");
+    } catch { setUploadError("Unable to connect. Please try again."); }
+    finally { setReading(false); }
+  }
+
+  /** The player keeps the filled values: they are saved now, and autosave runs again. */
+  async function keepImported() {
+    holding.current = false; dirty.current = true;
+    if (await save()) setImported(null);
   }
   const set = <K extends keyof CvAnswers>(key: K, value: CvAnswers[K]) => change(current => ({ ...current, [key]: value }), key);
   const setPersonal = (key: keyof CvAnswers["personal"], value: string) => change(current => ({ ...current, personal: { ...current.personal, [key]: value } }), `personal.${key}`);
@@ -106,7 +162,9 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
     setSending(true); setNotice("");
     try {
       clearTimeout(timer.current);
+      holding.current = false;
       if (!(await save())) return;
+      setImported(null);
       const response = await fetch("/api/player/cv/answers/submit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: revision.current }) });
       if (response.ok) { setErrors({}); onSubmitted?.(); return; }
       const body = await response.clone().json().catch(() => ({})) as { errors?: Errors };
@@ -135,15 +193,52 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
     </AccordionItem>
   );
 
+  if (loaded.editable && mode === "choose") return (
+    <div className="cv-form">
+      {intro && <p className="cv-card__text">{intro}</p>}
+      <StartChoice label="How do you want to start your CV?" options={CV_START_OPTIONS} onChoose={choice => setMode(choice === "upload" ? "upload" : "form")} />
+    </div>
+  );
+  if (loaded.editable && mode === "upload") return (
+    <div className="cv-form">
+      <p className="cv-card__text">Upload your current CV as a PDF. We read the facts from it to fill in the form, and you fill the gaps. Your CV is still made on the FUTXPERFORM template, and the file you upload is seen only by the FUTXPERFORM team.</p>
+      <UploadDropzone id="cv-import" label="Your current CV" accept={CV_ACCEPT} typeLabel={CV_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES} prompt={CV_PROMPT} help="One PDF file, up to 10 MB. A scan or a photo cannot be read." value={cvFiles} onChange={next => { setUploadError(""); setCvFiles(next); }} onReject={setUploadError} singleFileName disabled={reading} />
+      <ActionGroup label="Upload my CV">
+        <Button type="button" icon="upload" loading={reading} onClick={() => void readCv()}>Read my CV</Button>
+        <Button type="button" variant="secondary" disabled={reading} onClick={() => { setUploadError(""); setMode("form"); }}>Start blank instead</Button>
+      </ActionGroup>
+      {reading && <p className="muted" role="status">Reading your CV…</p>}
+      {uploadError && <Alert tone="error">{uploadError}</Alert>}
+    </div>
+  );
+  const stillNeeded = imported ? cvStillNeeded(value) : [];
+  const positions = normalizePositions(value.position), passports = normalizePassports(value.personal.passport);
   return (
     <div className="cv-form">
       {intro && <p className="cv-card__text">{intro}</p>}
+      {refused && <Alert tone="warning" title="We could not use your CV">{refused}</Alert>}
+      {imported && (
+        <Alert tone="info" title="Check the details from your CV">
+          <p>{cvImportedNotice(imported.filled)}</p>
+          <CheckChips label="Found in your CV" items={imported.filled.map(field => CV_IMPORT_LABEL[field])} />
+          {stillNeeded.length > 0 && <p>Still needed: {stillNeeded.join(", ")}.</p>}
+          {imported.filled.length > 0 && (
+            <ActionGroup label="Details from your CV">
+              <Button type="button" size="small" variant="secondary" icon="check" disabled={locked} onClick={() => void keepImported()}>Save these answers</Button>
+              <Button type="button" size="small" variant="secondary" disabled={locked} onClick={() => void load()}>Clear the filled details</Button>
+            </ActionGroup>
+          )}
+        </Alert>
+      )}
       {!loaded.editable && <Alert tone="info">Your answers are with the team. You can change them again if they ask for a change.</Alert>}
       <Accordion type="multiple" value={open} onValueChange={setOpen}>
         {section("Player identity", <>
           <div className="wizard-grid">
             {text("Full name", "name", value.name, next => set("name", next), { required: true, max: 120, autoComplete: "name" })}
-            {text("Position", "position", value.position, next => set("position", next), { required: true, max: 120, placeholder: "For example CB, LB" })}
+            {/* Issue #277: positions from the list (codes, up to 3); an older typed answer that does not map is shown as unrecognised until a pick replaces it. */}
+            <PositionPicker id="cv-position" label="Position" required options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={positions.codes} unrecognised={positions.unknown}
+              warning={positionClash(positions.codes)} warningTitle="Check your positions" help={`Up to ${MAX_POSITIONS}, from the list.`} error={err("position")} disabled={locked}
+              onChange={codes => set("position", codes.join(", "))} />
           </div>
           {/* One label: the drop zone labels its own file input, so no FormField wrapper (it added a second "Photo" label). */}
           <UploadDropzone id="cv-photo" label="Photo *" accept={PHOTO_ACCEPT} typeLabel={PHOTO_TYPE_LABEL} maxFiles={1} maxBytes={MAX_IMAGE_BYTES} value={[]} onChange={next => { setPhotoError(""); void uploadPhoto(next); }} onReject={setPhotoError} error={err("photoFileId") || photoError} help="A clear photo of you, face visible. JPG, PNG or WebP, up to 10 MB. The team crops it for the CV." disabled={locked || photoBusy} />
@@ -160,7 +255,8 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
             <Input name="personal.dob" type="date" value={value.personal.dob} disabled={locked} onChange={event => setPersonal("dob", event.target.value)} />
           </FormField>
           {text("Place of birth", "personal.pob", value.personal.pob, next => setPersonal("pob", next), { required: true, max: 120 })}
-          {text("Passport or nationality", "personal.passport", value.personal.passport, next => setPersonal("passport", next), { required: true, max: 120 })}
+          <CountryPicker id="cv-passport" label="Passports" required options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={passports.codes} unrecognised={passports.unknown}
+            help="Each country you hold a passport of." error={err("personal.passport")} disabled={locked} onChange={codes => setPersonal("passport", passportsText(codes))} />
           {text("Current club", "personal.currentClub", value.personal.currentClub, next => setPersonal("currentClub", next), { max: 120, help: "Leave blank if you are a free agent." })}
           {text("Height", "personal.height", value.personal.height, next => setPersonal("height", next), { required: true, max: 20, placeholder: "For example 182 cm" })}
           {text("Weight", "personal.weight", value.personal.weight, next => setPersonal("weight", next), { max: 20, placeholder: "For example 76 kg" })}
@@ -242,13 +338,13 @@ export function CvAnswersForm({ onSubmitted, intro }: { onSubmitted?: () => void
       </Accordion>
       {loaded.editable && (
         <div className="cv-card__actions">
-          <Button type="button" icon="paper-plane" loading={sending} onClick={() => void send()}>Send to team</Button>
+          <Button type="button" icon="sparkle" motion="twinkle" loading={sending} onClick={() => void send()}>Send to team</Button>
           {status && <span className="muted" role="status" aria-live="polite">{status}</span>}
         </div>
       )}
       {notice && <Alert tone="error">{notice}</Alert>}
       {!notice && Object.keys(errors).length > 0 && <Alert tone="error">Some required answers are missing. Check the fields marked above.</Alert>}
-      <p className="muted"><Icon name="info" size={14} /> Your answers save as you type, so you can finish later on any device.</p>
+      <p className="muted"><Icon name="info" size={14} /> {imported?.filled.length ? "Details filled from your CV are not saved until you press Save these answers. After that, your answers save as you type." : "Your answers save as you type, so you can finish later on any device."}</p>
     </div>
   );
 }

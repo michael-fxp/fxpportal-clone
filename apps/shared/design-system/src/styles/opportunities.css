@@ -1,0 +1,35 @@
+/* ds-allow-hardcode: same sizes and gold/black as market.css and home.css (screens 08 to 10); the repo has no tokens for these yet. */
+/* Issue #231: the live player's Opportunities tab (Premium Directions screen 10): boxed tabs, opportunity cards with a badge, requirement chips and the gold request button. Player shell colours. */
+.ds-opportunities{display:grid;gap:var(--space-4);width:100%;max-width:560px;margin:0 auto}
+
+.ds-pill-tabs{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.ds-pill-tabs__tab{min-height:44px;padding:0 var(--space-4);border:1px solid var(--line);border-radius:2px;background:var(--canvas,#000);color:var(--ink);font:inherit;font-size:16px;font-weight:500;cursor:pointer}
+.ds-pill-tabs__tab[aria-selected=true]{border-color:var(--fxp-gold,#c9a050);background:var(--fxp-gold,#c9a050);color:#000;font-weight:700}
+.ds-pill-tabs__tab:hover:not([aria-selected=true]){border-color:var(--fxp-gold,#c9a050)}
+.ds-pill-tabs__tab:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+.ds-opportunity-list{display:grid;gap:var(--space-3)}
+.ds-opportunity-list__empty{margin:0;font-size:15px;line-height:1.5;color:var(--muted)}
+
+.ds-opportunity-card{display:grid;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--line);background:var(--canvas,#000)}
+.ds-opportunity-card[data-open]{border-color:var(--fxp-gold,#c9a050)}
+.ds-opportunity-card__head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-3)}
+.ds-opportunity-card__lines{display:grid;gap:2px;min-width:0}
+.ds-opportunity-card .ds-opportunity-card__title,.ds-player-shell .ds-opportunity-card .ds-opportunity-card__title{margin:0;font-size:clamp(20px,6vw,24px);font-weight:800;line-height:1.1;text-transform:uppercase;color:var(--ink);overflow-wrap:break-word}
+.ds-opportunity-card__detail{margin:0;font-size:15px;line-height:1.4;color:var(--muted)}
+.ds-opportunity-card__view{flex:none;align-self:center;min-height:44px;padding:0 var(--space-1,4px);border:0;background:none;color:var(--fxp-gold,#c9a050);font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+.ds-opportunity-card__view:hover{text-decoration:underline}
+.ds-opportunity-card__view:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-opportunity-card__action{display:grid;gap:var(--space-2)}
+
+.ds-opportunity-badge{flex:none;padding:4px 8px;font-size:12px;font-weight:700;letter-spacing:.12em;line-height:1.3;text-transform:uppercase;white-space:nowrap}
+.ds-opportunity-badge[data-tone=gold]{background:var(--fxp-gold,#c9a050);color:#000}
+.ds-opportunity-badge[data-tone=muted]{border:1px solid var(--line);color:var(--ink)}
+
+.ds-requirement-chips{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:0;padding:0;list-style:none}
+.ds-requirement-chips__chip{padding:6px 12px;border:1px solid var(--line);font-size:14px;line-height:1.3;color:var(--ink)}
+
+.ds-opportunity-action{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:52px;padding:0 var(--space-4);border:0;border-radius:2px;background:var(--fxp-gold,#c9a050);color:#000;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+.ds-opportunity-action:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.ds-opportunity-action:disabled{background:color-mix(in srgb,var(--ink) 14%,transparent);color:var(--muted);cursor:not-allowed}
+.ds-opportunities__note{margin:0;font-size:14px;line-height:1.5;color:var(--muted)}

@@ -3,14 +3,16 @@ import { LEVEL_TIERS } from "./registration";
 import type { LevelTier } from "./registration";
 import { addDays, countryName } from "./payment-plan";
 import { positionCode, positionName } from "./player-detail";
-import { OPEN_TO_ANYWHERE, isRegion, regionOf } from "./regions";
+import { isRegion, regionOf } from "./regions";
+import { normalizePositions } from "./field-lists";
 import type { RegionMapping } from "./regions";
+import { CONTACT_TEAM_LABEL } from "./shortlist";
 
 /**
  * The Opportunities log (issue #179): what FXP players were offered recently, entered by an admin. Pure: shared by the admin page, the API, the unpaid Home and the tests.
  * A row has no club name and no salary, so neither can reach a player's screen.
  */
-export const OPPORTUNITY_KINDS = [{ value: "trial", label: "Trial" }, { value: "signing", label: "Signing" }] as const;
+export const OPPORTUNITY_KINDS = [{ value: "trial", label: "Trial" }, { value: "signing", label: "Direct signing" }] as const;
 export type OpportunityKind = typeof OPPORTUNITY_KINDS[number]["value"];
 export const PASSPORT_REQUIREMENTS = [{ value: "any", label: "Any passport" }, { value: "eu", label: "EU passport" }, { value: "non_eu", label: "Non-EU passport" }] as const;
 export type PassportRequirement = typeof PASSPORT_REQUIREMENTS[number]["value"];
@@ -25,7 +27,10 @@ export type Opportunity = {
   id: string; country: string; levelTier: string; position: string; kind: OpportunityKind; opportunityOn: string; passport: PassportRequirement; archived: boolean;
 };
 
-/** The player's side of the match. Every part may be missing: no tier or no position matches nothing; an unknown passport matches only "any" rows. */
+/**
+ * The player's side of the match. Every part may be missing: no tier or no position matches nothing; an unknown passport matches only "any" rows. Issue #277: positions are
+ * read through the shared list (lib/field-lists.ts), so "CB (3/4)", "Centre back" and "CB/LB" match; an answer that does not map matches nothing.
+ */
 export type OpportunityPlayer = { positions: readonly string[]; passport: "EU" | "Non-EU" | "" | null; tier: LevelTier | null };
 
 /**
@@ -34,7 +39,7 @@ export type OpportunityPlayer = { positions: readonly string[]; passport: "EU" |
  */
 export function filterOpportunities(rows: readonly Opportunity[], player: OpportunityPlayer, today: string): Opportunity[] {
   if (!player.tier) return [];
-  const positions = new Set(player.positions.map(positionCode).filter((code): code is string => !!code));
+  const positions = new Set<string>(normalizePositions(player.positions).codes);
   const passport = player.passport === "EU" ? "eu" : player.passport === "Non-EU" ? "non_eu" : null, from = addDays(today, -OPPORTUNITY_DAYS);
   return rows
     .filter(row => !row.archived && row.opportunityOn >= from && row.opportunityOn <= today && positions.has(row.position) && row.levelTier === player.tier
@@ -44,10 +49,9 @@ export function filterOpportunities(rows: readonly Opportunity[], player: Opport
 
 /**
  * Issue #202: rows (newest first) whose country's region is one of the player's ticked regions first, the rest after, each group keeping its order.
- * A country with no region goes in the second group. "Open to anywhere", or no regions: the order is unchanged.
+ * A country with no region goes in the second group. No regions: the order is unchanged. Issue #243: the pack's 8 regions.
  */
 export function rankByRegions(rows: readonly Opportunity[], regions: readonly string[], mapping: RegionMapping = regionOf): Opportunity[] {
-  if (regions.includes(OPEN_TO_ANYWHERE.value)) return [...rows];
   const wanted = new Set(regions.filter(isRegion));
   if (!wanted.size) return [...rows];
   const inRegion = (row: Opportunity) => { const region = mapping(row.country); return region !== null && wanted.has(region); };
@@ -69,13 +73,144 @@ export const opportunityCard = (row: Opportunity): OpportunityCard => ({
 });
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-/** The admin form's body (create and edit). Archive is its own PATCH `{ archived }`. */
+/** Issue #231: the most positions one opportunity names. */
+export const OPPORTUNITY_POSITIONS_MAX = 4;
+/** Issue #231: the longest division and timing texts. */
+export const OPPORTUNITY_TEXT_MAX = 40;
+/** Words that mark a club name, which the division field must never hold (issue #231). A hint, not a full check: the admin form says so too. */
+const CLUB_WORDS = /\b(fc|cf|sc|ac|afc|club|united|city|athletic|sporting|real|dynamo|dinamo|inter|calcio|ik|if|bk|fk|sk|tsv|vfb|vfl|sv)\b/i;
+export const looksLikeClub = (text: string) => CLUB_WORDS.test(text);
+const optionalText = (what: string) => z.string().trim().max(OPPORTUNITY_TEXT_MAX, `Keep the ${what} to ${OPPORTUNITY_TEXT_MAX} characters.`).nullish().transform(value => value || null);
+const optionalAge = z.union([z.number(), z.string()]).nullish().transform((value, context) => {
+  if (value === null || value === undefined || value === "") return null;
+  const age = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(age) || age < 10 || age > 60) { context.addIssue({ code: "custom", message: "Enter an age from 10 to 60, in whole years." }); return z.NEVER; }
+  return age;
+});
+/**
+ * The admin form's body (create and edit). Archive is its own PATCH `{ archived }`, open or close its own PATCH `{ status }`.
+ * Issue #231: one or more positions (the first is also stored as the old single position), and the optional division (never a club name), age range and timing.
+ */
 export const opportunitySchema = z.strictObject({
   country: z.string().trim().regex(/^[A-Za-z]{2}$/, "Choose the country.").transform(value => value.toUpperCase()),
   levelTier: z.enum(LEVEL_TIERS, { message: "Choose the level tier." }),
-  position: z.string().refine(value => positionCode(value) === value, "Choose the position."),
-  kind: z.enum(["trial", "signing"], { message: "Choose trial or signing." }),
+  positions: z.array(z.string().refine(value => positionCode(value) === value, "Choose the position."), { message: "Choose at least one position." })
+    .min(1, "Choose at least one position.").max(OPPORTUNITY_POSITIONS_MAX, `Choose at most ${OPPORTUNITY_POSITIONS_MAX} positions.`).transform(values => [...new Set(values)]),
+  kind: z.enum(["trial", "signing"], { message: "Choose trial or direct signing." }),
   opportunityOn: z.string().regex(DAY, "Enter the opportunity date.").refine(value => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), "Enter the opportunity date."),
   passport: z.enum(["any", "eu", "non_eu"], { message: "Choose the passport requirement." }),
-});
+  division: optionalText("league or division").refine(value => !value || !looksLikeClub(value), "Enter the league or division, never a club name."),
+  ageMin: optionalAge, ageMax: optionalAge,
+  timing: optionalText("timing"),
+}).refine(value => value.ageMin === null || value.ageMax === null || value.ageMin <= value.ageMax, { message: "The minimum age must not be above the maximum age.", path: ["ageMax"] });
 export type OpportunityInput = z.infer<typeof opportunitySchema>;
+
+/* ---------- Issue #231: live opportunities for live players (Premium Directions screen 10) ---------- */
+
+export type OpportunityStatus = "open" | "closed";
+/** A log row with the live fields (migration 0065). `positions` is never empty: an older row has its single position. */
+export type LiveOpportunity = Opportunity & {
+  status: OpportunityStatus; division: string | null; positions: string[]; ageMin: number | null; ageMax: number | null; timing: string | null;
+};
+/** The positions of a stored row: the JSON list when it holds known codes, else the old single position. */
+export function storedPositions(json: string | null | undefined, position: string): string[] {
+  try {
+    const value = JSON.parse(json ?? "null") as unknown;
+    const codes = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && positionCode(item) === item) : [];
+    if (codes.length) return [...new Set(codes)];
+  } catch { /* the single position */ }
+  return [position];
+}
+
+/** The player's side of the fit: the #179 player and the age in whole years (null: unknown, from the registration date of birth). */
+export type FitPlayer = OpportunityPlayer & { age: number | null };
+const playerPassport = (passport: FitPlayer["passport"]) => (passport === "EU" ? "eu" : passport === "Non-EU" ? "non_eu" : null);
+/**
+ * Fits (Senior Developer decision 3): a position of the row is one of the player's, the passport is OK, the age is inside the range and the level tier is the player's.
+ * Passport: "any" fits everyone; "eu" (EU only) fits an EU passport; "non_eu" (Non EU ok: the club can take a non-EU player) fits any known passport. An unknown passport fits only "any".
+ * Age: no range fits everyone; with a range, an unknown age never fits (decision 2).
+ */
+export function fitsOpportunity(row: LiveOpportunity, player: FitPlayer): boolean {
+  if (!player.tier || row.levelTier !== player.tier) return false;
+  const positions = new Set<string>(normalizePositions(player.positions).codes);
+  if (!row.positions.some(code => positions.has(code))) return false;
+  const passport = playerPassport(player.passport);
+  if (row.passport === "eu" ? passport !== "eu" : row.passport === "non_eu" ? passport === null : false) return false;
+  if (row.ageMin === null && row.ageMax === null) return true;
+  if (player.age === null) return false;
+  return (row.ageMin === null || player.age >= row.ageMin) && (row.ageMax === null || player.age <= row.ageMax);
+}
+/** Strong fit: it fits and its country is in one of the player's target regions (the #239 mapping). */
+export function strongFit(row: LiveOpportunity, player: FitPlayer, regions: readonly string[], mapping: RegionMapping = regionOf): boolean {
+  if (!fitsOpportunity(row, player)) return false;
+  const region = mapping(row.country);
+  return region !== null && regions.filter(isRegion).includes(region);
+}
+
+/** The open rows the player page lists: open and not archived, #202 region ranking over newest first (id tiebreak). */
+export function openOpportunities(rows: readonly LiveOpportunity[], regions: readonly string[] = [], mapping: RegionMapping = regionOf): LiveOpportunity[] {
+  const open = rows.filter(row => row.status === "open" && !row.archived).sort((a, b) => b.opportunityOn.localeCompare(a.opportunityOn) || a.id.localeCompare(b.id));
+  return rankByRegions(open, regions, mapping) as LiveOpportunity[];
+}
+/** Home's "New opportunities that fit you" (decision 4): open rows that fit and that the player has not requested. */
+export function newFitCount(rows: readonly LiveOpportunity[], player: FitPlayer, requested: ReadonlySet<string>): number {
+  return openOpportunities(rows).filter(row => !requested.has(row.id) && fitsOpportunity(row, player)).length;
+}
+
+export const PASSPORT_CHIP: Record<PassportRequirement, string> = { eu: "EU only", non_eu: "Non EU ok", any: "Any passport" };
+export const KIND_LABEL: Record<OpportunityKind, string> = { trial: "Trial", signing: "Direct signing" };
+/** "Age 19 to 24", "Age 19+", "Age up to 24"; null without a range. */
+export function ageChip(min: number | null, max: number | null): string | null {
+  if (min !== null && max !== null) return min === max ? `Age ${min}` : `Age ${min} to ${max}`;
+  if (min !== null) return `Age ${min}+`;
+  return max !== null ? `Age up to ${max}` : null;
+}
+/** "Winger or striker": the position names joined by "or", the first capitalised. */
+export function positionsText(codes: readonly string[]): string {
+  return codes.map(positionName).map((name, index) => (index ? name.toLowerCase() : name)).join(" or ");
+}
+
+/** Request statuses (decision 5). */
+export const REQUEST_STATUSES = ["requested", "sent_to_club", "not_a_fit", "closed"] as const;
+export type RequestStatus = typeof REQUEST_STATUSES[number];
+export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = { requested: "Requested", sent_to_club: "Sent to club", not_a_fit: "Not a fit", closed: "Closed" };
+/** What an admin can set: every status but Requested. */
+export const ADMIN_REQUEST_STATUSES = ["sent_to_club", "not_a_fit", "closed"] as const;
+export type AdminRequestStatus = typeof ADMIN_REQUEST_STATUSES[number];
+export const isAdminRequestStatus = (value: unknown): value is AdminRequestStatus => (ADMIN_REQUEST_STATUSES as readonly unknown[]).includes(value);
+/** The player's bell line for a status change. */
+export const REQUEST_NOTICE_TITLE: Record<AdminRequestStatus, string> = {
+  sent_to_club: "Your opportunity request was sent to the club", not_a_fit: "Your opportunity request was not a fit", closed: "Your opportunity request was closed",
+};
+/** "Not a fit" requests since the last unpause that pause a player's requests (decision 6). */
+export const MISMATCH_PAUSE_AT = 3;
+export const AUTO_PAUSE_REASON = `${MISMATCH_PAUSE_AT} requests were marked Not a fit.`;
+export const PAUSE_NOTICE_TITLE = "Your opportunity requests are paused";
+export const UNPAUSE_NOTICE_TITLE = "You can request opportunities again";
+/* Issue #264: the request lock's words (client-safe: the staff review and the player pages share them). */
+export const PAYMENT_HREF = "/player/payment";
+/** The player's line, the same on the Opportunities page, on Home and in the API's 409. `title` is "Second payment" or "Instalment 3 of 4". */
+export const overdueLockMessage = (title: string) => `Your ${title.charAt(0).toLowerCase()}${title.slice(1)} is overdue, so new requests are locked. Pay it to request again.`;
+/** The staff line on /approvals/<id> and the player record. */
+export const STAFF_LOCK_LINE = "Requests locked: payment overdue";
+/** The link under the lock's line, per reason (issue #276 adds the onboarding lock): to the payment page, or to Home's readiness score. */
+/** Issue #297: the balance lock links to the payment page (new flow) or to the player's messages with the team (old flow, no payment page). */
+export const LOCK_ACTION: Record<"payment_overdue" | "onboarding_overdue" | "balance_outstanding", string> = { payment_overdue: "Go to payment", onboarding_overdue: "Finish onboarding", balance_outstanding: "Go to payment" };
+/** The link's words for a lock: the balance lock's old-flow link opens the messages. */
+export const lockActionLabel = (lock: { reason: keyof typeof LOCK_ACTION; href: string }) => lock.reason === "balance_outstanding" && lock.href !== PAYMENT_HREF ? CONTACT_TEAM_LABEL : LOCK_ACTION[lock.reason];
+export const MISMATCH_NOTICE = "Only request roles you meet. Repeated mismatches pause your requests.";
+export const pausedLine = (reason: string | null) => `Your requests are paused${reason ? `: ${reason.replace(/\.$/, "")}` : ""}. Contact the FXP team to talk it through.`;
+
+/** What a player's live card shows (decision 7). Never a club name or a salary: the row has neither. */
+export type LiveOpportunityCard = {
+  id: string; title: string; detail: string; chips: string[]; fits: boolean; strong: boolean;
+  /** The player's request status for this row, or null. */ request: RequestStatus | null;
+};
+export function liveOpportunityCard(row: LiveOpportunity, player: FitPlayer, regions: readonly string[], mapping: RegionMapping, request: RequestStatus | null): LiveOpportunityCard {
+  return {
+    id: row.id, title: [countryName(row.country), row.division].filter(Boolean).join(" · "),
+    detail: [positionsText(row.positions), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "),
+    chips: [ageChip(row.ageMin, row.ageMax), PASSPORT_CHIP[row.passport], row.levelTier].filter((chip): chip is string => !!chip),
+    fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), request,
+  };
+}

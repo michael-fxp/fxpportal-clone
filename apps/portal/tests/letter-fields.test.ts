@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  GUARANTEE, GUARANTEE_DECLINE, GUARANTEE_INTRO, INCLUDED, LETTER_LIMITS, NO_CASE_STUDY, buildSnapshot, caseStudyChoices, letterPlan, deadlineText, effectiveDeadlineMs, headlineName, resolveCaseStudy, validateLetterSetup, valuesFor,
+  LETTER_LIMITS, NO_CASE_STUDY, buildSnapshot, caseStudyChoices, letterPlan, deadlineText, effectiveDeadlineMs, headlineName, resolveCaseStudy, validateLetterSetup, valuesFor,
   weekdayDate, zoneOk, zonedInstant,
 } from "../src/lib/letter-fields";
 import type { CaseStudy, LetterPlanRow, LetterValues } from "../src/lib/letter-fields";
 import { LETTER_SETUP } from "./onboarding-fixtures";
+import { GUARANTEE_ONE_WINDOW, GUARANTEE_TWO_WINDOW, INCLUDED_EVERY, INCLUDED_TWO_WINDOW, OPPORTUNITY_NOTE } from "../src/lib/letter-sections";
 
 /* Issue #152, "Acceptance Letter: personalised fields": the pure rules (validation, deadline, case study choice, the snapshot the Worker draws). */
 const NOW = Date.parse("2026-11-18T02:00:00Z"), TODAY = "2026-11-18";
@@ -95,7 +96,7 @@ test("the snapshot: every row worded once, dates DD/MM/YYYY, amounts with the cu
   assert.equal(values(snapshot, "copy").heldUntil, "17/11/2026, 18:00 Europe/London");
   assert.equal(snapshot.heldUntil, "Tuesday, November 17, 2026, 18:00 your time", "the email keeps its wording");
   assert.deepEqual(v.caseStudy, { name: "Robert", text: "Canada to New Zealand.", url: "https://stories.example/robert", sameRoute: true });
-  assert.deepEqual(v.included, [...INCLUDED.two_window]); assert.equal(v.guaranteeIntro, GUARANTEE_INTRO.two_window);
+  assert.deepEqual(v.included, [...INCLUDED_EVERY]); assert.deepEqual(v.includedTwoWindow, [...INCLUDED_TWO_WINDOW]); assert.equal(v.guaranteeIntro, "");
   assert.equal(v.termsUrl, "https://portal.example/terms"); assert.ok(snapshot.termsVersion);
   assert.ok(!("targetLevel" in v) && !("firstMove" in v), "no target or first move on the letter");
   assert.ok(!JSON.stringify(snapshot).includes("Example Bank"), "the snapshot holds no bank details");
@@ -123,12 +124,15 @@ test("how to pay: the bank block of the offer currency from the settings; none f
   assert.equal(valuesFor(snapshot, "player", { GBP: BANKS.GBP }), "missing_bank");
 });
 
-test("the guarantee by program, word for word, with the decline line", () => {
-  assert.equal(GUARANTEE.one_window, "a trial or signing at the level agreed within 3 months, or FXP keeps working up to 3 more months at no cost.");
-  assert.equal(GUARANTEE.two_window, "an opportunity (trial or signing) in each window. A window without one does not count and FXP pushes again next window at no cost.");
-  assert.equal(GUARANTEE_DECLINE, "If we present a suitable opportunity and you decline it, it counts as delivered.");
-  assert.deepEqual(values(snap(plan())).guarantee, [GUARANTEE.two_window, GUARANTEE_DECLINE]);
-  assert.deepEqual(values(snap(plan({ package: "one_window" }))).guarantee, [GUARANTEE.one_window, GUARANTEE_DECLINE]);
+test("issue #224: the guarantee is the pack's section 6, word for word; a plan without a pathway shows its own program", () => {
+  assert.equal(GUARANTEE_ONE_WINDOW, "you receive an opportunity within 3 months. If you do not, we keep working for you for up to 3 more months, free.");
+  assert.equal(GUARANTEE_TWO_WINDOW, "you receive an opportunity in each window. If a window passes without one, we work the next window for you, free.");
+  const two = values(snap(plan()));
+  assert.deepEqual(two.guarantee, []);
+  assert.deepEqual(two.guaranteeSection, { rows: [{ label: "Two Window", text: GUARANTEE_TWO_WINDOW }], note: OPPORTUNITY_NOTE });
+  const one = values(snap(plan({ package: "one_window" })));
+  assert.deepEqual(one.guaranteeSection?.rows, [{ label: "One Window", text: GUARANTEE_ONE_WINDOW }]);
+  assert.deepEqual(one.includedTwoWindow, [], "One Window without a pathway: 5.1 only");
 });
 
 test("fallbacks: Player for a blank name, no story for 'no case study', no 'same route' for a default, legacy plans keep the plain letter with a zoned date-only deadline", () => {

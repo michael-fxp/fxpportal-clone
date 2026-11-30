@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Terms of Service · FUTXPERFORM" };
  */
 export default function Terms() {
   return (
-    <PublicLayout brandLabel="Terms of Service" brandHref="/login">
+    <PublicLayout brandLabel="Terms of Service" brandHref="/login" playerTheme>
       <Card className="terms-card">
         <h1>FUTXPERFORM Terms of Service</h1>
         <p className="muted">Version {TERMS_VERSION}</p>

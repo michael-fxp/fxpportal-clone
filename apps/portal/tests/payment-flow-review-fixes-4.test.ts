@@ -1,3 +1,4 @@
+import { WA_FIELDS, isContactRead, seedContact } from "./whatsapp-ghl-fake";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
@@ -13,6 +14,8 @@ import type { GhlConfig } from "../src/server/ghl";
 import { PaymentScreenView } from "../src/components/payment-screen";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
+import { TEST_PACK, seedWelcomePack } from "./welcome-pack-fixtures";
+import { WELCOME_PACK_FILE_NAME, welcomePackKey } from "../src/lib/welcome-pack";
 import { receiptFile } from "./onboarding-fixtures";
 import { TERMS_VERSION } from "../src/lib/payment-plan";
 
@@ -36,7 +39,11 @@ async function proofRequest() {
 }
 /** A live GHL whose every call fails (no contact can be made, no tag set). */
 const downGhl: GhlConfig = { token: "t", locationId: "L", contactType: "customer", fetchImpl: (async () => new Response("down", { status: 500 })) as typeof fetch, baseUrl: "http://127.0.0.1:9" };
-const upGhl: GhlConfig = { ...downGhl, fetchImpl: (async (input: string | URL | Request) => new URL(String(input)).pathname.endsWith("/customFields") ? Response.json({ customFields: [] }) : Response.json({})) as typeof fetch };
+// Issue #155: the per-template fields, and the linked contact (ghl-1) is the funds_received seed player, so the recipient check passes.
+const upGhl: GhlConfig = { ...downGhl, fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = new URL(String(input));
+  return url.pathname.endsWith("/customFields") ? Response.json({ customFields: WA_FIELDS }) : isContactRead(url, init) ? seedContact("ghl-1", "funds_received") : Response.json({});
+}) as typeof fetch };
 
 async function setupDb(states: readonly SeedState[]) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
@@ -57,25 +64,64 @@ async function setupDb(states: readonly SeedState[]) {
 const resetActivation = (database: D1Database, id: string) => database.prepare("UPDATE payment_plans SET activated_at = NULL, letter_sent_at = NULL, invite_sent_at = NULL, created_at = '2026-11-01T00:00:00Z' WHERE submission_id = ?").bind(id).run();
 const resetWelcome = (database: D1Database, id: string) => database.prepare("UPDATE payment_plans SET welcome_sent_at = NULL, funds_received_at = '2026-11-15T00:00:00Z' WHERE submission_id = ?").bind(id).run();
 
-test("round 4 item 1: a failed Welcome Pack fails the steps that carry it: no email without the pack, no welcome_sent_at, the job retries with the pack", async () => {
-  const { proxy, database, sent, flow, key, col } = await setupDb(["funds_received"]);
+test("round 4 item 1 (issue #307): an unreadable Welcome Pack holds the player and parent emails, the job's uncounted retries wait up to 60 minutes, then the emails go without it and admins are told", async () => {
+  const { proxy, database, sent, flow, key, col, files, setClock } = await setupDb(["funds_received"]);
+  try {
+    const id = sub("funds_received"), to = "pay-funds-received@example.test", fundsAt = Date.parse("2026-11-15T00:00:00Z");
+    await resetWelcome(database, id);
+    // A version is uploaded, but its file cannot be read (the bucket lost it).
+    await seedWelcomePack(database, files);
+    await files.delete(welcomePackKey("pack-v1"));
+    setClock(fundsAt + 1 * MIN);
+    assert.equal(await quietly(() => welcome(flow, id)), false);
+    assert.equal(sent.filter(mail => mail.to === to).length, 0, "no You're in while the pack waits");
+    assert.equal(await col("funds_received", "welcome_sent_at"), null);
+    assert.equal(await key(`welcome:youre_in:${id}`), null, "the step's key is released for the retry");
+    // The 15-minute job: tries at 15, 30 and 45 minutes are not counted toward WELCOME_MAX_ATTEMPTS.
+    for (const minutes of [15, 30, 45]) { setClock(fundsAt + minutes * MIN); assert.equal((await quietly(() => runPaymentJobs(flow))).welcomes, 0); }
+    assert.equal(await col("funds_received", "welcome_attempts"), 0, "waiting for the pack is not counted");
+    assert.equal(sent.filter(mail => mail.to === to).length, 0);
+    // At 60 minutes the emails go without the pack: a missing row, the event and a notice to every active admin.
+    setClock(fundsAt + 60 * MIN);
+    assert.equal((await quietly(() => runPaymentJobs(flow))).welcomes, 1);
+    const mails = sent.filter(mail => mail.to === to);
+    assert.equal(mails.length, 1);
+    assert.equal(mails[0]!.attachments, undefined, "no pack attached");
+    assert.doesNotMatch(mails[0]!.text, /Welcome Pack/, "no pack line and no link");
+    assert.equal((await database.prepare("SELECT status || ':' || kind AS v FROM welcome_pack_sends WHERE submission_id = ? AND recipient = 'player'").bind(id).first<{ v: string }>())?.v, "missing:welcome");
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM plan_events WHERE submission_id = ? AND kind = 'welcome_pack_missing'").bind(id).first<{ n: number }>())?.n, 1);
+    const notices = (await database.prepare("SELECT account_id, title FROM notifications WHERE kind = 'welcome_pack_missing' ORDER BY account_id").all<{ account_id: string; title: string }>()).results;
+    assert.deepEqual(notices.map(row => row.account_id), ["admin-2", "lore"], "every active admin, in the portal");
+    assert.match(notices[0]!.title, /^Welcome Pack not attached for /);
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #307: with a readable pack the player's You're in carries it as FUTXPERFORM-Welcome-Pack.pdf, the payer copy and WhatsApp carry none; a retry and the second payment send no second pack", async () => {
+  const { proxy, database, sent, flow, files } = await setupDb(["funds_received"]);
   try {
     const id = sub("funds_received"), to = "pay-funds-received@example.test";
     await resetWelcome(database, id);
-    const made: { url?: string } = {};
-    const withPdf: FlowDeps = { ...flow, welcomePdf: async () => made.url };
-    assert.equal(await quietly(() => welcome(withPdf, id)), false);
-    assert.equal(sent.filter(mail => mail.to === to).length, 0, "no You're in without the pack");
-    assert.equal(await col("funds_received", "welcome_sent_at"), null);
-    assert.equal(await key(`welcome:youre_in:${id}`), null, "the step's key is released for the retry");
-    assert.equal(await key(`welcome:pack_event:${id}`), null);
-    const pdf = made.url = "https://files.test/welcome.pdf";
-    const counts = await quietly(() => runPaymentJobs(withPdf));
-    assert.equal(counts.welcomes, 1);
-    assert.ok(await col("funds_received", "welcome_sent_at"));
-    const mails = sent.filter(mail => mail.to === to);
-    assert.equal(mails.length, 1);
-    assert.ok(mails[0]!.text.includes(pdf), "the email carries the pack");
+    await seedWelcomePack(database, files);
+    const payerFails: FlowDeps = { ...flow, mailer: async mail => { if (mail.to === "payer@example.test") throw new Error("mail down"); sent.push(mail); } };
+    assert.equal(await quietly(() => welcome(payerFails, id)), false, "the payer copy fails: the plan stays open");
+    assert.equal(await quietly(() => welcome(flow, id)), true);
+    const player = sent.filter(mail => mail.to === to), payer = sent.filter(mail => mail.to === "payer@example.test");
+    assert.equal(player.length, 1, "the player is not sent twice");
+    assert.deepEqual(player[0]!.attachments?.map(file => file.filename), [WELCOME_PACK_FILE_NAME]);
+    assert.equal(Buffer.from(player[0]!.attachments![0]!.content, "base64").toString("latin1"), Buffer.from(TEST_PACK).toString("latin1"));
+    assert.ok(player[0]!.text.includes("Your Welcome Pack is attached.")); assert.doesNotMatch(player[0]!.text, /\/welcome\//, "no pack link");
+    assert.equal(payer.length, 1); assert.equal(payer[0]!.attachments, undefined); assert.doesNotMatch(payer[0]!.text, /Welcome Pack|\/welcome\//);
+    const evidence = (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'email_sent' AND json_extract(detail_json, '$.template') = 'youre_in'").bind(id).first<{ detail_json: string }>())!;
+    assert.deepEqual((JSON.parse(evidence.detail_json) as { attachments: string[] }).attachments, [WELCOME_PACK_FILE_NAME], "the evidence log names the attachment");
+    const whatsapp = await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind LIKE 'whatsapp%' AND detail_json LIKE '%youre_in%'").bind(id).first<{ detail_json: string }>();
+    if (whatsapp) assert.doesNotMatch(whatsapp.detail_json, /welcomePackUrl|\/welcome\//, "the WhatsApp request carries no pack link");
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM welcome_pack_sends WHERE submission_id = ?").bind(id).first<{ n: number }>())?.n, 1);
+    // The partial unique index: a second automatic pack for the same recipient is refused.
+    await assert.rejects(database.prepare("INSERT INTO welcome_pack_sends(id, submission_id, recipient, kind, status, version_id, sent_at) VALUES ('x', ?, 'player', 'parent_invite', 'attached', 'pack-v1', '2026-11-18')").bind(id).run());
+    // The second payment of a split plan: welcome_sent_at is already stamped, so nothing more goes.
+    sent.length = 0;
+    assert.equal(await quietly(() => welcome(flow, id)), false);
+    assert.equal(sent.length, 0, "no second pack");
   } finally { await proxy.dispose(); }
 });
 

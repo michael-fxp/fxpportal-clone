@@ -4,7 +4,7 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CvCard } from "../src/components/cv-card";
-import { PlayerDetailView, RECENT_ACTIVITY } from "../src/components/player-detail";
+import { ACTIVITY_PAGE, ActivityLog, PlayerDetailView, RECENT_ACTIVITY } from "../src/components/player-detail";
 import { publicCvPage } from "../src/lib/cv";
 import type { DetailTab, PlayerDetail } from "../src/lib/player-detail";
 
@@ -241,4 +241,20 @@ test("Payments: the player's details sit beside the Payments card, and with no r
   assert.match(markup, /class="detail-columns__main"><section class="player-overview__info"[\s\S]*Player Information[\s\S]*Jaden L\.[\s\S]*class="detail-columns__aside"/);
   assert.doesNotMatch(html(prePortal, "payments"), /detail-columns/);
   assert.doesNotMatch(html(full), /detail-columns/, "the Overview keeps its own layout");
+});
+
+test("staff Activity tab (issue #275): time as DD/MM/YYYY HH:mm in the business zone, who did it, a link to the related page, a type filter and paging", () => {
+  const events = Array.from({ length: ACTIVITY_PAGE + 5 }, (_, index) => ({ id: `e${index}`, at: new Date(Date.parse("2026-11-18T12:00:00.000Z") - index * 60_000).toISOString(), title: `Event ${index}`, tone: "info" as const, type: "payment" as const }));
+  events[0] = { ...events[0], title: "CV moved to Approved", type: "cv" as never, actor: "Kim Admin", href: "/cv-review/c1" } as never;
+  events[1] = { ...events[1], title: "Stage set: Signed", type: "status" as never, actor: "Kim Admin", href: "/players/c1" } as never;
+  const markup = renderToStaticMarkup(createElement(ActivityLog, { events, now: NOW, zone: "Asia/Manila", contactId: "c1" }));
+  assert.match(markup, /<time class="ds-timeline__date" dateTime="2026-11-18T12:00:00.000Z">18\/11\/2026 20:00<\/time><span class="ds-timeline__title"><a href="\/cv-review\/c1">CV moved to Approved<\/a><span class="ds-timeline__actor">Kim Admin<\/span>/);
+  assert.match(markup, /<span class="ds-timeline__title">Stage set: Signed<span class="ds-timeline__actor">Kim Admin<\/span><\/span>/, "no link back to this same player page");
+  assert.equal(markup.split("ds-timeline__item ").length - 1, ACTIVITY_PAGE, "one page at a time");
+  assert.match(markup, /Page 1 of 2/);
+  assert.match(markup, />Type</, "the type filter");
+  const few = renderToStaticMarkup(createElement(ActivityLog, { events: events.slice(0, 3), now: NOW, contactId: "c1" }));
+  assert.ok(!few.includes("Pagination"), "no paging for one page");
+  assert.match(html(full, "activity"), /player-activity__head/, "admins get the filtered log");
+  assert.ok(!html(full, "activity", "player").includes("player-activity__head"), "a player's own Activity tab keeps the plain timeline");
 });

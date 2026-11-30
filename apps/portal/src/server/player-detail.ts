@@ -1,5 +1,9 @@
 import { activityFrom, nextActionFor, paymentStatusLabel, toPlayerView } from "@/lib/player-detail";
-import type { ActivityInput, PlayerDetail } from "@/lib/player-detail";
+import type { ActivityEvent, ActivityInput, PlayerDetail } from "@/lib/player-detail";
+import { playerWithdrawals } from "./withdrawals";
+import { byNewest } from "@/lib/activity-log";
+import type { LogEntry } from "@/lib/activity-log";
+import { playerActivity } from "./activity-log";
 import { summarize } from "@/lib/payments";
 import type { ApprovalStatus, RegistrationStatus } from "@/lib/player-approvals";
 import { intakeSections } from "@/lib/intake-fields";
@@ -19,6 +23,7 @@ import { loadLedger } from "./payments-ledger";
 import { newFlowSummary } from "./new-flow-summary";
 import { playerTasks } from "./player-tasks";
 import { playerChanges } from "./player-edit";
+import { playerPartners } from "./partners";
 import { playerStatus } from "./players-store";
 import { doneVideoLink, videoSummary } from "./videos";
 
@@ -49,7 +54,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
       WHERE s.ghl_contact_id = ? OR (s.ghl_contact_id IS NULL AND ? <> '' AND lower(s.player_email) = ?) ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(contactId, email, email).all<SubmissionRow>();
-  const [{ detail, activityInput }, changes] = await Promise.all([compose(database, player, contactId, submissions), playerChanges(database, contactId)]);
+  const [{ detail, activityInput }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions), playerChanges(database, contactId), playerActivity(database, contactId, submissions.map(row => row.id))]);
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id
     ?? (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(contactId).first<{ account_id: string }>())?.account_id;
@@ -60,7 +65,16 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
       .first<{ sent_at: string | null; send_error: string | null; used_at: string | null; revoked_at: string | null; expires_at: string }>()
     : null;
   const registration = newest ? { status: newest.status as RegistrationStatus, linkState: link ? paymentLinkState(link, Date.now()) : null } : null;
-  return { ...detail, registration, activity: activityFrom({ ...activityInput, changes }), edit: portalOnly ? undefined : editForm(editSpecs(contact, fields)), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
+  return { ...detail, registration, activity: staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra), edit: portalOnly ? undefined : editForm(editSpecs(contact, fields)), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId) };
+}
+
+/**
+ * Issue #275: the staff Activity tab is every source in one list, newest first. `activityFrom` keeps the registrations, decisions, payment links, the old ledger, pauses and
+ * record edits; `playerActivity` adds the new payment flow, CV and video changes (the player's uploads among them, so `uploads` is left out above), stages, opportunity
+ * requests and the contact log, each with who did it and a link.
+ */
+function staffActivity(events: readonly ActivityEvent[], extra: readonly LogEntry[]): ActivityEvent[] {
+  return [...events, ...extra.map(entry => ({ id: entry.id, at: entry.at, title: entry.title, tone: entry.tone, type: entry.type, actor: entry.actor, ...(entry.href ? { href: entry.href } : {}) }))].sort(byNewest);
 }
 
 /**
@@ -115,8 +129,8 @@ export async function getOwnPlayerSteps(config: GhlConfig, database: D1Database,
 async function compose(database: D1Database, profile: GhlPlayerDetail, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput }> {
   const ids = submissions.map(row => row.id), marks = ids.map(() => "?").join(",");
   const many = async <T,>(sql: string) => (ids.length ? (await database.prepare(sql).bind(...ids).all<T>()).results : []);
-  const [decisions, links, payments, pauses, cv, list, uploads] = await Promise.all([
-    many<{ id: string; decision: ActivityInput["decisions"][number]["decision"]; decided_at: string }>(`SELECT id, decision, decided_at FROM onboarding_decisions WHERE submission_id IN (${marks})`),
+  const [decisions, links, payments, pauses, cv, list, uploads, withdrawals, partners] = await Promise.all([
+    many<{ id: string; decision: ActivityInput["decisions"][number]["decision"]; decided_at: string; actor_name: string | null }>(`SELECT d.id, d.decision, d.decided_at, a.name AS actor_name FROM onboarding_decisions d LEFT JOIN account a ON a.id = d.actor_user_id WHERE d.submission_id IN (${marks})`),
     many<{ id: string; sent_at: string }>(`SELECT id, sent_at FROM payment_links WHERE sent_at IS NOT NULL AND submission_id IN (${marks})`),
     // One line per entry (the debit side). A reversal counts only when it undoes a reported payment; the reversal of its verification and price edits are not events.
     many<{ entry_id: string; entry_type: ActivityInput["payments"][number]["type"]; amount_minor: number; currency: string; created_at: string; reverses_payment: number; entry_key: string | null }>(`SELECT p.entry_id, p.entry_type, p.amount_minor, p.currency, p.created_at, p.entry_key,
@@ -131,8 +145,12 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
     database.prepare(`SELECT 'cv-' || rowid AS id, 'cv' AS kind, created_at AS at FROM player_cv_events WHERE contact_id = ? AND to_status = 'own_check'
       UNION ALL SELECT 'video-' || e.id, 'video', e.created_at FROM player_video_events e JOIN player_videos v ON v.id = e.video_id WHERE v.ghl_contact_id = ? AND e.to_status = 'uploaded'`)
       .bind(contactId, contactId).all<{ id: string; kind: "cv" | "video"; at: string }>().then(result => result.results),
+    // Issue #163: the player's deleted CVs and withdrawn highlight submissions.
+    playerWithdrawals(database, contactId),
+    // Issue #140: the partners come from D1 (player_partners), not from GHL's Partner Access.
+    playerPartners(database, contactId),
   ]);
-  const player = { ...profile, list };
+  const player = { ...profile, list, partners: partners.map(partner => partner.name) };
   const current = submissions[0];
   const summary = current ? await newFlowSummary(database, current.id) ?? summarize(await loadLedger(database, current.id)) : null;
   const label = paymentStatusLabel(summary);
@@ -140,11 +158,12 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
   const open = pauses.find(row => row.resumed_at === null);
   const activityInput: ActivityInput = {
     submissions: submissions.map(row => ({ id: row.id, submittedAt: row.submitted_at, resubmittedFrom: row.resubmitted_from, closerName: row.closer_name ?? row.submitted_by_email })),
-    decisions: decisions.map(row => ({ id: row.id, decision: row.decision, decidedAt: row.decided_at })),
+    decisions: decisions.map(row => ({ id: row.id, decision: row.decision, decidedAt: row.decided_at, actorName: row.actor_name })),
     links: links.map(row => ({ id: row.id, sentAt: row.sent_at })),
     payments: payments.map(row => ({ entryId: row.entry_id, type: row.entry_type, amountMinor: row.amount_minor, currency: row.currency, createdAt: row.created_at, reversesPayment: row.reverses_payment === 1, entryKey: row.entry_key })),
     pauses: pauses.map(row => ({ id: row.id, startedAt: row.started_at, resumedAt: row.resumed_at, reason: row.reason })),
     uploads,
+    withdrawals,
   };
   const detail: PlayerDetail = {
     player, submission,

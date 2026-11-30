@@ -73,6 +73,8 @@ export function UserDetail({ id }: { id: string }) {
     setBusy(false);
   }
   const admin = u.role === "admin", locked = admin || u.role === "closer";
+  // A player's, parent's or partner's role is fixed (issue #268 adds partner): those logins are made by their own flows, never picked here.
+  const fixedRole = u.role === "player" || u.role === "parent" || u.role === "partner";
   const approverNote = u.isPlayerApprover ? " Its Player Approver setting will also be removed." : "";
 
   return (
@@ -90,7 +92,7 @@ export function UserDetail({ id }: { id: string }) {
             </FormField>
           )}
           <FormField label="Role">
-            <Select value={u.role} disabled={busy || u.role === "player"} onChange={e => void update({ role: e.target.value }, `Change this user’s role? Their sessions will be revoked.${approverNote}`)}>{(u.role === "player" ? (["player"] as const) : MANAGED_ROLES).map(x => <option key={x} value={x}>{roleLabels[x]}</option>)}</Select>
+            <Select value={u.role} disabled={busy || fixedRole} onChange={e => void update({ role: e.target.value }, `Change this user’s role? Their sessions will be revoked.${approverNote}`)}>{(fixedRole ? [u.role] : MANAGED_ROLES).map(x => <option key={x} value={x}>{roleLabels[x]}</option>)}</Select>
           </FormField>
           {admin && (
             <div className="approver-setting">
