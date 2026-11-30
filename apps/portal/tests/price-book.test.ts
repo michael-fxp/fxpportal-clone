@@ -208,7 +208,7 @@ test("a 3-instalment Custom plan, approved, paid end to end: each instalment has
     assert.equal(row?.activated_at, null, "blocked until approved"); assert.equal(row?.bt_price_minor, 250000); assert.equal(row?.standard_price_minor, 219900);
     assert.equal(row?.next_seq, 2); assert.equal(row?.next_due_minor, 80000); assert.equal(row?.split_due_date, "2026-12-20");
     assert.equal((await w.act(id, { action: "approve_split" })).status, 200);
-    assert.match(w.sent.find(mail => mail.subject === playerLetterSubject("Test"))!.text, /Payment plan by bank transfer: €800.00 by November 25, 2026, €800.00 by December 20, 2026 and €900.00 by January 20, 2027\./);
+    assert.match(w.sent.find(mail => mail.subject === playerLetterSubject("Test"))!.text, /Payment plan: €800.00 by 25\/11\/2026, €800.00 by 20\/12\/2026 and €900.00 by 20\/01\/2027/);
 
     const account = (await w.database.prepare("SELECT id FROM account WHERE email = 'three@example.test'").first<{ id: string }>())!;
     await w.database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(account.id).run();

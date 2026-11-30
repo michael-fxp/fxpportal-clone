@@ -1,4 +1,4 @@
-import { addDays, euro, longDate, secondDueOn, todayIn } from "@/lib/payment-plan";
+import { addDays, euro, longDate, packageLabel, secondDueOn, todayIn } from "@/lib/payment-plan";
 import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
 import { payerReminderMail, staffFlagMail, flagBody, FLAG_TITLE } from "@/lib/payment-flow-mail";
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
@@ -206,7 +206,7 @@ const closesRow = (result: WhatsappResult) => result === "requested" || result =
  */
 async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string, key: string, at: string, deadline: string) {
   const database = deps.database, separate = payerIsSeparate(plan), deadlineText = kind.startsWith("second_") ? undefined : timedDeadlineDate(plan) ?? undefined;
-  const sent = await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline: deadlineText, whatsappUrl: deps.whatsappUrl }), `reminder_${kind}`);
+  const sent = await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline: deadlineText, reference: plan.reference, program: packageLabel(plan.package) }), `reminder_${kind}`);
   if (sent) {
     const waKey = waKeyOf(kind, key, deadline);
     const fingerprint: Fingerprint = { waKey, payer: await payerHash(plan.payer_whatsapp), amountMinor, mode: modeOf(plan), deadline, date };
@@ -568,7 +568,7 @@ export async function runOnboardByJobs(deps: FlowDeps): Promise<OnboardJobCounts
           .bind(`onboard-reminder:${kind}:${row.id}:${onboardBy}`, row.player_account_id, "onboard_reminder", onboardReminderTitle(state.days), onboardReminderBody(onboardBy), ONBOARDING_HREF, at).run();
         if (added.meta.changes === 1) {
           counts.onboardReminders++;
-          await sendLogged(deps, row.id, "player", onboardReminderMail({ to: row.player_email, playerName: nameOf(row), days: state.days, onboardBy, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), `onboard_reminder_${kind}`);
+          await sendLogged(deps, row.id, "player", onboardReminderMail({ to: row.player_email, playerName: nameOf(row), days: state.days, onboardBy, baseUrl: deps.baseUrl }), `onboard_reminder_${kind}`);
           await record(deps, row.id, "onboard_reminder_sent", { kind, onboardBy, days: state.days });
         }
       }

@@ -8,7 +8,7 @@ import { getOrMintInvitation, sendLoginLink } from "../src/server/login-link";
 import { createAccountAuth } from "../src/server/account-auth";
 import { extendInvitations, inviteLanding, inviteLifetimeMs } from "../src/server/invite-landing";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
-import { NEW_FLOW_EXPIRY_NOTE, NEW_FLOW_INVITE_DAYS, playerInviteMail } from "../src/lib/player-invite-mail";
+import { SET_PASSWORD_EXPIRY_NOTE, NEW_FLOW_INVITE_DAYS, playerInviteMail } from "../src/lib/player-invite-mail";
 import { inviteGreeting } from "../src/lib/invite-greeting";
 import { ThemeProvider } from "@fxp/design-system";
 import { AUTH_TAGLINE, PortalAuthLayout } from "../src/components/portal-auth-layout";
@@ -106,7 +106,7 @@ test("the signed-out screen: player tagline, no staff chips, the greeting replac
     assert.ok(screen.includes('<figure class="auth-showcase"><img src="/login-player.webp" alt=""/></figure>'), "the photo panel stays");
   }
   const mail = playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true });
-  assert.ok(mail.text.includes(NEW_FLOW_EXPIRY_NOTE) && /30 days/.test(NEW_FLOW_EXPIRY_NOTE));
+  assert.ok(mail.text.includes(SET_PASSWORD_EXPIRY_NOTE) && /30 days/.test(SET_PASSWORD_EXPIRY_NOTE));
 });
 
 /* QA on PR #193: the token is checked (read-only) before the form renders; a dead link shows "Invalid or expired link" and "Send me a new link", no password form. */

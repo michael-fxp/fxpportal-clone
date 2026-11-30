@@ -5,7 +5,7 @@ import { newFlowEnabled } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { createLetterPdf } from "./letter-pdf";
 import { ghlConfig } from "./ghl";
-import { supportWhatsappUrl } from "@/lib/email-layout";
+import { supportWhatsappUrl } from "@/lib/whatsapp";
 import { zohoProvider } from "./zoho-books";
 import { airwallexSource, fakeSource } from "./fx-rates";
 import type { FxSource } from "./fx-rates";
@@ -23,7 +23,7 @@ export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<Fl
   ]);
   const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
   return {
-    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila", whatsappUrl: supportWhatsappUrl(whatsapp), // Issue #177 email footer; issue #180 payment screen "Message us".
+    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila", whatsappUrl: supportWhatsappUrl(whatsapp), // Issue #180: the payment screen's "Message us" (issue #337: no longer in the emails).
     // Issue #152: the Acceptance Letter from the same Worker (POST /letter), as bytes.
     letterPdf: values => createLetterPdf(worker, values),
     defer: work => ctx.waitUntil(work),

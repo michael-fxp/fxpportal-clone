@@ -1,69 +1,89 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { tokens } from "@fxp/design-system/tokens";
-import { EMAIL_BRAND, bodyLine, emailButton, emailLayout, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, escapeHtml } from "../src/lib/email-layout";
+import * as layout from "../src/lib/email-layout";
+import { BLACK_CARD_COLOR, EMAIL_BRAND, bodyLine, emailButton, emailLayout, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, emailSteps, emailText, escapeHtml, renderEmail } from "../src/lib/email-layout";
 import { STAFF_INVITE_SECONDS, STAFF_INVITE_SUBJECT, STAFF_RESET_SECONDS, STAFF_RESET_SUBJECT, staffAuthMail } from "../src/lib/staff-auth-mail";
 
 const hostile = `<b>"x" & y</b>`, escaped = "&lt;b&gt;&quot;x&quot; &amp; y&lt;/b&gt;";
+const doc = { preheader: hostile, logoUrl: emailLogoUrl("https://portal.example/pay/abc?x=1"), label: "Payment", headline: "Your payment page is ready.", blocks: [emailParagraph("Hello")] };
 
-test("the layout is a light-only document: canvas, white 560 px card with border and radius, the logo from the link's origin with alt text, the preheader escaped", () => {
-  const html = emailLayout({ preheader: hostile, logoUrl: emailLogoUrl("https://portal.example/pay/abc?x=1"), blocks: [emailParagraph("Hello")] });
-  assert.ok(html.startsWith("<!doctype html>"));
-  assert.ok(html.includes('<meta name="color-scheme" content="light">') && html.includes('<meta name="supported-color-schemes" content="light">'));
-  assert.ok(html.includes(`background-color:${tokens.color.canvas}`) && html.includes(`background-color:${tokens.color.surface}`));
-  assert.ok(html.includes("max-width:560px") && html.includes(`border:1px solid ${tokens.color.border}`) && html.includes("border-radius:24px"));
-  assert.ok(html.includes('src="https://portal.example/email/futxperform-logo.png"') && html.includes('alt="FUTXPERFORM"') && html.includes('width="64"'));
-  const logo = /<img [^>]*>/.exec(html)![0];
-  assert.ok(!logo.includes('height="64"') && !/[;"]width:64px|[;"]height:64px/.test(logo) && logo.includes("max-height:64px") && logo.includes("width:auto"),
-    "no fixed 64 px box, so the alt text is not clipped with images off; max-height keeps the loaded logo at 64 px");
-  assert.ok(logo.includes(`color:${tokens.color.text}`) && logo.includes("font-size:16px"), "the alt text is styled");
-  assert.ok(html.includes(`>${EMAIL_BRAND}</p>`) && EMAIL_BRAND === "FUTXPERFORM" && !/Fut x Perform|FutXPerform/.test(html), "footer and title in the brand spelling (FUTXPERFORM)");
-  assert.ok(html.includes(escaped) && !html.includes(hostile), "the preheader is escaped");
-  assert.doesNotMatch(html, /<style|<script|<link /i, "inline styles only, no web font");
-  assert.equal(emailLogoUrl("http://localhost:3000/accept-invite?token=t"), "http://localhost:3000/email/futxperform-logo.png");
+test("issue #337: one Black Card layout, no second one, no WhatsApp helper", () => {
+  for (const gone of ["brandEmailLayout", "brandParagraph", "brandButton", "brandNote", "brandLink", "emailSummaryCard", "emailStepList", "supportWhatsappUrl", "WHATSAPP_SUPPORT_LABEL", "BRAND_EMAIL_COLOR"])
+    assert.equal(gone in layout, false, gone);
 });
 
-test("the button is gold with dark text and a 12 px radius; every helper escapes its text and its link", () => {
-  const button = emailButton(`https://p.example/a?b=1&c="2"`, hostile).html;
-  assert.ok(button.includes("#cda249") && button.includes("#211a0c") && button.includes("border-radius:12px") && button.includes("font-weight:700"));
-  assert.ok(button.includes('href="https://p.example/a?b=1&amp;c=&quot;2&quot;"') && button.includes(escaped));
+test("the layout: black in light and dark mode, 600 px with an Outlook wrapper, the mark and brand name, gold rule and label, Georgia headline, sign-off and footer", () => {
+  const html = emailLayout(doc);
+  assert.ok(html.startsWith("<!doctype html>") && html.includes('xmlns:v="urn:schemas-microsoft-com:vml"'));
+  assert.ok(html.includes('<meta name="color-scheme" content="dark">') && html.includes('<meta name="supported-color-schemes" content="dark">') && html.includes("color-scheme:dark"));
+  assert.ok(html.includes(`bgcolor="${BLACK_CARD_COLOR.page}"`) && html.includes("background-color:#000000") && html.includes("max-width:600px"));
+  assert.ok(html.includes('<!--[if mso]><table role="presentation" width="600"') && html.includes("<!--[if mso]></td></tr></table><![endif]-->"));
+  assert.ok(html.includes('src="https://portal.example/email/futxperform-logo.png"') && html.includes(`alt="${EMAIL_BRAND}"`) && html.includes('width="56"'));
+  assert.ok(html.includes(`letter-spacing:6px;color:${BLACK_CARD_COLOR.brand}">FUTXPERFORM</td>`));
+  assert.ok(html.includes(`background-color:${BLACK_CARD_COLOR.gold}`), "the short gold rule");
+  assert.ok(html.includes("text-transform:uppercase\">Payment</div>"), "the gold label");
+  assert.match(html, /<h1 style="[^"]*font-family:Georgia,'Times New Roman',serif;font-weight:normal[^"]*">Your payment page is ready\.<\/h1>/);
+  assert.ok(html.includes(">The FUTXPERFORM Team</div>"));
+  assert.ok(html.includes('Questions about the portal? <a href="mailto:onboarding@futxperform.com"') && html.includes("FUTXPERFORM LTD, Limassol, Cyprus"));
+  assert.ok(html.includes('href="https://portal.example/privacy"') && html.includes(">Privacy Policy</a>"));
+  assert.ok(html.includes(escaped) && !html.includes(hostile), "the preheader is escaped");
+  assert.doesNotMatch(html, /<style|<script|<link /i, "inline styles only, no web font");
+  assert.doesNotMatch(html, /wa\.me|whatsapp/i);
+});
+
+test("the staff layout: the same card, no sign-off and no support line; the label is optional", () => {
+  const html = emailLayout({ ...doc, staff: true, label: undefined }), text = emailText({ ...doc, staff: true });
+  assert.ok(!html.includes("The FUTXPERFORM Team") && !html.includes("onboarding@futxperform.com") && !html.includes("text-transform:uppercase\">"));
+  assert.ok(html.includes("FUTXPERFORM LTD, Limassol, Cyprus") && html.includes(">Privacy Policy</a>") && html.includes("background-color:#000000"));
+  assert.ok(!text.includes("The FUTXPERFORM Team") && !text.includes("onboarding@futxperform.com"));
+});
+
+test("the text part comes from the same blocks: headline, each block, sign-off, support line, company line and Privacy Policy link", () => {
+  const parts = renderEmail({ ...doc, blocks: [emailParagraph("Pay now."), emailButton("https://p.example/pay", "Open your payment page"), emailNote("Expires in 24 hours."), emailRows([["Amount", "€2,500.00"], ["Pay before", "30/11/2026", true]]), emailSteps(["One", "Two"]), emailLink("https://p.example/guide", "Open the Welcome Guide")] });
+  assert.equal(parts.text, [
+    "Your payment page is ready.", "Pay now.", "Open your payment page: https://p.example/pay", "Expires in 24 hours.", "Amount: €2,500.00\nPay before: 30/11/2026", "01. One\n02. Two",
+    "Open the Welcome Guide: https://p.example/guide", "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://portal.example/privacy",
+  ].join("\n\n"));
+});
+
+test("the button is a gold outline (a VML rectangle in Outlook); every helper escapes its text and its link", () => {
+  const button = emailButton(`https://p.example/a?b=1&c="2"`, hostile);
+  assert.ok(button.html.includes(`border:1px solid ${BLACK_CARD_COLOR.gold}`) && button.html.includes("<v:rect") && button.html.includes('fill="false"') && button.html.includes("<!--[if !mso]><!-->"));
+  assert.equal((button.html.match(/href="https:\/\/p\.example\/a\?b=1&amp;c=&quot;2&quot;"/g) ?? []).length, 2, "the VML and the link both point at the escaped address");
+  assert.ok(button.html.includes(escaped) && !button.html.includes(hostile));
+  assert.equal(emailButton("https://p.example/r", "Reset your password", "Reset your password here").text, "Reset your password here: https://p.example/r");
   const link = emailLink(`https://p.example/"x"`, hostile).html;
-  assert.ok(link.includes(tokens.color.accent) && link.includes('href="https://p.example/&quot;x&quot;"') && link.includes(escaped));
-  for (const html of [emailParagraph(hostile).html, emailNote(hostile).html]) assert.ok(html.includes(escaped) && !html.includes(hostile));
-  assert.ok(emailNote("x").html.includes(tokens.color.muted));
-  const rows = emailRows([[hostile, hostile], ["Program", "VSL"]]).html;
+  assert.ok(link.includes(BLACK_CARD_COLOR.gold) && link.includes('href="https://p.example/&quot;x&quot;"') && link.includes(escaped));
+  for (const html of [emailParagraph(hostile).html, emailNote(hostile).html, emailSteps([hostile]).html]) assert.ok(html.includes(escaped) && !html.includes(hostile));
+  const rows = emailRows([[hostile, hostile], ["Place held until", "30/11/2026", true]]).html;
   assert.equal(rows.split(escaped).length - 1, 2, "label and value escaped");
-  assert.ok(!rows.includes(hostile) && rows.includes(tokens.color.textSecondary) && rows.includes(">VSL<"));
+  assert.ok(!rows.includes(hostile) && rows.includes(`color:${BLACK_CARD_COLOR.gold}">30/11/2026<`), "the gold value");
   assert.equal(escapeHtml(`&<>"'`), "&amp;&lt;&gt;&quot;&#39;");
 });
 
-test("staff invite and reset: subjects unchanged, the agreed wording, an HTML part on the layout with the button to the link, the lifetimes, never a password", () => {
+test("staff invite and reset (designs 33 and 34): the design subjects and wording, the staff card, the lifetimes, never a password", () => {
   assert.deepEqual([STAFF_INVITE_SECONDS, STAFF_RESET_SECONDS], [7 * 86400, 3600]);
   const inviteLink = "https://portal.example/accept-invite?token=abc", resetLink = "https://portal.example/reset-password?token=abc";
   const invite = staffAuthMail({ kind: "invite", link: inviteLink }), reset = staffAuthMail({ kind: "reset", link: resetLink });
-  assert.equal(invite.subject, STAFF_INVITE_SUBJECT); assert.equal(invite.subject, "Activate your FUTXPERFORM account");
+  assert.equal(invite.subject, STAFF_INVITE_SUBJECT); assert.equal(invite.subject, "You've been invited to the FUTXPERFORM portal");
   assert.equal(reset.subject, STAFF_RESET_SUBJECT); assert.equal(reset.subject, "Reset your FUTXPERFORM password");
   assert.equal(invite.text, [
-    "You have been invited to the FUTXPERFORM portal. Activate your account to sign in.",
-    `Activate account: ${inviteLink}`,
-    "This link works once and expires in 7 days.",
-    "If you did not expect this message, you can ignore it.",
+    "You've been invited to the portal.", "Activate your account to sign in to the FUTXPERFORM portal.", `Activate your account: ${inviteLink}`,
+    "This link works once and expires in 7 days. If you did not expect this message, you can ignore it.", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://portal.example/privacy",
   ].join("\n\n"));
   assert.equal(reset.text, [
-    "Someone asked to reset the password of your FUTXPERFORM account.",
-    `Reset password here: ${resetLink}`,
-    "This link works once and expires in 1 hour.",
-    "If you did not ask for this, you can ignore this message. Nothing changes until the link is used.",
+    "Reset your password.", "Someone asked to reset the password for your FUTXPERFORM account.", `Reset your password here: ${resetLink}`,
+    "This link works once and expires in 1 hour. If you did not ask for this, ignore this email. Nothing changes until the link is used.", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://portal.example/privacy",
   ].join("\n\n"));
-  for (const [mail, link, label] of [[invite, inviteLink, "Activate account"], [reset, resetLink, "Reset password"]] as const) {
-    for (const sentence of mail.text.split("\n\n").filter(line => !line.includes(link))) assert.ok(mail.html.includes(sentence), sentence);
-    assert.ok(mail.html.includes(`href="${link}"`) && mail.html.includes(`>${label}</a>`) && mail.html.includes("https://portal.example/email/futxperform-logo.png"));
+  for (const [mail, link, label, eyebrow] of [[invite, inviteLink, "Activate your account", "Team access"], [reset, resetLink, "Reset your password", "Password reset"]] as const) {
+    assert.ok(mail.html.includes(`href="${link}"`) && mail.html.includes(`>${label}</a>`) && mail.html.includes(`>${eyebrow}</div>`) && !mail.html.includes("The FUTXPERFORM Team"));
     assert.doesNotMatch(mail.text + mail.html, /password\s*:|your password is|temporary/i);
     assert.ok(!("attachments" in mail));
   }
 });
 
 test("bodyLine puts a person-supplied value on one line and keeps its angle brackets, which the block helpers then escape", () => {
-  assert.equal(bodyLine("  <b>Ana</b>\r\n Bcc: x@y.test  "), "<b>Ana</b> Bcc: x@y.test");
+  assert.equal(bodyLine("  <b>Ana</b>\r\nBcc: x@y.test  "), "<b>Ana</b> Bcc: x@y.test");
+  assert.equal(bodyLine("Ana\u2028Bcc:\u2029x"), "Ana Bcc: x");
   assert.equal(emailParagraph(`Hi ${bodyLine("<b>Ana</b>")},`).html.includes("Hi &lt;b&gt;Ana&lt;/b&gt;,"), true);
 });

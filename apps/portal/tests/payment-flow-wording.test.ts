@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CARD_REASONS, REVOLUT_SAFETY_LINE, REVOLUT_TITLE, TROUBLE_LABEL, sentTickLabel } from "../src/lib/payment-plan";
 import { CLOSER_CARD_LINE, PAYMENT_CLAUSE, PLAYER_STATUS_TEXT, TERMS_OF_SERVICE, wordingProblems } from "../src/lib/payment-plan";
-import { PLAYER_PACK_LINE, SETUP_INVITE_INTRO, WELCOME_PACK_SUBJECT, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterLines, letterMail, proofRejectedMail, reviewerAlertMail, welcomePackMail, youreInMail } from "../src/lib/payment-flow-mail";
+import { SETUP_INVITE_INTRO, WELCOME_PACK_SUBJECT, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterLines, letterMail, proofRejectedMail, reviewerAlertMail, welcomePackMail, youreInMail } from "../src/lib/payment-flow-mail";
 import { acceptanceLetterPdf } from "../src/server/acceptance-letter";
 import { PaymentScreenView } from "../src/components/payment-screen";
 import type { PaymentScreen } from "../src/server/payment-flow";
@@ -130,9 +130,9 @@ test("wording rule on the card screens: card allowed, never extra or 5% more; th
 });
 
 test("phase 3: payer reminders never name card, extra or 5% more; staff flags never say extra or 5% more", async () => {
-  const { payerReminderMail, staffFlagMail, REMINDER_SUBJECT } = await import("../src/lib/payment-flow-mail");
-  for (const kind of Object.keys(REMINDER_SUBJECT) as (keyof typeof REMINDER_SUBJECT)[]) for (const payer of [true, false]) {
-    const mail = payerReminderMail({ to: "p@example.test", kind, playerName: "Pia", payer, amount: "€1,250.00", date: "2026-11-30", baseUrl: "https://portal.test" });
+  const { payerReminderMail, staffFlagMail } = await import("../src/lib/payment-flow-mail");
+  for (const kind of ["1d", "3d", "expiry", "second_7d", "second_2d", "second_due"] as const) for (const payer of [true, false]) {
+    const mail = payerReminderMail({ to: "p@example.test", kind, playerName: "Pia", payer, amount: "€1,250.00", date: "2026-11-30", baseUrl: "https://portal.test", reference: "FXP-7K2Q9M" });
     assert.deepEqual(wordingProblems(`${mail.subject}\n${mail.text}`), [], `${kind} ${payer}`);
     assert.ok(!/FXP-/.test(mail.subject), "no reference in a subject");
   }
@@ -170,7 +170,7 @@ test("issue #307: no You're in email carries a Welcome Pack link; the payer copy
   for (const mail of [youreInMail({ ...base, copy: false, packAttached: true }), youreInMail({ ...base, copy: true }), youreInMail({ ...base, copy: false, parent: true, packAttached: true })])
     assert.doesNotMatch(mail.text + mail.html, /\/welcome\/|Welcome Pack \(PDF\)/);
   assert.doesNotMatch(youreInMail({ ...base, copy: true }).text, /Welcome Pack/);
-  assert.ok(youreInMail({ ...base, copy: false, packAttached: true }).text.includes(PLAYER_PACK_LINE));
-  assert.ok(!youreInMail({ ...base, copy: false }).text.includes(PLAYER_PACK_LINE));
+  assert.ok(youreInMail({ ...base, copy: false, packAttached: true }).text.includes("Your Welcome Pack is attached."));
+  assert.ok(!youreInMail({ ...base, copy: false }).text.includes("Welcome Pack"));
   assert.equal(welcomePackMail({ ...base, parent: false }).subject, WELCOME_PACK_SUBJECT);
 });

@@ -7,7 +7,7 @@ import type { FlowDeps } from "../src/server/payment-flow";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
 import { handleCaseStudyChoices, handlePlayingLevelLookup } from "../src/server/onboarding-contacts";
 import type { GhlConfig } from "../src/server/ghl";
-import { LETTER_SUBJECT, playerLetterSubject } from "../src/lib/payment-flow-mail";
+import { namedLetterSubject, playerLetterSubject } from "../src/lib/payment-flow-mail";
 import { PLAYING_LEVEL_FIELD_ID } from "../src/lib/intake-fields";
 import type { LetterSnapshot, LetterValues } from "../src/lib/letter-fields";
 import type { Mail } from "../src/lib/approval-notice";
@@ -76,14 +76,14 @@ test("setup saves the letter fields, the UTC deadline with its zone and the chos
     await w.database.prepare("UPDATE case_studies SET name = 'Changed' WHERE id = 'story-robert'").run();
     assert.equal((await w.database.prepare("SELECT case_study_name FROM payment_plans WHERE submission_id = ?").bind(id).first<{ case_study_name: string }>())?.case_study_name, "Robert");
     // The letter: the Worker's PDF from the snapshot, the issue date saved, the deadline in "your time" for the player and with the zone name for the payer's copy.
-    assert.deepEqual(w.sent.map(mail => mail.subject), [playerLetterSubject("Daniel"), `${LETTER_SUBJECT} (copy)`]);
+    assert.deepEqual(w.sent.map(mail => mail.subject), [playerLetterSubject("Daniel"), namedLetterSubject("Daniel")]);
     // Issue #225: the letter is the same for every reader (section 8 names the day), so it is drawn once and the payer's copy attaches the stored PDF.
     assert.deepEqual(w.rendered.map(values => values.heldUntil), ["30/11/2026, 23:59 your time"]);
     assert.equal(w.sent[1].attachments![0].content, w.sent[0].attachments![0].content, "the copy carries the stored letter");
     assert.equal(w.rendered[0].headlineName, "Daniel"); assert.equal(w.rendered[0].pay?.bank.bankName, "Example Bank"); assert.equal(w.rendered[0].caseStudy?.sameRoute, true);
     assert.equal(Buffer.from(w.sent[0].attachments![0].content, "base64").toString().startsWith("%PDF-1.7 worker"), true);
     // Issue #177: the email summary shows the deadline as a date only (DD/MM/YYYY); the exact time and zone stay in the attached letter.
-    assert.match(w.sent[1].text, /Offer deadline: 30\/11\/2026/); assert.doesNotMatch(w.sent[0].text, /23:59/);
+    assert.match(w.sent[1].text, /Place held until: 30\/11\/2026/); assert.doesNotMatch(w.sent[0].text, /23:59/);
     const stored = await w.database.prepare("SELECT letter_issued_on, letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_issued_on: string; letter_snapshot_json: string }>();
     assert.equal(stored?.letter_issued_on, "2026-11-18");
     assert.equal((JSON.parse(stored!.letter_snapshot_json) as LetterSnapshot).deadlineAt, "2026-11-30T23:59:00.000Z");
@@ -99,7 +99,7 @@ test("order and freeze: the payer's copy waits for the player letter, then rende
     assert.deepEqual(w.sent.map(mail => mail.subject), [], "the player letter failed, so no copy went out");
     playerDown = false;
     assert.equal(await quietly(() => activatePlan(w.flow, id)), "activated");
-    assert.deepEqual(w.sent.map(mail => mail.subject), [playerLetterSubject("Daniel"), `${LETTER_SUBJECT} (copy)`]);
+    assert.deepEqual(w.sent.map(mail => mail.subject), [playerLetterSubject("Daniel"), namedLetterSubject("Daniel")]);
     const frozen = (await w.database.prepare("SELECT letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_snapshot_json: string }>())!.letter_snapshot_json;
     // An extension after the letter changes live data, never the snapshot.
     const extended = await setOfferExpiry(new Request(`${ORIGIN}/api/approvals/${id}/expiry`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: "2026-12-05", offerExpiresTime: "12:00", offerZone: "Europe/London" }) }),
@@ -143,7 +143,7 @@ test("a timed offer: reminders and the closer flag use the exact time and zone; 
     await quietly(() => runPaymentJobs(w.flow));
     const expiry = w.sent.find(mail => mail.subject.startsWith("Your FUTXPERFORM offer ends"));
     assert.ok(expiry, "inside the last 24 hours of the deadline");
-    assert.match(expiry!.text, /ends on Wednesday, November 25, 2026\./, "emails show the date only (issue #173)");
+    assert.match(expiry!.text, /held until Wednesday, November 25, 2026\./, "emails show the date only (issue #173)");
     const keys = (await w.database.prepare("SELECT key FROM scheduled_sends WHERE key LIKE 'reminder:expiry:%' OR key LIKE 'flag:closer:%'").all<{ key: string }>()).results.map(row => row.key);
     assert.ok(keys.includes(`reminder:expiry:${id}:${Date.parse("2026-11-25T23:59:00Z") / 1000}`), keys.join());
     await w.database.prepare("UPDATE payment_plans SET offer_expires_time = '18:30', offer_deadline_at = '2026-11-25T18:30:00.000Z' WHERE submission_id = ?").bind(id).run();

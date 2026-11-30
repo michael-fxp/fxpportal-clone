@@ -36,7 +36,7 @@ export async function packResendRoute(request: Request, deps: FlowDeps, user: { 
     const pack = await readCurrentPack(deps);
     if (pack.state !== "ready") return json({ error: pack.state === "none" ? "No Welcome Pack is uploaded. Upload a version in Settings first." : "The Welcome Pack file could not be read. Try again." }, 409);
     const claim = await claimPackSend(deps, { submissionId: id, recipient, kind: "resend", status: "attached", versionId: pack.versionId, actorId: user.id });
-    const mail = { ...welcomePackMail({ to, playerName: nameOf(plan), parent: recipient === "parent", baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), attachments: [pack.attachment] };
+    const mail = { ...welcomePackMail({ to, playerName: nameOf(plan), parent: recipient === "parent", baseUrl: deps.baseUrl }), attachments: [pack.attachment] };
     const result = await sendLoggedResult(deps, id, recipient, mail, recipient === "parent" ? "welcome_pack_resend_parent" : "welcome_pack_resend");
     if (result !== "sent") {
       if (claim) await releasePackSend(deps.database, claim);

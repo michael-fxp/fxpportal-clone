@@ -5,7 +5,6 @@ import { evidenceRows, paymentScreen, planAction, planReview, playerRedirect, re
 import type { FlowDeps } from "../src/server/payment-flow";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
-import { REMINDER_SUBJECT } from "../src/lib/payment-flow-mail";
 import { POST as cronRoute } from "../src/app/api/payment-flow/cron/route";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
@@ -68,7 +67,7 @@ test("AC14 / AC15 / AC16 / AC17: each job sends once; a second run sends nothing
     assert.equal(a.reminders + b.reminders, 3, "concurrent runs: three 1-day reminders in total, not six");
 
     // AC15: reminders go to the payer; nothing for a paid or proof-uploaded player, or an expired offer.
-    const reminders = sent.filter(mail => Object.values(REMINDER_SUBJECT).includes(mail.subject));
+    const reminders = sent.filter(mail => /FUTXPERFORM place is waiting$|^Your FUTXPERFORM offer ends soon$|second FUTXPERFORM payment is due \d{2}\/\d{2}\/\d{4}$/.test(mail.subject));
     assert.ok(reminders.every(mail => mail.to === "payer@example.test"));
     for (const state of ["proof_uploaded", "funds_received", "expired", "terms"] as const) assert.deepEqual((await events(state, "reminder_sent")).filter(event => !String(event.kind).startsWith("second")), [], state);
     // The closer flag: in-app and email to the closer, not to the funds reviewers.

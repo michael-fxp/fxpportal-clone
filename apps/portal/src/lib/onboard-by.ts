@@ -1,5 +1,5 @@
 import type { Mail } from "./approval-notice";
-import { bodyLine, brandButton, brandEmailLayout, brandParagraph, emailLogoUrl } from "./email-layout";
+import { bodyLine, emailButton, emailLogoUrl, emailParagraph, renderEmail } from "./email-layout";
 import { onboardByText } from "./readiness";
 
 /**
@@ -60,15 +60,14 @@ export function onboardReminderBody(onboardBy: string): string {
   return `Finish your details, CV and highlights${when ? ` by ${when}` : ""} so your profile goes live to clubs for the window.`;
 }
 
-/** The player's reminder email (brand template). Never a payment detail. */
-export function onboardReminderMail(input: { to: string; playerName: string; days: number; onboardBy: string; baseUrl: string; whatsappUrl?: string }): Mail {
+/** The player's reminder email (the Black Card look, issue #337; not in its design, so today's words). Never a payment detail. */
+export function onboardReminderMail(input: { to: string; playerName: string; days: number; onboardBy: string; baseUrl: string }): Mail {
   const subject = input.days === 0 ? "Today is your last day to onboard" : `${input.days} ${input.days === 1 ? "day" : "days"} left to finish onboarding`;
   const name = bodyLine(input.playerName).split(" ")[0] || "there";
   const lead = `Hi ${name}, ${onboardReminderBody(input.onboardBy).replace(/^F/, "f")}`;
   const next = "Open your portal: Home shows your Window ready score and the next step.";
   const link = new URL(ONBOARDING_HREF, input.baseUrl).href;
-  const html = brandEmailLayout({ preheader: subject, logoUrl: emailLogoUrl(link), headline: subject, whatsappUrl: input.whatsappUrl, blocks: [brandParagraph(lead), brandParagraph(next), brandButton(link, "Open your portal")] });
-  return { to: input.to, subject, html, text: [lead, next, `Open your portal: ${link}`].join("\n\n") };
+  return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(link), headline: subject, blocks: [emailParagraph(lead), emailParagraph(next), emailButton(link, "Open your portal")] }) };
 }
 
 /** The staff alert (in-app only) when a paid player misses the onboard-by date. */

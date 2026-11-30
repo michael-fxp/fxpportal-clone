@@ -36,8 +36,6 @@ export type InviteDeps = {
   welcomePdf?: (playerEmail: string, recipientName: string) => Promise<string | undefined>;
   /** SUPPORT_CONTACT: the support text shown in the email. */
   contact?: string;
-  /** Issue #177: the WhatsApp support link of the email's footer (SUPPORT_WHATSAPP as https://wa.me/<digits>). */
-  whatsappUrl?: string;
   /** GHL settings (plan 0108, round 13): Resend invite for a new-flow player also asks GHL to send the new link by WhatsApp. Without it that request is stubbed. */
   ghl?: () => Promise<GhlConfig>;
 };
@@ -96,7 +94,7 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
   }
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
-    const mail = playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, whatsappUrl: deps.whatsappUrl, packNote: options.attachments?.length ? options.packNote : undefined, preheader: options.preheader, expiry: options.expiry });
+    const mail = playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, packNote: options.attachments?.length ? options.packNote : undefined, preheader: options.preheader, expiry: options.expiry });
     // Issue #307: the parent's set-password email after Funds received carries the Welcome Pack (attachments given by the caller only).
     await deps.mailer(options.attachments?.length ? { ...mail, attachments: options.attachments } : mail);
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");

@@ -78,9 +78,10 @@ test("round 6 item 1: without a mailer in production the invite, letter and welc
 test("round 6 item 2: the expiry reminder and the closer flag name the date or say today, never tomorrow", async () => {
   const base = { to: "p@example.test", kind: "expiry" as const, playerName: "Pia", payer: true, amount: "€1,250", date: "2026-11-18", baseUrl: ORIGIN };
   const sameDay = payerReminderMail({ ...base, today: "2026-11-18" }), dayBefore = payerReminderMail({ ...base, today: "2026-11-17" });
-  assert.equal(sameDay.subject, "Your FUTXPERFORM offer ends today");
-  assert.equal(dayBefore.subject, "Your FUTXPERFORM offer ends on November 18, 2026");
-  assert.ok(sameDay.text.includes("end of today, November 18, 2026"));
+  // Issue #337 (design 24): one subject; the body keeps the date or "today" ("held until the end of ...").
+  assert.equal(sameDay.subject, "Your FUTXPERFORM offer ends soon"); assert.equal(dayBefore.subject, "Your FUTXPERFORM offer ends soon");
+  assert.ok(sameDay.text.includes("Pia's place on the") === false && sameDay.text.includes("Pia's place is held until the end of today, November 18, 2026."));
+  assert.ok(dayBefore.text.includes("Pia's place is held until the end of November 18, 2026."));
   for (const mail of [sameDay, dayBefore, payerReminderMail(base)]) assert.ok(!/tomorrow/i.test(`${mail.subject}\n${mail.text}`));
   const flag = staffFlagMail({ to: "c@example.test", kind: "closer", playerName: "Pia", reviewUrl: `${ORIGIN}/approvals/x`, expiry: { date: "2026-11-18", today: "2026-11-18" } });
   assert.ok(flag.text.includes("end of today, November 18, 2026"));
@@ -92,7 +93,8 @@ test("round 6 item 2: the expiry reminder and the closer flag name the date or s
     await database.prepare("UPDATE payment_plans SET offer_expires_on = '2026-11-18' WHERE submission_id = ?").bind(sub("awaiting_payment")).run();
     await quietly(() => runPaymentJobs(flow));
     const reminder = sent.find(mail => /offer ends/.test(mail.subject));
-    assert.equal(reminder?.subject, "Your FUTXPERFORM offer ends today");
+    assert.equal(reminder?.subject, "Your FUTXPERFORM offer ends soon");
+    assert.match(reminder!.text, /held until the end of today, November 18, 2026\./);
     const notice = await database.prepare("SELECT body FROM notifications WHERE kind = 'payment_flag_closer'").first<{ body: string }>();
     if (notice) assert.ok(notice.body.includes("today, November 18, 2026"));
   } finally { await proxy.dispose(); }

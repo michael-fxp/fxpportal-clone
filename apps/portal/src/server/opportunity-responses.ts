@@ -6,7 +6,7 @@ import {
 } from "@/lib/opportunity-responses";
 import type { ResponseAnswer, ResponseOutcome, ResponseState } from "@/lib/opportunity-responses";
 import { addDays, countryName, todayIn } from "@/lib/payment-plan";
-import { brandButton, brandEmailLayout, brandParagraph, emailLogoUrl } from "@/lib/email-layout";
+import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import { mailAllowed } from "@/lib/mail-guard";
 import type { Mail } from "@/lib/approval-notice";
 import { openOpportunityRows } from "./journey-admin";
@@ -31,7 +31,7 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** What the alert and the response steps need: the D1 and, for the emails, the mailer and its guard (as the payment flow's). */
-export type ResponseDeps = Pick<FlowDeps, "database" | "mailer" | "environment" | "testRecipients" | "baseUrl" | "zone" | "whatsappUrl" | "now" | "newId">;
+export type ResponseDeps = Pick<FlowDeps, "database" | "mailer" | "environment" | "testRecipients" | "baseUrl" | "zone" | "now" | "newId">;
 const nowOf = (deps: { now?: () => number }) => (deps.now ?? Date.now)();
 
 const newestSubmission = (database: D1Database, accountId: string) =>
@@ -53,22 +53,21 @@ async function mailPlayer(deps: Partial<ResponseDeps> & { database: D1Database }
 /* ---------- The emails (the shared player layout, with the privacy footer) ---------- */
 
 const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] ?? "";
-function playerMail(input: { to: string; name: string | null; subject: string; lead: string; href: string; action: string; baseUrl: string; whatsappUrl?: string; extra?: string }): Mail {
+function playerMail(input: { to: string; name: string | null; subject: string; lead: string; href: string; action: string; baseUrl: string; extra?: string }): Mail {
   const link = new URL(input.href, input.baseUrl).href, first = firstName(input.name), lines = [input.lead, ...(input.extra ? [input.extra] : [])];
-  const html = brandEmailLayout({ preheader: input.subject, logoUrl: emailLogoUrl(link), headline: first ? `Hi ${first}` : input.subject, line: first ? input.subject : undefined,
-    whatsappUrl: input.whatsappUrl, blocks: [...lines.map(brandParagraph), brandButton(link, input.action)] });
-  return { to: input.to, subject: input.subject, html, text: [...lines, `${input.action}: ${link}`].join("\n\n") };
+  return { to: input.to, subject: input.subject, ...renderEmail({ preheader: input.subject, logoUrl: emailLogoUrl(link), headline: first ? `Hi ${first}` : input.subject,
+    blocks: [...(first ? [emailParagraph(input.subject)] : []), ...lines.map(line => emailParagraph(line)), emailButton(link, input.action)] }) };
 }
 /** The opportunity in words: "Sweden · Division 2: Striker · Trial". Never a club name: the row has none. */
 export const opportunityLine = (row: Pick<LiveOpportunity, "country" | "division" | "positions" | "kind" | "timing">) =>
   `${[countryName(row.country), row.division].filter(Boolean).join(" · ")}: ${[positionsText(row.positions), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · ")}`;
-export const alertMail = (input: { to: string; name: string | null; line: string; baseUrl: string; whatsappUrl?: string }) => playerMail({
+export const alertMail = (input: { to: string; name: string | null; line: string; baseUrl: string }) => playerMail({
   ...input, subject: ALERT_NOTICE_TITLE, lead: `A new opportunity that fits your profile is open: ${input.line}.`, extra: "Open Opportunities to see it.", href: OPPORTUNITIES_HREF, action: "View opportunity",
 });
-export const clubRespondedMail = (input: { to: string; name: string | null; baseUrl: string; whatsappUrl?: string }) => playerMail({
+export const clubRespondedMail = (input: { to: string; name: string | null; baseUrl: string }) => playerMail({
   ...input, subject: CLUB_RESPONDED_TITLE, lead: `${RESPOND_LINE} Choose Interested or Not interested.`, href: REQUESTED_HREF, action: "Answer the club",
 });
-export const reminderMail = (input: { to: string; name: string | null; baseUrl: string; whatsappUrl?: string }) => playerMail({
+export const reminderMail = (input: { to: string; name: string | null; baseUrl: string }) => playerMail({
   ...input, subject: REMINDER_TITLE, lead: REMINDER_LINE, extra: "After the deadline the FXP team closes the request.", href: REQUESTED_HREF, action: "Answer the club",
 });
 
@@ -109,7 +108,7 @@ export async function alertNewOpportunity(deps: ResponseDeps, opportunityId: str
       ]);
       counts.alerts++;
       if (!player.email) continue;
-      if (await mailPlayer(deps, player.submission_id, alertMail({ to: player.email, name: player.name, line, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "opportunity_alert")) {
+      if (await mailPlayer(deps, player.submission_id, alertMail({ to: player.email, name: player.name, line, baseUrl: deps.baseUrl }), "opportunity_alert")) {
         await database.prepare("UPDATE opportunity_alerts SET emailed_at = ? WHERE opportunity_id = ? AND account_id = ?").bind(at, row.id, player.id).run();
         counts.alertEmails++;
       }
@@ -163,7 +162,7 @@ export async function markClubResponded(deps: Partial<ResponseDeps> & { database
   } catch { log("opportunity_club_responded_log_failed"); }
   // Issue #273: a club response lifts the player to stage 3 (In discussions) if they are below it.
   await moveStageAfter({ database, now: () => nowMs }, row.account_id, "club_responded");
-  if (row.email && deps.baseUrl) await mailPlayer(deps, submission, clubRespondedMail({ to: row.email, name: row.name, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "opportunity_club_responded");
+  if (row.email && deps.baseUrl) await mailPlayer(deps, submission, clubRespondedMail({ to: row.email, name: row.name, baseUrl: deps.baseUrl }), "opportunity_club_responded");
   return { ok: true, deadlineAt };
 }
 
@@ -241,7 +240,7 @@ export async function runOpportunityJobs(deps: ResponseDeps): Promise<Opportunit
             notice(database, `opportunity-reminder:${row.request_id}`, row.account_id, "opportunity_request", REMINDER_TITLE, REMINDER_LINE, REQUESTED_HREF, at),
             ...(submission ? [planEvent(database, submission, at, "opportunity_response_reminder", null, { requestId: row.request_id, deadlineAt: row.deadline_at, channels: ["in_app", "email"] })] : []),
           ]);
-          if (row.email) await mailPlayer(deps, submission, reminderMail({ to: row.email, name: row.name, baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "opportunity_response_reminder");
+          if (row.email) await mailPlayer(deps, submission, reminderMail({ to: row.email, name: row.name, baseUrl: deps.baseUrl }), "opportunity_response_reminder");
         }
       }
       if (nowMs >= deadlineMs) {

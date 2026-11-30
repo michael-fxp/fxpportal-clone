@@ -1,0 +1,102 @@
+/**
+ * Issue #337: every email the portal sends, with sample data, once per variant. `scripts/mail-preview.ts` writes them as HTML files and `tests/mail-text-parity.test.ts` checks each
+ * one (plain-text parity, no WhatsApp link, the support line). Pure: no env file, no database, no network; http://localhost:3000 links only. `design` is the email number in
+ * docs/7-general-references/FXP Emails Black Card Preview (1).html, or null for an email the design does not show (Black Card look, today's words).
+ */
+import { approvalMail } from "../src/lib/approval-notice";
+import type { Mail } from "../src/lib/approval-notice";
+import { cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
+import { emailButton, emailLayout, emailParagraph, emailRows } from "../src/lib/email-layout";
+import { onboardReminderMail } from "../src/lib/onboard-by";
+import { withDefaults } from "../src/lib/onboarding";
+import { PARTNER_INVITE_HOURS, PARTNER_INVITE_INTRO, PARTNER_INVITE_PREHEADER, PARTNER_INVITE_SUBJECT } from "../src/lib/partner-portal";
+import { paymentLinkMail } from "../src/lib/payment-link";
+import {
+  PARENT_INVITE_INTRO, PARENT_PACK_LINE, SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, packageUpgradedMail, payerReminderMail,
+  proofRejectedMail, reviewerAlertMail, staffFlagMail, welcomePackMail, youreInMail,
+} from "../src/lib/payment-flow-mail";
+import { NEW_FLOW_INVITE_HOURS, PARENT_INVITE_SUBJECT, playerInviteMail } from "../src/lib/player-invite-mail";
+import { staffAuthMail } from "../src/lib/staff-auth-mail";
+import { checkinMail } from "../src/server/checkins";
+import { unreadMessageMail } from "../src/server/messages";
+import { alertMail, clubRespondedMail, reminderMail } from "../src/server/opportunity-responses";
+
+export const BASE = "http://localhost:3000";
+const token = "0123456789abcdef".repeat(4);
+const pay = `${BASE}/pay/${token}`, invite = `${BASE}/accept-invite?token=${token}`, pdf = `${BASE}/api/welcome-pdf/sample.pdf`, review = `${BASE}/approvals/11111111-2222-3333-4444-555555555555`;
+const answers = withDefaults({ firstName: "Ana", lastName: "Silva", program: "Two Window", currency: "EUR", totalPrice: "2500", amountPaid: "2300" });
+const notice = { submissionId: "11111111-2222-3333-4444-555555555555", answers, closer: "Casey", resubmitted: false, baseUrl: BASE };
+const letter = {
+  playerName: "Ana Silva", firstName: "Ana", package: "two_window", windows: "Summer 2027 and January 2028", offerExpiresOn: "2026-11-30", deadlineOn: "2026-11-30", reference: "FXP-TRGYT4",
+  paymentOption: "full", btPriceMinor: 250000, standardPriceMinor: 263000, savingMinor: 13000, splitFirstMinor: null, splitSecondMinor: null, splitDueDate: null, firstFundsOn: null, baseUrl: BASE,
+};
+const reminder = { playerName: "Ana Silva", amount: "€2,500.00", date: "2026-11-30", baseUrl: BASE, reference: "FXP-TRGYT4", program: "Two Window" };
+const invoiceFile = { filename: "FXP-invoice-INV-000123.pdf", content: "" };
+
+export type MailSample = { file: string; design: string | null; to: "player" | "payer" | "parent" | "partner" | "staff"; mail: Omit<Mail, "to"> & { to?: string } };
+
+export const MAIL_SAMPLES: MailSample[] = [
+  { file: "01-acceptance-letter.html", design: "01", to: "player", mail: letterMail({ ...letter, to: "ana@example.test", copy: false, setPasswordUrl: invite }) },
+  { file: "02-acceptance-letter-split.html", design: "02", to: "player", mail: letterMail({ ...letter, paymentOption: "split", splitFirstMinor: 160000, splitSecondMinor: 100000, splitDueDate: "2026-12-28", to: "ana@example.test", copy: false, setPasswordUrl: invite }) },
+  { file: "02-acceptance-letter-custom.html", design: "02", to: "player", mail: letterMail({ ...letter, paymentOption: "custom", schedule: [{ amountMinor: 100000, dueOn: "2026-11-30" }, { amountMinor: 80000, dueOn: "2026-12-30" }, { amountMinor: 70000, dueOn: "2027-01-30" }], to: "ana@example.test", copy: false, setPasswordUrl: invite }) },
+  { file: "03-acceptance-letter-active.html", design: "03", to: "player", mail: letterMail({ ...letter, to: "ana@example.test", copy: false }) },
+  { file: "04-acceptance-letter-parent.html", design: "04", to: "parent", mail: letterMail({ ...letter, to: "pat@example.test", copy: false, parent: true, setPasswordUrl: invite }) },
+  { file: "05-acceptance-letter-payer.html", design: "05", to: "payer", mail: letterMail({ ...letter, to: "payer@example.test", copy: true }) },
+  { file: "06-player-invite.html", design: "06", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, contact: "help@futxperform.example" }) },
+  { file: "07-player-invite-guide.html", design: "07", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, welcomePdfUrl: pdf, contact: "help@futxperform.example" }) },
+  { file: "08-set-password.html", design: "08", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, newFlow: true, hours: NEW_FLOW_INVITE_HOURS, intro: SETUP_INVITE_INTRO }) },
+  { file: "09-payment-link.html", design: "09", to: "payer", mail: paymentLinkMail({ to: "payer@example.test", firstName: "Ana", link: pay }) },
+  { file: "10-reminder-payer.html", design: "10", to: "payer", mail: payerReminderMail({ ...reminder, to: "payer@example.test", kind: "3d", payer: true }) },
+  { file: "10-reminder-player.html", design: "10", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "1d", payer: false }) },
+  { file: "11-proof-rejected.html", design: "11", to: "player", mail: proofRejectedMail({ to: "ana@example.test", playerName: "Ana Silva", reason: "The amount on the proof does not match your payment.", baseUrl: BASE }) },
+  { file: "12-invoice.html", design: "12", to: "player", mail: invoiceMail({ to: "ana@example.test", name: "Ana Silva", invoiceNumber: "INV-000123", amount: "€2,500.00", baseUrl: BASE, attachment: invoiceFile }) },
+  { file: "13-card-link-request.html", design: "13", to: "player", mail: cardLinkMail({ to: "ana@example.test", playerName: "Ana Silva", price: "€2,625.00", invoiceUrl: "https://shop.example/invoice", baseUrl: BASE, requested: true, program: "Two Window" }) },
+  { file: "13-card-link-issued.html", design: "13", to: "player", mail: cardLinkMail({ to: "ana@example.test", playerName: "Ana Silva", price: "€2,625.00", invoiceUrl: "https://shop.example/invoice", baseUrl: BASE, requested: false, program: "Two Window" }) },
+  { file: "14-card-declined.html", design: "14", to: "player", mail: cardDeclinedMail({ to: "ana@example.test", playerName: "Ana Silva", reason: "Card payments are only available in some cases, and bank transfer is the best option for your country.", baseUrl: BASE }) },
+  { file: "15-card-returned.html", design: "15", to: "player", mail: cardReturnedMail({ to: "ana@example.test", playerName: "Ana Silva", baseUrl: BASE }) },
+  { file: "16-youre-in.html", design: "16", to: "player", mail: youreInMail({ to: "ana@example.test", playerName: "Ana Silva", copy: false, baseUrl: BASE, packAttached: true, program: "Two Window", reference: "FXP-TRGYT4" }) },
+  { file: "17-youre-in-parent.html", design: "17", to: "parent", mail: youreInMail({ to: "pat@example.test", playerName: "Ana Silva", copy: false, parent: true, packAttached: true, baseUrl: BASE, program: "Two Window" }) },
+  { file: "18-youre-in-payer.html", design: "18", to: "payer", mail: youreInMail({ to: "payer@example.test", playerName: "Ana Silva", copy: true, baseUrl: BASE, program: "Two Window", reference: "FXP-TRGYT4" }) },
+  { file: "19-cv-ready.html", design: "19", to: "player", mail: cvReadyMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
+  { file: "24-offer-ends-soon.html", design: "24", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "expiry", payer: false, today: "2026-11-29", deadline: "Monday 30 November 2026, 18:00 Europe/London" }) },
+  { file: "24-offer-ends-soon-payer.html", design: "24", to: "payer", mail: payerReminderMail({ ...reminder, to: "payer@example.test", kind: "expiry", payer: true, today: "2026-11-30" }) },
+  { file: "29-second-payment-7d.html", design: "29", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "second_7d", payer: false, amount: "€1,000.00", date: "2026-12-28" }) },
+  { file: "29-second-payment-2d-payer.html", design: "29", to: "payer", mail: payerReminderMail({ ...reminder, to: "payer@example.test", kind: "second_2d", payer: true, amount: "€1,000.00", date: "2026-12-28" }) },
+  { file: "29-second-payment-due.html", design: "29", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "second_due", payer: false, amount: "€1,000.00", date: "2026-12-28" }) },
+  { file: "31-approval-new.html", design: "31", to: "staff", mail: approvalMail(notice) },
+  { file: "32-approval-corrected.html", design: "32", to: "staff", mail: approvalMail({ ...notice, resubmitted: true }) },
+  { file: "33-staff-invite.html", design: "33", to: "staff", mail: staffAuthMail({ kind: "invite", link: `${BASE}/accept-invite?token=${token}` }) },
+  { file: "34-staff-reset.html", design: "34", to: "staff", mail: staffAuthMail({ kind: "reset", link: `${BASE}/reset-password?token=${token}` }) },
+  // Not in the design: the Black Card look, today's words.
+  { file: "x-parent-set-password.html", design: null, to: "parent", mail: playerInviteMail({ to: "pat@example.test", firstName: "Pat", link: invite, newFlow: true, hours: NEW_FLOW_INVITE_HOURS, intro: PARENT_INVITE_INTRO, subject: PARENT_INVITE_SUBJECT, packNote: `${PARENT_PACK_LINE}.`, contact: "help@futxperform.example" }) },
+  { file: "x-partner-invite.html", design: null, to: "partner", mail: playerInviteMail({ to: "partner@example.test", firstName: "Sam", link: invite, hours: PARTNER_INVITE_HOURS, intro: PARTNER_INVITE_INTRO, subject: PARTNER_INVITE_SUBJECT, preheader: PARTNER_INVITE_PREHEADER, expiry: "This link works once and expires in 7 days. If it has expired, ask the FUTXPERFORM team for a new one." }) },
+  { file: "x-package-upgraded.html", design: null, to: "player", mail: packageUpgradedMail({ to: "ana@example.test", playerName: "Ana Silva", program: "Two Window", price: "€2,500.00", payment: "In full", baseUrl: BASE }) },
+  { file: "x-welcome-pack.html", design: null, to: "player", mail: welcomePackMail({ to: "ana@example.test", playerName: "Ana Silva", parent: false, baseUrl: BASE }) },
+  { file: "x-welcome-pack-parent.html", design: null, to: "parent", mail: welcomePackMail({ to: "pat@example.test", playerName: "Ana Silva", parent: true, baseUrl: BASE }) },
+  { file: "x-cv-failed.html", design: null, to: "player", mail: cvFailedMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
+  { file: "x-onboard-reminder.html", design: null, to: "player", mail: onboardReminderMail({ to: "ana@example.test", playerName: "Ana Silva", days: 2, onboardBy: "2026-12-02", baseUrl: BASE }) },
+  { file: "x-checkin-due.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "due", baseUrl: BASE }) },
+  { file: "x-checkin-missed.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "missed", baseUrl: BASE }) },
+  { file: "x-checkin-final.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: null, kind: "final", baseUrl: BASE }) },
+  { file: "x-opportunity-alert.html", design: null, to: "player", mail: alertMail({ to: "ana@example.test", name: "Ana Silva", line: "Sweden · Division 2: Striker · Trial", baseUrl: BASE }) },
+  { file: "x-opportunity-club-responded.html", design: null, to: "player", mail: clubRespondedMail({ to: "ana@example.test", name: "Ana Silva", baseUrl: BASE }) },
+  { file: "x-opportunity-reminder.html", design: null, to: "player", mail: reminderMail({ to: "ana@example.test", name: "Ana Silva", baseUrl: BASE }) },
+  { file: "x-unread-message.html", design: null, to: "player", mail: unreadMessageMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
+  ...(["proof", "split", "card", "due_date"] as const).map(kind => ({ file: `x-reviewer-${kind}.html`, design: null, to: "staff" as const, mail: reviewerAlertMail({ to: "jaden@example.test", kind, playerName: "Ana Silva", reviewUrl: review, amountMinor: 250000, reason: kind === "card" || kind === "due_date" ? "Salary date" : undefined, seq: kind === "proof" ? 2 : undefined }) })),
+  ...(["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const).map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: review, expiry: kind === "closer" ? { date: "2026-11-30", today: "2026-11-29" } : undefined }) })),
+  // Hostile values: a name with line breaks and markup, escaped in the body and on one line in the subject.
+  { file: "z-hostile-letter.html", design: "01", to: "player", mail: letterMail({ ...letter, playerName: "<b>Ana</b>\r\nBcc: x@y.test", firstName: "<b>Ana</b>\u2028Bcc: x@y.test", to: "ana@example.test", copy: false, setPasswordUrl: invite }) },
+  { file: "z-hostile-approval.html", design: "31", to: "staff", mail: approvalMail({ ...notice, answers: withDefaults({ firstName: "<img src=x onerror=alert(1)>", lastName: `O'Neil & "Sons"\nBcc: x@y.test`, program: "Two Window", currency: "", totalPrice: "", amountPaid: "" }), closer: `<script>alert("x")</script> Casey` }) },
+];
+
+/** The shared template for GHL (issue #177; issue #337: the Black Card): production image address, GHL merge fields, one example of each block. Replace the example text and fields per message. */
+export const PRODUCTION = "https://portal-production.futxperform1.workers.dev";
+export const ghlTemplate = () => emailLayout({
+  preheader: "{{contact.first_name}}, your FUTXPERFORM place is waiting.", logoUrl: `${PRODUCTION}/email/futxperform-logo.png`, label: "Payment reminder",
+  headline: "{{contact.first_name}}, your place is waiting.",
+  blocks: [
+    emailParagraph("A short paragraph with the one thing the player should do next."),
+    emailButton(`${PRODUCTION}/login`, "Open your portal"),
+    emailRows([["Program", "{{contact.program}}"], ["Place held until", "{{contact.offer_deadline}}", true]]),
+  ],
+});

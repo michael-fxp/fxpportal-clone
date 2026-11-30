@@ -19,8 +19,8 @@ const image = (name: string, alt: string, caption?: string) => shot(ID, name, al
 const hours = (value: number) => `${value} hours`;
 
 /** The subject of the review email. It ends with the name of the player (see `approvalMail`). */
-export const APPROVAL_SUBJECT_NEW = "New registration awaiting approval: <player name>";
-export const APPROVAL_SUBJECT_CORRECTED = "Corrected registration awaiting approval: <player name>";
+export const APPROVAL_SUBJECT_NEW = "New registration to review: <player name>";
+export const APPROVAL_SUBJECT_CORRECTED = "Corrected registration to review: <player name>";
 
 export const onboardingManual: Manual = {
   id: ID,

@@ -16,7 +16,6 @@ import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
 import { TEST_PACK, seedWelcomePack } from "./welcome-pack-fixtures";
 import { WELCOME_PACK_FILE_NAME, welcomePackKey } from "../src/lib/welcome-pack";
-import { PLAYER_PACK_LINE } from "../src/lib/payment-flow-mail";
 import { receiptFile } from "./onboarding-fixtures";
 import { TERMS_VERSION } from "../src/lib/payment-plan";
 
@@ -110,7 +109,7 @@ test("issue #307: with a readable pack the player's You're in carries it as FUTX
     assert.equal(player.length, 1, "the player is not sent twice");
     assert.deepEqual(player[0]!.attachments?.map(file => file.filename), [WELCOME_PACK_FILE_NAME]);
     assert.equal(Buffer.from(player[0]!.attachments![0]!.content, "base64").toString("latin1"), Buffer.from(TEST_PACK).toString("latin1"));
-    assert.ok(player[0]!.text.includes(PLAYER_PACK_LINE)); assert.doesNotMatch(player[0]!.text, /\/welcome\//, "no pack link");
+    assert.ok(player[0]!.text.includes("Your Welcome Pack is attached.")); assert.doesNotMatch(player[0]!.text, /\/welcome\//, "no pack link");
     assert.equal(payer.length, 1); assert.equal(payer[0]!.attachments, undefined); assert.doesNotMatch(payer[0]!.text, /Welcome Pack|\/welcome\//);
     const evidence = (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'email_sent' AND json_extract(detail_json, '$.template') = 'youre_in'").bind(id).first<{ detail_json: string }>())!;
     assert.deepEqual((JSON.parse(evidence.detail_json) as { attachments: string[] }).attachments, [WELCOME_PACK_FILE_NAME], "the evidence log names the attachment");

@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EXPORT_RATE_LIMIT, PRIVACY_DRAFT_HEADING, PRIVACY_POLICY, PRIVACY_VERSION, anonymisedEmail, playerAnswers, privacyContact, receiptNames } from "../src/lib/privacy";
 import { RETENTION_RULES, retentionDue, retentionRule } from "../src/lib/retention";
-import { emailLayout, emailLogoUrl, brandEmailLayout, emailPrivacyUrl, emailParagraph } from "../src/lib/email-layout";
+import { emailLayout, emailLogoUrl, emailPrivacyUrl, emailParagraph } from "../src/lib/email-layout";
 import { breadcrumbsFor, buildNav } from "../src/lib/nav";
 import { anonymiseRoute, deletionRequestRoute, exportPlayerData, exportRoute, listDeletionRequests, personalPrefixes } from "../src/server/privacy";
 import { handleOnboarding } from "../src/server/onboarding";
@@ -100,10 +100,10 @@ test("retention: every period but On hold is to confirm, and a to-confirm rule i
   assert.equal(retentionDue({ days: 180 }, "2026-11-01T00:00:00Z", NOW), false);
 });
 
-test("every email footer links the Privacy Policy on the portal's origin; the plain layout keeps its brand line", () => {
+test("every email footer links the Privacy Policy on the portal's origin, the staff card too", () => {
   const logoUrl = emailLogoUrl("https://portal.example/pay/abc");
   assert.equal(emailPrivacyUrl(logoUrl), "https://portal.example/privacy");
-  for (const html of [emailLayout({ preheader: "p", logoUrl, blocks: [emailParagraph("Hi")] }), brandEmailLayout({ preheader: "p", logoUrl, headline: "Hi", blocks: [] })]) {
+  for (const html of [emailLayout({ preheader: "p", logoUrl, headline: "Hi", blocks: [emailParagraph("Hi")] }), emailLayout({ preheader: "p", logoUrl, headline: "Hi", blocks: [], staff: true })]) {
     assert.match(html, /<a href="https:\/\/portal\.example\/privacy"[^>]*>Privacy Policy<\/a>/);
   }
   assert.equal(emailPrivacyUrl("not a url"), null);

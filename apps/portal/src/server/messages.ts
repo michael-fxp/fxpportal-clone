@@ -3,7 +3,7 @@ import {
   parseAudience, playerNoticeTitle, staffNoticeTitle, staffThreadHref,
 } from "@/lib/messages";
 import type { Audience, Viewer } from "@/lib/messages";
-import { brandButton, brandEmailLayout, brandParagraph, emailLogoUrl } from "@/lib/email-layout";
+import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import type { Mail } from "@/lib/approval-notice";
 import { requireSameOrigin } from "./security";
 
@@ -230,15 +230,15 @@ export async function listAnnouncements(database: D1Database): Promise<Announcem
 
 /* ---------- The unread email ---------- */
 
-export type MessageMailDeps = MessageDeps & { mailer?: (mail: Mail) => Promise<void>; baseUrl: string; whatsappUrl?: string };
+export type MessageMailDeps = MessageDeps & { mailer?: (mail: Mail) => Promise<void>; baseUrl: string };
 export const UNREAD_MAIL_SUBJECT = "You have a new message from the FXP team";
 /** The email names no message text: the player signs in to read it. */
-export function unreadMessageMail(input: { to: string; firstName: string; baseUrl: string; whatsappUrl?: string }): Mail {
+export function unreadMessageMail(input: { to: string; firstName: string; baseUrl: string }): Mail {
   const link = new URL(PLAYER_MESSAGES_HREF, input.baseUrl).href;
   const lead = "The FXP team sent you a message in the portal. Sign in to read it and reply.";
-  const html = brandEmailLayout({ preheader: UNREAD_MAIL_SUBJECT, logoUrl: emailLogoUrl(link), headline: input.firstName ? `Hi ${input.firstName}` : UNREAD_MAIL_SUBJECT, whatsappUrl: input.whatsappUrl,
-    blocks: [brandParagraph(lead), brandButton(link, "Open messages")] });
-  return { to: input.to, subject: UNREAD_MAIL_SUBJECT, html, text: [lead, `Open messages: ${link}`].join("\n\n") };
+  const first = input.firstName.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
+  return { to: input.to, subject: UNREAD_MAIL_SUBJECT, ...renderEmail({ preheader: UNREAD_MAIL_SUBJECT, logoUrl: emailLogoUrl(link), headline: first ? `Hi ${first}` : UNREAD_MAIL_SUBJECT,
+    blocks: [emailParagraph(lead), emailButton(link, "Open messages")] }) };
 }
 
 /**
@@ -260,7 +260,7 @@ export async function runMessageEmails(deps: MessageMailDeps): Promise<{ message
       AND (player_emailed_at IS NULL OR player_emailed_at <= ?3)`).bind(at, row.id, hourAgo).run();
     if (claimed.meta.changes !== 1) continue;
     try {
-      await deps.mailer(unreadMessageMail({ to: row.email, firstName: row.name?.trim().split(/\s+/)[0] ?? "", baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }));
+      await deps.mailer(unreadMessageMail({ to: row.email, firstName: row.name?.trim().split(/\s+/)[0] ?? "", baseUrl: deps.baseUrl }));
       sent++;
     } catch { log("message_email_failed"); }
   }

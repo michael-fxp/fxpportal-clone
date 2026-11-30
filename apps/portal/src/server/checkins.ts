@@ -4,7 +4,7 @@ import {
 } from "@/lib/checkins";
 import type { AnswerErrors, CheckinAnswers, CheckinOutcome, CheckinState } from "@/lib/checkins";
 import { todayIn } from "@/lib/payment-plan";
-import { brandButton, brandEmailLayout, brandParagraph, emailLogoUrl } from "@/lib/email-layout";
+import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import { mailAllowed } from "@/lib/mail-guard";
 import type { Mail } from "@/lib/approval-notice";
 import type { OneThing } from "@/lib/player-stage";
@@ -33,7 +33,7 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const DAY = 86_400_000;
 const nowOf = (deps: { now?: () => number }) => (deps.now ?? Date.now)();
 
-export type CheckinDeps = Pick<FlowDeps, "database" | "mailer" | "environment" | "testRecipients" | "baseUrl" | "zone" | "whatsappUrl" | "now" | "newId">;
+export type CheckinDeps = Pick<FlowDeps, "database" | "mailer" | "environment" | "testRecipients" | "baseUrl" | "zone" | "now" | "newId">;
 
 /* ---------- Reads ---------- */
 
@@ -80,12 +80,11 @@ const notice = (database: D1Database, id: string, accountId: string, kind: strin
 /* ---------- The emails (the shared player layout) ---------- */
 
 const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] ?? "";
-export function checkinMail(input: { to: string; name: string | null; kind: "due" | "missed" | "final"; baseUrl: string; whatsappUrl?: string }): Mail {
+export function checkinMail(input: { to: string; name: string | null; kind: "due" | "missed" | "final"; baseUrl: string }): Mail {
   const words = { due: [DUE_TITLE, DUE_LINE], missed: [MISSED_TITLE, `You have not sent your check-in yet. ${MISSED_LINE} You can still send it now.`], final: [FINAL_TITLE, FINAL_LINE] }[input.kind];
   const [subject, lead] = words, link = new URL(CHECKIN_HREF, input.baseUrl || "http://localhost").href, first = firstName(input.name);
-  const html = brandEmailLayout({ preheader: subject, logoUrl: emailLogoUrl(link), headline: first ? `Hi ${first}` : subject, line: first ? subject : undefined,
-    whatsappUrl: input.whatsappUrl, blocks: [brandParagraph(lead), brandButton(link, CHECKIN_ACTION)] });
-  return { to: input.to, subject, html, text: [lead, `${CHECKIN_ACTION}: ${link}`].join("\n\n") };
+  return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(link), headline: first ? `Hi ${first}` : subject,
+    blocks: [...(first ? [emailParagraph(subject)] : []), emailParagraph(lead), emailButton(link, CHECKIN_ACTION)] }) };
 }
 
 /** One player email, logged on the registration (`sendLoggedResult`, with the mail guard). Never throws. */
@@ -134,7 +133,7 @@ export async function runCheckinJobs(deps: CheckinDeps): Promise<CheckinJobCount
         event(database, { accountId: row.id, checkinId: id, kind: "sent", at, detail: { channels: ["in_app", "email"] } }),
       ]);
       counts.checkinsSent++;
-      if (row.email && await mailPlayer(deps, row.submission_id, checkinMail({ to: row.email, name: row.name, kind: "due", baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "checkin_due") === "sent") counts.checkinEmails++;
+      if (row.email && await mailPlayer(deps, row.submission_id, checkinMail({ to: row.email, name: row.name, kind: "due", baseUrl: deps.baseUrl }), "checkin_due") === "sent") counts.checkinEmails++;
     } catch { log("checkin_cycle_failed"); }
   }
 
@@ -158,7 +157,7 @@ export async function runCheckinJobs(deps: CheckinDeps): Promise<CheckinJobCount
         event(database, { accountId: open.account_id, checkinId: open.id, kind: "reminded", at, detail: { channels: ["in_app", "email"] } }),
       ]);
       counts.checkinReminders++;
-      if (open.email) await mailPlayer(deps, live.submission_id, checkinMail({ to: open.email, name: open.name, kind: "missed", baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "checkin_missed");
+      if (open.email) await mailPlayer(deps, live.submission_id, checkinMail({ to: open.email, name: open.name, kind: "missed", baseUrl: deps.baseUrl }), "checkin_missed");
     } catch { log("checkin_miss_failed"); }
   }
   return counts;
@@ -295,7 +294,7 @@ export async function sendFinalNotice(deps: CheckinDeps, actor: { id: string }, 
     event(database, { accountId, kind: "final_notice_sent", actorId: actor.id, at, detail: { channels: ["in_app", "email"] } }),
   ]);
   const live = (await database.prepare("SELECT s.id FROM onboarding_submissions s WHERE s.player_account_id = ? AND s.flow_version = 2 ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>())?.id ?? null;
-  const emailStatus = row.email ? await mailPlayer(deps, live, checkinMail({ to: row.email, name: row.name, kind: "final", baseUrl: deps.baseUrl, whatsappUrl: deps.whatsappUrl }), "checkin_final_notice") : "skipped";
+  const emailStatus = row.email ? await mailPlayer(deps, live, checkinMail({ to: row.email, name: row.name, kind: "final", baseUrl: deps.baseUrl }), "checkin_final_notice") : "skipped";
   await database.prepare("UPDATE checkin_final_notices SET email_status = ? WHERE id = ?").bind(emailStatus, id).run();
   return { ok: true, emailStatus };
 }

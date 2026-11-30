@@ -1,8 +1,9 @@
 import type { Mail } from "./approval-notice";
-import { bodyLine, brandButton, brandEmailLayout, brandLink, brandNote, brandParagraph, emailButton, emailLayout, emailLogoUrl, emailNote, emailParagraph, emailStepList, emailSummaryCard } from "./email-layout";
+import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, emailSteps, renderEmail } from "./email-layout";
+import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
-import { euro, longDate, packageLabel, priceLine } from "./payment-plan";
-import { NEW_FLOW_EXPIRY_NOTE, SET_PASSWORD_BUTTON } from "./player-invite-mail";
+import { euro, longDate, packageLabel, priceLine, scheduleText, secondDueText } from "./payment-plan";
+import { SET_PASSWORD_BUTTON, SET_PASSWORD_EXPIRY_NOTE } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 
 /**
@@ -37,144 +38,184 @@ export function letterLines(input: LetterInput): string[] {
 }
 
 export const LETTER_SUBJECT = "Your FUTXPERFORM Acceptance Letter";
-export const PARENT_LETTER_SUBJECT = "Your FUTXPERFORM parent login and Acceptance Letter";
 /** Issue #177: the player's own letter subject starts with their first name ("Ana, your FUTXPERFORM Acceptance Letter"); without a name, the plain subject. One line (bodyLine). */
-export const playerLetterSubject = (firstName: string) => { const name = bodyLine(firstName); return name ? `${name}, your FUTXPERFORM Acceptance Letter` : LETTER_SUBJECT; };
-/** Issue #177: the player letter's one button, to the 30-day set-password link (account not active yet) or to sign-in. */
+export const playerLetterSubject = (firstName: string) => { const name = firstWord(firstName); return name ? `${name}, your FUTXPERFORM Acceptance Letter` : LETTER_SUBJECT; };
+/** Issue #337 (designs 04 and 05): the parent's and the payer's letter subject names the player ("Ana's FUTXPERFORM Acceptance Letter"). */
+export const namedLetterSubject = (playerName: string) => { const name = firstWord(playerName); return name ? `${name}'s FUTXPERFORM Acceptance Letter` : LETTER_SUBJECT; };
+/** Issue #177: the player letter's one button, to the 30-day set-password link (account not active yet); issue #337 (design 03): "Sign in to your portal" when it is active. */
 export const OPEN_PORTAL_BUTTON = "Open your portal";
-/** Plan 0109: the line under the set-password button (issue #172: 30 days, then opens sign-in; J5: a new link from the sign-in page). */
-export const LINK_EXPIRY_NOTE = NEW_FLOW_EXPIRY_NOTE;
-/** The first word of a name, for a headline ("Ana Player" to "Ana"). */
+export const SIGN_IN_BUTTON = "Sign in to your portal";
+/** Plan 0109: the line under the set-password button (issue #172: 30 days, then opens sign-in; J5: a new link from the sign-in page). Issue #337: the design wording. */
+export const LINK_EXPIRY_NOTE = SET_PASSWORD_EXPIRY_NOTE;
+/** The first word of a name, on one line, for a headline or a subject ("Ana Player" to "Ana"). */
 export const firstWord = (name: string) => bodyLine(name).split(" ")[0] ?? "";
-/** Issue #177: a first-name headline ("Ana, we could not confirm your payment."), or the words alone, capitalised, without a name. */
+/** A first-name headline ("Ana, we need a new proof of payment."), or the words alone, capitalised, without a name. */
 export function headlineFor(playerName: string, words: string): string {
   const first = firstWord(playerName);
   return first ? `${first}, ${words}.` : `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
+/** The same for a subject (no full stop). */
+const subjectFor = (playerName: string, words: string) => { const first = firstWord(playerName); return first ? `${first}, ${words}` : `${words.charAt(0).toUpperCase()}${words.slice(1)}`; };
+/** "Ana's" for a headline or a sentence about the player; "the player's" without a name. */
+const possessive = (playerName: string) => { const first = firstWord(playerName); return first ? `${first}'s` : "the player's"; };
+const capital = (value: string) => `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
+
 /** Issue #177: the amount of the letter summary, in the offer currency (EUR): the full price, or the first and second payments of a split. */
 export function letterAmount(plan: LetterPlan): string {
   if (plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor) return `${euro(plan.splitFirstMinor)} now, then ${euro(plan.splitSecondMinor)}`;
   return euro(plan.btPriceMinor);
 }
-/** Issue #177: the letter email's summary card. The deadline is the day only, DD/MM/YYYY (the time and zone are in the attached letter). */
-export const letterSummary = (input: LetterInput): [string, string][] => [
-  ["Program", packageLabel(input.package)], ["Window", bodyLine(input.windows)], ["Amount", letterAmount(input)], ["Offer deadline", playerDate(input.deadlineOn ?? input.offerExpiresOn)],
+/** True when the plan is paid in more than one payment (a split or an approved Custom schedule). */
+const paidInParts = (plan: LetterPlan) => !!plan.schedule?.length || (plan.paymentOption === "split" && !!plan.splitFirstMinor && !!plan.splitSecondMinor);
+/**
+ * Issue #337 (designs 01 to 05): the letter email's summary. Program, windows, then the money: "Investment" for one payment, "First payment" and "Second payment" for a split, the
+ * schedule for a Custom plan; then the place-held date (the day only, DD/MM/YYYY; the time and zone are in the attached letter), in gold.
+ */
+export const letterSummary = (input: LetterInput): EmailRow[] => [
+  ["Program", packageLabel(input.package)], ["Windows", bodyLine(input.windows)],
+  ...(input.schedule?.length ? [["Payment plan", scheduleText(input.schedule, playerDate)] as EmailRow]
+    : input.paymentOption === "split" && input.splitFirstMinor && input.splitSecondMinor
+      ? [["First payment", `${euro(input.splitFirstMinor)} now`], ["Second payment", secondDueText({ splitSecondMinor: input.splitSecondMinor, splitDueDate: input.splitDueDate, firstFundsOn: input.firstFundsOn, pickRequired: input.pickRequired }, playerDate)]] as EmailRow[]
+      : [["Investment", `${euro(input.btPriceMinor)} by bank transfer`] as EmailRow]),
+  ["Place held until", playerDate(input.deadlineOn ?? input.offerExpiresOn), true],
 ];
 /**
  * The email that carries the letter PDF. `copy` is the separate payer's copy (never a login button). Plan 0109, Gap 1 (J2): with `setPasswordUrl` it is the ONE setup email, the letter
  * and the login together. Gap 5 (J7): `parent` is the parent's own letter email, with the parent's own link (a "Set your password" button).
- * Issue #177: the brand template. The player's subject starts with their first name; their one button is "Open your portal", to the set-password link, or to sign-in when the account
- * is already active. A summary card: program, window, amount, offer deadline (date only).
+ * Issue #337: designs 01 (full payment), 02 (split), 03 (account already active: "Sign in to your portal"), 04 (parent) and 05 (payer copy).
  */
-export function letterMail(input: LetterInput & { to: string; copy: boolean; baseUrl: string; setPasswordUrl?: string; parent?: boolean; firstName?: string; whatsappUrl?: string }): Mail {
-  const player = bodyLine(input.playerName) || "the player";
+export function letterMail(input: LetterInput & { to: string; copy: boolean; baseUrl: string; setPasswordUrl?: string; parent?: boolean; firstName?: string }): Mail {
   const login = input.copy ? undefined : input.setPasswordUrl;
-  const own = !input.copy && !input.parent;
-  const first = bodyLine(input.firstName ?? "") || firstWord(input.playerName);
-  const lead = input.parent
-    ? `${player}'s Acceptance Letter is attached. You have your own FUTXPERFORM parent login, separate from ${player}'s, to follow their first step.`
-    : input.copy ? `A copy of ${player}'s Acceptance Letter is attached. You are listed as the payer.` : "Your Acceptance Letter is attached.";
-  const loginLine = login ? (input.parent ? "Set your password to open your parent page." : "Your login comes with this letter: set your password to open your Player Portal, accept the Terms of Service and complete your payment.") : undefined;
-  const rows = letterSummary(input);
-  const price = priceLine(input);
+  const first = firstWord(input.firstName ?? "") || firstWord(input.playerName);
+  const program = packageLabel(input.package);
   const signIn = new URL("/login", input.baseUrl).href;
-  const headline = own ? (first ? `Congratulations, ${first}.` : "Congratulations.") : `${player}'s Acceptance Letter`;
-  const line = own ? `You are accepted onto the FUTXPERFORM ${packageLabel(input.package)} Program. ${lead}` : lead;
-  // The player's one button opens the portal (set-password link, else sign-in); the parent's sets their password; the payer's copy has a plain link.
-  const button = own ? { href: login ?? signIn, label: OPEN_PORTAL_BUTTON } : input.parent && login ? { href: login, label: SET_PASSWORD_BUTTON } : undefined;
-  const html = brandEmailLayout({
-    preheader: login ? "Your Acceptance Letter and your FUTXPERFORM login." : "Your Acceptance Letter from FUTXPERFORM.", logoUrl: emailLogoUrl(signIn), headline, line, whatsappUrl: input.whatsappUrl,
-    blocks: [...(loginLine ? [brandParagraph(loginLine)] : []), ...(button ? [brandButton(button.href, button.label)] : []), ...(login ? [brandNote(LINK_EXPIRY_NOTE)] : []),
-      emailSummaryCard(rows, "Your offer"), brandNote(price), ...(button ? [] : [brandLink(signIn, "Open the FUTXPERFORM portal")])],
-  });
-  const text = [...(own ? [headline, line] : [lead]), ...(loginLine ? [loginLine] : []), ...(button ? [`${button.label}: ${button.href}`] : []), ...(login ? [LINK_EXPIRY_NOTE] : []),
-    ...rows.map(([label, value]) => `${label}: ${value}`), price, ...(button ? [] : [`Open the FUTXPERFORM portal: ${signIn}`])].join("\n\n");
-  return { to: input.to, subject: input.parent ? PARENT_LETTER_SUBJECT : input.copy ? `${LETTER_SUBJECT} (copy)` : playerLetterSubject(first), html, text };
+  const rows = emailRows(letterSummary(input));
+  const note = login ? [emailNote(LINK_EXPIRY_NOTE)] : [];
+  if (input.parent) {
+    const player = firstWord(input.playerName) || "Your child";
+    const blocks = [
+      emailParagraph(`${player} has been accepted onto the FUTXPERFORM ${program} Program. Their Acceptance Letter is attached.`),
+      ...(login ? [emailParagraph(`You have your own parent login, separate from ${possessive(input.playerName)}. Set your password to see payments, progress and each step of the program.`), emailButton(login, SET_PASSWORD_BUTTON)] : [emailButton(signIn, SIGN_IN_BUTTON)]),
+      ...note, rows,
+    ];
+    return { to: input.to, subject: namedLetterSubject(input.playerName), ...renderEmail({ preheader: "Your parent login is ready.", logoUrl: emailLogoUrl(signIn), label: LETTER_LABEL, headline: `${player} has been accepted.`, blocks }) };
+  }
+  if (input.copy) {
+    const player = bodyLine(input.playerName) || "The player";
+    const blocks = [
+      emailParagraph(`${player} has been accepted onto the FUTXPERFORM ${program} Program, and you're listed as the person paying. A copy of the Acceptance Letter is attached.`),
+      emailParagraph("The payment screen shows the amount, our bank details and the reference to use."),
+      emailButton(signIn, "Open the payment screen"), rows,
+    ];
+    return { to: input.to, subject: namedLetterSubject(input.playerName), ...renderEmail({ preheader: "You are listed as the payer.", logoUrl: emailLogoUrl(signIn), label: LETTER_LABEL, headline: "You're listed as the payer.", blocks }) };
+  }
+  const pay = paidInParts(input) ? "make your first payment" : "complete your payment";
+  const blocks = [
+    emailParagraph(`After your strategy call, we've accepted you onto the FUTXPERFORM ${program} Program. Not every player we speak to gets this letter.`),
+    emailParagraph(login ? `Your Acceptance Letter is attached. Open your Player Portal, set your password and ${pay} to secure your place.` : `Your Acceptance Letter is attached. Sign in to your Player Portal and ${pay} to secure your place.`),
+    login ? emailButton(login, OPEN_PORTAL_BUTTON) : emailButton(signIn, SIGN_IN_BUTTON),
+    ...note, rows,
+  ];
+  return { to: input.to, subject: playerLetterSubject(first), ...renderEmail({ preheader: "You have been accepted. Your letter is attached.", logoUrl: emailLogoUrl(signIn), label: LETTER_LABEL, headline: first ? `${first}, you've been accepted.` : "You've been accepted.", blocks }) };
 }
+const LETTER_LABEL = "Letter of acceptance";
 
 /** The invitation lead for a new-flow player: the account exists before any payment, so it must not say "approved". */
-export const SETUP_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your Player Portal, accept the Terms of Service and complete your payment.";
+export const SETUP_INVITE_INTRO = "Set your password to open your Player Portal and complete your payment.";
 /** Plan 0109, Gap 5: the lead of a parent's set-password email (their own login, never the player's). */
 export const PARENT_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your own parent login and follow your child's first step.";
 
-export const YOURE_IN_SUBJECT = "You're in: welcome to FUTXPERFORM";
-/** Issue #177: the player's welcome line and their one button, to the portal home where the profile starts (no named manager). */
+/** Issue #337 (design 16): "Ana, you're in"; without a name, "You're in". */
+export const YOURE_IN_SUBJECT = "You're in";
+/** Issue #177: the player's welcome line on the You're in screen (components/youre-in.tsx). */
 export const YOURE_IN_WELCOME = "We received your payment. Welcome to FUTXPERFORM.";
 export const START_PROFILE_BUTTON = "Start your profile";
 export const START_PROFILE_PATH = "/player/home";
-/** Issue #177: what happens in the next 2 business days (draft wording, to be confirmed). */
+/** Issue #177: what happens in the next 2 business days, on the You're in screen (components/youre-in.tsx). */
 export const NEXT_TWO_DAYS_TITLE = "Your next 2 business days";
 export const NEXT_TWO_DAYS: readonly string[] = [
   "Our team opens your player file and starts work on your program.",
   "Start your profile in the portal: your CV details first, then your highlight video.",
   "If we need anything from you, we message you on WhatsApp.",
 ];
+/** Issue #337 (design 16): what to do now, in the You're in email. */
+export const YOURE_IN_STEPS: readonly string[] = [
+  "Fill in your CV details in your portal.",
+  "Upload your footage for your highlight video. Watch the short filming guide first.",
+  "Check your portal Messages. That is where we contact you.",
+];
 export const PARENT_PACK_LINE = "Your child's Welcome Pack is attached";
 export const PLAYER_PACK_LINE = "Your Welcome Pack is attached: read it before your first week.";
 /**
- * "You're in" at Funds received. `copy` is the separate payer's copy: no Welcome Pack and no link (issue #307). `parent` is the parent's version (Gap 7). Issue #307: the pack is
- * ATTACHED by the caller to the player's and the parent's emails (`packAttached`: the body says so); no email carries a pack link. Issue #177: the player's own email is the
- * welcome line, the next 2 business days and a "Start your profile" button; WhatsApp support is in the footer.
+ * "You're in" at Funds received. `copy` is the separate payer's copy: no Welcome Pack (issue #307). `parent` is the parent's version (Gap 7). Issue #307: the pack is ATTACHED by the
+ * caller to the player's and the parent's emails (`packAttached`: the body says so); no email carries a pack link. Issue #337: designs 16 (player), 17 (parent) and 18 (payer);
+ * `program` and `reference` fill the summary when the caller has them.
  */
-export function youreInMail(input: { to: string; playerName: string; copy: boolean; baseUrl: string; packAttached?: boolean; parent?: boolean; whatsappUrl?: string }): Mail {
-  const name = bodyLine(input.playerName) || "there";
-  const whatsappUrl = input.whatsappUrl;
+export function youreInMail(input: { to: string; playerName: string; copy: boolean; baseUrl: string; packAttached?: boolean; parent?: boolean; program?: string; reference?: string }): Mail {
+  const first = firstWord(input.playerName), label = "Payment received";
+  const program: EmailRow[] = input.program ? [["Program", input.program]] : [], reference: EmailRow[] = input.reference ? [["Reference", input.reference]] : [];
   if (input.parent) {
-    const lead = `We received the payment for ${name}. ${name} is in, and the team starts work now.`;
-    const pack = input.packAttached ? [`${PARENT_PACK_LINE}. Its steps are ${name}'s steps, so you can follow along.`] : [];
+    const name = first || "Your child";
     const page = new URL("/parent", input.baseUrl).href;
-    const html = brandEmailLayout({ preheader: "You're in. The team starts work now.", logoUrl: emailLogoUrl(page), headline: `${name} is in.`, line: lead, whatsappUrl, blocks: [...pack.map(line => brandParagraph(line)), brandButton(page, "Open your parent page")] });
-    return { to: input.to, subject: `${YOURE_IN_SUBJECT} (parent)`, html, text: [lead, ...pack, `Open your parent page: ${page}`].join("\n\n") };
+    const blocks = [
+      emailParagraph(`We've received the payment and our team starts work on ${possessive(input.playerName)} program now.${input.packAttached ? " The Welcome Pack is attached so you can follow each step with them." : ""}`),
+      emailParagraph("Your parent page shows payments, progress and status."),
+      emailButton(page, "Open your parent page"), ...(program.length ? [emailRows(program)] : []),
+    ];
+    return { to: input.to, subject: `${name} is in`, ...renderEmail({ preheader: "The payment is confirmed.", logoUrl: emailLogoUrl(page), label, headline: `${name} is in.`, blocks }) };
   }
   if (input.copy) {
-    const lead = `We received the payment for ${name}. ${name} is in, and the team starts work now.`;
-    const next = "The player can sign in to the portal to follow each step.";
+    const full = bodyLine(input.playerName) || "the player";
     const portal = new URL("/login", input.baseUrl).href;
-    const html = brandEmailLayout({ preheader: "You're in. The team starts work now.", logoUrl: emailLogoUrl(portal), headline: `${name} is in.`, line: lead, whatsappUrl, blocks: [brandParagraph(next), brandButton(portal, "Open the portal")] });
-    return { to: input.to, subject: `${YOURE_IN_SUBJECT} (copy)`, html, text: [lead, next, `Open the portal: ${portal}`].join("\n\n") };
+    const blocks = [
+      emailParagraph(`We've received your payment for ${full}, and our team starts work on their program now. ${capital(first || "the player")} can follow each step in their Player Portal.`),
+      emailLink(portal, "Open the portal"),
+      ...(input.program || input.reference ? [emailRows([["Player", full], ...program, ...reference])] : []),
+    ];
+    return { to: input.to, subject: first ? `Payment received for ${first}` : "Payment received", ...renderEmail({ preheader: "Thank you, the payment is confirmed.", logoUrl: emailLogoUrl(portal), label, headline: "Thank you, the payment is confirmed.", blocks }) };
   }
-  const first = firstWord(input.playerName);
-  const headline = first ? `${first}, you're in.` : "You're in.";
   const start = new URL(START_PROFILE_PATH, input.baseUrl).href;
-  const pack = input.packAttached ? [PLAYER_PACK_LINE] : [];
-  const html = brandEmailLayout({
-    preheader: YOURE_IN_WELCOME, logoUrl: emailLogoUrl(start), headline, line: YOURE_IN_WELCOME, whatsappUrl,
-    blocks: [emailStepList(NEXT_TWO_DAYS_TITLE, NEXT_TWO_DAYS), brandButton(start, START_PROFILE_BUTTON), ...pack.map(line => brandParagraph(line))],
-  });
-  const text = [headline, YOURE_IN_WELCOME, `${NEXT_TWO_DAYS_TITLE}:`, ...NEXT_TWO_DAYS.map((item, index) => `${index + 1}. ${item}`), `${START_PROFILE_BUTTON}: ${start}`, ...pack,
-    ...(whatsappUrl ? [`Questions? Message us on WhatsApp: ${whatsappUrl}`] : [])].join("\n\n");
-  return { to: input.to, subject: YOURE_IN_SUBJECT, html, text };
+  const blocks = [
+    emailParagraph("Your payment is confirmed. Over the next 2 working days our team opens your player file and starts work on your program. Here's what to do now."),
+    emailSteps(YOURE_IN_STEPS), emailButton(start, START_PROFILE_BUTTON),
+    ...(input.packAttached ? [emailParagraph("Your Welcome Pack is attached.")] : []),
+    ...(program.length || reference.length ? [emailRows([...program, ...reference])] : []),
+  ];
+  return { to: input.to, subject: subjectFor(input.playerName, "you're in"), ...renderEmail({ preheader: "Your payment is confirmed.", logoUrl: emailLogoUrl(start), label, headline: headlineFor(input.playerName, "you're in"), blocks }) };
 }
 
 export const WELCOME_PACK_SUBJECT = "Your FUTXPERFORM Welcome Pack";
 /**
  * Issue #307: the short Welcome Pack email (the pack ATTACHED by the caller): an admin's Resend to the player or the parent, and a parent who already had a login when they were
- * linked after Funds received (decision D4). No link to the pack.
+ * linked after Funds received (decision D4). No link to the pack. Not in the issue #337 design: the Black Card look, today's words.
  */
-export function welcomePackMail(input: { to: string; playerName: string; parent: boolean; baseUrl: string; whatsappUrl?: string }): Mail {
+export function welcomePackMail(input: { to: string; playerName: string; parent: boolean; baseUrl: string }): Mail {
   const name = bodyLine(input.playerName) || "there", first = firstWord(input.playerName);
   const page = new URL(input.parent ? "/parent" : "/login", input.baseUrl).href;
   const lead = input.parent ? `${PARENT_PACK_LINE}. Its steps are ${name}'s steps, so you can follow along.` : PLAYER_PACK_LINE;
   const button = input.parent ? "Open your parent page" : "Open the portal";
   const headline = input.parent ? `${name}'s Welcome Pack` : first ? `${first}, your Welcome Pack` : "Your Welcome Pack";
-  const html = brandEmailLayout({ preheader: "Your FUTXPERFORM Welcome Pack is attached.", logoUrl: emailLogoUrl(page), headline, line: lead, whatsappUrl: input.whatsappUrl, blocks: [brandButton(page, button)] });
-  return { to: input.to, subject: WELCOME_PACK_SUBJECT, html, text: [headline, lead, `${button}: ${page}`, ...(input.whatsappUrl ? [`Questions? Message us on WhatsApp: ${input.whatsappUrl}`] : [])].join("\n\n") };
+  return { to: input.to, subject: WELCOME_PACK_SUBJECT, ...renderEmail({ preheader: "Your FUTXPERFORM Welcome Pack is attached.", logoUrl: emailLogoUrl(page), headline, blocks: [emailParagraph(lead), emailButton(page, button)] }) };
 }
 
-export const PROOF_REJECTED_SUBJECT = "We could not confirm your payment";
-export function proofRejectedMail(input: { to: string; playerName: string; reason: string; baseUrl: string; whatsappUrl?: string }): Mail {
-  const name = bodyLine(input.playerName) || "there";
-  const lead = `Hi ${name}, we checked the proof of payment you sent and could not confirm it.`;
-  const reason = `Reason: ${bodyLine(input.reason)}`;
-  const next = "Open your payment screen to send a new proof of payment. Contact FXP first about any payment issue.";
+/** Issue #337 (design 11): "Ana, we need a new proof of payment". */
+export const PROOF_REJECTED_SUBJECT = "We need a new proof of payment";
+/** The reviewer's reason as a sentence (a full stop added when it has none). */
+const sentence = (value: string) => { const line = bodyLine(value); return line && !/[.!?]$/.test(line) ? `${line}.` : line; };
+export function proofRejectedMail(input: { to: string; playerName: string; reason: string; baseUrl: string }): Mail {
   const link = new URL("/player/payment", input.baseUrl).href;
-  const html = brandEmailLayout({
-    preheader: "We could not confirm your payment.", logoUrl: emailLogoUrl(link), headline: headlineFor(input.playerName, "we could not confirm your payment"), line: "We checked the proof of payment you sent.",
-    whatsappUrl: input.whatsappUrl, blocks: [brandParagraph(reason), brandParagraph(next), brandButton(link, "Open your payment screen")],
-  });
-  return { to: input.to, subject: PROOF_REJECTED_SUBJECT, html, text: [lead, reason, next, `Open your payment screen: ${link}`].join("\n\n") };
+  const reason = sentence(input.reason);
+  const blocks = [
+    emailParagraph(`We checked the proof you sent and couldn't confirm your payment.${reason ? ` ${reason}` : ""}`),
+    emailParagraph(`Upload a new proof in your portal. If anything about your payment looks wrong, email ${EMAIL_SUPPORT_ADDRESS} before contacting your bank.`),
+    emailButton(link, "Open your payment screen"),
+  ];
+  return { to: input.to, subject: subjectFor(input.playerName, "we need a new proof of payment"), ...renderEmail({ preheader: "We could not confirm your payment.", logoUrl: emailLogoUrl(link), label: "Payment check", headline: headlineFor(input.playerName, "we need a new proof of payment"), blocks }) };
 }
-/** Alerts to the funds reviewers (item 16): a proof to check, a split to approve, a card request to review (plan 2). No amount, reference or file name in the subject. */
+/**
+ * Alerts to the funds reviewers (item 16): a proof to check, a split to approve, a card request to review (plan 2). No amount, reference or file name in the subject. Not in the
+ * issue #337 design: the staff Black Card (no sign-off, no support line), today's words, the subject as the headline.
+ */
 export function reviewerAlertMail(input: { to: string; kind: "proof" | "split" | "card" | "due_date"; playerName: string; reviewUrl: string; amountMinor?: number; reason?: string; seq?: number }): Mail {
   const name = bodyLine(input.playerName) || "A player";
   const subject = input.kind === "proof" ? `${(input.seq ?? 1) > 2 ? `Instalment ${input.seq} proof` : input.seq === 2 ? "Second payment proof" : "Proof of payment"} to check: ${name}` : input.kind === "split" ? `Split to approve: ${name}` : input.kind === "due_date" ? `Payment date change to review: ${name}` : `Card request to review: ${name}`;
@@ -185,85 +226,98 @@ export function reviewerAlertMail(input: { to: string; kind: "proof" | "split" |
     : `${name} has an open card request from before card payment stopped being available on request${input.reason ? ` (reason: ${bodyLine(input.reason)})` : ""}. Decline it with a reason, or approve it with a Shopify invoice link if the team agreed to it.`;
   const label = input.kind === "proof" ? "Check the proof" : input.kind === "split" ? "Review the split" : input.kind === "due_date" ? "Review the date change" : "Review the card request";
   const note = input.kind === "card" ? "Target: act within 12 hours." : "Target: a check within 24 hours.";
-  const html = emailLayout({ preheader: lead, logoUrl: emailLogoUrl(input.reviewUrl), blocks: [emailParagraph(lead), emailButton(input.reviewUrl, label), emailNote(note)] });
-  return { to: input.to, subject, html, text: [lead, `${label}: ${input.reviewUrl}`, note].join("\n\n") };
+  return { to: input.to, subject, ...renderEmail({ preheader: lead, logoUrl: emailLogoUrl(input.reviewUrl), headline: subject, staff: true, blocks: [emailParagraph(lead), emailButton(input.reviewUrl, label), emailNote(note)] }) };
 }
 
 /*
  * Card mails to the player (plan 2; issue #180: no card on request, a funds reviewer may issue a card link). These are card screens under the wording rule: they may name card, never
  * "extra" or "5% more". The price is the card price of the link: a staff-issued link's own price, or the standard price of an older request. Never how it was worked out.
+ * Issue #337: designs 13, 14 and 15.
  */
-export const CARD_LINK_SUBJECT = "Your card payment link";
+export const CARD_LINK_SUBJECT = "Your FUTXPERFORM card payment link";
 export const CARD_DECLINED_SUBJECT = "About your card payment request";
-export const CARD_RETURNED_SUBJECT = "Pay by bank transfer";
-export function cardLinkMail(input: { to: string; playerName: string; price: string; invoiceUrl: string; baseUrl: string; whatsappUrl?: string }): Mail {
-  const name = bodyLine(input.playerName) || "there";
-  const lead = `Hi ${name}, your card payment link is ready. Pay ${input.price} in full through the secure Shopify invoice.`;
-  const next = "We confirm your payment once Shopify shows it, then you're in. The link is also on your payment screen.";
+export const CARD_RETURNED_SUBJECT = "Your payment by bank transfer";
+/** `requested`: the link answers an older player request (design 13 wording); a link a funds reviewer issues without a request says "We've set up". */
+export function cardLinkMail(input: { to: string; playerName: string; price: string; invoiceUrl: string; baseUrl: string; requested: boolean; program?: string }): Mail {
   const screen = new URL("/player/payment", input.baseUrl).href;
-  const html = brandEmailLayout({
-    preheader: "Your card payment link is ready.", logoUrl: emailLogoUrl(screen), headline: headlineFor(input.playerName, "your card payment link is ready"), whatsappUrl: input.whatsappUrl,
-    line: `Pay ${input.price} in full through the secure Shopify invoice.`, blocks: [brandButton(input.invoiceUrl, "Pay by card"), brandParagraph(next), brandLink(screen, "Open your payment screen")],
-  });
-  return { to: input.to, subject: CARD_LINK_SUBJECT, html, text: [lead, `Pay by card: ${input.invoiceUrl}`, next, `Open your payment screen: ${screen}`].join("\n\n") };
+  const blocks = [
+    emailParagraph(`${input.requested ? "You asked to pay by card, so we've set up" : "We've set up"} a secure card payment of ${input.price}. It covers your program in full.`),
+    emailParagraph("We confirm your place as soon as the payment shows. The link is also on your payment screen."),
+    emailButton(input.invoiceUrl, "Pay by card"), emailLink(screen, "Open your payment screen"),
+    emailRows([...(input.program ? [["Program", input.program] as EmailRow] : []), ["Card amount", input.price]]),
+  ];
+  return { to: input.to, subject: CARD_LINK_SUBJECT, ...renderEmail({ preheader: "Pay securely by card.", logoUrl: emailLogoUrl(screen), label: "Card payment", headline: "Your card payment link is ready.", blocks }) };
 }
-export function cardDeclinedMail(input: { to: string; playerName: string; reason: string; baseUrl: string; whatsappUrl?: string }): Mail {
-  const name = bodyLine(input.playerName) || "there";
-  const lead = `Hi ${name}, we cannot offer card payment for your program this time.`;
-  const reason = `Reason: ${bodyLine(input.reason)}`;
-  const next = "Your bank transfer payment screen is open again with your original payment option. Contact FXP first about any payment issue.";
-  const screen = new URL("/player/payment", input.baseUrl).href;
-  const html = brandEmailLayout({
-    preheader: "About your card payment request.", logoUrl: emailLogoUrl(screen), headline: headlineFor(input.playerName, "about your card payment request"), whatsappUrl: input.whatsappUrl,
-    line: "We cannot offer card payment for your program this time.", blocks: [brandParagraph(reason), brandParagraph(next), brandButton(screen, "Open your payment screen")],
-  });
-  return { to: input.to, subject: CARD_DECLINED_SUBJECT, html, text: [lead, reason, next, `Open your payment screen: ${screen}`].join("\n\n") };
+export function cardDeclinedMail(input: { to: string; playerName: string; reason: string; baseUrl: string }): Mail {
+  const screen = new URL("/player/payment", input.baseUrl).href, reason = sentence(input.reason);
+  const blocks = [
+    emailParagraph(`We can't offer card payment for your program this time.${reason ? ` ${reason}` : ""}`),
+    emailParagraph("Your bank transfer payment screen is open again with the same payment option and reference."),
+    emailButton(screen, "Open your payment screen"),
+  ];
+  return { to: input.to, subject: CARD_DECLINED_SUBJECT, ...renderEmail({ preheader: "Your bank transfer screen is open again.", logoUrl: emailLogoUrl(screen), label: "Card payment", headline: "About your card payment request.", blocks }) };
 }
-export function cardReturnedMail(input: { to: string; playerName: string; baseUrl: string; whatsappUrl?: string }): Mail {
-  const name = bodyLine(input.playerName) || "there";
-  const lead = `Hi ${name}, as agreed, you now pay by bank transfer. Your payment screen shows the bank details, your original payment option and your reference.`;
+export function cardReturnedMail(input: { to: string; playerName: string; baseUrl: string }): Mail {
   const screen = new URL("/player/payment", input.baseUrl).href;
-  const html = brandEmailLayout({
-    preheader: "Pay by bank transfer.", logoUrl: emailLogoUrl(screen), headline: headlineFor(input.playerName, "as agreed, you now pay by bank transfer"), whatsappUrl: input.whatsappUrl,
-    line: "Your payment screen shows the bank details, your original payment option and your reference.", blocks: [brandButton(screen, "Open your payment screen")],
-  });
-  return { to: input.to, subject: CARD_RETURNED_SUBJECT, html, text: [lead, `Open your payment screen: ${screen}`].join("\n\n") };
+  const blocks = [emailParagraph("As agreed, you'll pay by bank transfer. Your payment screen shows our bank details, your payment option and your reference."), emailButton(screen, "Open your payment screen")];
+  return { to: input.to, subject: CARD_RETURNED_SUBJECT, ...renderEmail({ preheader: "Your payment screen is ready.", logoUrl: emailLogoUrl(screen), label: "Payment", headline: "You'll pay by bank transfer.", blocks }) };
 }
 
 /*
  * Phase 3: reminders to the payer (To confirm items 5 and 9) and flags to staff (items 5, 15, 16, 10). Reminders follow the wording rule with no card mention: they also go out in
  * Card requested and Card link sent, so they point to the payment screen without naming the method. Staff flags may name card (they are not player copy).
+ * Issue #337: the 1d and 3d reminders are design 10, the expiry reminder design 24 (today's recipient and send window), the second-payment reminders design 29 (all 3 send times).
  */
 export type ReminderKind = "1d" | "3d" | "expiry" | "second_7d" | "second_2d" | "second_due";
-export const REMINDER_SUBJECT: Record<ReminderKind, string> = {
-  "1d": "Complete your FUTXPERFORM payment", "3d": "Your FUTXPERFORM place is waiting", expiry: "Your FUTXPERFORM offer ends soon",
-  second_7d: "Your second payment is due in 7 days", second_2d: "Your second payment is due in 2 days", second_due: "Your second payment is due today",
-};
-/**
- * Review round 6, item 2: the expiry reminder goes out in the last 24 hours, so on the expiry date itself or the day before. It names the date, or says "today" when `today` (the
- * business-time-zone date it is sent) is the expiry date; it never says "tomorrow".
- */
+/** Review round 6, item 2: the expiry reminder goes out in the last 24 hours. It names the date, or says "today" when `today` (the business-time-zone date it is sent) is the expiry date. */
 export const expiryWhen = (date: string, today?: string) => today === date ? `today, ${longDate(date)}` : longDate(date);
-export function reminderSubject(kind: ReminderKind, date: string, today?: string): string {
-  if (kind !== "expiry") return REMINDER_SUBJECT[kind];
-  return today === date ? "Your FUTXPERFORM offer ends today" : `Your FUTXPERFORM offer ends on ${longDate(date)}`;
+/** The subject of a reminder: `payer` is a separate payer, so the subject names the player. */
+export function reminderSubject(kind: ReminderKind, date: string, playerName = "", payer = false): string {
+  if (kind === "expiry") return "Your FUTXPERFORM offer ends soon";
+  const owner = payer ? possessive(playerName) : "your";
+  if (kind.startsWith("second_")) return `${capital(owner)} second FUTXPERFORM payment is due ${playerDate(date)}`;
+  return `${capital(owner)} FUTXPERFORM place is waiting`;
 }
-/** `deadline` (issue #152): a timed offer's exact time and zone ("Tuesday 17 November 2026, 18:00 Europe/London"); it replaces the end-of-day wording. Date-only plans leave it out. */
-export function payerReminderMail(input: { to: string; kind: ReminderKind; playerName: string; payer: boolean; amount: string; date: string; baseUrl: string; today?: string; deadline?: string; whatsappUrl?: string }): Mail {
-  const name = bodyLine(input.playerName) || "the player";
-  const who = input.payer ? `${name}'s` : "your";
-  const second = input.kind.startsWith("second_");
-  const lead = second
-    ? `This is a reminder that ${who} second payment of ${input.amount} is due on ${longDate(input.date)}. Use the same reference as the first payment.`
-    : input.kind === "expiry"
-      ? `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM offer ends ${input.deadline ? `on ${input.deadline}` : `at the end of ${expiryWhen(input.date, input.today)}`}. Complete the payment of ${input.amount} before then to keep the place.`
-      : `${input.payer ? `${name}'s` : "Your"} FUTXPERFORM place is waiting. Complete the payment of ${input.amount} before the offer ends ${input.deadline ? `on ${input.deadline}` : `on ${longDate(input.date)}`}.`;
-  const next = second ? "The payment screen shows the bank details and the reference. Upload the proof of payment there after the transfer." : "Sign in to the portal: the payment screen shows how to pay and the reference. Contact FXP first about any payment issue.";
+/** Issue #337 (design 29, with the PRD rule): requests stop only once the second payment is overdue (server/opportunity-requests.ts). */
+export const SECOND_PAYMENT_REQUESTS_LINE = "If this payment becomes overdue, opportunity requests are paused until it is paid.";
+/**
+ * `deadline` (issue #152): a timed offer's exact time and zone ("Tuesday 17 November 2026, 18:00 Europe/London"); it replaces the end-of-day wording. Date-only plans leave it out.
+ * `payer`: a separate payer (the player's name in place of "your"). `reference` and `program` fill the summary and the expiry line when the caller has them.
+ */
+export function payerReminderMail(input: { to: string; kind: ReminderKind; playerName: string; payer: boolean; amount: string; date: string; baseUrl: string; today?: string; deadline?: string; reference?: string; program?: string }): Mail {
   const link = new URL("/player/payment", input.baseUrl).href;
-  const subject = reminderSubject(input.kind, input.date, input.today);
-  // Issue #177: the brand template. The payer may not be the player, so the headline is the subject, not a first name.
-  const html = brandEmailLayout({ preheader: subject, logoUrl: emailLogoUrl(link), headline: subject, whatsappUrl: input.whatsappUrl, blocks: [brandParagraph(lead), brandParagraph(next), brandButton(link, "Open the payment screen")] });
-  return { to: input.to, subject, html, text: [lead, next, `Open the payment screen: ${link}`].join("\n\n") };
+  const subject = reminderSubject(input.kind, input.date, input.playerName, input.payer);
+  const reference: EmailRow[] = input.reference ? [["Reference", input.reference]] : [];
+  const whose = input.payer ? possessive(input.playerName) : "your";
+  if (input.kind.startsWith("second_")) {
+    const due = playerDate(input.date);
+    const blocks = [
+      emailParagraph(input.payer
+        ? `${capital(whose)} second payment of ${input.amount} is due on ${due}. Pay by bank transfer with the same reference as the first payment and upload the proof in the portal.`
+        : `Your second payment of ${input.amount} is due on ${due}. Pay by bank transfer with your reference and upload the proof in your portal.`),
+      emailParagraph(SECOND_PAYMENT_REQUESTS_LINE), emailButton(link, input.payer ? "Open the payment screen" : "Open your payment screen"),
+      emailRows([["Amount", input.amount], ...reference, ["Due", due, true]]),
+    ];
+    return { to: input.to, subject, ...renderEmail({ preheader: "Pay by bank transfer with your reference.", logoUrl: emailLogoUrl(link), label: "Second payment", headline: `${capital(whose)} second payment is due soon.`, blocks }) };
+  }
+  if (input.kind === "expiry") {
+    const until = input.deadline ?? `the end of ${expiryWhen(input.date, input.today)}`;
+    const place = `${input.payer ? capital(whose) : `${firstWord(input.playerName) ? `${firstWord(input.playerName)}, your` : "Your"}`} place${input.program ? ` on the ${input.program} Program` : ""} is held until ${until}.`;
+    const blocks = [
+      emailParagraph(`${place} Complete ${input.payer ? "the" : "your"} payment before then to secure it.`),
+      emailButton(link, input.payer ? "Complete the payment" : "Complete your payment"),
+      emailRows([["Amount", input.amount], ...reference, ["Held until", playerDate(input.date), true]]),
+    ];
+    return { to: input.to, subject, ...renderEmail({ preheader: "Complete your payment to secure it.", logoUrl: emailLogoUrl(link), label: "Place held", headline: `${capital(whose)} place is held until ${until}.`, blocks }) };
+  }
+  const before = input.deadline ?? playerDate(input.date);
+  const blocks = [
+    emailParagraph(`Complete the payment of ${input.amount} before ${before} to secure ${input.payer ? possessive(input.playerName) : "your"} place. The payment screen shows our bank details and the reference to use.`),
+    emailButton(link, "Open the payment screen"),
+    emailRows([["Amount", input.amount], ...reference, ["Pay before", playerDate(input.date), true]]),
+    emailNote(`If anything about the payment looks wrong, email ${EMAIL_SUPPORT_ADDRESS} before contacting your bank.`),
+  ];
+  return { to: input.to, subject, ...renderEmail({ preheader: "Complete the payment to secure the place.", logoUrl: emailLogoUrl(link), label: "Payment reminder", headline: `${capital(whose)} place is waiting.`, blocks }) };
 }
 
 export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice";
@@ -286,38 +340,36 @@ export const FLAG_BODY: Record<FlagKind, string> = {
 /** The flag body; the closer flag names the expiry date, or "today" (review round 6, item 2); a timed offer its exact time and zone (issue #152). */
 export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string; deadline?: string }) => kind === "closer" && expiry
   ? `The offer ends ${expiry.deadline ? `on ${expiry.deadline}` : `at the end of ${expiryWhen(expiry.date, expiry.today)}`}. Contact the player, or set a new expiry date on the registration.` : FLAG_BODY[kind];
+/** Not in the issue #337 design: the staff Black Card, today's words (the subject was already the first line; now it is the headline). */
 export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string; deadline?: string } }): Mail {
   const name = bodyLine(input.playerName) || "A player";
   const subject = FLAG_TITLE[input.kind](name, input.seq), body = flagBody(input.kind, input.expiry);
-  const html = emailLayout({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), blocks: [emailParagraph(subject), emailParagraph(body), emailButton(input.reviewUrl, "Open the registration")] });
-  return { to: input.to, subject, html, text: [subject, body, `Open the registration: ${input.reviewUrl}`].join("\n\n") };
+  return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), headline: subject, staff: true, blocks: [emailParagraph(body), emailButton(input.reviewUrl, "Open the registration")] }) };
 }
 
-/** Issue #176: the Confirmed Payment Invoice, with the PDF from Zoho Books attached. No reference or bank details; the amount is the one received, in its currency. */
-export const INVOICE_SUBJECT = "Your FUTXPERFORM Confirmed Payment Invoice";
-/** Issue #177: the brand template, like the other player mails; the subject and text stay as they were. The headline has no first name: the invoice name may be a company. */
-export function invoiceMail(input: { to: string; name: string; invoiceNumber: string | null; amount: string; baseUrl: string; attachment: { filename: string; content: string }; whatsappUrl?: string }): Mail {
-  const name = bodyLine(input.name) || "there";
-  const lead = `Hi ${name}, thank you for your payment of ${input.amount}. Your Confirmed Payment Invoice${input.invoiceNumber ? ` ${bodyLine(input.invoiceNumber)}` : ""} is attached.`;
-  const note = "Keep it for your records. Contact FXP first if any detail on it is wrong.";
+/** Issue #176: the Confirmed Payment Invoice, with the PDF from Zoho Books attached. No reference or bank details; the amount is the one received, in its currency. Issue #337: design 12. */
+export const INVOICE_SUBJECT = "Your FUTXPERFORM invoice";
+/** The invoice number in the subject (design 12: "Your FUTXPERFORM invoice INV-000123"), on one line. */
+export const invoiceSubject = (invoiceNumber: string | null) => { const number = bodyLine(invoiceNumber ?? ""); return number ? `${INVOICE_SUBJECT} ${number}` : INVOICE_SUBJECT; };
+/** The headline thanks the invoice name, which may be a company. `date` (DD/MM/YYYY) fills the summary when the caller has it. */
+export function invoiceMail(input: { to: string; name: string; invoiceNumber: string | null; amount: string; baseUrl: string; attachment: { filename: string; content: string }; date?: string }): Mail {
+  const name = bodyLine(input.name), number = bodyLine(input.invoiceNumber ?? "");
   const portal = new URL("/player/home", input.baseUrl).href;
-  const html = brandEmailLayout({
-    preheader: "Your Confirmed Payment Invoice is attached.", logoUrl: emailLogoUrl(portal), headline: "Thank you for your payment.", whatsappUrl: input.whatsappUrl,
-    line: `Hi ${name}, your Confirmed Payment Invoice${input.invoiceNumber ? ` ${bodyLine(input.invoiceNumber)}` : ""} for ${input.amount} is attached.`, blocks: [brandParagraph(note), brandButton(portal, "Open your portal")],
-  });
-  return { to: input.to, subject: INVOICE_SUBJECT, html, text: [lead, note, `Open your portal: ${portal}`].join("\n\n"), attachments: [input.attachment] };
+  const blocks = [
+    emailParagraph(`Your invoice for ${input.amount} is attached. Keep it for your records. If any detail on it is wrong, email ${EMAIL_SUPPORT_ADDRESS}.`),
+    emailButton(portal, "Open your portal"),
+    emailRows([...(number ? [["Invoice", number] as EmailRow] : []), ["Amount", input.amount], ...(input.date ? [["Date", input.date] as EmailRow] : [])]),
+  ];
+  return { to: input.to, subject: invoiceSubject(input.invoiceNumber), ...renderEmail({ preheader: "Your invoice is attached.", logoUrl: emailLogoUrl(portal), label: "Invoice", headline: name ? `Thank you, ${name}.` : "Thank you.", blocks }), attachments: [input.attachment] };
 }
 
-/** Issue #226: the confirmation after the player adds window 2 before paying. The sent letter stays as it was; this email and the payment screen carry the new amount. */
+/** Issue #226: the confirmation after the player adds window 2 before paying. The sent letter stays as it was; this email and the payment screen carry the new amount. Not in the issue #337 design. */
 export const PACKAGE_UPGRADED_SUBJECT = "You upgraded to Two Window";
-export function packageUpgradedMail(input: { to: string; playerName: string; program: string; price: string; payment: string; baseUrl: string; whatsappUrl?: string }): Mail {
-  const name = bodyLine(input.playerName) || "there";
-  const lead = `Hi ${name}, you added window 2 before paying. Your program is now ${input.program}.`;
+export function packageUpgradedMail(input: { to: string; playerName: string; program: string; price: string; payment: string; baseUrl: string }): Mail {
   const price = `Your new price is ${input.price} (${input.payment}). Your Acceptance Letter stays as it was; your payment screen shows the new amount in your currency.`;
   const screen = new URL("/player/payment", input.baseUrl).href;
-  const html = brandEmailLayout({
-    preheader: "You added window 2 before paying.", logoUrl: emailLogoUrl(screen), headline: headlineFor(input.playerName, "you upgraded to Two Window"), whatsappUrl: input.whatsappUrl,
-    line: `Your program is now ${input.program}.`, blocks: [brandParagraph(price), brandButton(screen, "Open your payment screen")],
-  });
-  return { to: input.to, subject: PACKAGE_UPGRADED_SUBJECT, html, text: [lead, price, `Open your payment screen: ${screen}`].join("\n\n") };
+  return { to: input.to, subject: PACKAGE_UPGRADED_SUBJECT, ...renderEmail({
+    preheader: "You added window 2 before paying.", logoUrl: emailLogoUrl(screen), headline: headlineFor(input.playerName, "you upgraded to Two Window"),
+    blocks: [emailParagraph(`You added window 2 before paying. Your program is now ${input.program}.`), emailParagraph(price), emailButton(screen, "Open your payment screen")],
+  }) };
 }

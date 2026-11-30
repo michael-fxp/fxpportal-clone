@@ -100,7 +100,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     await database.prepare("INSERT INTO invitations(id,user_id,expires_at) VALUES ('invite-token','invite',datetime('now','+7 days'))").run();
     await auth.api.requestPasswordReset({ body: { email: "staff@example.test" } });
     const inviteMail = emails.at(-1)!;
-    assert.equal(inviteMail.subject, "Activate your FUTXPERFORM account");
+    assert.equal(inviteMail.subject, "You've been invited to the FUTXPERFORM portal");
     assert.ok(inviteMail.html.includes("<!doctype html>") && inviteMail.text.includes("expires in 7 days") && inviteMail.html.includes("expires in 7 days"));
     assert.doesNotMatch(inviteMail.text + inviteMail.html, /password\s*:|your password is|temporary/i, "no password in the email");
     const inviteToken = linkOf(inviteMail.text).searchParams.get("token")!;

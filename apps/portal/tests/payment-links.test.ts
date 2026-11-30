@@ -100,7 +100,7 @@ test("sending makes a 24 hour link: only the token's SHA-256 is stored, the emai
     assert.equal(sent[0].to, "ana.player@example.com");
     const token = tokenIn(sent[0].text);
     assert.ok(sent[0].text.includes(`${BASE}/pay/${token}`) && sent[0].html.includes(`${BASE}/pay/${token}`));
-    assert.match(sent[0].text, /^Hi Ana,/); assert.match(sent[0].text, /24 hours/);
+    assert.match(sent[0].text, /^Your payment page is ready\./); assert.doesNotMatch(sent[0].text, /Ana/, "issue #337, design 09: no name"); assert.match(sent[0].text, /24 hours/);
     // The random token is taken out first: a hex token can contain "1200" by chance.
     assert.doesNotMatch((sent[0].text + sent[0].html).replaceAll(token, "<token>"), /1200|USD|Single Window|pay\.example\.test|password(?!s)\s*:|Internal note/i, "no amount, program, payment URL or note, and no password");
     const row = await database.prepare("SELECT * FROM payment_links").first<Record<string, string | null>>();

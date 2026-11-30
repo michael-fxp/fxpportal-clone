@@ -15,7 +15,7 @@ import { chooseCvForm } from "../src/server/cv";
 import { clearZohoTokens, zohoBaseOk, zohoBooksEnabled, zohoClient, zohoProvider } from "../src/server/zoho-books";
 import type { InvoiceContact, InvoiceLine, InvoiceProvider } from "../src/server/zoho-books";
 import { INVOICE_CONFIRM_TEXT, INVOICE_SCREEN_TITLE, WORK_LOCKED_MESSAGE, vatState } from "../src/lib/invoice";
-import { INVOICE_SUBJECT } from "../src/lib/payment-flow-mail";
+import { invoiceSubject } from "../src/lib/payment-flow-mail";
 import { wizardSteps } from "../src/lib/player-wizard";
 import { InvoiceDetailsScreen } from "../src/components/invoice-details-screen";
 import { PlayerWizardView } from "../src/components/player-wizard";
@@ -170,7 +170,7 @@ test("unlock, funds then details: the gate cannot be skipped (UI redirect and ev
     assert.deepEqual(zoho!.state.invoices.map(line => [line.reference, line.amountMinor, line.currency, line.vat]), [[invoice.payment_id, 250000, "EUR", false]]);
     assert.equal(zoho!.state.payments.length, 1);
     assert.equal(zoho!.state.contacts[0].email, "invoices@example.test");
-    const mail = sent.find(item => item.subject === INVOICE_SUBJECT);
+    const mail = sent.find(item => item.subject === invoiceSubject("INV-001"));
     assert.equal(mail?.to, "invoices@example.test"); assert.equal(mail?.attachments?.[0].filename, "FUTXPERFORM-Invoice-INV-001.pdf");
     assert.ok(Buffer.from(mail!.attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
     const events = (await database.prepare("SELECT kind FROM plan_events WHERE submission_id = ?").bind(sub("proof_uploaded")).all<{ kind: string }>()).results.map(row => row.kind);
