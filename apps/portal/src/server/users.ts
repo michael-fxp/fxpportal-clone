@@ -6,7 +6,7 @@ import { can } from "@/lib/permissions";
 export { ROLES };
 export type { Role };
 export type Status = "invited" | "active" | "disabled";
-export type UserRow = { id: string; email: string; name: string; role: Role; status: Status; createdAt: string; hubs: HubKey[]; isPlayerApprover: boolean; /** Plan 0108: the Funds received permission. Only on the single-user read. */ isFundsReviewer?: boolean; /** Issue #176: the VAT decision permission. Only on the single-user read. */ isVatReviewer?: boolean };
+export type UserRow = { id: string; email: string; name: string; role: Role; status: Status; createdAt: string; hubs: HubKey[]; isPlayerApprover: boolean; /** Plan 0108: the Funds received permission. Only on the single-user read. */ isFundsReviewer?: boolean; /** Issue #176: the VAT decision permission. Only on the single-user read. */ isVatReviewer?: boolean; /** Issue #344: the funds approver. Only on the single-user read. */ isFundsApprover?: boolean };
 
 /*
  * Helpers take an optional database so the admin handlers can run against a test database. Without one they use the Worker's binding.
@@ -57,10 +57,10 @@ export async function listUsers(q: string, role: string, status: string, page: n
 }
 
 export async function userById(id: string, database?: D1Database) {
-  const user = await first<StoredUser & { is_funds_reviewer: number; is_vat_reviewer: number; whatsapp: string | null }>("SELECT u.id,u.email,u.name,u.role,u.status,u.createdAt,u.is_player_approver,u.is_funds_reviewer,u.is_vat_reviewer,u.whatsapp FROM account u WHERE u.id=?", [id], database);
+  const user = await first<StoredUser & { is_funds_reviewer: number; is_vat_reviewer: number; is_funds_approver: number; whatsapp: string | null }>("SELECT u.id,u.email,u.name,u.role,u.status,u.createdAt,u.is_player_approver,u.is_funds_reviewer,u.is_vat_reviewer,u.is_funds_approver,u.whatsapp FROM account u WHERE u.id=?", [id], database);
   if (!user) return undefined;
-  const { is_funds_reviewer, is_vat_reviewer, whatsapp, ...rest } = user;
-  return { ...(await withHubs([rest], database))[0], isFundsReviewer: is_funds_reviewer === 1, isVatReviewer: is_vat_reviewer === 1, whatsapp: whatsapp ?? "" };
+  const { is_funds_reviewer, is_vat_reviewer, is_funds_approver, whatsapp, ...rest } = user;
+  return { ...(await withHubs([rest], database))[0], isFundsReviewer: is_funds_reviewer === 1, isVatReviewer: is_vat_reviewer === 1, isFundsApprover: is_funds_approver === 1, whatsapp: whatsapp ?? "" };
 }
 
 /** Active admins who hold the Player Approver flag, other than the given account. Zero means that account is the last approver. */

@@ -400,7 +400,7 @@ export function offerReopenedMail(input: { to: string; playerName: string; copy:
   return { to: input.to, subject: OFFER_REOPENED_SUBJECT, ...renderEmail({ preheader: "Same program, same price.", logoUrl: emailLogoUrl(link), label: "Offer reopened", headline, blocks }) };
 }
 
-/** Issue #337, decision 10: email 28 goes when more than this (EUR minor units, that instalment only) is still due after a recorded payment. It decides the email only. */
+/** Issue #337, decision 10: the €15 of email 28. Issue #344: email 28 now goes only from Request balance, and the tolerance setting (`fx_tolerance_minor`, this by default) decides a short payment. */
 export const SMALL_BALANCE_THRESHOLD_MINOR = 1500;
 /**
  * Email 28, small balance due. `received`: what has been recorded for this instalment (EUR value), `balance` what is still due on it. `converted`: the payment came in another

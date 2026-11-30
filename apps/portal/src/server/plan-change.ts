@@ -1,5 +1,6 @@
 import { can } from "@/lib/permissions";
 import { euro, packageLabel, todayIn, validatePlanChange } from "@/lib/payment-plan";
+import { amountOk, normalizeAmount } from "@/lib/onboarding";
 import type { PlanChange } from "@/lib/payment-plan";
 import { windowsText } from "@/lib/pathway";
 import { offerDeadlineDay } from "@/lib/letter-fields";
@@ -11,7 +12,7 @@ import { offerTargets } from "./event-mails";
 import { lockWithFixedPrices } from "./fixed-prices";
 import { sendOnce } from "./mail-once";
 import type { MailGuard } from "./mail-once";
-import { letterSender, loadPlan, nameOf, planReview, scheduleOf, sendLogged, versionLetter } from "./payment-flow";
+import { APPROVER_ONLY, agreedFirstDue, dueOf, effectiveTolerance, letterSender, loadPlan, nameOf, planReview, readTolerance, scheduleOf, sendLogged, signedEuro, versionLetter } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { bookFor } from "./price-book";
 import { canWithSettings } from "./permissions";
@@ -209,8 +210,8 @@ export async function changePlan(request: Request, deps: FlowDeps, user: Staff |
 
 /** The updated review and the version list, as the card shows them after a save. */
 async function reviewAnswer(deps: FlowDeps, user: Staff, id: string, nowMs: number) {
-  const reviewer = await canWithSettings(deps.database, user, "funds.review");
-  const review = await planReview(deps.database, id, { id: user.id, reviewer, owner: can(user, "registrations.all") ? undefined : user.id, admin: can(user, "registrations.all"), welcomePack: can(user, "welcomePack.manage") }, { zone: deps.zone, nowMs });
+  const reviewer = await canWithSettings(deps.database, user, "funds.review"), approver = reviewer && await canWithSettings(deps.database, user, "funds.approve");
+  const review = await planReview(deps.database, id, { id: user.id, reviewer, approver, owner: can(user, "registrations.all") ? undefined : user.id, admin: can(user, "registrations.all"), welcomePack: can(user, "welcomePack.manage") }, { zone: deps.zone, nowMs });
   return { review, versions: await planVersions(deps.database, id) };
 }
 
@@ -229,4 +230,87 @@ async function retryLetter(deps: FlowDeps, user: Staff, id: string, version: num
     if (deps.defer) deps.defer(work); else await work;
   }
   return json({ ok: true, version, retried: true, letterStored: !!letter, ...(await reviewAnswer(deps, user, id, nowMs)) });
+}
+
+export const ADJUST_TOO_BIG = (tolerance: string, agreed: string) =>
+  `The amount due can move at most ${tolerance} from the agreed ${agreed} in total, however many adjustments are made. Use Change plan with a custom amount, which needs a funds reviewer's approval.`;
+export const ADJUST_SAME = "Enter an amount different from the amount due now.";
+
+/**
+ * Issue #344 (PRD section 7, "Adjust amount due"): before payment, the funds approver changes the amount due now by up to the tolerance (either way), with a reason. The payment
+ * screen and the letter follow: the same guarded batch as Change plan (a new plan version, the plan updated, the submission version bumped), then the version's letter and email 27
+ * (#342). QA F1: in total the amount due stays within the tolerance of the agreed amount (`agreedFirstDue`), however many adjustments are made. The first payment and the total move by the difference (a split's first amount or a Custom plan's first instalment, and the price); the offer deadline, the reference
+ * and the later instalments stay. A bigger change keeps using Change plan with a custom amount (approval). POST /api/approvals/[id]/adjust-due `{ amount, reason, planVersion? }`.
+ */
+export async function adjustAmountDue(request: Request, deps: FlowDeps, user: Staff | null, id: string): Promise<Response> {
+  try {
+    try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
+    if (!user || user.status !== "active" || user.mustChangePassword) return json({ error: "Sign in required." }, 401);
+    if (!(await canWithSettings(deps.database, user, "funds.approve"))) return json({ error: APPROVER_ONLY }, 403);
+    if (!ID.test(id)) return json({ error: "Registration not found." }, 404);
+    const database = deps.database, plan = await loadPlan(database, id);
+    if (!plan) return json({ error: "Registration not found." }, 404);
+    const open = await database.prepare("SELECT COUNT(*) AS n FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL").bind(id).first<{ n: number }>();
+    if (plan.status !== "awaiting_payment" || (open?.n ?? 0) > 0 || plan.funds_received_at || plan.paid_in_full_card === 1 || plan.paid_in_full_at) return json({ error: PLAN_CHANGE_CLOSED }, 409);
+    const body = await request.json().catch(() => null) as { amount?: unknown; reason?: unknown; planVersion?: unknown } | null;
+    if (!body || typeof body !== "object") return json({ error: "Check the form and try again." }, 400);
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    if (!reason || reason.length > 1000) return json({ error: "Give the reason for the change.", fields: { reason: "Give the reason for the change." } }, 400);
+    if (typeof body.amount !== "string" || !amountOk(body.amount)) return json({ error: "Enter the new amount due in euros.", fields: { amount: "Enter the new amount due in euros." } }, 400);
+    const [whole, fraction = ""] = normalizeAmount(body.amount).split("."), newDue = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+    const latest = await database.prepare("SELECT version FROM plan_versions WHERE submission_id = ? ORDER BY version DESC LIMIT 1").bind(id).first<{ version: number }>();
+    if (body.planVersion !== undefined && body.planVersion !== (latest?.version ?? 1)) return json({ error: PLAN_CHANGE_STALE }, 409);
+    // QA F1: the limit is cumulative. The new amount is checked against the agreed amount (`agreedFirstDue`), not the amount due now, so repeated adjustments cannot add up past
+    // the tolerance (QA F3: the effective tolerance, never more than half the agreed amount). The claim below checks the price this read, so two adjustments at once cannot both pass.
+    const due = dueOf(plan, 1), delta = newDue - due, agreed = await agreedFirstDue(database, plan), tolerance = effectiveTolerance(await readTolerance(database), agreed);
+    if (delta === 0) return json({ error: ADJUST_SAME, fields: { amount: ADJUST_SAME } }, 400);
+    if (Math.abs(newDue - agreed) > tolerance) return json({ error: ADJUST_TOO_BIG(euro(tolerance), euro(agreed)), fields: { amount: ADJUST_TOO_BIG(euro(tolerance), euro(agreed)) } }, 400);
+    const before = valuesOfPlan(plan), schedule = before.schedule ? before.schedule.map((item, index) => index === 0 ? { ...item, amountMinor: item.amountMinor + delta } : item) : null;
+    const split = before.paymentOption === "split";
+    // The full price follows a Full plan's price when they were the same (Price Book plans); a split keeps its pay-in-full price.
+    const after: VersionValues = { ...before, btPriceMinor: before.btPriceMinor + delta, standardPriceMinor: !split && before.standardPriceMinor === before.btPriceMinor ? before.standardPriceMinor + delta : before.standardPriceMinor,
+      splitFirstMinor: split && before.splitFirstMinor !== null ? before.splitFirstMinor + delta : before.splitFirstMinor, schedule };
+    if (after.btPriceMinor <= 0 || (split && (after.splitFirstMinor ?? 0) <= 0)) return json({ error: "Enter the new amount due in euros.", fields: { amount: "Enter the new amount due in euros." } }, 400);
+    const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs);
+    let fxRates = plan.fx_rates_json;
+    if (fxRates) {
+      try {
+        const lock = JSON.parse(fxRates) as LockedRates;
+        if (lock && typeof lock === "object" && lock.perEur) fxRates = JSON.stringify(await lockWithFixedPrices(database, lock, { price_row_id: plan.price_row_id, price_override: plan.price_override, bt_price_minor: after.btPriceMinor,
+          standard_price_minor: after.standardPriceMinor, saving_minor: after.savingMinor, split_first_minor: after.splitFirstMinor, split_second_minor: after.splitSecondMinor }));
+      } catch { log("adjust_due_lock_unreadable"); }
+    }
+    const version = Math.max(latest?.version ?? 1, 1) + 1;
+    const eventId = (deps.newId ?? (() => crypto.randomUUID()))(), claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
+    const detail = { version, from: euro(due), to: euro(newDue), change: signedEuro(delta), agreed: euro(agreed), toleranceMinor: tolerance, reason };
+    let done = false;
+    try {
+      const results = await database.batch([
+        database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'amount_due_adjusted',?,?
+          WHERE EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2 AND version = ?)
+          AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND funds_received_at IS NULL AND paid_in_full_card = 0 AND paid_in_full_at IS NULL AND bt_price_minor = ?)
+          AND NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM plan_versions WHERE submission_id = ? AND version >= ?)`)
+          .bind(eventId, id, at, user.id, JSON.stringify(detail), id, plan.version, id, plan.bt_price_minor, id, id, version),
+        database.prepare(`INSERT INTO plan_versions(submission_id, version, values_json, letter_key, letter_hash, changed_by, changed_at)
+          SELECT ?, 1, ?, (SELECT object_key FROM letter_files WHERE submission_id = ?), (SELECT values_hash FROM letter_files WHERE submission_id = ?), ?, ?
+          WHERE ${claimed} AND NOT EXISTS (SELECT 1 FROM plan_versions WHERE submission_id = ? AND version = 1)`)
+          .bind(id, JSON.stringify(before), id, id, plan.submitted_by_user_id ?? "setup", plan.activated_at ?? plan.letter_sent_at ?? at, eventId, id),
+        database.prepare(`INSERT INTO plan_versions(submission_id, version, values_json, letter_key, letter_hash, changed_by, changed_at) SELECT ?, ?, ?, NULL, NULL, ?, ? WHERE ${claimed}`)
+          .bind(id, version, JSON.stringify(after), user.id, at, eventId),
+        database.prepare(`UPDATE payment_plans SET bt_price_minor = ?, standard_price_minor = ?, split_first_minor = ?, schedule_json = ?, fx_rates_json = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`)
+          .bind(after.btPriceMinor, after.standardPriceMinor, after.splitFirstMinor, schedule ? JSON.stringify(schedule) : plan.schedule_json, fxRates, at, id, eventId),
+        database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, id, eventId),
+      ]);
+      done = results[0].meta.changes === 1 && results[3].meta.changes === 1;
+    } catch { log("adjust_due_database_failed"); }
+    if (!done) return json({ error: PLAN_CHANGE_STALE }, 409);
+    const changed = (await loadPlan(database, id))!;
+    const letter = await versionLetter(deps, changed, version, nowMs).catch(() => { log("adjust_due_letter_failed"); return null; });
+    if (letter) {
+      const work = updatedLetterMails(deps, id, version, letter);
+      if (deps.defer) deps.defer(work); else await work;
+    }
+    return json({ ok: true, version, letterStored: !!letter, ...(await reviewAnswer(deps, user, id, nowMs)) });
+  } catch { log("adjust_due_failed"); return json({ error: "The change could not be saved. Try again." }, 500); }
 }

@@ -364,3 +364,6 @@
 
 /* Issue #329: the GHL sync tag in the staff top bar (staging, while sync is on). */
 .ghl-sync-tag { display: inline-flex; align-items: center; margin-right: 0.5rem; text-decoration: none; white-space: nowrap; }
+
+/* Issue #344: the payment task cards are a plain list (no bullets or indent); the cards space themselves. */
+.payment-tasks{list-style:none;margin:0;padding:0}

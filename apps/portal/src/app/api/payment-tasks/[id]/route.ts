@@ -1,0 +1,7 @@
+import { paymentTaskAction } from "@/server/payment-tasks";
+import { flowDeps, sessionUser } from "@/server/payment-flow-runtime";
+
+/** Issue #344: a funds reviewer works a payment task (Request balance, the EUR amount of a convert task); the funds approver overrides, refunds or keeps as credit. */
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  return paymentTaskAction(request, await flowDeps(request.url), await sessionUser(request), (await params).id);
+}

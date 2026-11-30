@@ -7,6 +7,8 @@ import { listRegistrations } from "@/server/onboarding-registrations";
 import { isSeeded, playerCounts } from "@/server/players-store";
 import type { PlayerCounts } from "@/server/players-store";
 import { can } from "@/lib/permissions";
+import { canWithSettings } from "@/server/permissions";
+import { openTaskCount } from "@/server/payment-tasks";
 
 /** Dashboard home. Every figure comes from `dashboard-sample.ts` until real data exists. Closers land on the Closer Dashboard instead (plans 0026, 0031). */
 export default async function Dashboard() {
@@ -27,9 +29,16 @@ export default async function Dashboard() {
       counts = { ...counts, onboarding: counts.onboarding + saved };
     }
   }
+  // Issue #344: the open payment tasks, for funds reviewers (a failed read shows no card).
+  const paymentTasks = user.status === "active" && await canWithSettings(await db(), user, "funds.review").catch(() => false) ? await openTaskCount(await db()) : null;
   return (
     <>
       <h1 className="sr-only">Dashboard</h1>
+      {paymentTasks !== null && (
+        <StatGrid>
+          <StatCard title="Payment tasks" icon="hand-coins" href="/payment-tasks" value={paymentTasks} caption={paymentTasks ? "Waiting for a funds reviewer or the funds approver" : "Nothing waiting"} />
+        </StatGrid>
+      )}
       <StatGrid>{stats.map(stat => counts && stat.title === "Players"
         ? <StatCard key={stat.title} title="Players" icon="players" href="/players" value={counts.active + counts.completed + counts.paused + counts.onboarding}
             rows={[{ value: counts.active, label: "Active", tone: "green" }, { value: counts.paused, label: "Paused", tone: "amber" }, { value: counts.completed, label: "Completed", tone: "blue" }, { value: counts.onboarding, label: "Onboarding", tone: "gray" }]} />

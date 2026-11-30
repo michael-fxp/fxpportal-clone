@@ -343,7 +343,9 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       if (row.recorded_at) {
         const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ?").bind(row.submission_id, row.seq)
           .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
-        if (recordedMinor(parts, row.seq) >= dueOf(plan, row.seq)) continue;
+        // Issue #344: an instalment accepted within the tolerance or overridden counts as recorded in full (a closed earlier one, or the allowance on the one now payable).
+        if (row.seq >= 2 && row.seq < (plan.next_seq ?? 2)) continue;
+        if (recordedMinor(parts, row.seq) >= dueOf(plan, row.seq) - (row.seq >= 2 && row.seq === plan.next_seq ? plan.next_due_allowance_minor ?? 0 : 0)) continue;
       }
       const stamp = (column: string) => database.prepare(`UPDATE plan_payments SET ${column} = ? WHERE id = ? AND ${column} IS NULL`).bind(at, row.id);
       // Round 8: the proof is still open (not rejected; for the check flag, not checked or recorded) in the status the job read, and nothing changed since the read.

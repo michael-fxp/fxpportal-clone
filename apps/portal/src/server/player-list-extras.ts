@@ -39,7 +39,9 @@ export function flow1State(lines: readonly LedgerLine[], installments: readonly 
 }
 
 type Flow2Plan = Pick<PlanRow, "payment_option" | "split_custom" | "paid_in_full_card" | "paid_in_full_at" | "bt_price_minor" | "standard_price_minor" | "split_first_minor" | "split_second_minor"
-  | "saving_minor" | "card_price_minor" | "schedule_json"> & { overdue_flag_at: string | null; overdue_cleared_at: string | null };
+  | "saving_minor" | "card_price_minor" | "schedule_json"> & { overdue_flag_at: string | null; overdue_cleared_at: string | null }
+  /** Issue #344: Funds received (the first payment accepted, within the tolerance or overridden), the instalment now payable and its allowance. Absent on older callers. */
+  & Partial<Pick<PlanRow, "funds_received_at" | "next_seq" | "next_due_allowance_minor">>;
 
 /** The flow 2 plan label, first match wins: a custom split (converted to card or not) is Custom; a split paid by one card payment is "Full (card)"; Full (card or not); else Split. */
 export function flow2Plan(plan: Pick<Flow2Plan, "payment_option" | "split_custom" | "paid_in_full_card">): PaymentPlanLabel {
@@ -55,7 +57,10 @@ export function flow2Plan(plan: Pick<Flow2Plan, "payment_option" | "split_custom
 export function flow2State(plan: Flow2Plan, parts: readonly Pick<PaymentPart, "seq" | "amount_minor" | "rejected_at" | "recorded_at">[]): PaymentState {
   const row = plan as unknown as PlanRow, later = hasSecondPayment(plan) ? Math.max(2, scheduleOf(plan)?.length ?? 2) : 1;
   const seqs = Array.from({ length: later }, (_, index) => index + 1);
-  if (seqs.every(seq => recordedMinor(parts, seq) >= dueOf(row, seq))) return "Paid in full";
+  // Issue #344: an instalment accepted within the tolerance or overridden counts as paid: the first once Funds received is ticked, a closed later one, or the allowance on the one now payable.
+  const paid = (seq: number) => seq === 1 && plan.funds_received_at ? true : seq >= 2 && plan.next_seq !== undefined && seq < plan.next_seq ? true
+    : recordedMinor(parts, seq) >= dueOf(row, seq) - (seq >= 2 && seq === plan.next_seq ? plan.next_due_allowance_minor ?? 0 : 0);
+  if (seqs.every(paid)) return "Paid in full";
   if (plan.overdue_flag_at && !plan.overdue_cleared_at) return "Overdue";
   return parts.some(part => recordedMinor(parts, part.seq) > 0) ? "Payment recorded" : "No payment";
 }
@@ -63,7 +68,7 @@ export function flow2State(plan: Flow2Plan, parts: readonly Pick<PaymentPart, "s
 type Submission = Flow2Plan & { id: string; ghl_contact_id: string | null; flow_version: number; answers_plan: string | null; has_plan: number };
 const SUBMISSION = `SELECT s.id, s.ghl_contact_id, s.flow_version, CASE WHEN json_valid(s.answers_json) THEN json_extract(s.answers_json, '$.paymentPlan') END AS answers_plan,
   p.submission_id IS NOT NULL AS has_plan, p.payment_option, p.split_custom, p.paid_in_full_card, p.paid_in_full_at, p.bt_price_minor, p.standard_price_minor, p.split_first_minor,
-  p.split_second_minor, p.saving_minor, p.card_price_minor, p.schedule_json, p.overdue_flag_at, p.overdue_cleared_at
+  p.split_second_minor, p.saving_minor, p.card_price_minor, p.schedule_json, p.overdue_flag_at, p.overdue_cleared_at, p.funds_received_at, p.next_seq, p.next_due_allowance_minor
   FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id`;
 const FLOW1_PLANS: Record<string, PaymentPlanLabel> = { full: "Full", split: "Split", custom: "Custom" };
 const GHL_PLANS: Record<Player["paymentPlan"], PaymentPlanLabel> = { full: "Full", split: "Split", custom: "Custom", "": "" };

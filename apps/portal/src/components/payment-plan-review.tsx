@@ -19,6 +19,8 @@ import type { PriceRow } from "@/lib/price-book";
 import type { PlanVersionView } from "@/server/plan-change";
 import { recipientLabel } from "@/lib/email-alerts";
 import { STAFF_NO_INVOICE_OFF, STAFF_NO_INVOICE_ON, parentInviteLine } from "@/lib/invoice";
+import { PaymentTaskList } from "./payment-task-list";
+import { AdjustDueCard } from "./adjust-due-card";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
@@ -139,6 +141,13 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
   const shortfall = (seq: 1 | 2, code: string, typed: string) => {
     const quote = quoteOf(seq, code), minor = Math.round(Number(typed) * 100);
     return quote && typed && Number.isFinite(minor) && minor > 0 && minor < quote.amountMinor ? moneyMinor(quote.amountMinor - minor, code) : null;
+  };
+  // Issue #344: the amount typed (in EUR at the locked quote's ratio for another currency) is within the tolerance of what is still due, but not exact: recording it accepts it.
+  const withinTolerance = (seq: 1 | 2, code: string, typed: string) => {
+    const remaining = review.remaining.find(item => item.seq === seq), left = remaining?.eurMinor, quote = quoteOf(seq, code), minor = Math.round(Number(typed) * 100);
+    if (!quote || !left || !typed || !Number.isFinite(minor) || minor <= 0 || quote.amountMinor <= 0) return false;
+    const eur = code === "EUR" ? minor : Math.round(minor * left / quote.amountMinor);
+    return eur !== left && Math.abs(eur - left) <= (remaining?.toleranceMinor ?? 0);
   };
   const quoteLine = (seq: 1 | 2, code: string, typed: string) => {
     const quote = quoteOf(seq, code), short = shortfall(seq, code, typed);
@@ -385,8 +394,10 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
           {recordable && (
             <div className="fxp-stack plan-review__section">
               <h3>Funds received</h3>
-              {review.amountStillDue && <Alert tone="warning" title="Short transfer">{review.amountStillDue} is still due. Funds received stays blocked until the full amount is recorded.</Alert>}
-              <ActionStack notice={notice("funds")}><Button disabled={busy || !review.canFundsReceived} onClick={() => { if (window.confirm("Tick Funds received? The player gets \"You're in\" and the Welcome Pack.")) void act({ action: "funds_received" }, "Funds received. The player is in.", "funds"); }}>Funds received</Button></ActionStack>
+              {/* Issue #344: within the tolerance either way the payment counts as paid in full ("Accept as paid in full", logged as FX variance); more than it short stays blocked and a task is open. */}
+              {review.acceptAsPaid && <Alert tone="info" title="Within the tolerance">{review.amountStillDue ? `${review.amountStillDue} short` : "A little over"}, within the {review.tolerance} tolerance. Accept it as paid in full; the difference is logged as FX variance.</Alert>}
+              {review.amountStillDue && !review.acceptAsPaid && <Alert tone="warning" title="Short transfer">{review.amountStillDue} is still due, more than the {review.tolerance} tolerance. Funds received stays blocked: request the balance from the payment task below{review.approver ? ", or override it" : ", or ask the funds approver to override it"}.</Alert>}
+              <ActionStack notice={notice("funds")}><Button disabled={busy || !review.canFundsReceived} onClick={() => { if (window.confirm(`${review.acceptAsPaid ? "Accept as paid in full and tick Funds received" : "Tick Funds received"}? The player gets "You're in" and the Welcome Pack.`)) void act({ action: "funds_received" }, review.acceptAsPaid ? "Accepted as paid in full. Funds received: the player is in." : "Funds received. The player is in.", "funds"); }}>{review.acceptAsPaid ? "Accept as paid in full" : "Funds received"}</Button></ActionStack>
             </div>
           )}
           {!recordable && notice("record")}{!recordable && notice("funds")}
@@ -435,7 +446,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
                     <FormField label="Date received"><DatePicker name="secondReceivedOn" value={second.receivedOn} onChange={value => setSecond({ ...second, receivedOn: value })} /></FormField>
                   </div>
                   {quoteLine(2, secondCurrency, second.amount)}
-                  <ActionStack notice={notice("second")}><Button type="submit" variant="secondary" disabled={busy}>Record {review.second.title.toLowerCase()}</Button></ActionStack>
+                  <ActionStack notice={notice("second")}><Button type="submit" variant="secondary" disabled={busy}>{withinTolerance(2, secondCurrency, second.amount) ? "Accept as paid in full" : `Record ${review.second.title.toLowerCase()}`}</Button></ActionStack>
                 </form>
               ) : notice("second")}
             </div>
@@ -467,6 +478,15 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
             {notice("invoice")}
           </div>
         </Card>
+        {/* Issue #344: this plan's payment tasks (funds reviewers): short and over payments and convert tasks, with their actions. */}
+        {reviewer && review.tasks.length > 0 && (
+          <Card>
+            <h2>Payment tasks</h2>
+            <PaymentTaskList tasks={review.tasks} approver={review.approver} showPlayer={false} onAnswer={answer => { if (answer.review) setReview(answer.review); }} />
+          </Card>
+        )}
+        {/* Issue #344: the funds approver changes the amount due by up to the tolerance before payment (a new letter version and email 27). */}
+        {review.canAdjustDue && <AdjustDueCard id={review.id} amountDue={review.amountDue} agreed={review.adjustDue?.agreed ?? review.amountDue} tolerance={review.adjustDue?.tolerance ?? review.tolerance} onSaved={setReview} />}
         {planChange && review.status === "awaiting_payment" && (
           <PlanChangeCard id={review.id} book={planChange.book} start={planChange.start} versions={planChange.versions} letterRef={review.letterRef} onSaved={setReview} />
         )}

@@ -6,7 +6,7 @@ import { allHubOptions, HUB_KEYS, hubOptions, MANAGED_ROLES, roleLabels, STAFF_H
 import type { HubKey, Role } from "@/lib/hubs";
 
 type AuditEvent = { id: string; action: string; created_at: string; actor_name?: string | null; actor_email?: string | null };
-type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; isFundsReviewer?: boolean; canSetFundsReviewer?: boolean; isVatReviewer?: boolean; canSetVatReviewer?: boolean; whatsapp?: string; audit?: AuditEvent[] };
+type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; isFundsReviewer?: boolean; canSetFundsReviewer?: boolean; isFundsApprover?: boolean; canSetFundsApprover?: boolean; isVatReviewer?: boolean; canSetVatReviewer?: boolean; whatsapp?: string; audit?: AuditEvent[] };
 const JSON_HEADERS = { "content-type": "application/json" };
 
 /** What shows until the account has loaded: "Loading user…" or the reason it could not be loaded. */
@@ -48,6 +48,14 @@ export function UserDetail({ id }: { id: string }) {
     setBusy(true);
     const r = await fetch(`/api/users/${id}/funds-reviewer`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ enabled }) });
     if (r.ok) { await load(); setMessage("Changes saved."); } else setMessage(await failureMessage(r, "Could not update the funds reviewer setting."));
+    setBusy(false);
+  }
+  // Issue #344: the funds approver (Jaden), granted by the approver to another funds reviewer.
+  async function setFundsApprover(enabled: boolean) {
+    if (!window.confirm(enabled ? "Make this funds reviewer the funds approver? They can change the tolerance and auto convert, override short payments, record refund or credit and adjust the amount due." : "Remove the funds approver permission from this admin?")) return;
+    setBusy(true);
+    const r = await fetch(`/api/users/${id}/funds-approver`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ enabled }) });
+    if (r.ok) { await load(); setMessage("Changes saved."); } else setMessage(await failureMessage(r, "Could not update the funds approver setting."));
     setBusy(false);
   }
   async function setVatReviewer(enabled: boolean) {
@@ -112,6 +120,16 @@ export function UserDetail({ id }: { id: string }) {
                 {!u.canSetFundsReviewer && <p className="muted">Only another funds reviewer can change this. Nobody can change their own permission.</p>}
               </div>
               <Switch label="Funds reviewer" checked={u.isFundsReviewer === true} disabled={busy || u.status !== "active" || !u.canSetFundsReviewer} onChange={value => void setFundsReviewer(value)} />
+            </div>
+          )}
+          {admin && (
+            <div className="approver-setting">
+              <div>
+                <strong>Funds approver</strong>
+                <p className="muted">Jaden only. On top of funds review: changes the tolerance and auto convert, overrides a short payment, records refund or credit for an overpayment and adjusts the amount due.</p>
+                {!u.canSetFundsApprover && <p className="muted">Only the funds approver can change this, for a funds reviewer. Nobody can change their own permission.</p>}
+              </div>
+              <Switch label="Funds approver" checked={u.isFundsApprover === true} disabled={busy || u.status !== "active" || !u.canSetFundsApprover || (u.isFundsReviewer !== true && u.isFundsApprover !== true)} onChange={value => void setFundsApprover(value)} />
             </div>
           )}
           {admin && (
