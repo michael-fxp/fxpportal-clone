@@ -99,7 +99,7 @@ The `/players` list (issue #153, plan 0115) keeps its whole view in the URL: tab
 
 `POST /api/webhooks/ghl/contact-sync` currently echoes valid JSON and returns 400 for invalid JSON. It does not update D1.
 
-See [import/sync design](../../docs/6-delivery-planning/0083_ghl_contact_import_and_daily_sync.md), [`players-store.ts`](src/server/players-store.ts) and [contact-sync README](../ghl-contact-sync/README.md).
+See [import/sync design](../../docs/prd/0083_ghl_contact_import_and_daily_sync.md), [`players-store.ts`](src/server/players-store.ts) and [contact-sync README](../ghl-contact-sync/README.md).
 
 ### Onboarding, approvals and payments
 
@@ -159,7 +159,7 @@ Migration `0032_video_assignment_events.sql` adds nullable assignment fields to 
 
 Video workflow changes currently send no email and write nothing to GHL. Reminders and final-link synchronization remain separate work.
 
-Rules: [`cv.ts`](src/lib/cv.ts), [`video.ts`](src/lib/video.ts). Detailed [CV](../../docs/6-delivery-planning/0075_cv_upload_workflow.md) and [video](../../docs/6-delivery-planning/0076_video_highlights_workflow.md) plans.
+Rules: [`cv.ts`](src/lib/cv.ts), [`video.ts`](src/lib/video.ts). Detailed [CV](../../docs/prd/0075_cv_upload_workflow.md) and [video](../../docs/prd/0076_video_highlights_workflow.md) plans.
 
 ## Authentication and email
 

@@ -101,7 +101,7 @@ Minimum to make that work; anything more is out of scope for this plan.
 
 ## Acceptance Letter: personalised fields
 
-![Acceptance Letter mock](https://github.com/futxperform/futxperform/blob/13785869913b54ececa1f8d0829d46ce466d0dba/docs/6-delivery-planning/assets/0109_acceptance_letter_mock.png?raw=true)
+![Acceptance Letter mock](https://github.com/futxperform/futxperform/blob/13785869913b54ececa1f8d0829d46ce466d0dba/docs/prd/assets/0109_acceptance_letter_mock.png?raw=true)
 
 
 Source design: the Acceptance Letter mock (Daniel, Two Window Pathway, 13 Nov 2026). Highlighted parts are filled per player. "Exists" means the value is stored in the portal today (plan 0108 `LetterInput`, `apps/portal/src/lib/payment-flow-mail.ts:15`). "Partly" means some of it exists. "New" means the closer setup form must capture and save it. Fixed copy is in "Template notes", not in the table.

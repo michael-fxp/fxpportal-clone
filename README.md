@@ -12,7 +12,7 @@ FUTXPERFORM uses this portal for sign-in, dashboards, user access and player man
 | `apps/cv-info-redact` | Private Worker (plan 0113). It removes a player's contact details from an approved CV (`POST /redact`) and builds the image-only partner copy (`POST /assemble`). It stores nothing; the portal calls it through `CV_REDACT`. See its [README](apps/cv-info-redact/README.md). |
 | `apps/shared/design-system` | `@fxp/design-system`: React components, styles and a gallery. Icons are Phosphor only. |
 | `apps/legacy-admin`, `apps/legacy-affiliate` | Previous Cloudflare apps, kept for reference. Not part of the pnpm workspace. |
-| `docs/` | Specs, process flows, wireframes and delivery plans (`docs/6-delivery-planning`). |
+| `docs/` | Specs, process flows, wireframes and delivery plans and PRDs (`docs/prd`). |
 
 ## Quick start
 

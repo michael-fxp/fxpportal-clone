@@ -1,6 +1,6 @@
 # 0015 Floating table of contents: progress and evidence
 
-Spec: `docs/6-delivery-planning/0015_floating_table_of_contents.md`.
+Spec: `docs/prd/0015_floating_table_of_contents.md`.
 
 Status: **complete for the spec.** Not committed. No deployment.
 

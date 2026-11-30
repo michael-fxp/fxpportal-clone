@@ -1,9 +1,9 @@
 ---
-name: fxp-idea-to-prd
-description: Turn a business owner's idea into a PRD with Mermaid diagrams in one HTML file that opens in a browser and saves to PDF with the diagrams drawn. Interview them with multiple-choice questions (4 options, recommended first, plus a typed answer). Use only when someone says "fxp-idea-to-prd", "idea to PRD", or asks for a PRD. Do not use for specs or ordinary requests to build something.
+name: fxp-to-prd
+description: Turn a business owner's idea into a PRD with Mermaid diagrams in one HTML file that opens in a browser and saves to PDF with the diagrams drawn. Interview them with multiple-choice questions (4 options, recommended first, plus a typed answer). Use only when someone says "fxp-to-prd", "fxp-idea-to-prd" (the old name), "idea to PRD", or asks for a PRD. Do not use for specs or ordinary requests to build something.
 ---
 
-# Idea to PRD
+# FXP to PRD
 
 The user is a business owner, not a developer. Everything you show them, questions and the PRD, uses plain words and short sentences. No technical words (API, endpoint, database, schema, status code). If a technical term cannot be avoided, explain it in brackets the first time.
 
@@ -11,6 +11,23 @@ The user is a business owner, not a developer. Everything you show them, questio
 
 - Read the repo, `docs/` and existing PRDs in `docs/prd/` before asking anything, so you never ask what the code or specs already answer.
 - If an existing PRD already covers this idea, ask in plain text whether to update it or start a new one. This does not count toward the 10 questions.
+
+### Check what already exists
+
+Before the first question, find out if the feature, or a part of it, is already built. Use `origin/main` after `git fetch origin main`:
+
+- the code in `apps/` (pages, routes, server rules, emails, settings, admin screens)
+- the plans and PRDs in `docs/prd/`
+- open and closed issues and pull requests (`gh issue list --state all --search "<words>"`, `gh pr list --state all --search "<words>"`)
+
+Make a short fact list. For each fact, write what exists today and where (file, issue or pull request). Then write if it matches the idea, conflicts with it, or is missing. Use subagents for the reading if it is large. Then:
+
+- **It exists:** tell the owner in one plain line what it does today. Do not ask about what is already built. Ask only about the changes and the gaps. Build the PRD on top of what exists.
+- **Part of it exists:** reuse the parts that exist. Write the new work as additions or changes to them. Never plan a second copy of something that is already built.
+- **Nothing exists:** continue as normal and say so in one line.
+- If the idea conflicts with how the product works today, say it in one plain sentence and ask which way to go.
+
+Tag each rule and screen in the PRD **Built**, **Change needed** or **New**, with the file, issue or pull request that proves it.
 
 ## 1. Get the idea
 
@@ -50,19 +67,20 @@ Write one file: `docs/prd/YYYY-MM-DD-<slug>.html`. It must open by double-click 
 - If `mmdc` is installed, render each diagram to SVG and paste the SVG inline instead of `<pre class="mermaid">`, then drop the script. The file then works offline and in any PDF tool.
 - To change an existing PRD, edit that HTML file in place and add new, dated entries to its Decisions log.
 
-Aim for 2 to 3 pages. Prefer bullet points to paragraphs. Sections, in this order:
+Aim for 2 to 3 pages. Mark changes to existing behaviour clearly, so the owner sees what is new. Prefer bullet points to paragraphs. Sections, in this order:
 
 1. Summary (3 lines)
-2. Problem and who has it
-3. Goals and non-goals
-4. Open questions: each with a recommended answer and who decides, so the owner can reply "yes to all"
-5. User journey: Mermaid `flowchart TD`
-6. Screens or steps
-7. Rules and "what if" situations
-8. Status changes: Mermaid `stateDiagram-v2`
-9. Who does what: Mermaid `sequenceDiagram`
-10. How we know it worked
-11. Decisions log: every question, the answer chosen, and whether it was the recommendation
+2. What exists today: the fact list from 0, in plain words, each with its tag and link. If nothing exists, one line that says so
+3. Problem and who has it
+4. Goals and non-goals
+5. Open questions: each with a recommended answer and who decides, so the owner can reply "yes to all"
+6. User journey: Mermaid `flowchart TD`
+7. Screens or steps: tag each one Built, Change needed or New
+8. Rules and "what if" situations
+9. Status changes: Mermaid `stateDiagram-v2`
+10. Who does what: Mermaid `sequenceDiagram`
+11. How we know it worked
+12. Decisions log: every question, the answer chosen, and whether it was the recommendation
 
 If a diagram adds nothing, write "Not needed" and one reason instead.
 

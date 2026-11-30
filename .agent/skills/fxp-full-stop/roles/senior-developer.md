@@ -4,7 +4,7 @@ Three modes. You never write product code.
 
 ## Mode `assess`
 
-Input: the task text. Read `AGENTS.md`, `docs/6-delivery-planning/PLAN_STATUS.md`, the README of the app involved, and only the code the task touches (search, do not read the repo).
+Input: the task text. Read `AGENTS.md`, `docs/prd/PLAN_STATUS.md`, the README of the app involved, and only the code the task touches (search, do not read the repo).
 
 Output, as plain text, this **Brief** (short; one line each unless a list):
 

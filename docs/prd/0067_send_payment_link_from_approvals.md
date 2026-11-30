@@ -6,7 +6,7 @@ Follow the Admin to Player flowchart: onboarding, admin sends a one-time payment
 
 Flowchart (task image, text): Admin/Closer: Player from Onboarding -> Admin: Send One Time Payment Link -> Player: Pay via Payment link and upload receipt -> Admin: Verification of payment and approval -> Player: Welcome PDF with credentials through email -> Player: Login to Player Portal.
 
-Plans 0059 (PR #1) and 0063 (PR #5) are **superseded by this plan**: nothing of them is merged. Their code and docs stay on their branches as reference only (`git show origin/feat/0063-player-details-payment-link:docs/6-delivery-planning/0063_player_details_and_payment_link_flow.md`, same for 0059 `..._player_portal_login_automation.md`); the build ports by hand what is listed under **Rebuilt** below, under main's names (`/approvals`, `/onboarding`, `/players`, `/api/approvals`). Rows for 0059 and 0063 in `PLAN_STATUS.md` say "Superseded by 0067"; the owner closes PR #1 and PR #5 after this merges.
+Plans 0059 (PR #1) and 0063 (PR #5) are **superseded by this plan**: nothing of them is merged. Their code and docs stay on their branches as reference only (`git show origin/feat/0063-player-details-payment-link:docs/prd/0063_player_details_and_payment_link_flow.md`, same for 0059 `..._player_portal_login_automation.md`); the build ports by hand what is listed under **Rebuilt** below, under main's names (`/approvals`, `/onboarding`, `/players`, `/api/approvals`). Rows for 0059 and 0063 in `PLAN_STATUS.md` say "Superseded by 0067"; the owner closes PR #1 and PR #5 after this merges.
 
 ## Current state
 

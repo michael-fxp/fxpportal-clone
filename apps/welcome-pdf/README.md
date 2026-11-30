@@ -2,7 +2,7 @@
 
 When an admin approves a player, the portal asks this Worker to create a Welcome PDF. The Worker stores it under `welcome/` in the portal's private R2 bucket. It returns the file ID. The portal adds `APP_URL/welcome/<id>.pdf` to the approval email and serves the file.
 
-See [plan 0067](../../docs/6-delivery-planning/0067_send_payment_link_from_approvals.md).
+See [plan 0067](../../docs/prd/0067_send_payment_link_from_approvals.md).
 
 ## Environments and access
 

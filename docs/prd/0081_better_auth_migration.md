@@ -518,7 +518,7 @@ Two local runs of the staging build had the plugin on with a made-up key: the 8-
 
 ### PR #33 (password-in-URL)
 
-Still open and not included. Merging both conflicts only on the version line in `apps/portal/package.json` (0.3.32 against 0.3.33; keep the higher) and on `docs/6-delivery-planning/PLAN_STATUS.md`. Its code touches the auth pages and form components, none of which this branch changes.
+Still open and not included. Merging both conflicts only on the version line in `apps/portal/package.json` (0.3.32 against 0.3.33; keep the higher) and on `docs/prd/PLAN_STATUS.md`. Its code touches the auth pages and form components, none of which this branch changes.
 
 ### Acceptance
 

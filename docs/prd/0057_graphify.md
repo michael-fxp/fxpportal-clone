@@ -6,7 +6,7 @@ Status: written, 28 Oct 2026; not built; decisions made (see **Decisions**).
 
 ```mermaid
 flowchart LR
-  Src["apps/portal<br/>apps/portal-search-engine<br/>apps/shared/design-system<br/>(docs/6-delivery-planning)"] -->|"tree-sitter, local"| G["graphify-out/<br/>graph.json, GRAPH_REPORT.md, graph.html"]
+  Src["apps/portal<br/>apps/portal-search-engine<br/>apps/shared/design-system<br/>(docs/prd)"] -->|"tree-sitter, local"| G["graphify-out/<br/>graph.json, GRAPH_REPORT.md, graph.html"]
   Ign[".graphifyignore<br/>legacy apps, backups, env files, sessions"] -.->|"excluded"| Src
   G --> CC["Claude Code<br/>/graphify query, path, explain"]
   Hook["rebuild after commit<br/>or by hand"] --> G
@@ -31,7 +31,7 @@ flowchart LR
    - `apps/legacy-admin/`, `apps/legacy-affiliate/`, `codex-backups/` (the request);
    - `node_modules/`, `.next/`, `.open-next/`, `.wrangler/`, `storybook-static/` and other build output, `*.tsbuildinfo`, `pnpm-lock.yaml`;
    - **secrets and personal data:** every `.env*` file (the committed `.env.production` and `.env.staging` hold only ciphertext, but they add nothing to a graph), `.env.keys`, `.dev.vars*`, `apps/portal/e2e/.auth/` (saved sessions), `apps/portal/e2e/` test output and anything under `tmp/`.
-3. **First run:** `/graphify . --code-only` (local only), then read `GRAPH_REPORT.md`. Adding `docs/6-delivery-planning` is a separate, later step (decided: code only first) because plan text goes to the model.
+3. **First run:** `/graphify . --code-only` (local only), then read `GRAPH_REPORT.md`. Adding `docs/prd` is a separate, later step (decided: code only first) because plan text goes to the model.
 4. **Where the output lives:** `graphify-out/` is rebuildable, so it is gitignored; only `.graphifyignore` (and the project skill, if chosen) are committed. 
 5. **Keeping it fresh:** a rebuild after each commit (decided), and `graphify update .` by hand after a pull. Graphify's own `graphify hook install` is **not** used as it is: the repo's hooks live in `.githooks/`, so the rebuild line is added there by hand (a `post-commit` that runs `graphify update .` quietly and never blocks, and never touches the pre-push check).
 6. **Using it:** one line in `AGENTS.md`: read `graphify-out/GRAPH_REPORT.md` and query the graph (`graphify query`, `path`, `explain`) before broad searches across `apps/portal`, the engine and the design system; the graph can be stale, so confirm in the code before changing it.

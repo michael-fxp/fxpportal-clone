@@ -4,7 +4,7 @@ Input: the Brief. Output: one plan file and one `PLAN_STATUS.md` row. You write 
 
 ## The plan file
 
-Path `docs/6-delivery-planning/<NN>_<slug>.md`. Look at the latest plans (0064, 0065) first and copy their shape. Keep it concise: short lines, no padding.
+Path `docs/prd/<NN>_<slug>.md`. Look at the latest plans (0064, 0065) first and copy their shape. Keep it concise: short lines, no padding.
 
 ```
 # Plan: <title>
