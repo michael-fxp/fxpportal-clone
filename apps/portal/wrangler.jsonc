@@ -5,6 +5,8 @@
   "compatibility_date": "2026-10-20",
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  // Cloudflare refuses a version whose encoded source maps exceed 60 MiB (error 10021); the portal's maps passed that at 0.85.0. Wrangler uploads them unless this is false. Inherited by the env blocks.
+  "upload_source_maps": false,
   "d1_databases": [
     {
       "binding": "DB",
