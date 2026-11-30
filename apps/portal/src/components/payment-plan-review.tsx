@@ -526,10 +526,12 @@ function EmailAlerts({ alerts }: { alerts: readonly EmailAlertItem[] }) {
   );
 }
 const eventLabel = (kind: string) => { const text = kind.replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
+/** Issue #344 (PR B): an event's one readable line, when it has one (an automatic Airwallex payment: "USD 2,720.00 received, converted to €2,494.00, ..."). */
+const eventSummary = (event: PlanEvent) => typeof event.detail?.summary === "string" ? event.detail.summary : null;
 
 /** The evidence log (UI refresh): newest last as recorded, with search, an event filter and paging like the Players table. The export buttons stay for funds reviewers. */
 function EvidenceLog({ id, events, reviewer }: { id: string; events: readonly PlanEvent[]; reviewer: boolean }) {
-  const text = useCallback((event: PlanEvent) => `${eventLabel(event.kind)} ${when(event.at)}`, []);
+  const text = useCallback((event: PlanEvent) => `${eventLabel(event.kind)} ${when(event.at)} ${eventSummary(event) ?? ""}`, []);
   const matches = useCallback((event: PlanEvent, filter: string) => event.kind === filter, []);
   const table = useLocalTable(events, { text, matches });
   const kinds = [...new Set(events.map(event => event.kind))].sort();
@@ -539,7 +541,7 @@ function EvidenceLog({ id, events, reviewer }: { id: string; events: readonly Pl
         {reviewer && <div className="fxp-row"><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(id)}/evidence?format=csv`}>Export CSV</a><a className={buttonClass({ variant: "clear", size: "small" })} href={`/api/approvals/${encodeURIComponent(id)}/evidence?format=json`}>Export JSON</a></div>}
       </div>
       <RecordDataTable label="Evidence log" columns={[
-        { key: "event", header: "Event", render: (event: PlanEvent) => <strong>{eventLabel(event.kind)}</strong> },
+        { key: "event", header: "Event", render: (event: PlanEvent) => { const summary = eventSummary(event); return <>{<strong>{eventLabel(event.kind)}</strong>}{summary && <p className="muted">{summary}</p>}</>; } },
         { key: "at", header: "When", render: (event: PlanEvent) => when(event.at) },
       ]} rows={table.rows} rowKey={event => `${event.kind}-${event.at}-${events.indexOf(event)}`}
         search={table.search} onSearchChange={table.onSearchChange} searchPlaceholder="Search events"

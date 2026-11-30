@@ -6,6 +6,7 @@ import { paymentRecordedMails, requestBalanceMails } from "./event-mails";
 import { APPROVER_ONLY, effectiveTolerance, isFundsApprover, loadPlan, nameOf, paidInFullStatements, planReview, readTolerance, reviewerGate, runPlanAction, toleranceAccepts } from "./payment-flow";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import { canWithSettings } from "./permissions";
+import { depositRecordedByHand, matchByHand } from "./airwallex-deposits";
 
 /**
  * Issue #344, PR A (PRD "Airwallex payment automation and the €15 tolerance", sections 7 and 8): the payment tasks, payments the portal could not finish by itself. They stay
@@ -17,6 +18,8 @@ import { canWithSettings } from "./permissions";
  *   no money moves, a refund is sent by hand.
  * - `convert` (foreign money not converted; PR B creates these): a funds reviewer enters the EUR amount, which records the payment from the deposit and runs the tolerance check
  *   (within it, or over, the first payment is accepted with Funds received).
+ * - PR B, an Airwallex deposit the portal could not finish: `unmatched` (Match to a player by their payment reference, or Mark as handled), and `expired_offer`, `card_link`,
+ *   `not_due` and `check_deposit` (Record it with the EUR amount, as a convert task, or Mark as handled). Mark as handled (a funds reviewer, with a note) records no payment.
  *
  * Every write is conditional on the task being open (and on the state it read), so a second click or a stale page changes nothing (409).
  */
@@ -29,10 +32,17 @@ const later = (deps: Pick<FlowDeps, "defer">, work: Promise<unknown>) => deps.de
 const recordedSql = (seq: number) => `(SELECT COALESCE(SUM(amount_minor), 0) FROM plan_payments WHERE submission_id = ? AND seq = ${Math.trunc(seq)} AND rejected_at IS NULL AND recorded_at IS NOT NULL)`;
 const claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
 
-export const TASK_KIND_LABEL: Record<PaymentTaskKind, string> = { short_payment: "Short payment", over_payment: "Over payment", convert: "Convert to EUR" };
+export const TASK_KIND_LABEL: Record<PaymentTaskKind, string> = {
+  short_payment: "Short payment", over_payment: "Over payment", convert: "Convert to EUR", unmatched: "Unmatched deposit", expired_offer: "Money after the offer expired", card_link: "Money from a card link player",
+  not_due: "Instalment not due yet", check_deposit: "Check deposit",
+};
 export const TASK_OUTCOME_LABEL: Record<string, string> = {
   balance_requested: "Balance requested", overridden: "Accepted as paid in full (override)", refund: "Refund (sent by hand)", credit: "Kept as credit", converted: "EUR amount entered", paid: "Paid within the tolerance",
+  matched: "Matched to a player", handled: "Handled by hand",
 };
+/** Issue #344, PR B: the tasks of one Airwallex deposit. Each can be marked handled; all but `unmatched` take the EUR amount and record the payment. */
+export const DEPOSIT_TASK_KINDS: readonly PaymentTaskKind[] = ["unmatched", "convert", "expired_offer", "card_link", "not_due", "check_deposit"];
+export const RECORD_TASK_KINDS: readonly PaymentTaskKind[] = ["convert", "expired_offer", "card_link", "not_due", "check_deposit"];
 export const TASK_DONE = "This task is already done. Reload the page.";
 export const TASK_STALE = "This payment changed since you opened the page. Reload and try again.";
 
@@ -41,19 +51,26 @@ export type PaymentTaskView = {
   id: string; kind: PaymentTaskKind; kindLabel: string; submissionId: string | null; seq: number | null; playerName: string; reference: string | null;
   received: string | null; currency: string | null; amountMinor: number | null; eurRecorded: string | null; eurMinor: number | null; due: string | null; dueMinor: number | null; difference: string | null; todo: string;
   status: "open" | "done"; outcome: string | null; outcomeLabel: string | null; reason: string | null; createdAt: string; doneAt: string | null; doneBy: string | null; depositId: string | null;
+  /** PR B: the deposit's reference as the bank sent it, the payer's name and why the portal stopped (Airwallex deposits only). */
+  bankReference: string | null; payerName: string | null; note: string | null;
 };
 type TaskRow = {
   id: string; kind: string; submission_id: string | null; seq: number | null; deposit_id: string | null; payment_id: string | null; currency: string | null; amount_minor: number | null; eur_minor: number | null;
   due_minor: number | null; status: "open" | "done"; outcome: string | null; reason: string | null; created_at: string; done_by: string | null; done_at: string | null;
 };
-type ListedRow = TaskRow & { answers_json: string | null; reference: string | null; done_by_name: string | null };
+type ListedRow = TaskRow & { answers_json: string | null; reference: string | null; done_by_name: string | null; bank_reference: string | null; payer_name: string | null; deposit_note: string | null };
 
 const isKind = (kind: string): kind is PaymentTaskKind => kind in TASK_KIND_LABEL;
 const instalment = (seq: number | null) => !seq || seq === 1 ? "the first payment" : `instalment ${seq}`;
 
 /** What to do, in one line, from the task's numbers and the tolerance. */
 function todoOf(row: TaskRow, tolerance: number): string {
-  const due = row.due_minor ?? 0, eur = row.eur_minor ?? 0;
+  const due = row.due_minor ?? 0, eur = row.eur_minor ?? 0, money = row.amount_minor !== null && row.currency ? moneyMinor(row.amount_minor, row.currency) : "The deposit";
+  if (row.kind === "unmatched") return `${money} arrived with an FXP reference that matches no player with a payment due, or several. It is not converted. Match it to a player's payment reference, or mark it handled.`;
+  if (row.kind === "expired_offer") return `${money} arrived after the offer expired, so it was not accepted. Record it with the EUR amount, or mark it handled (for example after a refund).`;
+  if (row.kind === "card_link") return `${money} arrived by bank transfer, but this player pays by card link. Return them to bank transfer and record it, or mark it handled.`;
+  if (row.kind === "not_due") return `${money} arrived for ${instalment(row.seq)}, which is not due yet, so it was not accepted. Record it now with the EUR amount, or mark it handled.`;
+  if (row.kind === "check_deposit") return `${money} could not be finished automatically. Check it in Airwallex, then record it with the EUR amount, or mark it handled.`;
   if (row.kind === "short_payment") return `${euro(Math.max(due - eur, 0))} short on ${instalment(row.seq)}, more than the ${euro(effectiveTolerance(tolerance, due))} tolerance. Request the balance, or the funds approver overrides it.`;
   if (row.kind === "over_payment") return `${euro(Math.max(eur - due, 0))} over on ${instalment(row.seq)}. The player is paid in full. The funds approver records a refund or keeps it as credit.`;
   if (row.kind === "convert") return `${row.amount_minor !== null && row.currency ? moneyMinor(row.amount_minor, row.currency) : "The deposit"} is not converted to EUR. Convert it in Airwallex, then enter the EUR amount.`;
@@ -71,12 +88,13 @@ function viewOf(row: ListedRow, tolerance: number): PaymentTaskView {
     eurRecorded: row.eur_minor !== null ? euro(row.eur_minor) : null, eurMinor: row.eur_minor, due: row.due_minor !== null ? euro(row.due_minor) : null, dueMinor: row.due_minor,
     difference: diff === null || diff === 0 ? null : `${diff < 0 ? "-" : "+"}${euro(Math.abs(diff))}`, todo: todoOf(row, tolerance),
     status: row.status, outcome: row.outcome, outcomeLabel: row.outcome ? TASK_OUTCOME_LABEL[row.outcome] ?? row.outcome : null, reason: row.reason, createdAt: row.created_at, doneAt: row.done_at,
-    doneBy: row.done_by_name ?? row.done_by, depositId: row.deposit_id,
+    doneBy: row.done_by_name ?? row.done_by, depositId: row.deposit_id, bankReference: row.bank_reference, payerName: row.payer_name, note: row.deposit_note,
   };
 }
 
-const LIST_SQL = `SELECT t.*, s.answers_json, p.reference, COALESCE(a.name, a.email) AS done_by_name FROM payment_tasks t LEFT JOIN onboarding_submissions s ON s.id = t.submission_id
-  LEFT JOIN payment_plans p ON p.submission_id = t.submission_id LEFT JOIN account a ON a.id = t.done_by`;
+const LIST_SQL = `SELECT t.*, s.answers_json, p.reference, COALESCE(a.name, a.email) AS done_by_name, d.reference_text AS bank_reference, d.payer_name, d.note AS deposit_note FROM payment_tasks t
+  LEFT JOIN onboarding_submissions s ON s.id = t.submission_id LEFT JOIN payment_plans p ON p.submission_id = t.submission_id LEFT JOIN account a ON a.id = t.done_by
+  LEFT JOIN airwallex_deposits d ON d.deposit_id = t.deposit_id`;
 
 /** The open tasks (oldest first: the longest waiting on top), or the latest done ones (newest first, at most `limit`). */
 export async function listPaymentTasks(database: D1Database, status: "open" | "done", limit = 100): Promise<PaymentTaskView[]> {
@@ -109,12 +127,15 @@ export const paymentTaskActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("refund"), reason }),
   z.strictObject({ action: z.literal("credit"), reason }),
   z.strictObject({ action: z.literal("convert"), eurAmount: z.string().trim().refine(amountOk, "Enter the EUR amount received after the conversion, for example 2494.00.") }),
+  z.strictObject({ action: z.literal("match"), reference: z.string().trim().min(1, "Enter the player's payment reference, for example FXP-QAPRUF.").max(40, "Enter one payment reference, for example FXP-QAPRUF.") }),
+  z.strictObject({ action: z.literal("resolve"), reason: reason }),
 ]);
 export type PaymentTaskAction = z.infer<typeof paymentTaskActionSchema>;
-/** Which kind each action works on, and whether only the funds approver may do it. */
-const ACTIONS: Record<PaymentTaskAction["action"], { kind: PaymentTaskKind; approver: boolean }> = {
-  request_balance: { kind: "short_payment", approver: false }, override: { kind: "short_payment", approver: true },
-  refund: { kind: "over_payment", approver: true }, credit: { kind: "over_payment", approver: true }, convert: { kind: "convert", approver: false },
+/** Which kinds each action works on, and whether only the funds approver may do it. */
+const ACTIONS: Record<PaymentTaskAction["action"], { kinds: readonly PaymentTaskKind[]; approver: boolean }> = {
+  request_balance: { kinds: ["short_payment"], approver: false }, override: { kinds: ["short_payment"], approver: true },
+  refund: { kinds: ["over_payment"], approver: true }, credit: { kinds: ["over_payment"], approver: true }, convert: { kinds: RECORD_TASK_KINDS, approver: false },
+  match: { kinds: ["unmatched"], approver: false }, resolve: { kinds: DEPOSIT_TASK_KINDS, approver: false },
 };
 const toMinor = (text: string) => { const [whole, fraction = ""] = normalizeAmount(text).split("."); return Number(whole) * 100 + Number(fraction.padEnd(2, "0")); };
 
@@ -142,7 +163,16 @@ export async function paymentTaskAction(request: Request, deps: FlowDeps, user: 
     const task = await database.prepare("SELECT * FROM payment_tasks WHERE id = ?").bind(taskId).first<TaskRow>();
     if (!task) return json({ error: "Task not found." }, 404);
     if (task.status !== "open") return json({ error: TASK_DONE }, 409);
-    if (task.kind !== rule.kind) return json({ error: "That action is not for this task." }, 409);
+    if (!rule.kinds.includes(task.kind as PaymentTaskKind)) return json({ error: "That action is not for this task." }, 409);
+    const listed = async (message: string, submissionId: string | null) => json({ ok: true, message, tasks: await listPaymentTasks(database, "open"),
+      ...(submissionId ? { review: await planReview(database, submissionId, { id: actor.id, reviewer: true, welcomePack: true, approver }, { zone: deps.zone, nowMs: (deps.now ?? Date.now)() }) } : {}) });
+    if (body.action === "resolve") return await resolve(deps, actor.id, task, body.reason, listed);
+    if (body.action === "match") {
+      const matched = await matchByHand(deps, actor.id, task, body.reference);
+      if (!matched.ok) return json({ error: matched.error }, matched.status);
+      const fresh = await database.prepare("SELECT submission_id FROM airwallex_deposits WHERE deposit_id = ?").bind(task.deposit_id).first<{ submission_id: string | null }>();
+      return listed(`Matched to ${matched.name || "the player"}. ${MATCHED[matched.outcome]}`, fresh?.submission_id ?? null);
+    }
     const plan = task.submission_id ? await loadPlan(database, task.submission_id) : null;
     if (!plan) return json({ error: "This task has no player to act on." }, 409);
     const answer = async (message: string, extra: Record<string, unknown> = {}) => json({ ok: true, message, ...extra, tasks: await listPaymentTasks(database, "open"),
@@ -155,6 +185,20 @@ export async function paymentTaskAction(request: Request, deps: FlowDeps, user: 
 }
 
 type Answer = (message: string, extra?: Record<string, unknown>) => Promise<Response>;
+const MATCHED: Record<string, string> = {
+  recorded: "The payment is recorded; see the player's evidence log.", task: "It needs a person: see its new task.", converting: "It is being converted to EUR; it is recorded when the conversion settles.",
+  waiting: "Airwallex did not answer; the 15-minute job tries again.", busy: "It is being handled already.", ignored: "It was not a settled deposit.",
+};
+
+/** Mark as handled (a deposit task, a funds reviewer, with a note): the task closes, no payment is recorded. Logged on the player's evidence log when it has a player. */
+async function resolve(deps: FlowDeps, actor: string, task: TaskRow, note: string, listed: (message: string, submissionId: string | null) => Promise<Response>): Promise<Response> {
+  const database = deps.database, at = iso((deps.now ?? Date.now)());
+  const closed = await database.prepare("UPDATE payment_tasks SET status = 'done', outcome = 'handled', reason = ?, done_by = ?, done_at = ? WHERE id = ? AND status = 'open'").bind(note, actor, at, task.id).run();
+  if (closed.meta.changes !== 1) return json({ error: TASK_DONE }, 409);
+  if (task.submission_id) await database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,'payment_task_closed',?,?)")
+    .bind(crypto.randomUUID(), task.submission_id, at, actor, JSON.stringify({ taskId: task.id, kind: task.kind, seq: task.seq, depositId: task.deposit_id, outcome: "handled", reason: note })).run().catch(() => log("payment_task_log_failed"));
+  return listed("Marked as handled. No payment was recorded.", task.submission_id);
+}
 const claimEvent = (database: D1Database, input: { eventId: string; submissionId: string; at: string; kind: string; actor: string; detail: Record<string, unknown> }, where: string, binds: unknown[]) =>
   database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE ${where}`)
     .bind(input.eventId, input.submissionId, input.at, input.kind, input.actor, JSON.stringify(input.detail), ...binds);
@@ -244,12 +288,15 @@ async function convert(deps: FlowDeps, actor: string, plan: PlanRow, task: TaskR
     return recorded;
   }
   const result = await recorded.json() as { accepted?: boolean; task?: string };
+  const evidence = () => depositRecordedByHand(deps, task.deposit_id, actor, eurMinor, task.due_minor);
   if (seq === 1 && result.accepted) {
     const fresh = await loadPlan(database, plan.submission_id);
     const funds = fresh ? await runPlanAction(deps, actor, fresh, { action: "funds_received" }, { source: "airwallex" }) : null;
+    await evidence();
     if (funds?.ok) return answer(`${euro(eurMinor)} recorded and accepted as paid in full. Funds received: the player is in.`);
     return answer(`${euro(eurMinor)} recorded. Funds received could not be ticked; open the player and tick it.`);
   }
+  await evidence();
   return answer(result.task === "short_payment" ? `${euro(eurMinor)} recorded. It is short by more than the tolerance, so a short payment task is open.` : `${euro(eurMinor)} recorded.`);
 }
 

@@ -50,6 +50,12 @@ const NO_CONTACT_BODY = "No GHL contact is linked to this player, so the WhatsAp
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const UNPAID = "('awaiting_payment', 'card_requested', 'card_link_sent')";
+/**
+ * Issue #344 (PR B): money from Airwallex that is waiting for a person (an open deposit task) or for its conversion stops the payer's reminders, flags and offer-ended handling,
+ * as a proof upload does. A short payment already recorded keeps its reminders, as for a short payment recorded by hand.
+ */
+const depositWaitingSql = (alias: string) => `NOT EXISTS (SELECT 1 FROM payment_tasks t WHERE t.submission_id = ${alias}.id AND t.status = 'open' AND t.deposit_id IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM airwallex_deposits d WHERE d.submission_id = ${alias}.id AND d.state IN ('received', 'converting'))`;
 const log = (event: string) => console.error(JSON.stringify({ event }));
 
 /** A condition the claim re-checks in its own statement (review round 7, item 2): SQL and its binds. */
@@ -286,7 +292,8 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   // even if another setup step (the letter, a WhatsApp copy) is still unfinished, so a partial setup never silences them (criterion 15).
   await job("unpaid", async () => {
     const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, s.status, p.invite_sent_at, p.activated_at, p.offer_expires_on, p.offer_deadline_at, p.reminder_1d_at, p.reminder_3d_at, p.reminder_expiry_at, p.closer_flag_at
-      FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.flow_version = 2 AND s.status IN ${UNPAID} AND (p.activated_at IS NOT NULL OR p.invite_sent_at IS NOT NULL) AND p.funds_received_at IS NULL`).all<UnpaidRow>();
+      FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.flow_version = 2 AND s.status IN ${UNPAID} AND (p.activated_at IS NOT NULL OR p.invite_sent_at IS NOT NULL) AND p.funds_received_at IS NULL
+      AND ${depositWaitingSql("s")}`).all<UnpaidRow>();
     // Issue #337 (PR B, decision 6): written on the first run of this job after the release, before any row is looked at; read on every later run.
     const offerEndedSince = Date.parse(await launchedAt(database, "25", at));
     for (const row of results) {
@@ -375,7 +382,8 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   await job("second", async () => {
     const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, p.second_reminder_7d_at, p.second_reminder_2d_at, p.second_reminder_due_at, p.overdue_flag_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
       WHERE s.flow_version = 2 AND s.status = 'funds_received' AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.paid_in_full_at IS NULL AND p.split_second_minor > 0
-      AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = p.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("p")}`)
+      AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = p.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("p")}
+      AND ${depositWaitingSql("s")}`)
       .all<{ id: string; state: string; second_reminder_7d_at: string | null; second_reminder_2d_at: string | null; second_reminder_due_at: string | null; overdue_flag_at: string | null }>();
     for (const row of results) {
       const plan = await planOf(row.id);

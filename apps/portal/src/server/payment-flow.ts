@@ -62,6 +62,7 @@ import type { PackSendView, PackState } from "./welcome-pack";
 import type { CvStoredStatus } from "@/lib/cv";
 import type { VideoStatus } from "@/lib/video";
 import type { ProviderAnswer } from "./zoho-books";
+import type { AirwallexApi } from "./airwallex";
 import { invoiceVoidPending, invoiceViews, processInvoices } from "./invoices";
 import type { InvoiceDetailsView, InvoiceView, VatView } from "./invoices";
 import { vatState } from "@/lib/invoice";
@@ -109,6 +110,8 @@ export type FlowDeps = {
   invoices?: () => Promise<ProviderAnswer>;
   /** Issue #175: the exchange rates (Airwallex in the Worker), taken again when an expired offer is reopened. Without it (tests only) the admin's fx: settings are locked, as in issue #180. */
   fx?: FxSource;
+  /** Issue #344, PR B: the Airwallex deposits and conversions. Without it (no credentials) a deposit waits for the 15-minute cron and, after some tries, becomes a task. */
+  airwallex?: AirwallexApi;
   /**
    * Issue #225: the Acceptance Letter emails' sender (LETTER_MAIL_FROM, else the mailer's RESEND_MAIL_FROM) and blind copy (LETTER_MAIL_BCC, Jaden; empty: none). Not secrets.
    */
@@ -2045,18 +2048,22 @@ export function paidInFullStatements(database: D1Database, plan: PlanRow, seq: n
   ];
 }
 
-/** Issue #344: the payment task kinds. PR B adds the Airwallex ones. */
-export type PaymentTaskKind = "short_payment" | "over_payment" | "convert";
+/**
+ * Issue #344: the payment task kinds. PR A: `short_payment`, `over_payment`, `convert`. PR B (an Airwallex deposit the portal could not finish): `unmatched` (an FXP reference that
+ * matches no player with a payment due, or several), `expired_offer`, `card_link` (the player pays by card link), `not_due` (an instalment not due yet) and `check_deposit` (a
+ * matched deposit the portal could not record, or could not read).
+ */
+export type PaymentTaskKind = "short_payment" | "over_payment" | "convert" | "unmatched" | "expired_offer" | "card_link" | "not_due" | "check_deposit";
 /**
  * Issue #344: opens a payment task after the claim `eventId`; an open task of the same kind on the same instalment is updated with the latest amounts instead (one open task per
- * kind and instalment).
+ * kind and instalment). PR B: these plan tasks carry no deposit (the payment row has it, `payment_id` links it); deposit tasks are one per deposit (airwallex-deposits.ts).
  */
 export function taskStatement(database: D1Database, task: { kind: PaymentTaskKind; submissionId: string; seq: number; paymentId?: string | null; currency: string; amountMinor: number; eurMinor: number | null; dueMinor: number; at: string; depositId?: string | null }, eventId: string) {
   return database.prepare(`INSERT INTO payment_tasks(id, kind, submission_id, seq, deposit_id, payment_id, currency, amount_minor, eur_minor, due_minor, status, created_at)
       SELECT ?,?,?,?,?,?,?,?,?,?,'open',? WHERE EXISTS (SELECT 1 FROM plan_events WHERE id = ?)
-      ON CONFLICT(kind, submission_id, seq) WHERE status = 'open' AND submission_id IS NOT NULL
+      ON CONFLICT(kind, submission_id, seq) WHERE status = 'open' AND submission_id IS NOT NULL AND deposit_id IS NULL
       DO UPDATE SET payment_id = excluded.payment_id, currency = excluded.currency, amount_minor = excluded.amount_minor, eur_minor = excluded.eur_minor, due_minor = excluded.due_minor`)
-    .bind(crypto.randomUUID(), task.kind, task.submissionId, task.seq, task.depositId ?? null, task.paymentId ?? null, task.currency, task.amountMinor, task.eurMinor, task.dueMinor, task.at, eventId);
+    .bind(crypto.randomUUID(), task.kind, task.submissionId, task.seq, null, task.paymentId ?? null, task.currency, task.amountMinor, task.eurMinor, task.dueMinor, task.at, eventId);
 }
 
 type DueDateBody = Extract<PlanActionBody, { action: "approve_due_date" | "decline_due_date" }>;
