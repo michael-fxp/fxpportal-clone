@@ -24,7 +24,7 @@ export const EMAIL_SIGN_OFF = "The FUTXPERFORM Team";
 export const EMAIL_SUPPORT_ADDRESS = "onboarding@futxperform.com";
 export const EMAIL_SUPPORT_LINE = `Questions about the portal? ${EMAIL_SUPPORT_ADDRESS}`;
 
-/** The Black Card colours (the design file docs/7-general-references/FXP Emails Black Card Preview (1).html). Shared with the GHL template (docs/email/README.md). */
+/** The Black Card colours (the design file docs/references/FXP Emails Black Card Preview (1).html). Shared with the GHL template (docs/email/README.md). */
 export const BLACK_CARD_COLOR = {
   page: "#000000", gold: "#C9A050", headline: "#F2F4F3", body: "#B9C6CA", note: "#7F8F94", rule: "#1F2A2E", brand: "#9FB0B5", footer: "#6F7F84",
 } as const;

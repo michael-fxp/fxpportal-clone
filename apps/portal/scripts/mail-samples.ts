@@ -1,7 +1,7 @@
 /**
  * Issue #337: every email the portal sends, with sample data, once per variant. `scripts/mail-preview.ts` writes them as HTML files and `tests/mail-text-parity.test.ts` checks each
  * one (plain-text parity, no WhatsApp link, the support line). Pure: no env file, no database, no network; http://localhost:3000 links only. `design` is the email number in
- * docs/7-general-references/FXP Emails Black Card Preview (1).html, or null for an email the design does not show (Black Card look, today's words).
+ * docs/references/FXP Emails Black Card Preview (1).html, or null for an email the design does not show (Black Card look, today's words).
  */
 import { approvalMail } from "../src/lib/approval-notice";
 import type { Mail } from "../src/lib/approval-notice";

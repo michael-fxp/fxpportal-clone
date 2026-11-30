@@ -1,6 +1,6 @@
 # FUTXPERFORM email template (Black Card)
 
-Issue #337 (PR A). Every email the portal sends uses one layout, the Black Card: player, parent, payer, partner and staff emails. The design is `docs/7-general-references/FXP Emails Black Card Preview (1).html`.
+Issue #337 (PR A). Every email the portal sends uses one layout, the Black Card: player, parent, payer, partner and staff emails. The design is `docs/references/FXP Emails Black Card Preview (1).html`.
 
 Use the same template for the GHL messages so that all emails look the same.
 
