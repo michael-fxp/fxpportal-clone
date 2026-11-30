@@ -1,0 +1,107 @@
+import { euro, longDate, packageLabel, todayIn } from "@/lib/payment-plan";
+import { deadlineText, timedDeadlineDate } from "@/lib/letter-fields";
+import { SMALL_BALANCE_THRESHOLD_MINOR, fullyPaidMail, offerEndedMail, offerReopenedMail, payerReminderMail, smallBalanceMail } from "@/lib/payment-flow-mail";
+import { normalAddress, recipients, sendOnce } from "./mail-once";
+import type { MailGuard, MailTarget } from "./mail-once";
+import { dueOf, nameOf, nextDueSql, payerIsSeparate, reopenState, scheduleOf, sendLogged } from "./payment-flow";
+import type { FlowDeps, PlanRow } from "./payment-flow";
+
+/**
+ * Issue #337, PR B (PRD "Email redesign (Black Card)", section 8): who gets the offer and payment event emails, and their once-per-event sends (server/mail-once.ts).
+ *
+ * - 24, offer ends soon: the payer reminder keeps its own key and WhatsApp copy (payment-flow-jobs.ts); the player and the linked parent get their own copy here, deduped against
+ *   the payer and each other.
+ * - 25, offer ended; 26, offer reopened: the player, plus the payer and the linked parent, deduped.
+ * - 28, small balance; 30, fully paid: the player, or the payer when someone else pays (PRD section 2: "Player, or payer").
+ *
+ * Every send goes through `sendLogged`, so the recipient guard outside production and the evidence log apply; the mailer adds the `[staging]` or `[local]` subject prefix.
+ */
+
+/** The linked parent's login address (as "You're in" reads it), or null. */
+async function parentAddress(database: D1Database, plan: Pick<PlanRow, "parent_account_id">): Promise<string | null> {
+  if (!plan.parent_account_id) return null;
+  return (await database.prepare("SELECT email FROM account WHERE id = ? AND role = 'parent' AND status <> 'disabled'").bind(plan.parent_account_id).first<{ email: string }>())?.email ?? null;
+}
+
+/** Emails 24, 25 and 26: the player first (their own wording), then the payer and the parent (the copy wording). One entry per address. */
+export async function offerTargets(database: D1Database, plan: PlanRow): Promise<MailTarget[]> {
+  return recipients([{ audience: "player", to: plan.player_email }, { audience: "payer", to: plan.payer_email }, { audience: "parent", to: await parentAddress(database, plan) }]);
+}
+/** Emails 28 and 30: the payer when someone else pays, else the player. */
+export const paymentTarget = (plan: PlanRow): MailTarget[] => recipients([payerIsSeparate(plan) ? { audience: "payer", to: plan.payer_email } : { audience: "player", to: plan.player_email }]);
+
+/** The offer is still unpaid with no proof, in the deadline given. Binds: the id, the date, the UTC deadline or null. */
+export const unpaidOfferGuard = (id: string, expiresOn: string, deadlineAt: string | null): MailGuard => ({
+  sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2 AND s.status IN ('awaiting_payment', 'card_requested', 'card_link_sent')
+    AND p.funds_received_at IS NULL AND p.offer_expires_on = ? AND p.offer_deadline_at IS ? AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.rejected_at IS NULL))`,
+  binds: [id, expiresOn, deadlineAt],
+});
+
+/**
+ * Email 24 to the player and the parent (the payer's reminder went already, under its own key). `event`: `<submission>:<deadline epoch>`, as the payer reminder's key.
+ * Answers how many were claimed.
+ */
+export async function offerEndsSoonCopies(deps: FlowDeps, plan: PlanRow, input: { event: string; amountMinor: number; at: string; guard: MailGuard }): Promise<number> {
+  const payer = normalAddress(plan.payer_email), targets = (await offerTargets(deps.database, plan)).filter(target => normalAddress(target.to) !== payer);
+  const today = todayIn(deps.zone, (deps.now ?? Date.now)()), deadline = timedDeadlineDate(plan) ?? undefined;
+  return sendOnce(deps.database, { email: "24", event: input.event, targets, at: input.at, guard: input.guard, deliver: target => sendLogged(deps, plan.submission_id, target.audience,
+    payerReminderMail({ to: target.to, kind: "expiry", playerName: nameOf(plan), payer: target.audience !== "player", amount: euro(input.amountMinor), date: plan.offer_expires_on, baseUrl: deps.baseUrl, today, deadline,
+      reference: plan.reference, program: packageLabel(plan.package) }), target.audience === "player" ? "reminder_expiry_player" : "reminder_expiry_parent") });
+}
+
+/**
+ * Email 25 when an unpaid offer passes its deadline: once per deadline (`event`: `<submission>:<deadline epoch>`) and recipient. The reopen button and wording only while the
+ * player can still ask (`reopenState` "available"). The guard re-checks that the offer is unpaid, with no proof, in the same deadline.
+ */
+export async function offerEndedMails(deps: FlowDeps, plan: PlanRow, input: { event: string; at: string }): Promise<number> {
+  const canReopen = reopenState(plan) === "available", endedOn = timedDeadlineDate(plan) ?? longDate(plan.offer_expires_on);
+  return sendOnce(deps.database, { email: "25", event: input.event, targets: await offerTargets(deps.database, plan), at: input.at, guard: unpaidOfferGuard(plan.submission_id, plan.offer_expires_on, plan.offer_deadline_at),
+    deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerEndedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", endedOn, canReopen, baseUrl: deps.baseUrl }), "offer_ended") });
+}
+
+/**
+ * Email 26 when `reopenOnRequest` reopened the offer: the new deadline (23:59 the day after the reopen in the player's zone), "your time" for the player and the zone name for a
+ * copy. Once per new deadline and recipient; not if the plan is paid or a proof was sent before the send. Never throws.
+ */
+export async function offerReopenedMails(deps: FlowDeps, plan: PlanRow, deadline: { date: string; ms: number; zone: string }): Promise<number> {
+  try {
+    const at = new Date((deps.now ?? Date.now)()).toISOString(), deadlineAt = new Date(deadline.ms).toISOString();
+    return await sendOnce(deps.database, { email: "26", event: `${plan.submission_id}:${Math.floor(deadline.ms / 1000)}`, targets: await offerTargets(deps.database, plan), at,
+      guard: unpaidOfferGuard(plan.submission_id, deadline.date, deadlineAt),
+      deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerReopenedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player",
+        deadline: deadlineText(deadline.ms, deadline.zone, target.audience === "player" ? "player" : "copy"), deadlineOn: deadline.date, amount: euro(dueOf(plan, 1)), reference: plan.reference, baseUrl: deps.baseUrl }), "offer_reopened") });
+  } catch { console.error(JSON.stringify({ event: "offer_reopened_mail_failed" })); return 0; }
+}
+
+/** The recorded total of one instalment (EUR minor units), in SQL. Binds: the id. */
+const recordedSql = (seq: number) => `(SELECT COALESCE(SUM(amount_minor), 0) FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NOT NULL)`;
+
+/**
+ * Emails 28 and 30 after a payment was recorded (`record_payment`). `eventId` is the `payment_recorded` event; `due` the instalment's amount, `total` what is recorded on it now.
+ * - 28: more than SMALL_BALANCE_THRESHOLD_MINOR (€15, decision 10) still due on this instalment, for a bank transfer. Once per recording; the guard re-checks that the instalment's
+ *   recorded total is still this one (a further recording or a void before the send stops it).
+ * - 30: the last instalment (2, or a Custom plan's last) recorded in full. Once per plan; the guard re-checks that it is still covered.
+ * Never throws.
+ */
+export async function paymentRecordedMails(deps: FlowDeps, plan: PlanRow, input: { eventId: string; seq: number; due: number; total: number; currency: string; method: string }): Promise<{ smallBalance: number; fullyPaid: number }> {
+  const out = { smallBalance: 0, fullyPaid: 0 };
+  try {
+    const database = deps.database, id = plan.submission_id, at = new Date((deps.now ?? Date.now)()).toISOString(), name = nameOf(plan), targets = paymentTarget(plan);
+    const balance = input.due - input.total;
+    if (balance > SMALL_BALANCE_THRESHOLD_MINOR && input.method === "bank_transfer") {
+      out.smallBalance = await sendOnce(database, { email: "28", event: input.eventId, targets, at,
+        guard: { sql: `EXISTS (SELECT 1 FROM plan_events WHERE id = ?) AND ${recordedSql(input.seq)} = ?`, binds: [input.eventId, id, input.total] },
+        deliver: target => sendLogged(deps, id, target.audience, smallBalanceMail({ to: target.to, playerName: name, payer: target.audience !== "player", due: euro(input.due), received: euro(input.total), balance: euro(balance),
+          reference: plan.reference, converted: input.currency !== "EUR", later: input.seq >= 2, baseUrl: deps.baseUrl }), "small_balance") });
+    }
+    const instalments = scheduleOf(plan)?.length ?? 2;
+    if (input.seq >= 2 && input.seq === instalments && input.total >= input.due) {
+      const paid = (await database.prepare("SELECT COALESCE(SUM(amount_minor), 0) AS paid FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL").bind(id).first<{ paid: number }>())?.paid ?? input.total;
+      out.fullyPaid = await sendOnce(database, { email: "30", event: `${id}:${input.seq}`, targets, at,
+        guard: { sql: `EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND next_seq = ? AND ${recordedSql(input.seq)} >= ${nextDueSql("payment_plans")})`, binds: [id, input.seq, id] },
+        deliver: target => sendLogged(deps, id, target.audience, fullyPaidMail({ to: target.to, playerName: name, payer: target.audience !== "player", final: instalments >= 3, paid: euro(paid), program: packageLabel(plan.package),
+          reference: plan.reference, baseUrl: deps.baseUrl }), "fully_paid") });
+    }
+  } catch { console.error(JSON.stringify({ event: "payment_recorded_mail_failed" })); }
+  return out;
+}

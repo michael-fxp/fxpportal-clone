@@ -7,6 +7,8 @@ import type { WhatsappCheck, WhatsappResult, WhatsappTemplate } from "./payment-
 import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow, WhatsappGiveUp } from "./payment-flow";
 import { processInvoices } from "./invoices";
+import { offerEndedMails, offerEndsSoonCopies } from "./event-mails";
+import { launchedAt } from "./mail-once";
 import { onboardStateOf } from "./onboard-by";
 import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardReminderBody, onboardReminderKind, onboardReminderMail, onboardReminderTitle } from "@/lib/onboard-by";
 
@@ -36,7 +38,7 @@ import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardR
  *   Issue #307: a try that only waited for an unreadable Welcome Pack is not counted, for up to 60 minutes after Funds received; then the emails go without it.
  * - Issue #185: a player's reopen request at least 25 minutes old reopens the offer (`reopenOnRequest`); with this job every 15 minutes the real wait is 25 to 40 minutes.
  */
-export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number };
+export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number; reminderCopies: number; offerEnded: number };
 export const ACTIVATION_MAX_ATTEMPTS = 5;
 export const WELCOME_MAX_ATTEMPTS = 5;
 /**
@@ -273,7 +275,7 @@ async function welcomeFailed(deps: FlowDeps, submissionId: string, at: string, a
 /** Every job once. Each job is independent: one failing does not stop the others. */
 export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), today = todayIn(deps.zone, nowMs);
-  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0 };
+  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0 };
   // Round 8: loaded fresh for each row, after the row and its state were read (a plan cached by an earlier job could be older than the state its claim checks).
   const planOf = (id: string) => loadPlan(database, id);
   const job = async (name: string, work: () => Promise<void>) => { try { await work(); } catch { log(`payment_job_${name}_failed`); } };
@@ -285,6 +287,8 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   await job("unpaid", async () => {
     const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, s.status, p.invite_sent_at, p.activated_at, p.offer_expires_on, p.offer_deadline_at, p.reminder_1d_at, p.reminder_3d_at, p.reminder_expiry_at, p.closer_flag_at
       FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.flow_version = 2 AND s.status IN ${UNPAID} AND (p.activated_at IS NOT NULL OR p.invite_sent_at IS NOT NULL) AND p.funds_received_at IS NULL`).all<UnpaidRow>();
+    // Issue #337 (PR B, decision 6): written on the first run of this job after the release, before any row is looked at; read on every later run.
+    const offerEndedSince = Date.parse(await launchedAt(database, "25", at));
     for (const row of results) {
       const plan = await planOf(row.id);
       if (!plan) continue;
@@ -300,6 +304,9 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
           if (open && await once(deps, `flag:expired-invoice:${row.id}:${row.offer_deadline_at ? epoch : row.offer_expires_on}`, at, null, () => raiseFlag(deps, plan, "expired_invoice", at), both(sameState(row.id, row.state), {
             sql: openSql, binds: [row.id, row.id] }))) counts.expiredInvoiceFlags++;
         }
+        // Issue #337 (PR B), email 25: once per deadline and recipient, only for a deadline at or after the first run of this sender (decision 6, no backfill). The claim
+        // re-checks that the offer is still unpaid, with no proof, in this deadline.
+        if (deadlineMs >= offerEndedSince) counts.offerEnded += await offerEndedMails(deps, plan, { event: `${row.id}:${epoch}`, at });
         continue;
       }
       const guard = both(unpaidGuard(row.id, row.offer_expires_on, row.offer_deadline_at), sameState(row.id, row.state));
@@ -315,6 +322,9 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         && await once(deps, `reminder:3d:${row.id}`, at, stamp("reminder_3d_at"), () => remind(deps, plan, "3d", amount, row.offer_expires_on, `reminder:3d:${row.id}`, at, epoch), guard)) counts.reminders++;
       if (lastDay && !(await fired("reminder:expiry")) && await once(deps, `reminder:expiry:${row.id}:${epoch}`, at, database.prepare("UPDATE payment_plans SET reminder_expiry_at = ? WHERE submission_id = ?").bind(at, row.id),
         () => remind(deps, plan, "expiry", amount, row.offer_expires_on, `reminder:expiry:${row.id}:${epoch}`, at, epoch), guard)) counts.reminders++;
+      // Issue #337 (PR B), email 24 to the player and the parent too: in the same window, keyed by the same deadline, each claimed once (a run that crashed after the payer's
+      // reminder still sends them on the next run, while the window and the offer hold).
+      if (lastDay && !(await fired("reminder:expiry"))) counts.reminderCopies += await offerEndsSoonCopies(deps, plan, { event: `${row.id}:${epoch}`, amountMinor: amount, at, guard });
       if (lastDay && !(await fired("flag:closer")) && await once(deps, `flag:closer:${row.id}:${epoch}`, at, database.prepare("UPDATE payment_plans SET closer_flag_at = ? WHERE submission_id = ?").bind(at, row.id),
         () => raiseFlag(deps, plan, "closer", at, {}, { date: row.offer_expires_on, today, deadline: expiryText }), guard)) counts.closerFlags++;
     }

@@ -26,6 +26,7 @@ import { OFFER_END_TIME, countryZone } from "@/lib/registration";
 import { issueInvitation } from "./player-invite";
 import { getOrMintInvitation, isLoginEligible, sendLoginLink } from "./login-link";
 import { PARENT_FLAG_TEXT, ensureParentAccount, guardianOf } from "./parent-accounts";
+import { offerReopenedMails, paymentRecordedMails } from "./event-mails";
 import type { Guardian } from "./parent-accounts";
 import { NEW_FLOW_INVITE_HOURS } from "@/lib/player-invite-mail";
 import { extendInvitations } from "./invite-landing";
@@ -1785,6 +1786,8 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
         ] : [firstFundsStatement(cardOnly, eventId)]),
       ]);
       if (results[0].meta.changes !== 1) return stale();
+      // Issue #337 (PR B): email 28 (more than €15 still due on this instalment) and email 30 (the last instalment paid in full), once each.
+      await later(deps, paymentRecordedMails(deps, plan, { eventId, seq, due, total, currency, method: body.method }));
       // Issue #176: a second payment is a confirmed receipt at once (the first waits for Funds received): its invoice.
       if (seq >= 2) await later(deps, processInvoices(deps, id));
       return json({ ok: true, review: (await planReview(database, id, { id: actor, reviewer: true, welcomePack: true }, clock)), ...(shortBy && quote !== undefined ? { shortOfQuote: moneyMinor(shortBy, currency), quote: moneyMinor(quote, currency) } : {}) });
@@ -2377,7 +2380,8 @@ export async function reopenOnRequest(deps: FlowDeps, id: string): Promise<"reop
   if (nowMs < Date.parse(plan.reopen_requested_at) + REOPEN_DELAY_MS || await proofWaitingOrPaid(deps.database, id)) return "skipped";
   const zone = countryZone(plan.country), deadline = reopenDeadline(nowMs, zone);
   const done = await changeExpiry(deps, plan, nowMs, { date: deadline.date, time: OFFER_END_TIME, zone, deadlineAt: iso(deadline.ms), actorId: null, trigger: "player_request" });
-  if (done.ok) return "reopened";
+  // Issue #337 (PR B): email 26, with the new deadline; not if the plan is paid or a proof was sent before the send (the claim re-checks it).
+  if (done.ok) { await offerReopenedMails(deps, plan, { ...deadline, zone }); return "reopened"; }
   if (done.reason === "rates") { await record(deps, id, "offer_reopen_failed", { reason: "rates", requestedAt: plan.reopen_requested_at }).catch(() => log("payment_event_failed")); return "rates"; }
   return "skipped";
 }

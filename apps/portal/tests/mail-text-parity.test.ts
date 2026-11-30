@@ -14,9 +14,9 @@ const facts = (value: string) => [
   ...value.matchAll(/€[\d,]+\.\d{2}/g), ...value.matchAll(/\bFXP-[A-Z0-9]{6}\b/g), ...value.matchAll(/\bINV-\d+\b/g), ...value.matchAll(/\b\d{2}\/\d{2}\/\d{4}\b/g),
 ].map(match => match[0]);
 
-test("the preview list covers every design email that exists today (01 to 19, 24, 29, 31 to 34) and the emails the design does not show", () => {
+test("the preview list covers every design email that exists today (01 to 19, 24 to 26, 28 to 34) and the emails the design does not show", () => {
   const designs = new Set(MAIL_SAMPLES.map(sample => sample.design).filter(Boolean));
-  for (const number of ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "24", "29", "31", "32", "33", "34"]) assert.ok(designs.has(number), number);
+  for (const number of ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "24", "25", "26", "28", "29", "30", "31", "32", "33", "34"]) assert.ok(designs.has(number), number);
   assert.ok(MAIL_SAMPLES.filter(sample => sample.design === null).length >= 20, "not-in-design emails are in the list too");
   assert.equal(new Set(MAIL_SAMPLES.map(sample => sample.file)).size, MAIL_SAMPLES.length, "one file per sample");
 });

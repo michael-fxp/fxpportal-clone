@@ -13,7 +13,7 @@ import { PARTNER_INVITE_HOURS, PARTNER_INVITE_INTRO, PARTNER_INVITE_PREHEADER, P
 import { paymentLinkMail } from "../src/lib/payment-link";
 import {
   PARENT_INVITE_INTRO, PARENT_PACK_LINE, SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, packageUpgradedMail, payerReminderMail,
-  proofRejectedMail, reviewerAlertMail, staffFlagMail, welcomePackMail, youreInMail,
+  proofRejectedMail, reviewerAlertMail, staffFlagMail, welcomePackMail, youreInMail, offerEndedMail, offerReopenedMail, smallBalanceMail, fullyPaidMail,
 } from "../src/lib/payment-flow-mail";
 import { NEW_FLOW_INVITE_HOURS, PARENT_INVITE_SUBJECT, playerInviteMail } from "../src/lib/player-invite-mail";
 import { staffAuthMail } from "../src/lib/staff-auth-mail";
@@ -58,8 +58,21 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "17-youre-in-parent.html", design: "17", to: "parent", mail: youreInMail({ to: "pat@example.test", playerName: "Ana Silva", copy: false, parent: true, packAttached: true, baseUrl: BASE, program: "Two Window" }) },
   { file: "18-youre-in-payer.html", design: "18", to: "payer", mail: youreInMail({ to: "payer@example.test", playerName: "Ana Silva", copy: true, baseUrl: BASE, program: "Two Window", reference: "FXP-TRGYT4" }) },
   { file: "19-cv-ready.html", design: "19", to: "player", mail: cvReadyMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
-  { file: "24-offer-ends-soon.html", design: "24", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "expiry", payer: false, today: "2026-11-29", deadline: "Monday 30 November 2026, 18:00 Europe/London" }) },
+  { file: "24-offer-ends-soon-player.html", design: "24", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "expiry", payer: false, today: "2026-11-29", deadline: "Monday 30 November 2026, 18:00 Europe/London" }) },
   { file: "24-offer-ends-soon-payer.html", design: "24", to: "payer", mail: payerReminderMail({ ...reminder, to: "payer@example.test", kind: "expiry", payer: true, today: "2026-11-30" }) },
+  { file: "24-offer-ends-soon-parent.html", design: "24", to: "parent", mail: payerReminderMail({ ...reminder, to: "pat@example.test", kind: "expiry", payer: true, today: "2026-11-29", deadline: "Monday 30 November 2026, 18:00 Europe/London" }) },
+  // Issue #337, PR B: emails 25, 26, 28 and 30.
+  { file: "25-offer-ended.html", design: "25", to: "player", mail: offerEndedMail({ to: "ana@example.test", playerName: "Ana Silva", copy: false, endedOn: "Monday 30 November 2026", canReopen: true, baseUrl: BASE }) },
+  { file: "25-offer-ended-no-reopen.html", design: "25", to: "player", mail: offerEndedMail({ to: "ana@example.test", playerName: "Ana Silva", copy: false, endedOn: "Wednesday 2 December 2026", canReopen: false, baseUrl: BASE }) },
+  { file: "25-offer-ended-payer.html", design: "25", to: "payer", mail: offerEndedMail({ to: "payer@example.test", playerName: "Ana Silva", copy: true, endedOn: "Monday 30 November 2026", canReopen: true, baseUrl: BASE }) },
+  { file: "25-offer-ended-payer-no-reopen.html", design: "25", to: "payer", mail: offerEndedMail({ to: "payer@example.test", playerName: "Ana Silva", copy: true, endedOn: "Wednesday 2 December 2026", canReopen: false, baseUrl: BASE }) },
+  { file: "26-offer-reopened.html", design: "26", to: "player", mail: offerReopenedMail({ to: "ana@example.test", playerName: "Ana Silva", copy: false, deadline: "Wednesday, December 2, 2026, 23:59 your time", deadlineOn: "2026-12-02", amount: "€2,500.00", reference: "FXP-TRGYT4", baseUrl: BASE }) },
+  { file: "26-offer-reopened-parent.html", design: "26", to: "parent", mail: offerReopenedMail({ to: "pat@example.test", playerName: "Ana Silva", copy: true, deadline: "Wednesday, December 2, 2026, 23:59 Europe/Lisbon", deadlineOn: "2026-12-02", amount: "€2,500.00", reference: "FXP-TRGYT4", baseUrl: BASE }) },
+  { file: "28-small-balance.html", design: "28", to: "player", mail: smallBalanceMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, due: "€2,500.00", received: "€2,470.00", balance: "€30.00", reference: "FXP-TRGYT4", converted: true, later: false, baseUrl: BASE }) },
+  { file: "28-small-balance-later-payer.html", design: "28", to: "payer", mail: smallBalanceMail({ to: "payer@example.test", playerName: "Ana Silva", payer: true, due: "€1,000.00", received: "€950.00", balance: "€50.00", reference: "FXP-TRGYT4", converted: false, later: true, baseUrl: BASE }) },
+  { file: "30-fully-paid.html", design: "30", to: "player", mail: fullyPaidMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, final: false, paid: "€2,600.00", program: "Two Window", reference: "FXP-TRGYT4", baseUrl: BASE }) },
+  { file: "30-fully-paid-custom-final.html", design: "30", to: "player", mail: fullyPaidMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, final: true, paid: "€2,500.00", program: "Two Window", reference: "FXP-TRGYT4", baseUrl: BASE }) },
+  { file: "30-fully-paid-payer.html", design: "30", to: "payer", mail: fullyPaidMail({ to: "payer@example.test", playerName: "Ana Silva", payer: true, final: false, paid: "€2,600.00", program: "Two Window", reference: "FXP-TRGYT4", baseUrl: BASE }) },
   { file: "29-second-payment-7d.html", design: "29", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "second_7d", payer: false, amount: "€1,000.00", date: "2026-12-28" }) },
   { file: "29-second-payment-2d-payer.html", design: "29", to: "payer", mail: payerReminderMail({ ...reminder, to: "payer@example.test", kind: "second_2d", payer: true, amount: "€1,000.00", date: "2026-12-28" }) },
   { file: "29-second-payment-due.html", design: "29", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "second_due", payer: false, amount: "€1,000.00", date: "2026-12-28" }) },

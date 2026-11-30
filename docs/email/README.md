@@ -65,3 +65,24 @@ The email is black in every mode. The template declares `color-scheme: dark`, so
 ## Portal settings
 
 The emails do not use `SUPPORT_WHATSAPP` any more. Keep the setting: the payment screen ("Message us") and the contacts card still use it.
+
+## Offer emails: the portal sends them, GHL stops (issue #337, PR B)
+
+From portal 0.83.0 the portal sends these offer emails itself, in the Black Card look:
+
+| Email | When | To |
+| --- | --- | --- |
+| 24, offer ends soon | In the last 24 hours before the offer deadline, while the offer is unpaid and no proof was sent | The player, the payer and the parent (one copy per address) |
+| 25, offer ended | When an unpaid offer passes its deadline, once per deadline. Only deadlines that pass after the release send it: offers that ended before get nothing | The player, the payer and the parent (one copy per address) |
+| 26, offer reopened | When the portal reopens an ended offer on the player's request, with the new deadline (23:59 the day after the reopen, in the player's time zone) | The player, the payer and the parent (one copy per address) |
+
+Email 25 has the "Ask to reopen" button only while the player can still ask for the one reopen. After the reopen, it has no reopen button and no reopen offer.
+
+**GHL must stop its own offer reminder, offer ended and reopen messages on the day of the production release.** If GHL stops too early, players get no offer messages. If GHL stops too late, players get two of each. Reynold turns them off in GHL when the owner releases the portal.
+
+The portal also sends two payment emails (no GHL message replaced them):
+
+- 28, small balance due: when a recorded bank transfer leaves more than €15 still due on that instalment. To the payer when someone else pays, else to the player.
+- 30, fully paid: when the last instalment (the second payment, or a Custom plan's last) is recorded in full. To the payer when someone else pays, else to the player.
+
+Each of these emails goes once per event and address. Before a send, the portal claims a key in `scheduled_sends` (`mail:<email>:<event>:<SHA-256 of the address>`) and checks again that the email still applies (`apps/portal/src/server/mail-once.ts`). On staging and locally, the recipient guard and the `[staging]` or `[local]` subject prefix apply to these emails too.
