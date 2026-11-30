@@ -13,7 +13,7 @@ Talk to the CEO in plain words and short sentences: questions, summaries and che
 
 1. **Earlier run.** Find the newest file in `~/.fxp/prd/` (`ls -t ~/.fxp/prd/*.html | head -1`). If one exists, read its Decisions log and its Open questions. Do not ask again what the log already answers. Ask only about what changed in the code since that file's date, and about its open questions. Tell the CEO in one line which file you continue from.
 2. **Facts from the product.** Read, from `origin/main`:
-   - the code in `apps/portal` (pages, routes, server rules, emails, settings), `docs/` and the plans in `docs/6-delivery-planning/`;
+   - the code in `apps/portal` (pages, routes, server rules, emails, settings), `docs/` and the plans and PRDs in `docs/prd/`;
    - open and closed issues and PRs (`gh issue list --state all`, `gh pr list --state all`), for the issue or PR link of each fact;
    - the e2e specs in `apps/portal/e2e/*.spec.ts` and the seeded test accounts in `apps/portal/e2e/support/accounts.ts` and the seed scripts.
 3. Build a fact list for each journey step: what main does today, its source (file, issue or PR), and whether it matches the step, conflicts with it, or is missing.
