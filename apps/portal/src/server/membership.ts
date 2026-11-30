@@ -5,6 +5,7 @@ import { playerInvoices } from "./invoices";
 import { hasSecondPayment, nameOf, playerPlan, scheduleOf, secondPayment } from "./payment-flow";
 import type { PlanRow } from "./payment-flow";
 import { requireSameOrigin } from "./security";
+import { openUpgradeOfferClose } from "./upgrade-offers";
 import { can } from "@/lib/permissions";
 
 /**
@@ -38,7 +39,8 @@ export async function membershipState(deps: Deps, account: { id: string; name: s
   const database = deps.database, plan = await playerPlan(database, account.id);
   if (!plan) return { kind: "setting_up" };
   if (!plan.funds_received_at) return { kind: "unpaid" };
-  const [parts, invoices, request] = await Promise.all([partsOf(database, plan), playerInvoices(database, plan.submission_id), upgradeRequest(database, plan.submission_id)]);
+  const [parts, invoices, request, offerCloses] = await Promise.all([partsOf(database, plan), playerInvoices(database, plan.submission_id), upgradeRequest(database, plan.submission_id),
+    openUpgradeOfferClose(database, plan.submission_id, (deps.now ?? Date.now)()).catch(() => null)]);
   return {
     kind: "member",
     view: membershipView({
@@ -47,6 +49,7 @@ export async function membershipState(deps: Deps, account: { id: string; name: s
       ...parts,
       invoices: invoices.map(row => ({ paymentId: row.payment_id, number: row.invoice_number, issuedAt: row.issued_at, seq: row.seq })),
       upgradeRequestedAt: request?.requested_at ?? null,
+      upgradeOfferClosesAt: offerCloses,
     }),
   };
 }

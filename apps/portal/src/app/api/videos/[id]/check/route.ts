@@ -2,7 +2,7 @@ import { checkSchema } from "@/lib/video";
 import { cvFiles } from "@/server/cv-routes";
 import { regenerateCvForApprovedVideo } from "@/server/cv-versions";
 import { finalCheck } from "@/server/videos";
-import { parsedBody, videoAnswer, withVideoAccess } from "@/server/videos-route";
+import { parsedBody, videoAnswer, videoMailDeps, withVideoAccess } from "@/server/videos-route";
 
 /**
  * Final check, step 5a: pass to the player, or return to the editor with a note. Admins only, so editors cannot pass their own check.
@@ -11,7 +11,8 @@ import { parsedBody, videoAnswer, withVideoAccess } from "@/server/videos-route"
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return withVideoAccess(request, "admin", async (actor, database) => {
     const id = (await params).id, input = await parsedBody(request, checkSchema);
-    await finalCheck(database, id, actor, input);
+    // Issue #337: a pass sends email 22 and, on the first pass of a One Window plan, the upgrade offer (email 23).
+    await finalCheck(database, id, actor, input, undefined, input.decision === "pass" ? await videoMailDeps(request).catch(() => undefined) : undefined);
     if (input.decision === "pass") {
       try { await regenerateCvForApprovedVideo(database, await cvFiles(), id, actor.id); }
       catch { console.error(JSON.stringify({ event: "cv_video_regenerate_failed" })); }

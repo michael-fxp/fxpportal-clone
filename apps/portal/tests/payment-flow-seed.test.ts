@@ -43,8 +43,11 @@ test("the local seed turns the flow on, stores placeholder banks and puts one pl
     assert.equal(await redirect("funds_received_split"), null); assert.equal(await redirect("expired"), "/player/payment");
     await run(database, seedReportSql("2026-11-18T00:00:00.000Z")); await run(database, seedReportSql("2026-11-18T00:00:00.000Z"));
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM card_requests WHERE submission_id LIKE 'seed-report-%'").first<{ n: number }>())?.n, 5);
+    // Issue #337 PR C: a seeded plan with a Two Window upgrade offer still clears (upgrade_offers references payment_plans).
+    await database.prepare("INSERT INTO upgrade_offers (submission_id, video_id, opened_at, closes_at, price_minor, currency) VALUES (?, 'seed-video', '2026-11-18T00:00:00.000Z', '2026-11-21T00:00:00.000Z', 50000, 'EUR')").bind(seedSubmissionId("funds_received")).run();
     await run(database, clearSeedReportSql());
     for (const state of SEED_STATES) await run(database, clearSeedPlayerSql(state));
+    assert.equal((await database.prepare("SELECT COUNT(*) n FROM upgrade_offers").first<{ n: number }>())?.n, 0);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM player_contacts WHERE contact_id LIKE 'skipped-seed-%'").first<{ n: number }>())?.n, 0);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM onboarding_submissions WHERE flow_version = 2").first<{ n: number }>())?.n, 0);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM card_requests").first<{ n: number }>())?.n, 0);

@@ -34,6 +34,8 @@ export const MEMBERSHIP_COPY = {
   requestSent: "Request sent",
   requestSentLine: "Your closer will contact you about the upgrade.",
   requestFailed: "Your request could not be sent. Try again.",
+  /** Issue #337 (email 23, Senior Developer decision 9): the line while the 3-day upgrade offer is open. */
+  offerEnds: "Offer ends",
 } as const;
 
 /** The upgrade request answers (the same text on the page and from the server). */
@@ -71,6 +73,8 @@ export type MembershipFacts = {
   invoices: { paymentId: string; number: string | null; issuedAt: string | null; seq: number }[];
   /** The upgrade request already sent, if any. */
   upgradeRequestedAt: string | null;
+  /** Issue #337: the close time of the upgrade offer (migration 0083) while it is open, else null or absent. */
+  upgradeOfferClosesAt?: string | null;
 };
 
 export type MembershipView = {
@@ -78,7 +82,7 @@ export type MembershipView = {
   program: { label: string; window1: string; window2: string | null };
   investment: { label: string; next: string | null };
   invoices: { paymentId: string; label: string; date: string | null; href: string }[];
-  upgrade: { price: string; requested: boolean; requestedOn: string | null } | null;
+  upgrade: { price: string; requested: boolean; requestedOn: string | null; offerEndsOn?: string } | null;
 };
 
 export const isOneWindow = (pkg: string) => pkg === "one_window";
@@ -120,6 +124,8 @@ export function membershipView(facts: MembershipFacts): MembershipView {
     upgrade: price === null ? null : {
       price: euro(price), requested: !!facts.upgradeRequestedAt,
       requestedOn: facts.upgradeRequestedAt ? playerDate(facts.upgradeRequestedAt, facts.zone ?? undefined) : null,
+      // Issue #337: "Offer ends" only while the offer is open and no request was sent; the request itself stays possible after it closes.
+      ...(facts.upgradeOfferClosesAt && !facts.upgradeRequestedAt ? { offerEndsOn: playerDate(facts.upgradeOfferClosesAt, facts.zone ?? undefined) } : {}),
     },
   };
 }

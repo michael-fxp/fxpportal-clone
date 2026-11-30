@@ -8,14 +8,17 @@ import { cx } from "./utils";
  * action come from the caller.
  */
 export type UpgradeStep = { label: string; caption?: string; state: "now" | "covered" | "open" };
-export function UpgradeOffer({ eyebrow, title, steps = [], offerTitle, price, laterPrice, line, action, note, className }: {
+export function UpgradeOffer({ eyebrow, title, steps = [], offerTitle, price, laterPrice, line, deadline, action, note, className }: {
   eyebrow?: string; title: string;
   /** The staircase, lowest first. `open` is the step the upgrade adds (drawn dashed, with its caption above). */
   steps?: readonly UpgradeStep[];
   offerTitle: string; price: string;
   /** The price after the chance has passed, shown struck through beside the price (for example "€1,600 after you pay"). */
   laterPrice?: string;
-  line?: ReactNode; action: ReactNode; note?: ReactNode; className?: string;
+  line?: ReactNode;
+  /** When the offer closes (portal issue #337, email 23): a line with a clock under the price, for example "Offer ends 03/12/2026". */
+  deadline?: ReactNode;
+  action: ReactNode; note?: ReactNode; className?: string;
 }) {
   return (
     <section className={cx("ds-upgrade", className)} aria-label={offerTitle}>
@@ -37,6 +40,7 @@ export function UpgradeOffer({ eyebrow, title, steps = [], offerTitle, price, la
         <h3 className="ds-upgrade__offer-title"><Icon name="plus" size={16} /> {offerTitle}</h3>
         <p className="ds-upgrade__price"><strong className="fxp-figure">{price}</strong>{laterPrice && <s className="ds-upgrade__later">{laterPrice}</s>}</p>
         {line && <p className="ds-upgrade__line">{line}</p>}
+        {deadline && <p className="ds-upgrade__deadline"><Icon name="clock" size={16} /> {deadline}</p>}
         <div className="ds-upgrade__action">{action}</div>
         {note && <p className="ds-upgrade__note">{note}</p>}
       </div>

@@ -1,7 +1,10 @@
 import { canManageVideos, canUseEditingBoard, videoProblem } from "@/lib/video";
 import type { VideoActor } from "@/lib/video";
 import type { z } from "zod";
+import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runtime";
 import { getAuth } from "./auth";
+import type { PlayerMailDeps } from "./player-event-mail";
+import { envValue } from "./runtime-env";
 import { db } from "./db";
 import { requireSameOrigin } from "./security";
 import { VideoError } from "./videos";
@@ -33,4 +36,13 @@ export async function parsedBody<T extends z.ZodType>(request: Request, schema: 
   const input = schema.safeParse(await request.json().catch(() => undefined));
   if (!input.success) throw new VideoError(videoProblem(input.error), 400);
   return input.data;
+}
+
+/**
+ * Issue #337 (PR C): the mail settings of the video emails 21 to 23, read only when a move may send one. The mailer is the one every email goes through (the mail guard applies);
+ * links use APP_URL, else this request's origin; the day of email 21 is counted in BUSINESS_TIME_ZONE, as the payment jobs count it. A settings problem costs an email, never a move.
+ */
+export async function videoMailDeps(request: Request): Promise<PlayerMailDeps> {
+  const [mailer, context, base, zone] = await Promise.all([approvalMailer().catch(() => undefined), mailContext(), appBaseUrl().catch(() => undefined), envValue("BUSINESS_TIME_ZONE").catch(() => undefined)]);
+  return { mailer, ...context, baseUrl: base || new URL(request.url).origin, zone: zone || "Asia/Manila" };
 }

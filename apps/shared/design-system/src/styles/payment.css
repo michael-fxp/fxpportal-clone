@@ -85,5 +85,6 @@
 .ds-upgrade__price>strong{color:var(--gold-text);font-size:36px;font-weight:700;letter-spacing:-.02em;line-height:1}
 .ds-upgrade__later{color:var(--muted);font-size:14px}
 .ds-upgrade__line{margin:0;color:var(--text-secondary);font-size:14px}
+.ds-upgrade__deadline{display:flex;align-items:center;gap:6px;margin:0;color:var(--gold-text);font-size:13px;font-weight:600}
 .ds-upgrade__action>*{width:100%}
 .ds-upgrade__note{margin:0;color:var(--muted);font-size:12px;text-align:center}

@@ -150,7 +150,7 @@ test("a failed check: one 'needs a change' notice and the email, as before; a re
   });
 });
 
-test("the admin approves the CV, or asks for changes: the player gets one notice each; no email is added; a retry adds nothing", async () => {
+test("the admin approves the CV, or asks for changes: the player gets one notice each; only the approval emails (issue #337); a retry adds nothing", async () => {
   await withPortal(async ({ database, files }) => {
     await player(database, "ann"); await player(database, "bob"); const admin = await signedIn(database, "admin-a", "admin");
     await seedCv(database, files, "c-ann", "ann", "for_review", "generated");
@@ -167,7 +167,8 @@ test("the admin approves the CV, or asks for changes: the player gets one notice
     assert.deepEqual(asked, [{ account_id: "bob", kind: "cv_changes_requested", ...CV_NOTICES.cv_changes_requested, href: CV_TAB_PATH }]);
     await replayPlayerNotice(database, "c-bob", "bob", "revision_requested", "cv_changes_requested");
     assert.equal((await notices(database, "cv_changes_requested")).length, 1, "a replayed write is ignored");
-    assert.equal(mails.length, 0, "these moves send no email, as before");
+    // Issue #337 (PR C): the approval sends email 20 once (the retried move is a 409 and sends nothing more); a change request sends no email, as before.
+    assert.deepEqual(mails.map(mail => [mail.to, mail.subject]), [[["ann@example.test"], "Your FXP CV is approved"]]);
   });
 });
 

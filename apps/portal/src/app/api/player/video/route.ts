@@ -3,7 +3,7 @@ import { CV_REQUIRED_MESSAGE, videoUnlocked } from "@/lib/video-gate";
 import type { PlayerVideoCardData } from "@/lib/video";
 import { readCv } from "@/server/cv";
 import { withinRateLimit } from "@/server/onboarding";
-import { SETTING_UP, withOwnVideo } from "@/server/player-video-route";
+import { SETTING_UP, playerVideoMail, withOwnVideo } from "@/server/player-video-route";
 import { envValue } from "@/server/runtime-env";
 import { cvFiles } from "@/server/cv-routes";
 import { resolveFootage } from "@/server/video-files";
@@ -32,7 +32,10 @@ export async function GET(request: Request) {
   });
 }
 
-/** A new submission (links, or files uploaded first to `/api/player/video/upload`), or the corrected links after files were marked missing. The body names no contact and no video: a strict schema refuses anything else. No GHL write and no mail. */
+/**
+ * A new submission (links, or files uploaded first to `/api/player/video/upload`), or the corrected links after files were marked missing. The body names no contact and no video:
+ * a strict schema refuses anything else. No GHL write. Issue #337: email 21 (footage received), at most one a day.
+ */
 export async function POST(request: Request) {
   return withOwnVideo(request, async (own, actor, database) => {
     const input = await parsedBody(request, submissionSchema);
@@ -42,7 +45,7 @@ export async function POST(request: Request) {
     // `cv_url` stays a copy of GHL's link; the admin board reads an approved CV from `player_cvs` itself.
     // Uploaded files are looked up in the player's own folder only, so another player's file ID is refused as missing.
     const stored = { ...input, ...await resolveFootage(await cvFiles(), own.contactId, input, database) };
-    await submitPlayerVideo(database, { contactId: own.contactId, name: own.player.name, cvUrl: playerCvLink(own.player), videoUrl: own.player.videoUrl }, actor, stored);
+    await submitPlayerVideo(database, { contactId: own.contactId, name: own.player.name, cvUrl: playerCvLink(own.player), videoUrl: own.player.videoUrl }, actor, stored, undefined, await playerVideoMail(request));
     return videoAnswer({ ok: true });
   }, async (actor, database) => (await withinRateLimit(database, actor.id, Date.now(), "player-video", SUBMIT_RATE_LIMIT) ? undefined : videoAnswer({ error: "Too many attempts. Try again later." }, 429)));
 }

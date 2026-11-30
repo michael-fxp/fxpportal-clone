@@ -1,6 +1,6 @@
 import { CV_OWN_UPLOAD_REMOVED, CV_REVIEW_URL_MESSAGE, canMoveCv, checkCvFile, cvAdminMoveSchema, cvDecisionSchema, cvFormAddress, cvReviewUrl } from "@/lib/cv";
 import type { CvMailResult, CvQueueRow, CvReview, CvSource, CvStatus, CvStoredStatus, PlayerCv } from "@/lib/cv";
-import { cvFailedMail, cvReadyMail } from "@/lib/cv-mail";
+import { cvApprovedMail, cvFailedMail, cvReadyMail } from "@/lib/cv-mail";
 import { MailRefusedError, mailAllowed } from "@/lib/mail-guard";
 import { cleanFileName } from "@/lib/receipt";
 import { cvDeletable, cvFileIdOf } from "@/lib/withdrawals";
@@ -21,6 +21,8 @@ import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { OwnAccount } from "./own-contact";
 import { envValue } from "./runtime-env";
 import { logPlayerMail, logPlayerMailProblem, unconfiguredKind } from "./player-mail-evidence";
+import { recipients, sendOnce } from "./mail-once";
+import { deliverPlayerMail } from "./player-event-mail";
 
 /*
  * The CV workflow's reads and moves (plan 0075). Every move is one D1 batch: the event and the change, both conditional on the status the move started from, so a double click or a stale page changes nothing and gets a 409.
@@ -223,6 +225,26 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
 /** What sending an email needs. The mailer is the one every email goes through, so the guard in `lib/mail-guard.ts` applies. */
 export type CvMailDeps = { config: () => Promise<GhlConfig>; mailer: Mailer | undefined; environment: AppEnvironment; testRecipients: readonly string[]; baseUrl: string };
 
+/** The player's address for a CV email: the contact's GHL address, or the approved registration's for a contact approved while GHL was read-only. */
+async function cvPlayerAddress(database: D1Database, deps: CvMailDeps, contactId: string) {
+  return isPortalOnly(contactId) ? (await portalProfile(database, contactId))?.player : await getPlayer(await deps.config(), contactId);
+}
+
+/**
+ * Issue #337 (PR C), email 20: CV approved, after an admin's approval (Senior Developer decision 4) at `approvedAt`. Once per approval (the event is the contact and the approval
+ * time), through the claim of server/mail-once.ts, whose guard re-checks at send time that this CV is still approved from this approval and that the player is not held (funds
+ * confirmed: `notHeldSql`). The same address as the other CV emails. Never throws; answers how many were claimed.
+ */
+export async function cvApprovedMails(database: D1Database, deps: CvMailDeps, contactId: string, approvedAt: string): Promise<number> {
+  try {
+    const player = await cvPlayerAddress(database, deps, contactId);
+    if (!player?.email) { console.error(JSON.stringify({ event: "cv_mail_no_address" })); return 0; }
+    return await sendOnce(database, { email: "20", event: `${contactId}:${approvedAt}`, targets: recipients([{ audience: "player", to: player.email }]), at: new Date().toISOString(),
+      guard: { sql: `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ? AND c.status = 'approved' AND c.approved_at = ? AND ${notHeldSql("c.contact_id")})`, binds: [contactId, approvedAt] },
+      deliver: target => deliverPlayerMail(database, { ...deps, zone: "UTC" }, cvApprovedMail({ to: target.to, baseUrl: deps.baseUrl }), "cv_approved") });
+  } catch { console.error(JSON.stringify({ event: "cv_approved_mail_failed" })); return 0; }
+}
+
 /** Emails the player at the contact's GHL address after an admin's move. Never throws and never undoes the move: the admin is told what happened. Logs event names only. */
 async function emailPlayer(database: D1Database, deps: CvMailDeps, contactId: string, make: typeof cvReadyMail): Promise<CvMailResult> {
   const fail = (event: string, result: CvMailResult) => { console.error(JSON.stringify({ event })); return result; };
@@ -232,7 +254,7 @@ async function emailPlayer(database: D1Database, deps: CvMailDeps, contactId: st
   let to: string | undefined;
   try {
     // A contact approved while GHL was read-only is not in GHL: its address is the approved registration's.
-    const player = isPortalOnly(contactId) ? (await portalProfile(database, contactId))?.player : await getPlayer(await deps.config(), contactId);
+    const player = await cvPlayerAddress(database, deps, contactId);
     if (!player?.email) return !deps.mailer ? fail("cv_mail_unconfigured", "not_configured") : fail("cv_mail_no_address", "failed");
     to = player.email;
     if (!deps.mailer) { await problem(to, unconfiguredKind(deps.environment), "not_configured"); return fail("cv_mail_unconfigured", "not_configured"); }
@@ -280,7 +302,11 @@ export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<Cv
   const notice = kind ? [await cvPlayerNotice(database, { kind, eventKey: cvEventKey(contactId, row.status, input.data.to, at), accountId: row.player_account_id, at, when: cvMoved(contactId, input.data.to, at) })] : [];
   const moved = await applyMove(database, { contactId, actorId, from: row.status, to: input.data.to, at, note, fields, guard, after: () => notice });
   if (!moved) throw new CvError(STALE, 409);
-  if (input.data.to === "approved") await approved(database, contactId, afterApprove);
+  if (input.data.to === "approved") {
+    await approved(database, contactId, afterApprove);
+    // Issue #337: email 20, only for this admin approval (a player's own approval sends nothing), and only if the CV is still approved when it is sent.
+    await mail().then(deps => cvApprovedMails(database, deps, contactId, at), () => console.error(JSON.stringify({ event: "cv_mail_unconfigured" })));
+  }
   if (input.data.to !== "own_failed") return { status: input.data.to };
   return { status: input.data.to, mail: await emailPlayer(database, await mail(), contactId, cvFailedMail) };
 }

@@ -8,9 +8,13 @@ import { notHeldSql } from "./held-players";
 import { notifyVideoMove } from "./notifications";
 import { videoWithdrawable } from "@/lib/withdrawals";
 import { deletedKeys, notDeletedSql } from "./deleted-keys";
+import type { PlayerMailDeps } from "./player-event-mail";
+import { upgradeOfferOnReview } from "./upgrade-offers";
+import { footageReceivedMails, videoReadyMails } from "./video-mails";
 
 /**
- * D1 side of the Video Highlights workflow (plan 0076). No GHL call and no mail anywhere in this file.
+ * D1 side of the Video Highlights workflow (plan 0076). No GHL call here. Issue #337 (PR C): a submission and a pass to Player review send the player's emails 21, 22 and 23
+ * after their batch, when the route passes a mailer (`PlayerMailDeps`); those sends never fail the move.
  * Every write is one batch that is conditional on the status the rules saw: the event and file rows go first, each `INSERT ... SELECT` from the video only if it is still in that status,
  * and the UPDATE comes last and is what the loser of a race sees change nothing. So a double click or a race writes nothing and answers 409.
  * A move that told someone (issue #89) writes its notifications after its batch, best effort (`notifyVideoMove`), so they can never fail the move.
@@ -224,17 +228,25 @@ export async function assignEditor(database: D1Database, id: string, actor: Vide
   ]);
 }
 
-/** Step 5a: an admin passes the video to the player, which restarts the 3-day clock, or returns it to the editor with a note. */
-export async function finalCheck(database: D1Database, id: string, actor: VideoActor, input: { decision: "pass" } | { decision: "return"; note: string }, now = new Date().toISOString()) {
+/**
+ * Step 5a: an admin passes the video to the player, which restarts the 3-day clock, or returns it to the editor with a note. Issue #337: a pass sends email 22 (every pass, keyed
+ * by this move's event) and, on the video's first pass for a One Window plan, stores and sends the Two Window upgrade offer (email 23).
+ */
+export async function finalCheck(database: D1Database, id: string, actor: VideoActor, input: { decision: "pass" } | { decision: "return"; note: string }, now = new Date().toISOString(), mail?: PlayerMailDeps) {
   const action = input.decision === "pass" ? "pass_check" : "return_check";
   const { state, move } = checked(await readState(database, id), action, actor);
+  const eventId = crypto.randomUUID();
   await finish(database, [
-    eventIf(database, id, state.status, actor, move.status, input.decision === "return" ? input.note : null, now),
+    eventIf(database, id, state.status, actor, move.status, input.decision === "return" ? input.note : null, now, undefined, null, eventId),
     input.decision === "pass"
       ? database.prepare("UPDATE player_videos SET status = ?, review_sent_at = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, now, id, state.status)
       : database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, id, state.status),
   ]);
   await notifyVideoMove(database, id, move.status, actor, now);
+  if (move.status === "player_review" && state.ghl_contact_id) {
+    await videoReadyMails(database, mail, { videoId: id, eventId, contactId: state.ghl_contact_id, revisionCount: state.revision_count, passedAt: now });
+    await upgradeOfferOnReview(database, mail, { videoId: id, eventId, contactId: state.ghl_contact_id });
+  }
 }
 
 /** Step 5: the editor starts. */
@@ -361,7 +373,8 @@ const stepIf = (database: D1Database, id: string, current: VideoStatus, actor: V
  */
 /** A checked submission whose uploaded files were matched to the player's own R2 keys (`resolveFootage`): a link has a null key. */
 export type StoredSubmission = Omit<VideoSubmission, "photos" | "clips"> & { photos: { url: string; fileKey: string | null }[]; clips: (VideoClip & { fileKey: string | null })[] };
-export async function submitPlayerVideo(database: D1Database, player: { contactId: string; name: string; cvUrl: string; videoUrl: string }, actor: VideoActor, input: StoredSubmission, now = new Date().toISOString()) {
+/** Issue #337: each submission that wrote sends email 21 after its batch (at most one a day per player: `footageReceivedMails`). */
+export async function submitPlayerVideo(database: D1Database, player: { contactId: string; name: string; cvUrl: string; videoUrl: string }, actor: VideoActor, input: StoredSubmission, now = new Date().toISOString(), mail?: PlayerMailDeps) {
   const row = await ownRow(database, player.contactId);
   if (row && !PLAYER_EDITABLE.includes(row.status)) throw new VideoError(row.status === "done" ? COMPLETE : "You already have a video in progress.", 409);
   if (!row && player.videoUrl) throw new VideoError(COMPLETE, 409);
@@ -382,6 +395,7 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
     ]);
     if ((results[0]?.meta.changes ?? 0) !== 1) await goneOr(new VideoError("You already have a video in progress.", 409));
     await notifyVideoMove(database, id, move.status, actor, now);
+    await footageReceivedMails(database, mail, { contactId: player.contactId, accountId: actor.id, videoId: id, clips: input.clips });
     return;
   }
   const first = row.status === "files_missing" ? checked(row, "correct", actor).move : null;
@@ -394,6 +408,7 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
     database.prepare(`UPDATE player_videos SET status = ?, on_screen_label = ?, clip_note = ?, cv_url = ?, missing_files_note = NULL, updated_at = ? WHERE id = ? AND status = ?${andGuard(clean)}`).bind(move.status, input.onScreenLabel, input.clipNote, cv, now, row.id, row.status, ...(clean?.values ?? [])),
   ]).catch(goneOr);
   await notifyVideoMove(database, row.id, move.status, actor, now);
+  await footageReceivedMails(database, mail, { contactId: player.contactId, accountId: actor.id, videoId: row.id, clips: input.clips });
 }
 
 /** Steps 6 to 9 and 6 to 7. The limit of 3 is in `nextStatus`; the UPDATE repeats the status and the count it read, so a double click cannot pass it. The note goes to the editor through the event log. */

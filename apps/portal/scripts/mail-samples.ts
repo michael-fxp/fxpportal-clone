@@ -5,7 +5,8 @@
  */
 import { approvalMail } from "../src/lib/approval-notice";
 import type { Mail } from "../src/lib/approval-notice";
-import { cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
+import { cvApprovedMail, cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
+import { footageReceivedMail, upgradeOfferMail, videoReadyMail } from "../src/lib/video-mail";
 import { emailButton, emailLayout, emailParagraph, emailRows } from "../src/lib/email-layout";
 import { onboardReminderMail } from "../src/lib/onboard-by";
 import { withDefaults } from "../src/lib/onboarding";
@@ -58,6 +59,13 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "17-youre-in-parent.html", design: "17", to: "parent", mail: youreInMail({ to: "pat@example.test", playerName: "Ana Silva", copy: false, parent: true, packAttached: true, baseUrl: BASE, program: "Two Window" }) },
   { file: "18-youre-in-payer.html", design: "18", to: "payer", mail: youreInMail({ to: "payer@example.test", playerName: "Ana Silva", copy: true, baseUrl: BASE, program: "Two Window", reference: "FXP-TRGYT4" }) },
   { file: "19-cv-ready.html", design: "19", to: "player", mail: cvReadyMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
+  { file: "20-cv-approved.html", design: "20", to: "player", mail: cvApprovedMail({ to: "ana@example.test", baseUrl: BASE }) },
+  { file: "21-footage-received.html", design: "21", to: "player", mail: footageReceivedMail({ to: "ana@example.test", firstName: "Ana", clips: 8, totalSeconds: 220, sentOn: "27/11/2026", baseUrl: BASE }) },
+  { file: "21-footage-received-no-length.html", design: "21", to: "player", mail: footageReceivedMail({ to: "ana@example.test", firstName: "Ana", clips: 3, totalSeconds: null, sentOn: "27/11/2026", baseUrl: BASE }) },
+  { file: "22-video-ready.html", design: "22", to: "player", mail: videoReadyMail({ to: "ana@example.test", firstName: "Ana", revisionsLeft: 3, baseUrl: BASE }) },
+  { file: "22-video-ready-revised.html", design: "22", to: "player", mail: videoReadyMail({ to: "ana@example.test", firstName: "Ana", revisionsLeft: 2, baseUrl: BASE }) },
+  { file: "22-video-ready-last.html", design: "22", to: "player", mail: videoReadyMail({ to: "ana@example.test", firstName: "Ana", revisionsLeft: 0, baseUrl: BASE }) },
+  { file: "23-upgrade-offer.html", design: "23", to: "player", mail: upgradeOfferMail({ to: "ana@example.test", firstName: "Ana", price: "€900.00", endsOn: "30/11/2026", baseUrl: BASE }) },
   { file: "24-offer-ends-soon-player.html", design: "24", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "expiry", payer: false, today: "2026-11-29", deadline: "Monday 30 November 2026, 18:00 Europe/London" }) },
   { file: "24-offer-ends-soon-payer.html", design: "24", to: "payer", mail: payerReminderMail({ ...reminder, to: "payer@example.test", kind: "expiry", payer: true, today: "2026-11-30" }) },
   { file: "24-offer-ends-soon-parent.html", design: "24", to: "parent", mail: payerReminderMail({ ...reminder, to: "pat@example.test", kind: "expiry", payer: true, today: "2026-11-29", deadline: "Monday 30 November 2026, 18:00 Europe/London" }) },

@@ -86,3 +86,18 @@ The portal also sends two payment emails (no GHL message replaced them):
 - 30, fully paid: when the last instalment (the second payment, or a Custom plan's last) is recorded in full. To the payer when someone else pays, else to the player.
 
 Each of these emails goes once per event and address. Before a send, the portal claims a key in `scheduled_sends` (`mail:<email>:<event>:<SHA-256 of the address>`) and checks again that the email still applies (`apps/portal/src/server/mail-once.ts`). On staging and locally, the recipient guard and the `[staging]` or `[local]` subject prefix apply to these emails too.
+
+## CV, video and upgrade offer emails (issue #337, PR C)
+
+From portal 0.84.0 the portal also sends these player emails. There was no GHL message for them before. Each one goes to the player only, once per event and address, through the same claim:
+
+| Email | When | Stops when |
+| --- | --- | --- |
+| 20, CV approved | An admin approves the CV (the player's own approval sends nothing) | The CV is no longer approved from that approval, or the player's funds are not confirmed |
+| 21, footage received | The player sends footage for the highlight video (one email per submission, not per file) | A second submission on the same calendar day (business time zone) sends nothing more. A submission withdrawn before the send gets nothing |
+| 22, highlight video ready | The admin's final check passes the video to Player review, on every pass | The video has left Player review before the send |
+| 23, Two Window upgrade offer | The first time a One Window player's video reaches Player review | The plan is Two Window, has an upgrade request, or has no upgrade price |
+
+Email 23 stores the offer once per plan (`upgrade_offers`, migration 0083): the start, the close (3 days later), the price and the currency. While the offer is open, the Membership card shows "Offer ends" with the date. When it closes, only that line goes. The player can still request the upgrade, as before.
+
+CVs and videos that were already approved, or already in Player review, before the release get none of these emails.

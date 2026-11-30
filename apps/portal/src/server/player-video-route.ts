@@ -8,10 +8,13 @@ import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { OwnContact } from "./own-contact";
 import { requireSameOrigin } from "./security";
 import { VideoError } from "./videos";
-import { videoAnswer } from "./videos-route";
+import { videoAnswer, videoMailDeps } from "./videos-route";
 import { can } from "@/lib/permissions";
 
 type Run = (own: OwnContact, actor: VideoActor, database: D1Database) => Promise<Response>;
+
+/** Issue #337 (PR C): the player's email 21 settings for a submission (`videoMailDeps`). A settings problem costs the email, never the submission. */
+export const playerVideoMail = (request: Request) => videoMailDeps(request).catch(() => undefined);
 
 /**
  * The gate of the player's video routes (plan 0076 PR B). Same origin on writes (403), a session (401), then an active player past any forced password change (403).

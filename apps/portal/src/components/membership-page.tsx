@@ -45,7 +45,7 @@ export function MembershipPageView({ view, invoicing, preview }: { view: Members
   const invoices = view.invoices.map(invoice => <DocumentLink key={invoice.paymentId} href={preview?.href ?? invoice.href} icon="receipt" title={invoice.label} line={invoice.date ?? undefined} newTab={!preview} />);
   const upgrade = (offer: NonNullable<MembershipView["upgrade"]>) => (
     <UpgradeOffer eyebrow={MEMBERSHIP_COPY.nextMove} title={MEMBERSHIP_COPY.upgradeTitle} offerTitle={MEMBERSHIP_COPY.offerTitle} price={offer.price}
-      line={MEMBERSHIP_COPY.upgradeLine}
+      line={MEMBERSHIP_COPY.upgradeLine} deadline={offer.offerEndsOn ? `${MEMBERSHIP_COPY.offerEnds} ${offer.offerEndsOn}` : undefined}
       action={preview ? <Button type="button" variant="secondary" icon="lock-simple" disabled>{MEMBERSHIP_COPY.upgradeButton}</Button> : <UpgradeRequest requested={offer.requested} />}
       note={offer.requested ? `${MEMBERSHIP_COPY.requestSentLine}${offer.requestedOn ? ` Sent on ${offer.requestedOn}.` : ""}` : MEMBERSHIP_COPY.priceNote} />
   );

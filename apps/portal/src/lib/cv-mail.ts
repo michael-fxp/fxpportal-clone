@@ -9,6 +9,9 @@ export const CV_MAIL_BUTTON = "Open my CV";
 export const CV_READY_BUTTON = "Check your CV";
 export const CV_READY_SUBJECT = "Your FXP CV is ready to check";
 export const CV_FAILED_SUBJECT = "Your CV needs a change";
+/** Design 20 (issue #337, PR C). */
+export const CV_APPROVED_SUBJECT = "Your FXP CV is approved";
+export const CV_APPROVED_BUTTON = "View your CV";
 export const cvTabLink = (baseUrl: string) => new URL("/player/home?step=cv", baseUrl).href;
 const first = (name: string) => bodyLine(name).split(" ")[0] ?? "";
 
@@ -18,6 +21,16 @@ export function cvReadyMail(input: { to: string; firstName: string; baseUrl: str
   return { to: input.to, subject: name ? `${name}, your FXP CV is ready to check` : CV_READY_SUBJECT, ...renderEmail({
     preheader: "Check every detail before we approve it.", logoUrl: emailLogoUrl(link), label: "Your CV", headline: name ? `${name}, your CV is ready to check.` : "Your CV is ready to check.",
     blocks: [emailParagraph("Your FXP CV is ready. Check every detail, your clubs, years, positions and height, then approve it or ask for a change in your portal."), emailButton(link, CV_READY_BUTTON)],
+  }) };
+}
+/**
+ * Design 20, CV approved: an admin approved the CV (Senior Developer decision 4), sent only after funds are confirmed (server/cv.ts). Design wording; the button opens the CV tab.
+ */
+export function cvApprovedMail(input: { to: string; baseUrl: string }): Mail {
+  const link = cvTabLink(input.baseUrl);
+  return { to: input.to, subject: CV_APPROVED_SUBJECT, ...renderEmail({
+    preheader: "One step done.", logoUrl: emailLogoUrl(link), label: "Your CV", headline: "Your CV is approved.",
+    blocks: [emailParagraph("Your FXP CV is approved and saved to your profile. Once your highlight video is approved too, we start presenting you to clubs."), emailButton(link, CV_APPROVED_BUTTON)],
   }) };
 }
 /** The quick check failed: the player uploads again or uses the CV form. */
