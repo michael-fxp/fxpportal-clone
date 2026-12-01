@@ -59,11 +59,21 @@ function timestampMs(text: string): number | null {
 }
 
 type WebhookEvent = { id: string; name: string; objectId: string | null; requestId: string | null };
+type EventObject = { id?: unknown; conversion_id?: unknown; request_id?: unknown };
+/**
+ * The event's object. Airwallex sends it flat under `data` (`data.id`, `data.reference`, `data.amount`: the sandbox `deposit.settled` of 1 Dec 2026, API version 2026-08-21);
+ * `data.object` is read first, for a payload that wraps it. Before this fix only `data.object` was read, so every real deposit was stored as `ignored` (staging QA, issue #344).
+ */
+function objectOf(data: unknown): EventObject | null {
+  if (!data || typeof data !== "object") return null;
+  const wrapped = (data as { object?: unknown }).object;
+  return wrapped && typeof wrapped === "object" ? wrapped as EventObject : data as EventObject;
+}
 function eventOf(raw: string): WebhookEvent | null {
-  let body: { id?: unknown; name?: unknown; data?: { object?: { id?: unknown; conversion_id?: unknown; request_id?: unknown } | null } | null } | null;
+  let body: { id?: unknown; name?: unknown; data?: unknown } | null;
   try { body = JSON.parse(raw) as typeof body; } catch { return null; }
   if (!body || typeof body !== "object" || typeof body.id !== "string" || typeof body.name !== "string") return null;
-  const id = body.id.trim(), name = body.name.trim(), object = body.data?.object ?? null, text = (value: unknown) => typeof value === "string" && value.trim() && value.trim().length <= 128 ? value.trim() : null;
+  const id = body.id.trim(), name = body.name.trim(), object = objectOf(body.data), text = (value: unknown) => typeof value === "string" && value.trim() && value.trim().length <= 128 ? value.trim() : null;
   if (!id || id.length > 128 || !name || name.length > 100) return null;
   const objectId = name.startsWith("conversion.") ? text(object?.conversion_id) ?? text(object?.id) : text(object?.id);
   return { id, name, objectId, requestId: text(object?.request_id) };
