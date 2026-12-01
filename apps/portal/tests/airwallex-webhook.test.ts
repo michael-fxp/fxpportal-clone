@@ -69,8 +69,9 @@ async function world(states: readonly SeedState[], options: { autoConvert?: bool
     ...(options.defer ? { defer: (work: Promise<unknown>) => { deferred.push(work); } } : {}) };
   let events = 0;
   /** Sends one signed event (a fresh event id unless given), as Airwallex would. `sign` overrides the signature, `at` the timestamp, `secret` the portal's secret. */
-  const deliver = async (name: string, object: Record<string, unknown>, extra: { id?: string; at?: number; sign?: string; secret?: string | null; timestamp?: string } = {}) => {
-    const raw = JSON.stringify({ id: extra.id ?? `evt-${++events}`, name, account_id: "acct-1", data: { object }, created_at: "2026-11-18T02:00:00+0000", version: "2024-02-22" });
+  /** The object goes flat under `data`, as Airwallex sends it (sandbox, 1 Dec 2026); `wrapped` sends it as `data.object` instead. */
+  const deliver = async (name: string, object: Record<string, unknown>, extra: { id?: string; at?: number; sign?: string; secret?: string | null; timestamp?: string; wrapped?: boolean } = {}) => {
+    const raw = JSON.stringify({ id: extra.id ?? `evt-${++events}`, name, account_id: "acct-1", data: extra.wrapped ? { object } : object, created_at: "2026-11-18T02:00:00+0000", version: "2026-08-21" });
     const timestamp = extra.timestamp ?? String(extra.at ?? clock.now), signature = extra.sign ?? await signatureOf(SECRET, timestamp, raw);
     const request = new Request(`${ORIGIN}/api/webhooks/airwallex`, { method: "POST", headers: { "content-type": "application/json", "x-timestamp": timestamp, "x-signature": signature }, body: raw });
     const response = await quietly(() => airwallexWebhook(request, flow, extra.secret === null ? undefined : extra.secret ?? SECRET));
@@ -211,6 +212,33 @@ test("auto convert on: a USD deposit is converted in full to EUR with request_id
     assert.equal(line?.conversionId, "conv-1");
     const row = await w.deposit("dep-usd");
     assert.equal(row?.conversion_id, "conv-1"); assert.equal(row?.eur_minor, due - 600); assert.ok(row?.rate);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("the real Airwallex deposit.settled (sandbox, 1 Dec 2026: the deposit flat under data, a fee, epoch-ms times) is processed, not ignored; a payload wrapped in data.object still works", async () => {
+  const w = await world(["awaiting_payment"], { autoConvert: true });
+  try {
+    const due = await w.firstDue("awaiting_payment"), reference = await w.reference("awaiting_payment"), id = "f16027ab-d82c-46b3-a009-e571e50c4242";
+    w.stub.state.buyMinor = due;
+    w.stub.deposit(id, 1760, "USD", reference);
+    // The data object exactly as the sandbox sent it (staging QA on issue #344), only the reference is this test player's.
+    const answer = await w.deliver("deposit.settled", { amount: 1760, created_at: 1796128973487, currency: "USD", fee: { amount: 5.28, currency: "USD" }, global_account_id: "37204df7-b323-4044-995a-a84d7efdc6a7",
+      id, payer: { name: "Christian Player 10" }, provider_transaction_id: "b525026f-b802-4b04-9274-29e33042d498", reference, settled_at: 1796128974345, status: "SETTLED", type: "BANK_TRANSFER" }, { id: `${id}_deposit.settled` });
+    assert.equal(answer.status, 200); assert.equal(answer.body.ignored, undefined, "a deposit.settled with its id under data is handled");
+    const event = await w.database.prepare("SELECT object_id, state FROM airwallex_events WHERE event_id = ?").bind(`${id}_deposit.settled`).first<{ object_id: string | null; state: string }>();
+    assert.equal(event?.object_id, id); assert.notEqual(event?.state, "ignored");
+    assert.equal((await w.deposit(id))?.state, "recorded");
+    assert.equal(await w.status("awaiting_payment"), "funds_received");
+    assert.equal((await w.payments(id))[0]?.received_minor, 176000, "the deposit amount (1,760.00), not net of the fee");
+
+    const v = await world(["awaiting_payment"]);
+    try {
+      const vDue = await v.firstDue("awaiting_payment");
+      v.stub.deposit("dep-wrapped", major(vDue), "EUR", await v.reference("awaiting_payment"));
+      assert.equal((await v.deliver("deposit.settled", { id: "dep-wrapped" }, { wrapped: true })).status, 200);
+      assert.equal((await v.deposit("dep-wrapped"))?.state, "recorded");
+      assert.equal(await v.status("awaiting_payment"), "funds_received");
+    } finally { await v.proxy.dispose(); }
   } finally { await w.proxy.dispose(); }
 });
 

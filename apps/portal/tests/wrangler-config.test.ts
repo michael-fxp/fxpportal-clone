@@ -63,3 +63,24 @@ test("both deploy workflows deploy the CV redaction Worker before the portal (pl
     assert.match(workflow, /\n  deploy-portal:\n    needs: \[[^\]]*\bdeploy-cv-redact\b[^\]]*\]/, "the portal waits for it");
   }
 });
+
+// Issue #349: each deploy workflow ends with a smoke job after the contact sync. It runs the release smoke check with no secret (the signed webhook event and the cron
+// checks stay manual), and the portal's migrate step warns that its migrations can rebuild tables.
+test("both deploy workflows end with the smoke job, which uses no app secret, and the portal's migrate step names the backup", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const [file, env] of [["deploy-staging.yml", "staging"], ["deploy-production.yml", "production"]] as const) {
+    const workflow = await readFile(new URL(`../../../.github/workflows/${file}`, import.meta.url), "utf8");
+    const jobs = [...workflow.matchAll(/\n  ([a-z-]+):\n/g)].map(match => match[1]);
+    assert.equal(jobs[jobs.length - 1], "smoke", `${file}: smoke is the last job`);
+    const job = workflow.slice(workflow.indexOf("\n  smoke:\n"));
+    assert.match(job, /\n    needs: \[deploy-contact-sync\]\n/, "after the contact sync, so after every Worker");
+    assert.ok(job.includes(`pnpm exec tsx scripts/release-smoke.ts --env ${env} --no-cron`), "health, version, appUrl, sign-in and the unsigned webhook");
+    assert.match(job, /shell: bash\n/, "pipefail keeps a FAIL through tee");
+    const secrets = [...job.matchAll(/secrets\.([A-Z_]+)/g)].map(match => match[1]);
+    assert.deepEqual(secrets, env === "staging" ? ["CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"] : [], "no Cloudflare token, no dotenvx key, no webhook secret");
+    assert.doesNotMatch(job, /AIRWALLEX|DOTENV|CLOUDFLARE_API_TOKEN|dotenvx/);
+    assert.match(workflow, /can rebuild tables[\s\S]*?\n      - name: Apply D1 migrations\n        working-directory: apps\/portal\n/, "the portal's migrate step says so");
+    assert.match(workflow, new RegExp(`release:backup --env ${env}`));
+    assert.match(workflow, /The search engine's migrations only add to its schema/);
+  }
+});

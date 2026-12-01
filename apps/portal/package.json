@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.88.0",
+  "version": "0.89.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -30,6 +30,10 @@
     "staging:wipe": "tsx scripts/staging-wipe.ts",
     "staging:seed": "tsx scripts/staging-seed.ts",
     "staging:check": "tsx scripts/staging-check.ts",
+    "release:preflight": "tsx scripts/release-preflight.ts",
+    "release:backup": "tsx scripts/release-backup.ts",
+    "release:smoke": "tsx scripts/release-smoke.ts",
+    "release:rehearse": "tsx scripts/release-rehearse.ts",
     "auth:cutover": "tsx scripts/auth-cutover.ts",
     "video:seed": "tsx scripts/video-seed.ts",
     "video:player": "tsx scripts/video-player.ts",

@@ -79,11 +79,14 @@ test("staging-wipe: a dry run changes nothing; it refuses any target but staging
   assert.deepEqual(evaluateStaging(await snapshot(target, bucket), "expect-empty"), [], "a missing credential table counts as empty");
 }));
 
-test("staging:refresh is gone, and no script exports production", () => {
+test("staging:refresh is gone, and no script exports production except the release backup, which never loads the export anywhere", () => {
   const scripts = pkg.scripts as Record<string, string>;
   assert.equal(scripts["staging:refresh"], undefined);
   assert.equal(existsSync(resolve("scripts/staging-refresh.ts")), false);
-  for (const file of walk(resolve("scripts"))) assert.equal(/d1["',\s]+export/.test(readFileSync(file, "utf8")), false, file);
+  // Issue #349: release:backup exports the database of its own environment into a folder outside the repo, as the backup before a release. It runs no d1 execute and no --file.
+  const backup = resolve("scripts/release-backup.ts");
+  assert.doesNotMatch(readFileSync(backup, "utf8"), /"execute"|--file|--local/);
+  for (const file of walk(resolve("scripts")).filter(file => file !== backup)) assert.equal(/d1["',\s]+export/.test(readFileSync(file, "utf8")), false, file);
   for (const name of Object.values(scripts)) assert.equal(/d1 export/.test(name), false);
 });
 

@@ -1,6 +1,7 @@
 import { addDays, euro, secondDueOn } from "@/lib/payment-plan";
 import type { PlanActionBody } from "@/lib/payment-plan";
 import { deadlinePassed } from "@/lib/letter-fields";
+import { signatureOf } from "@/lib/airwallex-signature";
 import { AUTO_CONVERT_SETTING, dueInput, dueOf, effectiveTolerance, hasSecondPayment, loadPlan, nameOf, offerToday, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import type { AirwallexConversion } from "./airwallex";
@@ -41,12 +42,8 @@ const CARD = ["card_requested", "card_link_sent"];
 /* ---------- Signature ---------- */
 
 const encoder = new TextEncoder();
-const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-/** The signature Airwallex sends: HMAC-SHA256 of the timestamp followed by the raw body, hex. */
-export async function signatureOf(secret: string, timestamp: string, raw: string): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(`${timestamp}${raw}`)));
-}
+/** The signature Airwallex sends, shared with the release smoke check (src/lib/airwallex-signature.ts). */
+export { signatureOf };
 /** Compares in time that depends only on the longer length, never on where the texts differ. */
 function sameText(a: string, b: string): boolean {
   const left = encoder.encode(a), right = encoder.encode(b), length = Math.max(left.length, right.length);
@@ -62,11 +59,21 @@ function timestampMs(text: string): number | null {
 }
 
 type WebhookEvent = { id: string; name: string; objectId: string | null; requestId: string | null };
+type EventObject = { id?: unknown; conversion_id?: unknown; request_id?: unknown };
+/**
+ * The event's object. Airwallex sends it flat under `data` (`data.id`, `data.reference`, `data.amount`: the sandbox `deposit.settled` of 1 Dec 2026, API version 2026-08-21);
+ * `data.object` is read first, for a payload that wraps it. Before this fix only `data.object` was read, so every real deposit was stored as `ignored` (staging QA, issue #344).
+ */
+function objectOf(data: unknown): EventObject | null {
+  if (!data || typeof data !== "object") return null;
+  const wrapped = (data as { object?: unknown }).object;
+  return wrapped && typeof wrapped === "object" ? wrapped as EventObject : data as EventObject;
+}
 function eventOf(raw: string): WebhookEvent | null {
-  let body: { id?: unknown; name?: unknown; data?: { object?: { id?: unknown; conversion_id?: unknown; request_id?: unknown } | null } | null } | null;
+  let body: { id?: unknown; name?: unknown; data?: unknown } | null;
   try { body = JSON.parse(raw) as typeof body; } catch { return null; }
   if (!body || typeof body !== "object" || typeof body.id !== "string" || typeof body.name !== "string") return null;
-  const id = body.id.trim(), name = body.name.trim(), object = body.data?.object ?? null, text = (value: unknown) => typeof value === "string" && value.trim() && value.trim().length <= 128 ? value.trim() : null;
+  const id = body.id.trim(), name = body.name.trim(), object = objectOf(body.data), text = (value: unknown) => typeof value === "string" && value.trim() && value.trim().length <= 128 ? value.trim() : null;
   if (!id || id.length > 128 || !name || name.length > 100) return null;
   const objectId = name.startsWith("conversion.") ? text(object?.conversion_id) ?? text(object?.id) : text(object?.id);
   return { id, name, objectId, requestId: text(object?.request_id) };

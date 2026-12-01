@@ -208,15 +208,78 @@ pnpm --filter @fxp/portal mail:preview
 
 ## Deployment and operations
 
+- **Warning:** local development (`pnpm dev`, `pnpm build`, `pnpm preview`) reads `.env.production`. A local run can use the live Airwallex API and write to the production GHL location, unless you set `GHL_READ_ONLY=true` locally.
 - Staging and production have separate Workers, D1 databases and private R2 buckets. Resources must exist before deployment. Keep `portal-files-staging` and `portal-files-production` private.
 - Apply migrations before deploying matching application code. Workflows deploy search/PDF services before the portal, then contact sync. See [staging](../../.github/workflows/deploy-staging.yml) and [production](../../.github/workflows/deploy-production.yml) workflows.
 - Bump `apps/portal/package.json` for a release. A prerelease tagged `v<version>-staging` targets `staging`. A production release tagged `v<version>` targets `main`.
 - Configure a 30-day R2 lifecycle rule for `welcome/`. The portal also refuses expired Welcome PDFs.
 - Enable at least one active Player Approver, verify the Resend sender domain and validate GHL contact scopes/custom-field mappings before live approvals.
-- Public `GET /api/health` checks D1 and authentication configuration. It returns readiness, package version and environment (503 when unready). Settings also shows the version.
+- Public `GET /api/health` checks D1 and authentication configuration. It returns readiness, package version, environment and `appUrl`, the origin of `APP_URL` (503 when unready). Settings also shows the version.
 - Back up D1 before auth migrations. `auth:cutover --env <environment>` is dry-run by default. `--yes` applies it. Rollback requires compatible database and application versions.
 - Seed tooling requires a random `STAGING_SEED_PASSWORD` of at least 32 characters. Keep it out of committed files.
 - Staging-only tools: `staging:wipe`, `staging:seed`, `staging:check`. Writes require `--yes`. `staging:seed --fill-search --yes` fills the search copy through the portal API. The checker evaluates the seed-data baseline, so deliberate real staging records can fail its fake-data checks. Wipe removes staging data and files.
+
+### Release runbook (issue #349)
+
+Production address: https://portal-production.futxperform1.workers.dev. Staging address: https://portal-staging.futxperform1.workers.dev. No custom domain. `APP_URL`, email links and the Airwallex webhook use these addresses.
+
+Paste the output of each command into the release notes. Each command takes `--env staging` or `--env production`.
+
+**Release sequence** (PRD story 4c):
+
+1. Encrypt the env changes into `.env.production` (for example `AIRWALLEX_WEBHOOK_SECRET` of the live webhook) and commit them **before** you tag. The build embeds the env file, so a later change needs a new release.
+2. Merge all changes to `main` with a version bump in `apps/portal/package.json`.
+3. Fast-forward `staging` to that `main` commit. Publish the pre-release `v<version>-staging` with target `staging`.
+4. On staging: run `release:preflight`, the full Playwright suite and `release:smoke`.
+5. Run `release:rehearse` once on a separate export of the production database (see below).
+6. On production: run `release:preflight`, then `release:backup`, then publish the release `v<version>` from `main`, then run `release:smoke`.
+
+**Release time.** Start a production release not earlier than about 2 hours after 18:30 UTC, and not just before 18:30 UTC. Then the nightly contact sync of the old version does not run on the rebuilt schema, and the first on-hold purge runs about one day after the deploy.
+
+**Commands:**
+
+- **Preflight.** `pnpm --filter @fxp/portal release:preflight --env production [--mail-domain <domain>]`. It is read-only. It shows key names with `set` or `missing`, and never a value. It checks:
+  - env key parity, and keys the code reads that neither env file has;
+  - private checks, with `yes`, `no` or `not checked` only: `APP_URL`, Zoho on, the `SUPPORT_WHATSAPP` number, equal `SYNC_CRON_SECRET` and `SEARCH_ENGINE_TOKEN` across the apps, and the mail sender domain. It decrypts in memory, and only when the app's `.env.keys` is on your machine. Without the key, these checks show `not checked`;
+  - the `DOTENV_PRIVATE_KEY` secret of each Worker, and the current version ID of the five Workers or "first deploy". Record the version IDs: rollback uses them;
+  - the D1 databases, queues and R2 buckets, and the Time Travel retention rule (30 days on Workers Paid, 7 days on Free);
+  - active admins (0 stops the release), rejected on-hold records older than 178 days (the owner decides before the release), and on staging the `ghl_staging_writes` switch (it must be off);
+  - the live version and `appUrl`, the pending migrations, and the row count of each table.
+
+  If the exit code is not 0, stop. Fix each `FAIL` row first.
+- **Rehearsal** (story 34). Take a separate read-only export of the production database. Keep it encrypted, outside the repo. Run `pnpm --filter @fxp/portal release:rehearse --export <file.sql> --expect-pending 60`. It runs only on your machine. It loads the export into a new temporary folder, applies the migrations locally and compares the row counts of all tables. Only `player_contacts` can grow, through the `skipped-` backfill. It also checks the migration ledger and `country_regions`, then deletes the temporary folder. Do not release if it fails. Then delete the export.
+- **Backup (hard gate).** `pnpm --filter @fxp/portal release:backup --env production --out <folder outside the repo>`, immediately before the release. It records a D1 Time Travel bookmark and makes a `wrangler d1 export` file for the portal database and the search engine database. It refuses a folder in the repo and sets mode 0600 on each file. The files hold personal data: keep them on an encrypted disk and delete them after the 48-hour watch. **If the backup fails, do not start the release.**
+- **Release.** Publish the GitHub release. The workflow applies the migrations and deploys the five Workers in sequence. Its last job, `smoke`, checks health, version, `appUrl`, the sign-in page and the unsigned webhook (401). If the webhook secret is missing, the job gets 503 and fails.
+- **Smoke check.** `cd apps/portal && pnpm exec dotenvx run -f .env.production -- pnpm release:smoke --env production`. It does the workflow checks again and sends one signed `smoke.check` event with a new ID. It expects 200 and `ignored: true`. A `duplicate` answer is a failure. On production it reads the latest search engine and contact sync runs. It also prints the 15-minute payment-jobs run as a step that you do by hand. On staging the cron checks show `skipped`. Without `dotenvx run`, the signed event is skipped. The secret is never printed.
+
+**After a production release, in this sequence** (PRD testing decision "Production"):
+
+1. The smoke check passes.
+2. Set the roles (story 27): Lore and Jaden are active admins, then the funds reviewer and funds approver bootstraps, then the VAT reviewer and the Player Approver in the UI.
+3. A funds reviewer enters the Payment settings (bank details, Revolut tag, video URLs). An admin uploads the Welcome Pack.
+4. Turn on the D1 payment-flow switch in Settings.
+5. Go or no-go. This is the last point where a Time Travel restore is allowed.
+6. In the Airwallex dashboard, make sure that the webhook endpoint is enabled and not suspended. Create the offer of the test player (`FX_UNAVAILABLE` or `FX_NOT_CONFIGURED` means no-go). Then make the test payment in EUR, with auto convert off. Make sure that the invitation, the Acceptance Letter and the welcome email arrive and that their links open production. End with "keep as credit" or a refund, and clean up the GHL contact.
+
+**48-hour watch.** One named person watches `/api/health` and Workers Logs for 48 hours after each production release. Recommended: the developer watches health and logs; Lore watches payments and approvals. Look for `on_hold_purged`, `welcome_pdf_*`, `airwallex_webhook_*`, `payment_jobs_unhandled`, `on_hold_purge_failed`, `payment_flow_setting_failed`, `on_hold_receipt_delete_failed`, `on_hold_purge_no_bucket`, `player_sync_cron_unhandled` and the send counts of the first 15-minute run. Confirm the daily 18:30 UTC contact sync.
+
+### Rollback
+
+Use the steps in this sequence (PRD story 33).
+
+1. **Stop and drain.**
+   - Cancel a running deploy run. Do not cancel while an "Apply D1 migrations" step (search engine or portal) runs: wait until it finishes or fails, then cancel.
+   - Read `d1_migrations` on the database to see which files were applied. Make sure that all jobs stopped.
+   - Temporarily remove the cron triggers of `ghl-contact-sync-<env>`. In Workers Logs, make sure that no sync run and no payment-jobs run is in progress.
+2. **If deploy or health fails after the migrations** (most likely): re-run the failed jobs once, within 30 minutes. Applied migrations are skipped. If the deploy succeeds, the contact sync deploy sets both triggers again; confirm them in the trigger history. If it fails again, go to step 3. Until then, the old version stays live on the new schema (not tested).
+3. **If the new code cannot go live:**
+   1. Disable the live Airwallex webhook (the old version answers 404).
+   2. Keep the contact sync triggers off. Triggers are not part of a Worker version, and the old version would run the full GHL sync on each `*/15` trigger.
+   3. Roll back each Worker to the version ID from the preflight, in reverse deploy sequence: `ghl-contact-sync` first, then `portal`, then `welcome-pdf` and `portal-search-engine`. In each app folder, run `pnpm exec wrangler rollback <version id> --env <env>`. A Worker deployed for the first time (this release: `cv-info-redact-production`) has no earlier version: keep it. The workflow cannot deploy an old tag again (release only, no `workflow_dispatch`).
+   4. Restore `portal-db-<env>` from the bookmark in the backup block: `cd apps/portal && pnpm exec wrangler d1 time-travel restore portal-db-<env> --bookmark=<bookmark> --env <env>`. Restore the search engine database only if it is damaged; its migrations only add to its schema.
+   5. Check `/api/health`. After the health check passes, set the contact sync to daily only (`wrangler triggers deploy --env <env>` from a checkout of the old tag, or in the dashboard). Then check the trigger history.
+4. **When a restore is allowed.** A D1 restore is valid only **before the first real registration or payment**: it removes every later write, including real deposits. After that, fix forward only.
+5. **Not covered.** The backup does not include R2 files.
 
 Contact suggestions use the private `SEARCH_ENGINE` service binding. Start it locally with `pnpm dev:search-engine`. Suggestions remain empty until the initial seed finishes. Admin API: `POST /api/search/seed`, `GET /api/search/status`. See [search engine README](../portal-search-engine/README.md) and [Welcome PDF README](../welcome-pdf/README.md).
 
@@ -234,4 +297,4 @@ The pre-push hook runs checks for code pushes. GitHub Actions handles deployment
 
 Local fixtures/stubs: `video:player`, `video:seed`, `video:stub`, `verify:cv-seed`, `verify:cv-stub` (portal package scripts). They support local QA without changing real GHL data. See [`scripts/verify`](scripts/verify).
 
-Production Playwright checks use gitignored root `.env` credentials and run via `pnpm --filter @fxp/portal e2e:prod`. They can create `PWTest` registrations and provisional payments. Never confirm real approvals, verification or reversals during QA. Feature checks use explicit `E2E_*` opt-ins. Review and remove test data with `e2e:cleanup --dry-run` before applying cleanup.
+Playwright checks (`pnpm --filter @fxp/portal e2e:prod`) use gitignored root `.env` credentials. They can create `PWTest` registrations and provisional payments. Run them on staging only: set `FUTXPERFORM_PORTAL_URL=https://portal-staging.futxperform1.workers.dev` and the staging logins (the default address is production). Do not run them or `e2e:cleanup` on production: production gets only the release smoke check, staff login and one owner-run test payment. Never confirm real approvals, verification or reversals during QA. Feature checks use explicit `E2E_*` opt-ins. `e2e:cleanup` works on `portal-db` and `portal-files` only; use `--dry-run` first.
