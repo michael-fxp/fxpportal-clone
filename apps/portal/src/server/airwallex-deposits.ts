@@ -1,6 +1,7 @@
 import { addDays, euro, secondDueOn } from "@/lib/payment-plan";
 import type { PlanActionBody } from "@/lib/payment-plan";
 import { deadlinePassed } from "@/lib/letter-fields";
+import { signatureOf } from "@/lib/airwallex-signature";
 import { AUTO_CONVERT_SETTING, dueInput, dueOf, effectiveTolerance, hasSecondPayment, loadPlan, nameOf, offerToday, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import type { AirwallexConversion } from "./airwallex";
@@ -41,12 +42,8 @@ const CARD = ["card_requested", "card_link_sent"];
 /* ---------- Signature ---------- */
 
 const encoder = new TextEncoder();
-const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-/** The signature Airwallex sends: HMAC-SHA256 of the timestamp followed by the raw body, hex. */
-export async function signatureOf(secret: string, timestamp: string, raw: string): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(`${timestamp}${raw}`)));
-}
+/** The signature Airwallex sends, shared with the release smoke check (src/lib/airwallex-signature.ts). */
+export { signatureOf };
 /** Compares in time that depends only on the longer length, never on where the texts differ. */
 function sameText(a: string, b: string): boolean {
   const left = encoder.encode(a), right = encoder.encode(b), length = Math.max(left.length, right.length);

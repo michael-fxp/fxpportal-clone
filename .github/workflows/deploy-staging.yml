@@ -61,7 +61,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Migrations only add to the schema, so the Worker that is still live keeps working until the deploy below replaces it.
+      # The search engine's migrations only add to its schema, so the Worker that is still live keeps working until the deploy below replaces it. (The portal's can rebuild tables: see deploy-portal.)
       - name: Apply D1 migrations
         working-directory: apps/portal-search-engine
         run: pnpm exec wrangler d1 migrations apply portal-search-engine-db-staging --remote --env staging
@@ -228,6 +228,8 @@ jobs:
         working-directory: apps/portal
         run: pnpm exec tsx scripts/opennext.ts build --env staging
 
+      # The portal's migrations can rebuild tables (for example 0033, 0039, 0050, 0059, 0079), not only add to them. Run `pnpm release:backup --env staging` before the release (apps/portal/README.md);
+      # a rollback past these migrations needs the D1 Time Travel restore from that backup, not only `wrangler rollback`.
       - name: Apply D1 migrations
         working-directory: apps/portal
         run: pnpm exec wrangler d1 migrations apply portal-db-staging --remote --env staging
@@ -302,3 +304,33 @@ jobs:
       - name: Show deployment
         working-directory: apps/ghl-contact-sync
         run: pnpm exec wrangler deployments list --env staging
+
+  smoke:
+    # Issue #349: the release smoke check, LAST, after every Worker is deployed. It checks /api/health (ready, environment staging, the released version, appUrl), the sign-in page (200)
+    # and the Airwallex webhook without a signature (401). It needs no app secret (no encrypted-env key, no webhook secret); on staging it sends the Cloudflare Access service token, like the health check. The signed test event and the cron checks stay manual (apps/portal/README.md, Deployment and operations).
+    needs: [deploy-contact-sync]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      # Staging sits behind Cloudflare Access once the two repository secrets exist; the smoke check sends the service token then (never printed).
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The report also goes to the run's summary page. pipefail (from shell: bash) keeps a FAIL as the job's result.
+      - name: Smoke check
+        working-directory: apps/portal
+        shell: bash
+        run: pnpm exec tsx scripts/release-smoke.ts --env staging --no-cron | tee -a "$GITHUB_STEP_SUMMARY"

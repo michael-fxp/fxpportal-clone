@@ -87,7 +87,7 @@ test("/api/health answers 503 with ready:false when the secret is missing or can
   await withWorker({ DB: database, APP_ENV: "staging", BETTER_AUTH_SECRET: "made-up-secret-value" }, async () => {
     const response = await health();
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ready: true, version: pkg.version, environment: "staging" });
+    assert.deepEqual(await response.json(), { ready: true, version: pkg.version, environment: "staging", appUrl: null });
   }, "production");
   await withWorker({ DB: database }, async () => assert.equal((await health()).status, 200), "development");
 });

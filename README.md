@@ -47,11 +47,23 @@ A push deploys nothing. A GitHub release starts the deployment workflow:
 
 Use the version in `apps/portal/package.json` (plan 0055). The workflow fails if the tag or branch is wrong. It checks the build and health, but does not run typecheck, lint or tests. A push that bypasses the hook therefore leaves those checks unverified.
 
-The workflows deploy the search engine and Welcome PDF Worker in parallel before the portal. They then build the portal, apply its D1 migrations, deploy it and check its health. Contact sync deploys last. See the workflow files for each service's migration and deployment steps.
+The workflows deploy the search engine, Welcome PDF and CV redaction Workers in parallel before the portal. They then build the portal, apply its D1 migrations, deploy it and check its health. Contact sync deploys next. The `smoke` job runs last. See the workflow files for each service's migration and deployment steps.
 
 Repository secrets: `CLOUDFLARE_API_TOKEN` (including Queues: Edit) and `CLOUDFLARE_ACCOUNT_ID`. Dotenvx private keys are Worker runtime secrets, not GitHub secrets. Upload them with `pnpm --filter @fxp/portal secrets:upload --env production` and `pnpm --filter @fxp/portal-search-engine secrets:upload --env production`.
 
-Live: https://portal-production.futxperform1.workers.dev
+Live: https://portal-production.futxperform1.workers.dev (no custom domain). Staging: https://portal-staging.futxperform1.workers.dev.
+
+Each release follows the same steps: preflight, backup, release, smoke check. Release staging first (`v<version>-staging` from `staging`, fast-forwarded to the `main` commit), then production (`v<version>` from `main`). Commit env changes before you tag. Start a production release not earlier than about 2 hours after 18:30 UTC. Each workflow ends with a `smoke` job.
+
+```sh
+pnpm --filter @fxp/portal release:preflight --env production                    # read-only; key names only; stop if it fails
+pnpm --filter @fxp/portal release:rehearse --export <file.sql>                  # once per release with migrations; local only
+pnpm --filter @fxp/portal release:backup --env production --out <outside repo>  # bookmarks and exports of both databases; hard gate
+# publish the GitHub release v<version> from main
+cd apps/portal && pnpm exec dotenvx run -f .env.production -- pnpm release:smoke --env production
+```
+
+Do not start the release without the backup. One named person watches health and Workers Logs for 48 hours after each production release. To roll back: stop and drain (contact sync triggers off), disable the live Airwallex webhook, then roll back each Worker with `wrangler rollback <version id> --env <env>` in reverse deploy sequence (contact sync first), then restore the portal database from the backup bookmark (`wrangler d1 time-travel restore`). A restore is allowed only before the first real registration or payment. The backup does not include R2 files. See [Release runbook and Rollback](apps/portal/README.md#release-runbook-issue-349). Local development reads `.env.production`, so set `GHL_READ_ONLY=true` locally.
 
 ## Conventions
 
