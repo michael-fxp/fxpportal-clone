@@ -34,7 +34,11 @@ export type PaymentWizardProps = {
   secondPick?: { min: string; max: string; highlight: string; value: string; amount: string } | null;
   /** The page title, shown inside the step card (owner, 19 Nov). */ title?: string;
   /** Shown below the step card, e.g. the offer expiry alert (owner, 19 Nov). */ after?: ReactNode;
-  /** Issue #226: the "Add window 2 before you pay" card, on the first step under the plan (above the bank details of the next step). */ upgrade?: ReactNode;
+  /**
+   * Issue #359: "Request a change to my plan" (or "Change requested"), on the Your plan step and in the Plan section of Review and send. The player cannot change the plan here:
+   * on Review and send only the Proof section has a Change link.
+   */
+  planChange?: ReactNode;
 };
 
 /**
@@ -127,7 +131,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
             <PropertyRow label="Payment">{props.payment}</PropertyRow>
             <PropertyRow label="How you pay">Bank transfer</PropertyRow>
           </PropertyList>
-          {props.upgrade}
+          {props.planChange && <div className="pay-plan-change">{props.planChange}</div>}
         </>)}
         {panel("pay", <>
           {/* The chosen currency only: its amount, its bank details and the reference, each with a copy button. */}
@@ -174,7 +178,8 @@ export function PaymentWizard(props: PaymentWizardProps) {
 }
 
 /**
- * Review and send as one checkout-style card (UI refresh): the details in sections (Plan, Transfer, Proof) with a Change link each, full width; below them the summary: the amount
+ * Review and send as one checkout-style card (UI refresh): the details in sections (Plan, Transfer, Proof), full width (issue #359: only Proof has a Change link; Plan has
+ * "Request a change to my plan"); below them the summary: the amount
  * once, large, the payment option, the reference with a copy button, the required tick (issue #180) and the footer (Back, Send proof). Stacks on narrow screens.
  */
 function ReviewCheckout({ props, currency, amount, full, file, onChange, tick, footer, dueOn }: {
@@ -184,22 +189,22 @@ function ReviewCheckout({ props, currency, amount, full, file, onChange, tick, f
   const [copied, setCopied] = useState(false), [preview, setPreview] = useState(false);
   const url = useMemo(() => file ? URL.createObjectURL(file) : "", [file]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
-  const section = (title: string, key: StepKey, rows: [string, ReactNode][]) => (
+  const section = (title: string, rows: [string, ReactNode][], action?: ReactNode) => (
     <section className="pay-review__section" aria-label={title}>
-      <header className="pay-review__head"><h3>{title}</h3><button type="button" className="link pay-review__change" onClick={() => onChange(key)}>Change<span className="sr-only"> {title.toLowerCase()}</span></button></header>
+      <header className="pay-review__head"><h3>{title}</h3>{action}</header>
       <dl className="pay-review__rows">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </section>
   );
   return (
     <div className="pay-review">
       <div className="pay-review__details">
-        {section("Plan", "plan", [["Program", props.program], ["Payment", full ? `In full: ${amount}` : props.payment]])}
+        {section("Plan", [["Program", props.program], ["Payment", full ? `In full: ${amount}` : props.payment]], props.planChange)}
         {dueOn && props.secondPick && <>
           <Divider />
-          {section("Second payment", "pay", [["Second payment", `${props.secondPick.amount} on ${formatIsoDate(dueOn)}`]])}
+          {section("Second payment", [["Second payment", `${props.secondPick.amount} on ${formatIsoDate(dueOn)}`]])}
         </>}
         <Divider />
-        {section("Transfer", "pay", [["Method", "Bank transfer"], ["Currency", currency]])}
+        {section("Transfer", [["Method", "Bank transfer"], ["Currency", currency]])}
         <Divider />
         <section className="pay-review__section" aria-label="Proof">
           <header className="pay-review__head"><h3>Proof</h3><button type="button" className="link pay-review__change" onClick={() => onChange("pay")}>Change<span className="sr-only"> proof</span></button></header>

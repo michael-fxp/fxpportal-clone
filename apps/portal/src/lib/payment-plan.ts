@@ -521,11 +521,13 @@ export function validatePlanChange(input: unknown, today: string, book: readonly
  * The second due date as the letter and the screen say it (item 14): the 28-day text for the default date until the first funds are recorded, then the date; an approved date at once.
  * Issue #186: a plan that needs the player's pick (`pickRequired`) has no 28-day default: before the pick it says the player chooses the date in the portal.
  */
-export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }, dateText: (iso: string) => string = longDate): string {
-  if (plan.splitDueDate) return `${euro(plan.splitSecondMinor)} by ${dateText(plan.splitDueDate)}`;
-  if (plan.pickRequired) return `${euro(plan.splitSecondMinor)} ${PICK_WHEN}`;
-  if (plan.firstFundsOn) return `${euro(plan.splitSecondMinor)} by ${dateText(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
-  return `${euro(plan.splitSecondMinor)} due 28 days after we receive your first payment`;
+/** Issue #359: `money` writes the amount in the agreed currency (the letter email); euros without it. */
+export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }, dateText: (iso: string) => string = longDate, money: (minor: number) => string = euro): string {
+  const amount = money(plan.splitSecondMinor);
+  if (plan.splitDueDate) return `${amount} by ${dateText(plan.splitDueDate)}`;
+  if (plan.pickRequired) return `${amount} ${PICK_WHEN}`;
+  if (plan.firstFundsOn) return `${amount} by ${dateText(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
+  return `${amount} due 28 days after we receive your first payment`;
 }
 /** Issue #186: the second payment line of a plan whose date the player picks (letter and screens, before the pick). */
 export const PICK_WHEN = "due on a date you choose in your portal, within 6 weeks";
@@ -557,6 +559,23 @@ export const secondPaymentOverdue = (plan: { second: { dueOn: string | null; rec
 export type LetterPlan = { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; splitDueDate: string | null; firstFundsOn: string | null;
   /** Issue #174: an approved Custom schedule, else null or absent. */ schedule?: readonly { amountMinor: number; dueOn: string }[] | null;
   /** Issue #186: the player picks the second date in the portal (no 28-day default). */ pickRequired?: boolean };
+/** Issue #359: a usable amount in minor units: a whole number above 0 (never null, NaN or a string). */
+export const amountMinorOk = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value > 0;
+/**
+ * Issue #359 (fix first): what is missing for the Acceptance Letter's money, or null when every amount it shows is usable. The letter email is held while this is not null, so it
+ * never shows "€NaN": `price` (the agreed price), `split` (a split's first or second payment, when the plan has them) or `instalments` (an amount of a Custom schedule).
+ */
+export type LetterPriceProblem = "price" | "split" | "instalments";
+export function letterPriceProblem(plan: Pick<LetterPlan, "paymentOption" | "btPriceMinor" | "splitFirstMinor" | "splitSecondMinor" | "schedule">): LetterPriceProblem | null {
+  if (!amountMinorOk(plan.btPriceMinor)) return "price";
+  if (plan.schedule?.length) return plan.schedule.every(item => amountMinorOk(item?.amountMinor)) ? null : "instalments";
+  if (plan.paymentOption === "split" && (plan.splitFirstMinor !== null || plan.splitSecondMinor !== null) && !(amountMinorOk(plan.splitFirstMinor) && amountMinorOk(plan.splitSecondMinor))) return "split";
+  return null;
+}
+/** Issue #359: the alert's words for each missing amount. */
+export const LETTER_PRICE_PROBLEM_TEXT: Record<LetterPriceProblem, string> = {
+  price: "the agreed price", split: "the first or second split payment amount", instalments: "an instalment amount of the Custom plan",
+};
 /** A Custom schedule as one sentence: "€800.00 by December 1, 2026, €800.00 by January 1, 2027 and €900.00 by February 1, 2027". */
 export const scheduleText = (schedule: readonly { amountMinor: number; dueOn: string }[], dateText: (iso: string) => string = longDate) => {
   const parts = schedule.map(item => `${euro(item.amountMinor)} by ${dateText(item.dueOn)}`);

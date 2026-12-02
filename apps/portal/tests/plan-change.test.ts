@@ -3,8 +3,9 @@ import test from "node:test";
 import { PROGRAM_LOCKED_ERROR, TWO_ONLY_ERROR, validatePlanChange } from "../src/lib/payment-plan";
 import type { PriceRow } from "../src/lib/price-book";
 import { updatedLetterMail, updatedPaymentText } from "../src/lib/payment-flow-mail";
-import { PLAN_CHANGE_CLOSED, PLAN_CHANGE_CUSTOM, PLAN_CHANGE_NOT_OWNER, PLAN_CHANGE_SAME, PLAN_CHANGE_STALE, changePlan, planVersions, updatedLetterMails } from "../src/server/plan-change";
-import { upgradePackage } from "../src/server/payment-flow";
+import { PLAN_CHANGE_CLOSED, PLAN_CHANGE_CUSTOM, PLAN_CHANGE_NOT_OWNER, PLAN_CHANGE_SAME, PLAN_CHANGE_STALE, adjustAmountDue, changePlan, planVersions, updatedLetterMails } from "../src/server/plan-change";
+import { planAction, refusePlayerUpgrade } from "../src/server/payment-flow";
+import { PLAYER_PLAN_CHANGE_REFUSED } from "../src/server/plan-change-request";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { seedEmail, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
@@ -219,18 +220,31 @@ test("before the first letter went, the change saves its version and letter but 
   } finally { await w.proxy.dispose(); }
 });
 
-test("the player's own upgrade (#226) is unchanged: no plan version, no email 27, the stored letter stays", async () => {
+test("issue #359: the player cannot change their plan; staff can, and a save closes the player's open plan change request", async () => {
   const w = await world();
   try {
-    await w.sql("UPDATE payment_plans SET letter_snapshot_json = '{\"sent\":true}', fx_rates_json = NULL WHERE submission_id = ?", w.id);
     const player = { id: "seed-pay-awaiting_payment", role: "player", status: "active" };
-    const response = await quietly(() => upgradePackage(new Request(`${ORIGIN}/api/player/payment/upgrade`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test" } }), w.flow, player));
-    assert.equal(response.status, 200, await response.clone().text());
+    const before = (await w.plan())!;
+    const post = (path: string, body: Record<string, unknown> = {}) => new Request(`${ORIGIN}${path}`, { method: "POST", body: JSON.stringify(body), headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" } });
+    // Every route that changes the program, the windows, the payment option or the price refuses a player session (403) and writes nothing.
+    const answers = [
+      await quietly(() => refusePlayerUpgrade(post("/api/player/payment/upgrade"))),
+      await quietly(() => changePlan(post(`/api/approvals/${w.id}/plan-change`, { priceRowId: "pr-up-two", paymentOption: "split" }), w.flow, player, w.id)),
+      await quietly(() => adjustAmountDue(post(`/api/approvals/${w.id}/adjust-due`, { amount: "1500", reason: "x" }), w.flow, player, w.id)),
+      await quietly(() => planAction(post(`/api/approvals/${w.id}/plan`, { action: "approve_split" }), w.flow, player, w.id)),
+    ];
+    assert.deepEqual(answers.map(response => response.status), [403, 403, 403, 403]);
+    assert.equal(((await answers[0].json()) as { error: string }).error, PLAYER_PLAN_CHANGE_REFUSED);
+    const unchanged = (await w.plan())!;
+    for (const key of ["package", "windows", "payment_option", "bt_price_minor", "standard_price_minor", "split_first_minor", "split_second_minor"] as const) assert.equal(unchanged[key], before[key], key);
     assert.equal((await w.versions()).length, 0);
-    assert.equal(w.mails.filter(mail => /updated Acceptance Letter/.test(mail.subject)).length, 0);
-    assert.ok(w.mails.some(mail => mail.subject === "You upgraded to Two Window"), "its own confirmation");
-    assert.equal((await w.plan())?.letter_snapshot_json, '{"sent":true}');
-    assert.equal((await w.database.prepare("SELECT object_key FROM letter_files WHERE submission_id = ?").bind(w.id).first<{ object_key: string }>())?.object_key, `letters/${w.id}/FXP-FIRST.pdf`);
+
+    // The player's request is a staff task; the closer's save closes it as "plan changed".
+    await w.sql("INSERT INTO payment_tasks(id, kind, submission_id, status, request_text, created_at) VALUES ('t-req', 'plan_change_request', ?, 'open', 'I''d like to change my plan: split it', '2026-11-17T00:00:00Z')", w.id);
+    const saved = await w.change("kaz", { priceRowId: "pr-up-two", paymentOption: "full" });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    const task = await w.database.prepare("SELECT status, outcome, done_by, reason FROM payment_tasks WHERE id = 't-req'").first<{ status: string; outcome: string; done_by: string; reason: string }>();
+    assert.deepEqual(task, { status: "done", outcome: "plan_changed", done_by: "closer-kaz", reason: "Plan changed (version 2)." });
   } finally { await w.proxy.dispose(); }
 });
 
