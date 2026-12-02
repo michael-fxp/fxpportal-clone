@@ -7,7 +7,7 @@ import type { CvAnswers } from "@/lib/cv-answers";
 import { CV_IMPORT_LABEL, applyCvFacts, cvStillNeeded } from "@/lib/cv-import";
 import type { CvFacts, CvImportField } from "@/lib/cv-import";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
-import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionClash } from "@/lib/field-lists";
+import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_HELP, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionChoices } from "@/lib/field-lists";
 import { failureMessage } from "@/lib/http";
 import { MAX_IMAGE_BYTES, PHOTO_ACCEPT, PHOTO_TYPE_LABEL } from "@/lib/video-files";
 
@@ -212,7 +212,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     </div>
   );
   const stillNeeded = imported ? cvStillNeeded(value) : [];
-  const positions = normalizePositions(value.position), passports = normalizePassports(value.personal.passport);
+  const positions = normalizePositions(value.position), passports = normalizePassports(value.personal.passport), choices = positionChoices(positions.codes);
   return (
     <div className="cv-form">
       {intro && <p className="cv-card__text">{intro}</p>}
@@ -235,9 +235,11 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
         {section("Player identity", <>
           <div className="wizard-grid">
             {text("Full name", "name", value.name, next => set("name", next), { required: true, max: 120, autoComplete: "name" })}
-            {/* Issue #277: positions from the list (codes, up to 3); an older typed answer that does not map is shown as unrecognised until a pick replaces it. */}
+            {/* Issue #277: positions from the list (codes); an older typed answer that does not map is shown as unrecognised until a pick replaces it. Issue #360: the one rule set,
+                blocked options greyed out with the reason, and a saved set that breaks a rule shows why until it is fixed. */}
             <PositionPicker id="cv-position" label="Position" required options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={positions.codes} unrecognised={positions.unknown}
-              warning={positionClash(positions.codes)} warningTitle="Check your positions" help={`Up to ${MAX_POSITIONS}, from the list.`} error={err("position")} disabled={locked}
+              disabledReasons={choices.reasons} chipTags={choices.roles} selectionCount={choices.slots}
+              warning={err("position") ? "" : choices.problem} warningTitle="Fix your positions" help={POSITION_HELP} error={err("position")} disabled={locked}
               onChange={codes => set("position", codes.join(", "))} />
           </div>
           {/* One label: the drop zone labels its own file input, so no FormField wrapper (it added a second "Photo" label). */}

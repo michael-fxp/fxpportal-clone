@@ -3,7 +3,7 @@ import { COUNTRY_ZONES } from "./country-zones";
 import { isEuPassportCountry, parsePassportCountries } from "./passport-region";
 import { customValue, customValues, matchLabels, FIELD_LABELS } from "./players";
 import { LEVEL_TIERS, tierOf } from "./levels";
-import { MAX_PASSPORTS, MAX_POSITIONS, normalizePassports, normalizePositions } from "./field-lists";
+import { MAX_PASSPORTS, fitPositions, normalizePassports, normalizePositions } from "./field-lists";
 import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
 import { settlementCurrency } from "./payment-plan";
@@ -187,7 +187,7 @@ export function leadPrefill(contact: GhlContact & { country?: string }, fields: 
   return {
     id: contact.id, firstName: (contact.firstName ?? "").trim(), lastName: (contact.lastName ?? "").trim(), email: (contact.email ?? "").trim().toLowerCase(), ...phone,
     country: countryCode(contact.country ?? ""), nationality: text(customValue(contact, defs.nationality)).slice(0, 80),
-    passports: passports.codes.slice(0, MAX_PASSPORTS).join(", "), positions: mapped.codes.slice(0, MAX_POSITIONS).join(", "),
+    passports: passports.codes.slice(0, MAX_PASSPORTS).join(", "), positions: fitPositions(mapped.codes).join(", "),
     level: tier, levelDetail: tier || !level ? "" : level, dateOfBirth: birthDate(contact.dateOfBirth), goals,
     unmapped: { positions: mapped.unknown, passports: passports.unknown },
   };

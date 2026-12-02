@@ -1,7 +1,7 @@
 import { intakeEditSpecs } from "./intake-fields";
 import { customValue, customValues, matchFieldDefs, toList } from "./players";
 import type { FieldKey, GhlContact, GhlField } from "./players";
-import { MAX_PASSPORTS, MAX_POSITIONS, normalizePassports, normalizePositions, passportsText } from "./field-lists";
+import { MAX_PASSPORTS, POSITION_HELP, normalizePassports, normalizePositions, passportsText, positionProblem } from "./field-lists";
 
 /**
  * The Edit player modal (Player Detail, admin): which details can be edited, in which tab, their current values, how a change is checked and how it is written.
@@ -66,8 +66,8 @@ const targetOf = (contact: GhlContact, defs: readonly GhlField[]) => defs.find(d
  * D1 and are edited with the Edit partners dialog, so the modal never writes GHL's Partner Access.
  */
 const PROFILE: { key: FieldKey; label: string; tab: EditTab; group: string; kind: EditKind; merge?: boolean; help?: string }[] = [
-  { key: "primaryPosition", label: "Primary Position", tab: "profile", group: "Football", kind: "positions", help: `Up to ${MAX_POSITIONS}, from the list.` },
-  { key: "secondaryPosition", label: "Secondary Position", tab: "profile", group: "Football", kind: "positions", help: `Up to ${MAX_POSITIONS}, from the list.` },
+  { key: "primaryPosition", label: "Primary Position", tab: "profile", group: "Football", kind: "positions", help: POSITION_HELP },
+  { key: "secondaryPosition", label: "Secondary Position", tab: "profile", group: "Football", kind: "positions", help: POSITION_HELP },
   { key: "currentClub", label: "Current Club", tab: "profile", group: "Football", kind: "text" },
   { key: "passportCountry", label: "Passport Countries", tab: "profile", group: "Eligibility and markets", kind: "passports", help: "Sets the passport region (EU or Non-EU) shown in the header." },
   { key: "preferredCountries", label: "Target Markets", tab: "profile", group: "Eligibility and markets", kind: "list", merge: true },
@@ -136,7 +136,6 @@ export function editProblem(field: Pick<EditField, "kind" | "label" | "required"
   if (field.kind === "positions") {
     const read = normalizePositions(value);
     if (read.unknown.length) return `Pick the positions from the list (not on it: ${read.unknown.join(", ")}).`;
-    if (read.codes.length > MAX_POSITIONS) return `Pick up to ${MAX_POSITIONS} positions.`;
   }
   if (field.kind === "passports") {
     const read = normalizePassports(value);
@@ -145,6 +144,16 @@ export function editProblem(field: Pick<EditField, "kind" | "label" | "required"
   }
   if (field.kind === "list") { const items = toList(value); if (items.length > EDIT_LIST_MAX) return `${field.label} can have at most ${EDIT_LIST_MAX} entries.`; if (items.some(item => item.length > 100)) return "Each entry can be at most 100 characters."; }
   return "";
+}
+
+/**
+ * Issue #360: the player's positions fields (Primary Position, then Secondary Position) read as one set, the first code primary, and the set's rule problem keyed to the first
+ * positions field; null when the set can be saved. A saved set that breaks a rule loads unchanged, and every save is refused until it is fixed.
+ */
+export function editPositionsProblem(fields: readonly Pick<EditField, "key" | "kind">[], valueOf: (key: string) => string): { key: string; problem: string } | null {
+  const own = fields.filter(field => field.kind === "positions");
+  const problem = positionProblem([...new Set(own.flatMap(field => normalizePositions(valueOf(field.key)).codes))]);
+  return own.length && problem ? { key: own[0].key, problem } : null;
 }
 
 export type CheckedEdit = { ok: true; changed: { spec: EditSpec; value: string }[] } | { ok: false; errors: Record<string, string>; error: string };
@@ -167,6 +176,9 @@ export function checkEdit(specs: readonly EditSpec[], changes: unknown, today?: 
     if (problem) { errors[key] = problem; continue; }
     if (value !== normalizeEdit(spec.kind, spec.value)) changed.push({ spec, value });
   }
+  const sent = new Map(changed.map(({ spec, value }) => [spec.key, value]));
+  const positions = editPositionsProblem(specs, key => sent.get(key) ?? byKey.get(key)?.value ?? "");
+  if (positions) errors[positions.key] ??= positions.problem;
   if (Object.keys(errors).length) return { ok: false, errors, error: "Some details need a fix before they can be saved." };
   if (!changed.length) return { ok: false, errors: {}, error: "Nothing has changed." };
   return { ok: true, changed };

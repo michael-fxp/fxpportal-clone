@@ -364,9 +364,12 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   if (!currencyOk(s.currency)) errors.currency = "Choose the offer currency.";
   if (!vatOk(s.euHome)) errors.euHome = "Answer whether the player's permanent home address is in the EU.";
   if (s.leadContactId && !LEAD_ID.test(s.leadContactId)) errors.leadContactId = "Search the lead again.";
-  if (s.dateOfBirth && (!dateOk(s.dateOfBirth) || s.dateOfBirth >= today)) errors.dateOfBirth = "Enter a real date of birth in the past.";
+  // Issue #360 (R2 §2.2): the date of birth is required; the parent rule and the CV depend on it.
+  if (!s.dateOfBirth) errors.dateOfBirth = "Enter the player's date of birth.";
+  else if (!dateOk(s.dateOfBirth) || s.dateOfBirth >= today) errors.dateOfBirth = "Enter a real date of birth in the past.";
   if (s.nationality.length > 80) errors.nationality = "Keep this under 80 characters.";
-  // Issue #277: positions and passports come from the fixed lists only (codes); free text is refused. Clashing position families only warn, in the form.
+  // Issue #277: positions and passports come from the fixed lists only (codes); free text is refused. Issue #360: a set that breaks the position rules (slots, blocked pairs)
+  // is refused with the rule's reason, the same one the form shows.
   const passports = strictPassports(s.passports), positionCodes = strictPositions(s.positions);
   if (!passports.ok) errors.passports = passports.error;
   if (!positionCodes.ok) errors.positions = positionCodes.error;

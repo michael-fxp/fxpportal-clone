@@ -44,7 +44,7 @@ test("AC2: a split defaults to 50/50 and needs no approval; other amounts need a
 test("setup checks: required PDF fields, expiry not in the past, the country sets the settlement currency, the payer is normalised", () => {
   const empty = validateSetup({}, TODAY, NOW_MS);
   assert.equal(empty.ok, false);
-  if (!empty.ok) for (const key of ["package", "window1", "btPrice", "offerExpiresOn", "country", "payerName", "payerEmail", "payerWhatsappNational"]) assert.ok(empty.errors[key], key);
+  if (!empty.ok) for (const key of ["package", "window1", "btPrice", "offerExpiresOn", "country", "dateOfBirth", "payerName", "payerEmail", "payerWhatsappNational"]) assert.ok(empty.errors[key], key);
   assert.equal(validateSetup(setup({ offerExpiresOn: "2026-11-17" }), TODAY, NOW_MS).ok, false);
   const ok = validateSetup(setup({ country: "au" }), TODAY, NOW_MS);
   assert.ok(ok.ok);

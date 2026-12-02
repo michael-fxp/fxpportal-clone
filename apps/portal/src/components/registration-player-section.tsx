@@ -10,7 +10,7 @@ import type { LookupContact } from "@/lib/email-lookup";
 import { suggestQuery, suggestUrl } from "@/lib/contact-suggest";
 import { leadSearchUrl, phoneQuery, prefillPatches } from "@/lib/registration";
 import type { LeadPrefill } from "@/lib/registration";
-import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, positionClash } from "@/lib/field-lists";
+import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_HELP, POSITION_PICKER_OPTIONS, fitPositions, normalizePassports, normalizePositions, positionChoices } from "@/lib/field-lists";
 
 /** Issue #277: list values as the form keeps them ("ST, RW"; "IT, US"). */
 const joined = (codes: readonly string[]) => codes.join(", ");
@@ -40,7 +40,7 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
   // Issue #277: an older value in the form (a saved draft typed as free text) is read through the lists: what maps becomes the picked codes, the rest a warning.
   useEffect(() => {
     const positions = normalizePositions(setup.positions), passports = normalizePassports(setup.passports);
-    const cleanPositions = joined(positions.codes.slice(0, MAX_POSITIONS)), cleanPassports = joined(passports.codes.slice(0, MAX_PASSPORTS));
+    const cleanPositions = joined(fitPositions(positions.codes)), cleanPassports = joined(passports.codes.slice(0, MAX_PASSPORTS));
     if (cleanPositions === setup.positions && cleanPassports === setup.passports) return;
     setUnmapped(current => ({ positions: [...new Set([...current.positions, ...positions.unknown])], passports: [...new Set([...current.passports, ...passports.unknown])] }));
     onSetup({ positions: cleanPositions, passports: cleanPassports });
@@ -78,7 +78,8 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
 
   const leadHelp = lead?.state === "loading" ? `Loading ${lead.name}…` : lead?.state === "filled" ? `Filled from ${lead.name}. Check each field with the player.`
     : lead?.state === "failed" ? `Linked to ${lead.name}. Their details could not be loaded: type what is missing.` : "Type a name, email or WhatsApp number. The form fills from GHL and the pre-call form; everything stays editable.";
-  const positions = codesOf(setup.positions);
+  // Issue #360: one rule set. Blocked options are greyed out with the reason; a saved set that breaks a rule loads as it is, shows why and is refused on save until fixed.
+  const positions = codesOf(setup.positions), choices = positionChoices(positions);
   const text = (name: "nationality", label: string, placeholder: string, max: number, help?: string) => (
     <FormField label={label} error={err(name)} help={help}>
       <Input name={name} value={setup[name]} maxLength={max} placeholder={placeholder} onChange={event => onSetup({ [name]: event.target.value })} />
@@ -114,7 +115,7 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
         <FormField label="Country" required error={err("country")} help="Sets the time zone and the currency.">
           <Dropdown name="country" options={COUNTRIES} placeholder="Choose a country" value={setup.country} onChange={value => onSetup({ country: value })} />
         </FormField>
-        <FormField label="Date of birth" error={err("dateOfBirth")} help="Under 18: a parent pays.">
+        <FormField label="Date of birth" required error={err("dateOfBirth")} help="Under 18: a parent pays.">
           <DatePicker name="dateOfBirth" value={setup.dateOfBirth} max={today} placeholder="Full date of birth" onChange={value => onSetup({ dateOfBirth: value })} />
         </FormField>
         {text("nationality", "Nationality", "For example American", 80)}
@@ -122,7 +123,8 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
           help="Pick each passport country. An EU passport opens Europe routes." unrecognised={unmapped.passports}
           onChange={value => onSetup({ passports: joined(value) })} />
         <PositionPicker id="positions" name="positions" label="Positions" options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={positions} error={err("positions")}
-          help={`Up to ${MAX_POSITIONS}, from the list.`} warning={positionClash(positions)} unrecognised={unmapped.positions}
+          help={POSITION_HELP} disabledReasons={choices.reasons} chipTags={choices.roles} selectionCount={choices.slots}
+          warning={err("positions") ? "" : choices.problem} warningTitle="Fix these positions" unrecognised={unmapped.positions}
           onChange={value => onSetup({ positions: joined(value) })} />
       </div>
       </FormGroup>

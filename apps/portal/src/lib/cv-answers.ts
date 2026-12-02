@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_PASSPORTS, MAX_POSITIONS, normalizePassports, normalizePositions } from "./field-lists";
+import { MAX_PASSPORTS, normalizePassports, normalizePositions, positionProblem } from "./field-lists";
 
 /**
  * Create CV with us (issue #164, plan 0112): the player's CV answers. The shape is the Shopify CV Generator's own (`defaultData`), so the generator needs no field mapping.
@@ -102,7 +102,9 @@ export function cvSubmitErrors(answers: CvAnswers): Record<string, string> {
   if (answers.contact.email && !EMAIL.test(answers.contact.email)) errors["contact.email"] = "Enter a valid email address.";
   // Issue #277: the position and passports come from the lists. A draft may hold older free text (autosave takes anything); Send to team needs list values.
   const positions = normalizePositions(answers.position), passports = normalizePassports(answers.personal.passport);
-  if (answers.position.trim() && (positions.unknown.length || positions.codes.length > MAX_POSITIONS)) errors.position = `Pick up to ${MAX_POSITIONS} positions from the list.`;
+  if (answers.position.trim() && positions.unknown.length) errors.position = "Pick your positions from the list.";
+  // Issue #360: the one position rule set (slots and blocked pairs), with its reason.
+  else if (positionProblem(positions.codes)) errors.position = positionProblem(positions.codes);
   if (answers.personal.passport.trim() && (passports.unknown.length || passports.codes.length > MAX_PASSPORTS)) errors["personal.passport"] = `Pick up to ${MAX_PASSPORTS} passport countries from the list.`;
   const clubs = answers.clubs.map((row, index) => ({ row, index })).filter(({ row }) => row.name || row.country || row.years);
   if (!clubs.length) errors.clubs = CV_REQUIRED_MESSAGES.clubs;

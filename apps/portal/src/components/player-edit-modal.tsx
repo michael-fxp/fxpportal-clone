@@ -2,8 +2,8 @@
 import { useMemo, useState } from "react";
 import { Alert, Button, ChangeLedger, CountryPicker, FormField, Input, Modal, ModalFooter, PositionPicker, Tabs, TextareaField } from "@fxp/design-system";
 import type { LedgerItem } from "@fxp/design-system";
-import { EDIT_TABS, EDIT_LONG_MAX, LIST_KINDS, editProblem, normalizeEdit } from "@/lib/player-edit";
-import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionClash } from "@/lib/field-lists";
+import { EDIT_TABS, EDIT_LONG_MAX, LIST_KINDS, editPositionsProblem, editProblem, normalizeEdit } from "@/lib/player-edit";
+import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionChoices } from "@/lib/field-lists";
 import type { EditField, EditForm, EditTab } from "@/lib/player-edit";
 import type { GuardianDetails } from "@/lib/guardian";
 import { failureMessage } from "@/lib/http";
@@ -23,7 +23,13 @@ export function PlayerEditModal({ playerName, contactId, form, guardian, onClose
   const [touched, setTouched] = useState<Record<string, boolean>>({}), [submitted, setSubmitted] = useState(false), [leaving, setLeaving] = useState(false);
   const dirty = useMemo(() => form.fields.filter(field => normalizeEdit(field.kind, values[field.key] ?? "") !== normalizeEdit(field.kind, field.value)), [form.fields, values]);
   // Issue #277: an untouched list field (positions, passports) may hold older free text; it only needs a fix once it is changed.
-  const problems = useMemo(() => Object.fromEntries(form.fields.map(field => [field.key, LIST_KINDS.has(field.kind) && !dirty.includes(field) ? "" : editProblem(field, normalizeEdit(field.kind, values[field.key] ?? ""))]).filter(([, problem]) => problem)), [form.fields, values, dirty]);
+  const problems = useMemo(() => {
+    const found: Record<string, string> = Object.fromEntries(form.fields.map(field => [field.key, LIST_KINDS.has(field.kind) && !dirty.includes(field) ? "" : editProblem(field, normalizeEdit(field.kind, values[field.key] ?? ""))]).filter(([, problem]) => problem));
+    // Issue #360: the positions as one set; a saved set that breaks a rule blocks the save until it is fixed, as the server does.
+    const positions = editPositionsProblem(form.fields, key => values[key] ?? "");
+    if (positions) found[positions.key] ??= positions.problem;
+    return found;
+  }, [form.fields, values, dirty]);
   const shownError = (field: EditField) => serverErrors[field.key] || ((touched[field.key] || submitted) ? problems[field.key] ?? "" : "");
   const tabs = EDIT_TABS.filter(entry => form.fields.some(field => field.tab === entry.value) || (entry.value === "contact" && guardian)).map(entry => {
     const changed = dirty.filter(field => field.tab === entry.value).length, broken = form.fields.some(field => field.tab === entry.value && shownError(field));
@@ -112,8 +118,9 @@ export function EditFieldsPanel({ fields, values, errorOf, dirtyKeys, busy, guar
 }
 
 /**
- * Issue #277: a positions or passports field of Edit player, picked from the fixed list. Answers that do not map stay listed as unrecognised until a pick replaces them; the
- * positions warn (never block) when the player's primary and secondary positions together mix clashing families.
+ * Issue #277: a positions or passports field of Edit player, picked from the fixed list. Answers that do not map stay listed as unrecognised until a pick replaces them.
+ * Issue #360: the positions fields are one set (Primary Position first): options the rules block are greyed out with the reason, the chips say Primary or Secondary, and the
+ * first positions field says why a set that breaks a rule cannot be saved.
  */
 function ListField({ field, fields, values, error, dirty, busy, onChange }: {
   field: EditField; fields: readonly EditField[]; values: Record<string, string>; error: string; dirty: boolean; busy: boolean; onChange: (key: string, value: string) => void;
@@ -121,8 +128,11 @@ function ListField({ field, fields, values, error, dirty, busy, onChange }: {
   const value = values[field.key] ?? "";
   if (field.kind === "positions") {
     const read = normalizePositions(value);
-    const all = fields.filter(other => other.kind === "positions").flatMap(other => normalizePositions(values[other.key] ?? "").codes);
-    return <PositionPicker id={`edit-${field.key}`} label={field.label} options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={read.codes} unrecognised={read.unknown} warning={positionClash(all)}
+    const own = fields.filter(other => other.kind === "positions"), before = own.slice(0, own.indexOf(field)).flatMap(other => normalizePositions(values[other.key] ?? "").codes);
+    const all = [...new Set([...before, ...own.slice(own.indexOf(field)).flatMap(other => normalizePositions(values[other.key] ?? "").codes)])], choices = positionChoices(all);
+    const tags = read.codes.map(code => choices.roles[all.indexOf(code)] ?? "Secondary"), first = own[0] === field;
+    return <PositionPicker id={`edit-${field.key}`} label={field.label} options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={read.codes} unrecognised={read.unknown}
+      disabledReasons={choices.reasons} chipTags={tags} selectionCount={choices.slots} warning={first && !error ? choices.problem : ""} warningTitle="Fix these positions"
       help={field.help} error={error} disabled={busy} className={dirty ? "is-dirty" : undefined} onChange={codes => onChange(field.key, codes.join(", "))} />;
   }
   const read = normalizePassports(value);

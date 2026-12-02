@@ -42,7 +42,7 @@ export type Region = "" | "EU" | "Non-EU";
 export type Position = typeof POSITIONS[number];
 /** Full names of the position codes: the chips' titles and accessible names. */
 export const POSITION_NAMES: Record<Position, string> = {
-  GK: "Goalkeeper", RB: "Right back", CB: "Centre back", LB: "Left back", CDM: "Defensive midfielder", CM: "Central midfielder", CAM: "Attacking midfielder", RW: "Right winger", LW: "Left winger", ST: "Striker",
+  GK: "Goalkeeper", RB: "Right back", CB: "Centre back", LB: "Left back", RWB: "Right wing back", LWB: "Left wing back", CDM: "Defensive midfielder", CM: "Central midfielder", CAM: "Attacking midfielder", RW: "Right winger", LW: "Left winger", ST: "Striker",
 };
 export type PlayerQuery = {
   tab: ViewTab; q: string; region: Region;
