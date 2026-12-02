@@ -1,6 +1,8 @@
 "use client";
 import { useMemo } from "react";
-import { Alert, Checkbox, ChoiceGroup, Dropdown, FormField, FormSection, PropertyList, PropertyRow, StatusBadge } from "@fxp/design-system";
+import { Alert, Checkbox, ChoiceGroup, Dropdown, FormField, FormGroup, FormSection, PropertyList, PropertyRow, StatusBadge, ToneChip } from "@fxp/design-system";
+import { pathwayTag } from "@/lib/onboarding-sections";
+import type { SectionToggle } from "./registration-player-section";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { bookEuro as euro } from "@/lib/price-book";
 import type { PriceRow } from "@/lib/price-book";
@@ -9,14 +11,14 @@ import {
   window2Above, window2WhyOptions, windowsText,
 } from "@/lib/pathway";
 
-export const PATHWAY_SECTION = { title: "Pathway", description: "What the player committed to on the call. It picks the letter version and builds the staircase." } as const;
+export const PATHWAY_SECTION = { title: "Pathway", description: "What the player committed to on the call: it picks the letter version and builds the window staircase." } as const;
 
 /**
  * Issue #223 (Portal Pack ch.3 §3, ch.5 §5): the verbal commitment, the proven spender tick, window 1 (an upcoming window, a target level and a why line) and window 2 (6 or 12
  * months later, a higher level and a why line matched to the timing). It shows the letter version that will send and the price maths, read-only: the server works out both
  * again on save, from the closer's own price list.
  */
-export function PathwaySetupSection({ setup, errors, onChange, today, book = [] }: {
+export function PathwaySetupSection({ setup, errors, onChange, today, book = [], open, onOpenChange }: SectionToggle & {
   setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; today: string; book?: readonly PriceRow[];
 }) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
@@ -31,10 +33,13 @@ export function PathwaySetupSection({ setup, errors, onChange, today, book = [] 
   // A change of timing clears a why line that no longer matches it.
   const changeTiming = (months: string) => onChange(window2WhyOptions(months).some(item => item.value === setup.window2Why) ? { window2Months: months } : { window2Months: months, window2Why: "" });
   return (
-    <FormSection id="pathway" {...PATHWAY_SECTION}>
+    <FormSection id="pathway" {...PATHWAY_SECTION} number={3} tag={<ToneChip tone="gold">{pathwayTag(version)}</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
+      <FormGroup title="Commitment">
       <ChoiceGroup label="Verbal commitment" name="commitment" required options={COMMITMENTS} value={setup.commitment} error={err("commitment")} onChange={value => onChange({ commitment: value })} />
       <Checkbox name="provenSpender" label="Proven spender" description="Sends the Two Window only letter, whatever the verbal answer." checked={setup.provenSpender === "yes"}
         onChange={event => onChange({ provenSpender: event.target.checked ? "yes" : "" })} />
+      </FormGroup>
+      <FormGroup title="Window staircase">
       <div className="wizard-grid">
         <FormField label="Window 1" required error={err("window1")}>
           <Dropdown name="window1" options={windows} placeholder="Choose the window" value={setup.window1} onChange={value => onChange({ window1: value })} />
@@ -73,6 +78,7 @@ export function PathwaySetupSection({ setup, errors, onChange, today, book = [] 
       <p className="muted">Worked out from your price list. You cannot edit these prices.</p>
       {wrongProgram && <Alert tone="warning" title="Two Window only">This letter needs the Two Window program. Choose a Two Window price, or change the commitment.</Alert>}
       {row && version === "full" && !maths && <Alert tone="warning" title="Missing price">{MISSING_PRICE_ERROR}</Alert>}
+      </FormGroup>
     </FormSection>
   );
 }

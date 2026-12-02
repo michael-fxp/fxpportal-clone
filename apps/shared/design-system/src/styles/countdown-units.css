@@ -1,0 +1,6 @@
+/* Issue #362: DeadlineCountdown variant="units": the label, then "7d 15h 26m" in tabular figures, gold, or red with a dot with tone="urgent". No tiles and no colons. */
+.ds-deadline-countdown--units{padding:0;border-radius:0;background:transparent;gap:var(--space-2)}
+.ds-deadline-countdown--units .ds-deadline-countdown-label{display:inline-flex;align-items:center;gap:var(--space-2)}
+.ds-deadline-countdown--units .ds-deadline-countdown-value{font-family:"Geist Mono",var(--font-mono);font-size:1.0625rem;letter-spacing:.02em;color:var(--gold-text)}
+.ds-deadline-countdown--units.ds-deadline-countdown--urgent .ds-deadline-countdown-value{color:var(--urgent,var(--error))}
+.ds-deadline-countdown--units.is-done .ds-deadline-countdown-value{color:var(--muted)}

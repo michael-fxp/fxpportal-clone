@@ -124,10 +124,18 @@ export function weekdayDate(iso: string): string {
   const [year, month, day] = iso.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
-/** "Tuesday, November 17, 2026, 18:00" in the zone, then "your time" for the player or the zone name for a copy. */
-export function deadlineText(ms: number, zone: string, audience: "player" | "copy", dateText: (iso: string) => string = weekdayDate): string {
+/**
+ * Issue #362: how a player reads a time zone: its city, then "time". America/New_York gives "New York time", America/Argentina/Buenos_Aires gives "Buenos Aires time"; UTC gives "UTC time".
+ * Never the raw zone name on a player screen.
+ */
+export function zoneLabel(zone: string): string {
+  const city = (zone.split("/").pop() ?? zone).replace(/_/g, " ").trim();
+  return `${city || zone} time`;
+}
+/** "Tuesday, November 17, 2026, 18:00" in the zone, then "your time" for the player, the zone name for a copy, or (issue #362) "New York time" for a player screen (`zone`). */
+export function deadlineText(ms: number, zone: string, audience: "player" | "copy" | "zone", dateText: (iso: string) => string = weekdayDate): string {
   const [date, time] = localOf(ms, zone).split("T");
-  return `${dateText(date)}, ${time} ${audience === "player" ? "your time" : zone}`;
+  return `${dateText(date)}, ${time} ${audience === "player" ? "your time" : audience === "zone" ? zoneLabel(zone) : zone}`;
 }
 
 /**
@@ -163,6 +171,9 @@ export const deadlinePassed = (plan: { offer_expires_on: string; offer_deadline_
 /** How a deadline reads on the portal and in reminders: the exact time and zone for a timed offer; null for a date-only plan (the caller keeps the end-of-day wording). */
 export const timedDeadlineText = (plan: { offer_deadline_at?: string | null; offer_zone?: string | null }, dateText?: (iso: string) => string) =>
   plan.offer_deadline_at && plan.offer_zone ? deadlineText(Date.parse(plan.offer_deadline_at), plan.offer_zone, "copy", dateText) : null;
+/** Issue #362: as `timedDeadlineText`, for the player's screens (Spot held, the payment screen and the wizard): the zone reads "New York time". */
+export const playerDeadlineText = (plan: { offer_deadline_at?: string | null; offer_zone?: string | null }, dateText?: (iso: string) => string) =>
+  plan.offer_deadline_at && plan.offer_zone ? deadlineText(Date.parse(plan.offer_deadline_at), plan.offer_zone, "zone", dateText) : null;
 
 /* ---------- Validation ---------- */
 

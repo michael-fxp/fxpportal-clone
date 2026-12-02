@@ -2,7 +2,7 @@ import type { Mail } from "./approval-notice";
 import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, emailSteps, renderEmail } from "./email-layout";
 import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
-import { euro, longDate, packageLabel, priceLine, scheduleText, secondDueText } from "./payment-plan";
+import { amountMinorOk, euro, longDate, packageLabel, priceLine, scheduleText, secondDueText } from "./payment-plan";
 import { SET_PASSWORD_BUTTON, SET_PASSWORD_EXPIRY_NOTE } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 
@@ -23,6 +23,11 @@ export type LetterInput = LetterPlan & {
   deadlineOn?: string;
   /** Issue #337, PR D (decision 10): the plan version of an updated letter (2 and up); the title carries the mark. Without it: the first letter. */
   version?: number;
+  /**
+   * Issue #359: the agreed currency's amount for a EUR amount, as the player's payment screen shows it (the offer currency at the locked rate or fixed price). Without it: euros.
+   * Used for the email's summary rows only; the letter PDF keeps its own wording.
+   */
+  money?: (eurMinor: number) => string;
 };
 export function letterLines(input: LetterInput): string[] {
   return [
@@ -63,24 +68,30 @@ const possessive = (playerName: string) => { const first = firstWord(playerName)
 const capital = (value: string) => `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
 
 /** Issue #177: the amount of the letter summary, in the offer currency (EUR): the full price, or the first and second payments of a split. */
-export function letterAmount(plan: LetterPlan): string {
-  if (plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor) return `${euro(plan.splitFirstMinor)} now, then ${euro(plan.splitSecondMinor)}`;
-  return euro(plan.btPriceMinor);
+export function letterAmount(plan: LetterPlan & { money?: (eurMinor: number) => string }): string {
+  const money = amountText(plan.money);
+  if (plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor) return `${money(plan.splitFirstMinor)} now, then ${money(plan.splitSecondMinor)}`;
+  return money(plan.btPriceMinor);
 }
+/** Issue #359: an amount in the agreed currency (euros by default). A missing or broken amount never prints "€NaN": it reads "to be confirmed" (the send is held before this). */
+const amountText = (money: ((eurMinor: number) => string) | undefined) => (minor: number | null | undefined) => amountMinorOk(minor) ? (money ?? euro)(minor) : "to be confirmed";
 /** True when the plan is paid in more than one payment (a split or an approved Custom schedule). */
 const paidInParts = (plan: LetterPlan) => !!plan.schedule?.length || (plan.paymentOption === "split" && !!plan.splitFirstMinor && !!plan.splitSecondMinor);
 /**
  * Issue #337 (designs 01 to 05): the letter email's summary. Program, windows, then the money: "Investment" for one payment, "First payment" and "Second payment" for a split, the
  * schedule for a Custom plan; then the place-held date (the day only, DD/MM/YYYY; the time and zone are in the attached letter), in gold.
  */
-export const letterSummary = (input: LetterInput): EmailRow[] => [
-  ["Program", packageLabel(input.package)], ["Windows", bodyLine(input.windows)],
-  ...(input.schedule?.length ? [["Payment plan", scheduleText(input.schedule, playerDate)] as EmailRow]
-    : input.paymentOption === "split" && input.splitFirstMinor && input.splitSecondMinor
-      ? [["First payment", `${euro(input.splitFirstMinor)} now`], ["Second payment", secondDueText({ splitSecondMinor: input.splitSecondMinor, splitDueDate: input.splitDueDate, firstFundsOn: input.firstFundsOn, pickRequired: input.pickRequired }, playerDate)]] as EmailRow[]
-      : [["Investment", `${euro(input.btPriceMinor)} by bank transfer`] as EmailRow]),
-  ["Place held until", playerDate(input.deadlineOn ?? input.offerExpiresOn), true],
-];
+export const letterSummary = (input: LetterInput): EmailRow[] => {
+  const money = amountText(input.money);
+  return [
+    ["Program", packageLabel(input.package)], ["Windows", bodyLine(input.windows)],
+    ...(input.schedule?.length ? [["Payment plan", scheduleText(input.schedule, playerDate)] as EmailRow]
+      : input.paymentOption === "split" && input.splitFirstMinor && input.splitSecondMinor
+        ? [["First payment", `${money(input.splitFirstMinor)} now`], ["Second payment", secondDueText({ splitSecondMinor: input.splitSecondMinor, splitDueDate: input.splitDueDate, firstFundsOn: input.firstFundsOn, pickRequired: input.pickRequired }, playerDate, input.money)]] as EmailRow[]
+        : [["Investment", `${money(input.btPriceMinor)} by bank transfer`] as EmailRow]),
+    ["Place held until", playerDate(input.deadlineOn ?? input.offerExpiresOn), true],
+  ];
+};
 /**
  * The email that carries the letter PDF. `copy` is the separate payer's copy (never a login button). Plan 0109, Gap 1 (J2): with `setPasswordUrl` it is the ONE setup email, the letter
  * and the login together. Gap 5 (J7): `parent` is the parent's own letter email, with the parent's own link (a "Set your password" button).

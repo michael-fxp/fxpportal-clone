@@ -40,14 +40,9 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   // Issue #199: the struggle picker offers the Line library's active rows.
   const lines = newFlow ? await listLines(await db()) : undefined;
   const businessToday = todayIn((await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila", Date.now());
+  // Issue #371: the form draws the page header (title, subtitle, Expand all) above the journey tracker.
   return (
-    <div className="admin-grid">
-      <h1 className="sr-only">Onboard player</h1>
-      <OnboardingSteps progress={journeyProgress({ status: correcting ? "changes_requested" : "draft", link: null, cv: null, video: null })} />
-      <div className="admin-grid">
-        {correcting && <h2>Correct Player Onboarding</h2>}
-        <OnboardingForm initial={initial} detailBase={can(current.user, "registrations.all") ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} businessToday={businessToday} book={book} lines={lines} />
-      </div>
-    </div>
+    <OnboardingForm initial={initial} detailBase={can(current.user, "registrations.all") ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} businessToday={businessToday} book={book} lines={lines}
+      journey={<OnboardingSteps progress={journeyProgress({ status: correcting ? "changes_requested" : "draft", link: null, cv: null, video: null })} />} />
   );
 }

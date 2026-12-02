@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
-import { Checkbox, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
+import type { FormEvent, ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { Button, Checkbox, DashboardHeader, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
 import { CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
@@ -19,6 +20,8 @@ import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { PRIVACY_COPY, PRIVACY_PATH } from "@/lib/privacy";
+import { DEFAULT_OPEN, allOpen, openForErrors, setAll } from "@/lib/onboarding-sections";
+import type { OpenSections, SectionKey } from "@/lib/onboarding-sections";
 
 /** Quick-add chips under the amounts. */
 const QUICK_ADD = [100, 500, 1000] as const;
@@ -30,8 +33,9 @@ const DEFAULT_CURRENCY = "USD";
  * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. A saved registration goes straight to its detail page, where the payment link is sent (plan 0079). Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
-export function OnboardingForm({ initial, replaces, detailBase = "/closers", newFlow = false, businessToday, book = [], lines }: {
+export function OnboardingForm({ initial, replaces, detailBase = "/closers", newFlow = false, businessToday, book = [], lines, journey }: {
   initial?: OnboardingAnswers;
+  /** Issue #371: the journey tracker, shown under the page header and above the form. */ journey?: ReactNode;
   /** The id of the sent-back submission this one corrects (plan 0031). The player uploads a new receipt from a new payment link. */ replaces?: string;
   /** Where the saved registration is opened to send its payment link: `/approvals` for an admin, `/closers` for a closer (plan 0067). */ detailBase?: "/approvals" | "/closers";
   /** Plan 0108: the new payment flow is on. The payment section is the closer setup (package, price, split, expiry, payer) and is sent as `setup`. */ newFlow?: boolean;
@@ -43,10 +47,16 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   const [setup, setSetup] = useState<SetupAnswers>(() => ({ ...emptySetup(), strategyCallOn: businessToday ?? "", payerIsPlayer: "yes", expiryPreset: "48h" }));
   const [answers, setAnswers] = useState<OnboardingAnswers>(() => initial ?? emptyAnswers());
   const [errors, setErrors] = useState<FieldErrors>({});
+  const errorsRef = useRef(errors);
+  useEffect(() => { errorsRef.current = errors; });
   const [formError, setFormError] = useState(""), [formLink, setFormLink] = useState(""), [draftStatus, setDraftStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [restored, setRestored] = useState(false), [focusTick, setFocusTick] = useState(0);
   const root = useRef<HTMLDivElement>(null);
+  // Issue #371: which numbered sections are open (new flow only). Player and Payment setup start open; Expand all opens every one.
+  const [open, setOpen] = useState<OpenSections>(DEFAULT_OPEN);
+  const expanded = allOpen(open);
+  const toggle = (key: SectionKey) => ({ open: open[key], onOpenChange: (value: boolean) => setOpen(current => ({ ...current, [key]: value })) });
   // Set once the registration is saved and the page is leaving: no draft is written again and the button stays busy until the next page loads.
   const saved = useRef(false);
 
@@ -77,6 +87,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   useEffect(() => {
     if (!focusTick) return;
     const frame = requestAnimationFrame(() => {
+      // Issue #371: every closed section holding an error opens before focus moves, so no error stays hidden.
+      flushSync(() => setOpen(current => openForErrors(current, Object.keys(errorsRef.current))));
       const target = root.current?.querySelector<HTMLElement>('input[aria-invalid="true"]:not([type="hidden"]):not([type="file"]), textarea[aria-invalid="true"], button[aria-invalid="true"]');
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -223,10 +235,15 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   );
 
   return (
-    <div ref={root}>
-      <form className="form-card" noValidate onSubmit={submit} aria-label="Player Onboarding">
-        {newFlow && <RegistrationPlayerSection answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} today={businessToday ?? localIsoDate()} />}
-        {!newFlow && <FormSection id="contact" {...FORM_SECTION}>
+    <div ref={root} className="admin-grid onboarding-page">
+      <DashboardHeader title="Onboard Player" subtitle="Register a new player, configure payment terms, and prepare their acceptance letter."
+        aside={newFlow && <Button type="button" variant="secondary" size="small" icon={expanded ? "collapse-all" : "expand-all"} aria-controls="contact setup pathway letter"
+          onClick={() => setOpen(setAll(!expanded))}>{expanded ? "Collapse all sections" : "Expand all sections"}</Button>} />
+      {journey}
+      {replaces && <h2>Correct Player Onboarding</h2>}
+      <form className="form-sections" noValidate onSubmit={submit} aria-label="Player Onboarding">
+        {newFlow && <RegistrationPlayerSection {...toggle("player")} answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} today={businessToday ?? localIsoDate()} />}
+        {!newFlow && <FormSection id="contact" card {...FORM_SECTION}>
           <div className="wizard-grid">
             {nameField("firstName", "First name", "Player's first name", "given-name")}
             {nameField("lastName", "Last name", "Player's last name", "family-name")}
@@ -239,10 +256,10 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
             {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name" })}
           </div>
         </FormSection>}
-        {newFlow && <PaymentSetupSection setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
-        {newFlow && <PathwaySetupSection setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} />}
-        {newFlow && <LetterSetupSection setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} lines={lines} />}
-        <FormSection id="payment" {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
+        {newFlow && <PaymentSetupSection {...toggle("payment")} setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
+        {newFlow && <PathwaySetupSection {...toggle("pathway")} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} />}
+        {newFlow && <LetterSetupSection {...toggle("letter")} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} lines={lines} />}
+        <FormSection id="payment" card {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}
             <FormField label="Payment date" error={err("paymentDate")}>

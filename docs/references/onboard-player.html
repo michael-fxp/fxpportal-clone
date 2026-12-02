@@ -1,0 +1,893 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Onboard Player — FUTXPERFORM</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#6bdd9c',
+        'on-success': '#131313',
+        'gold-surface': '#393123',
+        'gold-text': '#f0ce83',
+        'selected-gold': '#4d3f1d',
+        'chip-amber-bg': '#43341e',
+        'chip-amber-text': '#ffd58a',
+        'chip-red-bg': '#432934',
+        'chip-red-text': '#ffacbc',
+        'chip-green-bg': '#203c30',
+        'chip-green-text': '#91e7b5',
+        'chip-blue-bg': '#26384e',
+        'chip-blue-text': '#a5caff',
+        'chip-invited-bg': '#2e2640',
+        'chip-invited-text': '#c4a4ff',
+        'player-page': '#0a0908',
+        'player-surface': '#121110',
+        'player-raised': '#1a1815',
+        'player-text': '#f3eee5',
+        'player-text-secondary': '#d9d2c6',
+        'player-muted': '#a39b8e',
+        'player-border': '#2a2622',
+        'player-gold': '#c6a05a',
+        'player-focus': '#e3c88f',
+        'player-error': '#ff5b4a',
+        'signin-night': '#091418',
+        'signin-surface': '#0f1e23',
+        'signin-surface-subtle': '#14272d',
+        'signin-text': '#f7f4ec',
+        'signin-gold': '#c9a050',
+        'light-primary': '#cda249',
+        'light-on-primary': '#17191c',
+        'light-primary-container': '#fff4d9',
+        'light-on-primary-container': '#765313',
+        'light-secondary': '#916b1a',
+        'light-on-secondary': '#ffffff',
+        'light-secondary-container': '#fff4d9',
+        'light-on-secondary-container': '#765313',
+        'light-error': '#b42336',
+        'light-on-error': '#ffffff',
+        'light-error-container': '#fff5f5',
+        'light-on-error-container': '#b42336',
+        'light-background': '#f5f6f8',
+        'light-on-background': '#17191c',
+        'light-surface': '#ffffff',
+        'light-surface-container-lowest': '#ffffff',
+        'light-surface-container-low': '#f2f3f6',
+        'light-surface-container': '#f2f3f6',
+        'light-surface-container-high': '#e4e7ec',
+        'light-surface-container-highest': '#d8dfeb',
+        'light-on-surface': '#17191c',
+        'light-on-surface-variant': '#41434a',
+        'light-outline': '#667085',
+        'light-outline-variant': '#d8dfeb',
+        'dark-primary': '#cda249',
+        'dark-on-primary': '#131313',
+        'dark-primary-container': '#393123',
+        'dark-on-primary-container': '#f0ce83',
+        'dark-secondary': '#e1b75f',
+        'dark-on-secondary': '#131313',
+        'dark-secondary-container': '#393123',
+        'dark-on-secondary-container': '#f0ce83',
+        'dark-error': '#ff9ba8',
+        'dark-on-error': '#131313',
+        'dark-error-container': '#352022',
+        'dark-on-error-container': '#ff9ba8',
+        'dark-background': '#131313',
+        'dark-on-background': '#f5f5f5',
+        'dark-surface': '#131313',
+        'dark-surface-container-lowest': '#0f0f0f',
+        'dark-surface-container-low': '#181818',
+        'dark-surface-container': '#1f1f1f',
+        'dark-surface-container-high': '#262626',
+        'dark-surface-container-highest': '#333333',
+        'dark-on-surface': '#f5f5f5',
+        'dark-on-surface-variant': '#d4d4d4',
+        'dark-outline': '#a3a3a3',
+        'dark-outline-variant': '#303030',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '24px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Geist"', 'sans-serif'],
+        'headline': ['"Geist"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="bg-light-background dark:bg-dark-background text-light-on-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Left Navigation Sidebar (FUTXPERFORM Shell) -->
+    <aside class="hidden lg:flex lg:flex-col lg:w-60 shrink-0 min-h-[1024px] bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border-r border-light-outline-variant dark:border-dark-outline-variant justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <!-- Brand Header -->
+        <div class="flex items-center justify-between px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <div class="px-1.5 py-0.5 rounded-sm border border-dark-primary bg-gold-surface text-gold-text flex items-center justify-center">
+              <span data-design-text-token="label-sm" class="font-headline text-label-sm tracking-wider">FUT</span>
+            </div>
+            <span data-design-text-token="title-md" class="font-headline text-title-md tracking-wide text-light-on-surface dark:text-dark-on-surface">FUTXPERFORM</span>
+          </div>
+          <button type="button" aria-label="Collapse sidebar" class="shrink-0 text-light-outline dark:text-dark-outline hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">keyboard_double_arrow_left</span>
+          </button>
+        </div>
+
+        <!-- Navigation -->
+        <nav aria-label="Main navigation" class="flex flex-col gap-gutter-xs">
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">grid_view</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Dashboard</span>
+          </a>
+
+          <!-- Players Group -->
+          <div class="flex flex-col gap-0.5">
+            <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">groups</span>
+              <span data-design-text-token="label-lg" class="text-label-lg">Players</span>
+            </a>
+            <div class="ml-4 pl-3 border-l border-dark-outline-variant flex flex-col gap-0.5 mt-0.5">
+              <a href="#" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-xs py-1 rounded bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant">
+                <span class="material-symbols-outlined text-label-lg text-dark-primary" aria-hidden="true">person_add</span>
+                <span data-design-text-token="body-sm" class="text-body-sm">Onboard Player</span>
+              </a>
+              <a href="#" class="flex items-center justify-between px-gutter-xs py-1 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span class="flex items-center gap-gutter-sm">
+                  <span class="material-symbols-outlined text-label-lg text-dark-outline" aria-hidden="true">check_circle</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm">Approvals</span>
+                </span>
+                <span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-1.5 py-0.5 rounded-full bg-chip-red-bg text-chip-red-text">4</span>
+              </a>
+              <a href="#" class="flex items-center gap-gutter-sm px-gutter-xs py-1 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-label-lg text-dark-outline" aria-hidden="true">payments</span>
+                <span data-design-text-token="body-sm" class="text-body-sm">Payment tasks</span>
+              </a>
+              <a href="#" class="flex items-center gap-gutter-sm px-gutter-xs py-1 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-label-lg text-dark-outline" aria-hidden="true">description</span>
+                <span data-design-text-token="body-sm" class="text-body-sm">CV Review</span>
+              </a>
+              <a href="#" class="flex items-center gap-gutter-sm px-gutter-xs py-1 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-label-lg text-dark-outline" aria-hidden="true">videocam</span>
+                <span data-design-text-token="body-sm" class="text-body-sm">Videos</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="my-1 border-t border-dark-outline-variant"></div>
+
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">content_cut</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Editing</span>
+          </a>
+          <a href="#" class="flex items-center justify-between px-gutter-sm py-1.5 rounded text-dark-outline hover:bg-dark-surface-container transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">photo_library</span>
+              <span data-design-text-token="label-lg" class="text-label-lg">Assets</span>
+            </span>
+            <span data-design-text-token="label-sm" class="text-label-sm uppercase text-dark-outline">Soon</span>
+          </a>
+          <a href="#" class="flex items-center justify-between px-gutter-sm py-1.5 rounded text-dark-outline hover:bg-dark-surface-container transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">inbox</span>
+              <span data-design-text-token="label-lg" class="text-label-lg">Requests</span>
+            </span>
+            <span data-design-text-token="label-sm" class="text-label-sm uppercase text-dark-outline">Soon</span>
+          </a>
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">handshake</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Partners</span>
+          </a>
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">chat_bubble_outline</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Messages</span>
+          </a>
+
+          <div class="my-1 border-t border-dark-outline-variant"></div>
+
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">bar_chart</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Opportunities log</span>
+          </a>
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">fact_check</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Check-ins</span>
+          </a>
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">emoji_events</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Results</span>
+          </a>
+
+          <div class="my-1 border-t border-dark-outline-variant"></div>
+
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Settings</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Sidebar User Card -->
+      <div class="p-gutter-md border-t border-dark-outline-variant">
+        <div class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant">
+          <div class="w-8 h-8 rounded-full bg-gold-surface border border-dark-primary text-gold-text flex items-center justify-center shrink-0">
+            <span data-design-text-token="label-md" class="text-label-md">CP</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-md" class="text-label-md text-dark-on-surface">Christian P</span>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Admin</span>
+              <span data-design-text-token="label-sm" class="text-label-sm px-1.5 py-0.2 rounded-sm bg-chip-blue-bg text-chip-blue-text">Approver</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <!-- Top Bar -->
+      <header class="w-full bg-dark-surface-container-lowest border-b border-dark-outline-variant px-gutter-lg py-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+          <nav aria-label="Breadcrumb" class="flex items-center gap-gutter-sm">
+            <a href="#" data-design-text-token="body-sm" class="text-body-sm text-dark-outline hover:text-dark-on-surface transition-colors">Dashboard</a>
+            <span class="text-dark-outline" aria-hidden="true">/</span>
+            <a href="#" data-design-text-token="body-sm" class="text-body-sm text-dark-outline hover:text-dark-on-surface transition-colors">Players</a>
+            <span class="text-dark-outline" aria-hidden="true">/</span>
+            <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Onboard Player</span>
+          </nav>
+
+          <!-- Global Search + Needs Attention -->
+          <div class="flex items-center gap-gutter-sm">
+            <label class="relative hidden sm:flex items-center w-52">
+              <span class="sr-only text-label-md" data-design-text-token="label-md">Go to page</span>
+              <input type="search" placeholder="Go to page ( / )" class="w-full px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant text-body-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+            </label>
+            <button type="button" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface hover:border-dark-outline transition-colors duration-state-change">
+              <span data-design-text-token="label-md" class="text-label-md">Needs Attention</span>
+              <span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-1.5 py-0.5 rounded-sm bg-dark-primary text-dark-on-primary">21</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Content -->
+      <main class="flex-1 min-w-0 px-section py-section">
+        <div class="max-w-4xl mx-auto flex flex-col gap-section">
+          <!-- Page Header + Expand/Collapse All -->
+          <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <h1 data-design-text-token="display-md" class="font-headline text-display-md text-dark-on-surface">Onboard Player</h1>
+              <p data-design-text-token="body-md" class="text-body-md text-dark-outline">Register a new player, configure payment terms, and prepare their acceptance letter.</p>
+            </div>
+            <button id="toggle-all-sections" type="button" class="self-start sm:self-auto inline-flex items-center gap-gutter-xs min-h-11 px-gutter-lg py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface hover:border-dark-outline transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-md text-dark-on-surface-variant" aria-hidden="true">unfold_more</span>
+              <span id="toggle-all-label" data-design-text-token="label-lg" class="text-label-lg font-body">Expand all sections</span>
+            </button>
+          </div>
+
+          <!-- 6-Step Onboarding Progress Stepper -->
+          <nav aria-label="Onboarding stages" class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded-md p-gutter-lg overflow-x-auto">
+            <ol class="grid grid-cols-6 gap-gutter-md min-w-max">
+              <li class="flex flex-col items-center text-center gap-gutter-xs">
+                <span data-design-text-token="mono-sm" class="w-7 h-7 rounded-full bg-dark-primary text-dark-on-primary font-mono tabular-nums text-mono-sm flex items-center justify-center">1</span>
+                <span data-design-text-token="label-md" class="text-label-md text-dark-on-surface">Onboarding</span>
+                <span data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Details being entered</span>
+              </li>
+              <li class="flex flex-col items-center text-center gap-gutter-xs">
+                <span data-design-text-token="mono-sm" class="w-7 h-7 rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-mono tabular-nums text-mono-sm flex items-center justify-center">2</span>
+                <span data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Payment</span>
+                <span data-design-text-token="label-sm" class="text-label-sm text-dark-outline">After registration</span>
+              </li>
+              <li class="flex flex-col items-center text-center gap-gutter-xs">
+                <span data-design-text-token="mono-sm" class="w-7 h-7 rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-outline font-mono tabular-nums text-mono-sm flex items-center justify-center">3</span>
+                <span data-design-text-token="label-md" class="text-label-md text-dark-outline">CV Upload</span>
+                <span data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Locked until payment</span>
+              </li>
+              <li class="flex flex-col items-center text-center gap-gutter-xs">
+                <span data-design-text-token="mono-sm" class="w-7 h-7 rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-outline font-mono tabular-nums text-mono-sm flex items-center justify-center">4</span>
+                <span data-design-text-token="label-md" class="text-label-md text-dark-outline">Video Highlights</span>
+                <span data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Locked until payment</span>
+              </li>
+              <li class="flex flex-col items-center text-center gap-gutter-xs">
+                <span data-design-text-token="mono-sm" class="w-7 h-7 rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-outline font-mono tabular-nums text-mono-sm flex items-center justify-center">5</span>
+                <span data-design-text-token="label-md" class="text-label-md text-dark-outline">Shortlist</span>
+                <span data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Coming soon</span>
+              </li>
+              <li class="flex flex-col items-center text-center gap-gutter-xs">
+                <span data-design-text-token="mono-sm" class="w-7 h-7 rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-outline font-mono tabular-nums text-mono-sm flex items-center justify-center">6</span>
+                <span data-design-text-token="label-md" class="text-label-md text-dark-outline">Opportunities</span>
+                <span data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Coming soon</span>
+              </li>
+            </ol>
+          </nav>
+
+          <!-- SECTION 1: Player (Collapsible, Open by Default) -->
+          <section aria-labelledby="heading-player" class="accordion-card bg-dark-surface-container-lowest border border-dark-outline-variant rounded-md overflow-hidden">
+            <button type="button" aria-expanded="true" aria-controls="panel-player" class="accordion-trigger w-full flex items-center justify-between gap-gutter-md p-section text-left hover:bg-dark-surface-container-low transition-colors duration-state-change">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span data-design-text-token="mono-sm" class="w-7 h-7 rounded-full bg-gold-surface border border-dark-primary text-gold-text font-mono tabular-nums text-mono-sm flex items-center justify-center shrink-0">1</span>
+                <div class="flex flex-col gap-gutter-xs min-w-0">
+                  <div class="flex flex-wrap items-center gap-gutter-sm">
+                    <h2 id="heading-player" data-design-text-token="headline-lg" class="font-headline text-headline-lg text-dark-on-surface">Player</h2>
+                    <span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-full bg-chip-amber-bg text-chip-amber-text">Required</span>
+                  </div>
+                  <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Lead lookup, personal contact details, eligibility, and playing positions.</p>
+                </div>
+              </div>
+              <span class="accordion-chevron material-symbols-outlined text-headline-md text-dark-outline shrink-0" aria-hidden="true">expand_less</span>
+            </button>
+
+            <div id="panel-player" class="accordion-panel border-t border-dark-outline-variant p-section flex flex-col gap-gutter-lg">
+              <!-- Group A: Lead Lookup -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-sm">
+                <div class="flex items-center justify-between gap-gutter-sm">
+                  <label for="find-lead" data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Lead lookup</label>
+                  <span data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Optional auto-fill</span>
+                </div>
+                <input id="find-lead" type="search" placeholder="Name, email or WhatsApp number" class="min-h-11 px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Auto-fills from GHL and the pre-call form. Everything stays editable.</p>
+              </div>
+
+              <!-- Group B: Identity & Contact -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                <h3 data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Identity &amp; contact</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="first-name" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">First name *</label>
+                    <input id="first-name" type="text" placeholder="Player&#39;s first name" class="min-h-11 px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="last-name" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Last name *</label>
+                    <input id="last-name" type="text" placeholder="Player&#39;s last name" class="min-h-11 px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="player-email" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Player&#39;s email address *</label>
+                    <input id="player-email" type="email" placeholder="player@example.com" class="min-h-11 px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="whatsapp-number" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">WhatsApp number *</label>
+                    <div class="flex items-center gap-gutter-sm">
+                      <select aria-label="Country code" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container font-mono text-body-sm text-dark-on-surface pl-gutter-sm pr-7 py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                        <option value="+1" selected>US +1</option>
+                        <option value="+44">UK +44</option>
+                        <option value="+31">NL +31</option>
+                      </select>
+                      <input id="whatsapp-number" type="tel" placeholder="202 555 0147" class="flex-1 min-w-0 min-h-11 px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant font-mono tabular-nums text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                    </div>
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Select country, then enter number without country code.</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Group C: Eligibility & Position -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                <h3 data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Eligibility &amp; positions</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="player-country" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Country *</label>
+                    <select id="player-country" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose a country</option>
+                      <option value="US">United States</option>
+                      <option value="GB">United Kingdom</option>
+                      <option value="NL">Netherlands</option>
+                    </select>
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Sets the time zone and default currency.</p>
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="player-dob" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Date of birth</label>
+                    <input id="player-dob" type="text" placeholder="Full date of birth" class="min-h-11 px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Under 18: a parent pays.</p>
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="player-nationality" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Nationality</label>
+                    <input id="player-nationality" type="text" placeholder="For example American" class="min-h-11 px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="player-passports" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Passports</label>
+                    <select id="player-passports" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose the countries</option>
+                      <option value="US">United States</option>
+                      <option value="EU">EU Passport</option>
+                    </select>
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">An EU passport opens Europe routes.</p>
+                  </div>
+                  <div class="md:col-span-2 flex flex-col gap-gutter-sm">
+                    <label for="player-positions" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Positions</label>
+                    <select id="player-positions" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose up to 3 positions</option>
+                      <option value="ST">ST — Striker</option>
+                      <option value="CM">CM — Central Midfielder</option>
+                      <option value="CB">CB — Center Back</option>
+                    </select>
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Up to 3, from the list.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- SECTION 2: Payment Setup (Collapsible, Open by Default) -->
+          <section aria-labelledby="heading-payment-setup" class="accordion-card bg-dark-surface-container-lowest border border-dark-outline-variant rounded-md overflow-hidden">
+            <button type="button" aria-expanded="true" aria-controls="panel-payment-setup" class="accordion-trigger w-full flex items-center justify-between gap-gutter-md p-section text-left hover:bg-dark-surface-container-low transition-colors duration-state-change">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span data-design-text-token="mono-sm" class="w-7 h-7 rounded-full bg-gold-surface border border-dark-primary text-gold-text font-mono tabular-nums text-mono-sm flex items-center justify-center shrink-0">2</span>
+                <div class="flex flex-col gap-gutter-xs min-w-0">
+                  <div class="flex flex-wrap items-center gap-gutter-sm">
+                    <h2 id="heading-payment-setup" data-design-text-token="headline-lg" class="font-headline text-headline-lg text-dark-on-surface">Payment setup</h2>
+                    <span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-full bg-chip-amber-bg text-chip-amber-text">Required</span>
+                  </div>
+                  <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Program, price list, onboarding deadline, and payer details.</p>
+                </div>
+              </div>
+              <span class="accordion-chevron material-symbols-outlined text-headline-md text-dark-outline shrink-0" aria-hidden="true">expand_less</span>
+            </button>
+
+            <div id="panel-payment-setup" class="accordion-panel border-t border-dark-outline-variant p-section flex flex-col gap-gutter-lg">
+              <!-- Group A: Program & Pricing -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                <h3 data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Program &amp; pricing</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="program-select" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Program *</label>
+                    <select id="program-select" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose a program</option>
+                      <option value="pro-placement">Pro Placement</option>
+                      <option value="two-window">Two Window Showcase</option>
+                    </select>
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="price-select" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Price *</label>
+                    <select id="price-select" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose a price</option>
+                      <option value="standard">Standard Tier</option>
+                    </select>
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="payment-option" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Payment option *</label>
+                    <select id="payment-option" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value="full" selected>Full</option>
+                      <option value="split">Split</option>
+                    </select>
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="custom-amount" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Custom amount</label>
+                    <div class="flex items-center justify-between min-h-11 px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant focus-within:border-dark-primary">
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-outline pr-gutter-sm">€</span>
+                      <input id="custom-amount" type="text" placeholder="0.00" class="w-full bg-transparent border-0 p-0 font-mono tabular-nums text-body-md text-dark-on-surface placeholder:text-dark-outline focus:ring-0">
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant pl-gutter-sm">EUR</span>
+                    </div>
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Optional. Overrides full price; requires approval before letter sends.</p>
+                  </div>
+                  <div class="md:col-span-2 flex flex-col gap-gutter-sm">
+                    <label for="currency-select" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Currency *</label>
+                    <select id="currency-select" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose a currency</option>
+                      <option value="EUR">EUR — Euro</option>
+                      <option value="USD">USD — US Dollar</option>
+                      <option value="GBP">GBP — British Pound</option>
+                    </select>
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Starts from the player&#39;s country. Change if the player asked.</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Group B: Deadline, VAT & Payer -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-lg">
+                <h3 data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Deadline &amp; billing</h3>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                  <div class="flex flex-col gap-gutter-sm">
+                    <span data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Onboard by (required)</span>
+                    <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-md bg-dark-surface-container border border-dark-outline-variant self-start">
+                      <button type="button" class="pill-choice min-h-9 px-gutter-md py-1 rounded-md bg-gold-surface border border-dark-primary text-gold-text text-label-md">48 hours</button>
+                      <button type="button" class="pill-choice min-h-9 px-gutter-md py-1 rounded-md border border-transparent text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">72 hours</button>
+                      <button type="button" class="pill-choice min-h-9 px-gutter-md py-1 rounded-md border border-transparent text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">7 days</button>
+                      <button type="button" class="pill-choice min-h-9 px-gutter-md py-1 rounded-md border border-transparent text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">Custom date</button>
+                    </div>
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Offer ends at 23:59 in the player&#39;s country.</p>
+                  </div>
+
+                  <div class="flex flex-col gap-gutter-sm">
+                    <span data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Permanent home address in the EU? (required)</span>
+                    <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-md bg-dark-surface-container border border-dark-outline-variant self-start">
+                      <button type="button" class="pill-choice min-h-9 px-gutter-md py-1 rounded-md border border-transparent text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">Yes</button>
+                      <button type="button" class="pill-choice min-h-9 px-gutter-md py-1 rounded-md border border-transparent text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">No</button>
+                      <button type="button" class="pill-choice min-h-9 px-gutter-md py-1 rounded-md border border-transparent text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">Not sure</button>
+                    </div>
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Stored for VAT on the invoice.</p>
+                  </div>
+                </div>
+
+                <label class="inline-flex items-start gap-gutter-sm cursor-pointer">
+                  <input type="checkbox" checked class="mt-0.5 w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary focus:ring-dark-primary">
+                  <span class="flex flex-col gap-0.5">
+                    <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Player is paying</span>
+                    <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Payer&#39;s name, email, and WhatsApp match the player&#39;s details.</span>
+                  </span>
+                </label>
+
+                <!-- Collapsible Sub-section: Alternative Payment Methods -->
+                <details class="rounded border border-dark-outline-variant bg-dark-surface-container p-gutter-md">
+                  <summary class="cursor-pointer flex items-center justify-between gap-gutter-sm text-label-md text-dark-on-surface-variant hover:text-dark-on-surface">
+                    <span data-design-text-token="label-md" class="text-label-md">Alternative payment methods (if the player asks for another way to pay)</span>
+                    <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">expand_more</span>
+                  </summary>
+                  <div class="pt-gutter-md mt-gutter-md border-t border-dark-outline-variant grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+                    <label class="inline-flex items-center gap-gutter-sm cursor-pointer">
+                      <input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container-lowest text-dark-primary focus:ring-dark-primary">
+                      <span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Allow Revolut transfer</span>
+                    </label>
+                    <label class="inline-flex items-center gap-gutter-sm cursor-pointer">
+                      <input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container-lowest text-dark-primary focus:ring-dark-primary">
+                      <span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Allow split bank transfer</span>
+                    </label>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- SECTION 3: Pathway (Collapsible, Collapsed by Default) -->
+          <section aria-labelledby="heading-pathway" class="accordion-card bg-dark-surface-container-lowest border border-dark-outline-variant rounded-md overflow-hidden">
+            <button type="button" aria-expanded="false" aria-controls="panel-pathway" class="accordion-trigger w-full flex items-center justify-between gap-gutter-md p-section text-left hover:bg-dark-surface-container-low transition-colors duration-state-change">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span data-design-text-token="mono-sm" class="w-7 h-7 rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-mono tabular-nums text-mono-sm flex items-center justify-center shrink-0">3</span>
+                <div class="flex flex-col gap-gutter-xs min-w-0">
+                  <div class="flex flex-wrap items-center gap-gutter-sm">
+                    <h2 id="heading-pathway" data-design-text-token="headline-lg" class="font-headline text-headline-lg text-dark-on-surface">Pathway</h2>
+                    <span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant">Letter: Full</span>
+                  </div>
+                  <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Verbal commitment, Window 1 &amp; Window 2 levels, and staircase rationale.</p>
+                </div>
+              </div>
+              <span class="accordion-chevron material-symbols-outlined text-headline-md text-dark-outline shrink-0" aria-hidden="true">expand_more</span>
+            </button>
+
+            <div id="panel-pathway" class="accordion-panel hidden border-t border-dark-outline-variant p-section flex flex-col gap-gutter-lg">
+              <!-- Group A: Verbal Commitment -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                <h3 data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Commitment</h3>
+                <div class="flex flex-col gap-gutter-sm">
+                  <span data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Verbal commitment (required)</span>
+                  <div class="flex flex-wrap items-center gap-gutter-xs">
+                    <button type="button" class="pill-choice min-h-11 px-gutter-md rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">Undecided</button>
+                    <button type="button" class="pill-choice min-h-11 px-gutter-md rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">Leaning One Window</button>
+                    <button type="button" class="pill-choice min-h-11 px-gutter-md rounded-full bg-gold-surface border border-dark-primary text-gold-text text-label-md">Committed Two Window</button>
+                  </div>
+                </div>
+                <label class="inline-flex items-start gap-gutter-sm cursor-pointer">
+                  <input type="checkbox" class="mt-0.5 w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary focus:ring-dark-primary">
+                  <span class="flex flex-col gap-0.5">
+                    <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Proven spender</span>
+                    <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Sends the Two Window only letter, whatever the verbal answer.</span>
+                  </span>
+                </label>
+              </div>
+
+              <!-- Group B: Window 1 & Window 2 Staircase -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                <div class="flex items-center justify-between gap-gutter-sm">
+                  <h3 data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Window staircase</h3>
+                  <span data-design-text-token="label-sm" class="text-label-sm px-2.5 py-0.5 rounded-full bg-gold-surface text-gold-text">Letter version: Full</span>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="window-1" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Window 1 *</label>
+                    <select id="window-1" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose the window</option>
+                    </select>
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="window-1-level" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Window 1 level *</label>
+                    <select id="window-1-level" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose the level</option>
+                    </select>
+                  </div>
+                  <div class="md:col-span-2 flex flex-col gap-gutter-sm">
+                    <label for="why-window-1" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Why window 1 *</label>
+                    <select id="why-window-1" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose the line</option>
+                    </select>
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="window-2-timing" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Window 2 timing *</label>
+                    <select id="window-2-timing" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>6 or 12 months</option>
+                    </select>
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="window-2-level" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Window 2 level *</label>
+                    <select id="window-2-level" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose the level</option>
+                    </select>
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Must be higher than window 1.</p>
+                  </div>
+                  <div class="md:col-span-2 flex flex-col gap-gutter-sm">
+                    <label for="why-window-2" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Why window 2 *</label>
+                    <select id="why-window-2" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose the line</option>
+                    </select>
+                    <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Choose the timing first. Prices are calculated from your price list.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- SECTION 4: Acceptance Letter (Collapsible, Collapsed by Default) -->
+          <section aria-labelledby="heading-acceptance" class="accordion-card bg-dark-surface-container-lowest border border-dark-outline-variant rounded-md overflow-hidden">
+            <button type="button" aria-expanded="false" aria-controls="panel-acceptance" class="accordion-trigger w-full flex items-center justify-between gap-gutter-md p-section text-left hover:bg-dark-surface-container-low transition-colors duration-state-change">
+              <div class="flex items-center gap-gutter-md min-w-0">
+                <span data-design-text-token="mono-sm" class="w-7 h-7 rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-mono tabular-nums text-mono-sm flex items-center justify-center shrink-0">4</span>
+                <div class="flex flex-col gap-gutter-xs min-w-0">
+                  <div class="flex flex-wrap items-center gap-gutter-sm">
+                    <h2 id="heading-acceptance" data-design-text-token="headline-lg" class="font-headline text-headline-lg text-dark-on-surface">Acceptance Letter</h2>
+                    <span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant">Call notes &amp; route</span>
+                  </div>
+                  <p data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Strategy call context, target regions, struggles, route, and letter copy.</p>
+                </div>
+              </div>
+              <span class="accordion-chevron material-symbols-outlined text-headline-md text-dark-outline shrink-0" aria-hidden="true">expand_more</span>
+            </button>
+
+            <div id="panel-acceptance" class="accordion-panel hidden border-t border-dark-outline-variant p-section flex flex-col gap-gutter-lg">
+              <!-- Group A: Strategy Call & Goals -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                <h3 data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Strategy call &amp; goals</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="call-date" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Strategy call date *</label>
+                    <input id="call-date" type="text" value="December 2, 2026" class="min-h-11 px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-body-md text-dark-on-surface focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="current-level" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Current level *</label>
+                    <select id="current-level" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose the level</option>
+                    </select>
+                  </div>
+                  <div class="md:col-span-2 flex flex-col gap-gutter-sm">
+                    <label for="level-detail" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Level detail (Optional)</label>
+                    <input id="level-detail" type="text" placeholder="e.g. US college, NCAA Division II" class="min-h-11 px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="the-move" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">The move *</label>
+                    <select id="the-move" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose the move</option>
+                    </select>
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="what-for" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">What it&#39;s for *</label>
+                    <select id="what-for" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose 1 or 2</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Group B: Target Regions & Struggles -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-lg">
+                <div class="flex flex-col gap-gutter-sm">
+                  <span data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Target regions (required)</span>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Scandinavia</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Central Europe</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Eastern Europe</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Western Europe</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">UK and Ireland</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">North America</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Asia</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Oceania</span></label>
+                  </div>
+                </div>
+
+                <div class="pt-gutter-md border-t border-dark-outline-variant flex flex-col gap-gutter-sm">
+                  <span data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Struggles (Optional)</span>
+                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-gutter-sm">
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">No men&#39;s minutes</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Weak or no video</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">No network</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Passport limits</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Unsure of level</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Bad past experience</span></label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"><span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">Free agent or released</span></label>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Group C: Route & Letter Copy -->
+              <div class="bg-dark-surface-container-low border border-dark-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                <h3 data-design-text-token="title-md" class="font-headline text-title-md text-dark-on-surface">Route &amp; letter copy</h3>
+                <div class="flex flex-col gap-gutter-sm">
+                  <div class="flex items-center justify-between">
+                    <label for="letter-opening" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Letter opening *</label>
+                    <span data-design-text-token="mono-sm" class="font-mono tabular-nums text-mono-sm text-dark-outline">0/1200</span>
+                  </div>
+                  <textarea id="letter-opening" rows="3" placeholder="Choose the move and what it&#39;s for first" class="px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary"></textarea>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="route-select" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Route *</label>
+                    <select id="route-select" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose the route</option>
+                    </select>
+                  </div>
+                  <div class="flex flex-col gap-gutter-sm">
+                    <label for="target-country" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Target country *</label>
+                    <select id="target-country" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose a country</option>
+                    </select>
+                  </div>
+                  <div class="md:col-span-2 flex flex-col gap-gutter-sm">
+                    <label for="case-study" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Case study *</label>
+                    <select id="case-study" class="min-h-11 rounded border border-dark-outline-variant bg-dark-surface-container text-body-md text-dark-on-surface px-gutter-md py-gutter-sm focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+                      <option value>Choose a case study</option>
+                    </select>
+                  </div>
+                </div>
+
+                <label class="inline-flex items-center gap-gutter-sm cursor-pointer">
+                  <input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary focus:ring-dark-primary">
+                  <span data-design-text-token="body-sm" class="text-body-sm text-dark-on-surface">I confirmed the route, target country and case study with the player</span>
+                </label>
+
+                <div class="flex flex-col gap-gutter-sm">
+                  <div class="flex items-center justify-between">
+                    <label for="why-pathway" data-design-text-token="label-md" class="text-label-md text-dark-on-surface-variant">Why this pathway *</label>
+                    <span data-design-text-token="mono-sm" class="font-mono tabular-nums text-mono-sm text-dark-outline">0/400</span>
+                  </div>
+                  <textarea id="why-pathway" rows="3" placeholder="Why this pathway fits the player&#39;s goal" class="px-gutter-md py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant text-body-md text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary"></textarea>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- SECTION 5: Consent & Save -->
+          <section aria-labelledby="heading-consent" class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded-md p-section flex flex-col gap-gutter-lg">
+            <div class="flex flex-col gap-gutter-xs">
+              <h2 id="heading-consent" data-design-text-token="headline-lg" class="font-headline text-headline-lg text-dark-on-surface">Consent</h2>
+              <p data-design-text-token="body-md" class="text-body-md text-dark-outline">The player or guardian agrees before the registration is saved.</p>
+            </div>
+
+            <label class="inline-flex items-start gap-gutter-sm cursor-pointer">
+              <input type="checkbox" class="mt-0.5 w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary focus:ring-dark-primary">
+              <span class="flex flex-col gap-gutter-xs">
+                <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">The player (or guardian) has agreed to the privacy statement.</span>
+                <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">FUTXPERFORM uses these details only to review the application and contact the player, and shares them only with the FUTXPERFORM team. If the player is under 18, the guardian must agree.</span>
+              </span>
+            </label>
+
+            <div class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-sm border-t border-dark-outline-variant">
+              <div class="flex items-center gap-gutter-md">
+                <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center min-h-11 px-gutter-lg py-gutter-sm rounded bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change">
+                  <span data-design-text-token="label-lg" class="text-label-lg font-body">Save registration</span>
+                </button>
+                <a href="#" data-design-text-token="label-md" class="text-label-md text-dark-secondary hover:underline">Read the Privacy Policy</a>
+              </div>
+              <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Earlier answers restored from this device.</span>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const triggers = document.querySelectorAll('.accordion-trigger');
+      const toggleAllBtn = document.getElementById('toggle-all-sections');
+      const toggleAllLabel = document.getElementById('toggle-all-label');
+
+      function setExpanded(trigger, expanded) {
+        const panelId = trigger.getAttribute('aria-controls');
+        const panel = document.getElementById(panelId);
+        const chevron = trigger.querySelector('.accordion-chevron');
+        trigger.setAttribute('aria-expanded', String(expanded));
+        if (panel) panel.classList.toggle('hidden', !expanded);
+        if (chevron) chevron.textContent = expanded ? 'expand_less' : 'expand_more';
+      }
+
+      triggers.forEach((trigger) => {
+        trigger.addEventListener('click', () => {
+          const isExpanded = trigger.getAttribute('aria-expanded') === 'true';
+          setExpanded(trigger, !isExpanded);
+        });
+      });
+
+      if (toggleAllBtn) {
+        toggleAllBtn.addEventListener('click', () => {
+          const allExpanded = Array.from(triggers).every((t) => t.getAttribute('aria-expanded') === 'true');
+          const next = !allExpanded;
+          triggers.forEach((t) => setExpanded(t, next));
+          if (toggleAllLabel) {
+            toggleAllLabel.textContent = next ? 'Collapse all sections' : 'Expand all sections';
+          }
+        });
+      }
+
+      document.querySelectorAll('.pill-choice').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const group = btn.parentElement;
+          if (!group) return;
+          group.querySelectorAll('.pill-choice').forEach((sib) => {
+            const active = sib === btn;
+            sib.classList.toggle('bg-gold-surface', active);
+            sib.classList.toggle('border-dark-primary', active);
+            sib.classList.toggle('text-gold-text', active);
+            sib.classList.toggle('border-transparent', !active);
+            sib.classList.toggle('text-dark-on-surface-variant', !active);
+          });
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

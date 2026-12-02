@@ -2,7 +2,7 @@ import { z } from "zod";
 import { LEVEL_TIERS } from "./registration";
 import type { LevelTier } from "./registration";
 import { countryName } from "./payment-plan";
-import { regionOf } from "./regions";
+import { REGIONS, isRegion, regionOf } from "./regions";
 import type { Region } from "./regions";
 
 /**
@@ -20,6 +20,11 @@ export const RESULTS_LABEL = "Results from FXP players.";
 export type Result = {
   id: string; label: string; country: string; levelTier: LevelTier; outcome: ResultOutcome; month: string;
   permissionConfirmed: boolean; permissionConfirmedAt: string | null; permissionConfirmedBy: string | null; archived: boolean;
+  /**
+   * Issue #362 (migration 0090), each optional, NULL on older rows: a short https video link, the route (the region the player came from and the region of the move) and the
+   * level tag (the player's level when they joined FXP). "Players like you" on the unpaid Home matches on them.
+   */
+  videoUrl?: string | null; routeFrom?: Region | null; routeTo?: Region | null; levelTag?: LevelTier | null;
 };
 
 const OUTCOME_RANK: Record<ResultOutcome, number> = { signed_paid: 0, signed: 1, trial: 2 };
@@ -43,17 +48,66 @@ export function pickResults(rows: readonly Result[], regions: readonly Region[],
   return (inRegion.length >= RESULT_LIMIT ? inRegion : shown).slice(0, RESULT_LIMIT);
 }
 
-/** What a player sees: label, country, level, outcome and month. Nothing else leaves the server. */
-export type ResultCard = { id: string; label: string; country: string; level: string; outcome: string; month: string };
+/* ---------- Issue #362: Players like you ---------- */
+
+/** The fewest and the most results the "Players like you" card shows; under the fewest it is hidden. */
+export const LIKE_YOU_MIN = 2;
+export const LIKE_YOU_MAX = 3;
+/** The player's side of the match: the region they come from (their country's), their target regions and their level tier. Each may be unknown. */
+export type LikeYouPlayer = { from: Region | null; to: readonly Region[]; tier: LevelTier | null };
+/** Same route: the result's from region is the player's and its to region is one of the player's target regions. Same level: the result's level tag is the player's tier. */
+export const sameRoute = (row: Result, player: LikeYouPlayer) => !!row.routeFrom && !!row.routeTo && row.routeFrom === player.from && player.to.includes(row.routeTo);
+export const sameLevel = (row: Result, player: LikeYouPlayer) => !!row.levelTag && row.levelTag === player.tier;
+/**
+ * The rule (issue #362, Jaden's recommended answer): permitted results only; the same route first (both route and level first of all), then the same level; the strongest first in
+ * each group (`compareStrongest`); at most 3. Fewer than 2 match: none, so the card is hidden. A result that matches neither is never a "player like you".
+ */
+export function pickPlayersLikeYou(rows: readonly Result[], player: LikeYouPlayer): Result[] {
+  const score = (row: Result) => (sameRoute(row, player) ? 2 : 0) + (sameLevel(row, player) ? 1 : 0);
+  const picked = rows.filter(isShowable).filter(row => score(row) > 0).sort((a, b) => score(b) - score(a) || compareStrongest(a, b)).slice(0, LIKE_YOU_MAX);
+  return picked.length >= LIKE_YOU_MIN ? picked : [];
+}
+/** "North America to Scandinavia", or null without both regions. */
+export function routeText(from: string | null | undefined, to: string | null | undefined): string | null {
+  const label = (key: string | null | undefined) => REGIONS.find(region => region.value === key)?.label ?? null;
+  const a = label(from), b = label(to);
+  return a && b ? `${a} to ${b}` : null;
+}
+/**
+ * The address a stored video link plays from inside the portal: a YouTube or Vimeo page link becomes its embed address; any other https link is used as it is (it must allow
+ * embedding). Null for anything that is not https.
+ */
+export function videoEmbedUrl(url: string | null | undefined): string | null {
+  let parsed: URL;
+  try { parsed = new URL(url ?? ""); } catch { return null; }
+  if (parsed.protocol !== "https:") return null;
+  const host = parsed.hostname.replace(/^www\.|^m\./, "");
+  const youtube = host === "youtu.be" ? parsed.pathname.slice(1) : host === "youtube.com" ? (parsed.pathname === "/watch" ? parsed.searchParams.get("v") : /^\/shorts\/([\w-]+)/.exec(parsed.pathname)?.[1]) : null;
+  if (youtube && /^[\w-]{6,20}$/.test(youtube)) return `https://www.youtube-nocookie.com/embed/${youtube}`;
+  const vimeo = host === "vimeo.com" ? /^\/(\d+)/.exec(parsed.pathname)?.[1] : null;
+  if (vimeo) return `https://player.vimeo.com/video/${vimeo}`;
+  return parsed.href;
+}
+
+/** What a player sees: label, country, level, outcome and month; issue #362 adds the route and the video (its embed address, or null). Nothing else leaves the server. */
+export type ResultCard = { id: string; label: string; country: string; level: string; outcome: string; month: string; route?: string | null; videoUrl?: string | null };
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 export const resultMonth = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
 export const outcomeLabel = (outcome: string) => RESULT_OUTCOMES.find(item => item.value === outcome)?.label ?? outcome;
 export const resultCard = (row: Result): ResultCard => ({
   id: row.id, label: row.label, country: countryName(row.country), level: row.levelTier, outcome: outcomeLabel(row.outcome), month: resultMonth(row.month),
+  ...(row.videoUrl !== undefined || row.routeFrom !== undefined ? { route: routeText(row.routeFrom, row.routeTo), videoUrl: videoEmbedUrl(row.videoUrl) } : {}),
 });
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-/** The admin form's body (create and edit). Archive is its own PATCH `{ archived }`. */
+/** Issue #362: the longest video link. */
+export const VIDEO_URL_MAX = 500;
+const optionalRegion = (what: string) => z.string().nullish().transform((value, context) => {
+  if (!value) return null;
+  if (!isRegion(value)) { context.addIssue({ code: "custom", message: `Choose the ${what} region.` }); return z.NEVER; }
+  return value;
+});
+/** The admin form's body (create and edit). Archive is its own PATCH `{ archived }`. Issue #362: the video link, the route and the level tag are optional (blank: none). */
 export const resultSchema = z.strictObject({
   label: z.string().trim().min(1, "Enter the player's first name or initials.").max(20, "Use the first name or initials only (20 characters or fewer)."),
   country: z.string().trim().regex(/^[A-Za-z]{2}$/, "Choose the country.").transform(value => value.toUpperCase()),
@@ -61,5 +115,9 @@ export const resultSchema = z.strictObject({
   outcome: z.enum(["signed_paid", "signed", "trial"], { message: "Choose the outcome." }),
   month: z.string().regex(MONTH, "Enter the month."),
   permissionConfirmed: z.boolean(),
-});
+  videoUrl: z.string().trim().max(VIDEO_URL_MAX, `Keep the video link to ${VIDEO_URL_MAX} characters.`).nullish()
+    .transform(value => value || null).refine(value => value === null || /^https:\/\/[^\s]+$/.test(value) && videoEmbedUrl(value) !== null, "Enter a video link that starts with https://."),
+  routeFrom: optionalRegion("from"), routeTo: optionalRegion("to"),
+  levelTag: z.union([z.enum(LEVEL_TIERS), z.literal("")]).nullish().transform(value => value || null),
+}).refine(value => (value.routeFrom === null) === (value.routeTo === null), { message: "Choose both route regions, or neither.", path: ["routeTo"] });
 export type ResultInput = z.infer<typeof resultSchema>;

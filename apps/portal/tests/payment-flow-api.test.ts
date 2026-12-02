@@ -5,7 +5,7 @@ import type { OnboardingActor } from "../src/server/onboarding";
 import { acceptTerms, evidenceExport, paymentScreen, planAction, planReview, playerRedirect, settingStatement, uploadProof } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { NEW_FLOW_REFUSED, decideApproval } from "../src/server/player-approvals";
-import { TERMS_VERSION } from "../src/lib/payment-plan";
+import { TERMS_VERSION, moneyMinor, quoteMinor } from "../src/lib/payment-plan";
 import { namedLetterSubject, playerLetterSubject } from "../src/lib/payment-flow-mail";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
@@ -80,7 +80,8 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.match(sent[0].text, /works for 30 days/); assert.doesNotMatch(sent[1].text, /accept-invite/);
     assert.equal(sent[0].attachments?.[0].filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.ok(Buffer.from(sent[0].attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
-    assert.match(sent[0].text, /Investment: €2,500.00 by bank transfer/); assert.doesNotMatch(sent[0].text, /standard price|You save/);
+    // Issue #359: the agreed currency, as the payment screen's first bank block (USD at the locked 1.0843), never "€NaN".
+    assert.ok(sent[0].text.includes(`Investment: ${moneyMinor(quoteMinor(250000, "USD", { USD: "1.0843" })!, "USD")} by bank transfer`), sent[0].text); assert.doesNotMatch(sent[0].text, /NaN/); assert.doesNotMatch(sent[0].text, /standard price|You save/);
     // One registration per player: the open new-flow record blocks a second one.
     assert.equal((await onboard(deps, "paul.player@example.test")).status, 409);
 

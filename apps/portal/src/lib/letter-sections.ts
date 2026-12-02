@@ -83,6 +83,13 @@ export function guaranteeSection(programs: readonly string[]): LetterGuarantee {
 /** The programs a letter speaks for: both on the Full letter, Two Window on Two Window only, else (no pathway) the plan's own program. */
 export const letterPrograms = (version: "full" | "two_only" | null, pkg: string): string[] => (version === "full" ? ["one_window", "two_window"] : version === "two_only" ? ["two_window"] : [pkg]);
 
+/** The letter's Window 1 and Window 2 steps (label with the date, target level, why). Issue #362: the unpaid Home's "Your pathway" card shows the same words. */
+export function windowSteps(path: Pick<PathwaySnapshot, "window1" | "window2">): LetterStep[] {
+  return [
+    { label: `Window 1 · ${path.window1.label}`, level: path.window1.level.toUpperCase(), why: path.window1.why },
+    { label: `Window 2 · ${path.window2.months} months later`, level: path.window2.level.toUpperCase(), why: path.window2.why },
+  ];
+}
 /**
  * Section 3 from the frozen pathway, or null without a Two Window price (nothing to show). The Now step's why line is the top struggle's "What we found" line (Senior Developer,
  * #224), empty without struggles. The money comes from `priceMaths`: the anchor and the "YOU KEEP" tag only when the saving is at least 15% of the anchor; with no One Window price
@@ -94,11 +101,7 @@ export function pathwaySection(path: PathwaySnapshot, firstName: string, nowWhy:
   const maths = path.oneWindowMinor ? priceMaths(path.oneWindowMinor, path.twoWindowMinor) : null;
   const saving = maths?.showSaving ? { anchor: cardEuro(maths.anchorMinor), keep: `You keep ${cardEuro(maths.savingMinor)}` } : { anchor: "", keep: "" };
   const perWindow = cardEuro(Math.floor(path.twoWindowMinor / 2)), price = cardEuro(path.twoWindowMinor);
-  const steps: LetterStep[] = [
-    { label: "Now", level: path.nowLevel.toUpperCase(), why: nowWhy },
-    { label: `Window 1 · ${path.window1.label}`, level: path.window1.level.toUpperCase(), why: path.window1.why },
-    { label: `Window 2 · ${path.window2.months} months later`, level: path.window2.level.toUpperCase(), why: path.window2.why },
-  ];
+  const steps: LetterStep[] = [{ label: "Now", level: path.nowLevel.toUpperCase(), why: nowWhy }, ...windowSteps(path)];
   if (two) {
     return {
       version: "two_only", headline: `${name}, BOTH WINDOWS ARE LOCKED IN.`, intro: PATHWAY_INTRO, steps,

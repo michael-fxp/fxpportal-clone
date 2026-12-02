@@ -34,15 +34,17 @@ const claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
 
 export const TASK_KIND_LABEL: Record<PaymentTaskKind, string> = {
   short_payment: "Short payment", over_payment: "Over payment", convert: "Convert to EUR", unmatched: "Unmatched deposit", expired_offer: "Money after the offer expired", card_link: "Money from a card link player",
-  not_due: "Instalment not due yet", check_deposit: "Check deposit",
+  not_due: "Instalment not due yet", check_deposit: "Check deposit", plan_change_request: "Plan change request",
 };
 export const TASK_OUTCOME_LABEL: Record<string, string> = {
   balance_requested: "Balance requested", overridden: "Accepted as paid in full (override)", refund: "Refund (sent by hand)", credit: "Kept as credit", converted: "EUR amount entered", paid: "Paid within the tolerance",
-  matched: "Matched to a player", handled: "Handled by hand",
+  matched: "Matched to a player", handled: "Handled by hand", plan_changed: "Plan changed",
 };
 /** Issue #344, PR B: the tasks of one Airwallex deposit. Each can be marked handled; all but `unmatched` take the EUR amount and record the payment. */
 export const DEPOSIT_TASK_KINDS: readonly PaymentTaskKind[] = ["unmatched", "convert", "expired_offer", "card_link", "not_due", "check_deposit"];
 export const RECORD_TASK_KINDS: readonly PaymentTaskKind[] = ["convert", "expired_offer", "card_link", "not_due", "check_deposit"];
+/** Issue #359: the tasks a funds reviewer can mark handled with a note: the deposit tasks and the player's plan change request (when staff decide not to change the plan). */
+const RESOLVE_TASK_KINDS: readonly PaymentTaskKind[] = [...DEPOSIT_TASK_KINDS, "plan_change_request"];
 export const TASK_DONE = "This task is already done. Reload the page.";
 export const TASK_STALE = "This payment changed since you opened the page. Reload and try again.";
 
@@ -53,10 +55,13 @@ export type PaymentTaskView = {
   status: "open" | "done"; outcome: string | null; outcomeLabel: string | null; reason: string | null; createdAt: string; doneAt: string | null; doneBy: string | null; depositId: string | null;
   /** PR B: the deposit's reference as the bank sent it, the payer's name and why the portal stopped (Airwallex deposits only). */
   bankReference: string | null; payerName: string | null; note: string | null;
+  /** Issue #359: what the player wrote on a plan change request ("I'd like to change my plan: ..."), else null. */
+  request: string | null;
 };
 type TaskRow = {
   id: string; kind: string; submission_id: string | null; seq: number | null; deposit_id: string | null; payment_id: string | null; currency: string | null; amount_minor: number | null; eur_minor: number | null;
   due_minor: number | null; status: "open" | "done"; outcome: string | null; reason: string | null; created_at: string; done_by: string | null; done_at: string | null;
+  request_text?: string | null;
 };
 type ListedRow = TaskRow & { answers_json: string | null; reference: string | null; done_by_name: string | null; bank_reference: string | null; payer_name: string | null; deposit_note: string | null };
 
@@ -66,6 +71,7 @@ const instalment = (seq: number | null) => !seq || seq === 1 ? "the first paymen
 /** What to do, in one line, from the task's numbers and the tolerance. */
 function todoOf(row: TaskRow, tolerance: number): string {
   const due = row.due_minor ?? 0, eur = row.eur_minor ?? 0, money = row.amount_minor !== null && row.currency ? moneyMinor(row.amount_minor, row.currency) : "The deposit";
+  if (row.kind === "plan_change_request") return "The player asked to change their plan. Contact them, then change the plan on the registration (Change plan closes this task), or mark it handled with a note.";
   if (row.kind === "unmatched") return `${money} arrived with an FXP reference that matches no player with a payment due, or several. It is not converted. Match it to a player's payment reference, or mark it handled.`;
   if (row.kind === "expired_offer") return `${money} arrived after the offer expired, so it was not accepted. Record it with the EUR amount, or mark it handled (for example after a refund).`;
   if (row.kind === "card_link") return `${money} arrived by bank transfer, but this player pays by card link. Return them to bank transfer and record it, or mark it handled.`;
@@ -89,6 +95,7 @@ function viewOf(row: ListedRow, tolerance: number): PaymentTaskView {
     difference: diff === null || diff === 0 ? null : `${diff < 0 ? "-" : "+"}${euro(Math.abs(diff))}`, todo: todoOf(row, tolerance),
     status: row.status, outcome: row.outcome, outcomeLabel: row.outcome ? TASK_OUTCOME_LABEL[row.outcome] ?? row.outcome : null, reason: row.reason, createdAt: row.created_at, doneAt: row.done_at,
     doneBy: row.done_by_name ?? row.done_by, depositId: row.deposit_id, bankReference: row.bank_reference, payerName: row.payer_name, note: row.deposit_note,
+    request: row.request_text ?? null,
   };
 }
 
@@ -135,7 +142,7 @@ export type PaymentTaskAction = z.infer<typeof paymentTaskActionSchema>;
 const ACTIONS: Record<PaymentTaskAction["action"], { kinds: readonly PaymentTaskKind[]; approver: boolean }> = {
   request_balance: { kinds: ["short_payment"], approver: false }, override: { kinds: ["short_payment"], approver: true },
   refund: { kinds: ["over_payment"], approver: true }, credit: { kinds: ["over_payment"], approver: true }, convert: { kinds: RECORD_TASK_KINDS, approver: false },
-  match: { kinds: ["unmatched"], approver: false }, resolve: { kinds: DEPOSIT_TASK_KINDS, approver: false },
+  match: { kinds: ["unmatched"], approver: false }, resolve: { kinds: RESOLVE_TASK_KINDS, approver: false },
 };
 const toMinor = (text: string) => { const [whole, fraction = ""] = normalizeAmount(text).split("."); return Number(whole) * 100 + Number(fraction.padEnd(2, "0")); };
 
@@ -197,7 +204,7 @@ async function resolve(deps: FlowDeps, actor: string, task: TaskRow, note: strin
   if (closed.meta.changes !== 1) return json({ error: TASK_DONE }, 409);
   if (task.submission_id) await database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,'payment_task_closed',?,?)")
     .bind(crypto.randomUUID(), task.submission_id, at, actor, JSON.stringify({ taskId: task.id, kind: task.kind, seq: task.seq, depositId: task.deposit_id, outcome: "handled", reason: note })).run().catch(() => log("payment_task_log_failed"));
-  return listed("Marked as handled. No payment was recorded.", task.submission_id);
+  return listed(task.kind === "plan_change_request" ? "Marked as handled. The plan did not change." : "Marked as handled. No payment was recorded.", task.submission_id);
 }
 const claimEvent = (database: D1Database, input: { eventId: string; submissionId: string; at: string; kind: string; actor: string; detail: Record<string, unknown> }, where: string, binds: unknown[]) =>
   database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE ${where}`)

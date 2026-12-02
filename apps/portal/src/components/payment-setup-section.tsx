@@ -1,5 +1,6 @@
 "use client";
-import { Alert, Button, Checkbox, ChoiceGroup, DatePicker, Dropdown, FormField, FormSection, Input, MoneyInput, PhoneField, PriceWithSaving, localIsoDate } from "@fxp/design-system";
+import { Alert, Button, Checkbox, ChoiceGroup, DatePicker, Dropdown, FormDisclosure, FormField, FormGroup, FormSection, Input, MoneyInput, PhoneField, PriceWithSaving, ToneChip, localIsoDate } from "@fxp/design-system";
+import type { SectionToggle } from "./registration-player-section";
 import { CLOSER_CARD_LINE, PAYMENT_OPTIONS, euro } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { MAX_INSTALMENTS, bookEuro, parseInstalments, programsIn, rowPriceLabel, rowsFor } from "@/lib/price-book";
@@ -8,7 +9,7 @@ import { amountOk, normalizeAmount } from "@/lib/onboarding";
 import { EXPIRY_PRESETS, OFFER_CURRENCIES, OFFER_END_TIME, PAYER_KINDS, VAT_OPTIONS, VAT_QUESTION, countryZone } from "@/lib/registration";
 import { weekdayDate } from "@/lib/letter-fields";
 
-export const SETUP_SECTION = { title: "Payment setup", description: "What was agreed on the call. Program and price come from your price list." } as const;
+export const SETUP_SECTION = { title: "Payment setup", description: "Program, price list, onboarding deadline and payer details." } as const;
 const minor = (text: string) => amountOk(text) ? Math.round(Number(normalizeAmount(text)) * 100) : undefined;
 
 /**
@@ -19,22 +20,29 @@ const minor = (text: string) => amountOk(text) ? Math.round(Number(normalizeAmou
  * is the "Onboard by" date agreed on the call (the presets stay as quick picks), and the windows come from the Pathway section.
  * The server resolves the row against the signed-in closer's list and recalculates every amount and the deadline.
  */
-export function PaymentSetupSection({ setup, errors, onChange, minor: underEighteen = false, book = [] }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; minor?: boolean; book?: readonly PriceRow[] }) {
+export function PaymentSetupSection({ setup, errors, onChange, minor: underEighteen = false, book = [], open, onOpenChange }: SectionToggle & { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; minor?: boolean; book?: readonly PriceRow[] }) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
   const zone = setup.country ? countryZone(setup.country) : "";
   const playerPays = setup.payerIsPlayer === "yes";
   const ends = setup.offerExpiresOn && zone ? `Ends ${weekdayDate(setup.offerExpiresOn)} at ${OFFER_END_TIME} in the player's time zone (${zone.replaceAll("_", " ")}).`
     : "Every offer ends at 23:59 in the player's country. Choose the country first.";
   return (
-    <FormSection id="setup" {...SETUP_SECTION}>
+    <FormSection id="setup" {...SETUP_SECTION} number={2} tag={<ToneChip tone="warning">Required</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
+      <FormGroup title="Program & pricing">
       <PriceFields setup={setup} errors={errors} onChange={onChange} book={book} />
       <div className="wizard-grid">
         <FormField label="Currency" required error={err("currency")} help="Starts from the player's country. Change it if the player asked.">
           <Dropdown name="currency" options={OFFER_CURRENCIES} placeholder="Choose a currency" value={setup.currency} onChange={value => onChange({ currency: value })} />
         </FormField>
       </div>
+      </FormGroup>
+      <FormGroup title="Deadline & billing">
+      {/* Issue #371: Onboard by and the VAT question side by side, as in the mockup. */}
+      <div className="wizard-grid">
       <ChoiceGroup label="Onboard by" name="expiryPreset" required options={EXPIRY_PRESETS} value={setup.expiryPreset} error={err("expiryPreset") || (setup.expiryPreset !== "custom" ? err("offerExpiresOn") : "")}
         helper={ends} onChange={value => onChange({ expiryPreset: value })} />
+      <ChoiceGroup label={VAT_QUESTION} name="euHome" required options={VAT_OPTIONS} value={setup.euHome} error={err("euHome")} helper="Stored for the VAT on the invoice." onChange={value => onChange({ euHome: value })} />
+      </div>
       {setup.expiryPreset === "custom" && (
         <div className="wizard-grid">
           <FormField label="Onboard-by date" required error={err("offerExpiresOn") || err("offerExpiresTime")}>
@@ -42,7 +50,6 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
           </FormField>
         </div>
       )}
-      <ChoiceGroup label={VAT_QUESTION} name="euHome" required options={VAT_OPTIONS} value={setup.euHome} error={err("euHome")} helper="Stored for the VAT on the invoice." onChange={value => onChange({ euHome: value })} />
       <div>
         <Checkbox name="payerIsPlayer" label="Player is paying" description={underEighteen ? "The player is under 18, so a parent pays. Enter the parent's details." : "The payer's name, email and WhatsApp are the player's."}
           checked={playerPays} disabled={underEighteen} aria-invalid={err("payerIsPlayer") ? true : undefined}
@@ -64,7 +71,9 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
             value={setup.payerWhatsappNational} error={err("payerWhatsappNational")} onChange={({ country, national }) => onChange({ payerPhoneCountry: country, payerWhatsappNational: national })} />
         </div>
       )}
-      <details className="field-help"><summary>If the player asks for another way to pay</summary><p>{CLOSER_CARD_LINE}</p></details>
+      {/* Issue #371: the mockup's Revolut and split bank transfer switches wait on a decision (open question 1); until then the panel holds the closer line. */}
+      <FormDisclosure summary="Alternative payment methods (if the player asks for another way to pay)"><p>{CLOSER_CARD_LINE}</p></FormDisclosure>
+      </FormGroup>
     </FormSection>
   );
 }

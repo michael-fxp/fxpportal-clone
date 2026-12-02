@@ -29,7 +29,7 @@ import { requireSameOrigin } from "./security";
  * - Email 27 goes only after both are saved, with the new PDF, once per version and recipient (server/mail-once.ts), to the player and the payer or parent, deduped. The claim's
  *   guard re-checks that this version is still the newest, has its letter, and that no payment or proof came in.
  *
- * The offer deadline and the payment reference never change. The player's own upgrade (#226, `upgradePackage`) is separate and unchanged.
+ * The offer deadline and the payment reference never change. Issue #359: saving a change closes the player's open plan change request (a `plan_change_request` payment task).
  */
 
 const log = (event: string) => console.error(JSON.stringify({ event }));
@@ -193,6 +193,9 @@ export async function changePlan(request: Request, deps: FlowDeps, user: Staff |
         database.prepare(`UPDATE plan_pathway SET one_window_minor = ?, two_window_minor = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(change.listPrices.oneMinor, change.listPrices.twoMinor, at, id, eventId),
         // A new version, so the scheduled reminders decide again on the new amounts.
         database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, id, eventId),
+        // Issue #359: the player's open "Request a change to my plan" closes with the change (the player can ask again).
+        database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'plan_changed', reason = ?, done_by = ?, done_at = ? WHERE submission_id = ? AND kind = 'plan_change_request' AND status = 'open' AND ${claimed}`)
+          .bind(`Plan changed (version ${version}).`, user.id, at, id, eventId),
       ]);
       done = results[0].meta.changes === 1 && results[3].meta.changes === 1;
     } catch { log("plan_change_database_failed"); }

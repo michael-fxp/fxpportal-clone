@@ -4,10 +4,9 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { BlurredPreview, Button, ButtonIcon, Card, DeadlineCountdown, Icon, Item, ItemGroup, LockedTile, LockedTiles, Logo, Modal, PreviewAreaLinks, PreviewFrame, PrimaryAction, StatTile, StatTiles, StatusDot, buttonClass } from "@fxp/design-system";
-import type { IconName } from "@fxp/design-system";
-import { OPPORTUNITIES_LABEL } from "@/lib/opportunities";
-import { RESULTS_LABEL } from "@/lib/results";
+import { BlurredPreview, Button, ButtonIcon, Card, DeadlineCountdown, Icon, Item, ItemGroup, Logo, Modal, PreviewAreaLinks, PreviewFrame, PrimaryAction, PropertyList, PropertyRow, StatTile, StatTiles, StatusDot, WaitingCard, WaitingCards, buttonClass } from "@fxp/design-system";
+import { REQUEST_LOCKED, opportunitiesLine } from "@/lib/opportunities";
+import type { ResultCard } from "@/lib/results";
 import { playerDate } from "@/lib/dates";
 import { PREVIEW_AREAS, PREVIEW_BACK, PREVIEW_BANNER, PREVIEW_CARD_LINE, PREVIEW_CARD_TITLE, PREVIEW_PROMPT, previewArea } from "@/lib/portal-preview";
 import type { PreviewAreaId } from "@/lib/portal-preview";
@@ -25,24 +24,12 @@ export const CV_LOCKED = "Goes live to clubs when your payment lands";
 export const SECURE_LABEL = "Secure my spot";
 export const SPOT_HELD_TITLE = "Spot held";
 export const VIDEO_TITLE = "A message from Jay";
-export const NONE_YET = "None yet";
-
-type JourneyTile = { id: string; icon: IconName; title: string; line: string; about: string };
-/**
- * Issue #234: the four locked tiles of the pack, in order: Your FXP CV, Opportunities matched, Player results, Your pathway. The two counts are the Home's own lists (0: "None yet");
- * the pathway names the program. Each opens the payment prompt with `about`.
- */
-export function journeyTiles(home: Pick<UnpaidHome, "opportunities" | "results" | "program">): JourneyTile[] {
-  const count = (n: number, what: string) => (n > 0 ? `${n} ${what}` : NONE_YET);
-  return [
-    { id: "cv", icon: "file-doc", title: "Your FXP CV", line: "Made with the team and sent to clubs.", about: "Your FXP CV, made with the team and sent to clubs." },
-    { id: "opportunities", icon: "opportunities", title: "Opportunities matched", line: count(home.opportunities.length, "matched to your profile"),
-      about: "Trials and signings that match your profile. The team puts you forward once your payment lands." },
-    { id: "results", icon: "trophy", title: "Player results", line: count(home.results.length, "from FXP players"), about: "What FXP players like you have achieved: trials, signings and moves." },
-    { id: "pathway", icon: "calendar", title: "Your pathway", line: home.program ? `${home.program} Pathway` : "Your plan with the team.",
-      about: `${home.program ? `The ${home.program} Pathway` : "Your pathway"}: regular check-ins with the team, your CV, highlight video and shortlist, ready for the window.` },
-  ];
-}
+/** Issue #362: the four cards of "What is waiting for you", in order. A card with nothing real to show is left out: no card ever says "None yet". */
+export const WAITING_TITLE = "What is waiting for you";
+export const CV_CARD = { title: "CV & Highlights Reel", about: "Your FXP CV and highlights reel, made with the team and sent to clubs once your payment lands." } as const;
+export const OPPORTUNITIES_CARD = "Opportunities";
+export const LIKE_YOU_CARD = { title: "Players like you", line: "FXP players on your route or at your level. Tap to watch." } as const;
+export const PATHWAY_CARD = "Your pathway";
 
 /**
  * The one modal of the unpaid Home (issue #179): a locked feature or Apply says what the payment unlocks, with the pay button. Reused for every prompt.
@@ -78,12 +65,14 @@ export function DraftCvPreview({ cv }: { cv: DraftCv }) {
 }
 
 /**
- * The unpaid Home (issue #179), in the pack's order (issue #234): the spot held (the offer deadline, not shown once expired), "A message from Jay", the four locked tiles, the market
- * line with the days to the window, the draft CV preview, then the recent opportunities and FXP players' results (issue #184; shown when either has entries). "Secure my spot" is the
- * main button, last in the markup so it stays pinned at the bottom on a phone. Markup only: the page passes the data, the tests render it.
+ * The unpaid Home (issue #179), in the pack's order (issue #234): the spot held (the offer deadline, not shown once expired), "A message from Jay", "What is waiting for you", the
+ * portal preview, then the market line with the days to the window. Issue #362: the countdown reads "7d 15h 26m"; "What is waiting for you" is four real cards: CV & Highlights
+ * Reel (the blurred draft CV, locked), Opportunities (the market's count; a tap shows blurred cards), Players like you (open, with videos) and Your pathway (the letter's windows).
+ * A card with nothing real to show is left out. "Secure my spot" is the main button, last in the markup so it stays pinned at the bottom on a phone. Markup only: the page passes
+ * the data, the tests render it.
  */
 export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
-  const [prompt, setPrompt] = useState<{ title: string; text: string } | null>(null);
+  const [prompt, setPrompt] = useState<{ title: string; text: string } | null>(null), [marketOpen, setMarketOpen] = useState(false), [video, setVideo] = useState<ResultCard | null>(null);
   const { countdown, spotHeld } = home;
   return (
     <div className="admin-grid unpaid-home">
@@ -92,15 +81,25 @@ export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
         <Card className="fxp-stack unpaid-home__spot">
           <h2 className="section-title ds-display">{SPOT_HELD_TITLE}</h2>
           <p className="muted unpaid-home__held"><StatusDot tone="urgent" />Your place is held until {spotHeld.timed ? spotHeld.expiresText : `the end of ${spotHeld.expiresText}`}.</p>
-          {spotHeld.deadlineMs !== null && <DeadlineCountdown variant="flip" size="inline" deadlineMs={spotHeld.deadlineMs} initialNowMs={spotHeld.nowMs} label="Held for" expiredLabel="Offer ended" />}
+          {spotHeld.deadlineMs !== null && <DeadlineCountdown variant="units" deadlineMs={spotHeld.deadlineMs} initialNowMs={spotHeld.nowMs} label="Held for" expiredLabel="Offer ended" />}
         </Card>
       )}
       <Card highlight className="fxp-stack unpaid-home__video"><h2 className="section-title ds-eyebrow">{VIDEO_TITLE}</h2><WelcomeVideo url={home.videoUrl} /></Card>
       <Card className="fxp-stack unpaid-home__tiles">
-        <h2 className="section-title ds-eyebrow">What is waiting for you</h2>
-        <LockedTiles label="Locked until your payment lands">
-          {journeyTiles(home).map(item => <LockedTile key={item.id} icon={item.icon} title={item.title} line={item.line} onOpen={() => setPrompt({ title: LOCKED_TITLE, text: item.about })} />)}
-        </LockedTiles>
+        <h2 className="section-title ds-eyebrow">{WAITING_TITLE}</h2>
+        <WaitingCards label={WAITING_TITLE}>{[
+          <WaitingCard key="cv" icon="file-doc" title={CV_CARD.title} line={CV_LOCKED} locked onOpen={() => setPrompt({ title: LOCKED_TITLE, text: CV_CARD.about })} className="unpaid-home__cv">
+            <DraftCvPreview cv={home.cv} />
+          </WaitingCard>,
+          home.market.count > 0 && <WaitingCard key="opportunities" icon="opportunities" title={OPPORTUNITIES_CARD} line={opportunitiesLine(home.market.count, home.market.regionsText)} locked
+            onOpen={() => setMarketOpen(true)} className="unpaid-home__opportunities" />,
+          home.likeYou.length > 0 && <WaitingCard key="like-you" icon="trophy" title={LIKE_YOU_CARD.title} line={LIKE_YOU_CARD.line} className="unpaid-home__like-you">
+            <ItemGroup>{home.likeYou.map(card => <LikeYouItem key={card.id} card={card} onPlay={() => setVideo(card)} />)}</ItemGroup>
+          </WaitingCard>,
+          home.pathway ? <WaitingCard key="pathway" icon="calendar" title={PATHWAY_CARD} line={[home.pathway.label, home.pathway.windows].filter(Boolean).join(" · ")} className="unpaid-home__pathway">
+            <PropertyList aria-label={PATHWAY_CARD}>{home.pathway.steps.map(step => <PropertyRow key={step.label} label={step.label}>{step.level}</PropertyRow>)}</PropertyList>
+          </WaitingCard> : home.program ? <WaitingCard key="pathway" icon="calendar" title={PATHWAY_CARD} line={`${home.program} Pathway`} className="unpaid-home__pathway" /> : null,
+        ]}</WaitingCards>
       </Card>
       <Card className="fxp-stack unpaid-home__preview">
         <h2 className="section-title ds-eyebrow">{PREVIEW_CARD_TITLE}</h2>
@@ -114,29 +113,40 @@ export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
         <Item icon="clock" tone="info" title={countdown.text}
           description={countdown.date ? `${countdown.date.label} ${countdown.date.about ? "about " : ""}${playerDate(countdown.date.on)}` : undefined} />
       </Card>
-      <Card className="fxp-stack unpaid-home__cv"><h2 className="section-title ds-eyebrow">Your CV draft</h2><DraftCvPreview cv={home.cv} /></Card>
-      {(home.opportunities.length > 0 || home.results.length > 0) && (
-        <Card className="fxp-stack unpaid-home__lists">
-          {home.opportunities.length > 0 && <>
-            <h2 className="section-title ds-eyebrow">{OPPORTUNITIES_LABEL}</h2>
-            <ItemGroup>
-              {home.opportunities.map(card => (
-                <Item key={card.id} variant="outline" icon="opportunities" title={`${card.kind} · ${card.position}`} description={`${card.country} · ${card.level} · ${card.month}`}
-                  actions={<Button type="button" variant="secondary" size="small" onClick={() => setPrompt({ title: APPLY_TITLE, text: "Once your payment lands, the team puts you forward for opportunities like this one." })}>Apply</Button>} />
-              ))}
-            </ItemGroup>
-          </>}
-          {home.results.length > 0 && <>
-            <h2 className="section-title ds-eyebrow">{RESULTS_LABEL}</h2>
-            <ItemGroup>
-              {home.results.map(card => <Item key={card.id} variant="outline" icon="trophy" title={`${card.label} · ${card.outcome}`} description={`${card.country} · ${card.level} · ${card.month}`} />)}
-            </ItemGroup>
-          </>}
-        </Card>
-      )}
       <PrimaryAction><Link className={buttonClass()} href={PAY_HREF}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></PrimaryAction>
       {prompt && <PaymentPromptModal title={prompt.title} onClose={() => setPrompt(null)}>{prompt.text}</PaymentPromptModal>}
+      {marketOpen && <MarketModal market={home.market} onClose={() => setMarketOpen(false)} />}
+      {video?.videoUrl && <Modal open onClose={() => setVideo(null)} title={`${video.label} · ${video.outcome}`} description={[video.route, video.country, video.month].filter(Boolean).join(" · ")}
+        footer={<Button type="button" variant="secondary" onClick={() => setVideo(null)}>Close</Button>}><ResultVideo url={video.videoUrl} title={`${video.label}: ${video.outcome}`} /></Modal>}
     </div>
+  );
+}
+
+/** Issue #362: one result under "Players like you": who, what and where; "Watch" when it has a video. */
+export function LikeYouItem({ card, onPlay }: { card: ResultCard; onPlay: () => void }) {
+  return <Item variant="outline" icon={card.videoUrl ? "play" : "trophy"} title={`${card.label} · ${card.outcome}`} description={[card.route, card.country, card.level, card.month].filter(Boolean).join(" · ")}
+    actions={card.videoUrl ? <Button type="button" variant="secondary" size="small" icon="play" onClick={onPlay} aria-label={`Watch ${card.label}'s video`}>Watch</Button> : undefined} />;
+}
+/** Issue #362: a result's video, played in the portal from its embed address (lib/results.ts `videoEmbedUrl`). */
+export function ResultVideo({ url, title }: { url: string; title: string }) {
+  return <iframe src={url} title={title} allow="autoplay; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" style={{ width: "100%", aspectRatio: "16 / 9", border: 0 }} />;
+}
+/**
+ * Issue #362: what the Opportunities card opens: the newest opportunities in the player's market, blurred, each with "Complete onboarding to request", and the pay button.
+ * Only the card's own fields are in the markup (country, level, position, trial or signing, month): never a club or a salary.
+ */
+export function MarketModal({ market, onClose }: { market: UnpaidHome["market"]; onClose: () => void }) {
+  return (
+    <Modal open onClose={onClose} title={opportunitiesLine(market.count, market.regionsText)} description="Opportunities FXP players were offered. Complete onboarding to request ones like these."
+      footer={<><Button type="button" variant="secondary" onClick={onClose}>Not now</Button><Link className={buttonClass()} href={PAY_HREF} onClick={onClose}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></>}>
+      <div className="fxp-stack unpaid-home__market-cards">
+        {market.cards.map(card => (
+          <BlurredPreview key={card.id} message={REQUEST_LOCKED}>
+            <Item variant="outline" icon="opportunities" title={`${card.kind} · ${card.position}`} description={`${card.country} · ${card.level} · ${card.month}`} />
+          </BlurredPreview>
+        ))}
+      </div>
+    </Modal>
   );
 }
 

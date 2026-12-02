@@ -203,7 +203,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
         )}
         {review.activationFailedAt && (
           <Card>
-            <Alert tone="warning" title="Setup not sent">The account, letter or set-password email could not be sent after several tries ({when(review.activationFailedAt)}). Check the email address and the mail service, then retry.</Alert>
+            {/* Issue #359: a letter held for a missing amount names it (no "€NaN" email goes out). */}
+            {review.letterPriceMissing ? <Alert tone="error" title="Letter not sent: price missing">{review.letterPriceMissing}</Alert> : <Alert tone="warning" title="Setup not sent">The account, letter or set-password email could not be sent after several tries ({when(review.activationFailedAt)}). Check the email address and the mail service, then retry.</Alert>}
             {reviewer && <ActionStack notice={notice("activation")}><Button variant="secondary" disabled={busy} onClick={() => void act({ action: "retry_activation" }, "Setup emails retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.", "activation")}>Retry setup emails</Button></ActionStack>}
           </Card>
         )}
@@ -251,7 +252,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
             </PropertyList>
             {reviewer && review.card.open && review.status === "card_requested" && (
               <div className="fxp-stack card-review__actions">
-                <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the full price of {review.standardPrice} (&quot;FXP {review.package} Program, paid in full&quot;) and paste its invoice link.</Alert>
+                <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the full price of {review.cardRequestPrice} (&quot;FXP {review.package} Program, paid in full&quot;) and paste its invoice link.</Alert>
                 <FormField label="Shopify invoice link"><Input name="invoiceUrl" type="url" value={invoiceUrl} onChange={event => setInvoiceUrl(event.target.value)} placeholder="https://" /></FormField>
                 <FormField label="Reason (for a decline)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={cardReason} onChange={event => setCardReason(event.target.value)} /></FormField>
                 <ActionStack notice={notice("card")}>

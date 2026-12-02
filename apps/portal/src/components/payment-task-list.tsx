@@ -7,10 +7,10 @@ import type { PaymentTaskView } from "@/server/payment-tasks";
 import type { PlanReview } from "@/server/payment-flow";
 
 const KIND_ICON: Record<PaymentTaskView["kind"], IconName> = {
-  short_payment: "warning-circle", over_payment: "arrows-left-right", convert: "currency-eur", unmatched: "flag", expired_offer: "clock", card_link: "link", not_due: "calendar", check_deposit: "warning-circle",
+  short_payment: "warning-circle", over_payment: "arrows-left-right", convert: "currency-eur", unmatched: "flag", expired_offer: "clock", card_link: "link", not_due: "calendar", check_deposit: "warning-circle", plan_change_request: "edit",
 };
 const KIND_TONE: Record<PaymentTaskView["kind"], StatusTone> = {
-  short_payment: "warning", over_payment: "info", convert: "info", unmatched: "warning", expired_offer: "warning", card_link: "warning", not_due: "info", check_deposit: "warning",
+  short_payment: "warning", over_payment: "info", convert: "info", unmatched: "warning", expired_offer: "warning", card_link: "warning", not_due: "info", check_deposit: "warning", plan_change_request: "info",
 };
 /** Issue #344, PR B: the tasks of an Airwallex deposit; all but `unmatched` record the payment with the EUR amount. */
 const DEPOSIT_KINDS: readonly PaymentTaskView["kind"][] = ["unmatched", "convert", "expired_offer", "card_link", "not_due", "check_deposit"];
@@ -52,6 +52,8 @@ function TaskCard({ task, approver, onAnswer, showPlayer }: { task: PaymentTaskV
   /** The result under the buttons that caused it (PR B: a deposit task has three places to act). */
   const shownFor = (...actions: string[]) => notice && actions.includes(notice.action) ? shown : undefined;
   const instalment = !task.seq || task.seq === 1 ? "First payment" : `Instalment ${task.seq}`, deposit = DEPOSIT_KINDS.includes(task.kind);
+  // Issue #359: the player's plan change request is about the plan, not a payment: no instalment, the player's words, and Mark as handled.
+  const planRequest = task.kind === "plan_change_request";
   return (
     <Card className="payment-task">
       <div className="plan-review__head">
@@ -59,8 +61,9 @@ function TaskCard({ task, approver, onAnswer, showPlayer }: { task: PaymentTaskV
         <StatusBadge tone={open ? KIND_TONE[task.kind] : "success"}>{open ? task.kindLabel : task.outcomeLabel ?? "Done"}</StatusBadge>
       </div>
       <PropertyList aria-label="Payment task" labelWidth={150}>
-        {showPlayer && <PropertyRow label="Task">{task.kindLabel}{task.submissionId ? ` · ${instalment}` : ""}</PropertyRow>}
-        {!showPlayer && <PropertyRow label="Payment">{instalment}</PropertyRow>}
+        {showPlayer && <PropertyRow label="Task">{task.kindLabel}{task.submissionId && !planRequest ? ` · ${instalment}` : ""}</PropertyRow>}
+        {!showPlayer && !planRequest && <PropertyRow label="Payment">{instalment}</PropertyRow>}
+        {planRequest && task.request && <PropertyRow label="Request">{task.request}</PropertyRow>}
         {task.reference && <PropertyRow label="Reference"><span className="fxp-figure">{task.reference}</span></PropertyRow>}
         {deposit && task.bankReference && <PropertyRow label="Bank reference"><span className="fxp-figure">{task.bankReference}</span></PropertyRow>}
         {deposit && task.payerName && <PropertyRow label="Payer">{task.payerName}</PropertyRow>}
@@ -110,10 +113,11 @@ function TaskCard({ task, approver, onAnswer, showPlayer }: { task: PaymentTaskV
           <ActionStack notice={shownFor("convert")}><Button type="submit" variant="secondary" disabled={busy || !eur.trim()}>{task.kind === "convert" ? "Record EUR amount" : "Record payment"}</Button></ActionStack>
         </form>
       )}
-      {open && deposit && (
+      {open && (deposit || planRequest) && (
         <div className="fxp-stack">
-          <FormField label="Note (needed to mark as handled)" help="For example: refunded by hand, or recorded on another player. Kept on the task."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
-          <ActionStack notice={shownFor("resolve")}><Button variant="clear" icon="check-circle" disabled={busy || !reason.trim()} onClick={() => void act({ action: "resolve", reason }, "Mark this deposit as handled? No payment is recorded.")}>Mark as handled</Button></ActionStack>
+          {planRequest && showPlayer && task.submissionId && <p><a className="link" href={`/approvals/${encodeURIComponent(task.submissionId)}`}>Open the registration to change the plan</a></p>}
+          <FormField label="Note (needed to mark as handled)" help={planRequest ? "For example: spoke with the player, the plan stays as it is. Kept on the task." : "For example: refunded by hand, or recorded on another player. Kept on the task."}><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
+          <ActionStack notice={shownFor("resolve")}><Button variant="clear" icon="check-circle" disabled={busy || !reason.trim()} onClick={() => void act({ action: "resolve", reason }, planRequest ? "Mark this request as handled? The plan does not change." : "Mark this deposit as handled? No payment is recorded.")}>Mark as handled</Button></ActionStack>
         </div>
       )}
       {!open && shown}

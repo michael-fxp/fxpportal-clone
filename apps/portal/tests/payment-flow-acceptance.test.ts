@@ -10,7 +10,7 @@ import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
-import { CLOSER_CARD_LINE, TERMS_VERSION, emptySetup, wordingProblems } from "../src/lib/payment-plan";
+import { CLOSER_CARD_LINE, TERMS_VERSION, emptySetup, moneyMinor, quoteMinor, wordingProblems } from "../src/lib/payment-plan";
 import { namedLetterSubject, playerLetterSubject } from "../src/lib/payment-flow-mail";
 
 /** Issue #337: the reminder subjects (designs 10, 24 and 29). */
@@ -120,7 +120,9 @@ test("AC2: a default split (default amounts) sends the letter and the set-passwo
     ], "no reviewer alert, nothing waits; one setup email carries the letter and the login (plan 0109)");
     assert.match(sent[0].text, /Open your portal: /);
     // Issue #186: the player picks the second date in the portal.
-    assert.match(sent[0].text, /First payment: €1,250.00 now\nSecond payment: €1,250.00 due on a date you choose in your portal, within 6 weeks/);
+    // Issue #359: in the agreed currency, as the payment screen shows it (USD at the locked 1.08).
+    const usd = moneyMinor(quoteMinor(125000, "USD", { USD: "1.08" })!, "USD");
+    assert.ok(sent[0].text.includes(`First payment: ${usd} now\nSecond payment: ${usd} due on a date you choose in your portal, within 6 weeks`), sent[0].text);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE kind = 'payment_split'").first<{ n: number }>())?.n, 0);
   } finally { await proxy.dispose(); }
 });

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Button, CountryPicker, DatePicker, Dropdown, EmailLookupField, FormField, FormSection, Input, PhoneField, PositionPicker } from "@fxp/design-system";
+import { Button, CountryPicker, DatePicker, Dropdown, EmailLookupField, FormField, FormGroup, FormSection, Input, PhoneField, PositionPicker, ToneChip } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
 import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
@@ -16,14 +16,17 @@ import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS
 const joined = (codes: readonly string[]) => codes.join(", ");
 const codesOf = (value: string) => value.split(",").map(item => item.trim()).filter(Boolean);
 
-export const PLAYER_SECTION = { title: "Player", description: "Search the lead first: the form fills from GHL and the pre-call form. Everything stays editable." } as const;
+export const PLAYER_SECTION = { title: "Player", description: "Lead lookup, contact details, eligibility and playing positions." } as const;
+
+/** Issue #371: a numbered section's open state, from the form (Expand all, and errors on save). */
+export type SectionToggle = { open?: boolean; onOpenChange?: (open: boolean) => void };
 
 /**
  * Issue #173 (Brief 5.1): the player part of the new registration. The first field searches GHL contacts by name or email (the search engine) or by WhatsApp number (GHL); picking
  * a match loads that lead's details and fills the names, email, WhatsApp, country, date of birth, nationality, passports, positions, level and goal. The picked contact's ID is kept
  * on the setup (`leadContactId`) and stays when the email is edited afterwards; "Not this lead" clears it.
  */
-export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, onSetup, today }: {
+export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, onSetup, today, open, onOpenChange }: SectionToggle & {
   answers: OnboardingAnswers; setup: SetupAnswers; errors: Record<string, string>; today: string;
   onAnswers: (patch: Partial<OnboardingAnswers>) => void; onSetup: (patch: Partial<SetupAnswers>) => void;
 }) {
@@ -74,7 +77,7 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
   function clearLead() { setLead(null); setQuery(""); setUnmapped({ positions: [], passports: [] }); onSetup({ leadContactId: "" }); }
 
   const leadHelp = lead?.state === "loading" ? `Loading ${lead.name}…` : lead?.state === "filled" ? `Filled from ${lead.name}. Check each field with the player.`
-    : lead?.state === "failed" ? `Linked to ${lead.name}. Their details could not be loaded: type what is missing.` : "Type a name, email or WhatsApp number.";
+    : lead?.state === "failed" ? `Linked to ${lead.name}. Their details could not be loaded: type what is missing.` : "Type a name, email or WhatsApp number. The form fills from GHL and the pre-call form; everything stays editable.";
   const positions = codesOf(setup.positions);
   const text = (name: "nationality", label: string, placeholder: string, max: number, help?: string) => (
     <FormField label={label} error={err(name)} help={help}>
@@ -82,13 +85,16 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
     </FormField>
   );
   return (
-    <FormSection id="contact" {...PLAYER_SECTION}>
+    <FormSection id="contact" {...PLAYER_SECTION} number={1} tag={<ToneChip tone="warning">Required</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
+      <FormGroup title="Lead lookup" aside="Optional auto-fill">
       <FormField label="Find the lead" help={leadHelp} error={err("leadContactId")} wide>
         <EmailLookupField type="text" name="leadSearch" placeholder="Name, email or WhatsApp number" maxLength={100} value={query} autoComplete="off"
           onChange={value => { setQuery(value); setTyped(true); }} onSelectMatch={pick} matches={matches.map(contact => ({ id: contact.id, name: contactName(contact), email: contact.email }))}
           searching={searching} fillHint="Fills the form from this lead" />
       </FormField>
       {setup.leadContactId && <div><Button type="button" variant="clear" size="small" onClick={clearLead}>Not this lead</Button></div>}
+      </FormGroup>
+      <FormGroup title="Identity & contact">
       <div className="wizard-grid">
         <FormField label="First name" required error={err("firstName")}>
           <Input name="firstName" value={answers.firstName} maxLength={120} autoComplete="off" placeholder="Player's first name" onChange={event => onAnswers({ firstName: event.target.value })} />
@@ -101,6 +107,10 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
         </FormField>
         <PhoneField id="whatsapp" name="whatsapp" label="WhatsApp number" required country={answers.phoneCountry} value={answers.whatsappNational} error={err("whatsappNational")}
           onChange={({ country, national }) => onAnswers({ phoneCountry: country, whatsappNational: national })} />
+      </div>
+      </FormGroup>
+      <FormGroup title="Eligibility & positions">
+      <div className="wizard-grid">
         <FormField label="Country" required error={err("country")} help="Sets the time zone and the currency.">
           <Dropdown name="country" options={COUNTRIES} placeholder="Choose a country" value={setup.country} onChange={value => onSetup({ country: value })} />
         </FormField>
@@ -115,6 +125,7 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
           help={`Up to ${MAX_POSITIONS}, from the list.`} warning={positionClash(positions)} unrecognised={unmapped.positions}
           onChange={value => onSetup({ positions: joined(value) })} />
       </div>
+      </FormGroup>
     </FormSection>
   );
 }

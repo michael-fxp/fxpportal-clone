@@ -8,7 +8,7 @@ import type { Opportunity } from "../src/lib/opportunities";
 import { PREPARATION_MESSAGE, SPRING_MESSAGE, regionCountdown, windowMessage } from "../src/lib/window-dates";
 import { REGIONS, regionListText, regionMapping, regionOf } from "../src/lib/regions";
 import type { WindowRow } from "../src/lib/window-dates";
-import { NONE_YET, PAY_LABEL, SECURE_LABEL, UnpaidGate, UnpaidHomeView, gateView, journeyTiles } from "../src/components/unpaid-home";
+import { CV_CARD, LIKE_YOU_CARD, MarketModal, PAY_LABEL, SECURE_LABEL, UnpaidGate, UnpaidHomeView, gateView } from "../src/components/unpaid-home";
 import { PREVIEW_AREAS, PREVIEW_CARD_TITLE, previewArea } from "../src/lib/portal-preview";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
@@ -22,9 +22,9 @@ Object.assign(globalThis, { React });
 const TODAY = "2026-11-23";
 const row = (id: string, patch: Partial<Opportunity> = {}): Opportunity => ({ id, country: "SE", levelTier: "Semi pro", position: "CM", kind: "trial", opportunityOn: "2026-11-01", passport: "any", archived: false, ...patch });
 
-test("opportunity matching: not archived, last 60 days, the player's position, tier and passport; newest first, at most 3", () => {
+test("opportunity matching: not archived, last 90 days (issue #362; was 60), the player's position, tier and passport; newest first, at most 3", () => {
   const rows = [
-    row("old", { opportunityOn: "2026-09-23" }), row("edge", { opportunityOn: "2026-09-24" }), row("future", { opportunityOn: "2026-11-24" }),
+    row("old", { opportunityOn: "2026-08-24" }), row("edge", { opportunityOn: "2026-08-25" }), row("future", { opportunityOn: "2026-11-24" }),
     row("archived", { archived: true }), row("other-position", { position: "ST" }), row("other-tier", { levelTier: "Mid pro" }),
     row("eu-only", { passport: "eu", opportunityOn: "2026-11-20" }), row("non-eu", { passport: "non_eu", opportunityOn: "2026-11-21" }),
     row("today", { opportunityOn: TODAY }), row("a", { opportunityOn: "2026-11-10" }),
@@ -33,7 +33,7 @@ test("opportunity matching: not archived, last 60 days, the player's position, t
   // A full name from GHL matches the code; newest first, three at most.
   assert.deepEqual(ids({ positions: ["Central Midfielder"], passport: "Non-EU", tier: "Semi pro" }), ["today", "non-eu", "a"]);
   assert.deepEqual(ids({ positions: ["CM"], passport: "EU", tier: "Semi pro" }), ["today", "eu-only", "a"]);
-  // An unknown passport sees only "any" rows; the 60-day edge is in, day 61 is out.
+  // An unknown passport sees only "any" rows; the 90-day edge is in, day 91 is out.
   assert.deepEqual(matchOpportunities(rows.filter(item => item.id !== "today" && item.id !== "a"), { positions: ["CM"], passport: "", tier: "Semi pro" }, TODAY).map(item => item.id), ["edge"]);
   // No tier or no position: nothing.
   assert.deepEqual(ids({ positions: ["CM"], passport: "EU", tier: null }), []);
@@ -59,7 +59,7 @@ test("opportunities, issue #202: the filter still applies before ranking", () =>
   const player = { positions: ["CM"], passport: "Non-EU" as const, tier: "Semi pro" as const };
   const rows = [
     row("us", { country: "US", opportunityOn: "2026-11-20" }), row("se-tier", { levelTier: "Mid pro" }), row("se-eu", { passport: "eu" }), row("se-st", { position: "ST" }),
-    row("se-archived", { archived: true }), row("se-61", { opportunityOn: "2026-09-23" }), row("se", { opportunityOn: "2026-10-01" }),
+    row("se-archived", { archived: true }), row("se-91", { opportunityOn: "2026-08-24" }), row("se", { opportunityOn: "2026-10-01" }),
   ];
   assert.deepEqual(matchOpportunities(rows, player, TODAY, ["scandinavia"]).map(item => item.id), ["se", "us"]);
 });
@@ -139,12 +139,14 @@ test("no club name and no salary rendered: an opportunity card shows only countr
   assert.deepEqual(card, { id: "o1", country: "Sweden", level: "Semi pro", position: "Central Midfielder", kind: "Signing", month: "November 2026" });
   const html = renderToStaticMarkup(createElement(UnpaidHomeView, { home: {
     videoUrl: null, countdown: windowMessage({ today: TODAY, country: null, rows: [] }),
-    cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [card], results: [],
-    spotHeld: null, marketLine: null, daysToWindow: null, program: null,
+    cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [card], market: { count: 1, regionsText: "Scandinavia", cards: [card] },
+    likeYou: [], pathway: null, spotHeld: null, marketLine: null, daysToWindow: null, program: null,
   } }));
-  for (const forbidden of ["Secret FC", "9,999", "€", /salary/i, /\bclub name\b/i, /your opportunities/i]) assert.ok(typeof forbidden === "string" ? !html.includes(forbidden) : !forbidden.test(html), String(forbidden));
-  assert.ok(html.includes("Recent opportunities shared with FXP players."));
-  assert.ok(html.includes("Signing · Central Midfielder") && html.includes("Sweden · Semi pro · November 2026"));
+  // Issue #362: the cards show in the Opportunities card's modal, blurred.
+  const modal = renderToStaticMarkup(createElement(MarketModal, { market: { count: 1, regionsText: "Scandinavia", cards: [card] }, onClose: () => undefined }));
+  for (const markup of [html, modal]) for (const forbidden of ["Secret FC", "9,999", "€", /salary/i, /\bclub name\b/i, /your opportunities/i]) assert.ok(typeof forbidden === "string" ? !markup.includes(forbidden) : !forbidden.test(markup), String(forbidden));
+  assert.ok(html.includes("1 opportunity in Scandinavia in the last 90 days"));
+  assert.ok(modal.includes("Signing · Central Midfielder") && modal.includes("Sweden · Semi pro · November 2026") && modal.includes("Complete onboarding to request"));
   assert.ok(html.includes(SECURE_LABEL), "the payment is the main button");
   assert.ok(html.includes("Sam Player") && html.includes("Goes live to clubs when your payment lands"));
 });
@@ -161,41 +163,72 @@ test("#194 closer profile: profile_json read null-safe (older plans, bad JSON), 
 /* Issue #234: the accepted screen matches the pack. */
 const NOW_MS = Date.parse("2026-11-23T10:00:00Z");
 const opportunity = (id: string) => opportunityCard(row(id, { opportunityOn: "2026-11-05" }));
-const result = (id: string) => ({ id, label: "Midfielder", outcome: "Signed", country: "Sweden", level: "Semi pro", month: "October 2026" });
+const result = (id: string, videoUrl: string | null = null) => ({ id, label: `Player ${id}`, outcome: "Signed", country: "Sweden", level: "Semi pro", month: "October 2026", route: "North America to Scandinavia", videoUrl });
+const PATHWAY = { label: "Two Window Pathway", windows: "January 2027 and Summer 2027", steps: [{ label: "Window 1 · January 2027", level: "SEMI PRO", why: "" }, { label: "Window 2 · 6 months later", level: "LOW PRO", why: "" }] };
 const fullHome = (patch: Partial<UnpaidHome> = {}): UnpaidHome => ({
   videoUrl: "https://player.example.test/jay", countdown: { rule: 1, text: "69 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false, window: "Winter" } },
-  cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [opportunity("o1"), opportunity("o2")], results: [result("r1")],
+  cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [opportunity("o1"), opportunity("o2")],
+  market: { count: 23, regionsText: "Central Europe and Scandinavia", cards: [opportunity("o1"), opportunity("o2")] }, likeYou: [result("r1", "https://www.youtube-nocookie.com/embed/abc123def"), result("r2")], pathway: PATHWAY,
   spotHeld: { deadlineMs: NOW_MS + 2 * 86_400_000, expiresText: "25/11/2026", timed: false, nowMs: NOW_MS }, marketLine: "Your market: Scandinavia and Central Europe",
   daysToWindow: { days: 69, label: "Days until the January window closes" }, program: "Two Window", ...patch,
 });
 const render = (home: UnpaidHome) => renderToStaticMarkup(createElement(UnpaidHomeView, { home }));
 
-test("#234 block order: spot held, the message from Jay, the 4 tiles, market line and days, then the CV draft and lists below the tiles; Secure my spot is the main button", () => {
+test("#234 block order: spot held, the message from Jay, What is waiting for you (#362: the CV card inside it), market line and days; Secure my spot is the main button", () => {
   const html = render(fullHome());
   const at = (needle: string) => { const index = html.indexOf(needle); assert.ok(index >= 0, needle); return index; };
-  const order = [at("unpaid-home__spot"), at("unpaid-home__video"), at("unpaid-home__tiles"), at("unpaid-home__market"), at("unpaid-home__cv"), at("unpaid-home__lists"), at("ds-primary-action")];
+  const order = [at("unpaid-home__spot"), at("unpaid-home__video"), at("unpaid-home__tiles"), at("unpaid-home__cv"), at("unpaid-home__market"), at("ds-primary-action")];
+  assert.ok(!html.includes("unpaid-home__lists") && !html.includes("Your CV draft"), "issue #362: no separate CV draft card and no lists card");
   assert.deepEqual([...order].sort((a, b) => a - b), order, "blocks in the pack's order");
   assert.ok(at("Spot held") < at("A message from Jay"));
-  assert.ok(html.includes("Your place is held until the end of 25/11/2026.") && html.includes("Held for") && html.includes("ds-deadline-countdown--flip ds-deadline-countdown--inline") && html.includes(">2 days, 0 hours and 0 minutes</span>"), "the countdown (the inline flip, issue #300) starts from the server clock");
+  assert.ok(html.includes("Your place is held until the end of 25/11/2026.") && html.includes("Held for") && html.includes("ds-deadline-countdown--units") && html.includes(">2d 0h 0m</span>") && html.includes(">2 days, 0 hours and 0 minutes</span>"), "the countdown (issue #362: units, no tiles) starts from the server clock");
+  assert.ok(!html.includes("ds-flip"), "no colon-split tiles");
   assert.ok(html.includes('src="https://player.example.test/jay"'));
   assert.ok(html.includes("Your market: Scandinavia and Central Europe"));
   assert.ok(html.includes(">69<") && html.includes("Days until the January window closes") && html.includes("69 days until the January window closes in Sweden."));
   const button = html.slice(at("ds-primary-action"));
   assert.ok(button.includes('href="/player/home?step=onboarding"') && button.includes(SECURE_LABEL));
   assert.ok(!html.includes(PAY_LABEL), "the other payment screens keep their label; the unpaid Home says Secure my spot");
-  // A timed offer names its exact time.
-  assert.ok(render(fullHome({ spotHeld: { deadlineMs: NOW_MS + 60_000, expiresText: "23/11/2026 at 18:00 (Europe/London)", timed: true, nowMs: NOW_MS } })).includes("Your place is held until 23/11/2026 at 18:00 (Europe/London)."));
+  // A timed offer names its exact time, in the zone's city (issue #362).
+  assert.ok(render(fullHome({ spotHeld: { deadlineMs: NOW_MS + 60_000, expiresText: "23/11/2026, 18:00 London time", timed: true, nowMs: NOW_MS } })).includes("Your place is held until 23/11/2026, 18:00 London time."));
 });
 
-test("#234 the 4 locked tiles in order, with the counts and the program; 0 shows None yet", () => {
-  assert.deepEqual(journeyTiles(fullHome()).map(tile => [tile.title, tile.line]), [
-    ["Your FXP CV", "Made with the team and sent to clubs."], ["Opportunities matched", "2 matched to your profile"], ["Player results", "1 from FXP players"], ["Your pathway", "Two Window Pathway"],
-  ]);
-  const empty = journeyTiles(fullHome({ opportunities: [], results: [], program: "One Window" }));
-  assert.deepEqual(empty.map(tile => tile.line), ["Made with the team and sent to clubs.", NONE_YET, NONE_YET, "One Window Pathway"]);
+test("#362 What is waiting for you: CV & Highlights Reel, Opportunities, Players like you and Your pathway, in order, each real; no None yet", () => {
   const html = render(fullHome());
-  assert.equal(html.match(/class="ds-locked-tile"/g)?.length, 4, "exactly 4 tiles, each a button that opens the payment prompt");
-  for (const old of ["Highlight video", "Shortlist", "Check-ins"]) assert.ok(!html.includes(`>${old}<`), old);
+  const cards = [...html.matchAll(/<section class="ds-waiting-card[^"]*" aria-label="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(cards, ["CV &amp; Highlights Reel", "Opportunities", "Players like you", "Your pathway"]);
+  assert.ok(!/None yet/.test(html));
+  // CV: the blurred draft with the player's name, locked: one button opens the payment prompt.
+  const cv = html.slice(html.indexOf('aria-label="CV &amp; Highlights Reel"'), html.indexOf('aria-label="Opportunities"'));
+  assert.ok(cv.includes("is-locked") && cv.includes("Sam Player") && cv.includes("ds-blurred-preview") && cv.includes("ds-waiting-card__lock"));
+  assert.ok(CV_CARD.about.length > 0);
+  // Opportunities: the market's count over 90 days; locked, a tap opens the blurred cards.
+  assert.ok(html.includes("23 opportunities in Central Europe and Scandinavia in the last 90 days"));
+  // Players like you: open (no lock), the route on each result; Watch only with a video.
+  const likeYou = html.slice(html.indexOf('aria-label="Players like you"'), html.indexOf('aria-label="Your pathway"'));
+  assert.ok(!likeYou.includes("ds-waiting-card__lock") && likeYou.includes(LIKE_YOU_CARD.line));
+  assert.ok(likeYou.includes("Player r1 · Signed") && likeYou.includes("North America to Scandinavia · Sweden · Semi pro · October 2026"));
+  assert.equal([...likeYou.matchAll(/>Watch<\/button>/g)].length, 1, "only the result with a video has Watch");
+  // Your pathway: the letter's steps and windows line.
+  const pathway = html.slice(html.indexOf('aria-label="Your pathway"'));
+  assert.ok(pathway.includes("Two Window Pathway · January 2027 and Summer 2027") && pathway.includes("Window 1 · January 2027") && pathway.includes("SEMI PRO") && pathway.includes("Window 2 · 6 months later") && pathway.includes("LOW PRO"));
+});
+
+test("#362 a card with nothing real to show is hidden: no opportunities, under 2 players like you, no pathway and no program", () => {
+  const html = render(fullHome({ market: { count: 0, regionsText: "Scandinavia", cards: [] }, likeYou: [], pathway: null, program: null }));
+  const cards = [...html.matchAll(/<section class="ds-waiting-card[^"]*" aria-label="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(cards, ["CV &amp; Highlights Reel"]);
+  assert.ok(!/None yet|opportunities in|Players like you/.test(html));
+  // No pathway row (an older plan) but a program: the program's name.
+  assert.ok(render(fullHome({ pathway: null, program: "One Window" })).includes("One Window Pathway"));
+});
+
+test("#362 the Opportunities card's modal: the count line, blurred cards each with Complete onboarding to request, and Secure my spot", () => {
+  const html = renderToStaticMarkup(createElement(MarketModal, { market: fullHome().market, onClose: () => undefined }));
+  assert.ok(html.includes("23 opportunities in Central Europe and Scandinavia in the last 90 days"));
+  assert.equal([...html.matchAll(/ds-blurred-preview__blur/g)].length, 2);
+  assert.equal([...html.matchAll(/Complete onboarding to request/g)].length, 3, "on each of the 2 cards, and in the description");
+  assert.ok(html.includes('href="/player/home?step=onboarding"') && html.includes(SECURE_LABEL));
 });
 
 test("#234 market line: saved regions in saved order, at most 3 then and N more; else the target country's region; neither: no line", () => {
