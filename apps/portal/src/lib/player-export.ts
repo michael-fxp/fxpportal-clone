@@ -7,6 +7,7 @@ import { approvalStatusLabel } from "./player-approvals";
 import { COLUMN_HEADERS, visibleColumns } from "./player-columns";
 import type { PlayerColumnKey } from "./player-columns";
 import { formatPlayerId } from "./player-id";
+import { issuesText } from "./player-issues";
 import { STATUS_LABELS } from "./player-query";
 import type { PlayerQuery } from "./player-query";
 import { profileText } from "./players";
@@ -48,8 +49,9 @@ export function cellText(player: Player, key: PlayerColumnKey): string {
       const plan = player.payment?.plan ?? "", state = player.payment?.state ?? "";
       return plan && state ? `${plan} (${state})` : plan || state;
     }
-    // Decision 6: no issue list yet; the table shows the dash.
-    case "issues": return "";
+    // Issue #356: the labels, critical items first, joined with "; ".
+    case "issues": return issuesText(player.issues);
+    case "manager": return player.manager?.name ?? "";
     case "video": return player.video ?? "";
     case "youtube": return player.youtubeUrl ?? "";
     case "partners": return list(player.partners);
@@ -67,8 +69,12 @@ export function playersCsv(players: readonly Player[], columns: readonly PlayerC
 /** The file name of an export: players-YYYY-MM-DD.csv (UTC day). */
 export const exportFileName = (now = new Date()) => `players-${now.toISOString().slice(0, 10)}.csv`;
 
-/** Copy: one block per player (the row menu's Copy profile text: name, CV, video and TM links), a blank line between blocks. Registrations have no profile and are left out. */
+/**
+ * Copy: one block per player (the row menu's Copy profile text: name, CV, video and TM links), a blank line between blocks. Registrations have no profile and are left out.
+ * Issue #356: a block ends with the player's manager and issues (the CSV's text) when there are any.
+ */
 export function copyText(players: readonly Player[]): { text: string; count: number } {
   const profiles = players.filter(player => !player.registration);
-  return { text: profiles.map(player => profileText(player)).join("\n\n"), count: profiles.length };
+  const block = (player: Player) => [profileText(player), player.manager ? `- Manager - ${player.manager.name}` : "", player.issues && issuesText(player.issues) ? `- Issues - ${issuesText(player.issues)}` : ""].filter(Boolean).join("\n");
+  return { text: profiles.map(block).join("\n\n"), count: profiles.length };
 }

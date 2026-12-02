@@ -1,5 +1,5 @@
 import { copyText } from "@/lib/player-export";
-import { bulkRequest } from "@/server/players-bulk";
+import { bulkRequest, businessZone } from "@/server/players-bulk";
 import { selectedPlayers } from "@/server/players-store";
 
 /**
@@ -8,8 +8,8 @@ import { selectedPlayers } from "@/server/players-store";
  */
 export async function POST(request: Request) {
   try {
-    const { database, query, ids } = await bulkRequest(request);
-    const { players, skipped } = await selectedPlayers(database, query, ids, { extras: false });
+    const { actorId, database, query, ids } = await bulkRequest(request);
+    const { players, skipped } = await selectedPlayers(database, query, ids, { extras: false, viewerId: actorId, zone: await businessZone() });
     return Response.json({ ...copyText(players), skipped }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     if (error instanceof Response) return error;

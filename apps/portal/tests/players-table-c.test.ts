@@ -61,8 +61,22 @@ test("CSV cells: badges as plain text, dashes as blanks, no Actions column and n
   assert.notEqual(cellText(registration, "status"), "");
   // The default columns of All: no email or phone anywhere in the file.
   const csv = playersCsv([base], exportColumns(parsePlayerQuery("")));
-  assert.match(csv, /^\uFEFF"Player","Club","Status","Age","Passport","Positions","Level","Payment","Issues","Video","Partners"\r\n/);
+  assert.match(csv, /^\uFEFF"Player","Club","Status","Age","Passport","Positions","Level","Manager","Payment","Issues","Video","Partners"\r\n/, "issue #356 adds Manager");
   assert.doesNotMatch(csv, /@|cv\.test|tm\.test/);
+});
+
+test("issue #356: the CSV Issues column holds the labels, critical first, joined with '; '; Manager holds the name", () => {
+  const flagged: Player = { ...base, manager: { id: "acc-1", name: "Jaden M" }, issues: {
+    issues: [{ code: "dob_missing", label: "Date of birth missing", href: "/players/c1?edit=1" }],
+    critical: [{ code: "payment_overdue", label: "Payment overdue", href: "/players/c1?tab=payments" }, { code: "video_broken", label: "Video broken: files missing", href: "/players/c1?tab=video" }],
+  } };
+  assert.equal(cellText(flagged, "issues"), "Payment overdue; Video broken: files missing; Date of birth missing");
+  assert.equal(cellText(flagged, "manager"), "Jaden M");
+  assert.equal(cellText({ ...base, manager: null }, "manager"), "");
+  const csv = playersCsv([flagged], ["name", "manager", "issues"]);
+  assert.equal(csv, '\uFEFF"Player","Club","Manager","Issues"\r\n"Ana Silva","FC Test","Jaden M","Payment overdue; Video broken: files missing; Date of birth missing"\r\n');
+  // Copy blocks end with the same manager and issues text.
+  assert.equal(copyText([flagged]).text, "Ana Silva\n- CV - https://cv.test/a\n- Video - n/a\n- TM - https://tm.test/a\n- Manager - Jaden M\n- Issues - Payment overdue; Video broken: files missing; Date of birth missing");
 });
 
 test("Copy text: one profile block per player, a blank line between; registrations have no profile", () => {
@@ -153,7 +167,7 @@ test("POST /api/players/export and /copy: the whole filtered set ignoring page a
       assert.equal(whole.headers.get("x-skipped-count"), "0");
       const all = await csvRows(whole);
       assert.equal(all.length, 1 + 119, "119 Active players, not one page of 20");
-      assert.equal(all[0], '"Player","Club","Age","Passport","Positions","Level","Payment","Issues","Video","Partners"', "Active's default columns, no Status and no Actions");
+      assert.equal(all[0], '"Player","Club","Age","Passport","Positions","Level","Manager","Payment","Issues","Video","Partners"', "Active's default columns (Manager since issue #356), no Status and no Actions");
       assert.ok(all.some(row => row.startsWith(`"Ana, ""the wall""\nSilva"`)), "the name stays one cell");
       assert.ok(!all.join("").includes("@example.test"), "no email in the file");
 
@@ -176,7 +190,7 @@ test("POST /api/players/export and /copy: the whole filtered set ignoring page a
       assert.equal(copied.status, 200);
       const one = await copied.json() as { text: string; count: number; skipped: number };
       assert.deepEqual({ count: one.count, skipped: one.skipped }, { count: 1, skipped: 1 });
-      assert.equal(one.text, "Player c001\n- CV - https://cv.test/c001\n- Video - n/a\n- TM - n/a");
+      assert.equal(one.text, "Player c001\n- CV - https://cv.test/c001\n- Video - n/a\n- TM - n/a\n- Issues - Date of birth missing; Level not set", "issue #356: the block ends with the issues");
       const every = await (await post(copyRoute, "/api/players/copy", { query: "tab=all&page=5" }, admin)).json() as { count: number; skipped: number };
       assert.deepEqual(every, { ...every, count: 120, skipped: 0 });
 
@@ -194,7 +208,7 @@ test("POST /api/players/export and /copy: the whole filtered set ignoring page a
       // One audit event per export, with counts only.
       const events = await database.prepare("SELECT metadata_json FROM audit_events WHERE action = 'players.exported' ORDER BY rowid").all<{ metadata_json: string }>();
       assert.equal(events.results.length, 4);
-      assert.deepEqual(JSON.parse(events.results[2].metadata_json), { rows: "3", skipped: "2", scope: "selected", tab: "active", columns: "name,age,passport,positions,level,payment,issues,video,partners" });
+      assert.deepEqual(JSON.parse(events.results[2].metadata_json), { rows: "3", skipped: "2", scope: "selected", tab: "active", columns: "name,age,passport,positions,level,manager,payment,issues,video,partners" });
     });
   } finally { await proxy.dispose(); }
 });

@@ -21,13 +21,17 @@ export const changeStatement = (database: D1Database, actorId: string, contactId
 
 /** The player's edits and syncs, newest first, with the actor's name (or email). */
 export async function playerChanges(database: D1Database, contactId: string): Promise<PlayerChange[]> {
-  const { results } = await database.prepare(`SELECT e.id, e.action, e.metadata_json, e.created_at, a.name AS actor_name, a.email AS actor_email FROM audit_events e LEFT JOIN account a ON a.id = e.actor_user_id
-      WHERE e.action IN ('player.edited', 'player.synced') AND json_valid(e.metadata_json) AND json_extract(e.metadata_json, '$.contactId') = ? ORDER BY e.created_at DESC, e.rowid DESC`)
-    .bind(contactId).all<{ id: string; action: string; metadata_json: string; created_at: string; actor_name: string | null; actor_email: string | null }>();
+  // Issue #356: Manager changes too, with the new manager's current name (or email).
+  const { results } = await database.prepare(`SELECT e.id, e.action, e.metadata_json, e.created_at, a.name AS actor_name, a.email AS actor_email, COALESCE(NULLIF(trim(m.name), ''), m.email) AS manager_name
+      FROM audit_events e LEFT JOIN account a ON a.id = e.actor_user_id LEFT JOIN account m ON m.id = json_extract(e.metadata_json, '$.to')
+      WHERE e.action IN ('player.edited', 'player.synced', 'player.manager_set') AND json_valid(e.metadata_json) AND json_extract(e.metadata_json, '$.contactId') = ? ORDER BY e.created_at DESC, e.rowid DESC`)
+    .bind(contactId).all<{ id: string; action: string; metadata_json: string; created_at: string; actor_name: string | null; actor_email: string | null; manager_name: string | null }>();
   return results.map(row => {
-    const fields = (JSON.parse(row.metadata_json) as { fields?: unknown }).fields;
-    return { id: row.id, at: row.created_at.includes("T") ? row.created_at : `${row.created_at.replace(" ", "T")}Z`, action: row.action === "player.synced" ? "synced" : "edited",
-      actorName: row.actor_name?.trim() || row.actor_email || null, fields: Array.isArray(fields) ? fields.map(String) : [] };
+    const meta = JSON.parse(row.metadata_json) as { fields?: unknown; to?: unknown }, fields = meta.fields;
+    const action = row.action === "player.synced" ? "synced" : row.action === "player.manager_set" ? "manager" : "edited";
+    return { id: row.id, at: row.created_at.includes("T") ? row.created_at : `${row.created_at.replace(" ", "T")}Z`, action,
+      actorName: row.actor_name?.trim() || row.actor_email || null, fields: Array.isArray(fields) ? fields.map(String) : [],
+      ...(action === "manager" ? { manager: meta.to ? row.manager_name || "another account" : null } : {}) };
   });
 }
 

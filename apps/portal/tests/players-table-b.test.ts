@@ -14,7 +14,8 @@ import { columnsValue, defaultColumns, parseColumns, visibleColumns } from "../s
 import { rowToPlayer } from "../src/server/players-store";
 import { flow1State, flow2Plan, flow2State, videoStateOf } from "../src/server/player-list-extras";
 import type { LedgerLine } from "../src/lib/payments";
-import { PlayerCard, playerColumns } from "../src/components/players-page";
+import { issueItems, PlayerCard, playerColumns } from "../src/components/players-page";
+import { IssuesList } from "@fxp/design-system";
 import type { PlayerMenuHandlers } from "../src/components/players-page";
 import { openPortalDb, carryOverPasswords } from "./portal-db";
 
@@ -179,21 +180,40 @@ test("positions: the main position solid, secondary muted; an unknown split show
   assert.equal(cell("positions", base({ positions: [] })), '<span class="muted">—</span>');
 });
 
-test("level, video, player ID, YouTube and Issues cells; a missing value is the dash; Issues is the dash until the owner confirms (decision 6)", () => {
-  assert.match(cell("level", base({ level: "Low pro" })), /fxp-status--info">Low pro/);
-  assert.equal(cell("level", base()), '<span class="muted">—</span>');
-  assert.match(cell("video", base({ video: "Broken" })), /fxp-status--danger">Broken/);
+test("level, video, player ID, YouTube, Issues and Manager cells; a missing value is the dash (issue #356: Issues and Manager are built)", () => {
+  assert.match(cell("level", base({ level: "Low pro" })), /ds-tone-chip--gold">Low pro/, "a pro tier is the gold chip");
+  assert.match(cell("level", base({ level: "College or academy" })), /ds-tone-chip--neutral">College or academy/);
+  assert.equal(cell("level", base()), '<span class="muted">\u2014</span>');
+  assert.match(cell("video", base({ video: "Broken" })), /ds-tone-chip--danger">Broken/);
+  assert.match(cell("video", base({ video: "In progress" })), /ds-tone-chip--warning">In progress/);
   assert.equal(cell("video", base({ video: "None" })), '<span class="muted">None</span>');
-  assert.equal(cell("video", base()), '<span class="muted">—</span>', "no lookup (a registration, or it failed)");
+  assert.equal(cell("video", base()), '<span class="muted">\u2014</span>', "no lookup (a registration, or it failed)");
   assert.equal(cell("playerId", base({ playerNumber: 42 })), "00042");
   assert.match(cell("youtube", base({ youtubeUrl: "https://www.youtube.com/watch?v=x" })), /href="https:\/\/www.youtube.com\/watch\?v=x" target="_blank" rel="noopener noreferrer"/);
-  assert.equal(cell("issues", base()), '<span class="muted">—</span>');
+  // Issues: the dash with none (or a failed lookup), an amber count for data gaps, a red "N critical" with any critical item.
+  assert.equal(cell("issues", base()), '<span class="muted">\u2014</span>');
+  assert.equal(cell("issues", base({ issues: { issues: [], critical: [] } })), '<span class="muted">\u2014</span>');
+  const gaps = { issues: [{ code: "dob_missing", label: "Date of birth missing", href: "/players/c1?edit=1" }, { code: "level_missing", label: "Level not set", href: "/players/c1?edit=1" }], critical: [] } as Player["issues"];
+  assert.match(cell("issues", base({ issues: gaps })), /ds-tone-chip--mono ds-tone-chip--warning" aria-label="Issues for Ada Lovelace: 2 issues"[^>]*>2<\/button>/);
+  const critical = { ...gaps!, critical: [{ code: "video_broken", label: "Video broken: files missing", href: "/players/c1?tab=video" }] } as Player["issues"];
+  assert.match(cell("issues", base({ issues: critical })), /ds-tone-chip--danger" aria-label="Issues for Ada Lovelace: 1 critical issue, 2 more"[^>]*>1 critical<\/button>/);
+  // The popover's links: critical first, each to its fix.
+  assert.deepEqual(issueItems(critical).map(item => [item.href, !!item.critical]), [["/players/c1?tab=video", true], ["/players/c1?edit=1", false], ["/players/c1?edit=1", false]]);
+  const list = renderToStaticMarkup(React.createElement(IssuesList, { items: issueItems(critical) }));
+  assert.match(list, /Critical<\/span><a href="\/players\/c1\?tab=video">Video broken: files missing/);
+  // Manager: the name, a muted None, and the dash on a registration (no manager before approval).
+  assert.equal(cell("manager", base({ manager: { id: "acc-1", name: "Jaden M" } })), '<span class="players-manager">Jaden M</span>');
+  assert.equal(cell("manager", base({ manager: null })), '<span class="muted">None</span>');
+  assert.equal(cell("manager", base({ registration: { status: "funds_received", submittedAt: "" } })), '<span class="muted">\u2014</span>');
   assert.match(cell("name", base({ club: "FC Test" })), /<a class="player-name-link" href="\/players\/c1">Ada Lovelace<\/a><small class="muted">FC Test<\/small>/, "the club under the name");
 });
 
 test("a player card shows the name, status, the facts and the Actions menu", () => {
-  const html = renderToStaticMarkup(React.createElement(PlayerCard, { row: base({ playerNumber: 7, level: "Semi pro", video: "OK", payment: { plan: "Full", state: "Paid in full" } }), handlers }));
-  for (const text of ["Ada Lovelace", "ID 00007", ">Active<", ">Age<", ">Passport<", ">Positions<", ">Level<", "Semi pro", ">Payment<", "Paid in full", ">Issues<", ">Video<", 'aria-label="Actions for Ada Lovelace"']) assert.ok(html.includes(text), text);
+  const html = renderToStaticMarkup(React.createElement(PlayerCard, { row: base({ playerNumber: 7, level: "Semi pro", video: "OK", payment: { plan: "Full", state: "Paid in full" }, manager: null }), handlers }));
+  for (const text of ["Ada Lovelace", "ID 00007", ">Active<", ">Age<", ">Passport<", ">Positions<", ">Level<", "Semi pro", ">Manager<", ">None<", ">Payment<", "Paid in full", ">Issues<", ">Video<", 'aria-label="Actions for Ada Lovelace"']) assert.ok(html.includes(text), text);
+  // Issue #356: the card shows the same Issues cell as the table.
+  const flagged = renderToStaticMarkup(React.createElement(PlayerCard, { row: base({ manager: null, issues: { issues: [], critical: [{ code: "payment_overdue", label: "Payment overdue", href: "/players/c1?tab=payments" }] } }), handlers }));
+  assert.match(flagged, />1 critical<\/button>/);
 });
 
 // ---------- The route: page lookups for payment, video, number, YouTube and the plan's level ----------

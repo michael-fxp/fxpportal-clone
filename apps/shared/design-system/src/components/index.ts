@@ -104,3 +104,6 @@ export * from "./chip-toggle-group";
 export * from "./position-chips";
 export * from "./column-picker";
 export * from "./selectable-card-list";
+// Issue #356: the chip tone set, the Issues chip and popover, the Needs Attention button, and the popover itself (Radix, themed) for app pieces that need one.
+export * from "./tone-chip";
+export { Popover, PopoverTrigger, PopoverContent, PopoverAnchor } from "./ui/popover";

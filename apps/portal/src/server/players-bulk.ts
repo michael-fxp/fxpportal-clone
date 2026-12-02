@@ -5,6 +5,7 @@ import type { PlayerQuery } from "@/lib/player-query";
 import { getAuth } from "./auth";
 import { db } from "./db";
 import { isSeeded, MAX_SELECTED_IDS } from "./players-store";
+import { envValue } from "./runtime-env";
 import { requireSameOrigin } from "./security";
 
 /**
@@ -29,4 +30,9 @@ export async function bulkRequest(request: Request): Promise<BulkRequest> {
   const database = await db();
   if (!(await isSeeded(database))) throw Response.json({ error: "Players is not seeded yet." }, { status: 409 });
   return { actorId: current.user.id, database, query: parsePlayerQuery(input.data.query.replace(/^\?/, "")), ids: input.data.ids ? [...new Set(input.data.ids)] : undefined };
+}
+
+/** Issue #356: the business time zone of the onboard-by rule (BUSINESS_TIME_ZONE, else Asia/Manila). */
+export async function businessZone(): Promise<string> {
+  return (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila";
 }

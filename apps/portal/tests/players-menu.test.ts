@@ -106,7 +106,7 @@ test("workflow items start their action for this player", () => {
 
 test("the table has the default columns and one Actions column holding a menu labelled with the player's name (issue #153 PR B)", () => {
   const columns = playerColumns("active", recorder().handlers);
-  assert.deepEqual(columns.map(column => column.header), ["Player", "Age", "Passport", "Positions", "Level", "Payment", "Issues", "Video", "Partners", "Actions"]);
+  assert.deepEqual(columns.map(column => column.header), ["Player", "Age", "Passport", "Positions", "Level", "Manager", "Payment", "Issues", "Video", "Partners", "Actions"], "issue #356 adds Manager after Level");
   const markup = renderToStaticMarkup(columns[columns.length - 1].render(player) as never);
   assert.match(markup, /aria-label="Actions for Ada Lovelace"/);
   assert.match(markup, /aria-haspopup="menu"/);
@@ -146,9 +146,10 @@ test("the player name links to the detail page in the same tab; a paused player 
 
 const headers = (tab: ViewTab, visible?: Parameters<typeof playerColumns>[2]) => playerColumns(tab, recorder().handlers, visible).map(column => column.header);
 
-test("each tab has its own default columns: Status on All and Onboarding, Partners on all but Onboarding; Window, Player ID and YouTube only in the picker (issue #153)", () => {
-  const base = ["Player", "Age", "Passport", "Positions", "Level", "Payment", "Issues", "Video", "Partners", "Actions"];
-  for (const tab of ["active", "completed", "paused"] as const) assert.deepEqual(headers(tab), base, tab);
+test("each tab has its own default columns: Status on All and Onboarding, Partners on all but Onboarding, Manager on All, Active and Onboarding (issue #356); Window, Player ID and YouTube only in the picker (issue #153)", () => {
+  const base = ["Player", "Age", "Passport", "Positions", "Level", "Manager", "Payment", "Issues", "Video", "Partners", "Actions"];
+  assert.deepEqual(headers("active"), base, "active");
+  for (const tab of ["completed", "paused"] as const) assert.deepEqual(headers(tab), base.filter(header => header !== "Manager"), tab);
   assert.deepEqual(headers("all"), ["Player", "Status", ...base.slice(1)], "All adds Status after the player");
   assert.deepEqual(headers("onboarding"), ["Player", "Status", ...base.slice(1).filter(header => header !== "Partners")], "Onboarding has Status and no Partners");
   for (const tab of ["all", "active", "completed", "paused", "onboarding"] as const) assert.equal(TAB_COLUMNS[tab].length, headers(tab).length, tab);
@@ -162,8 +163,9 @@ test("a chosen column list keeps the registry's order (the picker cannot reorder
 test("the Payment cell shows the plan and its state badge; no plan and no state show the dash (issue #153 payment state rules)", () => {
   const column = playerColumns("active", recorder().handlers).find(column => column.header === "Payment")!;
   const cell = (payment: Player["payment"]) => renderToStaticMarkup(React.createElement(React.Fragment, null, column.render({ ...player, payment })));
-  assert.match(cell({ plan: "Custom", state: "Overdue" }), /<span>Custom<\/span><span class="fxp-status fxp-status--danger">Overdue<\/span>/);
-  assert.match(cell({ plan: "Full (card)", state: "Paid in full" }), /Full \(card\).*fxp-status--success">Paid in full/);
+  // Issue #356: the state is a chip of the design system's tone set.
+  assert.match(cell({ plan: "Custom", state: "Overdue" }), /<span>Custom<\/span><span class="ds-tone-chip ds-tone-chip--danger">Overdue<\/span>/);
+  assert.match(cell({ plan: "Full (card)", state: "Paid in full" }), /Full \(card\).*ds-tone-chip--success">Paid in full/);
   assert.equal(cell({ plan: "Split" }), '<span class="players-payment"><span>Split</span></span>', "a failed lookup: GHL's plan, no state");
   assert.equal(cell(undefined), '<span class="muted">—</span>');
   assert.equal(cell({ plan: "" }), '<span class="muted">—</span>');
@@ -183,13 +185,14 @@ test("a saved registration on the Onboarding tab opens its Approvals page and it
 
 test("the Status cell shows a registration's status (flow 1 and flow 2) and a contact's D1 status (issue #153)", () => {
   const status = playerColumns("all", recorder().handlers).find(column => column.header === "Status")!;
+  // Issue #356: the tone set of the mockup (Onboarding blue, Completed neutral).
   const html = (target: Player) => renderToStaticMarkup(status.render(target) as never);
-  assert.match(html(saved), /fxp-status--neutral[^>]*>.*Awaiting payment/);
-  assert.match(html({ ...saved, registration: { status: "pending_review", submittedAt: "" } }), /fxp-status--warning[^>]*>.*Pending Approval/);
-  assert.match(html({ ...saved, registration: { status: "changes_requested", submittedAt: "" } }), /fxp-status--info[^>]*>.*Changes requested/);
-  assert.match(html({ ...saved, registration: { status: "proof_uploaded", submittedAt: "" } }), /fxp-status--warning/, "a flow 2 status");
-  for (const [value, tone, label] of [["active", "success", "Active"], ["paused", "warning", "Paused"], ["onboarding", "neutral", "Onboarding"], ["completed", "info", "Completed"]] as const) {
-    assert.match(html({ ...player, status: value }), new RegExp(`fxp-status--${tone}[^>]*>.*${label}<`), value);
+  assert.match(html(saved), /ds-tone-chip--neutral[^>]*>.*Awaiting payment/);
+  assert.match(html({ ...saved, registration: { status: "pending_review", submittedAt: "" } }), /ds-tone-chip--warning[^>]*>.*Pending Approval/);
+  assert.match(html({ ...saved, registration: { status: "changes_requested", submittedAt: "" } }), /ds-tone-chip--info[^>]*>.*Changes requested/);
+  assert.match(html({ ...saved, registration: { status: "proof_uploaded", submittedAt: "" } }), /ds-tone-chip--warning/, "a flow 2 status");
+  for (const [value, tone, label] of [["active", "success", "Active"], ["paused", "warning", "Paused"], ["onboarding", "info", "Onboarding"], ["completed", "neutral", "Completed"]] as const) {
+    assert.match(html({ ...player, status: value }), new RegExp(`ds-tone-chip--${tone}[^>]*>.*${label}<`), value);
   }
   assert.equal(html(player), '<span class="muted">—</span>', "a row with no status shows the dash");
 });

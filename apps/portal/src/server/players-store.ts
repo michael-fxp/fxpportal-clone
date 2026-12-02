@@ -1,12 +1,14 @@
 import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/lib/players";
-import type { Player, PlayerFacets, PlayerTab } from "@/lib/players";
-import { filtersOf, rankOf, sortRows } from "@/lib/player-query";
+import type { PaymentCell, Player, PlayerFacets, PlayerTab } from "@/lib/players";
+import { activeFilterCount, DEFAULT_QUERY, filtersOf, rankOf, sortRows } from "@/lib/player-query";
+import { matchesIssues, playerIssues } from "@/lib/player-issues";
 import { tierOk } from "@/lib/levels";
 import type { PlayerQuery, SortableRow, ViewTab } from "@/lib/player-query";
 import type { PlayerSnapshot } from "@/lib/player-import";
 import { countRegistrations, openRegistrations } from "./onboarding-registrations";
 import { listPartners, partnersByPlayer } from "./partners";
-import { paymentCells, planLevels, videoStateOf, videoStatuses } from "./player-list-extras";
+import { onboardFacts, paidLockedSubmissions, paymentCells, planLevels, videoStateOf, videoStatuses } from "./player-list-extras";
+import type { OnboardFacts } from "./player-list-extras";
 import { playerNumbersFor } from "./player-numbers";
 import { youtubeLinksFor } from "./shortlist";
 
@@ -66,21 +68,33 @@ const snap = (path: string) => `CASE WHEN json_valid(list_json) THEN json_extrac
 const SEARCH = `((first_name || ' ' || last_name) LIKE ?1 ESCAPE '\\' OR last_name LIKE ?1 ESCAPE '\\' OR email LIKE ?1 ESCAPE '\\'
   OR ${snap("$.club")} LIKE ?1 ESCAPE '\\' OR ${snap("$.passportCountry")} LIKE ?1 ESCAPE '\\')`;
 
-type ContactRow = Row & { status: PlayerTab; created_at: string };
+type ContactRow = Row & { status: PlayerTab; created_at: string; manager_account_id: string | null; manager_name: string | null };
 /** Tab counts (issue #153): the whole tab, whatever the search and filters; All is the four tabs together (they do not overlap). */
 export type TabCounts = Record<ViewTab, number>;
 /** Rows of the filtered set by passport region. Rows with no passport (every registration, and contacts with none) are `unknown`, in neither badge. */
 export type RegionCounts = { EU: number; NonEU: number; unknown: number };
-export type PlayerQueryResult = PlayerPage & { counts: TabCounts | null; regionCounts: RegionCounts };
+/** Issue #356: `needsAttention` is the number of players with a critical item over the whole list (All, no search, no filters); null when a lookup failed. */
+export type PlayerQueryResult = PlayerPage & { counts: TabCounts | null; regionCounts: RegionCounts; needsAttention: number | null };
+/**
+ * Issue #356: who is asking (`manager=me` resolves to them) and the clock of the onboard-by rule (BUSINESS_TIME_ZONE and now).
+ * Defaults: no viewer (so `me` matches no row), Asia/Manila and the current time.
+ */
+export type ListContext = { viewerId?: string; zone?: string; nowMs?: number };
 
 /** The contacts of a tab (every tab for All) that match the search, with their D1 status and when they were added. */
 async function contactRows(database: D1Database, tab: ViewTab, q: string): Promise<SortableRow[]> {
   // The search is ?1 when there is one; the status takes the next number. Only the numbers used are bound.
   const binds = [...(q ? [likePattern(q)] : []), ...(tab === "all" ? [] : [tab])];
   const where = [q ? SEARCH : "", tab === "all" ? "" : `status = ?${binds.length}`].filter(Boolean).join(" AND ");
-  const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, status, created_at, list_json FROM player_contacts${where ? ` WHERE ${where}` : ""}`)
+  // Issue #356: the manager's name from `account` (a subquery, so the search's bare column names stay unambiguous). A manager whose account is gone shows by ID.
+  const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, status, created_at, list_json, manager_account_id,
+      (SELECT m.name FROM account m WHERE m.id = player_contacts.manager_account_id) AS manager_name FROM player_contacts${where ? ` WHERE ${where}` : ""}`)
     .bind(...binds).all<ContactRow>();
-  return results.map(row => { const player = { ...rowToPlayer(row), status: row.status }; return { player, added: row.created_at, firstName: row.first_name, lastName: row.last_name, level: rankOf(player) }; });
+  return results.map(row => {
+    const manager = row.manager_account_id ? { id: row.manager_account_id, name: row.manager_name?.trim() || row.manager_account_id } : null;
+    const player = { ...rowToPlayer(row), status: row.status, manager };
+    return { player, added: row.created_at, firstName: row.first_name, lastName: row.last_name, level: rankOf(player) };
+  });
 }
 
 /**
@@ -88,14 +102,18 @@ async function contactRows(database: D1Database, tab: ViewTab, q: string): Promi
  * contacts from `player_contacts`, plus on All and Onboarding the open registrations (flow 1 and flow 2; a registration linked to a listed contact is shown once, as the
  * contact). Then the filters in memory over every row and the sort. `page` and `pageSize` are not read. Partners come from D1 (issue #140) for every row only when the
  * partners filter needs them (`partnered`). A registration lookup failure is logged and leaves the contacts.
+ * Issue #356: payment, video and the issues (`playerIssues`) are worked out for every row of the filtered set before the `issues` filter, the sort and paging, with each
+ * lookup read once per request. `complete` is false when a lookup failed (the rules of that lookup then add nothing), so Needs Attention hides its count.
  */
-async function matchingRows(database: D1Database, query: PlayerQuery, withCounts: boolean) {
+async function matchingRows(database: D1Database, query: PlayerQuery, withCounts: boolean, context: ListContext = {}) {
   const q = query.q.trim(), filters = filtersOf(query);
   const withRegistrations = query.tab === "all" || query.tab === "onboarding";
-  const [contacts, registrations, counts, levels] = await Promise.all([
+  let registrationsOk = true;
+  const [contacts, registrations, counts, levels, managerKnown] = await Promise.all([
     contactRows(database, query.tab, q),
     withRegistrations ? openRegistrations(database, q).catch(() => {
       console.error(JSON.stringify({ event: "players_registrations_lookup_failed" }));
+      registrationsOk = false;
       return [] as SortableRow[];
     }) : Promise.resolve([] as SortableRow[]),
     withCounts ? tabCounts(database) : Promise.resolve(null),
@@ -104,6 +122,10 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
       console.error(JSON.stringify({ event: "players_level_lookup_failed" }));
       return null;
     }),
+    // Issue #356: an account ID that names no account is no filter.
+    query.manager && query.manager !== "none" && query.manager !== "me"
+      ? database.prepare("SELECT 1 AS found FROM account WHERE id = ?").bind(query.manager).first<{ found: number }>().then(row => !!row, () => false)
+      : Promise.resolve(true),
   ]);
   let rows = [...contacts, ...registrations];
   if (levels) rows = rows.map(row => {
@@ -116,7 +138,40 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
     rows = rows.map((row, index) => ({ ...row, player: players[index] }));
   }
   if (hasAdvanced(filters)) rows = rows.filter(row => matchesAdvanced(row.player, filters));
-  return { rows: sortRows(rows, query.sort, query.dir).map(row => row.player), counts, partnered };
+  const manager = managerKnown ? query.manager : "";
+  if (manager) rows = rows.filter(row => !row.player.registration && (manager === "none" ? !row.player.manager : row.player.manager?.id === (manager === "me" ? context.viewerId : manager)));
+  const facts = await listFacts(database, rows.map(row => row.player), context);
+  rows = rows.map(row => ({ ...row, player: withFacts(row.player, facts) }));
+  if (query.issues) rows = rows.filter(row => matchesIssues(row.player.issues, query.issues));
+  return { rows: sortRows(rows, query.sort, query.dir).map(row => row.player), counts, partnered, complete: facts.complete && registrationsOk };
+}
+
+type ListFacts = { payments: Record<string, PaymentCell> | null; videos: Record<string, string> | null; locked: Set<string> | null; onboard: OnboardFacts | null; complete: boolean };
+
+/** Issue #356: the D1 facts the Payment and Video columns and the critical rules read, for every row at once. Each failure is logged and leaves that fact out. */
+async function listFacts(database: D1Database, players: readonly Player[], context: ListContext): Promise<ListFacts> {
+  if (!players.length) return { payments: {}, videos: {}, locked: new Set(), onboard: { submissions: new Map(), contacts: new Map() }, complete: true };
+  const failed = (event: string) => () => { console.error(JSON.stringify({ event })); return null; };
+  const nowMs = context.nowMs ?? Date.now(), contacts = players.filter(player => !player.registration).map(player => player.id);
+  const [payments, videos, critical] = await Promise.all([
+    paymentCells(database, players, nowMs).catch(failed("players_payment_lookup_failed")),
+    videoStatuses(database, contacts).catch(failed("players_video_lookup_failed")),
+    // The paid-but-locked and onboard-by rules: one lookup, one log line when it fails.
+    Promise.all([paidLockedSubmissions(database), onboardFacts(database, context.zone || "Asia/Manila", nowMs)]).catch(failed("players_issues_lookup_failed")),
+  ]);
+  return { payments, videos, locked: critical?.[0] ?? null, onboard: critical?.[1] ?? null, complete: !!(payments && videos && critical) };
+}
+
+const GHL_PLAN = { full: "Full", split: "Split", custom: "Custom", "": "" } as const;
+/** A row with its payment, video and issues. A failed payment lookup keeps GHL's plan with no state; a failed video lookup leaves the video unset (the dash). */
+function withFacts(row: Player, facts: ListFacts): Player {
+  const payment = facts.payments?.[row.id] ?? { plan: GHL_PLAN[row.paymentPlan] };
+  const plan = payment.plan === "Full" || payment.plan === "Full (card)" ? "full" : payment.plan === "Split" ? "split" : payment.plan === "Custom" ? "custom" : "";
+  const video = !row.registration && facts.videos ? videoStateOf(facts.videos[row.id], row.videoUrl) : undefined;
+  const onboard = row.registration ? { submissionId: row.id, overdue: facts.onboard?.submissions.get(row.id) ?? false } : facts.onboard?.contacts.get(row.id);
+  const player: Player = { ...row, payment, paymentPlan: plan, ...(video ? { video } : {}) };
+  const issues = playerIssues({ player, facts: { paidLocked: !!row.registration && !!facts.locked?.has(row.id), onboardByPassed: !!onboard?.overdue, submissionId: onboard?.submissionId ?? null } });
+  return { ...player, issues };
 }
 
 /** The players' partners from D1 (issue #140) when the filter step has not read them already; registrations keep theirs (none). */
@@ -130,15 +185,26 @@ async function contactsWithPartners(database: D1Database, players: Player[]): Pr
  * One page of the Players list (issue #153, plan 0115 PR A): the filtered set (`matchingRows`), its region counts, and the page (a page past the end gives the last page).
  * Tab counts ignore the search and filters; region counts are over the filtered set.
  */
-export async function queryPlayers(database: D1Database, query: PlayerQuery): Promise<PlayerQueryResult> {
+export async function queryPlayers(database: D1Database, query: PlayerQuery, context: ListContext = {}): Promise<PlayerQueryResult> {
   const pageSize = Math.min(100, Math.max(1, query.pageSize));
-  const { rows, counts, partnered } = await matchingRows(database, query, true);
+  const { rows, counts, partnered, complete } = await matchingRows(database, query, true, context);
   const regionCounts: RegionCounts = { EU: 0, NonEU: 0, unknown: 0 };
   for (const player of rows) regionCounts[player.passportRegion === "EU" ? "EU" : player.passportRegion === "Non-EU" ? "NonEU" : "unknown"]++;
   const total = rows.length, pages = Math.max(1, Math.ceil(total / pageSize)), page = Math.min(Math.max(1, query.page), pages);
   const shown = rows.slice((page - 1) * pageSize, page * pageSize);
   const contactsShown = partnered ? shown : await contactsWithPartners(database, shown);
-  return { rows: await withPageExtras(database, contactsShown), total, page, pageSize, counts, regionCounts };
+  return { rows: await withPageExtras(database, contactsShown, { listed: true }), total, page, pageSize, counts, regionCounts, needsAttention: await needsAttention(database, query, rows, complete, context) };
+}
+
+/**
+ * Issue #356: players with at least one critical item over the whole list (tab All, no search, no filters), whatever the page shows. The page's own rows are that list
+ * when it is All with no filter; otherwise the whole list is read once more. Null when a lookup failed (including a registration lookup), so the button never shows a wrong number.
+ */
+async function needsAttention(database: D1Database, query: PlayerQuery, rows: readonly Player[], complete: boolean, context: ListContext): Promise<number | null> {
+  // A lookup that failed for this request hides the count; the whole list is not read again.
+  if (!complete) return null;
+  const whole = query.tab === "all" && activeFilterCount(query) === 0 ? { rows, complete } : await matchingRows(database, DEFAULT_QUERY, false, context);
+  return whole.complete ? whole.rows.filter(player => (player.issues?.critical.length ?? 0) > 0).length : null;
 }
 
 /** The most ids Export and Copy take (issue #153): a longer list is refused (400) before any lookup. */
@@ -152,8 +218,8 @@ export type SelectedPlayers = { players: Player[]; skipped: number };
  * or with `ids` only the ids that are in that set. Ids outside it (another tab, a filter that no longer matches, an unknown id) are dropped and counted in `skipped`;
  * a repeated id counts once. The page-only columns (payment, video, player number, YouTube) are read in batches of 100; Copy (`extras: false`) needs none of them.
  */
-export async function selectedPlayers(database: D1Database, query: PlayerQuery, ids?: readonly string[], { extras = true } = {}): Promise<SelectedPlayers> {
-  const { rows, partnered } = await matchingRows(database, query, false);
+export async function selectedPlayers(database: D1Database, query: PlayerQuery, ids?: readonly string[], { extras = true, ...context }: { extras?: boolean } & ListContext = {}): Promise<SelectedPlayers> {
+  const { rows, partnered } = await matchingRows(database, query, false, context);
   let picked = rows, skipped = 0;
   if (ids) {
     const wanted = new Set(ids), inSet = new Set(rows.map(player => player.id));
@@ -164,7 +230,7 @@ export async function selectedPlayers(database: D1Database, query: PlayerQuery, 
   const out: Player[] = [];
   for (let start = 0; start < picked.length; start += EXTRAS_BATCH) {
     const batch = picked.slice(start, start + EXTRAS_BATCH);
-    out.push(...await withPageExtras(database, partnered ? batch : await contactsWithPartners(database, batch)));
+    out.push(...await withPageExtras(database, partnered ? batch : await contactsWithPartners(database, batch), { listed: true }));
   }
   return { players: out, skipped };
 }
@@ -172,20 +238,21 @@ export async function selectedPlayers(database: D1Database, query: PlayerQuery, 
 /**
  * The page's rows with the columns read for the page only (issue #153 PR B): payment, video, player number (#297) and YouTube link. Each lookup that fails is logged
  * and hides that column's value only: the payment plan then stays GHL's with no state, the video shows the dash.
+ * Issue #356: rows from the list (`listed`) already carry payment and video (read for the whole filtered set), so only the number and YouTube link are read here.
  */
-export async function withPageExtras(database: D1Database, rows: Player[]): Promise<Player[]> {
+export async function withPageExtras(database: D1Database, rows: Player[], { listed = false } = {}): Promise<Player[]> {
   if (!rows.length) return rows;
   const contacts = rows.filter(row => !row.registration).map(row => row.id);
   const failed = (event: string) => () => { console.error(JSON.stringify({ event })); return null; };
   const [payments, videos, numbers, youtube] = await Promise.all([
-    paymentCells(database, rows).catch(failed("players_payment_lookup_failed")),
-    videoStatuses(database, contacts).catch(failed("players_video_lookup_failed")),
+    listed ? Promise.resolve(null) : paymentCells(database, rows).catch(failed("players_payment_lookup_failed")),
+    listed ? Promise.resolve(null) : videoStatuses(database, contacts).catch(failed("players_video_lookup_failed")),
     playerNumbersFor(database, contacts).catch(failed("players_number_lookup_failed")),
     youtubeLinksFor(database, contacts).catch(failed("players_youtube_lookup_failed")),
   ]);
-  const GHL = { full: "Full", split: "Split", custom: "Custom", "": "" } as const;
   return rows.map(row => {
-    const payment = payments?.[row.id] ?? { plan: GHL[row.paymentPlan] };
+    if (listed) return row.registration ? row : { ...row, playerNumber: numbers?.[row.id]?.playerNumber ?? null, youtubeUrl: youtube?.[row.id] ?? "" };
+    const payment = payments?.[row.id] ?? { plan: GHL_PLAN[row.paymentPlan] };
     const plan = payment.plan === "Full" || payment.plan === "Full (card)" ? "full" : payment.plan === "Split" ? "split" : payment.plan === "Custom" ? "custom" : "";
     return {
       ...row, payment, paymentPlan: plan,

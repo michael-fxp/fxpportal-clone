@@ -22,6 +22,10 @@
 .players-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 20px}
 .players-head__eyebrow{margin:0 0 2px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
 .players-head h1{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em}
+/* Issue #356: the role line under the title, and the Manager cell and card. */
+.players-head__role{margin:4px 0 0;font-size:14px;line-height:1.4}
+.players-manager{white-space:nowrap}
+.player-manager-card{display:grid;gap:8px;justify-items:start}.player-manager-card__value{margin:0;font-weight:600}
 .players-head__tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .players-head__tools .btn{text-decoration:none}
 .players-head__search{width:280px;max-width:100%}

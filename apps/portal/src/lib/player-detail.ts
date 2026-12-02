@@ -1,4 +1,5 @@
 import type { ActivityType } from "./activity-log";
+import { managerTitle } from "./manager-title";
 import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
 import { phoneCountries } from "@fxp/design-system/phone";
@@ -139,12 +140,13 @@ export type ActivityInput = {
   /** Admin only: edits saved in the Edit player modal and Sync with GHL clicks (audit_events), with who did them. Never in the player's own view. */
   changes?: readonly PlayerChange[];
 };
-/** One `player.edited` or `player.synced` audit row: `fields` are the labels of the edited details. */
-export type PlayerChange = { id: string; at: string; action: "edited" | "synced"; actorName: string | null; fields: readonly string[] };
+/** One `player.edited`, `player.synced` or (issue #356) `player.manager_set` audit row: `fields` are the labels of the edited details; `manager` the new manager's name, null when cleared. */
+export type PlayerChange = { id: string; at: string; action: "edited" | "synced" | "manager"; actorName: string | null; fields: readonly string[]; manager?: string | null };
 
 /** The activity title of an edit or a sync, with who did it. */
-export function changeTitle(change: Pick<PlayerChange, "action" | "actorName" | "fields">): string {
+export function changeTitle(change: Pick<PlayerChange, "action" | "actorName" | "fields" | "manager">): string {
   const by = change.actorName ? ` by ${change.actorName}` : "";
+  if (change.action === "manager") return `${managerTitle(change.manager ?? null)}${by}`;
   return change.action === "synced" ? `Synced with GHL${by}` : `Edited player details${change.fields.length ? `: ${change.fields.join(", ")}` : ""}${by}`;
 }
 /** `type` is the Activity tab's filter (issue #275); `actor` who did it, where known and not already in the title; `href` the related page. */

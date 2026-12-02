@@ -5,6 +5,7 @@ import type { InstallmentRow, LedgerLine } from "@/lib/payments";
 import type { PaymentCell, PaymentPlanLabel, PaymentState, Player, VideoState } from "@/lib/players";
 import { dueOf, hasSecondPayment, recordedMinor, scheduleOf } from "./payment-flow";
 import type { PaymentPart, PlanRow } from "./payment-flow";
+import { onboardStateOf } from "./onboard-by";
 
 /**
  * The Players list columns that come from D1 beyond the snapshot (issue #153, plan 0115 PR B): the playing level of the newest linked plan, the payment plan and state
@@ -140,4 +141,35 @@ export async function videoStatuses(database: D1Database, contactIds: readonly s
   const out: Record<string, string> = {};
   for (const row of results) out[row.ghl_contact_id] ??= row.status;
   return out;
+}
+
+/**
+ * Issue #356, critical rule `paid_locked` (the #355 state): new-flow registrations with funds received (`payment_plans.funds_received_at` set or status `funds_received`) and
+ * no GHL contact yet. Read for every row once per request. A failure throws (the caller logs it and the rule adds nothing).
+ */
+export async function paidLockedSubmissions(database: D1Database): Promise<Set<string>> {
+  const { results } = await database.prepare(`SELECT s.id FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
+    WHERE s.flow_version = 2 AND s.ghl_contact_id IS NULL AND (p.funds_received_at IS NOT NULL OR s.status = 'funds_received') AND ${NOT_SUPERSEDED}`).all<{ id: string }>();
+  return new Set(results.map(row => row.id));
+}
+
+/** The onboard-by state per row: a registration's own (by submission ID) and a contact's newest new-flow registration (by GHL contact ID). */
+export type OnboardFacts = { submissions: Map<string, boolean>; contacts: Map<string, { submissionId: string; overdue: boolean }> };
+
+/**
+ * Issue #356, critical rule `onboard_by_passed`: `onboardingOverdue()` for each new-flow registration that is not superseded, worked out as `onboardStateOf` does
+ * (paid = Funds received, complete = the profile went live, today in the offer's zone). A contact uses its newest one. A failure throws.
+ */
+export async function onboardFacts(database: D1Database, zone: string, nowMs: number): Promise<OnboardFacts> {
+  const { results } = await database.prepare(`SELECT s.id, s.ghl_contact_id, s.status, p.offer_expires_on, p.offer_zone, x.profile_live_at FROM onboarding_submissions s
+    JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN payment_plan_extras x ON x.submission_id = s.id
+    WHERE s.flow_version = 2 AND ${NOT_SUPERSEDED} ORDER BY s.submitted_at DESC, s.rowid DESC`)
+    .all<{ id: string; ghl_contact_id: string | null; status: string; offer_expires_on: string | null; offer_zone: string | null; profile_live_at: string | null }>();
+  const submissions = new Map<string, boolean>(), contacts = new Map<string, { submissionId: string; overdue: boolean }>();
+  for (const row of results) {
+    const overdue = onboardStateOf(row, zone, nowMs).overdue;
+    submissions.set(row.id, overdue);
+    if (row.ghl_contact_id && !contacts.has(row.ghl_contact_id)) contacts.set(row.ghl_contact_id, { submissionId: row.id, overdue });
+  }
+  return { submissions, contacts };
 }

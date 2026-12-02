@@ -6,6 +6,8 @@ import { LEVEL_TIERS } from "@/lib/levels";
 import type { LevelTier } from "@/lib/levels";
 import { activeFilterCount, AGE_BANDS, ageRange, moreFilterCount, POSITION_NAMES } from "@/lib/player-query";
 import type { PlayerQuery, Region } from "@/lib/player-query";
+import type { IssuesFilter } from "@/lib/player-issues";
+import type { PlayerManager } from "@/lib/players";
 
 type Facets = { countries: string[]; partners: string[]; preferred: string[] };
 const LEVELS = [{ value: "", label: "Any level" }, ...LEVEL_TIERS.map(tier => ({ value: tier, label: tier }))];
@@ -17,9 +19,10 @@ const REGIONS = [{ value: "all", label: "All" }, { value: "EU", label: "EU" }, {
  * row: passport and preferred countries, partners, Transfermarkt link and club. Every change goes straight to the URL through `onChange`.
  * PR B adds Level to the first row and "Include secondary" after the position chips (positions match the main position only without it). `folded` hides the panel at
  * 700px and under, where the page's Filters button opens it.
+ * Issue #356: More filters adds Issues (any issue, critical) and Manager (None, Me, then each active admin or staff account; `managers` from the page).
  */
-export function PlayerFilterPanel({ id: panelId, folded = false, query, search, onSearch, onChange, onClear }: {
-  id?: string; folded?: boolean; query: PlayerQuery; search: string; onSearch: (value: string) => void;
+export function PlayerFilterPanel({ id: panelId, folded = false, managers = null, query, search, onSearch, onChange, onClear }: {
+  id?: string; folded?: boolean; managers?: readonly PlayerManager[] | null; query: PlayerQuery; search: string; onSearch: (value: string) => void;
   onChange: (change: Partial<PlayerQuery>) => void; onClear: () => void;
 }) {
   const more = moreFilterCount(query), [open, setOpen] = useState(more > 0), id = useId().replaceAll(":", "");
@@ -34,6 +37,10 @@ export function PlayerFilterPanel({ id: panelId, folded = false, query, search, 
   const custom = query.age && !AGE_BANDS.some(band => band.value === query.age) ? ageRange(query.age) : null;
   const ages = [{ value: "", label: "Any age" }, ...AGE_BANDS.map(band => ({ value: band.value, label: band.label })), ...(custom ? [{ value: query.age, label: `Custom (${custom.min} to ${custom.max})` }] : [])];
   const count = activeFilterCount(query);
+  // A manager filter for an account no longer in the list still shows (by ID) so it can be cleared.
+  const known = !query.manager || ["none", "me"].includes(query.manager) || managers?.some(manager => manager.id === query.manager);
+  const managerChoices = [{ value: "", label: "Any manager" }, { value: "none", label: "None" }, { value: "me", label: "Me" },
+    ...(managers ?? []).map(manager => ({ value: manager.id, label: manager.name })), ...(known ? [] : [{ value: query.manager, label: query.manager }])];
 
   return (
     <div className={`players-filters-wrap${folded ? " players-filters-wrap--folded" : ""}`} id={panelId}>
@@ -76,6 +83,12 @@ export function PlayerFilterPanel({ id: panelId, folded = false, query, search, 
         </div>
         <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">Club</span>
           <SegmentedControl label="Club" options={[{ value: "signed", label: "Signed" }, { value: "free_agent", label: "Free agent" }]} value={query.club} onChange={club => onChange({ club })} />
+        </div>
+        <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">Issues</span>
+          <SegmentedControl label="Issues" options={[{ value: "any", label: "Any issue" }, { value: "critical", label: "Critical" }]} value={query.issues} onChange={issues => onChange({ issues: issues as IssuesFilter })} />
+        </div>
+        <div className="players-filters__field"><span className="players-filters__label" id={`${id}-manager`}>Manager</span>
+          <Dropdown aria-labelledby={`${id}-manager`} size="sm" options={managerChoices} value={query.manager} onChange={manager => onChange({ manager })} />
         </div>
         <p className="players-filters__hint"><Icon name="info" size={14} />Saved registrations have no passport, positions, age, club or Transfermarkt link yet, so these filters leave them out.</p>
       </div>

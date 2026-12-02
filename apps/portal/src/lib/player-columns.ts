@@ -1,14 +1,14 @@
 /**
  * The keyed column registry of the Players table (issue #153, plan 0115 PR B): every column's key, header and whether the columns picker may hide it, in table order.
  * Pure, so the URL parser (`cols`), the page and PR C's CSV export share one list. The page maps each key to its cell (`playerColumns` in components/players-page.tsx).
- * Manager has no source in D1 or the mapped GHL fields, so it is not a column (issue #153 PR B brief). Issues shows the dash until the owner confirms the list (decision 6).
+ * Issue #356: Manager comes from `player_contacts.manager_account_id` (migration 0087) and Issues from `playerIssues` (lib/player-issues.ts).
  */
 import type { ViewTab } from "./player-query";
 
-export const PLAYER_COLUMN_KEYS = ["name", "status", "playerId", "age", "passport", "positions", "level", "payment", "issues", "video", "youtube", "partners", "window", "actions"] as const;
+export const PLAYER_COLUMN_KEYS = ["name", "status", "playerId", "age", "passport", "positions", "level", "manager", "payment", "issues", "video", "youtube", "partners", "window", "actions"] as const;
 export type PlayerColumnKey = typeof PLAYER_COLUMN_KEYS[number];
 export const COLUMN_HEADERS: Record<PlayerColumnKey, string> = {
-  name: "Player", status: "Status", playerId: "Player ID", age: "Age", passport: "Passport", positions: "Positions", level: "Level", payment: "Payment",
+  name: "Player", status: "Status", playerId: "Player ID", age: "Age", passport: "Passport", positions: "Positions", level: "Level", manager: "Manager", payment: "Payment",
   issues: "Issues", video: "Video", youtube: "YouTube", partners: "Partners", window: "Window", actions: "Actions",
 };
 /** The checkbox (not a column here), the player and the actions are always shown (AC 9). */
@@ -16,13 +16,15 @@ export const FIXED_COLUMNS: readonly PlayerColumnKey[] = ["name", "actions"];
 export const OPTIONAL_COLUMNS = PLAYER_COLUMN_KEYS.filter(key => !FIXED_COLUMNS.includes(key));
 
 /**
- * The columns a tab shows by default. Partners is shown and Window hidden (decision 4); Player ID and YouTube are in the picker, hidden. Status is on All and Onboarding
+ * The columns a tab shows by default. Partners is shown and Window hidden (decision 4); Manager on All, Active and Onboarding (issue #356); Player ID and YouTube are in the picker, hidden. Status is on All and Onboarding
  * only (every row of another tab has the tab's status). Onboarding has no Partners (issue #140: partners are set on players, not registrations).
  */
 export function defaultColumns(tab: ViewTab): PlayerColumnKey[] {
   const hidden = new Set<PlayerColumnKey>(["playerId", "youtube", "window"]);
   if (tab !== "all" && tab !== "onboarding") hidden.add("status");
   if (tab === "onboarding") hidden.add("partners");
+  // Issue #356: Manager is on by default on All, Active and Onboarding.
+  if (tab === "paused" || tab === "completed") hidden.add("manager");
   return PLAYER_COLUMN_KEYS.filter(key => !hidden.has(key));
 }
 

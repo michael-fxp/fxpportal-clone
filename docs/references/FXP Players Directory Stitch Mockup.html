@@ -1,0 +1,662 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Players Directory (FUTXPERFORM) — FUTXPERFORM</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#6bdd9c',
+        'on-success': '#131313',
+        'gold-surface': '#393123',
+        'gold-text': '#f0ce83',
+        'selected-gold': '#4d3f1d',
+        'chip-amber-bg': '#43341e',
+        'chip-amber-text': '#ffd58a',
+        'chip-red-bg': '#432934',
+        'chip-red-text': '#ffacbc',
+        'chip-green-bg': '#203c30',
+        'chip-green-text': '#91e7b5',
+        'chip-blue-bg': '#26384e',
+        'chip-blue-text': '#a5caff',
+        'chip-invited-bg': '#2e2640',
+        'chip-invited-text': '#c4a4ff',
+        'player-page': '#0a0908',
+        'player-surface': '#121110',
+        'player-raised': '#1a1815',
+        'player-text': '#f3eee5',
+        'player-text-secondary': '#d9d2c6',
+        'player-muted': '#a39b8e',
+        'player-border': '#2a2622',
+        'player-gold': '#c6a05a',
+        'player-focus': '#e3c88f',
+        'player-error': '#ff5b4a',
+        'signin-night': '#091418',
+        'signin-surface': '#0f1e23',
+        'signin-surface-subtle': '#14272d',
+        'signin-text': '#f7f4ec',
+        'signin-gold': '#c9a050',
+        'light-primary': '#cda249',
+        'light-on-primary': '#17191c',
+        'light-primary-container': '#fff4d9',
+        'light-on-primary-container': '#765313',
+        'light-secondary': '#916b1a',
+        'light-on-secondary': '#ffffff',
+        'light-secondary-container': '#fff4d9',
+        'light-on-secondary-container': '#765313',
+        'light-error': '#b42336',
+        'light-on-error': '#ffffff',
+        'light-error-container': '#fff5f5',
+        'light-on-error-container': '#b42336',
+        'light-background': '#f5f6f8',
+        'light-on-background': '#17191c',
+        'light-surface': '#ffffff',
+        'light-surface-container-lowest': '#ffffff',
+        'light-surface-container-low': '#f2f3f6',
+        'light-surface-container': '#f2f3f6',
+        'light-surface-container-high': '#e4e7ec',
+        'light-surface-container-highest': '#d8dfeb',
+        'light-on-surface': '#17191c',
+        'light-on-surface-variant': '#41434a',
+        'light-outline': '#667085',
+        'light-outline-variant': '#d8dfeb',
+        'dark-primary': '#cda249',
+        'dark-on-primary': '#131313',
+        'dark-primary-container': '#393123',
+        'dark-on-primary-container': '#f0ce83',
+        'dark-secondary': '#e1b75f',
+        'dark-on-secondary': '#131313',
+        'dark-secondary-container': '#393123',
+        'dark-on-secondary-container': '#f0ce83',
+        'dark-error': '#ff9ba8',
+        'dark-on-error': '#131313',
+        'dark-error-container': '#352022',
+        'dark-on-error-container': '#ff9ba8',
+        'dark-background': '#131313',
+        'dark-on-background': '#f5f5f5',
+        'dark-surface': '#131313',
+        'dark-surface-container-lowest': '#0f0f0f',
+        'dark-surface-container-low': '#181818',
+        'dark-surface-container': '#1f1f1f',
+        'dark-surface-container-high': '#262626',
+        'dark-surface-container-highest': '#333333',
+        'dark-on-surface': '#f5f5f5',
+        'dark-on-surface-variant': '#d4d4d4',
+        'dark-outline': '#a3a3a3',
+        'dark-outline-variant': '#303030',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '24px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Geist"', 'sans-serif'],
+        'headline': ['"Geist"', 'sans-serif'],
+        'title': ['"Geist"', 'sans-serif'],
+        'body': ['"Geist"', 'sans-serif'],
+        'label': ['"Geist"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['32px', { lineHeight: '40px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="bg-light-background dark:bg-dark-background text-light-on-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Left Navigation Sidebar (FUTXPERFORM Shell) -->
+    <aside class="hidden lg:flex lg:flex-col lg:w-60 shrink-0 min-h-[1024px] bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border-r border-light-outline-variant dark:border-dark-outline-variant justify-between" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-gutter-md p-gutter-md">
+        <!-- Brand Header -->
+        <div class="flex items-center justify-between px-gutter-xs py-gutter-xs">
+          <div class="flex items-center gap-gutter-sm">
+            <div class="px-1.5 py-0.5 rounded-sm border border-dark-primary bg-gold-surface text-gold-text flex items-center justify-center">
+              <span data-design-text-token="label-sm" class="font-headline text-label-sm tracking-wider">FUT</span>
+            </div>
+            <span data-design-text-token="title-md" class="font-headline text-title-md tracking-wide text-light-on-surface dark:text-dark-on-surface">FUTXPERFORM</span>
+          </div>
+          <button type="button" aria-label="Collapse sidebar" class="shrink-0 text-light-outline dark:text-dark-outline hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">keyboard_double_arrow_left</span>
+          </button>
+        </div>
+
+        <!-- Navigation -->
+        <nav aria-label="Main navigation" class="flex flex-col gap-gutter-xs">
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">grid_view</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Dashboard</span>
+          </a>
+
+          <!-- Players Active Group -->
+          <div class="flex flex-col gap-0.5">
+            <a href="#" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant">
+              <span class="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">groups</span>
+              <span data-design-text-token="label-lg" class="text-label-lg">Players</span>
+            </a>
+            <div class="ml-4 pl-3 border-l border-dark-outline-variant flex flex-col gap-0.5 mt-0.5">
+              <a href="#" class="flex items-center gap-gutter-sm px-gutter-xs py-1 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-label-lg text-dark-outline" aria-hidden="true">person_add</span>
+                <span data-design-text-token="body-sm" class="text-body-sm">Onboard Player</span>
+              </a>
+              <a href="#" class="flex items-center justify-between px-gutter-xs py-1 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span class="flex items-center gap-gutter-sm">
+                  <span class="material-symbols-outlined text-label-lg text-dark-outline" aria-hidden="true">check_circle</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm">Approvals</span>
+                </span>
+                <span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-1.5 py-0.5 rounded-full bg-chip-red-bg text-chip-red-text">4</span>
+              </a>
+              <a href="#" class="flex items-center gap-gutter-sm px-gutter-xs py-1 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-label-lg text-dark-outline" aria-hidden="true">payments</span>
+                <span data-design-text-token="body-sm" class="text-body-sm">Payment tasks</span>
+              </a>
+              <a href="#" class="flex items-center gap-gutter-sm px-gutter-xs py-1 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-label-lg text-dark-outline" aria-hidden="true">description</span>
+                <span data-design-text-token="body-sm" class="text-body-sm">CV Review</span>
+              </a>
+              <a href="#" class="flex items-center gap-gutter-sm px-gutter-xs py-1 rounded text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-label-lg text-dark-outline" aria-hidden="true">videocam</span>
+                <span data-design-text-token="body-sm" class="text-body-sm">Videos</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="my-1 border-t border-dark-outline-variant"></div>
+
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">content_cut</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Editing</span>
+          </a>
+          <a href="#" class="flex items-center justify-between px-gutter-sm py-1.5 rounded text-dark-outline hover:bg-dark-surface-container transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">photo_library</span>
+              <span data-design-text-token="label-lg" class="text-label-lg">Assets</span>
+            </span>
+            <span data-design-text-token="label-sm" class="text-label-sm uppercase text-dark-outline">Soon</span>
+          </a>
+          <a href="#" class="flex items-center justify-between px-gutter-sm py-1.5 rounded text-dark-outline hover:bg-dark-surface-container transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">inbox</span>
+              <span data-design-text-token="label-lg" class="text-label-lg">Requests</span>
+            </span>
+            <span data-design-text-token="label-sm" class="text-label-sm uppercase text-dark-outline">Soon</span>
+          </a>
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">handshake</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Partners</span>
+          </a>
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">chat_bubble_outline</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Messages</span>
+          </a>
+
+          <div class="my-1 border-t border-dark-outline-variant"></div>
+
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">bar_chart</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Opportunities log</span>
+          </a>
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">fact_check</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Check-ins</span>
+          </a>
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">emoji_events</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Results</span>
+          </a>
+
+          <div class="my-1 border-t border-dark-outline-variant"></div>
+
+          <a href="#" class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-outline" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Settings</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Sidebar User Card -->
+      <div class="p-gutter-md border-t border-dark-outline-variant">
+        <div class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded bg-dark-surface-container border border-dark-outline-variant">
+          <div class="w-8 h-8 rounded-full bg-gold-surface border border-dark-primary text-gold-text flex items-center justify-center shrink-0">
+            <span data-design-text-token="label-md" class="text-label-md">CP</span>
+          </div>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-md" class="text-label-md text-dark-on-surface">Christian P</span>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Admin</span>
+              <span data-design-text-token="label-sm" class="text-label-sm px-1.5 py-0.2 rounded-sm bg-chip-blue-bg text-chip-blue-text">Approver</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <!-- Top Bar (No Tabs) -->
+      <header class="w-full bg-dark-surface-container-lowest border-b border-dark-outline-variant px-gutter-lg py-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+          <nav aria-label="Breadcrumb" class="flex items-center gap-gutter-sm">
+            <a href="#" data-design-text-token="body-sm" class="text-body-sm text-dark-outline hover:text-dark-on-surface transition-colors">Dashboard</a>
+            <span class="text-dark-outline" aria-hidden="true">/</span>
+            <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Players</span>
+          </nav>
+
+          <!-- Global Search + Needs Attention -->
+          <div class="flex items-center gap-gutter-sm">
+            <label class="relative hidden sm:flex items-center w-52">
+              <span class="sr-only text-label-md" data-design-text-token="label-md">Quick search players</span>
+              <input type="search" placeholder="Search players ( / )" class="w-full px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant text-body-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+            </label>
+            <button type="button" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface hover:border-dark-outline transition-colors duration-state-change">
+              <span data-design-text-token="label-md" class="text-label-md">Needs Attention</span>
+              <span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-1.5 py-0.5 rounded-sm bg-dark-primary text-dark-on-primary">21</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Content -->
+      <main class="flex-1 min-w-0 px-gutter-lg py-gutter-md flex flex-col gap-gutter-md">
+      <!-- Live Team Status Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+        <span data-design-text-token="label-md" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-chip-green-bg text-chip-green-text text-label-md">
+          Live. Changes save for the whole team.
+        </span>
+        <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">
+          You&#39;re an Editor: you can approve players and confirm payments.
+        </span>
+      </div>
+
+      <!-- Page Title + Actions -->
+      <div class="flex flex-wrap items-end justify-between gap-gutter-md">
+        <div class="flex flex-col gap-0.5">
+          
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg uppercase tracking-wide text-dark-on-surface">Players</h1>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm">
+          <!-- COMPONENT: button-secondary -->
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant hover:border-dark-outline transition-colors duration-state-change">
+            <span data-design-text-token="label-lg" class="text-label-lg font-body">Export</span>
+          </button>
+          <!-- COMPONENT: button-primary -->
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-dark-primary text-dark-on-primary hover:bg-dark-secondary transition-colors duration-state-change">
+            <span data-design-text-token="label-lg" class="text-label-lg font-body">New player</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Pill Status Tabs -->
+      <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="pill" class="flex items-center overflow-x-auto">
+        <div role="tablist" aria-label="Player status" class="inline-flex items-center gap-1 p-1 rounded-full bg-dark-surface-container border border-dark-outline-variant">
+          <button role="tab" type="button" data-status-filter="all" aria-selected="true" tabindex="0" class="status-tab inline-flex items-center justify-center min-h-11 px-6 rounded-full bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface transition-colors duration-state-change">
+            <span data-design-text-token="label-lg" class="text-label-lg font-body">All</span>
+          </button>
+          <button role="tab" type="button" data-status-filter="Active" aria-selected="false" tabindex="-1" class="status-tab inline-flex items-center justify-center min-h-11 px-6 rounded-full border border-transparent text-dark-outline hover:text-dark-on-surface transition-colors duration-state-change">
+            <span data-design-text-token="label-lg" class="text-label-lg font-body">Active</span>
+          </button>
+          <button role="tab" type="button" data-status-filter="Paused" aria-selected="false" tabindex="-1" class="status-tab inline-flex items-center justify-center min-h-11 px-6 rounded-full border border-transparent text-dark-outline hover:text-dark-on-surface transition-colors duration-state-change">
+            <span data-design-text-token="label-lg" class="text-label-lg font-body">Paused</span>
+          </button>
+          <button role="tab" type="button" data-status-filter="Onboarding" aria-selected="false" tabindex="-1" class="status-tab inline-flex items-center justify-center min-h-11 px-6 rounded-full border border-transparent text-dark-outline hover:text-dark-on-surface transition-colors duration-state-change">
+            <span data-design-text-token="label-lg" class="text-label-lg font-body">Onboarding</span>
+          </button>
+          <button role="tab" type="button" data-status-filter="Completed" aria-selected="false" tabindex="-1" class="status-tab inline-flex items-center justify-center min-h-11 px-6 rounded-full border border-transparent text-dark-outline hover:text-dark-on-surface transition-colors duration-state-change">
+            <span data-design-text-token="label-lg" class="text-label-lg font-body">Completed</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Filter Panel -->
+      <section aria-label="Player filters" class="bg-dark-surface-container-lowest border border-dark-outline-variant rounded p-gutter-md flex flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <label data-component-id="input-field-search" data-component-type="input-field" data-component-variant="search" class="flex-1 min-w-64">
+            <span class="sr-only text-label-md" data-design-text-token="label-md">Filter players by keyword</span>
+            <input id="player-search" type="search" placeholder="Name, club, nationality, summary or anything in the CV" class="w-full px-3 py-2 rounded bg-dark-surface-container border border-dark-outline-variant text-body-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+          </label>
+
+          <!-- Passport Segmented Filter -->
+          <div class="inline-flex items-center rounded bg-dark-surface-container border border-dark-outline-variant p-0.5">
+            <button type="button" data-passport-filter="all" class="passport-btn px-3 py-1.5 rounded-sm bg-dark-on-surface text-dark-on-primary text-label-md">All</button>
+            <button type="button" data-passport-filter="EU" class="passport-btn px-3 py-1.5 rounded-sm text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">EU</button>
+            <button type="button" data-passport-filter="Non-EU" class="passport-btn px-3 py-1.5 rounded-sm text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">Non-EU</button>
+          </div>
+
+          <select id="filter-level" aria-label="Filter by level" class="rounded border border-dark-outline-variant bg-dark-surface-container text-body-sm text-dark-on-surface py-2 px-3 focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+            <option value="all">Level</option>
+            <option value="Low Pro to Mid Pro">Low Pro to Mid Pro</option>
+            <option value="High Semi-Pro to Low Pro">High Semi-Pro to Low Pro</option>
+          </select>
+
+          <select aria-label="Filter by age" class="rounded border border-dark-outline-variant bg-dark-surface-container text-body-sm text-dark-on-surface py-2 px-3 focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+            <option value="all">Any age</option>
+            <option value="u21">U21</option>
+            <option value="21-25">21–25</option>
+            <option value="26+">26+</option>
+          </select>
+
+          <button type="button" class="px-3 py-2 rounded bg-dark-surface-container border border-dark-outline-variant text-label-md text-dark-on-surface hover:border-dark-outline">More filters</button>
+          <button id="clear-filters-btn" type="button" class="px-3 py-2 rounded bg-dark-surface-container border border-dark-outline-variant text-label-md text-dark-outline hover:text-dark-on-surface">Clear</button>
+        </div>
+
+        <!-- Position Chips Row -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" class="pos-chip px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-label-md font-mono text-dark-on-surface-variant hover:border-dark-primary">GK</button>
+          <button type="button" class="pos-chip px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-label-md font-mono text-dark-on-surface-variant hover:border-dark-primary">CB</button>
+          <button type="button" class="pos-chip px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-label-md font-mono text-dark-on-surface-variant hover:border-dark-primary">LB</button>
+          <button type="button" class="pos-chip px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-label-md font-mono text-dark-on-surface-variant hover:border-dark-primary">RB</button>
+          <button type="button" class="pos-chip px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-label-md font-mono text-dark-on-surface-variant hover:border-dark-primary">CDM</button>
+          <button type="button" class="pos-chip px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-label-md font-mono text-dark-on-surface-variant hover:border-dark-primary">CM</button>
+          <button type="button" class="pos-chip px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-label-md font-mono text-dark-on-surface-variant hover:border-dark-primary">CAM</button>
+          <button type="button" class="pos-chip px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-label-md font-mono text-dark-on-surface-variant hover:border-dark-primary">LW</button>
+          <button type="button" class="pos-chip px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-label-md font-mono text-dark-on-surface-variant hover:border-dark-primary">RW</button>
+          <button type="button" class="pos-chip px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-label-md font-mono text-dark-on-surface-variant hover:border-dark-primary">ST</button>
+
+          <label class="inline-flex items-center gap-2 ml-2 px-2.5 py-1 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-body-sm text-dark-on-surface-variant cursor-pointer">
+            <input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container-lowest text-dark-primary focus:ring-dark-primary">
+            <span data-design-text-token="body-sm">Include secondary</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- Summary & View Controls Row -->
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <span id="table-count-label" data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface font-mono tabular-nums">149 players ·</span>
+          <span data-design-text-token="label-md" class="text-label-md font-mono tabular-nums px-2 py-0.5 rounded-sm bg-chip-blue-bg text-chip-blue-text">40 EU</span>
+          <span data-design-text-token="label-md" class="text-label-md font-mono tabular-nums px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text">109 Non-EU</span>
+          <button type="button" class="px-3 py-1 rounded bg-dark-surface-container border border-dark-outline-variant text-label-md text-dark-on-surface hover:border-dark-outline">Save this view</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <select aria-label="Sort players" class="rounded border border-dark-outline-variant bg-dark-surface-container text-body-sm text-dark-on-surface py-1.5 px-3 focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+            <option>Level high to low</option>
+            <option>Name A to Z</option>
+            <option>Age young to old</option>
+          </select>
+
+          <!-- Pill Tabs (Segmented Control: Table | Cards) -->
+          <div role="tablist" aria-label="View mode" class="inline-flex items-center p-0.5 rounded bg-dark-surface-container border border-dark-outline-variant">
+            <button role="tab" aria-selected="true" type="button" class="px-3 py-1.5 rounded-sm bg-dark-on-surface text-dark-on-primary text-label-md">Table</button>
+            <button role="tab" aria-selected="false" type="button" class="px-3 py-1.5 rounded-sm text-dark-on-surface-variant hover:text-dark-on-surface text-label-md">Cards</button>
+          </div>
+
+          <button type="button" class="px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant text-label-md text-dark-on-surface hover:border-dark-outline">Columns</button>
+          <button type="button" class="px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant text-label-md text-dark-on-surface hover:border-dark-outline font-mono tabular-nums">Copy 149 blocks</button>
+        </div>
+      </div>
+
+      <!-- Scouting Data Table -->
+      <div data-component-id="table-selectable" data-component-type="table" data-component-variant="selectable" class="w-full overflow-x-auto rounded border border-dark-outline-variant bg-dark-surface-container-lowest">
+        <table class="w-full min-w-max text-left border-collapse">
+          <thead>
+            <tr class="border-b border-dark-outline-variant bg-dark-surface">
+              <th scope="col" class="w-9 py-2.5 pl-3 pr-1.5">
+                <input id="select-all-checkbox" type="checkbox" aria-label="Select all players" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary focus:ring-dark-primary">
+              </th>
+              <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Player</span></th>
+              <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Status</span></th>
+              <th scope="col" class="py-2.5 px-2 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Age</span></th>
+              <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Passport</span></th>
+              <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Positions</span></th>
+              <th scope="col" class="py-2.5 px-2.5 text-dark-on-surface uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Level ▼</span></th>
+              <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Manager</span></th>
+              <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Payment</span></th>
+              <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Issues</span></th>
+              <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Video</span></th>
+            </tr>
+          </thead>
+          <tbody id="players-tbody" class="divide-y divide-dark-outline-variant">
+            <tr data-status="Active" data-passport="Non-EU" data-level="Low Pro to Mid Pro" data-search="chukwuebuka ezennaya st rw lw rb" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Chukwuebuka Ezennaya" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Chukwuebuka Ezennaya</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
+              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">28</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">Non-EU</span></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex items-center gap-1">
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">ST</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">RW</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">LW</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-gold-surface text-gold-text border border-dark-primary inline-block">Low–Mid Pro</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Paid in full</span></td>
+              <td class="py-2.5 px-2.5"><span class="text-dark-outline">—</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Auto OK</span></td>
+            </tr>
+
+            <tr data-status="Active" data-passport="Non-EU" data-level="Low Pro to Mid Pro" data-search="jeremiah okornoe lw rw st" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Jeremiah Okornoe" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Jeremiah Okornoe</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
+              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">22</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">Non-EU</span></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex items-center gap-1">
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">LW</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">RW</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">ST</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-gold-surface text-gold-text border border-dark-primary inline-block">Low–Mid Pro</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Recorded</span></td>
+              <td class="py-2.5 px-2.5"><span class="text-dark-outline">—</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Auto OK</span></td>
+            </tr>
+
+            <tr data-status="Active" data-passport="EU" data-level="High Semi-Pro to Low Pro" data-search="akos schneider gk" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Akos Schneider" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Ákos Schneider</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
+              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">18</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-blue-bg text-chip-blue-text inline-block">EU</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">GK</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Semi-Pro / Pro</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Recorded</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">1</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Auto OK</span></td>
+            </tr>
+
+            <tr data-status="Active" data-passport="EU" data-level="High Semi-Pro to Low Pro" data-search="andrew maranta cam cm" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Andrew Maranta" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Andrew Maranta</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
+              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">23</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-blue-bg text-chip-blue-text inline-block">EU</span></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex items-center gap-1">
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">CAM</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">CM</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Semi-Pro / Pro</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Paid in full</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">1</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Auto OK</span></td>
+            </tr>
+
+            <tr data-status="Active" data-passport="EU" data-level="High Semi-Pro to Low Pro" data-search="domenic-shawn davis st lw" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Domenic-Shawn Davis" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Domenic-Shawn Davis</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
+              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">22</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-blue-bg text-chip-blue-text inline-block">EU</span></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex items-center gap-1">
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">ST</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">LW</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Semi-Pro / Pro</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline inline-block">No schedule</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-red-bg text-chip-red-text inline-block">1 critical</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-red-bg text-chip-red-text inline-block">Broken</span></td>
+            </tr>
+
+            <tr data-status="Active" data-passport="Non-EU" data-level="High Semi-Pro to Low Pro" data-search="gabriel varrica cm cdm" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Gabriel Varrica" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Gabriel Varrica</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
+              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">23</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">Non-EU</span></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex items-center gap-1">
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">CM</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">CDM</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Semi-Pro / Pro</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline inline-block">No schedule</span></td>
+              <td class="py-2.5 px-2.5"><span class="text-dark-outline">—</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Auto OK</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const searchInput = document.getElementById('player-search');
+      const statusTabs = document.querySelectorAll('.status-tab');
+      const passportBtns = document.querySelectorAll('.passport-btn');
+      const levelSelect = document.getElementById('filter-level');
+      const clearBtn = document.getElementById('clear-filters-btn');
+      const rows = document.querySelectorAll('#players-tbody tr');
+      const selectAll = document.getElementById('select-all-checkbox');
+
+      let activeStatus = 'all';
+      let activePassport = 'all';
+
+      function applyFilters() {
+        const query = (searchInput.value || '').trim().toLowerCase();
+        const level = levelSelect.value;
+
+        rows.forEach((row) => {
+          const matchesStatus = activeStatus === 'all' || row.dataset.status === activeStatus;
+          const matchesPassport = activePassport === 'all' || row.dataset.passport === activePassport;
+          const matchesLevel = level === 'all' || row.dataset.level === level;
+          const matchesQuery = !query || (row.dataset.search || '').includes(query);
+          row.classList.toggle('hidden', !(matchesStatus && matchesPassport && matchesLevel && matchesQuery));
+        });
+      }
+
+      statusTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          activeStatus = tab.dataset.statusFilter;
+          statusTabs.forEach((t) => {
+            const selected = t === tab;
+            t.setAttribute('aria-selected', selected ? 'true' : 'false');
+            t.tabIndex = selected ? 0 : -1;
+            t.classList.toggle('bg-dark-surface-container-lowest', selected);
+            t.classList.toggle('border-dark-outline-variant', selected);
+            t.classList.toggle('text-dark-on-surface', selected);
+            t.classList.toggle('border-transparent', !selected);
+            t.classList.toggle('text-dark-outline', !selected);
+          });
+          applyFilters();
+        });
+      });
+
+      passportBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activePassport = btn.dataset.passportFilter;
+          passportBtns.forEach((b) => {
+            const selected = b === btn;
+            b.classList.toggle('bg-dark-on-surface', selected);
+            b.classList.toggle('text-dark-on-primary', selected);
+            b.classList.toggle('text-dark-on-surface-variant', !selected);
+          });
+          applyFilters();
+        });
+      });
+
+      searchInput.addEventListener('input', applyFilters);
+      levelSelect.addEventListener('change', applyFilters);
+      clearBtn.addEventListener('click', () => {
+        activeStatus = 'all';
+        activePassport = 'all';
+        levelSelect.value = 'all';
+        searchInput.value = '';
+        statusTabs[0].click();
+        passportBtns[0].click();
+      });
+
+      selectAll.addEventListener('change', () => {
+        document.querySelectorAll('.row-checkbox').forEach((cb) => {
+          cb.checked = selectAll.checked;
+        });
+      });
+    })();
+  </script>
+
+</body></html>

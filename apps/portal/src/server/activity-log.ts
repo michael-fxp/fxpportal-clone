@@ -50,8 +50,10 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
     FROM payment_links l JOIN onboarding_submissions s ON s.id = l.submission_id WHERE l.sent_at IS NOT NULL` },
   { key: "pause", playerTab: false, sql: `SELECT 'paused-' || id, ${iso("started_at")}, 'pause', 'paused', 'status', contact_id, NULL, id, actor_user_id, '{}' FROM player_pause` },
   { key: "resume", playerTab: false, sql: `SELECT 'resumed-' || id, ${iso("resumed_at")}, 'resume', 'resumed', 'status', contact_id, NULL, id, resumed_by_user_id, '{}' FROM player_pause WHERE resumed_at IS NOT NULL` },
-  { key: "edit", playerTab: false, sql: `SELECT 'audit-' || id, ${iso("created_at")}, 'edit', action, 'account', json_extract(metadata_json, '$.contactId'), NULL, NULL, actor_user_id, json_object('fields', json_extract(metadata_json, '$.fields'))
-    FROM audit_events WHERE action IN ('player.edited', 'player.synced') AND json_valid(metadata_json)` },
+  // Issue #356: a Manager change (`player.manager_set`) is an edit too, with the new manager's current name.
+  { key: "edit", playerTab: false, sql: `SELECT 'audit-' || id, ${iso("created_at")}, 'edit', action, 'account', json_extract(metadata_json, '$.contactId'), NULL, NULL, actor_user_id,
+      json_object('fields', json_extract(metadata_json, '$.fields'), 'to', json_extract(metadata_json, '$.to'), 'toName', (SELECT m.name FROM account m WHERE m.id = json_extract(audit_events.metadata_json, '$.to')))
+    FROM audit_events WHERE action IN ('player.edited', 'player.synced', 'player.manager_set') AND json_valid(metadata_json)` },
   // Issue #266: a direct message, either way (never its text); an announcement is not one player's, so it shows on /activity only.
   { key: "message", playerTab: true, sql: `SELECT 'message-' || m.id, ${iso("m.created_at")}, 'message', m.sender_side, 'contact', ${contactOfAccount("m.player_account_id")}, NULL, m.player_account_id, m.sender_account_id, '{}'
     FROM messages m` },
