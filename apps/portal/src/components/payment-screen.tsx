@@ -73,9 +73,9 @@ export function PaymentScreenView({ screen, playerName, embedded = false, canMes
   const wizard = !proofUploaded && !paid && !card && !screen.expired;
   const title = topUpRejected ? "Complete your payment" : screen.playerText;
   // Issue #173: a live countdown to the offer's end (emails show the date only).
-  // Issue #300: off the blue info tone (the player frame's neutral notice); "Offer ends in" as the red flip countdown with its dot.
+  // Issue #300: off the blue info tone (the player frame's neutral notice); "Offer ends in" as the red countdown with its dot; issue #362: it reads "7d 15h 26m" (units, no tiles).
   const offerOpen = <Alert tone="info" title={`Offer open until ${screen.expiresText}`}>{screen.timed ? "Complete your payment before then." : "Complete your payment before the end of that day."}
-    {screen.deadlineMs !== undefined && <div><DeadlineCountdown variant="flip" size="inline" tone="urgent" deadlineMs={screen.deadlineMs} label="Offer ends in" expiredLabel="Offer ended" /></div>}</Alert>;
+    {screen.deadlineMs !== undefined && <div><DeadlineCountdown variant="units" tone="urgent" deadlineMs={screen.deadlineMs} label="Offer ends in" expiredLabel="Offer ended" /></div>}</Alert>;
   return (
     <div className="admin-grid">
       {!wizard && !verifying && !card && !paid && !screen.reopen && <h1 className="ds-display">{title}</h1>}

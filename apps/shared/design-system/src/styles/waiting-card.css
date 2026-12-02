@@ -1,0 +1,16 @@
+/* Issue #362: the cards of "What is waiting for you" (WaitingCard, WaitingCards). Theme tokens set every color, so dark mode and the player frame need no separate rule. */
+.ds-waiting-cards-frame{container-type:inline-size}
+.ds-waiting-cards{display:grid;gap:var(--space-3);margin:0;padding:0;list-style:none}
+@container (min-width:560px){.ds-waiting-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.ds-waiting-cards>li:last-child:nth-child(odd){grid-column:1/-1}}
+.ds-waiting-cards>li{display:grid;min-width:0}
+.ds-waiting-card{display:grid;align-content:start;gap:var(--space-3);min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink)}
+.ds-waiting-card__head{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left}
+button.ds-waiting-card__head{cursor:pointer}
+button.ds-waiting-card__head:focus-visible{outline:2px solid var(--focus);outline-offset:4px;border-radius:8px}
+.ds-waiting-card.is-locked .ds-waiting-card__body{cursor:pointer}
+.ds-waiting-card__icon{display:inline-grid;flex:none;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--gold-surface);color:var(--gold-text)}
+.ds-waiting-card__text{display:grid;flex:1;gap:2px;min-width:0}
+.ds-waiting-card__title{font-weight:600;font-size:15px;overflow-wrap:anywhere}
+.ds-waiting-card__line{overflow-wrap:anywhere;color:var(--muted);font-size:13px;line-height:1.4}
+.ds-waiting-card__lock,.ds-waiting-card__go{flex:none;color:var(--muted)}
+.ds-waiting-card__body{display:grid;gap:var(--space-2);min-width:0}

@@ -16,7 +16,7 @@ import { PARENT_PACK_LINE, SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail
 import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
-import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, personalised, reopenDeadline, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
+import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, personalised, playerDeadlineText, reopenDeadline, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
 import type { LetterSources } from "@/lib/letter-fields";
 import { INTERNAL_EVENTS_SQL } from "@/lib/internal-events";
 import { assignLetterRef, hasStoredLetter, readStoredLetter, storeLetterVersion, storedLetter, versionedLetterName } from "./letter-store";
@@ -1186,7 +1186,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
   return {
     status, statusLabel: PLAN_STATUS_LABEL[status], playerText: PLAYER_STATUS_TEXT[status],
     // Issue #152: a timed offer shows its exact time and zone; a date-only plan keeps the date (and the end-of-day wording).
-    expiresOn: plan.offer_expires_on, expiresText: timedDeadlineText(plan, playerDate) ?? playerDate(plan.offer_expires_on), timed: !!plan.offer_deadline_at, expired,
+    expiresOn: plan.offer_expires_on, expiresText: playerDeadlineText(plan, playerDate) ?? playerDate(plan.offer_expires_on), timed: !!plan.offer_deadline_at, expired,
     deadlineMs: effectiveDeadlineMs(plan, deps.zone),
     reopen: expired && (PAYMENT_ONLY as readonly string[]).includes(status) && !plan.funds_received_at && !payments.results.some(row => !row.rejected_at) ? reopenState(plan) : null,
     expiredOn: plan.offer_deadline_at && plan.offer_zone ? playerDate(iso(Date.parse(plan.offer_deadline_at) - 60_000), plan.offer_zone) : playerDate(plan.offer_expires_on),

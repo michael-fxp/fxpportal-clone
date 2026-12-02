@@ -78,7 +78,8 @@ test("every date on player screens is DD/MM/YYYY", () => {
   assert.match(source("../src/components/player-video-board.tsx"), /\{playerDate\(revision\.requestedAt\.slice\(0, 10\)\)\}/);
   const flow = source("../src/server/payment-flow.ts"), screen = flow.slice(flow.indexOf("const split = plan.payment_option"), flow.indexOf("canUpload: second.canUpload"));
   assert.ok(!screen.includes("longDate("), "the payment screen has no long dates");
-  assert.match(screen, /timedDeadlineText\(plan, playerDate\) \?\? playerDate\(plan\.offer_expires_on\)/);
+  // Issue #362: the zone reads "New York time" on the player screens.
+  assert.match(screen, /playerDeadlineText\(plan, playerDate\) \?\? playerDate\(plan\.offer_expires_on\)/);
   assert.match(source("../src/components/player-detail.tsx"), /birthLabel\(player\.dateOfBirth, player\.age, audience === "player"\)/);
 });
 

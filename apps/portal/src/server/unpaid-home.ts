@@ -1,10 +1,15 @@
 import { applicantName } from "@/lib/player-approvals";
 import { levelTier } from "@/lib/registration";
 import { getPassportRegion, parsePassportCountries } from "@/lib/passport-region";
-import { OPPORTUNITY_DAYS, matchOpportunities, opportunityCard } from "@/lib/opportunities";
+import { OPPORTUNITY_DAYS, OPPORTUNITY_LIMIT, matchOpportunities, opportunityCard, regionOpportunities } from "@/lib/opportunities";
 import type { OpportunityCard } from "@/lib/opportunities";
-import { pickResults, resultCard } from "@/lib/results";
+import { pickPlayersLikeYou, resultCard } from "@/lib/results";
 import type { ResultCard } from "@/lib/results";
+import { windowSteps } from "@/lib/letter-sections";
+import type { LetterStep } from "@/lib/letter-sections";
+import { LETTER_PACKAGE_LABEL } from "@/lib/letter-fields";
+import { pathwaySnapshot } from "@/lib/pathway";
+import type { PlanPathwayRow } from "@/lib/pathway";
 import { isRegion, regionListText } from "@/lib/regions";
 import type { Region } from "@/lib/regions";
 import { savedRegions } from "@/lib/player-goals";
@@ -28,7 +33,14 @@ export type DraftCv = { name: string; position: string | null; nationality: stri
  * whole days from today (the offer's zone) to the countdown's date, null with no date. `program` is the package label (One Window or Two Window), null without an offer.
  */
 export type SpotHeld = { deadlineMs: number | null; expiresText: string; timed: boolean; nowMs: number };
-export type UnpaidHome = { videoUrl: string | null; countdown: WindowMessage; cv: DraftCv; opportunities: OpportunityCard[]; results: ResultCard[];
+/**
+ * Issue #362: "What is waiting for you". `market` is the Opportunities card: every live row of the last 90 days in the player's target regions (`count`), the regions named
+ * (`regionsText`, null with none) and the newest few as the blurred cards. `likeYou` is "Players like you": 2 or 3 results, or none (the card is hidden). `pathway` is the letter's
+ * Window 1 and Window 2 steps and its "Window(s)" line, null on a plan without a pathway.
+ */
+export type HomeMarket = { count: number; regionsText: string | null; cards: OpportunityCard[] };
+export type HomePathway = { label: string; windows: string; steps: LetterStep[] };
+export type UnpaidHome = { videoUrl: string | null; countdown: WindowMessage; cv: DraftCv; opportunities: OpportunityCard[]; market: HomeMarket; likeYou: ResultCard[]; pathway: HomePathway | null;
   spotHeld: SpotHeld | null; marketLine: string | null; daysToWindow: { days: number; label: string } | null; program: string | null;
   /** Issue #272: the player's own values the portal preview's Me card shows, from the same reads (the position code, the nationality's flag, the passports). */
   own?: { positionCode: string | null; nationalityCode: string; passport: { region: "EU" | "Non-EU" | ""; countries: { code: string; name: string }[] } } };
@@ -38,7 +50,9 @@ export type UnpaidOffer = { deadlineMs?: number; expiresText: string; expired: b
 /** The plan fields the journey reads. `target_country` and `profile_json` come from the closer form (#194, migration 0044); both are NULL on older plans. */
 export type JourneyPlan = { answers_json: string; playing_level: string | null; offer_zone: string | null; target_country: string | null; profile_json: string | null;
   /** Issue #201: the ticked target regions (player_goals, migration 0055), NULL on older plans. Only this column of player_goals is read: never the struggles. */
-  regions_json: string | null };
+  regions_json: string | null;
+  /** Issue #362: the plan's id (its pathway), the player's country (the "from" of the route) and the letter's "Window(s)" line. */
+  submission_id?: string; country?: string | null; windows?: string | null; package?: string | null; offer_expires_on?: string | null };
 /** The closer form's lead profile (`profile_json`): nationality, passports (comma separated), up to three positions and (issue #231) the registration date of birth. Every part optional; bad JSON reads as empty. */
 type PlanProfile = { nationality: string; passports: string[]; positions: string[]; dateOfBirth: string };
 
@@ -60,10 +74,20 @@ export const homeRegions = (saved: readonly string[], targetRegion: Region | nul
 /** Issue #234: the spot held from the payment screen's offer; null with no offer or once it has expired (the payment step shows "Offer expired"). */
 export const spotHeldOf = (offer: UnpaidOffer | null, nowMs: number): SpotHeld | null =>
   offer && !offer.expired ? { deadlineMs: offer.deadlineMs ?? null, expiresText: offer.expiresText, timed: !!offer.timed, nowMs } : null;
+/**
+ * Issue #362: the "Your pathway" card from the plan's pathway (`plan_pathway`), in the letter's words (`windowSteps`, the same function the letter uses), with the letter's
+ * "Window(s)" line. Null without a pathway (a plan saved before #223).
+ */
+export function homePathway(row: PlanPathwayRow | null, plan: Pick<JourneyPlan, "playing_level" | "windows" | "package" | "offer_expires_on"> | null): HomePathway | null {
+  if (!row || !plan) return null;
+  const path = pathwaySnapshot(row, plan.playing_level ?? "", plan.offer_expires_on ?? "");
+  return { label: LETTER_PACKAGE_LABEL[plan.package ?? ""] ?? "Your pathway", windows: plan.windows ?? "", steps: windowSteps(path) };
+}
 /** Issue #234: "Your market: Scandinavia, Asia and Oceania", or null with no region. */
 export const marketLine = (regions: readonly string[]): string | null => { const text = regionListText(regions); return text ? `Your market: ${text}` : null; };
 
-export const JOURNEY_PLAN_SQL = `SELECT s.answers_json, p.playing_level, p.offer_zone, p.target_country, p.profile_json, g.regions_json FROM onboarding_submissions s
+export const JOURNEY_PLAN_SQL = `SELECT s.answers_json, p.playing_level, p.offer_zone, p.target_country, p.profile_json, g.regions_json,
+  s.id AS submission_id, p.country, p.windows, p.package, p.offer_expires_on FROM onboarding_submissions s
   JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN player_goals g ON g.submission_id = s.id
   WHERE s.player_account_id = ? AND s.flow_version = 2 ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`;
 
@@ -74,12 +98,14 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
   const nowMs = (deps.now ?? Date.now)(), today = todayIn(plan?.offer_zone || deps.zone, nowMs);
   const tier = levelTier(plan?.playing_level), country = targetCountryOf(plan);
   const regions = savedRegions(plan?.regions_json);
-  const [videoUrl, windows, recent, results, mapping] = await Promise.all([
+  // Issue #362: the Opportunities card counts the target regions' rows whatever the tier, so the rows are read for every player (the profile match still needs a tier).
+  const [videoUrl, windows, recent, results, mapping, pathwayRow] = await Promise.all([
     readWelcomeVideoUrl(database),
     listWindows(database).catch(() => []),
-    tier ? recentOpportunities(database, addDays(today, -OPPORTUNITY_DAYS)).catch(() => []) : Promise.resolve([]),
+    recentOpportunities(database, addDays(today, -OPPORTUNITY_DAYS)).catch(() => []),
     permittedResults(database).catch(() => []),
     countryRegions(database),
+    plan?.submission_id ? database.prepare("SELECT * FROM plan_pathway WHERE submission_id = ?").bind(plan.submission_id).first<PlanPathwayRow>().catch(() => null) : Promise.resolve(null),
   ]);
   // Results (#184, #201): the ticked regions (issue #243: the pack's 8). No regions saved (older plans): the target country's region.
   // No country, or one outside the eight regions: FXP's strongest overall.
@@ -93,12 +119,15 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
   const countries = eligibleCountries(passports), nationality = lead.nationality || countries.map(item => item.name).join(", ") || null;
   const position = cardPosition(positions);
   const countdown = regionCountdown({ today, rows: windows, regions, mapping, targetCountry: country });
+  const inMarket = regionOpportunities(recent, resultRegions, today, mapping);
   return {
     videoUrl,
     countdown,
     cv: { name, position: position?.name ?? null, nationality, level: tier ?? (plan?.playing_level?.trim() || null) },
     opportunities: matchOpportunities(recent, { positions, passport: passportRegion, tier }, today, regions, mapping).map(opportunityCard),
-    results: pickResults(results, resultRegions, mapping).map(resultCard),
+    market: { count: inMarket.length, regionsText: regionListText(resultRegions), cards: inMarket.slice(0, OPPORTUNITY_LIMIT).map(opportunityCard) },
+    likeYou: pickPlayersLikeYou(results, { from: plan?.country ? mapping(plan.country) : null, to: resultRegions, tier }).map(resultCard),
+    pathway: homePathway(pathwayRow, plan),
     // Issue #234: the same regions as the results (saved, else the target country's), named for the market line.
     spotHeld: spotHeldOf(offer, nowMs),
     marketLine: marketLine(resultRegions),

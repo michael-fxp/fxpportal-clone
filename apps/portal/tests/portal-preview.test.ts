@@ -164,7 +164,8 @@ test("no other player's data: building the unpaid Home and the five previews rea
     portalPreviewBodies(portalPreviews(home, OFFER, PREVIEW_PAY_HREF, { zone: "UTC", nowMs: NOW_MS }), "seed-pay-awaiting_payment");
     assert.equal(statements.length, before, "the previews read nothing");
     const tables = new Set(statements.flatMap(sql => [...sql.matchAll(/\b(?:FROM|JOIN)\s+([a-z_]+)/gi)].map(match => match[1]!.toLowerCase())));
-    const allowed = ["onboarding_submissions", "payment_plans", "player_goals", "portal_settings", "window_dates", "opportunities", "results", "country_regions"];
+    // Issue #362: plan_pathway is the player's own plan's pathway (Your pathway card), read by the plan's id.
+    const allowed = ["onboarding_submissions", "payment_plans", "player_goals", "plan_pathway", "portal_settings", "window_dates", "opportunities", "results", "country_regions"];
     for (const table of tables) assert.ok(allowed.includes(table), `unexpected read: ${table}`);
     assert.ok(!tables.has("account") && !tables.has("opportunity_requests") && !tables.has("club_feedback"));
   } finally { await proxy.dispose(); }

@@ -16,8 +16,8 @@ export const OPPORTUNITY_KINDS = [{ value: "trial", label: "Trial" }, { value: "
 export type OpportunityKind = typeof OPPORTUNITY_KINDS[number]["value"];
 export const PASSPORT_REQUIREMENTS = [{ value: "any", label: "Any passport" }, { value: "eu", label: "EU passport" }, { value: "non_eu", label: "Non-EU passport" }] as const;
 export type PassportRequirement = typeof PASSPORT_REQUIREMENTS[number]["value"];
-/** The days an opportunity stays "recent". */
-export const OPPORTUNITY_DAYS = 60;
+/** The days an opportunity stays "recent": the one window for the unpaid Home's match and its Opportunities card (issue #362: 90 days, R2; was 60). */
+export const OPPORTUNITY_DAYS = 90;
 /** The most opportunities the unpaid Home shows. */
 export const OPPORTUNITY_LIMIT = 3;
 /** The label above the cards: shared with FXP players, never "your opportunities". */
@@ -34,7 +34,7 @@ export type Opportunity = {
 export type OpportunityPlayer = { positions: readonly string[]; passport: "EU" | "Non-EU" | "" | null; tier: LevelTier | null };
 
 /**
- * The matching rule (issue #179): not archived, dated in the last 60 days (today included, nothing in the future), the position is one of the player's,
+ * The matching rule (issue #179): not archived, dated in the last `OPPORTUNITY_DAYS` days (today included, nothing in the future), the position is one of the player's,
  * the level tier is the player's, and the passport requirement is "any" or the player's passport type. Newest first (id tiebreak), every match.
  */
 export function filterOpportunities(rows: readonly Opportunity[], player: OpportunityPlayer, today: string): Opportunity[] {
@@ -63,6 +63,22 @@ export function matchOpportunities(rows: readonly Opportunity[], player: Opportu
   mapping: RegionMapping = regionOf): Opportunity[] {
   return rankByRegions(filterOpportunities(rows, player, today), regions, mapping).slice(0, OPPORTUNITY_LIMIT);
 }
+
+/**
+ * Issue #362: the unpaid Home's Opportunities card counts every live row of the last `OPPORTUNITY_DAYS` days (today included, nothing in the future) whose country is in one of the
+ * player's target regions (no regions: every row), newest first. Not the profile match: the card says what FXP players were offered in the market the player wants.
+ */
+export function regionOpportunities(rows: readonly Opportunity[], regions: readonly string[], today: string, mapping: RegionMapping = regionOf): Opportunity[] {
+  const wanted = new Set(regions.filter(isRegion)), from = addDays(today, -OPPORTUNITY_DAYS);
+  return rows
+    .filter(row => !row.archived && row.opportunityOn >= from && row.opportunityOn <= today && (!wanted.size || (() => { const region = mapping(row.country); return region !== null && wanted.has(region); })()))
+    .sort((a, b) => b.opportunityOn.localeCompare(a.opportunityOn) || a.id.localeCompare(b.id));
+}
+/** "23 opportunities in Central Europe and Scandinavia in the last 90 days" (`regionsText` from `regionListText`; null: no "in" part). */
+export const opportunitiesLine = (count: number, regionsText: string | null) =>
+  `${count} ${count === 1 ? "opportunity" : "opportunities"}${regionsText ? ` in ${regionsText}` : ""} in the last ${OPPORTUNITY_DAYS} days`;
+/** Issue #362: the words on each blurred opportunity card the unpaid Home's Opportunities card opens. */
+export const REQUEST_LOCKED = "Complete onboarding to request";
 
 /** What a player's card shows: country, level, position, trial or signing, and month. Nothing else leaves the server. */
 export type OpportunityCard = { id: string; country: string; level: string; position: string; kind: string; month: string };

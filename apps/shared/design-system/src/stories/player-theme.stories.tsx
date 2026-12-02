@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { BankAccountTabs, Button, Card, ChoiceGroup, DeadlineCountdown, LockedTile, LockedTiles, NextStepCard, PlayerShell, PlayerStepStrip, PlayerTabBar, ProgressBar, ProgressRing, SegmentedControl, StatusBadge, StatusDot, StepBar } from "@fxp/design-system";
+import { BankAccountTabs, Button, Card, ChoiceGroup, DeadlineCountdown, LockedTile, LockedTiles, NextStepCard, PlayerShell, PlayerStepStrip, PlayerTabBar, ProgressBar, ProgressRing, SegmentedControl, StatusBadge, StatusDot, StepBar, WaitingCard, WaitingCards } from "@fxp/design-system";
 
 /** Issue #300: the shared pieces of the premium black-and-gold player theme, inside the player frame at 390px. Admin and closer screens do not change. */
 const meta = {
@@ -25,7 +25,17 @@ function Pieces() {
           <p className="ds-eyebrow">Spot held until</p>
           <DeadlineCountdown variant="flip" deadlineMs={NOW + 2 * DAY + 4 * 3_600_000} initialNowMs={NOW} label="Time left" />
           <DeadlineCountdown variant="flip" size="inline" tone="urgent" deadlineMs={NOW + 5 * 3_600_000} initialNowMs={NOW} label="Offer ends in" />
+          <DeadlineCountdown variant="units" deadlineMs={NOW + 7 * DAY + 15 * 3_600_000 + 26 * 60_000} initialNowMs={NOW} label="Held for" />
+          <DeadlineCountdown variant="units" tone="urgent" deadlineMs={NOW + 15 * 3_600_000 + 26 * 60_000} initialNowMs={NOW} label="Offer ends in" />
           <Button icon="bolt" motion="zap">Secure my spot</Button>
+        </Card>
+        <Card>
+          <p className="ds-eyebrow">What is waiting for you</p>
+          <WaitingCards label="What is waiting for you">{[
+            <WaitingCard key="cv" icon="file-doc" title="CV & Highlights Reel" line="Goes live to clubs when your payment lands" locked onOpen={() => undefined} />,
+            <WaitingCard key="opportunities" icon="opportunities" title="Opportunities" line="23 opportunities in Central Europe and Scandinavia in the last 90 days" locked onOpen={() => undefined} />,
+            <WaitingCard key="like-you" icon="trophy" title="Players like you" line="FXP players on your route or at your level. Tap to watch." />,
+          ]}</WaitingCards>
         </Card>
         <Card>
           <h2 className="ds-display">Glass card</h2>

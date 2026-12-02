@@ -114,12 +114,15 @@ export async function opportunityRoute(request: Request, deps: JourneyDeps, user
 type ResultRecord = {
   id: string; label: string; country: string; level_tier: string; outcome: string; result_month: string;
   permission_confirmed: number; permission_confirmed_at: string | null; permission_confirmed_by: string | null; archived_at: string | null;
+  /** Issue #362 (migration 0090): all NULL on older rows. */
+  video_url: string | null; route_from: string | null; route_to: string | null; level_tag: string | null;
 };
 const toResult = (row: ResultRecord): Result => ({
   id: row.id, label: row.label, country: row.country, levelTier: row.level_tier as LevelTier, outcome: row.outcome as ResultOutcome, month: row.result_month,
   permissionConfirmed: row.permission_confirmed === 1, permissionConfirmedAt: row.permission_confirmed_at, permissionConfirmedBy: row.permission_confirmed_by, archived: row.archived_at !== null,
+  videoUrl: row.video_url ?? null, routeFrom: isRegion(row.route_from) ? row.route_from : null, routeTo: isRegion(row.route_to) ? row.route_to : null, levelTag: (row.level_tag as LevelTier | null) ?? null,
 });
-const RESULT_COLUMNS = "id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at";
+const RESULT_COLUMNS = "id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at, video_url, route_from, route_to, level_tag";
 /** Every row, newest month first (the admin page). */
 export async function listResults(database: D1Database): Promise<Result[]> {
   const { results } = await database.prepare(`SELECT ${RESULT_COLUMNS} FROM results ORDER BY result_month DESC, created_at DESC`).all<ResultRecord>();
@@ -140,9 +143,10 @@ export async function resultsRoute(request: Request, deps: JourneyDeps, user: Ac
     const parsed = resultSchema.safeParse(await request.json().catch(() => undefined));
     if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
     const input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString(), id = (deps.newId ?? (() => crypto.randomUUID()))();
-    await deps.database.prepare(`INSERT INTO results(id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at, created_at, created_by, updated_at, updated_by)
-      VALUES (?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)`).bind(id, input.label, input.country, input.levelTier, input.outcome, input.month, input.permissionConfirmed ? 1 : 0,
-      input.permissionConfirmed ? at : null, input.permissionConfirmed ? user!.id : null, at, user!.id, at, user!.id).run();
+    await deps.database.prepare(`INSERT INTO results(id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at, created_at, created_by, updated_at, updated_by,
+      video_url, route_from, route_to, level_tag)
+      VALUES (?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,?,?,?,?)`).bind(id, input.label, input.country, input.levelTier, input.outcome, input.month, input.permissionConfirmed ? 1 : 0,
+      input.permissionConfirmed ? at : null, input.permissionConfirmed ? user!.id : null, at, user!.id, at, user!.id, input.videoUrl, input.routeFrom, input.routeTo, input.levelTag).run();
     return json({ ok: true, id }, 201);
   } catch { log("results_route_failed"); return json({ error: "The Results list could not be saved. Try again." }, 500); }
 }
@@ -164,11 +168,14 @@ export async function resultRoute(request: Request, deps: JourneyDeps, user: Act
       const parsed = resultSchema.safeParse(body);
       if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
       const input = parsed.data, ticked = input.permissionConfirmed ? 1 : 0;
+      // Issue #362: the video link, route and level tag are written only when the body has them, so an older client's edit keeps them.
+      const tags = (["videoUrl", "routeFrom", "routeTo", "levelTag"] as const).filter(key => body && key in body);
+      const column = { videoUrl: "video_url", routeFrom: "route_from", routeTo: "route_to", levelTag: "level_tag" } as const;
       result = await deps.database.prepare(`UPDATE results SET label = ?, country = ?, level_tier = ?, outcome = ?, result_month = ?,
         permission_confirmed_at = CASE WHEN ? = 0 THEN NULL WHEN permission_confirmed = 1 THEN permission_confirmed_at ELSE ? END,
         permission_confirmed_by = CASE WHEN ? = 0 THEN NULL WHEN permission_confirmed = 1 THEN permission_confirmed_by ELSE ? END,
-        permission_confirmed = ?, updated_at = ?, updated_by = ? WHERE id = ?`)
-        .bind(input.label, input.country, input.levelTier, input.outcome, input.month, ticked, at, ticked, user!.id, ticked, at, user!.id, id).run();
+        permission_confirmed = ?, ${tags.map(key => `${column[key]} = ?, `).join("")}updated_at = ?, updated_by = ? WHERE id = ?`)
+        .bind(input.label, input.country, input.levelTier, input.outcome, input.month, ticked, at, ticked, user!.id, ticked, ...tags.map(key => input[key]), at, user!.id, id).run();
     }
     return result.meta.changes === 1 ? json({ ok: true }) : json({ error: "Result not found." }, 404);
   } catch { log("result_route_failed"); return json({ error: "The result could not be saved. Try again." }, 500); }

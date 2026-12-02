@@ -271,8 +271,9 @@
 .draft-cv__header{display:grid;grid-template-columns:auto 1fr;gap:12px 14px;align-items:center;padding:16px;background:var(--gold-surface);color:var(--ink);border-bottom:2px solid var(--accent)}
 .draft-cv__identity{min-width:0}.draft-cv__eyebrow{margin:0;color:var(--gold-text);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
 .draft-cv__name{margin:2px 0 0;font-size:22px;line-height:1.2;overflow-wrap:anywhere;color:inherit}
-.draft-cv__facts{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
-.draft-cv__facts div{min-width:0}.draft-cv__facts dt{font-size:11px;opacity:.75;text-transform:uppercase;letter-spacing:.05em}.draft-cv__facts dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+/* Issue #362: the facts wrap by the card's own width (the CV now sits in a half-width card on desktop), so a label never runs into the next one. */
+.draft-cv__facts{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:8px 12px;margin:0}
+.draft-cv__facts div{min-width:0}.draft-cv__facts dt{font-size:11px;opacity:.75;text-transform:uppercase;letter-spacing:.05em;overflow-wrap:anywhere}.draft-cv__facts dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 @media(max-width:480px){.draft-cv__facts{grid-template-columns:1fr}}
 .draft-cv .ds-blurred-preview__locked{border-radius:0}
 .draft-cv__body{display:grid;gap:16px;padding:16px}

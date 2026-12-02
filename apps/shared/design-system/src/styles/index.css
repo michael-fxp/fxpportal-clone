@@ -40,5 +40,7 @@
 @import "./glass.css";
 @import "./locked-preview.css";
 @import "./deadline-countdown.css";
+@import "./countdown-units.css";
+@import "./waiting-card.css";
 @import "./tone-chip.css";
 @import "./player-theme.css";
