@@ -18,12 +18,15 @@ export function Switch({ checked, onChange, label, disabled = false, status }: {
   return <span className="ds-switch-field"><span role="status" className="ds-switch-field__status">{status}</span>{control}</span>;
 }
 
-/** One choice on attached equal-width buttons (shadcn/Radix ToggleGroup), styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`. */
-export function SegmentedControl<T extends string>({ options, value, onChange, label, clearable = true, disabled = false }: {
-  options: readonly { value: T; label: string }[]; value: T | ""; onChange: (value: T | "") => void; label: string; clearable?: boolean; disabled?: boolean;
+/**
+ * One choice on attached equal-width buttons (shadcn/Radix ToggleGroup), styled like `JoinedButtonGroup` with a gold fill on the chosen one. Clicking the chosen option again clears it when `clearable`.
+ * `size="sm"` is 32px tall, the height of a small `Button`, for a toolbar of small buttons.
+ */
+export function SegmentedControl<T extends string>({ options, value, onChange, label, clearable = true, disabled = false, size = "md" }: {
+  options: readonly { value: T; label: string }[]; value: T | ""; onChange: (value: T | "") => void; label: string; clearable?: boolean; disabled?: boolean; size?: "md" | "sm";
 }) {
   return (
-    <ToggleGroup type="single" className="fxp-joined-group ds-segmented" aria-label={label} value={value} disabled={disabled}
+    <ToggleGroup type="single" className={`fxp-joined-group ds-segmented${size === "sm" ? " ds-segmented--sm" : ""}`} aria-label={label} value={value} disabled={disabled}
       onValueChange={next => { if (next || clearable) onChange(next as T | ""); }}>
       {options.map(option => <ToggleGroupItem key={option.value} value={option.value}>{option.label}</ToggleGroupItem>)}
     </ToggleGroup>

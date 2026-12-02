@@ -305,11 +305,11 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           <div class="flex items-center gap-gutter-sm">
             <label class="relative hidden sm:flex items-center w-52">
               <span class="sr-only text-label-md" data-design-text-token="label-md">Quick search players</span>
-              <input type="search" placeholder="Search players ( / )" class="w-full px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant text-body-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
+              <input type="search" placeholder="Go to page" class="w-full px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant text-body-sm text-dark-on-surface placeholder:text-dark-outline focus:border-dark-primary focus:ring-1 focus:ring-dark-primary">
             </label>
-            <button type="button" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface hover:border-dark-outline transition-colors duration-state-change">
-              <span data-design-text-token="label-md" class="text-label-md">Needs Attention</span>
-              <span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-1.5 py-0.5 rounded-sm bg-dark-primary text-dark-on-primary">21</span>
+            <button type="button" aria-label="Needs Attention (21)" title="Needs Attention" class="relative w-9 h-9 inline-flex items-center justify-center rounded bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface hover:border-dark-outline transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">notifications</span>
+              <span data-design-text-token="label-sm" class="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 inline-flex items-center justify-center rounded-full bg-dark-error text-dark-on-error text-label-sm font-mono tabular-nums leading-none">21</span>
             </button>
           </div>
         </div>
@@ -395,7 +395,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <option value="26+">26+</option>
           </select>
 
-          <button type="button" class="px-3 py-2 rounded bg-dark-surface-container border border-dark-outline-variant text-label-md text-dark-on-surface hover:border-dark-outline">More filters</button>
+          <button id="more-filters-btn" type="button" aria-expanded="false" aria-controls="more-filters-panel" class="px-3 py-2 rounded bg-dark-surface-container border border-dark-outline-variant text-label-md text-dark-on-surface hover:border-dark-outline">More filters</button>
           <button id="clear-filters-btn" type="button" class="px-3 py-2 rounded bg-dark-surface-container border border-dark-outline-variant text-label-md text-dark-outline hover:text-dark-on-surface">Clear</button>
         </div>
 
@@ -416,6 +416,38 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <input type="checkbox" class="w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container-lowest text-dark-primary focus:ring-dark-primary">
             <span data-design-text-token="body-sm">Include secondary</span>
           </label>
+        </div>
+
+        <!-- Collapsible Secondary Filters (Hidden by Default) -->
+        <div id="more-filters-panel" class="hidden pt-3 border-t border-dark-outline-variant grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+          <div class="flex flex-col gap-1">
+            <label for="filter-partners" data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Partners</label>
+            <select id="filter-partners" class="rounded border border-dark-outline-variant bg-dark-surface-container text-body-sm text-dark-on-surface py-1.5 px-3">
+              <option value="all">Any partner</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="filter-manager" data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Manager</label>
+            <select id="filter-manager" class="rounded border border-dark-outline-variant bg-dark-surface-container text-body-sm text-dark-on-surface py-1.5 px-3">
+              <option value="all">Any manager</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="filter-tm" data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Transfermarkt link</label>
+            <select id="filter-tm" class="rounded border border-dark-outline-variant bg-dark-surface-container text-body-sm text-dark-on-surface py-1.5 px-3">
+              <option value="all">Any</option>
+              <option value="has">Has a link</option>
+              <option value="none">No link</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="filter-club" data-design-text-token="label-sm" class="text-label-sm text-dark-outline">Club status</label>
+            <select id="filter-club" class="rounded border border-dark-outline-variant bg-dark-surface-container text-body-sm text-dark-on-surface py-1.5 px-3">
+              <option value="all">Any</option>
+              <option value="signed">Signed</option>
+              <option value="free">Free agent</option>
+            </select>
+          </div>
         </div>
       </section>
 
@@ -460,16 +492,46 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Passport</span></th>
               <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Positions</span></th>
               <th scope="col" class="py-2.5 px-2.5 text-dark-on-surface uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Level ▼</span></th>
-              <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Manager</span></th>
               <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Payment</span></th>
               <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Issues</span></th>
               <th scope="col" class="py-2.5 px-2.5 text-dark-outline uppercase tracking-wider"><span data-design-text-token="label-sm" class="text-label-sm">Video</span></th>
+              <th scope="col" class="py-2.5 px-2.5 text-right text-dark-outline uppercase tracking-wider"><span class="sr-only text-label-sm" data-design-text-token="label-sm">Actions</span></th>
             </tr>
           </thead>
           <tbody id="players-tbody" class="divide-y divide-dark-outline-variant">
-            <tr data-status="Active" data-passport="Non-EU" data-level="Low Pro to Mid Pro" data-search="chukwuebuka ezennaya st rw lw rb" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+            <tr data-status="Completed" data-passport="Non-EU" data-level="Low Pro to Mid Pro" data-search="abdirahman mohamed abdi wolves fc cam rw st" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Abdirahman Mohamed Abdi" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex flex-col">
+                  <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Abdirahman Mohamed Abdi</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Wolves FC</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-invited-bg text-chip-invited-text inline-block">Completed</span></td>
+              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">25</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block" title="Somali">Non-EU</span></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex items-center gap-1">
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">CAM</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">RW</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">ST</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-gold-surface text-gold-text border border-dark-primary inline-block">Low–Mid Pro</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline inline-block">No schedule</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">1</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Link only</span></td>
+              <td class="py-2.5 px-2.5 text-right"><button type="button" aria-label="Row actions for Abdirahman Mohamed Abdi" class="w-8 h-8 inline-flex items-center justify-center rounded text-dark-outline hover:bg-dark-surface-container hover:text-dark-on-surface"><span class="material-symbols-outlined text-title-md" aria-hidden="true">more_horiz</span></button></td>
+            </tr>
+
+            <tr data-status="Active" data-passport="Non-EU" data-level="Low Pro to Mid Pro" data-search="chukwuebuka ezennaya free agent st rw lw" class="hover:bg-dark-surface-container transition-colors duration-state-change">
               <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Chukwuebuka Ezennaya" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Chukwuebuka Ezennaya</span></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex flex-col">
+                  <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Chukwuebuka Ezennaya</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Free Agent</span>
+                </div>
+              </td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
               <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">28</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">Non-EU</span></td>
@@ -481,104 +543,128 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
                 </div>
               </td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-gold-surface text-gold-text border border-dark-primary inline-block">Low–Mid Pro</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Paid in full</span></td>
               <td class="py-2.5 px-2.5"><span class="text-dark-outline">—</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Auto OK</span></td>
+              <td class="py-2.5 px-2.5 text-right"><button type="button" aria-label="Row actions for Chukwuebuka Ezennaya" class="w-8 h-8 inline-flex items-center justify-center rounded text-dark-outline hover:bg-dark-surface-container hover:text-dark-on-surface"><span class="material-symbols-outlined text-title-md" aria-hidden="true">more_horiz</span></button></td>
             </tr>
 
-            <tr data-status="Active" data-passport="Non-EU" data-level="Low Pro to Mid Pro" data-search="jeremiah okornoe lw rw st" class="hover:bg-dark-surface-container transition-colors duration-state-change">
-              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Jeremiah Okornoe" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Jeremiah Okornoe</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
-              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">22</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">Non-EU</span></td>
+            <tr data-status="Active" data-passport="EU" data-level="High Semi-Pro to Low Pro" data-search="akos schneider bicskei tc gk" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Akos Schneider" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
               <td class="py-2.5 px-2.5">
-                <div class="flex items-center gap-1">
-                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">LW</span>
-                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">RW</span>
-                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">ST</span>
+                <div class="flex flex-col">
+                  <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Ákos Schneider</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Bicskei TC</span>
                 </div>
               </td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-gold-surface text-gold-text border border-dark-primary inline-block">Low–Mid Pro</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Recorded</span></td>
-              <td class="py-2.5 px-2.5"><span class="text-dark-outline">—</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Auto OK</span></td>
-            </tr>
-
-            <tr data-status="Active" data-passport="EU" data-level="High Semi-Pro to Low Pro" data-search="akos schneider gk" class="hover:bg-dark-surface-container transition-colors duration-state-change">
-              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Akos Schneider" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Ákos Schneider</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
               <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">18</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-blue-bg text-chip-blue-text inline-block">EU</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">GK</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Semi-Pro / Pro</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Recorded</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Full · Recorded</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">1</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Auto OK</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Link only</span></td>
+              <td class="py-2.5 px-2.5 text-right"><button type="button" aria-label="Row actions for Akos Schneider" class="w-8 h-8 inline-flex items-center justify-center rounded text-dark-outline hover:bg-dark-surface-container hover:text-dark-on-surface"><span class="material-symbols-outlined text-title-md" aria-hidden="true">more_horiz</span></button></td>
             </tr>
 
-            <tr data-status="Active" data-passport="EU" data-level="High Semi-Pro to Low Pro" data-search="andrew maranta cam cm" class="hover:bg-dark-surface-container transition-colors duration-state-change">
-              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Andrew Maranta" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Andrew Maranta</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
-              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">23</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-blue-bg text-chip-blue-text inline-block">EU</span></td>
+            <tr data-status="Onboarding" data-passport="Non-EU" data-level="High Semi-Pro to Low Pro" data-search="alan mendoza point park university rw lw cm" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Alan Mendoza" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex flex-col">
+                  <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Alan Mendoza</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Point Park University</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-blue-bg text-chip-blue-text inline-block">Onboarding</span></td>
+              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">21</span></td>
+              <td class="py-2.5 px-2.5"><span class="text-dark-outline">—</span></td>
               <td class="py-2.5 px-2.5">
                 <div class="flex items-center gap-1">
-                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">CAM</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">RW</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">LW</span>
                   <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">CM</span>
                 </div>
               </td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Semi-Pro / Pro</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline inline-block">No schedule</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">2</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Paid in full</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">1</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Auto OK</span></td>
+              <td class="py-2.5 px-2.5 text-right"><button type="button" aria-label="Row actions for Alan Mendoza" class="w-8 h-8 inline-flex items-center justify-center rounded text-dark-outline hover:bg-dark-surface-container hover:text-dark-on-surface"><span class="material-symbols-outlined text-title-md" aria-hidden="true">more_horiz</span></button></td>
             </tr>
 
-            <tr data-status="Active" data-passport="EU" data-level="High Semi-Pro to Low Pro" data-search="domenic-shawn davis st lw" class="hover:bg-dark-surface-container transition-colors duration-state-change">
-              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Domenic-Shawn Davis" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Domenic-Shawn Davis</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
-              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">22</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-blue-bg text-chip-blue-text inline-block">EU</span></td>
+            <tr data-status="Active" data-passport="EU" data-level="High Semi-Pro to Low Pro" data-search="andrew maranta free agent cm cdm cam" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Andrew Maranta" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
               <td class="py-2.5 px-2.5">
-                <div class="flex items-center gap-1">
-                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">ST</span>
-                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">LW</span>
+                <div class="flex flex-col">
+                  <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Andrew Maranta</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Free Agent</span>
                 </div>
               </td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Semi-Pro / Pro</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline inline-block">No schedule</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-red-bg text-chip-red-text inline-block">1 critical</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-red-bg text-chip-red-text inline-block">Broken</span></td>
-            </tr>
-
-            <tr data-status="Active" data-passport="Non-EU" data-level="High Semi-Pro to Low Pro" data-search="gabriel varrica cm cdm" class="hover:bg-dark-surface-container transition-colors duration-state-change">
-              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Gabriel Varrica" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Gabriel Varrica</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Active</span></td>
-              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">23</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">Non-EU</span></td>
+              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">24</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-blue-bg text-chip-blue-text inline-block">EU</span></td>
               <td class="py-2.5 px-2.5">
                 <div class="flex items-center gap-1">
                   <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">CM</span>
                   <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">CDM</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">CAM</span>
                 </div>
               </td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Semi-Pro / Pro</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Paid in full</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">1</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Link only</span></td>
+              <td class="py-2.5 px-2.5 text-right"><button type="button" aria-label="Row actions for Andrew Maranta" class="w-8 h-8 inline-flex items-center justify-center rounded text-dark-outline hover:bg-dark-surface-container hover:text-dark-on-surface"><span class="material-symbols-outlined text-title-md" aria-hidden="true">more_horiz</span></button></td>
+            </tr>
+
+            <tr data-status="Paused" data-passport="Non-EU" data-level="High Semi-Pro to Low Pro" data-search="ali alqaysi cb lw st gk" class="hover:bg-dark-surface-container transition-colors duration-state-change">
+              <td class="py-2.5 pl-3 pr-1.5"><input type="checkbox" aria-label="Select Ali Alqaysi" class="row-checkbox w-4 h-4 rounded-sm border-dark-outline-variant bg-dark-surface-container text-dark-primary"></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex flex-col">
+                  <span data-design-text-token="label-lg" class="text-label-lg text-dark-on-surface">Ali Alqaysi</span>
+                  <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Free Agent</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">Paused</span></td>
+              <td class="py-2.5 px-2"><span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-on-surface-variant">19</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">Non-EU</span></td>
+              <td class="py-2.5 px-2.5">
+                <div class="flex items-center gap-1">
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-on-surface text-dark-on-primary">CB</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">LW</span>
+                  <span data-design-text-token="label-sm" class="text-label-sm font-mono px-1.5 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline">ST</span>
+                </div>
+              </td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-chip-green-bg text-chip-green-text inline-block">Semi-Pro / Pro</span></td>
               <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-outline inline-block">No schedule</span></td>
-              <td class="py-2.5 px-2.5"><span class="text-dark-outline">—</span></td>
-              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm px-2 py-0.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant inline-block">Auto OK</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="label-sm" class="text-label-sm font-mono tabular-nums px-2 py-0.5 rounded-sm bg-chip-amber-bg text-chip-amber-text inline-block">1</span></td>
+              <td class="py-2.5 px-2.5"><span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">None</span></td>
+              <td class="py-2.5 px-2.5 text-right"><button type="button" aria-label="Row actions for Ali Alqaysi" class="w-8 h-8 inline-flex items-center justify-center rounded text-dark-outline hover:bg-dark-surface-container hover:text-dark-on-surface"><span class="material-symbols-outlined text-title-md" aria-hidden="true">more_horiz</span></button></td>
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- Compact Pagination Footer -->
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-xs">
+        <span data-design-text-token="body-sm" class="text-body-sm font-mono tabular-nums text-dark-outline">Showing 1–6 of 310 players</span>
+
+        <div class="flex items-center gap-1">
+          <button type="button" class="min-w-8 h-8 px-2 rounded bg-dark-surface-container border border-dark-primary text-dark-on-surface font-mono text-mono-sm">1</button>
+          <button type="button" class="min-w-8 h-8 px-2 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-outline hover:text-dark-on-surface font-mono text-mono-sm">2</button>
+          <button type="button" class="min-w-8 h-8 px-2 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-outline hover:text-dark-on-surface font-mono text-mono-sm">3</button>
+          <span class="px-1 text-dark-outline">…</span>
+          <button type="button" class="min-w-8 h-8 px-2 rounded bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-outline hover:text-dark-on-surface font-mono text-mono-sm">16</button>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm">
+          <span data-design-text-token="body-sm" class="text-body-sm text-dark-outline">Rows</span>
+          <select aria-label="Rows per page" class="rounded border border-dark-outline-variant bg-dark-surface-container text-body-sm font-mono text-dark-on-surface py-1 px-2">
+            <option value="20" selected>20</option>
+            <option value="50">50</option>
+          </select>
+        </div>
       </div>
     </main>
     </div>
@@ -656,6 +742,16 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           cb.checked = selectAll.checked;
         });
       });
+
+      const moreFiltersBtn = document.getElementById('more-filters-btn');
+      const moreFiltersPanel = document.getElementById('more-filters-panel');
+      if (moreFiltersBtn && moreFiltersPanel) {
+        moreFiltersBtn.addEventListener('click', () => {
+          const isExpanded = moreFiltersBtn.getAttribute('aria-expanded') === 'true';
+          moreFiltersBtn.setAttribute('aria-expanded', String(!isExpanded));
+          moreFiltersPanel.classList.toggle('hidden', isExpanded);
+        });
+      }
     })();
   </script>
 

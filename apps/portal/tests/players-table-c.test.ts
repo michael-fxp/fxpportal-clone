@@ -61,7 +61,7 @@ test("CSV cells: badges as plain text, dashes as blanks, no Actions column and n
   assert.notEqual(cellText(registration, "status"), "");
   // The default columns of All: no email or phone anywhere in the file.
   const csv = playersCsv([base], exportColumns(parsePlayerQuery("")));
-  assert.match(csv, /^\uFEFF"Player","Club","Status","Age","Passport","Positions","Level","Manager","Payment","Issues","Video","Partners"\r\n/, "issue #356 adds Manager");
+  assert.match(csv, /^\uFEFF"Player","Club","Status","Age","Passport","Positions","Level","Payment","Issues","Video"\r\n/, "the second mockup: Manager and Partners only when shown");
   assert.doesNotMatch(csv, /@|cv\.test|tm\.test/);
 });
 
@@ -167,7 +167,7 @@ test("POST /api/players/export and /copy: the whole filtered set ignoring page a
       assert.equal(whole.headers.get("x-skipped-count"), "0");
       const all = await csvRows(whole);
       assert.equal(all.length, 1 + 119, "119 Active players, not one page of 20");
-      assert.equal(all[0], '"Player","Club","Age","Passport","Positions","Level","Manager","Payment","Issues","Video","Partners"', "Active's default columns (Manager since issue #356), no Status and no Actions");
+      assert.equal(all[0], '"Player","Club","Age","Passport","Positions","Level","Payment","Issues","Video"', "Active's default columns (the second mockup), no Status and no Actions");
       assert.ok(all.some(row => row.startsWith(`"Ana, ""the wall""\nSilva"`)), "the name stays one cell");
       assert.ok(!all.join("").includes("@example.test"), "no email in the file");
 
@@ -208,7 +208,7 @@ test("POST /api/players/export and /copy: the whole filtered set ignoring page a
       // One audit event per export, with counts only.
       const events = await database.prepare("SELECT metadata_json FROM audit_events WHERE action = 'players.exported' ORDER BY rowid").all<{ metadata_json: string }>();
       assert.equal(events.results.length, 4);
-      assert.deepEqual(JSON.parse(events.results[2].metadata_json), { rows: "3", skipped: "2", scope: "selected", tab: "active", columns: "name,age,passport,positions,level,manager,payment,issues,video,partners" });
+      assert.deepEqual(JSON.parse(events.results[2].metadata_json), { rows: "3", skipped: "2", scope: "selected", tab: "active", columns: "name,age,passport,positions,level,payment,issues,video" });
     });
   } finally { await proxy.dispose(); }
 });

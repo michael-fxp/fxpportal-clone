@@ -13,7 +13,7 @@ import type { Player } from "../src/lib/players";
 import { applyMigrationFile, carryOverPasswords, openPortalDb } from "./portal-db";
 
 /*
- * Issue #356 through the real route handlers with real session cookies on a local D1: the issues of every row and Needs Attention on GET /api/players, the `issues` and
+ * Issue #356 through the real route handlers with real session cookies on a local D1: the issues of every row on GET /api/players, the `issues` and
  * `manager` filters, PUT /api/players/[id]/manager (who may, what it checks, its audit row and activity entry) and migration 0087. No network call anywhere.
  */
 const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", PASSWORD = "player-manager-password-1";
@@ -22,7 +22,7 @@ const realFetch = globalThis.fetch;
 test.before(() => { globalThis.fetch = (async () => { throw new Error("Network is off"); }) as typeof fetch; });
 test.after(() => { globalThis.fetch = realFetch; });
 
-type Listing = { rows: Player[]; total: number; needsAttention: number | null };
+type Listing = { rows: Player[]; total: number };
 
 async function setup() {
   const { proxy, database, files } = await openPortalDb();
@@ -84,7 +84,7 @@ async function setup() {
   return { proxy, database, cookie, list, put, run };
 }
 
-test("GET /api/players: issues for every row of the filtered set, the issues filter and sort, and Needs Attention over the whole list", async () => {
+test("GET /api/players: issues for every row of the filtered set, the issues filter and sort; no Needs Attention count", async () => {
   const { proxy, cookie, list } = await setup();
   try {
     const admin = await cookie("adm");
@@ -98,10 +98,11 @@ test("GET /api/players: issues for every row of the filtered set, the issues fil
     assert.deepEqual(codes("c-over").critical, ["payment_overdue"]);
     assert.deepEqual(byId("c-onb").issues!.critical, [{ code: "onboard_by_passed", label: "Onboard-by date passed", href: "/approvals/s-onb" }]);
     assert.deepEqual(byId("r-locked").issues, { issues: [], critical: [{ code: "paid_locked", label: "Paid but locked: not in GHL", href: "/approvals/r-locked" }] });
-    assert.equal(all.needsAttention, 4, "Di, Ed, Fi and the locked registration");
-    // The critical filter finds as many rows as the button counts; any adds the data gaps.
+    // The Needs Attention button is gone (the owner's second mockup), so the list no longer counts it.
+    assert.ok(!("needsAttention" in all));
+    // The critical filter: Di, Ed, Fi and the locked registration; any adds the data gaps.
     const critical = await list("issues=critical&pageSize=100", admin);
-    assert.equal(critical.total, all.needsAttention);
+    assert.equal(critical.total, 4);
     assert.deepEqual(critical.rows.map(row => row.id).sort(), ["c-onb", "c-over", "c-video", "r-locked"]);
     assert.equal((await list("issues=any&pageSize=100", admin)).total, 5);
     // Issues are worked out before paging: page 2 of a 2-row page size still filters on the whole set.
@@ -111,8 +112,6 @@ test("GET /api/players: issues for every row of the filtered set, the issues fil
     const sorted = (await list("sort=issues&pageSize=100", admin)).rows;
     assert.ok(sorted.slice(0, 4).every(row => row.issues!.critical.length === 1), "the 4 critical rows first");
     assert.equal(sorted[4].id, "c-gaps", "then the row with 4 data gaps");
-    // Needs Attention ignores the tab, the search and the filters.
-    for (const query of ["tab=active", "tab=completed", "q=zzz", "issues=any", "region=EU", "manager=none"]) assert.equal((await list(query, admin)).needsAttention, 4, query);
   } finally { await proxy.dispose(); }
 });
 

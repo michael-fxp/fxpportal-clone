@@ -28,7 +28,6 @@
 .player-manager-card{display:grid;gap:8px;justify-items:start}.player-manager-card__value{margin:0;font-weight:600}
 .players-head__tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .players-head__tools .btn{text-decoration:none}
-.players-head__search{width:280px;max-width:100%}
 .players-board>.tabs .tab{white-space:nowrap}.players-board>.tabs{justify-self:start;max-width:100%;overflow-x:auto;scrollbar-width:thin}
 .players-filters.form-card{display:grid;gap:14px;padding:16px 20px;border-radius:16px}
 .players-filters__row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px}
@@ -42,12 +41,15 @@
 .players-filters__more{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 20px;padding-top:14px;border-top:1px solid var(--line)}
 .players-filters__more[hidden]{display:none}
 .players-filters__hint{grid-column:1 / -1;display:flex;align-items:center;gap:6px;margin:0;color:var(--muted);font-size:12px}
-.players-results{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.players-results{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .players-results__count{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
 .players-results__badges{display:inline-flex;gap:6px}
-.players-results__tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-left:auto}
-.players-results__sort{display:flex;align-items:center;gap:8px}
-.players-results__sort .fxp-dropdown{min-width:210px}
+.players-results__tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto}
+.players-results__sort{display:flex;align-items:center}
+.players-results__sort .fxp-dropdown{width:auto;min-width:0}
+/* One row of 32px controls that fit their content: the small buttons, the small View control and the Sort dropdown. */
+.players-results .btn-sm{gap:5px;padding-inline:8px}.players-results .ds-column-picker__count{margin-left:0}
+.players-results__sort .fxp-dropdown.fxp-dropdown--sm>.fxp-dropdown__trigger{width:auto;min-height:32px;padding:5px 36px 5px 10px;white-space:nowrap}
 .players-results__selected{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600}
 .players-empty{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px}
 /* Issue #153 PR B: cells, cards and the narrow layout. */
@@ -81,15 +83,16 @@
 .players-views__list li:last-child{border-bottom:0}
 .players-views__item{flex:1 1 160px;min-width:0;font-weight:600;overflow-wrap:anywhere}
 @media(max-width:700px){
-  .players-head{align-items:stretch}.players-head__tools{width:100%}.players-head__search{width:100%;flex:1 1 100%}
+  .players-head{align-items:stretch}.players-head__tools{width:100%}
   .players-head__wide{display:none!important}.players-head__narrow{display:inline-flex;margin-left:auto}
   .players-filters-toggle.btn{display:inline-flex;justify-self:start}
-  .players-filters-wrap--folded{display:none}
+  /* Folded, the panel keeps only its search, so a phone can search without opening Filters. */
+  .players-filters-wrap--folded .players-filters>:not(:first-child),.players-filters-wrap--folded .players-filters__row:first-child>:not(.players-filters__search){display:none}
   .players-filters.form-card{padding:14px}
   .players-filters__buttons{margin-left:0;width:100%}
   .players-filters__field,.players-filters__field .fxp-dropdown{width:100%}.players-filters__field .ds-segmented{width:100%}
   .players-results__tools{margin-left:0;width:100%}
-  .players-results__sort{width:100%}.players-results__sort .fxp-dropdown{flex:1;min-width:0}
+  .players-results__sort{width:100%}.players-results__sort .fxp-dropdown{flex:1;min-width:0}.players-results__sort .fxp-dropdown.fxp-dropdown--sm>.fxp-dropdown__trigger{width:100%}
   .players-views{width:100%}
 }
 

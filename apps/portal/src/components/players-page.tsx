@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ActionMenu, Alert, AttentionButton, Button, buttonClass, Card, ColumnPicker, Dropdown, Icon, IconButton, ConfirmModal, IssuesChip, PositionChips, ReasonModal, RecordDataTable, SearchField, SegmentedControl, SelectableCardList, TablePagination, Tabs, ToneChip, Tooltip, useToast } from "@fxp/design-system";
+import { ActionMenu, Alert, Button, buttonClass, Card, ColumnPicker, Dropdown, Icon, IconButton, ConfirmModal, IssuesChip, PositionChips, ReasonModal, RecordDataTable, SegmentedControl, SelectableCardList, TablePagination, Tabs, ToneChip, Tooltip, useToast } from "@fxp/design-system";
 import type { ActionMenuEntry, ActionMenuItem, ChipTone, DataTableColumn, IssueItem } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import type { ExportBody } from "@/lib/player-export";
@@ -63,7 +63,7 @@ export const playerHref = (player: Pick<Player, "id" | "registration">) => `${pl
 
 /**
  * The items of a row's Actions menu (plan 0044): View details (plan 0068), then Open and Copy for the CV, video and TM links (disabled without that link),
- * Copy profile (always), Set manager (issue #356, when the page offers it), then a divider and the workflow actions of the row's own status (issue #153: on every tab,
+ * Copy profile (always), Set manager (issue #356) and Edit partners (when the page offers them), then a divider and the workflow actions of the row's own status (issue #153: on every tab,
  * All included; Onboarding: Activate, plan 0083). A saved registration has View registration only (a manager is set after approval). A row with no status has no workflow actions.
  */
 export function playerMenuItems(player: Player, handlers: PlayerMenuHandlers): ActionMenuEntry[] {
@@ -75,6 +75,8 @@ export function playerMenuItems(player: Player, handlers: PlayerMenuHandlers): A
   ]);
   links.push({ label: "Copy profile", onSelect: () => handlers.copy(profileText(player), "Profile copied") });
   if (handlers.setManager) links.push({ label: "Set manager…", onSelect: () => handlers.setManager!(player) });
+  // The Partners column is off by default, so its Edit partners button is in the menu too.
+  if (handlers.editPartners) links.push({ label: "Edit partners…", onSelect: () => handlers.editPartners!(player) });
   links.unshift({ label: "View details", onSelect: () => handlers.view(player) });
   const workflow = (player.status ? WORKFLOW_ITEMS[player.status] : []).map(({ action, label }): ActionMenuItem => ({ label, onSelect: () => handlers.workflow(player, action) }));
   return workflow.length ? [...links, { divider: true }, ...workflow] : links;
@@ -82,7 +84,7 @@ export function playerMenuItems(player: Player, handlers: PlayerMenuHandlers): A
 
 export type { PlayerColumnKey };
 /**
- * The default columns of each tab (lib/player-columns.ts): Status on All and Onboarding, Partners on all but Onboarding, Window, Player ID and YouTube in the picker only.
+ * The default columns of each tab (lib/player-columns.ts): Status on All and Onboarding; Manager, Partners, Window, Player ID and YouTube in the picker only.
  * The columns picker writes another list to the URL (`cols`); `playerColumns` takes it as `visible`.
  */
 export const TAB_COLUMNS: Record<ViewTab, PlayerColumnKey[]> = Object.fromEntries(VIEW_TABS.map(tab => [tab, defaultColumns(tab)])) as Record<ViewTab, PlayerColumnKey[]>;
@@ -169,11 +171,9 @@ export function PlayerCard({ row, handlers }: { row: Player; handlers: PlayerMen
   );
 }
 
-/** Issue #356: where Needs Attention goes: All with `issues=critical`, every other filter and the search cleared (sort, page size, view and columns stay). */
-export const attentionQuery = (query: PlayerQuery): PlayerQuery => ({ ...clearFilters(query), tab: "all", issues: "critical" });
 
 type Counts = Record<ViewTab, number>;
-type Listing = { rows: Player[]; total: number; page?: number; seeded?: boolean; counts?: Counts | null; regionCounts?: { EU: number; NonEU: number; unknown: number }; needsAttention?: number | null };
+type Listing = { rows: Player[]; total: number; page?: number; seeded?: boolean; counts?: Counts | null; regionCounts?: { EU: number; NonEU: number; unknown: number } };
 const plural = (count: number) => `${count} ${count === 1 ? "player" : "players"}`;
 
 /**
@@ -194,10 +194,7 @@ function useNarrow() {
 /** The part of the query a selection belongs to: a tab, filter, search or sort change clears it; a page, page size, view or column change keeps it (PR C sends it). */
 const selectionScope = (query: PlayerQuery) => playerQueryString({ ...query, page: 1, pageSize: 20, view: "table", cols: null });
 
-/**
- * Issue #356: `roleLine` is the "what you can do here" line under the header (lib/role-line.ts, worked out on the server). The header's Needs Attention button counts the
- * players with a critical item over the whole list and opens All with `issues=critical`, the other filters cleared.
- */
+/** Issue #356: `roleLine` is the "what you can do here" line under the header (lib/role-line.ts, worked out on the server). */
 export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
   const router = useRouter(), params = useSearchParams(), { toast } = useToast();
   const query = useMemo(() => parsePlayerQuery(params.toString()), [params]);
@@ -208,7 +205,7 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
   };
   const change = (patch: Partial<PlayerQuery>, mode: "push" | "replace" = "push") => go(withChange(query, patch), mode);
 
-  // Both search fields share this text; after a pause it goes to the URL as `q` (replacing the entry). Back or a link that changes `q` puts it back in the fields.
+  // The filter panel's search holds this text; after a pause it goes to the URL as `q` (replacing the entry). Back or a link that changes `q` puts it back in the fields.
   const [search, setSearch] = useState(query.q), shownQ = useRef(query.q);
   useEffect(() => { if (query.q !== shownQ.current) { shownQ.current = query.q; setSearch(query.q); } }, [query.q]);
   useEffect(() => {
@@ -218,7 +215,7 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
     // `change` is rebuilt on every render; the timer only needs the latest text and query.
   }, [search, query.q]);
 
-  // "/" focuses the header search unless focus is in a field. The navbar's "Go to page" search uses "/" too, so this listener runs first (capture) and stops it on this page.
+  // "/" focuses the filter panel's search unless focus is in a field. The navbar's "Go to page" search uses "/" too, so this listener runs first (capture) and stops it on this page.
   const searchInput = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     const focus = (event: KeyboardEvent) => {
@@ -231,7 +228,7 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
   }, []);
 
   const [data, setData] = useState<Listing>({ rows: [], total: 0 });
-  const [counts, setCounts] = useState<Counts | null>(null), [attention, setAttention] = useState<number | null>(null);
+  const [counts, setCounts] = useState<Counts | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<{ player: Player; action: WorkflowAction } | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
   const [partnersFor, setPartnersFor] = useState<Player | null>(null), [managerFor, setManagerFor] = useState<Player | null>(null);
@@ -252,8 +249,6 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
         setData(result);
         // Counts keep their last value while loading; a failed count lookup (null) hides them.
         if (result.counts !== undefined) setCounts(result.counts);
-        // Issue #356: the same for Needs Attention; null (a failed lookup) shows the button with no number.
-        if (result.needsAttention !== undefined) setAttention(result.needsAttention);
         // A page past the end shows the last page: the address follows without a new history entry.
         if (result.page && result.page !== query.page) go({ ...query, page: result.page }, "replace");
       } catch (failure) {
@@ -318,8 +313,6 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
   const filtered = activeFilterCount(query) > 0;
   const tabs = VIEW_TABS.map(value => ({ value, label: VIEW_TAB_LABELS[value], ...(counts ? { count: counts[value], countLabel: plural(counts[value]) } : {}) }));
   const clear = () => { setSearch(""); shownQ.current = ""; go(clearFilters(query)); };
-  // Issue #356: Needs Attention opens All with only `issues=critical` (the other filters and the search cleared), through the URL state.
-  const needsAttention = () => { setSearch(""); shownQ.current = ""; go(attentionQuery(query)); };
   const empty = data.seeded === false ? "Not seeded yet."
     : filtered ? <span className="players-empty">No players match these filters.<Button type="button" variant="secondary" size="small" onClick={clear}>Clear filters</Button></span>
     : "No players in this list.";
@@ -343,8 +336,6 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
           {roleLine && <p className="players-head__role muted">{roleLine}</p>}
         </div>
         <div className="players-head__tools">
-          <AttentionButton count={attention} pressed={query.issues === "critical"} onClick={needsAttention} />
-          <SearchField className="players-head__search" variant="outline" label="Search players" placeholder="Search players" value={search} onChange={setSearch} shortcut={null} hint="/" inputRef={searchInput} />
           {/* Plan 0083: the manual import, the seed and import by email. Players is admin-only, so the links are too. At 700px and under they are in the More menu. */}
           <Link className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/field-check"><Icon name="warning-circle" size={14} />Field check</Link>
           <Link className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</Link>
@@ -360,7 +351,7 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
       <Button type="button" variant="secondary" size="small" icon="filter" className="players-filters-toggle" aria-expanded={filtersOpen} aria-controls="players-filters" onClick={() => setFiltersOpen(value => !value)}>
         Filters{count > 0 && <span className="players-filters__count" aria-label={`, ${count} in use`}>{count}</span>}
       </Button>
-      <PlayerFilterPanel id="players-filters" folded={!filtersOpen} managers={managers} query={query} search={search} onSearch={setSearch} onChange={patch => change(patch)} onClear={clear} />
+      <PlayerFilterPanel id="players-filters" folded={!filtersOpen} managers={managers} query={query} search={search} searchRef={searchInput} onSearch={setSearch} onChange={patch => change(patch)} onClear={clear} />
       <div className="players-results">
         <p className="players-results__count" role="status" aria-live="polite">{loading && !data.rows.length ? "Loading players…" : plural(data.total)}</p>
         {regions && <span className="players-results__badges">
@@ -374,11 +365,12 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
           <Button type="button" variant="clear" size="small" onClick={clearSelection}>Clear selection</Button></span>}
         <div className="players-results__tools">
           <div className="players-results__sort">
-            <span className="players-filters__label" id="players-sort-label">Sort</span>
+            {/* The mockup has no visible label: the choice ("Name, A to Z") says what it is; screen readers still hear "Sort". */}
+            <span className="sr-only" id="players-sort-label">Sort</span>
             <Dropdown aria-labelledby="players-sort-label" size="sm" options={SORT_OPTIONS} value={`${query.sort}:${query.dir}`}
               onChange={value => { const [sort, dir] = value.split(":") as [SortKey, SortDir]; change({ sort, dir }); }} />
           </div>
-          {!narrow && <SegmentedControl label="View" clearable={false} options={[{ value: "table", label: "Table" }, { value: "cards", label: "Cards" }]} value={query.view}
+          {!narrow && <SegmentedControl size="sm" label="View" clearable={false} options={[{ value: "table", label: "Table" }, { value: "cards", label: "Cards" }]} value={query.view}
             onChange={view => go({ ...query, view: view === "cards" ? "cards" : "table" })} />}
           {!cards && <ColumnPicker options={pickerOptions} value={columns} onChange={cols => go({ ...query, cols })} onReset={query.cols ? () => go({ ...query, cols: null }) : undefined} />}
           {data.total > 0 && <>

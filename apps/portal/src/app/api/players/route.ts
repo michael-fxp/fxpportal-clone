@@ -9,7 +9,7 @@ import { businessZone } from "@/server/players-bulk";
 /**
  * One page of the Players list from D1 (plan 0083 PR B; issue #153 plan 0115 PR A), with no GHL call. Admins only (Players is not a hub).
  * The query goes through `parsePlayerQuery`, the page's own parser, so a bad or unknown value falls back to its default instead of an error. Legacy keys still work.
- * Answers `{ seeded, rows, total, page, pageSize, counts, regionCounts, needsAttention }` (issue #356: players with a critical item over the whole list, null when a lookup failed). Until the seed is applied it answers 200 with `seeded: false` and no rows,
+ * Answers `{ seeded, rows, total, page, pageSize, counts, regionCounts }`. Until the seed is applied it answers 200 with `seeded: false` and no rows,
  * so the page shows "Not seeded yet" with the link to the import.
  */
 export async function GET(request: Request) {

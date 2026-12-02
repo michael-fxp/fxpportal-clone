@@ -94,7 +94,7 @@ test("level, view and cols round-trip through the URL; defaults write nothing; b
   assert.deepEqual(parseColumns("none"), ["name", "actions"]);
   assert.equal(columnsValue("active", defaultColumns("active")), "");
   assert.deepEqual(visibleColumns("all", ["actions", "level"]), ["name", "level", "actions"], "the player and actions cannot be hidden; registry order");
-  assert.deepEqual(defaultColumns("all").filter(key => ["partners", "window"].includes(key)), ["partners"], "decision 4: Partners shown, Window hidden");
+  assert.deepEqual(defaultColumns("all").filter(key => ["partners", "window"].includes(key)), [], "the second mockup: Partners and Window hidden");
 });
 
 // ---------- Payment state rules (flow 1 is the ledger, flow 2 the plan) ----------

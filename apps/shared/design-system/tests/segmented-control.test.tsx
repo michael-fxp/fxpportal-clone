@@ -15,6 +15,12 @@ test("it uses the joined group styles and checks only the chosen option", () => 
   assert.match(html, /aria-checked="true"[^>]*>Option 2</);
 });
 
+test("size sm adds the 32px class (the height of a small button); the default has none", () => {
+  const html = renderToStaticMarkup(createElement(SegmentedControl<"a" | "b" | "c">, { label: "Choice", options, value: "a", size: "sm", onChange: () => undefined }));
+  assert.match(html, /class="fxp-joined-group ds-segmented ds-segmented--sm"/);
+  assert.doesNotMatch(render("a"), /ds-segmented--sm/);
+});
+
 test("nothing is checked when nothing is chosen", () => {
   assert.doesNotMatch(render(""), /aria-checked="true"/);
 });

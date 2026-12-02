@@ -106,7 +106,7 @@ test("workflow items start their action for this player", () => {
 
 test("the table has the default columns and one Actions column holding a menu labelled with the player's name (issue #153 PR B)", () => {
   const columns = playerColumns("active", recorder().handlers);
-  assert.deepEqual(columns.map(column => column.header), ["Player", "Age", "Passport", "Positions", "Level", "Manager", "Payment", "Issues", "Video", "Partners", "Actions"], "issue #356 adds Manager after Level");
+  assert.deepEqual(columns.map(column => column.header), ["Player", "Age", "Passport", "Positions", "Level", "Payment", "Issues", "Video", "Actions"], "the second mockup: no Manager or Partners by default");
   const markup = renderToStaticMarkup(columns[columns.length - 1].render(player) as never);
   assert.match(markup, /aria-label="Actions for Ada Lovelace"/);
   assert.match(markup, /aria-haspopup="menu"/);
@@ -146,12 +146,11 @@ test("the player name links to the detail page in the same tab; a paused player 
 
 const headers = (tab: ViewTab, visible?: Parameters<typeof playerColumns>[2]) => playerColumns(tab, recorder().handlers, visible).map(column => column.header);
 
-test("each tab has its own default columns: Status on All and Onboarding, Partners on all but Onboarding, Manager on All, Active and Onboarding (issue #356); Window, Player ID and YouTube only in the picker (issue #153)", () => {
-  const base = ["Player", "Age", "Passport", "Positions", "Level", "Manager", "Payment", "Issues", "Video", "Partners", "Actions"];
-  assert.deepEqual(headers("active"), base, "active");
-  for (const tab of ["completed", "paused"] as const) assert.deepEqual(headers(tab), base.filter(header => header !== "Manager"), tab);
+test("each tab has its own default columns: Status on All and Onboarding; Manager, Partners, Window, Player ID and YouTube only in the picker (the second mockup; issues #153, #356)", () => {
+  const base = ["Player", "Age", "Passport", "Positions", "Level", "Payment", "Issues", "Video", "Actions"];
+  for (const tab of ["active", "completed", "paused"] as const) assert.deepEqual(headers(tab), base, tab);
   assert.deepEqual(headers("all"), ["Player", "Status", ...base.slice(1)], "All adds Status after the player");
-  assert.deepEqual(headers("onboarding"), ["Player", "Status", ...base.slice(1).filter(header => header !== "Partners")], "Onboarding has Status and no Partners");
+  assert.deepEqual(headers("onboarding"), ["Player", "Status", ...base.slice(1)], "Onboarding has Status too");
   for (const tab of ["all", "active", "completed", "paused", "onboarding"] as const) assert.equal(TAB_COLUMNS[tab].length, headers(tab).length, tab);
 });
 
