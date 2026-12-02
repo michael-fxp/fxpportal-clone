@@ -25,6 +25,8 @@ import { adminShortlist, playerIdFor } from "@/server/shortlist";
 import { CheckinsAdminCard } from "@/components/checkins-admin-card";
 import { adminCheckins } from "@/server/checkins";
 import { todayIn } from "@/lib/payment-plan";
+import { PlayerManagerCard } from "@/components/player-manager-picker";
+import { playerManager } from "@/server/player-manager";
 
 export const dynamic = "force-dynamic";
 
@@ -76,5 +78,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const cards = stage && <div className="admin-grid">{can(user, "players.stage") && <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />}{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}{shortlist && <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} />}{checkins && <CheckinsAdminCard data={checkins} today={todayIn(zone, Date.now())} />}</div>;
   if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
   const windowsCard = windows.length > 0 && <WindowsAdminCard contactId={contactId} blocks={windows} />;
-  return <><PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} playerId={playerId} />{cards}{windowsCard && <div className="admin-grid">{windowsCard}</div>}</>;
+  // Issue #356: the Manager control (admins, a player in the list). A failed read hides it.
+  const managed = await playerManager(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_manager_read_failed" })); return null; });
+  const managerCard = managed && <PlayerManagerCard contactId={contactId} playerName={detail.player.name} manager={managed.manager} />;
+  return <><PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} playerId={playerId} />{cards}{(windowsCard || managerCard) && <div className="admin-grid">{managerCard}{windowsCard}</div>}</>;
 }

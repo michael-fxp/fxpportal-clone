@@ -1,0 +1,80 @@
+/* Issue #356 (Players table mockup restyle): the chip tone set, the pill tabs, the compact record table, the Issues popover and the Needs Attention button.
+   Every colour is a token here, in light, dark and the player theme; tests/tone-chip-contrast.test.tsx reads this file and checks each text pair at WCAG AA (4.5:1). */
+/* ds-allow-hardcode:start. The tone tokens are defined here (light, dark, player), and the chip, tab and table recipes keep the sizes of the mockup; the repo has no size tokens for these. */
+:root{
+  --chip-neutral-bg:#f2f3f6;--chip-neutral-fg:#41434a;--chip-neutral-line:#d8dfeb;
+  --chip-info-bg:#eaf2fe;--chip-info-fg:#1d4f91;--chip-info-line:#b2ccf5;
+  --chip-warning-bg:#fef3dc;--chip-warning-fg:#8a4b06;--chip-warning-line:#f1c776;
+  --chip-danger-bg:#fff1f2;--chip-danger-fg:#9c1e31;--chip-danger-line:#f5b4bd;
+  --chip-success-bg:#e8f6ee;--chip-success-fg:#067647;--chip-success-line:#9fdcb9;
+  --chip-gold-bg:#fff4d9;--chip-gold-fg:#765313;--chip-gold-line:#cda249;
+  --tabs-bg:#e9ecf1;--tab-muted:#545d6e;--tab-current:#ffffff;
+}
+:root[data-theme=dark]{
+  --chip-neutral-bg:#1f1f1f;--chip-neutral-fg:#d4d4d4;--chip-neutral-line:#303030;
+  --chip-info-bg:#26384e;--chip-info-fg:#a5caff;--chip-info-line:#3b5a80;
+  --chip-warning-bg:#43341e;--chip-warning-fg:#ffd58a;--chip-warning-line:#6b5330;
+  --chip-danger-bg:#432934;--chip-danger-fg:#ffacbc;--chip-danger-line:#6e3f50;
+  --chip-success-bg:#203c30;--chip-success-fg:#91e7b5;--chip-success-line:#2d6b4d;
+  --chip-gold-bg:#393123;--chip-gold-fg:#f0ce83;--chip-gold-line:#cda249;
+  --tabs-bg:#1f1f1f;--tab-muted:#a3a3a3;--tab-current:#131313;
+}
+.ds-player-shell,.ds-player-menu,.ds-player-theme{
+  --chip-neutral-bg:#1a1815;--chip-neutral-fg:#d9d2c6;--chip-neutral-line:#2a2622;
+  --chip-info-bg:#17233a;--chip-info-fg:#a5caff;--chip-info-line:#2e4a70;
+  --chip-warning-bg:#2b2214;--chip-warning-fg:#ffd58a;--chip-warning-line:#5a4526;
+  --chip-danger-bg:#2e1a17;--chip-danger-fg:#ff9c90;--chip-danger-line:#6a2e27;
+  --chip-success-bg:#17291f;--chip-success-fg:#3dd68c;--chip-success-line:#245c3d;
+  --chip-gold-bg:#272117;--chip-gold-fg:#e3c88f;--chip-gold-line:#8f7238;
+  --tabs-bg:#121110;--tab-muted:#a39b8e;--tab-current:#1a1815;
+}
+
+/* The chip: small, square-ish, one tone. Mono for numbers and codes. */
+.ds-tone-chip{--tone-bg:var(--chip-neutral-bg);--tone-fg:var(--chip-neutral-fg);--tone-line:var(--chip-neutral-line);display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:1px 8px;border:1px solid var(--tone-line);border-radius:6px;background:var(--tone-bg);color:var(--tone-fg);font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}
+.ds-tone-chip--info{--tone-bg:var(--chip-info-bg);--tone-fg:var(--chip-info-fg);--tone-line:var(--chip-info-line)}
+.ds-tone-chip--warning{--tone-bg:var(--chip-warning-bg);--tone-fg:var(--chip-warning-fg);--tone-line:var(--chip-warning-line)}
+.ds-tone-chip--danger{--tone-bg:var(--chip-danger-bg);--tone-fg:var(--chip-danger-fg);--tone-line:var(--chip-danger-line)}
+.ds-tone-chip--success{--tone-bg:var(--chip-success-bg);--tone-fg:var(--chip-success-fg);--tone-line:var(--chip-success-line)}
+.ds-tone-chip--gold{--tone-bg:var(--chip-gold-bg);--tone-fg:var(--chip-gold-fg);--tone-line:var(--chip-gold-line)}
+.ds-tone-chip--mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-weight:500}
+
+/* Position chips (issue #153) in the mono face: the main position solid, a secondary one a muted outline. */
+.ds-position-chip{border-radius:6px;font-family:var(--font-mono);font-weight:500;font-variant-numeric:tabular-nums}
+.ds-position-chip--secondary{background:var(--chip-neutral-bg);border-color:var(--chip-neutral-line);color:var(--chip-neutral-fg)}
+
+/* The Issues chip is a button; its popover lists each item with a link to the fix. */
+button.ds-issues-chip{cursor:pointer;font-size:12px}
+button.ds-issues-chip:hover{filter:brightness(.97)}
+[data-theme=dark] button.ds-issues-chip:hover{filter:brightness(1.12)}
+button.ds-issues-chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-issues-popover{z-index:60;min-width:240px;max-width:min(360px,calc(100vw - 24px));padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:0 12px 32px rgb(0 0 0 / .14)}
+.ds-issues-popover__list{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.ds-issues-popover__item{display:flex;align-items:center;gap:8px;padding:6px;border-radius:8px;font-size:13px}
+.ds-issues-popover__item a{display:inline-flex;flex:1;align-items:center;justify-content:space-between;gap:8px;color:var(--ink);text-decoration:none}
+.ds-issues-popover__item a:hover{text-decoration:underline}
+.ds-issues-popover__item a:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+.ds-issues-popover__item:hover{background:var(--surface-subtle)}
+
+/* The Needs Attention button and its count. */
+.ds-attention-button{gap:8px}
+.ds-attention-button[aria-pressed=true]{background:var(--surface-subtle);box-shadow:inset 0 0 0 1px var(--ink)}
+.ds-attention-button__count{min-height:20px;padding:0 6px;line-height:18px}
+
+/* Pill tabs (the mockup): fully round pills at least 44px high; the chosen one a surface fill with a hairline, the others no edge and muted text. The player theme keeps its own. */
+.tabs:not(.tabs--underline){align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--tabs-bg)}
+.tabs:not(.tabs--underline) .tab{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--tab-muted);font-size:14px;font-weight:500;box-shadow:none}
+.tabs:not(.tabs--underline) .tab:hover:not([aria-selected=true]):not(:disabled){color:var(--ink)}
+.tabs:not(.tabs--underline) .tab[aria-selected=true]{background:var(--tab-current);border-color:var(--line);color:var(--ink);box-shadow:none}
+.tabs:not(.tabs--underline) .tab:focus-visible{outline:2px solid var(--focus);outline-offset:-3px}
+.tab__count{font-family:var(--font-mono)}
+.ds-table-toolbar .tabs:not(.tabs--underline){padding:0;background:transparent}
+
+/* Compact record tables (every RecordDataTable and fxp-table): about 10px of padding per cell, small uppercase header labels, a surface-token hover. */
+.ds-record-table th,.ds-record-table td,.fxp-table th,.fxp-table td{padding:10px}
+.ds-record-table td{height:auto;line-height:1.45}
+.ds-record-table th{height:auto;font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase}
+.ds-record-table .ds-table-check{padding-left:12px;padding-right:6px}
+.ds-record-table tbody tr:hover td,.ds-record-table tbody tr[data-selected=true] td{background:var(--surface-subtle)}
+.ds-record-table .ds-table-state{height:160px}
+
+/* ds-allow-hardcode:end */

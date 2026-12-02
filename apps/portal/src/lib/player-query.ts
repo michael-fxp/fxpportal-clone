@@ -3,6 +3,7 @@ import type { AdvancedFilters, Player, PlayerTab } from "./players";
 import { LEVEL_TIERS, levelRank } from "./levels";
 import type { LevelTier } from "./levels";
 import { columnsValue, parseColumns } from "./player-columns";
+import type { IssuesFilter } from "./player-issues";
 import type { PlayerColumnKey } from "./player-columns";
 
 /**
@@ -12,7 +13,7 @@ import type { PlayerColumnKey } from "./player-columns";
  *
  * Keys: `tab`, `q`, `region` (EU, Non-EU), `age` (a band or a custom `min-max`), `pos` (repeat), `secondary=1`, `countries`, `partners`, `preferred` (repeat),
  * `tm` (1 or 0), `club` (signed, free_agent), `sort`, `dir`, `page`, `pageSize`, and since PR B `level` (a tier), `view` (cards; table is the default) and `cols` (the optional
- * columns shown, comma separated, see lib/player-columns.ts). PR C adds `issues` (seams: `PlayerQuery` and the two functions below).
+ * columns shown, comma separated, see lib/player-columns.ts). Issue #356 adds `issues` (any, critical) and `manager` (none, me or an account ID).
  * Legacy keys (the API before #153): `status` = `region`; `positions` = `pos` with `secondary=1` (they matched any position); `ageMin`/`ageMax` = `age`. A new key beats its legacy key.
  */
 export const VIEW_TABS = ["all", "active", "paused", "onboarding", "completed"] as const;
@@ -29,11 +30,11 @@ export const AGE_BANDS = [
   { value: "30+", label: "30+", min: 30, max: 120 },
 ] as const;
 
-export const SORT_KEYS = ["name", "age", "level", "status", "added"] as const;
+export const SORT_KEYS = ["name", "age", "level", "status", "added", "issues"] as const;
 export type SortKey = typeof SORT_KEYS[number];
 export type SortDir = "asc" | "desc";
-/** Each key's natural direction: names A to Z, youngest first, highest level first, tab order, newest first. */
-export const DEFAULT_DIR: Record<SortKey, SortDir> = { name: "asc", age: "asc", level: "desc", status: "asc", added: "desc" };
+/** Each key's natural direction: names A to Z, youngest first, highest level first, tab order, newest first, most critical first (issue #356). */
+export const DEFAULT_DIR: Record<SortKey, SortDir> = { name: "asc", age: "asc", level: "desc", status: "asc", added: "desc", issues: "desc" };
 export const PAGE_SIZES = [20, 50, 100] as const;
 export const DEFAULT_PAGE_SIZE = PAGE_SIZES[0];
 
@@ -59,12 +60,19 @@ export type PlayerQuery = {
   view: "table" | "cards";
   /** The columns the picker chose, null for the tab's default (lib/player-columns.ts). */
   cols: PlayerColumnKey[] | null;
+  /** Issue #356: rows with one item or more (`any`) or one critical item or more (`critical`); "" for every row. */
+  issues: IssuesFilter;
+  /** Issue #356: "" (any), "none" (no manager), "me" (the signed-in account, resolved on the server) or an account ID. An unknown ID is no filter. */
+  manager: string;
 };
 
 export const DEFAULT_QUERY: PlayerQuery = {
   tab: "all", q: "", region: "", age: "", pos: [], secondary: false, level: "", countries: [], partners: [], preferred: [], tm: "", club: "",
-  sort: "name", dir: "asc", page: 1, pageSize: DEFAULT_PAGE_SIZE, view: "table", cols: null,
+  sort: "name", dir: "asc", page: 1, pageSize: DEFAULT_PAGE_SIZE, view: "table", cols: null, issues: "", manager: "",
 };
+/** A `manager` value: none, me, or an account ID (letters, digits, - and _). Anything else is no filter. */
+const MANAGER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const parseManager = (value: string | null) => { const text = (value ?? "").trim(); return MANAGER_ID.test(text) ? text : ""; };
 
 type Source = URLSearchParams | string | Record<string, string | string[] | undefined>;
 function toParams(input: Source): URLSearchParams {
@@ -134,6 +142,7 @@ export function parsePlayerQuery(input: Source): PlayerQuery {
     club: get("club") === "signed" || get("club") === "free_agent" ? get("club") as "signed" | "free_agent" : "",
     sort, dir, page: int(get("page"), 1, 10_000) ?? 1, pageSize: int(get("pageSize"), 1, 100) ?? DEFAULT_PAGE_SIZE,
     view: get("view") === "cards" ? "cards" : "table", cols: parseColumns(get("cols")),
+    issues: get("issues") === "any" || get("issues") === "critical" ? get("issues") as IssuesFilter : "", manager: parseManager(get("manager")),
   };
 }
 
@@ -150,6 +159,8 @@ export function playerQueryString(query: PlayerQuery): string {
   for (const key of ["countries", "partners", "preferred"] as const) for (const value of query[key]) params.append(key, value);
   if (query.tm) params.set("tm", query.tm);
   if (query.club) params.set("club", query.club);
+  if (query.issues) params.set("issues", query.issues);
+  if (query.manager) params.set("manager", query.manager);
   if (query.sort !== DEFAULT_QUERY.sort || query.dir !== DEFAULT_DIR[query.sort]) params.set("sort", query.sort);
   if (query.dir !== DEFAULT_DIR[query.sort]) params.set("dir", query.dir);
   if (query.page > 1) params.set("page", String(query.page));
@@ -177,11 +188,11 @@ export function filtersOf(query: PlayerQuery): AdvancedFilters {
 
 /** The filter groups in use, the search included: what Clear resets. */
 export function activeFilterCount(query: PlayerQuery) {
-  return [query.q.trim(), query.region, query.level, query.age, query.pos.length, query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club].filter(Boolean).length;
+  return [query.q.trim(), query.region, query.level, query.age, query.pos.length, query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club, query.issues, query.manager].filter(Boolean).length;
 }
 /** The More filters groups in use (the ones not shown in the panel's first row). */
 export function moreFilterCount(query: PlayerQuery) {
-  return [query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club].filter(Boolean).length;
+  return [query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club, query.issues, query.manager].filter(Boolean).length;
 }
 
 /** Clear: every filter and the search reset; the tab, sort, page size, view and columns stay; back to page 1. */
@@ -204,6 +215,7 @@ export const SORT_OPTIONS: { value: `${SortKey}:${SortDir}`; label: string }[] =
   { value: "level:desc", label: "Level, highest first" }, { value: "level:asc", label: "Level, lowest first" },
   { value: "status:asc", label: "Status" }, { value: "status:desc", label: "Status, reversed" },
   { value: "added:desc", label: "Date added, newest first" }, { value: "added:asc", label: "Date added, oldest first" },
+  { value: "issues:desc", label: "Issues, most critical first" }, { value: "issues:asc", label: "Issues, fewest first" },
 ];
 
 /** A row with what sorting needs beyond the `Player`: when it was added (a contact's `created_at`, a registration's `submitted_at`). */
@@ -234,6 +246,11 @@ export function sortRows<T extends SortableRow>(rows: readonly T[], sort: SortKe
   };
   return [...rows].sort((a, b) => {
     if (sort === "name") return sign * (byText(a.player.name, b.player.name) || tie(a, b));
+    // Issue #356: by the critical count, then the issue count; the name breaks ties A to Z in both directions.
+    if (sort === "issues") {
+      const critical = (row: T) => row.player.issues?.critical.length ?? 0, gaps = (row: T) => row.player.issues?.issues.length ?? 0;
+      return sign * (critical(a) - critical(b) || gaps(a) - gaps(b)) || byText(a.player.name, b.player.name) || tie(a, b);
+    }
     if (sort === "level") {
       const group = (row: T) => (row.level === null || row.level === undefined ? 2 : row.level === 0 ? 1 : 0);
       return group(a) - group(b) || sign * ((a.level ?? 0) - (b.level ?? 0)) || tie(a, b);

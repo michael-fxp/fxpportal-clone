@@ -1,5 +1,5 @@
 import { exportColumns, exportFileName, playersCsv } from "@/lib/player-export";
-import { bulkRequest } from "@/server/players-bulk";
+import { bulkRequest, businessZone } from "@/server/players-bulk";
 import { selectedPlayers } from "@/server/players-store";
 import { audit } from "@/server/users";
 
@@ -11,7 +11,7 @@ import { audit } from "@/server/users";
 export async function POST(request: Request) {
   try {
     const { actorId, database, query, ids } = await bulkRequest(request);
-    const { players, skipped } = await selectedPlayers(database, query, ids);
+    const { players, skipped } = await selectedPlayers(database, query, ids, { viewerId: actorId, zone: await businessZone() });
     const columns = exportColumns(query);
     await audit(actorId, "players.exported", actorId, { rows: String(players.length), skipped: String(skipped), scope: ids ? "selected" : "filtered", tab: query.tab, columns: columns.join(",") }, database)
       .catch(() => console.error(JSON.stringify({ event: "players_export_audit_failed" })));

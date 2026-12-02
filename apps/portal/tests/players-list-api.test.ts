@@ -124,8 +124,9 @@ test("GET /api/players: a failing plan lookup is logged with no personal data an
     await withBindings(bindings(failing, files), async () => {
       assert.deepEqual((await plans("tab=active", admin)).byId, { c1: "full", c2: "" });
     });
-    // The Onboarding count reads the same table, so the tab counts are hidden (null) too: logged, with no personal data.
-    assert.deepEqual(logged.mock.calls.map(call => call.arguments[0]).sort(), ["players_counts_failed", "players_level_lookup_failed", "players_payment_lookup_failed"].map(event => JSON.stringify({ event })));
+    // The Onboarding count reads the same table, so the tab counts are hidden (null) too: logged, with no personal data. Issue #356: the critical-issue lookup reads it too
+    // (logged once), so Needs Attention is hidden and the whole list is not read again.
+    assert.deepEqual(logged.mock.calls.map(call => call.arguments[0]).sort(), ["players_counts_failed", "players_issues_lookup_failed", "players_level_lookup_failed", "players_payment_lookup_failed"].map(event => JSON.stringify({ event })));
   } finally { await proxy.dispose(); }
 });
 
@@ -199,6 +200,8 @@ test("GET /api/players Onboarding: saved registrations not approved yet list wit
       assert.deepEqual(byId("r-await"), {
         id: "r-await", name: "Mira Stone", window: "Double", passportRegion: "", passportCountry: [], positions: [], partners: [], cvUrl: "", videoUrl: "", tmUrl: "",
         age: null, preferredCountries: [], club: "", paymentPlan: "split", payment: { plan: "Split", state: "No payment" }, registration: { status: "awaiting_payment", submittedAt: "2026-03-03T00:00:00.000Z" },
+        // Issue #356: a registration has no data-gap issues and, here, no critical item.
+        issues: { issues: [], critical: [] },
       } as unknown as Row, "the name, window and the portal's own plan come from the answers");
       assert.equal(byId("r-pending").window, "", "VSL has no window");
       assert.equal(byId("r-pending").paymentPlan, "custom");
@@ -242,7 +245,7 @@ test("GET /api/players Onboarding: a failing registration lookup is logged with 
       assert.deepEqual(body.rows.map(row => row.id), ["g1"]);
       assert.equal(body.total, 1);
     });
-    assert.deepEqual(logged.mock.calls.map(call => call.arguments[0]).sort(), ["players_counts_failed", "players_level_lookup_failed", "players_payment_lookup_failed", "players_registrations_lookup_failed"].map(event => JSON.stringify({ event })));
+    assert.deepEqual(logged.mock.calls.map(call => call.arguments[0]).sort(), ["players_counts_failed", "players_issues_lookup_failed", "players_level_lookup_failed", "players_payment_lookup_failed", "players_registrations_lookup_failed"].map(event => JSON.stringify({ event })));
   } finally { await proxy.dispose(); }
 });
 

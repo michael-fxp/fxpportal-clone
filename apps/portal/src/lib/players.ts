@@ -1,3 +1,4 @@
+import type { PlayerIssues } from "./player-issues";
 import { getPassportRegion, parsePassportCountries } from "./passport-region";
 import { tierOf } from "./levels";
 import type { LevelTier } from "./levels";
@@ -116,7 +117,13 @@ export type Player = {
   registration?: { status: RegistrationStatus; submittedAt: string };
   /** A contact row's D1 status (issue #153): the row's actions, its pause reason and the Status column follow it on every tab, All included. Unset on a registration. */
   status?: PlayerTab;
+  /** Issue #356: the row's issues and critical items (`playerIssues`), set by the list for every row of the filtered set. Unset when a lookup failed. */
+  issues?: PlayerIssues;
+  /** Issue #356: the player's manager (an admin or staff account), null for none. Unset on a registration (no manager before approval). */
+  manager?: PlayerManager | null;
 };
+/** Issue #356: a manager as the list shows it. */
+export type PlayerManager = { id: string; name: string };
 
 /** Issue #153 PR B: the plan the Payment column shows. Flow 2 reads it from `payment_plans` ("Full (card)": a split paid by one card payment); flow 1 and GHL give Full, Split or Custom. */
 export type PaymentPlanLabel = "Full" | "Split" | "Custom" | "Full (card)" | "";

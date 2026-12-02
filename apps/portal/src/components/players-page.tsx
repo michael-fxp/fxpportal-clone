@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ActionMenu, Alert, Button, buttonClass, Card, ColumnPicker, Dropdown, Icon, IconButton, ConfirmModal, PositionChips, ReasonModal, RecordDataTable, SearchField, SegmentedControl, SelectableCardList, StatusBadge, TablePagination, Tabs, Tooltip, useToast } from "@fxp/design-system";
-import type { ActionMenuEntry, ActionMenuItem, DataTableColumn, StatusTone } from "@fxp/design-system";
+import { ActionMenu, Alert, AttentionButton, Button, buttonClass, Card, ColumnPicker, Dropdown, Icon, IconButton, ConfirmModal, IssuesChip, PositionChips, ReasonModal, RecordDataTable, SearchField, SegmentedControl, SelectableCardList, TablePagination, Tabs, ToneChip, Tooltip, useToast } from "@fxp/design-system";
+import type { ActionMenuEntry, ActionMenuItem, ChipTone, DataTableColumn, IssueItem } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import type { ExportBody } from "@/lib/player-export";
 import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
 import { PAUSE_REASON_MAX, profileText } from "@/lib/players";
 import type { PaymentState, Player, PlayerTab, VideoState, WorkflowAction } from "@/lib/players";
+import type { PlayerIssues } from "@/lib/player-issues";
 import { activeFilterCount, clearFilters, PAGE_SIZES, parsePlayerQuery, playerQueryString, POSITION_NAMES, SORT_OPTIONS, STATUS_LABELS, VIEW_TAB_LABELS, VIEW_TABS, withChange } from "@/lib/player-query";
 import { COLUMN_HEADERS, defaultColumns, FIXED_COLUMNS, PLAYER_COLUMN_KEYS, visibleColumns } from "@/lib/player-columns";
 import type { PlayerColumnKey } from "@/lib/player-columns";
@@ -19,6 +20,7 @@ import { PlayerFilterPanel } from "./player-filter-panel";
 import { PlayerPartnersEditor } from "./player-partners-editor";
 import { PlayerViewsMenu } from "./player-views";
 import { CopyButton, ExportButton } from "./player-bulk-actions";
+import { ManagerPicker, useManagers } from "./player-manager-picker";
 
 const DONE: Record<WorkflowAction, string> = { activate: "was activated", complete: "was marked complete", pause: "was paused", unpause: "was unpaused", renew: "was renewed" };
 const CONFIRM: Record<Exclude<WorkflowAction, "pause">, { title: string; confirm: string; text: (name: string) => string }> = {
@@ -52,6 +54,8 @@ export type PlayerMenuHandlers = {
   workflow: (player: Player, action: WorkflowAction) => void;
   /** Opens the Edit partners dialog (issue #140). Without it the Partners cell is read only. */
   editPartners?: (player: Player) => void;
+  /** Issue #356: opens the Manager picker. Without it the menu has no Set manager item. */
+  setManager?: (player: Player) => void;
 };
 
 /** The player's detail page (plan 0068), keyed by GHL contact ID; a saved registration not approved yet opens its Approvals page instead. */
@@ -59,8 +63,8 @@ export const playerHref = (player: Pick<Player, "id" | "registration">) => `${pl
 
 /**
  * The items of a row's Actions menu (plan 0044): View details (plan 0068), then Open and Copy for the CV, video and TM links (disabled without that link),
- * Copy profile (always), then a divider and the workflow actions of the row's own status (issue #153: on every tab, All included; Onboarding: Activate, plan 0083).
- * A saved registration has View registration only. A row with no status has no workflow actions.
+ * Copy profile (always), Set manager (issue #356, when the page offers it), then a divider and the workflow actions of the row's own status (issue #153: on every tab,
+ * All included; Onboarding: Activate, plan 0083). A saved registration has View registration only (a manager is set after approval). A row with no status has no workflow actions.
  */
 export function playerMenuItems(player: Player, handlers: PlayerMenuHandlers): ActionMenuEntry[] {
   // A saved registration is not a GHL contact yet: it has no links, profile or workflow, only its Approvals page.
@@ -70,6 +74,7 @@ export function playerMenuItems(player: Player, handlers: PlayerMenuHandlers): A
     { label: `Copy ${kind} link`, onSelect: () => handlers.copy(player[url], copied), disabled: !player[url] },
   ]);
   links.push({ label: "Copy profile", onSelect: () => handlers.copy(profileText(player), "Profile copied") });
+  if (handlers.setManager) links.push({ label: "Set manager…", onSelect: () => handlers.setManager!(player) });
   links.unshift({ label: "View details", onSelect: () => handlers.view(player) });
   const workflow = (player.status ? WORKFLOW_ITEMS[player.status] : []).map(({ action, label }): ActionMenuItem => ({ label, onSelect: () => handlers.workflow(player, action) }));
   return workflow.length ? [...links, { divider: true }, ...workflow] : links;
@@ -81,9 +86,10 @@ export type { PlayerColumnKey };
  * The columns picker writes another list to the URL (`cols`); `playerColumns` takes it as `visible`.
  */
 export const TAB_COLUMNS: Record<ViewTab, PlayerColumnKey[]> = Object.fromEntries(VIEW_TABS.map(tab => [tab, defaultColumns(tab)])) as Record<ViewTab, PlayerColumnKey[]>;
-const STATUS_TONE: Record<PlayerTab, StatusTone> = { active: "success", paused: "warning", onboarding: "neutral", completed: "info" };
-const PAYMENT_TONE: Record<PaymentState, StatusTone> = { "Paid in full": "success", Overdue: "danger", "Payment recorded": "info", "No payment": "neutral", "No schedule": "neutral" };
-const VIDEO_TONE: Record<Exclude<VideoState, "None">, StatusTone> = { OK: "success", "In progress": "info", Broken: "danger", "Link only": "neutral" };
+/** Issue #356: every coloured cell goes through the design system's chip tone set (`ToneChip`). */
+const STATUS_TONE: Record<PlayerTab, ChipTone> = { active: "success", paused: "warning", onboarding: "info", completed: "neutral" };
+const PAYMENT_TONE: Record<PaymentState, ChipTone> = { "Paid in full": "success", Overdue: "danger", "Payment recorded": "neutral", "No payment": "neutral", "No schedule": "neutral" };
+const VIDEO_TONE: Record<Exclude<VideoState, "None">, ChipTone> = { OK: "success", "In progress": "warning", Broken: "danger", "Link only": "neutral" };
 
 /** The name links to the detail page in the same tab (plan 0068); a paused player (on any tab, issue #153) shows the pause reason on hover. The club sits under the name. */
 function NameCell({ row }: { row: Player }) {
@@ -92,25 +98,29 @@ function NameCell({ row }: { row: Player }) {
   return row.club ? <span className="players-name">{name}<small className="muted">{row.club}</small></span> : name;
 }
 const statusCell = (row: Player) => row.registration
-  ? <StatusBadge tone={APPROVAL_TONE[row.registration.status]}>{approvalStatusLabel(row.registration.status)}</StatusBadge>
-  : row.status ? <StatusBadge tone={STATUS_TONE[row.status]}>{STATUS_LABELS[row.status]}</StatusBadge> : dash;
+  ? <ToneChip tone={APPROVAL_TONE[row.registration.status]}>{approvalStatusLabel(row.registration.status)}</ToneChip>
+  : row.status ? <ToneChip tone={STATUS_TONE[row.status]}>{STATUS_LABELS[row.status]}</ToneChip> : dash;
 const passportCell = (row: Player) => row.passportRegion || row.passportCountry.length
-  ? <span className="players-passport">{row.passportRegion && <StatusBadge tone={row.passportRegion === "EU" ? "info" : "neutral"}>{row.passportRegion}</StatusBadge>}{row.passportCountry.length > 0 && <span>{row.passportCountry.join(", ")}</span>}</span>
+  ? <span className="players-passport">{row.passportRegion && <ToneChip tone={row.passportRegion === "EU" ? "info" : "warning"}>{row.passportRegion}</ToneChip>}{row.passportCountry.length > 0 && <span>{row.passportCountry.join(", ")}</span>}</span>
   : dash;
 /** Main positions solid, secondary muted; an unknown split (an older snapshot) shows every chip muted (AC 11). */
 const positionsCell = (row: Player) => row.positions.length
   ? <PositionChips primary={row.primaryPositions ?? row.positions} secondary={row.secondaryPositions ?? []} unknown={!row.primaryPositions} names={POSITION_NAMES} />
   : dash;
-const levelCell = (row: Player) => row.level ? <StatusBadge tone={row.level === "College or academy" ? "neutral" : "info"}>{row.level}</StatusBadge> : dash;
+const levelCell = (row: Player) => row.level ? <ToneChip tone={row.level === "College or academy" ? "neutral" : "gold"}>{row.level}</ToneChip> : dash;
 /** The plan (Custom included) and its state badge (issue "Payment state rules"). A failed lookup shows GHL's plan with no state. */
 const paymentCell = (row: Player) => {
   const plan = row.payment?.plan, state = row.payment?.state;
   if (!plan && !state) return dash;
-  return <span className="players-payment">{plan ? <span>{plan}</span> : dash}{state && <StatusBadge tone={PAYMENT_TONE[state]}>{state}</StatusBadge>}</span>;
+  return <span className="players-payment">{plan ? <span>{plan}</span> : dash}{state && <ToneChip tone={PAYMENT_TONE[state]}>{state}</ToneChip>}</span>;
 };
-const videoCell = (row: Player) => !row.video ? dash : row.video === "None" ? <span className="muted">None</span> : <StatusBadge tone={VIDEO_TONE[row.video]}>{row.video}</StatusBadge>;
-// Decision 6: the Issues column shows the dash until the owner confirms which issues count (PR C builds it then).
-const issuesCell = () => dash;
+const videoCell = (row: Player) => !row.video ? dash : row.video === "None" ? <span className="muted">None</span> : <ToneChip tone={VIDEO_TONE[row.video]}>{row.video}</ToneChip>;
+/** The Issues popover's items: critical first, each flagged (issue #356). */
+export const issueItems = (issues: PlayerIssues | undefined): IssueItem[] => issues ? [...issues.critical.map(item => ({ ...item, critical: true })), ...issues.issues] : [];
+/** Issue #356: a dash for none, an amber count for data gaps, a red "N critical"; a click or Enter opens the list of fixes. A failed lookup (no issues) shows the dash. */
+const issuesCell = (row: Player) => <IssuesChip items={issueItems(row.issues)} name={row.name} renderLink={(item, children) => <Link href={item.href}>{children}</Link>} />;
+/** Issue #356: the manager's name, or a muted None; a registration has none until approval (the dash). */
+const managerCell = (row: Player) => row.registration ? dash : row.manager ? <span className="players-manager">{row.manager.name}</span> : <span className="muted">None</span>;
 
 /** The table's columns, keyed (the registry of lib/player-columns.ts): `visible` picks which ones, in table order; by default the tab's list. */
 export const playerColumns = (tab: ViewTab, handlers: PlayerMenuHandlers, visible: readonly PlayerColumnKey[] = TAB_COLUMNS[tab]): DataTableColumn<Player>[] => {
@@ -122,6 +132,7 @@ export const playerColumns = (tab: ViewTab, handlers: PlayerMenuHandlers, visibl
     passport: { key: "passport", header: COLUMN_HEADERS.passport, render: passportCell },
     positions: { key: "positions", header: COLUMN_HEADERS.positions, render: positionsCell },
     level: { key: "level", header: COLUMN_HEADERS.level, render: levelCell },
+    manager: { key: "manager", header: COLUMN_HEADERS.manager, render: managerCell },
     payment: { key: "payment", header: COLUMN_HEADERS.payment, render: paymentCell },
     issues: { key: "issues", header: COLUMN_HEADERS.issues, render: issuesCell },
     video: { key: "video", header: COLUMN_HEADERS.video, render: videoCell },
@@ -139,12 +150,12 @@ export const playerColumns = (tab: ViewTab, handlers: PlayerMenuHandlers, visibl
   return PLAYER_COLUMN_KEYS.filter(key => visible.includes(key)).map(key => columns[key]);
 };
 
-/** One player as a card (the Cards view, and the only view at 700px and under): name, status, age, passport, positions, level, payment, issues, video and the Actions menu. */
+/** One player as a card (the Cards view, and the only view at 700px and under): name, status, age, passport, positions, level, manager, payment, issues, video and the Actions menu. */
 export function PlayerCard({ row, handlers }: { row: Player; handlers: PlayerMenuHandlers }) {
   const id = formatPlayerId(row.playerNumber);
   const facts: [string, ReactNode][] = [
     ["Age", row.age ?? dash], ["Passport", passportCell(row)], ["Positions", positionsCell(row)], ["Level", levelCell(row)],
-    ["Payment", paymentCell(row)], ["Issues", issuesCell()], ["Video", videoCell(row)],
+    ["Manager", managerCell(row)], ["Payment", paymentCell(row)], ["Issues", issuesCell(row)], ["Video", videoCell(row)],
   ];
   return (
     <article className="player-card">
@@ -158,8 +169,11 @@ export function PlayerCard({ row, handlers }: { row: Player; handlers: PlayerMen
   );
 }
 
+/** Issue #356: where Needs Attention goes: All with `issues=critical`, every other filter and the search cleared (sort, page size, view and columns stay). */
+export const attentionQuery = (query: PlayerQuery): PlayerQuery => ({ ...clearFilters(query), tab: "all", issues: "critical" });
+
 type Counts = Record<ViewTab, number>;
-type Listing = { rows: Player[]; total: number; page?: number; seeded?: boolean; counts?: Counts | null; regionCounts?: { EU: number; NonEU: number; unknown: number } };
+type Listing = { rows: Player[]; total: number; page?: number; seeded?: boolean; counts?: Counts | null; regionCounts?: { EU: number; NonEU: number; unknown: number }; needsAttention?: number | null };
 const plural = (count: number) => `${count} ${count === 1 ? "player" : "players"}`;
 
 /**
@@ -180,7 +194,11 @@ function useNarrow() {
 /** The part of the query a selection belongs to: a tab, filter, search or sort change clears it; a page, page size, view or column change keeps it (PR C sends it). */
 const selectionScope = (query: PlayerQuery) => playerQueryString({ ...query, page: 1, pageSize: 20, view: "table", cols: null });
 
-export function PlayersPage() {
+/**
+ * Issue #356: `roleLine` is the "what you can do here" line under the header (lib/role-line.ts, worked out on the server). The header's Needs Attention button counts the
+ * players with a critical item over the whole list and opens All with `issues=critical`, the other filters cleared.
+ */
+export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
   const router = useRouter(), params = useSearchParams(), { toast } = useToast();
   const query = useMemo(() => parsePlayerQuery(params.toString()), [params]);
   const apiQuery = playerQueryString(query);
@@ -213,10 +231,11 @@ export function PlayersPage() {
   }, []);
 
   const [data, setData] = useState<Listing>({ rows: [], total: 0 });
-  const [counts, setCounts] = useState<Counts | null>(null);
+  const [counts, setCounts] = useState<Counts | null>(null), [attention, setAttention] = useState<number | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<{ player: Player; action: WorkflowAction } | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
-  const [partnersFor, setPartnersFor] = useState<Player | null>(null);
+  const [partnersFor, setPartnersFor] = useState<Player | null>(null), [managerFor, setManagerFor] = useState<Player | null>(null);
+  const managers = useManagers();
   const narrow = useNarrow(), cards = narrow || query.view === "cards", [filtersOpen, setFiltersOpen] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
@@ -233,6 +252,8 @@ export function PlayersPage() {
         setData(result);
         // Counts keep their last value while loading; a failed count lookup (null) hides them.
         if (result.counts !== undefined) setCounts(result.counts);
+        // Issue #356: the same for Needs Attention; null (a failed lookup) shows the button with no number.
+        if (result.needsAttention !== undefined) setAttention(result.needsAttention);
         // A page past the end shows the last page: the address follows without a new history entry.
         if (result.page && result.page !== query.page) go({ ...query, page: result.page }, "replace");
       } catch (failure) {
@@ -264,6 +285,7 @@ export function PlayersPage() {
     },
     workflow: (player, action) => { setNotice(""); setActionError(""); setPending({ player, action }); },
     editPartners: player => setPartnersFor(player),
+    setManager: player => setManagerFor(player),
   };
 
   function closeAction() { setPending(null); setActionError(""); }
@@ -296,6 +318,8 @@ export function PlayersPage() {
   const filtered = activeFilterCount(query) > 0;
   const tabs = VIEW_TABS.map(value => ({ value, label: VIEW_TAB_LABELS[value], ...(counts ? { count: counts[value], countLabel: plural(counts[value]) } : {}) }));
   const clear = () => { setSearch(""); shownQ.current = ""; go(clearFilters(query)); };
+  // Issue #356: Needs Attention opens All with only `issues=critical` (the other filters and the search cleared), through the URL state.
+  const needsAttention = () => { setSearch(""); shownQ.current = ""; go(attentionQuery(query)); };
   const empty = data.seeded === false ? "Not seeded yet."
     : filtered ? <span className="players-empty">No players match these filters.<Button type="button" variant="secondary" size="small" onClick={clear}>Clear filters</Button></span>
     : "No players in this list.";
@@ -316,8 +340,10 @@ export function PlayersPage() {
         <div className="players-head__title">
           <p className="players-head__eyebrow">Player database</p>
           <h1>Players</h1>
+          {roleLine && <p className="players-head__role muted">{roleLine}</p>}
         </div>
         <div className="players-head__tools">
+          <AttentionButton count={attention} pressed={query.issues === "critical"} onClick={needsAttention} />
           <SearchField className="players-head__search" variant="outline" label="Search players" placeholder="Search players" value={search} onChange={setSearch} shortcut={null} hint="/" inputRef={searchInput} />
           {/* Plan 0083: the manual import, the seed and import by email. Players is admin-only, so the links are too. At 700px and under they are in the More menu. */}
           <Link className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/field-check"><Icon name="warning-circle" size={14} />Field check</Link>
@@ -334,12 +360,12 @@ export function PlayersPage() {
       <Button type="button" variant="secondary" size="small" icon="filter" className="players-filters-toggle" aria-expanded={filtersOpen} aria-controls="players-filters" onClick={() => setFiltersOpen(value => !value)}>
         Filters{count > 0 && <span className="players-filters__count" aria-label={`, ${count} in use`}>{count}</span>}
       </Button>
-      <PlayerFilterPanel id="players-filters" folded={!filtersOpen} query={query} search={search} onSearch={setSearch} onChange={patch => change(patch)} onClear={clear} />
+      <PlayerFilterPanel id="players-filters" folded={!filtersOpen} managers={managers} query={query} search={search} onSearch={setSearch} onChange={patch => change(patch)} onClear={clear} />
       <div className="players-results">
         <p className="players-results__count" role="status" aria-live="polite">{loading && !data.rows.length ? "Loading players…" : plural(data.total)}</p>
         {regions && <span className="players-results__badges">
-          <StatusBadge tone="info">EU {regions.EU}</StatusBadge>
-          <StatusBadge tone="neutral">Non-EU {regions.NonEU}</StatusBadge>
+          <ToneChip tone="info" mono>{regions.EU} EU</ToneChip>
+          <ToneChip tone="warning" mono>{regions.NonEU} Non-EU</ToneChip>
         </span>}
         <PlayerViewsMenu current={viewQuery} onOpen={saved => router.push(saved ? `/players?${saved}` : "/players", { scroll: false })} />
         {(selectedTotal > 0 || offerAll) && <span className="players-results__selected">
@@ -381,6 +407,11 @@ export function PlayersPage() {
         const id = partnersFor.id;
         setData(current => ({ ...current, rows: current.rows.map(row => row.id === id ? { ...row, partners: partners.map(partner => partner.name) } : row) }));
         setPartnersFor(null); toast(`Partners saved for ${partnersFor.name}`);
+      }} />}
+      {managerFor && <ManagerPicker contactId={managerFor.id} playerName={managerFor.name} current={managerFor.manager ?? null} managers={managers} onClose={() => setManagerFor(null)} onSaved={manager => {
+        const { id, name } = managerFor;
+        setData(current => ({ ...current, rows: current.rows.map(row => row.id === id ? { ...row, manager } : row) }));
+        setManagerFor(null); toast(manager ? `Manager set to ${manager.name} for ${name}` : `Manager cleared for ${name}`);
       }} />}
     </div>
   );

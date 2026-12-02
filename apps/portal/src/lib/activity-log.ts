@@ -1,5 +1,6 @@
 import type { StatusTone } from "@fxp/design-system";
 import { CV_STATUS_LABEL } from "./cv";
+import { managerTitle } from "./manager-title";
 import type { CvStatus } from "./cv";
 import { REQUEST_STATUS_LABEL } from "./opportunities";
 import type { RequestStatus } from "./opportunities";
@@ -138,6 +139,7 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
   pause: row => ({ title: "Paused", tone: "warning", href: playerHref(row) }),
   resume: row => ({ title: "Unpaused", tone: "success", href: playerHref(row) }),
   edit: row => {
+    if (row.kind === "player.manager_set") return { title: managerTitle(row.detail.to ? String(row.detail.toName ?? "") || "another account" : null), tone: "info", href: playerHref(row) };
     const fields = Array.isArray(row.detail.fields) ? row.detail.fields.map(String) : [];
     return { title: row.kind === "player.synced" ? "Synced with GHL" : `Edited player details${fields.length ? `: ${fields.join(", ")}` : ""}`, tone: row.kind === "player.synced" ? "neutral" : "info", href: playerHref(row) };
   },
