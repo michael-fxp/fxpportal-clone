@@ -16,15 +16,12 @@ export const FIXED_COLUMNS: readonly PlayerColumnKey[] = ["name", "actions"];
 export const OPTIONAL_COLUMNS = PLAYER_COLUMN_KEYS.filter(key => !FIXED_COLUMNS.includes(key));
 
 /**
- * The columns a tab shows by default. Partners is shown and Window hidden (decision 4); Manager on All, Active and Onboarding (issue #356); Player ID and YouTube are in the picker, hidden. Status is on All and Onboarding
- * only (every row of another tab has the tab's status). Onboarding has no Partners (issue #140: partners are set on players, not registrations).
+ * The columns a tab shows by default, as the owner's second Players mockup: Player, Status, Age, Passport, Positions, Level, Payment, Issues, Video and Actions.
+ * Manager, Partners, Window, Player ID and YouTube are in the picker, hidden. Status is on All and Onboarding only (every row of another tab has the tab's status).
  */
 export function defaultColumns(tab: ViewTab): PlayerColumnKey[] {
-  const hidden = new Set<PlayerColumnKey>(["playerId", "youtube", "window"]);
+  const hidden = new Set<PlayerColumnKey>(["playerId", "youtube", "window", "manager", "partners"]);
   if (tab !== "all" && tab !== "onboarding") hidden.add("status");
-  if (tab === "onboarding") hidden.add("partners");
-  // Issue #356: Manager is on by default on All, Active and Onboarding.
-  if (tab === "paused" || tab === "completed") hidden.add("manager");
   return PLAYER_COLUMN_KEYS.filter(key => !hidden.has(key));
 }
 

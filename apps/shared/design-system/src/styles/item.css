@@ -24,6 +24,8 @@
 .fxp-joined-group>button:first-child{border-radius:7px 0 0 7px}
 .fxp-joined-group>button:last-child{border-radius:0 7px 7px 0}
 .fxp-joined-group>button:only-child{border-radius:7px}
+/* The small segmented control: 32px tall with its border, as a small button (`.btn-sm`). */
+.ds-segmented--sm>button{padding:5px 12px;font-size:13px;line-height:20px}
 .fxp-joined-group>button:hover:not(:disabled){background:var(--surface-subtle);color:var(--ink)}
 .fxp-joined-group>button:active:not(:disabled){background:var(--gold-surface);color:var(--gold-text)}
 .fxp-joined-group>button:focus-visible{position:relative;outline:2px solid var(--focus);outline-offset:-2px}

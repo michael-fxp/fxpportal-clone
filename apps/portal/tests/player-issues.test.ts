@@ -87,12 +87,11 @@ test("sort=issues: by the critical count, then the issue count, then the name; d
   assert.ok(SORT_OPTIONS.some(option => option.value === "issues:desc") && SORT_OPTIONS.some(option => option.value === "issues:asc"));
 });
 
-test("Manager is a default column on All, Active and Onboarding, after Level", () => {
-  for (const tab of ["all", "active", "onboarding"] as const) {
-    const columns = defaultColumns(tab);
-    assert.equal(columns[columns.indexOf("level") + 1], "manager", tab);
+test("the default columns follow the owner's second mockup: Manager and Partners are in the picker, hidden, on every tab", () => {
+  assert.deepEqual(defaultColumns("all"), ["name", "status", "age", "passport", "positions", "level", "payment", "issues", "video", "actions"]);
+  for (const tab of ["all", "active", "onboarding", "paused", "completed"] as const) {
+    assert.ok(!defaultColumns(tab).includes("manager") && !defaultColumns(tab).includes("partners"), tab);
   }
-  for (const tab of ["paused", "completed"] as const) assert.ok(!defaultColumns(tab).includes("manager"), tab);
 });
 
 test("roleLine: built from can() and the settings, for admin, each setting, closer, partner and staff", () => {

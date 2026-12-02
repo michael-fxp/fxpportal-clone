@@ -154,12 +154,11 @@ test("a filter, a sort and the search go to the URL; a reload keeps them, Back u
   await page.goBack();
   await expect(page).not.toHaveURL(/region=EU/);
   await expect(page).toHaveURL(/[?&]pos=ST/);
-  // "/" focuses the header search; typing replaces the URL entry (no new history step) and fills the panel search too.
+  // "/" focuses the filter panel search (the only one since the second mockup; shown on phones too); typing replaces the URL entry (no new history step).
   await page.locator("body").press("/");
   await expect(page.getByRole("searchbox", { name: "Search players" })).toBeFocused();
   await page.keyboard.type("zz-no-such-player");
   await expect(page).toHaveURL(/[?&]q=zz-no-such-player/);
-  await expect(page.getByRole("searchbox", { name: "Search in filters" })).toHaveValue("zz-no-such-player");
   await expect(page.getByText("No players match these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page).toHaveURL(/\/players\?tab=active$/);

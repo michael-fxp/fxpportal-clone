@@ -1,6 +1,6 @@
 import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/lib/players";
 import type { PaymentCell, Player, PlayerFacets, PlayerTab } from "@/lib/players";
-import { activeFilterCount, DEFAULT_QUERY, filtersOf, rankOf, sortRows } from "@/lib/player-query";
+import { filtersOf, rankOf, sortRows } from "@/lib/player-query";
 import { matchesIssues, playerIssues } from "@/lib/player-issues";
 import { tierOk } from "@/lib/levels";
 import type { PlayerQuery, SortableRow, ViewTab } from "@/lib/player-query";
@@ -73,8 +73,7 @@ type ContactRow = Row & { status: PlayerTab; created_at: string; manager_account
 export type TabCounts = Record<ViewTab, number>;
 /** Rows of the filtered set by passport region. Rows with no passport (every registration, and contacts with none) are `unknown`, in neither badge. */
 export type RegionCounts = { EU: number; NonEU: number; unknown: number };
-/** Issue #356: `needsAttention` is the number of players with a critical item over the whole list (All, no search, no filters); null when a lookup failed. */
-export type PlayerQueryResult = PlayerPage & { counts: TabCounts | null; regionCounts: RegionCounts; needsAttention: number | null };
+export type PlayerQueryResult = PlayerPage & { counts: TabCounts | null; regionCounts: RegionCounts };
 /**
  * Issue #356: who is asking (`manager=me` resolves to them) and the clock of the onboard-by rule (BUSINESS_TIME_ZONE and now).
  * Defaults: no viewer (so `me` matches no row), Asia/Manila and the current time.
@@ -103,7 +102,7 @@ async function contactRows(database: D1Database, tab: ViewTab, q: string): Promi
  * contact). Then the filters in memory over every row and the sort. `page` and `pageSize` are not read. Partners come from D1 (issue #140) for every row only when the
  * partners filter needs them (`partnered`). A registration lookup failure is logged and leaves the contacts.
  * Issue #356: payment, video and the issues (`playerIssues`) are worked out for every row of the filtered set before the `issues` filter, the sort and paging, with each
- * lookup read once per request. `complete` is false when a lookup failed (the rules of that lookup then add nothing), so Needs Attention hides its count.
+ * lookup read once per request. `complete` is false when a lookup failed (the rules of that lookup then add nothing).
  */
 async function matchingRows(database: D1Database, query: PlayerQuery, withCounts: boolean, context: ListContext = {}) {
   const q = query.q.trim(), filters = filtersOf(query);
@@ -187,24 +186,13 @@ async function contactsWithPartners(database: D1Database, players: Player[]): Pr
  */
 export async function queryPlayers(database: D1Database, query: PlayerQuery, context: ListContext = {}): Promise<PlayerQueryResult> {
   const pageSize = Math.min(100, Math.max(1, query.pageSize));
-  const { rows, counts, partnered, complete } = await matchingRows(database, query, true, context);
+  const { rows, counts, partnered } = await matchingRows(database, query, true, context);
   const regionCounts: RegionCounts = { EU: 0, NonEU: 0, unknown: 0 };
   for (const player of rows) regionCounts[player.passportRegion === "EU" ? "EU" : player.passportRegion === "Non-EU" ? "NonEU" : "unknown"]++;
   const total = rows.length, pages = Math.max(1, Math.ceil(total / pageSize)), page = Math.min(Math.max(1, query.page), pages);
   const shown = rows.slice((page - 1) * pageSize, page * pageSize);
   const contactsShown = partnered ? shown : await contactsWithPartners(database, shown);
-  return { rows: await withPageExtras(database, contactsShown, { listed: true }), total, page, pageSize, counts, regionCounts, needsAttention: await needsAttention(database, query, rows, complete, context) };
-}
-
-/**
- * Issue #356: players with at least one critical item over the whole list (tab All, no search, no filters), whatever the page shows. The page's own rows are that list
- * when it is All with no filter; otherwise the whole list is read once more. Null when a lookup failed (including a registration lookup), so the button never shows a wrong number.
- */
-async function needsAttention(database: D1Database, query: PlayerQuery, rows: readonly Player[], complete: boolean, context: ListContext): Promise<number | null> {
-  // A lookup that failed for this request hides the count; the whole list is not read again.
-  if (!complete) return null;
-  const whole = query.tab === "all" && activeFilterCount(query) === 0 ? { rows, complete } : await matchingRows(database, DEFAULT_QUERY, false, context);
-  return whole.complete ? whole.rows.filter(player => (player.issues?.critical.length ?? 0) > 0).length : null;
+  return { rows: await withPageExtras(database, contactsShown, { listed: true }), total, page, pageSize, counts, regionCounts };
 }
 
 /** The most ids Export and Copy take (issue #153): a longer list is refused (400) before any lookup. */

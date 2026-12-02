@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useState } from "react";
+import type { Ref } from "react";
 import { Button, Card, Checkbox, ChipToggleGroup, Dropdown, Icon, SearchField, SegmentedControl, SelectionDropdown, TagInput } from "@fxp/design-system";
 import { POSITIONS } from "@/lib/players";
 import { LEVEL_TIERS } from "@/lib/levels";
@@ -21,8 +22,8 @@ const REGIONS = [{ value: "all", label: "All" }, { value: "EU", label: "EU" }, {
  * 700px and under, where the page's Filters button opens it.
  * Issue #356: More filters adds Issues (any issue, critical) and Manager (None, Me, then each active admin or staff account; `managers` from the page).
  */
-export function PlayerFilterPanel({ id: panelId, folded = false, managers = null, query, search, onSearch, onChange, onClear }: {
-  id?: string; folded?: boolean; managers?: readonly PlayerManager[] | null; query: PlayerQuery; search: string; onSearch: (value: string) => void;
+export function PlayerFilterPanel({ id: panelId, folded = false, managers = null, query, search, searchRef, onSearch, onChange, onClear }: {
+  id?: string; folded?: boolean; managers?: readonly PlayerManager[] | null; query: PlayerQuery; search: string; searchRef?: Ref<HTMLInputElement>; onSearch: (value: string) => void;
   onChange: (change: Partial<PlayerQuery>) => void; onClear: () => void;
 }) {
   const more = moreFilterCount(query), [open, setOpen] = useState(more > 0), id = useId().replaceAll(":", "");
@@ -46,7 +47,7 @@ export function PlayerFilterPanel({ id: panelId, folded = false, managers = null
     <div className={`players-filters-wrap${folded ? " players-filters-wrap--folded" : ""}`} id={panelId}>
     <Card className="players-filters">
       <div className="players-filters__row">
-        <SearchField className="players-filters__search" variant="outline" label="Search in filters" placeholder="Name, email, club, country" value={search} onChange={onSearch} shortcut={null} hint={null} />
+        <SearchField className="players-filters__search" variant="outline" label="Search players" placeholder="Name, email, club, country" value={search} onChange={onSearch} shortcut={null} hint="/" inputRef={searchRef} />
         <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">Passport</span>
           <SegmentedControl label="Passport region" clearable={false} options={REGIONS} value={query.region || "all"} onChange={value => onChange({ region: (value === "all" ? "" : value) as Region })} />
         </div>
