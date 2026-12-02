@@ -6,6 +6,7 @@ import { cleanFileName } from "@/lib/receipt";
 import { cvDeletable, cvFileIdOf } from "@/lib/withdrawals";
 import type { AppEnvironment } from "@/lib/version";
 import { prefillCvAnswers, readCvAnswers } from "@/lib/cv-answers";
+import { HEIGHT_CHECK_REQUIRED, cvHeightFlag, heightCheckLine } from "@/lib/height-flag";
 import type { Mailer } from "./approval-notice";
 import { newCvKey, storeCvFile } from "./cv-files";
 import { cvAdminNotices, cvEventKey, cvMoved, cvPlayerNotice } from "./cv-notices";
@@ -86,13 +87,13 @@ export async function cvFormUrl(): Promise<string> {
  * `guard` adds a SQL condition (with its values) to both the event and the update, for example the PDF's key or the answers' submission (issue #164).
  * `after` are statements run in the same batch after the move; each must be conditional on the move having happened.
  */
-type Move = { contactId: string; actorId: string; from: CvStatus; to: CvStoredStatus; note?: string | null; at?: string; fields?: Partial<Pick<CvRow, "source" | "file_key" | "file_name" | "review_url" | "approved_at">>; create?: { accountId: string; name: string; source: CvSource }; guard?: { sql: string; values: unknown[] }; after?: (at: string) => D1PreparedStatement[] };
+type Move = { contactId: string; actorId: string; from: CvStatus; to: CvStoredStatus; note?: string | null; heightCheck?: string | null; at?: string; fields?: Partial<Pick<CvRow, "source" | "file_key" | "file_name" | "review_url" | "approved_at">>; create?: { accountId: string; name: string; source: CvSource }; guard?: { sql: string; values: unknown[] }; after?: (at: string) => D1PreparedStatement[] };
 
 /** One move, or false when the status was no longer `from`. The first move makes the row, so the event's condition is then "no row yet". */
 async function applyMove(database: D1Database, move: Move): Promise<boolean> {
   const { contactId, actorId, from, to, fields = {} } = move, at = move.at ?? new Date().toISOString();
-  const event = "INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,?,?,?,?";
-  const values = [contactId, actorId, from, to, move.note ?? null, at];
+  const event = "INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,height_check,created_at) SELECT ?,?,?,?,?,?,?";
+  const values = [contactId, actorId, from, to, move.note ?? null, move.heightCheck ?? null, at];
   const guard = move.guard ? ` AND ${move.guard.sql}` : "", guardValues = move.guard?.values ?? [];
   const results = await database.batch([...(from === "not_started"
     ? [
@@ -207,18 +208,19 @@ export async function readStaffCv(database: D1Database, contactId: string) {
 export async function readCvReview(database: D1Database, contactId: string): Promise<CvReview | undefined> {
   const row = await readStaffCv(database, contactId);
   if (!row) return undefined;
-  const { results } = await database.prepare(`SELECT e.rowid AS id, e.from_status, e.to_status, e.note, e.created_at, a.name AS actor_name
+  const { results } = await database.prepare(`SELECT e.rowid AS id, e.from_status, e.to_status, e.note, e.height_check, e.created_at, a.name AS actor_name
       FROM player_cv_events e LEFT JOIN account a ON a.id = e.actor_account_id WHERE e.contact_id = ? ORDER BY e.created_at DESC, e.rowid DESC`).bind(contactId)
-    .all<{ id: number; from_status: CvStatus; to_status: CvStoredStatus; note: string | null; created_at: string; actor_name: string | null }>();
-  const history: CvReview["history"] = results.map(event => ({ id: String(event.id), from: event.from_status, to: event.to_status, note: event.note, actorName: event.actor_name, at: event.created_at }));
+    .all<{ id: number; from_status: CvStatus; to_status: CvStoredStatus; note: string | null; height_check: string | null; created_at: string; actor_name: string | null }>();
+  const history: CvReview["history"] = results.map(event => ({ id: String(event.id), from: event.from_status, to: event.to_status, note: event.note, actorName: event.actor_name, at: event.created_at, ...(event.height_check ? { heightCheck: event.height_check } : {}) }));
   if (cvNeedsUploadEntry(row, history.length)) history.push({ id: "first-upload", from: "not_started", to: "own_check", note: null, actorName: null, at: row.created_at, firstUpload: true });
   // Issue #164: the submitted copy only, never the live draft; the newest note is the player's latest change request.
   const answers = await database.prepare("SELECT submitted_answers, submission_id, portal_flow FROM player_cv_answers WHERE contact_id = ?").bind(contactId).first<{ submitted_answers: string | null; submission_id: string | null; portal_flow: number }>();
   const versions = await listCvVersions(database, contactId);
   const latestNote = results.find(event => event.note && event.to_status === "revision_requested")?.note ?? null;
+  const submitted = answers?.submitted_answers ? readCvAnswers(answers.submitted_answers) : null;
   return {
     contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, approvedAt: row.approved_at,
-    history, answers: answers?.submitted_answers ? readCvAnswers(answers.submitted_answers) : null, submissionId: answers?.submission_id ?? null, latestNote, versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
+    history, answers: submitted, heightFlag: cvHeightFlag(submitted), submissionId: answers?.submission_id ?? null, latestNote, versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
   };
 }
 
@@ -280,6 +282,12 @@ async function adminRow(database: D1Database, contactId: string) {
   return row;
 }
 
+/** Issue #360: the height flag of a contact's submitted CV answers, as the review page shows it. */
+async function submittedHeightFlag(database: D1Database, contactId: string) {
+  const row = await database.prepare("SELECT submitted_answers FROM player_cv_answers WHERE contact_id = ?").bind(contactId).first<{ submitted_answers: string | null }>();
+  return cvHeightFlag(row?.submitted_answers ? readCvAnswers(row.submitted_answers) : null);
+}
+
 /** An admin's move that needs no file: approve the CV for accuracy, request changes, fail a legacy check with a note, or move a legacy GHL form to For Review. */
 export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<CvMailDeps>, contactId: string, actorId: string, body: unknown, afterApprove?: AfterApprove): Promise<{ status: CvStoredStatus; mail?: CvMailResult }> {
   const input = cvAdminMoveSchema.safeParse(body);
@@ -295,12 +303,15 @@ export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<Cv
   if (!canMoveCv("admin", row.status, input.data.to, portal)) throw new CvError(STALE, 409);
   if (input.data.to === "approved" && row.status === "for_review" && !row.file_key) throw new CvError("There is no CV PDF to approve yet.", 409);
   const note = input.data.to === "own_failed" || input.data.to === "revision_requested" ? input.data.note : null;
+  // Issue #360: a flagged height does not block approval, but the admin ticks that they checked it; the tick is kept on the approval event (who and when), staff only.
+  const flag = input.data.to === "approved" ? await submittedHeightFlag(database, contactId) : null;
+  if (flag && !(input.data.to === "approved" && input.data.heightChecked)) throw new CvError(HEIGHT_CHECK_REQUIRED, 400);
   // Issue #164: the manual For Review move is for a GHL form submission only. Issue #182: admin approves or requests changes on portal CVs directly.
   const guard = input.data.to === "for_review" ? LEGACY_GUARD(contactId) : undefined;
   // Issue #269: the player hears of a failed check, an approval or a change request in-app too, in the move's batch and only if the move happened.
   const kind = ADMIN_MOVE_NOTICE[input.data.to];
   const notice = kind ? [await cvPlayerNotice(database, { kind, eventKey: cvEventKey(contactId, row.status, input.data.to, at), accountId: row.player_account_id, at, when: cvMoved(contactId, input.data.to, at) })] : [];
-  const moved = await applyMove(database, { contactId, actorId, from: row.status, to: input.data.to, at, note, fields, guard, after: () => notice });
+  const moved = await applyMove(database, { contactId, actorId, from: row.status, to: input.data.to, at, note, heightCheck: flag ? heightCheckLine(flag) : null, fields, guard, after: () => notice });
   if (!moved) throw new CvError(STALE, 409);
   if (input.data.to === "approved") {
     await approved(database, contactId, afterApprove);

@@ -19,6 +19,18 @@ export type SelectionDropdownProps = {
   onChange?: (value: string | string[]) => void;
   /** Values that cannot be picked right now (for example the primary position in a secondary list). */
   disabledValues?: readonly string[];
+  /**
+   * Options that cannot be picked right now, each with its reason shown under the label (issue #360: a blocked position pair). They stay focusable and read as unavailable
+   * (`aria-disabled`), so a screen reader hears why. A chosen value is never blocked.
+   */
+  disabledReasons?: Readonly<Record<string, string>>;
+  /** A tag before each chosen value's chip, in order (issue #360: Primary, then Secondary). */
+  chipTags?: readonly string[];
+  /**
+   * How much of `maxSelections` the choice uses, when that is not one per value (issue #360: LW and RW share one slot). The caller then blocks options itself with
+   * `disabledReasons`; the menu does not grey out the rest at the limit.
+   */
+  selectionCount?: number;
   /** Lock the control: it shows the current choice but cannot be opened or changed. */
   disabled?: boolean;
   /** A search box at the top of the menu that filters the options by label (for long lists such as countries). */
@@ -29,12 +41,12 @@ export type SelectionDropdownProps = {
 const toList = (value: string | string[] | undefined) => (Array.isArray(value) ? value : value ? [value] : []);
 
 /** Radio or checkbox dropdown with removable chips, on the shadcn/Radix Popover. `onChange` gets a string (single) or a fresh string array (multiple). */
-export function SelectionDropdown({ label, options, id: idProp, name, multiple = false, maxSelections = 3, required = false, help = "", placeholder, error = "", value, defaultValue, onChange, disabledValues = [], disabled = false, searchable = false, className }: SelectionDropdownProps) {
+export function SelectionDropdown({ label, options, id: idProp, name, multiple = false, maxSelections = 3, required = false, help = "", placeholder, error = "", value, defaultValue, onChange, disabledValues = [], disabledReasons = {}, chipTags = [], selectionCount, disabled = false, searchable = false, className }: SelectionDropdownProps) {
   const generated = useId(), id = idProp || "selection-" + generated.replaceAll(":", "");
   const items = normalizeOptions(options), limit = Math.max(1, Number(maxSelections) || 3);
   const shown = placeholder ?? (multiple ? "Select options" : "Select an option");
   const [inner, setInner] = useState(() => toList(defaultValue));
-  const known = (list: string[]) => [...new Set(list.map(String))].filter(item => items.some(option => option.value === item)).slice(0, multiple ? limit : 1);
+  const known = (list: string[]) => [...new Set(list.map(String))].filter(item => items.some(option => option.value === item)).slice(0, multiple ? (selectionCount === undefined ? limit : items.length) : 1);
   const selected = known(value !== undefined ? toList(value) : inner);
   const [open, setOpen] = useState(false), [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase(), shownItems = needle ? items.filter(item => item.label.toLowerCase().includes(needle)) : items;
@@ -67,7 +79,7 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
   }
   const summary = multiple ? (selected.length ? selected.map(labelOf).join(", ") : shown) : selected.length ? labelOf(selected[0]) : shown;
   const helpText = help || (multiple ? "Choose up to " + limit + " options." : "");
-  const atLimit = multiple && selected.length >= limit;
+  const used = selectionCount ?? selected.length, atLimit = multiple && used >= limit;
 
   return (
     <Popover open={open && !disabled} onOpenChange={next => { setOpen(next); if (!next) setQuery(""); }}>
@@ -83,8 +95,9 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
               </button>
             </PopoverTrigger>
             <div className="fxp-selection__chips" hidden={!multiple || !selected.length}>
-              {multiple && selected.map(item => (
+              {multiple && selected.map((item, index) => (
                 <span className="fxp-selection__chip" key={item}>
+                  {chipTags[index] && <span className="fxp-selection__chip-tag">{chipTags[index]}</span>}
                   <span>{labelOf(item)}</span>
                   <button type="button" className="fxp-selection__remove" disabled={disabled} aria-label={"Remove " + labelOf(item)}
                     onClick={() => { commit(selected.filter(other => other !== item)); trigger.current?.focus(); }}>
@@ -102,7 +115,7 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
           onKeyDown={event => { if (tabOutOf(event, menu.current, trigger.current, { after: root.current })) setOpen(false); }}
           onCloseAutoFocus={event => keepMovedFocus(event, menu.current)}
           onInteractOutside={event => { if (root.current?.contains(event.target as Node)) event.preventDefault(); }}>
-          <div className="fxp-selection__status" aria-live="polite">{multiple ? selected.length + " of " + limit + " selected" + (atLimit ? " · Remove one to choose another." : "") : "Choose one option"}</div>
+          <div className="fxp-selection__status" aria-live="polite">{multiple ? used + " of " + limit + " selected" + (atLimit ? " · Remove one to choose another." : "") : "Choose one option"}</div>
           {searchable && (
             <input ref={search} type="search" className="fxp-selection__search" value={query} placeholder="Search" aria-label={"Search " + label} aria-controls={id + "-menu"} autoComplete="off"
               onChange={event => setQuery(event.target.value)}
@@ -114,12 +127,13 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
             const heading = item.group && item.group !== shownItems[index - 1]?.group
               ? <div className="fxp-selection__group" role="presentation" key={"group-" + item.group}>{item.group}</div> : null;
             const checked = selected.includes(item.value);
-            const disabled = !!item.disabled || disabledValues.includes(item.value) || (multiple && atLimit && !checked);
+            const disabled = !!item.disabled || disabledValues.includes(item.value) || (multiple && selectionCount === undefined && atLimit && !checked);
+            const reason = checked ? "" : disabledReasons[item.value] ?? "";
             if (multiple) {
               return [heading,
-                <Checkbox key={item.value} compact id={id + "-option-" + position} label={item.label} value={item.value} checked={checked} disabled={disabled}
-                  data-selection-option="true" wrapperClassName={cx("fxp-selection__option", checked && "is-selected")}
-                  onChange={event => commit(event.target.checked ? [...selected, item.value] : selected.filter(other => other !== item.value))} />];
+                <Checkbox key={item.value} compact id={id + "-option-" + position} label={item.label} description={reason || undefined} value={item.value} checked={checked} disabled={disabled}
+                  aria-disabled={reason ? true : undefined} data-selection-option="true" wrapperClassName={cx("fxp-selection__option", checked && "is-selected", reason && "is-blocked")}
+                  onChange={event => { if (!reason) commit(event.target.checked ? [...selected, item.value] : selected.filter(other => other !== item.value)); }} />];
             }
             return [heading,
               <Label key={item.value} className={cx("fxp-selection__option", checked && "is-selected")}>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { HeightFlag } from "./height-flag";
 import type { StatusTone } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, sniffReceipt } from "./receipt";
 import { safeUrl } from "./players";
@@ -66,7 +67,8 @@ export const cvDecisionSchema = z.discriminatedUnion("action", [
 
 /** The body of POST /api/cv-review/[id]/status. The move to `ready_for_player` is the file route's, because it needs the PDF. */
 export const cvAdminMoveSchema = z.discriminatedUnion("to", [
-  z.object({ to: z.literal("approved") }).strict(),
+  // Issue #360: `heightChecked` is the tick "I've checked the height flag", needed when the CV's height is flagged.
+  z.object({ to: z.literal("approved"), heightChecked: z.literal(true).optional() }).strict(),
   z.object({ to: z.literal("own_failed"), note }).strict(),
   z.object({ to: z.literal("revision_requested"), note }).strict(),
   z.object({ to: z.literal("for_review"), reviewUrl: z.string().trim().max(2048).optional() }).strict(),
@@ -155,7 +157,8 @@ export type CvVersion = { id: string; versionNumber: number; fileName: string; h
 /** The admin's review page. `history` is newest first. */
 /** `firstUpload` marks an entry derived from the record itself (plan 0087): an older record whose first upload has no event, so with no events at all the history shows one "First upload" entry at `created_at`. */
 /** Issue #164: `answers` is the submitted copy (never the live draft), `submissionId` the submission it belongs to, `latestNote` the newest change-request note. */
-export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; firstUpload?: boolean }[]; answers?: CvAnswers | null; submissionId?: string | null; latestNote?: string | null; generatorUrl?: string; versions?: CvVersion[] };
+export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; firstUpload?: boolean; /** Issue #360: the height flag ticked on this approval. */ heightCheck?: string | null }[]; answers?: CvAnswers | null;
+  /** Issue #360: the height flag of the submitted answers (staff only), null when there is nothing to check. */ heightFlag?: HeightFlag | null; submissionId?: string | null; latestNote?: string | null; generatorUrl?: string; versions?: CvVersion[] };
 
 /** What became of the email that follows a move. A failed email never undoes the move. */
 export type CvMailResult = "sent" | "failed" | "refused" | "not_configured";

@@ -318,3 +318,51 @@ test("rate limits: Send to team per player and the generator data route per addr
     assert.equal((await generatorData(generator({ token: "x".repeat(43) }, SHOP, "203.0.113.10"))).status, 401, "per address");
   });
 });
+
+test("issue #360: a flagged height needs the tick to approve; the tick is logged on the approval with who and when; the player never sees the flag", async () => {
+  await withPortal(async ({ database }) => {
+    const dan = await player(database, "dan"), admin = await signedIn(database, "admin-h", "admin"), at = "2026-11-20T10:00:00.000Z";
+    const answers = { ...complete("0123456789abcdef0123456789abcdef.jpg")((await (await loadAnswers(get("/api/player/cv/answers", dan))).json() as { answers: CvAnswers }).answers), position: "ST, CAM" };
+    answers.personal = { ...answers.personal, height: `5'6"` };
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('c-dan','dan','Player dan','generated','for_review','cvs/c-dan/made.pdf','made.pdf',?,?)").bind(at, at).run();
+    await database.prepare("INSERT INTO player_cv_answers(contact_id,answers,revision,submitted_answers,submitted_revision,submission_id,portal_flow,submitted_at,updated_at) VALUES ('c-dan',?,1,?,1,'sub-dan',1,?,?)")
+      .bind(JSON.stringify(answers), JSON.stringify(answers), at, at).run();
+
+    const review = (await readCvReview(database, "c-dan"))!;
+    assert.deepEqual([review.heightFlag?.kind, review.heightFlag?.position, review.heightFlag?.heightCm], ["low", "ST", 168], "5'6\" read as 168 cm, under 170 for a striker");
+    const refused = await reviewStatus(json("POST", "/api/cv-review/c-dan/status", admin, { to: "approved" }), params("c-dan"));
+    assert.equal(refused.status, 400);
+    assert.equal((await refused.json() as { error: string }).error, `Tick "I've checked the height flag" to approve this CV.`);
+    assert.equal(await status(database, "c-dan"), "for_review", "nothing moved");
+    const approved = await reviewStatus(json("POST", "/api/cv-review/c-dan/status", admin, { to: "approved", heightChecked: true }), params("c-dan"));
+    assert.equal(approved.status, 200);
+    assert.equal(await status(database, "c-dan"), "approved");
+    const event = await database.prepare("SELECT actor_account_id, note, height_check, created_at FROM player_cv_events WHERE contact_id = 'c-dan' AND to_status = 'approved'").first<{ actor_account_id: string; note: string | null; height_check: string; created_at: string }>();
+    assert.deepEqual([event?.actor_account_id, event?.note, event?.height_check], ["admin-h", null, "ST at 168 cm"], "who ticked it, and the note (which a player may read) stays empty");
+    assert.match(event?.created_at ?? "", /^\d{4}-\d{2}-\d{2}T/);
+    const history = (await readCvReview(database, "c-dan"))!.history.find(item => item.to === "approved");
+    assert.deepEqual([history?.actorName, history?.heightCheck], ["admin-h", "ST at 168 cm"]);
+
+    // Staff only: the player's CV JSON has no flag.
+    const own = await (await loadAnswers(get("/api/player/cv/answers", dan))).text();
+    assert.doesNotMatch(own, /heightFlag|height_check|heightCheck|Height flag|Height missing/);
+    const { cvSummary } = await import("../src/server/cv");
+    const summary = JSON.stringify(await cvSummary(database, "c-dan"));
+    assert.doesNotMatch(summary, /heightFlag|height_check|heightCheck|Height flag|168 cm/);
+  });
+});
+
+test("issue #360: a CV with no flag approves without the tick, as before", async () => {
+  await withPortal(async ({ database }) => {
+    await player(database, "eve");
+    const admin = await signedIn(database, "admin-i", "admin"), at = "2026-11-20T10:00:00.000Z";
+    const answers = { ...complete("0123456789abcdef0123456789abcdef.jpg")((await import("../src/lib/cv-answers")).emptyCvAnswers()), position: "CB" };
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('c-eve','eve','Player eve','generated','for_review','cvs/c-eve/made.pdf','made.pdf',?,?)").bind(at, at).run();
+    await database.prepare("INSERT INTO player_cv_answers(contact_id,answers,revision,submitted_answers,submitted_revision,submission_id,portal_flow,submitted_at,updated_at) VALUES ('c-eve',?,1,?,1,'sub-eve',1,?,?)")
+      .bind(JSON.stringify(answers), JSON.stringify(answers), at, at).run();
+    assert.equal((await readCvReview(database, "c-eve"))!.heightFlag, null, "182 cm centre back");
+    assert.equal((await reviewStatus(json("POST", "/api/cv-review/c-eve/status", admin, { to: "approved" }), params("c-eve"))).status, 200);
+    const event = await database.prepare("SELECT height_check FROM player_cv_events WHERE contact_id = 'c-eve' AND to_status = 'approved'").first<{ height_check: string | null }>();
+    assert.equal(event?.height_check, null);
+  });
+});

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, Card, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, Card, Checkbox, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewFile, cvReviewUrl, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { PartnerSection } from "@/lib/cv-redact";
@@ -19,6 +19,7 @@ import { CvPartnerCopy } from "./cv-partner-copy";
 import { createHandoff, generatorLaunchUrl } from "@/lib/cv-generator-handoff";
 import type { GeneratorEnv } from "@/lib/cv-generator-handoff";
 import { useCrumbTitle } from "./crumb-title";
+import { HEIGHT_CHECK_LABEL } from "@/lib/height-flag";
 
 /** What the admin is told about the email after a move. A failed email does not undo the move. */
 export const CV_MAIL_NOTICE: Record<CvMailResult, string> = {
@@ -31,7 +32,7 @@ export const CV_MAIL_NOTICE: Record<CvMailResult, string> = {
 /** The history as `Timeline` rows, newest first: admins only, so names and notes are shown. */
 export const cvHistoryItems = (history: CvReview["history"], now: number): TimelineItem[] => history.map(event => ({
   id: event.id, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now), tone: event.firstUpload ? "neutral" : CV_STATUS_TONE[event.to],
-  title: event.firstUpload ? "First upload" : `${CV_STATUS_LABEL[event.from]} to ${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}`,
+  title: event.firstUpload ? "First upload" : `${CV_STATUS_LABEL[event.from]} to ${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}${event.heightCheck ? ` · Height flag checked (${event.heightCheck})` : ""}`,
 }));
 
 /** Guidance and quick reasons for failing the check (plan 0087, decision 6). The chips fill the note, which stays editable. */
@@ -64,6 +65,8 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
   const [dialog, setDialog] = useState<"approve" | "fail" | "revise" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
+  // Issue #360: a flagged height needs the tick on the approval; it never blocks it.
+  const flag = review.heightFlag ?? null, [heightChecked, setHeightChecked] = useState(false);
   const openedKey = cvOpenedKey(review.contactId, review.updatedAt);
   // Read after mount, not in a lazy initializer: the server renders "not opened", so reading storage during the first render would not match it (hydration mismatch).
   useEffect(() => { if (wasCvOpened(openedKey)) setOpenedFor(openedKey); }, [openedKey]);
@@ -107,7 +110,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
   /** The action's message sits under the buttons; bring it on screen when it appears (plan 0085, the Next step card is low on a short screen). */
   const message = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error || notice) message.current?.scrollIntoView({ block: "nearest" }); }, [error, notice]);
-  const closeDialog = () => { setDialog(null); setDialogError(""); };
+  const closeDialog = () => { setDialog(null); setDialogError(""); setHeightChecked(false); };
   useEffect(() => { if (approveBlock) setDialog(current => (current === "approve" ? null : current)); }, [approveBlock]);
   const canUpload = status === "for_review" || (status === "revision_requested" && !portal);
   const [opening, setOpening] = useState(false);
@@ -137,6 +140,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
     <div className="cv-review cv-review--action-first">
       <h1 className="sr-only">{review.playerName || "Unnamed player"}</h1>
       <CvSteps progress={cvProgress(status, review.source, "admin")} />
+      {flag && <Alert tone="warning" title={flag.title}>{flag.text} Staff only: the player never sees this flag.</Alert>}
       {status === "approved" && partner && <CvPartnerCopy contactId={review.contactId} section={partner} onChange={() => router.refresh()} />}
       <Card>
         <h2 className="section-title">Next step</h2>
@@ -260,7 +264,13 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
       {pdfOpen && <CvPdfModal title={review.fileName || "CV PDF"} src={fileHref} copyLink={cvCopyLink(review)} downloadHref={`${fileHref}?download=1`} onClose={() => setPdfOpen(false)} onLoad={setOpened} />}
       {/* A new PDF (new key) while the dialog is open relocks Approve: the dialog closes and its confirm is guarded too (plan 0087, final QA). */}
       {dialog === "approve" && !approveBlock && <ConfirmModal open title="Approve this CV?" description="The player sees it as Approved and clubs can view the latest version via the hosted link." confirmLabel="Approve" busy={busy} error={dialogError}
-        onClose={closeDialog} onConfirm={() => { if (approveBlock) { closeDialog(); return; } void move({ to: "approved" }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
+        confirmDisabled={Boolean(flag) && !heightChecked}
+        onClose={closeDialog} onConfirm={() => { if (approveBlock) { closeDialog(); return; } if (flag && !heightChecked) return; void move({ to: "approved", ...(flag ? { heightChecked: true } : {}) }, setDialogError).then(done => { if (done) closeDialog(); }); }}>
+        {flag ? <>
+          <Alert tone="warning" title={flag.title}>{flag.text}</Alert>
+          <Checkbox name="heightChecked" label={HEIGHT_CHECK_LABEL} description="Logged in the CV history with your name and the time." checked={heightChecked} disabled={busy} onChange={event => setHeightChecked(event.target.checked)} />
+        </> : null}
+      </ConfirmModal>}
       {dialog === "fail" && <ReasonModal open title="Fail the check" label="Note for the player" help={CV_FAIL_HELP} suggestions={CV_FAIL_REASONS} placeholder="Or write your own note." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => { void move({ to: "own_failed", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
       {dialog === "revise" && <ReasonModal open title="Request changes" label="Note for the player" help="Say what should change. The player edits their CV form answers and resubmits." placeholder="Describe what needs to be updated." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}

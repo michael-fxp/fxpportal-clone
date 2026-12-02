@@ -5,29 +5,29 @@ import { getPassportRegion } from "./passport-region";
  * Issue #277: the one list module for positions and passports. The closer form, Edit player, the CV form and opportunity matching all pick from these lists and read
  * older free text through the same normalisers, so a value means the same thing everywhere. Pure: no I/O, safe in the browser and on the server.
  *
- * Positions are the 10 codes below in 4 families. Passports are countries of the phone list (ISO 3166 alpha-2), the EU / Non-EU region derived (lib/passport-region.ts).
+ * Positions are the 12 codes below in 4 families (issue #360 added LWB and RWB). Passports are countries of the phone list (ISO 3166 alpha-2), the EU / Non-EU region derived (lib/passport-region.ts).
  * Free text that maps cleanly (a code, a full name, "CB (3/4)" from GHL, "Italian") is read as the list value; anything else is "unrecognised", for a person to fix.
  */
 
 /* ---------- Positions ---------- */
 
 /** The position codes, in pitch order (goalkeeper to striker). */
-export const POSITIONS = ["GK", "RB", "CB", "LB", "CDM", "CM", "CAM", "RW", "LW", "ST"] as const;
+export const POSITIONS = ["GK", "RB", "CB", "LB", "RWB", "LWB", "CDM", "CM", "CAM", "RW", "LW", "ST"] as const;
 export type PositionCode = typeof POSITIONS[number];
-/** The most positions a player has (Player Portal spec §2). */
+/** The most position slots a player has: 1 primary and up to 2 secondary (Player Portal spec §2, R2 §2.3). LW and RW together use one slot (`positionSlots`). */
 export const MAX_POSITIONS = 3;
 /** The most passports a profile lists. */
 export const MAX_PASSPORTS = 5;
 
 export const POSITION_NAMES: Readonly<Record<PositionCode, string>> = {
-  GK: "Goalkeeper", RB: "Right Back", CB: "Centre Back", LB: "Left Back", CDM: "Defensive Midfielder", CM: "Central Midfielder", CAM: "Attacking Midfielder",
+  GK: "Goalkeeper", RB: "Right Back", CB: "Centre Back", LB: "Left Back", RWB: "Right Wing Back", LWB: "Left Wing Back", CDM: "Defensive Midfielder", CM: "Central Midfielder", CAM: "Attacking Midfielder",
   RW: "Right Winger", LW: "Left Winger", ST: "Striker",
 };
 
 /** The 4 position families (spec §2), in pitch order. */
 export const POSITION_FAMILIES = [
   { key: "goalkeeper", label: "Goalkeeper", codes: ["GK"] },
-  { key: "defense", label: "Defense", codes: ["RB", "CB", "LB"] },
+  { key: "defense", label: "Defense", codes: ["RB", "CB", "LB", "RWB", "LWB"] },
   { key: "midfield", label: "Midfield", codes: ["CDM", "CM", "CAM"] },
   { key: "attack", label: "Attack", codes: ["RW", "LW", "ST"] },
 ] as const satisfies readonly { key: string; label: string; codes: readonly PositionCode[] }[];
@@ -49,6 +49,8 @@ const POSITION_ALIASES: Readonly<Record<string, PositionCode>> = {
   "central defender": "CB", "centre defender": "CB", "left back": "LB", "left fullback": "LB", "left full back": "LB", dm: "CDM", "defensive midfield": "CDM", "holding midfielder": "CDM",
   "center midfielder": "CM", "centre midfielder": "CM", "central midfield": "CM", am: "CAM", "attacking midfield": "CAM", "number 10": "CAM", "right wing": "RW", "left wing": "LW",
   cf: "ST", "centre forward": "ST", "center forward": "ST",
+  // Issue #360: the wing backs, as older answers spell them.
+  "right wing back": "RWB", "right wingback": "RWB", "left wing back": "LWB", "left wingback": "LWB",
 };
 const POSITION_LOOKUP: ReadonlyMap<string, PositionCode> = new Map([
   ...POSITIONS.map(code => [fold(code), code] as const), ...POSITIONS.map(code => [fold(POSITION_NAMES[code]), code] as const),
@@ -75,23 +77,79 @@ export function normalizePositions(value: unknown): { codes: PositionCode[]; unk
   return { codes, unknown };
 }
 
+/* ---------- Position rules (issue #360, R2 §2.3 and §6.3) ---------- */
+
 /**
- * The inline message for positions from clashing families (spec §2), or "" when they go together. A goalkeeper with any outfield position, or Attack with Defense, clash.
- * Senior Developer decision (issue #277): it warns, it never blocks, so a closer is never stopped mid-call.
+ * One rule set for the closer form, the CV form and Edit player, in the browser (blocked options greyed out with the reason) and on the server (a blocked set is refused with
+ * the same reason). The first code is the primary position, the others are secondary. Pure.
  */
-export function positionClash(codes: readonly string[]): string {
-  const families = new Set(codes.map(positionFamily).filter(Boolean));
-  if (families.has("goalkeeper") && families.size > 1) return "A goalkeeper is rarely also an outfield player. Check with the player and pick similar positions if you can.";
-  if (families.has("attack") && families.has("defense")) return "Attack and defense positions rarely go together (for example ST and CB). Check with the player and pick similar positions if you can.";
+const WINGERS: readonly string[] = ["LW", "RW"], FULLBACKS: readonly string[] = ["RB", "LB", "RWB", "LWB"];
+export const POSITION_RULE_REASONS = {
+  goalkeeper: "A goalkeeper plays in goal only. Pick GK on its own.",
+  strikerFullback: "Clubs won't take a striker and fullback profile seriously. Pick the position you play most.",
+  cdmWinger: "Clubs won't take a defensive midfielder and winger profile seriously. Pick the position you play most.",
+  oppositeSide: "A winger goes with the fullback on the same side, not the opposite one. Pick the side you play most.",
+  slots: `All ${MAX_POSITIONS} position slots are used (LW and RW together use one). Remove one to pick another.`,
+} as const;
+
+/** The position picker's help on the three forms. */
+export const POSITION_HELP = `Primary first, then up to ${MAX_POSITIONS - 1} secondary. LW and RW together count as one.`;
+
+/** Why two positions cannot go together, or "" when they can (either order). GK with anything; ST with a fullback; CDM with a winger; a winger with the opposite fullback. */
+export function blockedPair(a: string, b: string): string {
+  if (a === b) return "";
+  const pair = (one: readonly string[], two: readonly string[]) => (one.includes(a) && two.includes(b)) || (one.includes(b) && two.includes(a));
+  if (a === "GK" || b === "GK") return POSITION_RULE_REASONS.goalkeeper;
+  if (pair(["ST"], FULLBACKS)) return POSITION_RULE_REASONS.strikerFullback;
+  if (pair(["CDM"], WINGERS)) return POSITION_RULE_REASONS.cdmWinger;
+  if (pair(["LW"], ["RB", "RWB"]) || pair(["RW"], ["LB", "LWB"])) return POSITION_RULE_REASONS.oppositeSide;
   return "";
 }
 
-/** A list of codes from a form ("ST, RW"): every entry must be a code, at most 3, each once. */
+/** The slots a set of positions uses: one each, but LW and RW together use one. */
+export function positionSlots(codes: readonly string[]): number {
+  const set = new Set(codes);
+  return set.size - (set.has("LW") && set.has("RW") ? 1 : 0);
+}
+
+/** Why a set of positions cannot be saved, or "" when it can: too many slots, or the first blocked pair with its reason. */
+export function positionProblem(codes: readonly string[]): string {
+  if (positionSlots(codes) > MAX_POSITIONS) return `Pick up to ${MAX_POSITIONS} positions: 1 primary and up to 2 secondary (LW and RW together count as one).`;
+  for (let i = 0; i < codes.length; i++) for (let j = i + 1; j < codes.length; j++) {
+    const reason = blockedPair(codes[i], codes[j]);
+    if (reason) return `${codes[i]} and ${codes[j]} cannot go together. ${reason}`;
+  }
+  return "";
+}
+
+/** The first codes that fit the slots, in order (an older answer with too many). Blocked pairs are kept: the form shows the reason and the save asks for a fix. */
+export function fitPositions(codes: readonly PositionCode[]): PositionCode[] {
+  const out: PositionCode[] = [];
+  for (const code of codes) if (!out.includes(code) && positionSlots([...out, code]) <= MAX_POSITIONS) out.push(code);
+  return out;
+}
+
+/**
+ * What a position picker shows for the picked codes: each option that cannot be added now with its reason (a blocked pair, or no slot left), the Primary and Secondary tags of
+ * the picks in order, the slots used and the problem of the set as it is ("" when it can be saved).
+ */
+export function positionChoices(codes: readonly string[]): { reasons: Partial<Record<PositionCode, string>>; roles: ("Primary" | "Secondary")[]; slots: number; problem: string } {
+  const reasons: Partial<Record<PositionCode, string>> = {};
+  for (const code of POSITIONS) {
+    if (codes.includes(code)) continue;
+    const blocking = codes.find(picked => blockedPair(picked, code));
+    if (blocking) reasons[code] = `With ${blocking}: ${blockedPair(blocking, code)}`;
+    else if (positionSlots([...codes, code]) > MAX_POSITIONS) reasons[code] = POSITION_RULE_REASONS.slots;
+  }
+  return { reasons, roles: codes.map((_, index) => (index === 0 ? "Primary" : "Secondary")), slots: positionSlots(codes), problem: positionProblem(codes) };
+}
+
+/** A list of codes from a form ("ST, RW"): every entry must be a code, each once, within the slots and with no blocked pair (the reason is the error). */
 export function strictPositions(value: string): { ok: true; codes: PositionCode[] } | { ok: false; error: string } {
   const parts = value.split(",").map(item => item.trim()).filter(Boolean);
   if (parts.some(part => !isPositionCode(part))) return { ok: false, error: "Pick the positions from the list." };
-  const codes = [...new Set(parts)] as PositionCode[];
-  return codes.length > MAX_POSITIONS ? { ok: false, error: `Pick up to ${MAX_POSITIONS} positions.` } : { ok: true, codes };
+  const codes = [...new Set(parts)] as PositionCode[], problem = positionProblem(codes);
+  return problem ? { ok: false, error: problem } : { ok: true, codes };
 }
 
 /* ---------- Passports (countries) ---------- */

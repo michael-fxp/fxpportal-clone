@@ -101,6 +101,12 @@ export const cvReviewManual: Manual = {
       title: "Admin: upload the prepared CV",
       lines: [
         `Open the CV of a player with the status ${admin.for_review}.`,
+        "A Height flag alert at the top means the player is short for their primary position.",
+        "The limits are 175 cm for GK and CB, and 170 cm for ST.",
+        "A Height missing alert means the portal cannot read the height. Check the height with the player.",
+        "The player does not see these alerts.",
+        "To approve a flagged CV, tick I've checked the height flag in the Approve window.",
+        "The CV history shows who ticked it and when.",
         "Put the prepared PDF in the box. Click Upload PDF.",
         `The status changes to ${both("ready_for_player")}.`,
         "The portal sends an email to the player.",

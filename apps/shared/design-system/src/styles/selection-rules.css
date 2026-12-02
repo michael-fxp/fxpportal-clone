@@ -1,0 +1,9 @@
+/* Issue #360: a choice the caller's rules block right now (greyed out, the reason under the label) and the Primary / Secondary tag on a chosen chip. */
+.fxp-selection__menu>.fxp-selection__option.is-blocked{cursor:not-allowed}
+.fxp-selection__menu>.fxp-selection__option.is-blocked .fxp-checkbox__label{color:var(--muted,#667085)}
+.fxp-selection__menu>.fxp-selection__option.is-blocked input{opacity:.45}
+.fxp-selection__menu>.fxp-selection__option.is-blocked .fxp-checkbox__description{color:var(--muted,#667085)}
+.fxp-selection__chip-tag{flex:none;white-space:nowrap;padding:0 5px;border-radius:5px;background:#fff;color:#17191c;font-size:10px;font-weight:700;letter-spacing:.04em;line-height:1.6;text-transform:uppercase}
+[data-theme=dark] .fxp-selection__chip-tag{background:var(--surface,#1d1f23);color:var(--gold-text,#e8cf8f)}
+[data-theme=dark] .fxp-selection__menu>.fxp-selection__option.is-blocked .fxp-checkbox__label{color:var(--text-secondary)}
+@media(forced-colors:active){.fxp-selection__chip-tag{border:1px solid ButtonText}.fxp-selection__menu>.fxp-selection__option.is-blocked .fxp-checkbox__label{color:GrayText}}
