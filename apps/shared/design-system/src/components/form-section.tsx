@@ -1,6 +1,8 @@
+"use client";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Button } from "./button";
+import { Icon } from "./icons";
 import type { ButtonIconMotion, ButtonVariant } from "./button";
 import type { IconName } from "./icons";
 import { cx } from "./utils";
@@ -9,17 +11,68 @@ import { cx } from "./utils";
  * One titled part of a long single-page form: a heading, a short description and the fields. Sections stack inside one `form-card` and are
  * separated by a rule; there are no steps and no progress. The section is a labelled landmark region, so screen-reader users can jump between them.
  * Fields go in `children` (they are laid out in a one-column grid; use `wizard-grid` inside for two columns).
+ *
+ * Issue #371: `card` draws the section as its own card (stack cards in a `form-sections` form instead of a `form-card`). `number` and `tag` add a step number before the
+ * title and a chip after it. `collapsible` makes the title a real toggle button (`aria-expanded`, `aria-controls`); the whole header row is its hit area. It opens at
+ * `defaultOpen`, or follows a controlled `open` with `onOpenChange` (for an Expand all button). A closed section keeps its fields mounted but `hidden`, so their
+ * answers and effects stay. A collapsible section is always a card.
  */
-export function FormSection({ title, description, id, className, children }: { title: string; description?: string; id?: string; className?: string; children: ReactNode }) {
-  const generated = "form-section-" + useId().replaceAll(":", ""), headingId = (id ?? generated) + "-title";
-  return (
-    <section className={cx("form-section", className)} id={id} aria-labelledby={headingId}>
-      <div className="form-section__heading">
-        <h2 id={headingId}>{title}</h2>
-        {description && <p>{description}</p>}
+export function FormSection({ title, description, id, className, children, card = false, number, tag, collapsible = false, defaultOpen = true, open, onOpenChange }: {
+  title: string; description?: string; id?: string; className?: string; children: ReactNode;
+  card?: boolean; number?: number; tag?: ReactNode; collapsible?: boolean; defaultOpen?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void;
+}) {
+  const generated = "form-section-" + useId().replaceAll(":", ""), base = id ?? generated, headingId = base + "-title", panelId = base + "-panel", descriptionId = base + "-description";
+  const [ownOpen, setOwnOpen] = useState(defaultOpen);
+  const shown = !collapsible || (open ?? ownOpen);
+  const toggle = () => { const next = !shown; if (open === undefined) setOwnOpen(next); onOpenChange?.(next); };
+  const rich = card || number !== undefined || Boolean(tag) || collapsible;
+  const heading = !rich ? (
+    <div className="form-section__heading">
+      <h2 id={headingId}>{title}</h2>
+      {description && <p>{description}</p>}
+    </div>
+  ) : (
+    <div className="form-section__heading">
+      {number !== undefined && <span className="form-section__number" aria-hidden="true">{number}</span>}
+      <div className="form-section__titles">
+        <div className="form-section__title-row">
+          {collapsible
+            ? <h2 id={headingId}><button type="button" className="form-section__toggle" aria-expanded={shown} aria-controls={panelId} aria-describedby={description ? descriptionId : undefined} onClick={toggle}>{title}</button></h2>
+            : <h2 id={headingId}>{title}</h2>}
+          {tag && <span className="form-section__tag">{tag}</span>}
+        </div>
+        {description && <p id={descriptionId}>{description}</p>}
       </div>
-      <div className="form-fields">{children}</div>
+      {collapsible && <Icon name={shown ? "chevron-up" : "chevron"} className="form-section__chevron" />}
+    </div>
+  );
+  return (
+    <section className={cx("form-section", (card || collapsible) && "form-section--card", collapsible && "form-section--collapsible", collapsible && !shown && "form-section--closed", className)} id={id} aria-labelledby={headingId}
+      data-open={collapsible ? String(shown) : undefined}>
+      {heading}
+      <div className="form-fields" id={collapsible ? panelId : undefined} hidden={!shown || undefined}>{children}</div>
     </section>
+  );
+}
+
+/** Issue #371: a sub-group of fields inside a form section, on a quiet panel, under a small heading with an optional note or chip at the end of its row. A named group. */
+export function FormGroup({ title, aside, className, children }: { title?: string; aside?: ReactNode; className?: string; children: ReactNode }) {
+  const headingId = "form-group-" + useId().replaceAll(":", "");
+  return (
+    <div className={cx("form-group", className)} role={title ? "group" : undefined} aria-labelledby={title ? headingId : undefined}>
+      {(title || aside) && <div className="form-group__head">{title && <h3 id={headingId}>{title}</h3>}{aside && <span className="form-group__aside">{aside}</span>}</div>}
+      {children}
+    </div>
+  );
+}
+
+/** Issue #371: a closed-by-default panel inside a form group for rarely needed content (native details and summary). */
+export function FormDisclosure({ summary, defaultOpen = false, children }: { summary: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
+  return (
+    <details className="form-disclosure" open={defaultOpen || undefined}>
+      <summary className="form-disclosure__summary"><span>{summary}</span><Icon name="chevron" className="form-disclosure__chevron" /></summary>
+      <div className="form-disclosure__body">{children}</div>
+    </details>
   );
 }
 

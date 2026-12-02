@@ -374,3 +374,5 @@
 
 /* Issue #344: the payment task cards are a plain list (no bullets or indent); the cards space themselves. */
 .payment-tasks{list-style:none;margin:0;padding:0}
+/* Issue #371: Onboard Player is one centred column, as in the owner's mockup. */
+.onboarding-page{width:100%;max-width:960px;margin-inline:auto}
