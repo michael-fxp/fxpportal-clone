@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { ActionStack, Alert, Button, ChoiceGroup, QuietPrimaries, UrgentText } from "@fxp/design-system";
 import { FIRST_WINDOW_DONE, WINDOW_QUESTION, WINDOW_SEND_FAILED, WINDOW_SENT, preferredLabel } from "@/lib/player-windows";
 import type { WindowAlert } from "@/lib/player-windows";

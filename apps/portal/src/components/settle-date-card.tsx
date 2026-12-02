@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { ActionCard, Alert, DatePicker, actionCardButtonClass } from "@fxp/design-system";
 import { SETTLE_QUESTION, SETTLE_SAVED, agreedDueLine, settleDateLine } from "@/lib/shortlist";
 import { failureMessage } from "@/lib/http";

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, FormField, Icon, Input, StatusBadge } from "@fxp/design-system";
 import { PAYMENT_STATE_LABEL, agreedDueLine, settleDateLine } from "@/lib/shortlist";
 import { PLAYER_ID_LABEL, PLAYER_ID_PENDING, sheetRowText } from "@/lib/player-id";

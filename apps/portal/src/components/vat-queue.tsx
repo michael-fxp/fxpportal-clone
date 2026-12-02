@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, ButtonGroup, ButtonGroupItem, Card, RecordDataTable, StatusBadge } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";

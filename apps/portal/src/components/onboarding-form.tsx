@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Checkbox, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate } from "@fxp/design-system";
+import { Checkbox, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
 import { CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
@@ -166,6 +166,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
         try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
         saved.current = true;
         // Replace, so Back does not return to the form. The API always sends the id; without one the role's list is still a way on.
+        startTopLoader();
         location.replace(data.id ? `${detailBase}/${encodeURIComponent(data.id)}` : detailBase === "/approvals" ? "/approvals" : "/closers/players");
         return;
       }

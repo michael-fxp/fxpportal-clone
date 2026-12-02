@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, FormField, Input, MarketHeader, Textarea, UrgentText } from "@fxp/design-system";
 import { ANSWER_SAVED, CHECKIN_ACTION, CHECKIN_QUESTIONS, MISSED_LINE, NO_CHECKIN } from "@/lib/checkins";
 import type { AnswerErrors, CheckinAnswers } from "@/lib/checkins";

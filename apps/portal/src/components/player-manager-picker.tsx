@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Button, Card, ConfirmModal, Dropdown } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import type { PlayerManager } from "@/lib/players";

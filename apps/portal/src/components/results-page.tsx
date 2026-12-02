@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, Checkbox, Dropdown, FormField, Input, Modal, RecordDataTable, StatusBadge } from "@fxp/design-system";
 import { LEVEL_OPTIONS } from "@/lib/registration";
 import { RESULT_OUTCOMES, outcomeLabel, resultMonth } from "@/lib/results";

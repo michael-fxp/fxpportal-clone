@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, ConfirmModal, DatePicker, Dropdown, FormField, Modal, RecordDataTable, StatusBadge } from "@fxp/design-system";
 import { ALL_LEAGUES, ALL_LEAGUES_LABEL, WINDOWS, WINDOW_STATUSES, windowCountryLabel } from "@/lib/window-dates";
 import type { WindowRow } from "@/lib/window-dates";

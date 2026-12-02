@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { ActionStack, Alert, Button, Card, DatePicker, FormField, PropertyList, PropertyRow } from "@fxp/design-system";
 import { DATES_SAVED, DATES_SAVE_FAILED, DATE_ORDER_ERROR } from "@/lib/player-windows";
 import type { AdminWindowBlock } from "@/lib/player-windows";

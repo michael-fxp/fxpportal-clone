@@ -85,6 +85,7 @@ export * from "./copy-kind";
 export { CopyButton, CopyValue } from "./copy-button";
 export * from "./progress-ring";
 export * from "./progress-bar";
+export * from "./top-loader";
 export * from "./readiness";
 export * from "./home-cards";
 export * from "./member-card";

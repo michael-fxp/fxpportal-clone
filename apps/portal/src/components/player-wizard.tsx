@@ -1,7 +1,8 @@
 "use client";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, Checkbox, Icon, Item, PrimaryAction, ProgressStepsDisclosure, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
 import { CV_PLAYER_LABEL, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";

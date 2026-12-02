@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, ConfirmModal, DataTable, EmptyState, StatusBadge } from "@fxp/design-system";
 import { playerDateTime } from "@/lib/dates";
 import { failureMessage } from "@/lib/http";

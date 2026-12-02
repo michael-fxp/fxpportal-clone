@@ -1,6 +1,7 @@
 "use client";
 import { createContext } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { StepList } from "@fxp/design-system";
 import { stepFromQuery, stepSearch } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";

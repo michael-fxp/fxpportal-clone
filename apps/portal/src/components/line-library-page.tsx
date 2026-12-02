@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, Checkbox, Dropdown, FormField, Input, Modal, RecordDataTable, StatusBadge, TextareaField } from "@fxp/design-system";
 import { FIX_GROUPS, LINE_MAX, validateLineEdit } from "@/lib/line-library";
 import type { StruggleLine } from "@/lib/line-library";

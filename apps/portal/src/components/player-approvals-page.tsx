@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { ActionMenu, Badge, Card, FileViewerModal, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
 import type { ActionMenuItem, DataTableColumn } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
