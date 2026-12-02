@@ -1,5 +1,5 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Button, Card, RecordDataTable } from "@fxp/design-system";
 import type { Manual } from "@/data/manual/types";
 

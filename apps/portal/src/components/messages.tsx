@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, AnnouncementCard, Button, buttonClass, Dropdown, FormField, InboxList, MessageComposer, MessageThread, TextareaField, useToast } from "@fxp/design-system";
 import type { InboxItem, ThreadItem } from "@fxp/design-system";
 import { MESSAGE_MAX, messageTime, staffThreadHref } from "@/lib/messages";

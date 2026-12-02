@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, FormField, Select } from "@fxp/design-system";
 import { STAGES, STAGE_TOTAL } from "@/lib/player-stage";
 import type { PlayerStage } from "@/lib/player-stage";

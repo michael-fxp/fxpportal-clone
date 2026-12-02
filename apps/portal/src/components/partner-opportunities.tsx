@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, CheckboxGroup, Dropdown, FormField, HomeSection, Icon, Input, Item, ItemGroup, StatusBadge, Textarea } from "@fxp/design-system";
 import { LEVEL_OPTIONS } from "@/lib/registration";
 import { OPPORTUNITY_KINDS, OPPORTUNITY_POSITIONS_MAX, PASSPORT_REQUIREMENTS } from "@/lib/opportunities";

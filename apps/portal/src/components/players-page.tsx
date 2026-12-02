@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { ActionMenu, Alert, Button, buttonClass, Card, ColumnPicker, Dropdown, Icon, IconButton, ConfirmModal, IssuesChip, PositionChips, ReasonModal, RecordDataTable, SegmentedControl, SelectableCardList, TablePagination, Tabs, ToneChip, Tooltip, useToast } from "@fxp/design-system";
 import type { ActionMenuEntry, ActionMenuItem, ChipTone, DataTableColumn, IssueItem } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";

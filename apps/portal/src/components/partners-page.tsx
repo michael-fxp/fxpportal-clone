@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, ConfirmModal, FormField, Input, CountryPicker, Modal, ModalFooter, RecordDataTable, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { COUNTRIES, countryName } from "@/lib/payment-plan";

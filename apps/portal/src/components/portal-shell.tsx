@@ -2,7 +2,8 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { AppShell, Icon, Navbar, SearchField, SidebarNav, SidebarToggle, SidebarUser, StatusBadge, ToastProvider } from "@fxp/design-system";
 import type { ShellLink, SidebarGroupData } from "@fxp/design-system";
 import { breadcrumbsFor, findDestination, searchPages } from "@/lib/nav";

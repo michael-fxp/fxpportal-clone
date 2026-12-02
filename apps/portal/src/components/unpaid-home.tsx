@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { BlurredPreview, Button, ButtonIcon, Card, DeadlineCountdown, Icon, Item, ItemGroup, LockedTile, LockedTiles, Logo, Modal, PreviewAreaLinks, PreviewFrame, PrimaryAction, StatTile, StatTiles, StatusDot, buttonClass } from "@fxp/design-system";
 import type { IconName } from "@fxp/design-system";
 import { OPPORTUNITIES_LABEL } from "@/lib/opportunities";

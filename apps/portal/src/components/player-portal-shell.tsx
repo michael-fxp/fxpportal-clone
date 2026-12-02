@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Avatar, PlayerContactsCard, PlayerShell, PlayerStepStrip, PlayerTabBar, ToastProvider } from "@fxp/design-system";
 import type { PlayerContact, PlayerCountry, PlayerPosition, PlayerTab, SidebarGroupData } from "@fxp/design-system";
 import { NotificationsBell } from "./notifications";

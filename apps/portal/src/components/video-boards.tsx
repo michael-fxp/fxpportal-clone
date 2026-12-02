@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, ConfirmModal, KanbanBoard, RefreshCountdown, useBoardArrangement } from "@fxp/design-system";
 import type { KanbanColumnData, TaskCardData } from "@fxp/design-system";
 import type { ReactNode } from "react";

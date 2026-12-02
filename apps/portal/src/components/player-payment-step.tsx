@@ -1,7 +1,8 @@
 "use client";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { WizardLayout, WizardPanel } from "@fxp/design-system";
 import { PAYMENT_STEP_TITLE } from "@/lib/player-wizard";
 import { useCrumbTitle } from "./crumb-title";

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, BlurredPreview, Button, ButtonIcon, Checkbox, Icon, MarketHeader, SampleBlock, StatusDot, OpportunityBadge, OpportunityCard, OpportunityList, PillTabs, opportunityActionClass } from "@fxp/design-system";
 import { MISMATCH_NOTICE, lockActionLabel, pausedLine } from "@/lib/opportunities";
 import { SettleDateCard } from "./settle-date-card";

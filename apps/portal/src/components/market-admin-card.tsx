@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, FormField, Item, Select, StatusBadge, TextareaField } from "@fxp/design-system";
 import { FEEDBACK_ACTIONS, FEEDBACK_ACTION_LABEL, FEEDBACK_KINDS, FEEDBACK_KIND_LABEL, FEEDBACK_MAX } from "@/lib/market";
 import type { FeedbackRow, MarketChange, MarketRow } from "@/lib/market";
