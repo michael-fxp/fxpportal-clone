@@ -90,6 +90,8 @@ test("lead prefill: names, email, WhatsApp, country, nationality, passports, up 
     // Issue #198: the old "Goal" field only fills the move as "Other" with its words (no "Goal Move" field on this location).
     goals: { goalMove: "other", goalMoveOther: "Play abroad in Europe", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "" },
     unmapped: { positions: ["Winger", "Full back"], passports: [] },
+    // Issue #334: the pre-call answers, empty on a location without those fields.
+    strategyCallOn: "", countriesTried: "", callQuestion: "", storyPicked: "",
   });
   // A location without the pre-call fields: only what GHL holds, the rest stays for the closer.
   const bare = leadPrefill({ id: "lead-2", firstName: "Ana", email: "ana@example.test" }, []);

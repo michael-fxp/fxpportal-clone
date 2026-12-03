@@ -6,6 +6,8 @@ import { playingLevelOf } from "@/lib/intake-fields";
 import { choicesFor } from "./case-studies";
 import { activeKeys } from "@/lib/line-library";
 import { listLines } from "./line-library";
+import { countryRegions } from "./journey-admin";
+import { todayIn } from "@/lib/payment-plan";
 import { ROUTES } from "@/lib/letter-fields";
 import type { ContactMatchSummary, GhlConfig } from "./ghl";
 import { withinRateLimit } from "./onboarding";
@@ -26,6 +28,8 @@ export type ContactLookupDeps = {
   /** GHL settings; throws a GhlError when GHL is not configured. */
   ghl: () => Promise<GhlConfig>;
   now?: () => number;
+  /** Issue #334: the business time zone (BUSINESS_TIME_ZONE), for the lead's call day; Asia/Manila when unset, as on the onboarding page. */
+  zone?: string;
 };
 
 const json = (body: Record<string, unknown>, status: number, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", ...headers } });
@@ -150,8 +154,9 @@ export async function handleLeadPrefill(request: Request, deps: ContactLookupDep
     if (!(await withinRateLimit(deps.database, actor.id, now(), "onboarding-lead", LEAD_RATE_LIMIT))) return json({ error: "Too many lookups. Try again later." }, 429, { "retry-after": "3600" });
   } catch { fail("rate_limit", 500); return denied(500, failure); }
   try {
-    const found = await getLeadContact(await deps.ghl(), id);
-    // Issue #199: a struggle whose Line library row is inactive is not prefilled.
-    return found ? json({ lead: leadPrefill(found.contact, found.fields, activeKeys(await listLines(deps.database))) }, 200) : denied(404, "That lead is no longer in GHL.");
+    // Issue #334: the contact, the Line library and the admin's country regions load together.
+    const [found, lines, regions] = await Promise.all([deps.ghl().then(config => getLeadContact(config, id)), listLines(deps.database), countryRegions(deps.database)]);
+    // Issue #199: a struggle whose Line library row is inactive is not prefilled. Issue #334: the call day counts in the business day; preferred countries map through the regions.
+    return found ? json({ lead: leadPrefill(found.contact, found.fields, activeKeys(lines), { today: todayIn(deps.zone || "Asia/Manila", now()), regions }) }, 200) : denied(404, "That lead is no longer in GHL.");
   } catch (error) { fail(error instanceof GhlError ? "ghl_lead" : "lead", 502); return denied(502, failure); }
 }

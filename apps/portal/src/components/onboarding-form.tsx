@@ -15,7 +15,9 @@ import { LetterSetupSection } from "./letter-setup-section";
 import { PathwaySetupSection } from "./pathway-setup-section";
 import type { StruggleLine } from "@/lib/line-library";
 import { RegistrationPlayerSection } from "./registration-player-section";
-import { countryZone, defaultCurrency, isMinor, payerContactPatch, presetExpiryDate } from "@/lib/registration";
+import { LEAD_RESET_PATCH, isMinor, payerContactPatch } from "@/lib/registration";
+import type { LeadPrefill } from "@/lib/registration";
+import { LeadSession, leadAnswers, leadFilled, leadSetup, nextSetup, resetLeadAnswers, resetLeadSetup } from "@/lib/lead-prefill";
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
@@ -59,6 +61,12 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   const toggle = (key: SectionKey) => ({ open: open[key], onOpenChange: (value: boolean) => setOpen(current => ({ ...current, [key]: value })) });
   // Set once the registration is saved and the page is leaving: no draft is written again and the button stays busy until the next page loads.
   const saved = useRef(false);
+  // Issue #334: one lead pick at a time (stale answers change nothing), the closer's edits while it loads, the fields it filled ("from application") and the pre-call answers
+  // shown to the closer only (the call question) or used for the case study (the player's story).
+  const [lead] = useState(() => new LeadSession());
+  const [filled, setFilled] = useState<ReadonlySet<string>>(() => new Set());
+  const [leadExtras, setLeadExtras] = useState<{ callQuestion: string; storyPicked: string }>({ callQuestion: "", storyPicked: "" });
+  const today = businessToday ?? localIsoDate();
 
   // Restore a saved draft once, after the first render so server and browser markup match.
   useEffect(() => {
@@ -107,7 +115,16 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   };
 
   const err = (name: string) => errors[name] ?? "";
+  /** Issue #334: a field the closer changes loses its "from application" tag. */
+  const unfill = (keys: readonly string[]) => setFilled(current => (keys.some(key => current.has(key)) ? new Set([...current].filter(key => !keys.includes(key))) : current));
+  const clearErrors = (keys: readonly string[]) => setErrors(current => {
+    const next = { ...current };
+    for (const key of keys) for (const existing of Object.keys(next)) if (existing === key || existing.startsWith(key + ".")) delete next[existing];
+    return next;
+  });
   function update(patch: Partial<OnboardingAnswers>) {
+    // Issue #334: the closer's own edit, kept from a lead that is still loading.
+    lead.userEdit(Object.keys(patch)); unfill(Object.keys(patch));
     if ("respondentRole" in patch) setTyping(null); // switching the respondent cancels a pending lookup and closes the list
     setAnswers(current => ({ ...current, ...patch }));
     setFormLink("");
@@ -119,17 +136,62 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     setFormError("");
   }
 
+  // Issue #173: the currency follows the country until the closer changes it; a preset sets the expiry date in the player's zone; under 18 a parent pays (lib/lead-prefill.ts).
   function changeSetup(patch: Partial<SetupAnswers>) {
-    setSetup(current => {
-      const next = { ...current, ...patch };
-      // Issue #173: the currency follows the country until the closer changes it; a preset sets the expiry date in the player's zone; under 18 a parent pays.
-      if ("country" in patch && (!current.currency || current.currency === defaultCurrency(current.country))) next.currency = defaultCurrency(next.country);
-      if (next.country && next.expiryPreset !== "custom") next.offerExpiresOn = presetExpiryDate(next.expiryPreset, Date.now(), countryZone(next.country)) ?? next.offerExpiresOn;
-      if ("dateOfBirth" in patch && isMinor(next.dateOfBirth, businessToday ?? localIsoDate())) { next.payerIsPlayer = "no"; next.payerKind = "parent"; }
-      return next;
-    });
+    // Issue #334: the closer's own edit, kept from a lead that is still loading; it drops the field's "from application" tag.
+    lead.userEdit(Object.keys(patch)); unfill(Object.keys(patch));
+    setSetup(current => nextSetup(current, patch, { nowMs: Date.now(), today }));
     // The answers' program follows the package, so the shared answer rules still hold (plan 0108).
     if (patch.package) update({ program: PACKAGE_PROGRAM[patch.package] ?? "" }); else setErrors(current => { const next = { ...current }; for (const key of Object.keys(patch)) delete next[key]; return next; });
+  }
+  /**
+   * Issue #334: a value the form works out itself (route, target country, pathway, letter opening, case study, a cleaned list). It never overwrites what the closer changed while
+   * the lead loaded. `hard` always applies (an invalid case study replaced); `confirmOnChange` resets the route confirmation when the route or the target country changes;
+   * `fill` marks the keys as filled from the lead.
+   */
+  function deriveSetup(patch: Partial<SetupAnswers>, options: { hard?: Partial<SetupAnswers>; confirmOnChange?: boolean; fill?: readonly string[] } = {}) {
+    const kept = { ...lead.keep(patch), ...options.hard } as Partial<SetupAnswers>;
+    setSetup(current => {
+      const moved = (kept.route !== undefined && kept.route !== current.route) || (kept.targetCountry !== undefined && kept.targetCountry !== current.targetCountry);
+      return nextSetup(current, options.confirmOnChange && moved ? { ...kept, routeConfirmed: "" } : kept, { nowMs: Date.now(), today, protect: lead.edited });
+    });
+    // The keys written here are tagged when `fill` names them, and lose the tag otherwise (a case study the player's story no longer picks).
+    if (options.fill) setFilled(current => {
+      const next = new Set(current);
+      for (const key of Object.keys(kept)) if (options.fill!.includes(key)) next.add(key); else next.delete(key);
+      return next;
+    });
+  }
+
+  /**
+   * Issue #334: a lead pick. The form is cleared first (every lead field, the derived letter fields, the currency, the VAT answer, the expiry and the payer), so lead B never
+   * keeps lead A's values, also after a restored draft. The answer of an earlier pick, or one after "Not this lead", changes nothing. Null when stale.
+   */
+  async function pickLead(contact: { id: string; firstName?: string; lastName?: string; email?: string }): Promise<{ filled: boolean; unmapped: LeadPrefill["unmapped"] } | null> {
+    const turn = lead.pick();
+    resetLead(contact.id);
+    let prefill: LeadPrefill | undefined;
+    try {
+      const response = await fetch(`/api/onboarding/contacts/lead?id=${encodeURIComponent(contact.id)}`, { headers: { accept: "application/json" } });
+      if (response.ok) prefill = ((await response.json()) as { lead?: LeadPrefill }).lead;
+    } catch { prefill = undefined; }
+    if (!lead.current(turn)) return null;
+    const source = prefill ?? { id: contact.id, firstName: contact.firstName, lastName: contact.lastName, email: contact.email };
+    const keys = leadFilled(source, lead), nowMs = Date.now();
+    setAnswers(current => leadAnswers(current, source, lead));
+    setSetup(current => leadSetup(current, source, lead, { nowMs, today }));
+    setFilled(new Set(keys));
+    setLeadExtras({ callQuestion: prefill?.callQuestion ?? "", storyPicked: prefill?.storyPicked ?? "" });
+    lead.finish(turn);
+    return { filled: !!prefill, unmapped: { positions: prefill?.unmapped?.positions ?? [], passports: prefill?.unmapped?.passports ?? [] } };
+  }
+  /** Issue #334: "Not this lead": the lead and everything it filled is cleared; a pick still loading is dropped. */
+  function clearLead() { lead.clear(); resetLead(""); }
+  function resetLead(leadContactId: string) {
+    setAnswers(resetLeadAnswers);
+    setSetup(current => resetLeadSetup(current, today, leadContactId));
+    setFilled(new Set()); setLeadExtras({ callQuestion: "", storyPicked: "" });
+    clearErrors([...Object.keys(LEAD_RESET_PATCH.answers), ...Object.keys(LEAD_RESET_PATCH.setup), "strategyCallOn", "leadContactId"]);
   }
 
   // Typing in a suggesting field changes the answer and asks for suggestions for the new text.
@@ -242,7 +304,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
       {journey}
       {replaces && <h2>Correct Player Onboarding</h2>}
       <form className="form-sections" noValidate onSubmit={submit} aria-label="Player Onboarding">
-        {newFlow && <RegistrationPlayerSection {...toggle("player")} answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} today={businessToday ?? localIsoDate()} />}
+        {newFlow && <RegistrationPlayerSection {...toggle("player")} answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} onDerived={deriveSetup} today={today}
+          filled={filled} onPickLead={pickLead} onClearLead={clearLead} />}
         {!newFlow && <FormSection id="contact" card {...FORM_SECTION}>
           <div className="wizard-grid">
             {nameField("firstName", "First name", "Player's first name", "given-name")}
@@ -258,7 +321,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
         </FormSection>}
         {newFlow && <PaymentSetupSection {...toggle("payment")} setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
         {newFlow && <PathwaySetupSection {...toggle("pathway")} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} />}
-        {newFlow && <LetterSetupSection {...toggle("letter")} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} lines={lines} />}
+        {newFlow && <LetterSetupSection {...toggle("letter")} setup={setup} errors={errors} onChange={changeSetup} onDerived={deriveSetup} today={today} lines={lines} filled={filled}
+          callQuestion={leadExtras.callQuestion} storyPicked={leadExtras.storyPicked} />}
         <FormSection id="payment" card {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}

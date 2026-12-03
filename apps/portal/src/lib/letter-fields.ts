@@ -27,6 +27,8 @@ import type { LetterHeader, LetterNextSteps, LetterPayment, LetterPlayer, PlanMi
 
 /** Issue #173: the target and first-move rows are gone. Issue #198: so are the goal dropdown and "In their words" (lib/player-goals.ts has the goal fields and their limits). */
 export const LETTER_LIMITS = { playingLevel: 200, playingLevelDetail: 200, pathway: 400 } as const;
+/** Issue #334 (3.3, 3.4): the two pre-call letter fields, both optional. Saved in `plan_letter_answers` (migration 0094), never on `payment_plans` (at D1's column limit). */
+export const LETTER_ANSWER_LIMITS = { countriesTried: 200, callAnswer: 300 } as const;
 
 /** Routes for case studies (Owner question 6): a controlled list, the same in the picker and on the server. */
 export const ROUTES = [
@@ -65,9 +67,12 @@ export type LetterAnswers = GoalAnswers & {
    */
   letterOpening: string; struggleProblemLine: string; struggleFixLine: string; struggleFixGroup: string;
   route: string; targetCountry: string; routeConfirmed: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
+  /** Issue #334: "Countries you've already tried" (filled from the pre-call page) and the closer's answer to the player's call question. Optional; blank prints nothing. */
+  countriesTried: string; callAnswer: string;
 };
 export const emptyLetterAnswers = (): LetterAnswers => ({
   ...emptyGoalAnswers(), strategyCallOn: "", playingLevel: "", playingLevelDetail: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
+  countriesTried: "", callAnswer: "",
 });
 /** The letter part of the setup as the server stores it. `caseStudy` is resolved later against the library (it needs the database). */
 /**
@@ -82,6 +87,8 @@ export type LetterSetup = {
   /** ISO alpha-2 (upper case); it drives the window countdown. `targetLevel` is its name, the letter's "Target for your first move". */
   targetCountry: string; targetLevel: string;
   caseStudy: string; offerExpiresTime: string; offerZone: string; deadlineMs: number;
+  /** Issue #334: the two pre-call letter fields, whitespace collapsed ("" when blank). */
+  countriesTried: string; callAnswer: string;
 };
 
 /* ---------- Time zones and the deadline (row 14) ---------- */
@@ -177,6 +184,8 @@ export const playerDeadlineText = (plan: { offer_deadline_at?: string | null; of
 
 /* ---------- Validation ---------- */
 
+/** Issue #334: a letter line as saved: trimmed, whitespace (new lines too) collapsed to single spaces. */
+export const letterLine = (value: string | null | undefined) => (value ?? "").replace(/\s+/g, " ").trim();
 const freeText = (value: string, max: number, label: string): string | undefined => {
   if (!value) return `Enter ${label}.`;
   if (value.length > max) return `Keep this under ${max} characters.`;
@@ -215,6 +224,10 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
   if (pathway) errors.pathway = pathway;
   if (!tierOk(s.playingLevel)) errors.playingLevel = "Choose the player's current level.";
   if (s.playingLevelDetail.length > LETTER_LIMITS.playingLevelDetail) errors.playingLevelDetail = `Keep this under ${LETTER_LIMITS.playingLevelDetail} characters.`;
+  // Issue #334: the pre-call letter fields, one line each (the letter prints them as one paragraph).
+  const countriesTried = letterLine(s.countriesTried), callAnswer = letterLine(s.callAnswer);
+  if (countriesTried.length > LETTER_ANSWER_LIMITS.countriesTried) errors.countriesTried = `Keep this under ${LETTER_ANSWER_LIMITS.countriesTried} characters.`;
+  if (callAnswer.length > LETTER_ANSWER_LIMITS.callAnswer) errors.callAnswer = `Keep this under ${LETTER_ANSWER_LIMITS.callAnswer} characters.`;
   if (!ROUTES.some(route => route.value === s.route)) errors.route = "Choose the player's route.";
   const target = countryCode(s.targetCountry);
   if (!target) errors.targetCountry = "Choose the target country.";
@@ -236,6 +249,7 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
     setup: {
       goals: checked.goals!, opening, otherLines, needsReview: !!otherLines, strategyCallOn: s.strategyCallOn, goal: checked.goals!.move, letterGoal: moveText(checked.goals!), playingLevel: s.playingLevel, playingLevelDetail: s.playingLevelDetail,
       targetCountry: target, targetLevel: phoneCountries.find(country => country.iso === target.toLowerCase())?.name ?? target, pathway: s.pathway, route: s.route, caseStudy: s.caseStudy, offerExpiresTime: s.offerExpiresTime, offerZone: s.offerZone, deadlineMs,
+      countriesTried, callAnswer,
     },
   };
 }
@@ -258,6 +272,14 @@ export function caseStudyChoices(stories: readonly CaseStudy[], route: string, p
   if (matches.length) return { choices: matches, preselect: matches.length === 1 ? matches[0].id : "" };
   const fallback = valid.find(story => story.is_default === 1);
   return fallback ? { choices: [{ ...fallback, match: false }], preselect: fallback.id } : { choices: [], preselect: NO_CASE_STUDY };
+}
+/**
+ * Issue #334 (3.5, decisions 4 and 12): the case study the form preselects. The player's pre-call story (`storyPicked`) wins when it is the name of one of the choices for the route
+ * and package (trimmed, any case); otherwise the server's preselect stays.
+ */
+export function storyPreselect(choices: readonly { id: string; name: string }[], preselect: string, storyPicked: string | null | undefined): string {
+  const story = (storyPicked ?? "").trim().toLowerCase();
+  return (story && choices.find(choice => choice.name.trim().toLowerCase() === story)?.id) || preselect;
 }
 /** The story the server saves on the plan, or null for "no case study"; undefined when the submitted choice is not allowed. */
 export function resolveCaseStudy(stories: readonly CaseStudy[], route: string, pkg: string, chosen: string): { name: string; text: string; url: string; match: boolean } | null | undefined {
@@ -283,6 +305,8 @@ export type LetterValues = {
   goal: string; playingLevel: string; playingLevelDetail: string; pathway: string;
   /** Issue #200: the letter opening (welcome-pdf 0.3.0 and later); left out on a plan saved before it, so the letter keeps the quoted goal. */
   opening?: string;
+  /** Issue #334 (welcome-pdf 0.7.0): "Countries you've already tried" and the closer's answer to the call question. Each left out when blank or on a plan without them. */
+  countriesTried?: string; callAnswer?: string;
   included: string[]; guaranteeIntro: string; guarantee: string[];
   /**
    * Issue #224 (welcome-pdf 0.4.0): section 2 rows, section 3 (`pathwaySection`; `pathway` stays the closer's "Why this pathway" text), section 4 paragraphs, 5.2 Added with Two
@@ -319,6 +343,8 @@ export type LetterPlanRow = {
   pw_commitment?: string | null; pw_proven_spender?: number | null; pw_window1?: string | null; pw_window1_level?: string | null; pw_window1_why?: string | null;
   pw_window2_months?: number | null; pw_window2_level?: string | null; pw_window2_why?: string | null; pw_letter_version?: string | null;
   pw_one_window_minor?: number | null; pw_two_window_minor?: number | null;
+  /** Issue #334: the plan's pre-call letter fields (`plan_letter_answers`, joined as `la_*`); NULL or missing on a plan without a row. */
+  la_countries_tried?: string | null; la_call_answer?: string | null;
 };
 /** Issue #223: the pathway columns of a plan as a `plan_pathway` row, or null when the plan has none. */
 export function pathwayRowOf(plan: LetterPlanRow): PlanPathwayRow | null {
@@ -450,6 +476,8 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
       goal: plan.letter_goal!, playingLevel: plan.playing_level!, playingLevelDetail: plan.playing_level_detail?.trim() ?? "", pathway: plan.pathway_text!,
       // Issue #200: the saved opening, never rebuilt from the Line library here, so a library edit after the save does not change this plan's letter.
       ...(plan.letter_opening?.trim() ? { opening: plan.letter_opening.trim() } : {}),
+      // Issue #334: the pre-call letter fields, only when not blank, so a plan without them (and its resends) keeps the same letter.
+      ...(letterLine(plan.la_countries_tried) ? { countriesTried: letterLine(plan.la_countries_tried) } : {}), ...(letterLine(plan.la_call_answer) ? { callAnswer: letterLine(plan.la_call_answer) } : {}),
       // Issue #224: sections 2 to 6. `guarantee` and `guaranteeIntro` stay empty: `guaranteeSection` replaces them.
       included: [...INCLUDED_EVERY], includedTwoWindow: programs.includes("two_window") ? [...INCLUDED_TWO_WINDOW] : [], guaranteeIntro: "", guarantee: [],
       ...(guarantee.rows.length ? { guaranteeSection: guarantee } : {}),

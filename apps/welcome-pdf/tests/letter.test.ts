@@ -319,3 +319,27 @@ test("issue #225: no section heading or subheading is left alone at the foot of 
     }
   }
 });
+
+test("issue #334: countries already tried prints one line under the player table, the closer's answer under \"Your question from the call\"; blank or missing prints neither", async () => {
+  const sent = { ...PACK, countriesTried: "Spain, Portugal (trials in 2025)", callAnswer: "Yes: we start with the clubs that watched your 2025 trials, then widen to the Nordic leagues." };
+  const parsed = parseLetterValues(JSON.parse(JSON.stringify(sent)));
+  assert.equal(parsed.countriesTried, sent.countriesTried);
+  assert.equal(parsed.callAnswer, sent.callAnswer);
+  const { drawn, pages } = await composeLetter(parsed);
+  const page1 = letterPageTexts(drawn, pages)[0].replace(/\s+/g, " "), text = letterPageTexts(drawn, pages).join(" ").replace(/\s+/g, " ");
+  const order = ["Passport(s) Portugal, EU", "Countries you've already tried: Spain, Portugal (trials in 2025)", "Dear Daniel,"];
+  order.reduce((at, part) => { const next = page1.indexOf(part, at); assert.ok(next >= at, part); return next; }, 0);
+  const section = ["1. WHERE YOU ARE NOW", "Your question from the call", "we start with the clubs that watched your 2025 trials", "2. "];
+  section.reduce((at, part) => { const next = text.indexOf(part, at); assert.ok(next >= at, part); return next; }, 0);
+  for (const blank of [{ ...PACK }, { ...PACK, countriesTried: "  ", callAnswer: "" }]) {
+    const plain = await textOf(parseLetterValues(JSON.parse(JSON.stringify(blank))));
+    assert.ok(!plain.includes("already tried") && !plain.includes("Your question from the call"), "blank or missing: neither line");
+  }
+  // An older layout (no player table) keeps the countries line in section 1.
+  const old = (await textOf(parseLetterValues({ ...SAMPLE, countriesTried: "Italy" }))).replace(/\s+/g, " ");
+  assert.ok(old.includes("Countries you've already tried: Italy"));
+  assert.throws(() => parseLetterValues({ ...PACK, countriesTried: "x".repeat(201) }), ValidationError);
+  assert.throws(() => parseLetterValues({ ...PACK, callAnswer: "x".repeat(301) }), ValidationError);
+  assert.throws(() => parseLetterValues({ ...PACK, callAnswer: "two\nlines" }), ValidationError);
+  assert.throws(() => parseLetterValues({ ...PACK, callQuestion: "Never sent" }), ValidationError, "the player's question is never part of the letter");
+});

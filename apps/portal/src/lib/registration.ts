@@ -1,15 +1,16 @@
 import { phoneCountries } from "@fxp/design-system/phone";
 import { COUNTRY_ZONES } from "./country-zones";
 import { isEuPassportCountry, parsePassportCountries } from "./passport-region";
-import { customValue, customValues, matchLabels, FIELD_LABELS } from "./players";
+import { customValue, customValues, matchLabels, FIELD_LABELS, PLAYING_LEVEL_FIELD_ID } from "./players";
 import { LEVEL_TIERS, tierOf } from "./levels";
-import { MAX_PASSPORTS, fitPositions, normalizePassports, normalizePositions } from "./field-lists";
+import { MAX_PASSPORTS, fitPositions, normalizePassport, normalizePassports, normalizePositions } from "./field-lists";
 import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
 import { settlementCurrency } from "./payment-plan";
 import { RECEIVABLE_CURRENCIES } from "./fx";
 import { GOAL_GHL_FIELDS, goalPrefill } from "./player-goals";
 import type { GoalPrefill } from "./player-goals";
+import type { RegionMapping } from "./regions";
 
 /**
  * Issue #173: the prefilled registration (Brief 5.1, 5.2, 5.5 to 5.8). Pure: no database, no clock, no React. The lead prefill from a GHL contact, the time zone of a country,
@@ -84,22 +85,8 @@ export const LEVEL_OPTIONS = LEVEL_TIERS.map(tier => ({ value: tier, label: tier
 
 const NORTH_AMERICA = ["US", "CA", "MX"], OCEANIA = ["AU", "NZ"], UK = ["GB"];
 const EUROPE = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "NO", "IS", "CH", "LI"];
-/** A country name or code from GHL to its ISO alpha-2 code, or "". */
-export function countryCode(name: string): string {
-  const plain = name.trim().toLowerCase();
-  if (!plain) return "";
-  if (/^[a-z]{2}$/.test(plain) && phoneCountries.some(country => country.iso === plain)) return plain.toUpperCase();
-  const aliases: Record<string, string> = {
-    usa: "US", "united states of america": "US", america: "US", american: "US", uk: "GB", england: "GB", scotland: "GB", wales: "GB", "great britain": "GB", british: "GB",
-    irish: "IE", italian: "IT", spanish: "ES", german: "DE", french: "FR", portuguese: "PT", dutch: "NL", belgian: "BE", polish: "PL", greek: "GR", swedish: "SE", danish: "DK",
-    finnish: "FI", austrian: "AT", croatian: "HR", czech: "CZ", hungarian: "HU", romanian: "RO", bulgarian: "BG", slovak: "SK", slovenian: "SI", maltese: "MT", cypriot: "CY",
-    lithuanian: "LT", latvian: "LV", estonian: "EE", luxembourgish: "LU", canadian: "CA", australian: "AU", "new zealander": "NZ", mexican: "MX", brazilian: "BR",
-  };
-  const words = plain.replace(/\b(passport|citizen(ship)?|eu)\b/g, " ").replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
-  if (aliases[words]) return aliases[words];
-  if (aliases[plain]) return aliases[plain];
-  return phoneCountries.find(country => country.name.toLowerCase() === plain)?.iso.toUpperCase() ?? "";
-}
+/** A country name or code from GHL to its ISO alpha-2 code (upper case), or "". Issue #334: the one parser in lib/field-lists.ts (`normalizePassport`). */
+export const countryCode = (name: string): string => normalizePassport(name) ?? "";
 /**
  * The route and target country suggested from the player's country and passports; the closer confirms them. An EU passport opens Europe; North America without one goes to
  * Oceania. The target is the EU passport's country for a Europe route, Australia for Oceania, else empty (the closer picks).
@@ -149,12 +136,26 @@ export type LeadPrefill = {
    * listed here, as GHL has them, for the closer to fix with the player (shown as a warning under the picker).
    */
   unmapped: { positions: string[]; passports: string[] };
+  /**
+   * Issue #334 (PRD section 3): the pre-call answers. `strategyCallOn` is the call day when it is a real date, today or earlier (else ""); `countriesTried` fills the letter field;
+   * `callQuestion` is shown to the closer only (never stored, never on the letter); `storyPicked` preselects the case study of that name. Optional, so an older response still reads.
+   */
+  strategyCallOn?: string; countriesTried?: string; callQuestion?: string; storyPicked?: string;
 };
+/** Issue #334: the GHL fields read by ID before any label (the Application's playing level, its passport countries and the country of residence). */
+export const PASSPORT_COUNTRIES_FIELD_ID = "QP5lJfuYXgq35z3dVK4a", RESIDENCE_FIELD_ID = "S9fh7lrzRjSccpj0lcie";
 const LEAD_LABELS = {
   nationality: ["Nationality", "Citizenship"], passports: FIELD_LABELS.passportCountry, primary: FIELD_LABELS.primaryPosition, secondary: FIELD_LABELS.secondaryPosition,
   positions: ["Positions", "Playing Positions", "Position"], level: ["Application Playing Level", "Current Level", "Playing Level"], ...GOAL_GHL_FIELDS,
+  // Issue #334: the Application's country of residence and preferred countries, and the pre-call page's answers (PRD section 3).
+  residence: ["Current Country of Residence", "Country of Residence"], preferredCountries: FIELD_LABELS.preferredCountries,
+  callDay: ["Call Day"], playingInfo: ["Playing Level Information"], countriesTried: ["Countries Already Tried", "Countries Tried"], callQuestion: ["Call Question"], storyPicked: ["Story Picked"],
 } as const;
+/** Issue #334: a field by its confirmed GHL ID first, then the fields its labels match (each once), so a legacy field of the same name never outranks it. */
+const idFirst = (id: string, defs: readonly GhlField[]): GhlField[] => [{ id }, ...defs.filter(def => def.id !== id)];
 const text = (value: unknown) => (Array.isArray(value) ? value.map(String).join(", ") : String(value ?? "")).trim();
+/** Issue #334: free text from the pre-call page, whitespace collapsed, within `max` characters (0: in full). */
+const oneLine = (value: unknown, max = 0) => { const line = text(value).replace(/\s+/g, " "); return max ? line.slice(0, max) : line; };
 const SHARED_CODE_COUNTRY: Readonly<Record<string, string>> = { "+1": "us", "+44": "gb", "+7": "ru", "+39": "it", "+358": "fi", "+61": "au", "+212": "ma", "+262": "re", "+590": "gp", "+599": "cw", "+47": "no" };
 /** The phone as country and national number: the longest dialling code that starts it. */
 export function splitPhone(phone: string): { phoneCountry: string; whatsappNational: string } {
@@ -171,27 +172,72 @@ export function birthDate(value: unknown): string {
   const raw = String(value ?? "").trim(), iso = raw.match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
   return iso && !Number.isNaN(Date.parse(`${iso}T00:00:00Z`)) ? iso : "";
 }
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const realDate = (year: number, month: number, day: number) => {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : "";
+};
+/**
+ * Issue #334 (3.1, decisions 5 and 11): the pre-call "Call Day" as the strategy call date, YYYY-MM-DD, or "" to keep today. ISO dates and day-month-year text ("Tuesday 2 December
+ * 2026", "2 Dec 2026", also "December 2, 2026") read; a date without a year takes the year that makes it today or earlier. Only a real date, today or earlier (`today`, the
+ * business day), fills; a weekday alone, a future date or anything else gives "".
+ */
+export function callDayDate(value: unknown, today: string): string {
+  let found = "";
+  if (typeof value === "number" && Number.isFinite(value)) found = new Date(value).toISOString().slice(0, 10);
+  const raw = typeof value === "number" ? "" : text(value).toLowerCase();
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) found = realDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  else if (raw) {
+    const words = raw.replace(/(\d+)(st|nd|rd|th)\b/g, "$1").replace(/[^a-z0-9]+/g, " ").trim().split(" ");
+    const monthAt = words.findIndex(word => word.length >= 3 && MONTHS.some(month => word.startsWith(month) && month.startsWith(word.slice(0, 3))));
+    const month = monthAt >= 0 ? MONTHS.indexOf(words[monthAt].slice(0, 3)) + 1 : 0;
+    const numbers = words.map((word, index) => ({ word, index })).filter(item => /^\d{1,4}$/.test(item.word));
+    const day = numbers.find(item => item.word.length <= 2 && Number(item.word) >= 1 && Number(item.word) <= 31 && Math.abs(item.index - monthAt) === 1);
+    const year = numbers.find(item => item.word.length === 4);
+    if (month && day) {
+      const todayYear = Number(today.slice(0, 4));
+      if (year) found = realDate(Number(year.word), month, Number(day.word));
+      else { found = realDate(todayYear, month, Number(day.word)); if (found > today) found = realDate(todayYear - 1, month, Number(day.word)); }
+    }
+  }
+  return found && found <= today ? found : "";
+}
 /**
  * The prefill from a GHL contact and the location's field list. Fields the location does not have stay empty (the closer types them).
  * Issue #199: `activeStruggles` (the active Line library keys) limits the struggles filled; without it every known struggle may be filled.
+ * Issue #334: `options.today` (the business day) checks the call day; `options.regions` maps the preferred countries to regions (the admin's overrides, else `regionOf`).
  */
-export function leadPrefill(contact: GhlContact & { country?: string }, fields: readonly GhlField[], activeStruggles?: readonly string[]): LeadPrefill {
+export function leadPrefill(contact: GhlContact & { country?: string }, fields: readonly GhlField[], activeStruggles?: readonly string[], options: { today?: string; regions?: RegionMapping } = {}): LeadPrefill {
   const defs = matchLabels(fields, LEAD_LABELS);
   // Issue #277: known answers become list values; the rest are returned as unmapped, never typed into the form.
   const mapped = normalizePositions([...customValues(contact, defs.primary), ...customValues(contact, defs.secondary), ...customValues(contact, defs.positions)]);
-  const passports = normalizePassports(customValues(contact, defs.passports));
-  const level = text(customValue(contact, defs.level)).slice(0, 200);
+  const passports = normalizePassports(customValues(contact, idFirst(PASSPORT_COUNTRIES_FIELD_ID, defs.passports)));
+  const level = text(customValue(contact, idFirst(PLAYING_LEVEL_FIELD_ID, defs.level))).slice(0, 200);
   const goals = goalPrefill({ goalMove: customValue(contact, defs.goalMove), goalPurpose: customValue(contact, defs.goalPurpose), targetRegions: customValue(contact, defs.targetRegions),
-    struggles: customValue(contact, defs.struggles), legacyGoal: customValue(contact, defs.legacyGoal) }, activeStruggles);
+    struggles: customValue(contact, defs.struggles), legacyGoal: customValue(contact, defs.legacyGoal), nextMovePurpose: customValue(contact, defs.nextMovePurpose),
+    countriesPreferred: customValues(contact, defs.preferredCountries) }, activeStruggles, options.regions);
   const tier = tierOf(level), phone = splitPhone(contact.phone ?? "");
+  // Issue #334 (3.2, decision 2): the pre-call playing history fills the level detail in full; the closer shortens it to 200 before sending.
+  const history = oneLine(customValue(contact, defs.playingInfo), PREFILL_TEXT_MAX);
   return {
     id: contact.id, firstName: (contact.firstName ?? "").trim(), lastName: (contact.lastName ?? "").trim(), email: (contact.email ?? "").trim().toLowerCase(), ...phone,
-    country: countryCode(contact.country ?? ""), nationality: text(customValue(contact, defs.nationality)).slice(0, 80),
+    // Issue #334: the residence answer when the contact's own country is blank or cannot be read.
+    country: countryCode(contact.country ?? "") || countryCode(text(customValue(contact, idFirst(RESIDENCE_FIELD_ID, defs.residence)))),
+    nationality: text(customValue(contact, defs.nationality)).slice(0, 80),
     passports: passports.codes.slice(0, MAX_PASSPORTS).join(", "), positions: fitPositions(mapped.codes).join(", "),
-    level: tier, levelDetail: tier || !level ? "" : level, dateOfBirth: birthDate(contact.dateOfBirth), goals,
+    level: tier, levelDetail: history || (tier || !level ? "" : level), dateOfBirth: birthDate(contact.dateOfBirth), goals,
     unmapped: { positions: mapped.unknown, passports: passports.unknown },
+    strategyCallOn: options.today ? callDayDate(customValue(contact, defs.callDay), options.today) : "",
+    countriesTried: oneLine(customValue(contact, defs.countriesTried), PREFILL_TEXT_MAX),
+    callQuestion: oneLine(customValue(contact, defs.callQuestion), CALL_QUESTION_MAX), storyPicked: oneLine(customValue(contact, defs.storyPicked), 200),
   };
 }
+/** Issue #334 (3.4): the player's call question is shown in full up to this length; it is never stored. */
+export const CALL_QUESTION_MAX = 1000;
+/** Issue #334 (3.2, 3.3): pre-call text fills in full (the form shows the count and the send waits until the closer shortens it); this only bounds the response. */
+const PREFILL_TEXT_MAX = 2000;
 /** The entries of a comma separated form value. */
 export const positionList = (value: string) => value.split(",").map(item => item.trim()).filter(Boolean);
 
@@ -202,7 +248,8 @@ export const leadSearchUrl = (text: string, nameUrl: (query: string) => string) 
 };
 /**
  * What a picked lead changes on the form: the answers (names, email, WhatsApp) and the setup (country, profile, level, goal and the lead's ID). Only values the lead holds are
- * written, so a field the lead leaves empty keeps what the closer typed. Everything stays editable.
+ * written, so a field the lead leaves empty keeps what the closer typed. Everything stays editable. Issue #334: a pick first clears the form with `LEAD_RESET_PATCH`, so a field
+ * lead B leaves empty never keeps lead A's value; the pre-call answers (call day, countries tried) fill the letter fields.
  */
 export function prefillPatches(lead: Partial<LeadPrefill> & { id: string }): { answers: Record<string, string>; setup: Record<string, string> } {
   const goals = Object.entries(lead.goals ?? {}) as [string, string | undefined][];
@@ -210,9 +257,24 @@ export function prefillPatches(lead: Partial<LeadPrefill> & { id: string }): { a
   return {
     answers: pick([["firstName", lead.firstName], ["lastName", lead.lastName], ["playerEmail", lead.email], ["phoneCountry", lead.whatsappNational ? lead.phoneCountry : undefined], ["whatsappNational", lead.whatsappNational]]),
     setup: { leadContactId: lead.id, ...pick([["country", lead.country], ["dateOfBirth", lead.dateOfBirth], ["nationality", lead.nationality], ["passports", lead.passports], ["positions", lead.positions],
-      ["playingLevel", lead.level], ["playingLevelDetail", lead.levelDetail], ...goals]) },
+      ["playingLevel", lead.level], ["playingLevelDetail", lead.levelDetail], ["strategyCallOn", lead.strategyCallOn], ["countriesTried", lead.countriesTried], ...goals]) },
   };
 }
+/**
+ * Issue #334: what every lead pick (and "Not this lead") clears first: each answer and setup key a lead can fill, the letter fields worked out from them (route, target country,
+ * case study, pathway, letter opening, the "Other" struggle lines), the currency, the VAT answer, the offer expiry and the payer. The phone countries go back to "us", never "".
+ * `strategyCallOn` goes back to today (the caller's default). The package, price and pathway choices are the closer's own and stay.
+ */
+export const LEAD_RESET_PATCH = {
+  answers: { firstName: "", lastName: "", playerEmail: "", phoneCountry: "us", whatsappNational: "" },
+  setup: {
+    country: "", dateOfBirth: "", nationality: "", passports: "", positions: "", playingLevel: "", playingLevelDetail: "", countriesTried: "", callAnswer: "",
+    goalMove: "", goalMoveOther: "", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "",
+    route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "",
+    currency: "", euHome: "", offerExpiresOn: "",
+    payerIsPlayer: "yes", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "",
+  },
+} as const;
 
 /**
  * Issue #173 (5.2): the answers' contact role from the payer. A parent payer is the registration's guardian (parent name and email), so the parent's copy and account follow; any
