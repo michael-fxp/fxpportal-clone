@@ -11,7 +11,7 @@ import { parsedBody, videoAnswer, videoMailDeps, withVideoAccess } from "@/serve
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return withVideoAccess(request, "admin", async (actor, database) => {
     const id = (await params).id, input = await parsedBody(request, checkSchema);
-    // Issue #337: a pass sends email 22 and, on the first pass of a One Window plan, the upgrade offer (email 23).
+    // Issue #337: a pass sends email 22. Issue #363: the upgrade offer (email 23) waits for the player to approve the final video.
     await finalCheck(database, id, actor, input, undefined, input.decision === "pass" ? await videoMailDeps(request).catch(() => undefined) : undefined);
     if (input.decision === "pass") {
       try { await regenerateCvForApprovedVideo(database, await cvFiles(), id, actor.id); }

@@ -1,11 +1,11 @@
-import { MEMBERSHIP_COPY, UPGRADE_CURRENCY, UPGRADE_REQUEST_MESSAGES, isOneWindow, membershipUpgradePrice, membershipView } from "@/lib/membership";
+import { MEMBERSHIP_COPY, UPGRADE_CURRENCY, UPGRADE_REQUEST_MESSAGES, isOneWindow, membershipView } from "@/lib/membership";
 import type { MembershipView } from "@/lib/membership";
 import { euro } from "@/lib/payment-plan";
 import { playerInvoices } from "./invoices";
 import { hasSecondPayment, nameOf, playerPlan, scheduleOf, secondPayment } from "./payment-flow";
 import type { PlanRow } from "./payment-flow";
 import { requireSameOrigin } from "./security";
-import { openUpgradeOfferClose } from "./upgrade-offers";
+import { openUpgradeOffer } from "./upgrade-offers";
 import { can } from "@/lib/permissions";
 
 /**
@@ -39,17 +39,17 @@ export async function membershipState(deps: Deps, account: { id: string; name: s
   const database = deps.database, plan = await playerPlan(database, account.id);
   if (!plan) return { kind: "setting_up" };
   if (!plan.funds_received_at) return { kind: "unpaid" };
-  const [parts, invoices, request, offerCloses] = await Promise.all([partsOf(database, plan), playerInvoices(database, plan.submission_id), upgradeRequest(database, plan.submission_id),
-    openUpgradeOfferClose(database, plan.submission_id, (deps.now ?? Date.now)()).catch(() => null)]);
+  const [parts, invoices, request, offer] = await Promise.all([partsOf(database, plan), playerInvoices(database, plan.submission_id), upgradeRequest(database, plan.submission_id),
+    openUpgradeOffer(database, plan.submission_id, (deps.now ?? Date.now)()).catch(() => null)]);
   return {
     kind: "member",
     view: membershipView({
       name: nameOf(plan) || account.name, reference: plan.reference, fundsReceivedAt: plan.funds_received_at, zone: plan.offer_zone || deps.zone,
-      package: plan.package, window1: plan.pw_window1, window2Months: plan.pw_window2_months, windows: plan.windows, oneWindowMinor: plan.pw_one_window_minor,
+      package: plan.package, window1: plan.pw_window1, window2Months: plan.pw_window2_months, windows: plan.windows, oneWindowMinor: plan.pw_one_window_minor, twoWindowMinor: plan.pw_two_window_minor,
       ...parts,
       invoices: invoices.map(row => ({ paymentId: row.payment_id, number: row.invoice_number, issuedAt: row.issued_at, seq: row.seq })),
       upgradeRequestedAt: request?.requested_at ?? null,
-      upgradeOfferClosesAt: offerCloses,
+      upgradeOfferClosesAt: offer?.closesAt ?? null, upgradeOfferPriceMinor: offer?.priceMinor ?? null,
     }),
   };
 }
@@ -58,7 +58,7 @@ export type UpgradeRequestResult = { ok: true; requestedAt: string; created: boo
 
 /**
  * The One Window member's "Upgrade to Two Window" request: one per plan (the primary key). A second request changes nothing and answers the first one's time (`created` false),
- * so the page shows "Request sent". Refused: no new-flow plan (404), funds not received, a Two Window plan or no frozen price (409). No payment, price or package changes.
+ * so the page shows "Request sent". Refused: no new-flow plan (404), funds not received, a Two Window plan, no open upgrade offer (issue #363: 3 days from the video delivery) or no price (409). No payment, price or package changes.
  * The first request logs `membership_upgrade_requested` on the plan and tells the closer and the funds reviewers (else the Player Approvers) in one batch with the row.
  */
 export async function requestMembershipUpgrade(deps: { database: D1Database; now?: () => number }, account: { id: string }): Promise<UpgradeRequestResult> {
@@ -66,16 +66,19 @@ export async function requestMembershipUpgrade(deps: { database: D1Database; now
   if (!plan) return { ok: false, status: 404, error: UPGRADE_REQUEST_MESSAGES.notMember };
   if (!plan.funds_received_at) return { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.notMember };
   if (!isOneWindow(plan.package)) return { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.notOneWindow };
-  const price = membershipUpgradePrice(plan.pw_one_window_minor);
-  if (price === null) return { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.noPrice };
   const existing = await upgradeRequest(database, plan.submission_id);
   if (existing) return { ok: true, requestedAt: existing.requested_at, created: false };
+  // Issue #363: only while the 3-day offer is open (from the final video's delivery), at its frozen price (Two Window minus One Window). From day 4: 409.
+  const offer = await openUpgradeOffer(database, plan.submission_id, (deps.now ?? Date.now)());
+  if (!offer) return { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.closed };
+  const price = offer.priceMinor;
+  if (!(price > 0)) return { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.noPrice };
 
   const at = new Date((deps.now ?? Date.now)()).toISOString();
   let { results: staff } = await database.prepare("SELECT id FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1").all<{ id: string }>();
   if (!staff.length) staff = (await database.prepare("SELECT id FROM account WHERE role = 'admin' AND status = 'active' AND is_player_approver = 1").all<{ id: string }>()).results;
   const recipients = [...new Set([...(plan.submitted_by_user_id ? [plan.submitted_by_user_id] : []), ...staff.map(row => row.id)])];
-  const name = nameOf(plan) || "A player", body = `Comeback price ${euro(price)} (to be confirmed). Contact the player about the next steps; no payment has changed.`;
+  const name = nameOf(plan) || "A player", body = `Upgrade price ${euro(price)} (Two Window minus One Window). Contact the player about the payment and the next steps; no payment has changed.`;
   // Every statement after the insert runs only when this call inserted the row (changes() of the insert), so two clicks at the same moment notify once.
   const inserted = "(SELECT requested_at = ?1 AND requested_by = ?2 FROM membership_upgrade_requests WHERE submission_id = ?3)";
   try {
@@ -83,7 +86,7 @@ export async function requestMembershipUpgrade(deps: { database: D1Database; now
       database.prepare("INSERT INTO membership_upgrade_requests(submission_id, requested_at, requested_by, price_minor, currency) VALUES (?,?,?,?,?) ON CONFLICT(submission_id) DO NOTHING")
         .bind(plan.submission_id, at, account.id, price, UPGRADE_CURRENCY),
       database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?4, ?3, ?1, 'membership_upgrade_requested', ?2, ?5 WHERE ${inserted}`)
-        .bind(at, account.id, plan.submission_id, crypto.randomUUID(), JSON.stringify({ priceMinor: price, currency: UPGRADE_CURRENCY, provisional: true })),
+        .bind(at, account.id, plan.submission_id, crypto.randomUUID(), JSON.stringify({ priceMinor: price, currency: UPGRADE_CURRENCY, offerClosesAt: offer.closesAt })),
       ...recipients.map(id => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT ?4, ?5, 'membership_upgrade', ?6, ?7, ?8, ?1 WHERE ${inserted}`)
         .bind(at, account.id, plan.submission_id, crypto.randomUUID(), id, `${name} asked to upgrade to Two Window`, body, `/approvals/${plan.submission_id}`)),
     ]);

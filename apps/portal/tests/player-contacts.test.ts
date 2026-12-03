@@ -111,7 +111,9 @@ test("issue #364: after funds are confirmed, the card has only the onboarding li
   // and are not one of the unpaid Home's blocks.
   assert.match(layout, /const body = payment \? home \? <UnpaidGate [^\n]*\n\s*: invoice \? <PlayerPaymentStep>.*: children;/);
   assert.match(layout, /const contacts = await ownContacts\(await db\(\), user\)/);
-  assert.match(layout, /<PlayerPortalShell [^>]*contacts=\{contacts\}>\{body\}<\/PlayerPortalShell>/);
+  // Issue #363: `page` is `body` with the upgrade banner above it (none while a gate holds the pages).
+  assert.match(layout, /const page = upgrade \? <>[^\n]*\{body\}<\/> : body;/);
+  assert.match(layout, /<PlayerPortalShell [^>]*contacts=\{contacts\}>\{page\}<\/PlayerPortalShell>/);
 });
 
 test("the closer and an admin see the same contact log entries; another closer and the player cannot read it", async () => {

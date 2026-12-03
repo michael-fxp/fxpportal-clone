@@ -74,6 +74,8 @@ async function world(state: SeedState = "awaiting_payment", options: { letterSen
   const at = "2026-11-01T00:00:00.000Z", id = seedSubmissionId(state);
   await database.batch([
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)"),
+    // Issue #363: Lore is also the funds approver (a full to split change by them applies at once).
+    database.prepare("UPDATE account SET is_funds_approver = 1 WHERE id = 'lore'"),
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('ada','Ada Admin','ada@example.test','admin','active',1)"),
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('closer-kaz','Kaz Closer','kaz@example.test','closer','active',1)"),
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('closer-other','Oli Closer','oli@example.test','closer','active',1)"),
@@ -119,12 +121,12 @@ test("a closer changes their own plan: a new version with its own letter PDF, th
   const w = await world("awaiting_payment", { parentEmail: "PAYER@example.test" });
   try {
     const before = (await w.plan())!;
-    const saved = await w.change("kaz", { priceRowId: "pr-up-two", paymentOption: "split" });
+    const saved = await w.change("kaz", { priceRowId: "pr-up-two", paymentOption: "full" });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.equal(saved.body.version, 2); assert.equal(saved.body.letterStored, true);
     const after = (await w.plan())!;
-    assert.equal(after.package, "two_window"); assert.equal(after.windows, "January 2027 and January 2028"); assert.equal(after.payment_option, "split");
-    assert.equal(after.split_first_minor, 160000); assert.equal(after.split_second_minor, 100000); assert.equal(after.bt_price_minor, 260000); assert.equal(after.price_row_id, "pr-up-two");
+    assert.equal(after.package, "two_window"); assert.equal(after.windows, "January 2027 and January 2028"); assert.equal(after.payment_option, "full");
+    assert.equal(after.split_first_minor, null); assert.equal(after.split_second_minor, null); assert.equal(after.bt_price_minor, 250000); assert.equal(after.price_row_id, "pr-up-two");
     assert.equal(after.offer_expires_on, before.offer_expires_on, "the deadline stays"); assert.equal(after.reference, before.reference, "the reference stays");
     assert.equal(after.offer_deadline_at, before.offer_deadline_at);
 
@@ -144,7 +146,7 @@ test("a closer changes their own plan: a new version with its own letter PDF, th
     const detail = JSON.parse(event!.detail_json) as { version: number; by: string; from: Record<string, string>; to: Record<string, string> };
     assert.equal(detail.version, 2); assert.equal(detail.by, "closer");
     assert.deepEqual([detail.from.program, detail.from.payment, detail.from.investment], ["One Window", "In full", "€1,600.00"]);
-    assert.deepEqual([detail.to.program, detail.to.payment, detail.to.investment], ["Two Window", "Split, €1,600.00 now and €1,000.00 later", "€2,600.00"]);
+    assert.deepEqual([detail.to.program, detail.to.payment, detail.to.investment], ["Two Window", "In full", "€2,500.00"]);
 
     // Email 27: the player and the payer; the parent shares the payer's address (any case), so one copy there.
     const updated = w.mails.filter(mail => /updated Acceptance Letter/.test(mail.subject));
@@ -153,7 +155,7 @@ test("a closer changes their own plan: a new version with its own letter PDF, th
     assert.equal(updated.find(mail => mail.to === playerEmail)?.subject, "Pay, your updated Acceptance Letter");
     for (const mail of updated) {
       assert.deepEqual(mail.attachments?.map(file => file.filename), ["FUTXPERFORM-Acceptance-Letter-V2.pdf"]);
-      assert.ok(mail.text.includes("Place held until: 25/11/2026") && mail.text.includes("Investment: €2,600.00"));
+      assert.ok(mail.text.includes("Place held until: 25/11/2026") && mail.text.includes("Investment: €2,500.00"));
     }
     // Once per version and recipient: a second run claims nothing.
     assert.equal(await quietly(() => updatedLetterMails(w.flow, w.id, 2, { bytes: new Uint8Array([37]), snapshot: { deadlineAt: "2026-11-25T23:59:00.000Z", zone: "UTC", heldUntil: "" } })), 0);
@@ -258,15 +260,15 @@ async function withoutBucket<T>(w: Awaited<ReturnType<typeof world>>, work: () =
 test("QA of PR #342: a failed letter PDF, then the same change again, makes that version's letter and sends email 27 once per recipient", async () => {
   const w = await world();
   try {
-    const failed = await withoutBucket(w, () => w.change("kaz", { planVersion: 1, priceRowId: "pr-up-two", paymentOption: "split" }));
+    const failed = await withoutBucket(w, () => w.change("kaz", { planVersion: 1, priceRowId: "pr-up-two", paymentOption: "full" }));
     assert.equal(failed.status, 200); assert.equal(failed.body.version, 2); assert.equal(failed.body.letterStored, false);
     assert.equal(w.updated().length, 0, "no email 27 without a stored PDF");
     assert.deepEqual((await w.versions()).map(row => [row.version, !!row.letter_key]), [[1, true], [2, false]]);
     assert.equal(await w.send(2), 0, "the guard refuses a version without a stored PDF");
 
-    const other = await w.change("other", { planVersion: 2, priceRowId: "pr-up-two", paymentOption: "split" });
+    const other = await w.change("other", { planVersion: 2, priceRowId: "pr-up-two", paymentOption: "full" });
     assert.equal(other.status, 403, "another closer cannot make the letter");
-    const retried = await w.change("kaz", { planVersion: 2, priceRowId: "pr-up-two", paymentOption: "split" });
+    const retried = await w.change("kaz", { planVersion: 2, priceRowId: "pr-up-two", paymentOption: "full" });
     assert.equal(retried.status, 200, JSON.stringify(retried.body));
     assert.equal(retried.body.version, 2); assert.equal(retried.body.retried, true); assert.equal(retried.body.letterStored, true);
     const rows = await w.versions();
@@ -277,7 +279,7 @@ test("QA of PR #342: a failed letter PDF, then the same change again, makes that
     assert.ok(w.updated().every(mail => mail.attachments?.[0]?.filename === "FUTXPERFORM-Acceptance-Letter-V2.pdf"));
 
     // Once the letter is stored, the same values are "Nothing changed" again, and no second email goes.
-    const again = await w.change("lore", { planVersion: 2, priceRowId: "pr-up-two", paymentOption: "split" });
+    const again = await w.change("lore", { planVersion: 2, priceRowId: "pr-up-two", paymentOption: "full" });
     assert.equal(again.status, 400); assert.equal(again.body.error, PLAN_CHANGE_SAME);
     assert.equal(await w.send(2), 0);
     assert.equal(w.updated().length, 2, "exactly one email per recipient");

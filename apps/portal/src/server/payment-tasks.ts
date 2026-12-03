@@ -79,6 +79,8 @@ function todoOf(row: TaskRow, tolerance: number): string {
   if (row.kind === "check_deposit") return `${money} could not be finished automatically. Check it in Airwallex, then record it with the EUR amount, or mark it handled.`;
   if (row.kind === "short_payment") return `${euro(Math.max(due - eur, 0))} short on ${instalment(row.seq)}, more than the ${euro(effectiveTolerance(tolerance, due))} tolerance. Request the balance, or the funds approver overrides it.`;
   if (row.kind === "over_payment") return `${euro(Math.max(eur - due, 0))} over on ${instalment(row.seq)}. The player is paid in full. The funds approver records a refund or keeps it as credit.`;
+  // Issue #363: a convert task with no deposit is money staff recorded as landed in Revolut: it is already recorded (at the locked rate), so the EUR amount is kept on the record only.
+  if (row.kind === "convert" && !row.deposit_id) return `${money} landed in Revolut and is recorded${row.eur_minor !== null ? ` as ${euro(row.eur_minor)} at the locked rate` : ""}. Convert it in Revolut, then enter the EUR amount you got. This records no second payment.`;
   if (row.kind === "convert") return `${row.amount_minor !== null && row.currency ? moneyMinor(row.amount_minor, row.currency) : "The deposit"} is not converted to EUR. Convert it in Airwallex, then enter the EUR amount.`;
   return "Check this payment.";
 }
@@ -187,6 +189,7 @@ export async function paymentTaskAction(request: Request, deps: FlowDeps, user: 
     if (body.action === "request_balance") return await requestBalance(deps, actor.id, plan, task, answer);
     if (body.action === "override") return await override(deps, actor.id, plan, task, body.reason, answer);
     if (body.action === "refund" || body.action === "credit") return await overpaymentDecision(deps, actor.id, plan, task, body.action, body.reason, answer);
+    if (task.kind === "convert" && !task.deposit_id) return await revolutConverted(deps, actor.id, plan, task, toMinor(body.eurAmount), answer);
     return await convert(deps, actor.id, plan, task, toMinor(body.eurAmount), answer);
   } catch { log("payment_task_action_failed"); return json({ error: "The change could not be saved. Try again." }, 500); }
 }
@@ -305,6 +308,23 @@ async function convert(deps: FlowDeps, actor: string, plan: PlanRow, task: TaskR
   }
   await evidence();
   return answer(result.task === "short_payment" ? `${euro(eurMinor)} recorded. It is short by more than the tolerance, so a short payment task is open.` : `${euro(eurMinor)} recorded.`);
+}
+
+/**
+ * Issue #363 (R2 §5.1): the EUR amount Revolut gave for money staff already recorded (a convert task with no deposit). The payment is not recorded again: the task closes with the
+ * amount, and the evidence log keeps it next to the EUR value counted at the locked rate. Nothing goes to Zoho ([Accounting treatment to confirm]).
+ */
+async function revolutConverted(deps: FlowDeps, actor: string, plan: PlanRow, task: TaskRow, eurMinor: number, answer: Answer): Promise<Response> {
+  const database = deps.database, at = iso((deps.now ?? Date.now)()), eventId = crypto.randomUUID(), counted = task.eur_minor;
+  const received = task.amount_minor !== null && task.currency ? moneyMinor(task.amount_minor, task.currency) : null, difference = counted === null ? null : eurMinor - counted;
+  const line = `${received ?? "Revolut money"} converted in Revolut to ${euro(eurMinor)}${counted !== null ? ` (${euro(counted)} counted at the locked rate${difference ? `, ${difference > 0 ? "+" : "-"}${euro(Math.abs(difference))}` : ""})` : ""}. No second payment recorded.`;
+  const results = await database.batch([
+    claimEvent(database, { eventId, submissionId: plan.submission_id, at, kind: "convert_entered", actor, detail: { taskId: task.id, seq: task.seq ?? 1, receivedIn: "revolut", received, eur: euro(eurMinor),
+      ...(counted !== null ? { counted: euro(counted) } : {}), ...(difference ? { differenceMinor: difference } : {}), summary: line } }, openTask, [task.id]),
+    closeTask(database, { taskId: task.id, outcome: "converted", eurMinor, actor, at }, eventId),
+  ]);
+  if (results[0].meta.changes !== 1) return json({ error: TASK_DONE }, 409);
+  return answer(`${euro(eurMinor)} entered. The payment was already recorded, so nothing else changes.`);
 }
 
 /** Whether this viewer is the funds approver (for pages that show approver-only buttons). */

@@ -13,11 +13,12 @@ import { MembershipPageView } from "../src/components/membership-page";
 import { captureMailer } from "../src/server/approval-notice";
 import { cvApprovedMails, moveCvAsAdmin } from "../src/server/cv";
 import type { CvMailDeps } from "../src/server/cv";
-import { membershipState } from "../src/server/membership";
+import { membershipState, requestMembershipUpgrade } from "../src/server/membership";
+import { UPGRADE_REQUEST_MESSAGES } from "../src/lib/membership";
 import { seedContactId, seedEmail, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
 import type { PlayerMailDeps } from "../src/server/player-event-mail";
-import { upgradeOfferOnReview } from "../src/server/upgrade-offers";
+import { claimUpgradePopup, upgradeOfferOnDelivery, upgradePopupSeenRoute, upgradePrompt } from "../src/server/upgrade-offers";
 import { footageReceivedMails, totalFootageSeconds, videoReadyMails } from "../src/server/video-mails";
 import { decidePlayerVideo, finalCheck, seedVideoSql, submitFinal, submitPlayerVideo } from "../src/server/videos";
 import type { StoredSubmission } from "../src/server/videos";
@@ -191,31 +192,36 @@ test("email 21 outside production: the mail guard keeps a real address out, thro
 
 /* ---------- Emails 22 and 23 ---------- */
 
-test("emails 22 and 23: the first pass sends both and stores the offer; a later pass sends 22 only; a return sends nothing", async () => {
+test("issue #363: a pass sends email 22 only; the player's approval (delivery) sends email 23 and stores the offer at Two Window minus One Window, open 3 days", async () => {
   const { proxy, database, sent, deps, offer, setClock } = await world();
   try {
     await finalCheck(database, VIDEO, admin, { decision: "pass" }, AT, deps);
-    assert.deepEqual(subjects(sent).sort(), ["Pay, add a second window", "Pay, your highlight video is ready"].sort());
-    assert.ok(sent.every(mail => mail.to === EMAIL));
-    const stored = await offer();
-    assert.deepEqual(stored && { video: stored.video_id, opened: stored.opened_at, closes: stored.closes_at, price: stored.price_minor, currency: stored.currency },
-      { video: VIDEO, opened: AT, closes: "2026-12-03T09:00:00.000Z", price: 160000, currency: "EUR" });
-    const upgrade = sent.find(mail => /second window/.test(mail.subject))!;
-    assert.ok(upgrade.text.includes("Upgrade price: €1,600.00") && upgrade.text.includes("Offer ends: 03/12/2026"));
-    assert.ok(sent.find(mail => /highlight video/.test(mail.subject))!.text.includes("up to 3 times"));
+    assert.deepEqual(subjects(sent), ["Pay, your highlight video is ready"], "Player review is not delivery: no offer yet");
+    assert.equal(await offer(), null);
+    assert.ok(sent[0]!.text.includes("up to 3 times"));
 
-    // The player asks for changes, the editor sends again; the admin returns it once (nothing), then passes it (22 only, with 2 left).
+    // The player asks for changes, the editor sends again; the admin returns it once (nothing), then passes it (22 only, with 2 left). Still no offer.
     setClock(NOW + HOUR);
-    await decidePlayerVideo(database, CONTACT, player, { decision: "revise", note: "Shorter intro" }, new Date(NOW + HOUR).toISOString());
+    await decidePlayerVideo(database, CONTACT, player, { decision: "revise", note: "Shorter intro" }, new Date(NOW + HOUR).toISOString(), deps);
     await database.prepare("UPDATE player_videos SET status = 'final_review' WHERE id = ?").bind(VIDEO).run();
     await finalCheck(database, VIDEO, admin, { decision: "return", note: "Wrong clip" }, new Date(NOW + 2 * HOUR).toISOString(), deps);
-    assert.equal(sent.length, 2);
+    assert.equal(sent.length, 1);
     await submitFinal(database, VIDEO, editor, { finalUrl: "https://example.com/f2.mp4", capcutUrl: "https://example.com/capcut" }, new Date(NOW + 3 * HOUR).toISOString());
     await finalCheck(database, VIDEO, admin, { decision: "pass" }, new Date(NOW + 4 * HOUR).toISOString(), deps);
+    assert.equal(sent.length, 2);
+    assert.ok(sent[1]!.text.includes("2 of 3 change requests left"));
+    assert.equal(await offer(), null, "a second pass is not delivery either");
+
+    // The player approves the final video: it is delivered, so the offer opens now for 3 days at €2,500 - €1,600 = €900.
+    const delivered = new Date(NOW + 5 * HOUR).toISOString();
+    setClock(NOW + 5 * HOUR);
+    await decidePlayerVideo(database, CONTACT, player, { decision: "approve" }, delivered, deps);
     assert.equal(sent.length, 3);
-    assert.equal(sent[2]!.subject, "Pay, your highlight video is ready");
-    assert.ok(sent[2]!.text.includes("2 of 3 change requests left"));
-    assert.equal((await offer())?.opened_at, AT, "the offer is stored once per plan");
+    assert.equal(sent[2]!.subject, "Pay, add a second window");
+    assert.ok(sent[2]!.text.includes("Upgrade price: €900.00") && sent[2]!.text.includes("Offer ends: 03/12/2026"), sent[2]!.text);
+    const stored = await offer();
+    assert.deepEqual(stored && { video: stored.video_id, opened: stored.opened_at, closes: stored.closes_at, price: stored.price_minor, currency: stored.currency },
+      { video: VIDEO, opened: delivered, closes: "2026-12-03T14:00:00.000Z", price: 90000, currency: "EUR" });
   } finally { await proxy.dispose(); }
 });
 
@@ -235,24 +241,29 @@ test("email 22: not sent when the video left Player review before the send; two 
   } finally { await proxy.dispose(); }
 });
 
-test("email 23: nothing for Two Window, an upgrade already asked, no price, or a video that was in Player review before the release", async () => {
+test("email 23: nothing for Two Window, an upgrade already asked, no price, or a video delivered before the release", async () => {
+  const pass = async (database: D1Database, deps: PlayerMailDeps) => {
+    await finalCheck(database, VIDEO, admin, { decision: "pass" }, AT, { ...deps, mailer: async () => undefined });
+    await decidePlayerVideo(database, CONTACT, player, { decision: "approve" }, AT, deps);
+  };
   for (const [label, setup] of [
     ["two window", (database: D1Database) => database.prepare("UPDATE payment_plans SET package = 'two_window' WHERE submission_id = ?").bind(SUB).run()],
     ["asked", (database: D1Database) => database.prepare("INSERT INTO membership_upgrade_requests(submission_id, requested_at, requested_by, price_minor, currency) VALUES (?, ?, ?, 160000, 'EUR')").bind(SUB, AT, ACCOUNT).run()],
-    ["earlier pass", (database: D1Database) => database.prepare("INSERT INTO player_video_events(id, video_id, actor_id, from_status, to_status, created_at) VALUES ('old-pass', ?, 'lore', 'final_review', 'player_review', '2026-11-01T00:00:00.000Z')").bind(VIDEO).run()],
+    ["earlier delivery", (database: D1Database) => database.prepare("INSERT INTO player_video_events(id, video_id, actor_id, from_status, to_status, created_at) VALUES ('old-done', ?, 'lore', 'player_review', 'done', '2026-11-01T00:00:00.000Z')").bind(VIDEO).run()],
+    ["two window not dearer", (database: D1Database) => database.prepare("UPDATE plan_pathway SET two_window_minor = 160000 WHERE submission_id = ?").bind(SUB).run()],
   ] as const) {
     const { proxy, database, sent, deps, offer } = await world();
     try {
       await setup(database);
-      await finalCheck(database, VIDEO, admin, { decision: "pass" }, AT, deps);
-      assert.deepEqual(subjects(sent), ["Pay, your highlight video is ready"], label);
+      await pass(database, deps);
+      assert.deepEqual(subjects(sent), [], label);
       assert.equal(await offer(), null, `${label}: no offer stored`);
     } finally { await proxy.dispose(); }
   }
   const { proxy, database, sent, deps, offer } = await world({ oneWindowMinor: null });
   try {
-    await finalCheck(database, VIDEO, admin, { decision: "pass" }, AT, deps);
-    assert.deepEqual(subjects(sent), ["Pay, your highlight video is ready"], "no price: no offer");
+    await pass(database, deps);
+    assert.deepEqual(subjects(sent), [], "no price: no offer");
     assert.equal(await offer(), null);
   } finally { await proxy.dispose(); }
 });
@@ -261,26 +272,56 @@ test("email 23: two runs at once store one offer and send one email", async () =
   const { proxy, database, sent, deps, offer } = await world();
   try {
     await quietly(() => finalCheck(database, VIDEO, admin, { decision: "pass" }, AT, { ...deps, mailer: undefined }));
+    await quietly(() => decidePlayerVideo(database, CONTACT, player, { decision: "approve" }, AT, { ...deps, mailer: undefined }));
     await database.prepare("DELETE FROM upgrade_offers").run();
     await database.prepare("DELETE FROM scheduled_sends WHERE key LIKE 'mail:23:%'").run();
-    const eventId = (await database.prepare("SELECT id FROM player_video_events WHERE video_id = ? AND to_status = 'player_review'").bind(VIDEO).first<{ id: string }>())!.id;
-    const counts = await Promise.all([1, 2].map(() => upgradeOfferOnReview(database, deps, { videoId: VIDEO, eventId, contactId: CONTACT })));
+    const eventId = (await database.prepare("SELECT id FROM player_video_events WHERE video_id = ? AND to_status = 'done'").bind(VIDEO).first<{ id: string }>())!.id;
+    const counts = await Promise.all([1, 2].map(() => upgradeOfferOnDelivery(database, deps, { videoId: VIDEO, eventId, contactId: CONTACT })));
     assert.equal(counts[0]! + counts[1]!, 1);
     assert.equal(sent.filter(mail => /second window/.test(mail.subject)).length, 1);
     assert.ok(await offer());
   } finally { await proxy.dispose(); }
 });
 
-test("Membership card: 'Offer ends' while the offer is open, gone after it closes; requesting stays possible", async () => {
+test("issue #363: the offer for 3 days (Membership card, banner with countdown, pop-up once, the request), then on day 4 all gone and a request refused", async () => {
   const { proxy, database, deps } = await world();
   try {
-    await finalCheck(database, VIDEO, admin, { decision: "pass" }, AT, deps);
+    await finalCheck(database, VIDEO, admin, { decision: "pass" }, AT, { ...deps, mailer: async () => undefined });
+    await decidePlayerVideo(database, CONTACT, player, { decision: "approve" }, AT, deps);
     const open = await membershipState({ database, zone: "UTC", now: () => NOW + HOUR }, { id: ACCOUNT, name: "Pay Funds" });
     assert.equal(open.kind === "member" && open.view.upgrade?.offerEndsOn, "03/12/2026");
+    assert.equal(open.kind === "member" && open.view.upgrade?.price, "€900.00", "Two Window minus One Window");
     const html = renderToStaticMarkup(createElement(MembershipPageView, { view: open.kind === "member" ? open.view : (undefined as never), invoicing: false }));
-    assert.ok(html.includes("Offer ends 03/12/2026") && html.includes("ds-upgrade__deadline"));
-    const closed = await membershipState({ database, zone: "UTC", now: () => NOW + 4 * 24 * HOUR }, { id: ACCOUNT, name: "Pay Funds" });
-    assert.equal(closed.kind === "member" && closed.view.upgrade?.offerEndsOn, undefined);
-    assert.equal(closed.kind === "member" && closed.view.upgrade?.requested, false, "the request card stays");
+    assert.ok(html.includes("Offer ends 03/12/2026") && html.includes("ds-upgrade__deadline") && html.includes("€900.00"));
+
+    // The banner while it is open; the pop-up until it was on screen once. QA of PR #387: drawing a page (the sign-in lands on `/`, which only redirects) does not use it up.
+    const first = await upgradePrompt(database, ACCOUNT, NOW + HOUR);
+    assert.deepEqual(first, { price: "€900.00", closesAt: "2026-12-03T09:00:00.000Z", popup: true });
+    assert.deepEqual(await upgradePrompt(database, ACCOUNT, NOW + HOUR + 1), first, "a page draw alone claims nothing");
+    const seen = (user: { id: string; role: string; status: string } | null, origin = ORIGIN) =>
+      quietly(() => upgradePopupSeenRoute(new Request(`${ORIGIN}/api/player/membership/offer-seen`, { method: "POST", headers: { origin, host: "localhost:3000" } }), { database, now: () => NOW + 2 * HOUR }, user));
+    const playerUser = { id: ACCOUNT, role: "player", status: "active" };
+    assert.equal((await seen(playerUser, "https://evil.test")).status, 403, "same origin only");
+    assert.equal((await seen(null)).status, 401);
+    assert.equal((await seen({ id: "lore", role: "admin", status: "active" })).status, 403, "players only");
+    assert.deepEqual(await (await seen(playerUser)).json(), { claimed: true }, "the pop-up on screen claims its one sight");
+    assert.deepEqual(await (await seen(playerUser)).json(), { claimed: false });
+    assert.deepEqual(await upgradePrompt(database, ACCOUNT, NOW + 2 * HOUR), { price: "€900.00", closesAt: "2026-12-03T09:00:00.000Z", popup: false }, "the pop-up shows once; the banner stays");
+    assert.equal(await claimUpgradePopup(database, SUB, NOW + 3 * HOUR), false);
+
+    // Day 4: no card, no banner, no pop-up, and the request is refused (409). Nothing is written.
+    const day4 = NOW + 3 * 24 * HOUR + 1;
+    const closed = await membershipState({ database, zone: "UTC", now: () => day4 }, { id: ACCOUNT, name: "Pay Funds" });
+    assert.equal(closed.kind === "member" && closed.view.upgrade, null, "the upgrade card is gone");
+    assert.equal(await upgradePrompt(database, ACCOUNT, day4), null, "no banner or pop-up");
+    const refused = await requestMembershipUpgrade({ database, now: () => day4 }, { id: ACCOUNT });
+    assert.deepEqual(refused, { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.closed });
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM membership_upgrade_requests").first<{ n: number }>())?.n, 0);
+
+    // While it was open the request worked, at the offer's price, and then the banner goes.
+    const asked = await requestMembershipUpgrade({ database, now: () => NOW + 2 * HOUR }, { id: ACCOUNT });
+    assert.equal(asked.ok, true);
+    assert.equal((await database.prepare("SELECT price_minor FROM membership_upgrade_requests WHERE submission_id = ?").bind(SUB).first<{ price_minor: number }>())?.price_minor, 90000);
+    assert.equal(await upgradePrompt(database, ACCOUNT, NOW + 3 * HOUR), null, "no banner once requested");
   } finally { await proxy.dispose(); }
 });

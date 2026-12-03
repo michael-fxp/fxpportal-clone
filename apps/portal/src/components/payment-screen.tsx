@@ -17,6 +17,14 @@ import { EMAIL_SUPPORT_ADDRESS } from "@/lib/email-layout";
  * page, no card option for players). Card requested (a request made before issue #180) and Card link sent show only their own panel (no upload); Card link sent shows the Shopify
  * invoice link. Funds received shows the second split payment (phase 3): due date, bank details, its own proof upload. Proof uploaded shows "Payment sent, we're verifying" and opens Steps 1 to 5. Kept apart from the page so markup tests can render it.
  */
+/** Issue #363 (R2 §5.3), word for word: the verifying card's line while the team checks a proof. */
+export const VERIFYING_LINE = "Our team verifies your payment within 1 working day of it landing in our account. International transfers can take a few days to arrive. If you haven't had an update within 3 working days, email onboarding@futxperform.com.";
+/** Issue #363 (R2 §5.1): the title of every short-payment alert, with the amount still to pay. */
+export const balanceDueTitle = (amount: string) => `Balance due ${amount}`;
+/** Issue #363 (R2 §5.2): a split player who paid the first part can pay the rest of the plan now, with the same reference and bank details. No new letter. */
+export const PAY_BALANCE_TITLE = "Pay your balance now";
+export const payBalanceLine = (amount: string) => `${amount} pays the rest of your plan. You can send it now, before the due date, with the same reference and bank details below. Then upload the proof here.`;
+
 /** Exactly the brief's text (16.3) while the reopen request waits for the scheduled job. */
 export const REOPEN_PENDING_TEXT = "Request received. Our team is checking whether a place can still be held for you in this window. We'll let you know shortly.";
 
@@ -84,7 +92,7 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
         : !wizard && !paid && !card && !verifying && offerOpen}
       {verifying && (
         // UI refresh: one icon, a short title, one next step, the receipt and one action.
-        <PaymentResult icon="clock" tone="pending" title={screen.playerText} line="Your steps are open while we check it with the bank."
+        <PaymentResult icon="clock" tone="pending" title={screen.playerText} line={VERIFYING_LINE}
           details={[
             { label: "Paid for", value: `${screen.packageLabel} Program · ${screen.windows}` },
             { label: "Method", value: "Bank transfer" },
@@ -94,14 +102,14 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
           ]}
           align="start" action={embedded ? undefined : <a className={buttonClass()} href="/player/home?step=welcome">Continue</a>} />
       )}
-      {verifying && screen.amountStillDue && <Alert tone="warning" title="Amount still due">{screen.amountStillDue} is still due. Transfer it with the same reference{screen.canUpload ? ", then upload the proof below" : ""}.</Alert>}
+      {verifying && screen.amountStillDue && <Alert tone="warning" title={balanceDueTitle(screen.amountStillDue)}>{screen.amountStillDue} is still due. Transfer it with the same reference{screen.canUpload ? ", then upload the proof below" : ""}.</Alert>}
       {proofUploaded && screen.canUpload && (
         // Review round 4, item 4: a short first payment shows the bank details with the remaining balance (EUR and the local amount at the fixed rate) and takes the proof of the rest.
         <Card className="pay-card">
           <h2 className="section-title">Pay the rest</h2>
           {topUpRejected && <>
             <Alert tone="error" title="We could not confirm your last transfer">{screen.rejection}</Alert>
-            {screen.amountStillDue && <Alert tone="warning" title="Amount still due">{screen.amountStillDue} is still due. Transfer it with the same reference, then upload the proof below.</Alert>}
+            {screen.amountStillDue && <Alert tone="warning" title={balanceDueTitle(screen.amountStillDue)}>{screen.amountStillDue} is still due. Transfer it with the same reference, then upload the proof below.</Alert>}
             <p className="muted">Part of your payment is received, so your steps stay open. <a href="/player/home?step=welcome">Continue to your steps</a></p>
           </>}
           <BankDetailsList accounts={accounts} reference={screen.reference} referenceHelp="Quote the same reference as your first transfer." />
@@ -120,9 +128,10 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
             <p>{screen.second.dueText}</p>
             {screen.second.overdue && <Alert tone="error" title="Second payment overdue">Your second payment is past its due date. Pay it now with the same reference, or message us.</Alert>}
             <SecondDateRequest second={screen.second} />
-            {screen.second.stillDue && <Alert tone="warning" title="Amount still due">We received part of your second payment. {screen.second.stillDue} is still due. Upload the proof of the rest below.</Alert>}
+            {screen.second.stillDue && <Alert tone="warning" title={balanceDueTitle(screen.second.stillDue)}>We received part of your second payment. {screen.second.stillDue} is still due. Upload the proof of the rest below.</Alert>}
             {screen.second.rejection && <Alert tone="error" title="We could not confirm your second payment">{screen.second.rejection}</Alert>}
             {screen.second.uploaded && <Alert tone="info" title={`${screen.second.title} sent, we're verifying`}>The team is checking your payment with the bank. Your portal stays open.</Alert>}
+            {screen.second.balance && !screen.second.stillDue && <Alert tone="info" title={PAY_BALANCE_TITLE}>{payBalanceLine(screen.second.balance)}</Alert>}
             <BankDetailsList accounts={secondAccounts} reference={screen.reference} referenceHelp="Quote the same reference as your first payment." />
             {/* Issue #300: Continue is this screen's one primary action, so the second payment's upload is outlined (same action and words). */}
             {screen.second.canUpload && <><Divider /><ProofForm accounts={secondAccounts} reference={screen.reference} termsPath={screen.termsPath} secondary /></>}

@@ -6,6 +6,9 @@ import { longDateTime } from "@/lib/dates";
 import type { PaymentTaskView } from "@/server/payment-tasks";
 import type { PlanReview } from "@/server/payment-flow";
 
+/** Issue #363: a convert task with no deposit is Revolut money staff already recorded: the euros are kept on the record only. */
+export const REVOLUT_CONVERT_HELP = "The euros Revolut gave after you converted it. The payment is already recorded, so this records no second payment.";
+
 const KIND_ICON: Record<PaymentTaskView["kind"], IconName> = {
   short_payment: "warning-circle", over_payment: "arrows-left-right", convert: "currency-eur", unmatched: "flag", expired_offer: "clock", card_link: "link", not_due: "calendar", check_deposit: "warning-circle", plan_change_request: "edit",
 };
@@ -107,7 +110,7 @@ function TaskCard({ task, approver, onAnswer, showPlayer }: { task: PaymentTaskV
       )}
       {open && RECORD_KINDS.includes(task.kind) && (
         <form className="fxp-stack" aria-label="Enter the EUR amount" onSubmit={event => { event.preventDefault(); void act({ action: "convert", eurAmount: eur }); }}>
-          <FormField label="EUR amount received" help={task.currency && task.currency !== "EUR" ? "The euros the deposit came to after you converted it in Airwallex. The tolerance check runs on it." : "The euros received. The tolerance check runs on it."}>
+          <FormField label="EUR amount received" help={task.kind === "convert" && !task.depositId ? REVOLUT_CONVERT_HELP : task.currency && task.currency !== "EUR" ? "The euros the deposit came to after you converted it in Airwallex. The tolerance check runs on it." : "The euros received. The tolerance check runs on it."}>
             <MoneyInput name={`eur-${task.id}`} currency="EUR" value={eur} onChange={setEur} />
           </FormField>
           <ActionStack notice={shownFor("convert")}><Button type="submit" variant="secondary" disabled={busy || !eur.trim()}>{task.kind === "convert" ? "Record EUR amount" : "Record payment"}</Button></ActionStack>

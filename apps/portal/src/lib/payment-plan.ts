@@ -659,6 +659,11 @@ export function wordingProblems(text: string, cardAllowed = false): string[] {
 
 export const PAYMENT_METHODS = [{ value: "bank_transfer", label: "Bank transfer" }, { value: "card", label: "Card (Shopify)" }] as const;
 export const methodLabel = (value: string | null) => PAYMENT_METHODS.find(item => item.value === value)?.label ?? "Not recorded";
+/** Issue #363 (R2 §5.1): where a bank transfer landed. Airwallex converts by itself; Revolut money in another currency needs a convert task for the team. */
+export const RECEIVED_IN = [{ value: "airwallex", label: "Airwallex" }, { value: "revolut", label: "Revolut" }] as const;
+export const RECEIVED_IN_VALUES = ["airwallex", "revolut"] as const;
+export type ReceivedIn = (typeof RECEIVED_IN_VALUES)[number];
+export const receivedInLabel = (value: string) => RECEIVED_IN.find(item => item.value === value)?.label ?? value;
 const minorAmount = z.string().trim().refine(amountOk, "Enter the amount received.").transform(toMinor);
 const isoDay = z.string().trim().refine(dateOk, "Enter the date the funds arrived.");
 export const planActionSchema = z.discriminatedUnion("action", [
@@ -673,9 +678,12 @@ export const planActionSchema = z.discriminatedUnion("action", [
     // Issue #176: with `receivedAmount`, `amount` is the euro value and `receivedAmount` what arrived in `currency` (for the invoice).
     amount: minorAmount, currency: z.enum(BANK_CURRENCIES).optional(), receivedOn: isoDay, shopifyOrder: z.string().trim().max(60).optional(),
     receivedAmount: z.string().trim().refine(amountOk, "Enter the amount received in that currency.").transform(toMinor).optional(),
+    // Issue #363: the account a bank transfer landed in. Revolut money in another currency opens a convert task at once.
+    receivedIn: z.enum(RECEIVED_IN_VALUES, "Choose where the money landed.").optional(),
   }).superRefine((value, ctx) => {
     if (value.method === "card" && !value.shopifyOrder) ctx.addIssue({ code: "custom", path: ["shopifyOrder"], message: "Enter the Shopify order number." });
     if (value.method === "card" && value.currency && value.currency !== "EUR") ctx.addIssue({ code: "custom", path: ["currency"], message: "Card payments are recorded in EUR." });
+    if (value.method === "card" && value.receivedIn) ctx.addIssue({ code: "custom", path: ["receivedIn"], message: "Card payments are paid through Shopify." });
   }),
   // Issue #180: a funds reviewer issues one card payment link without a player request, at the full price + 5%, paid in full, with the reason.
   z.strictObject({ action: z.literal("issue_card_link"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…)."), reason: z.string().trim().min(1, "Give the reason for the card link.").max(1000, "Keep this under 1,000 characters.") }),

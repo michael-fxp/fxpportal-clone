@@ -1,10 +1,10 @@
 "use client";
 import { useState } from "react";
-import { ActionStack, Alert, Button, Card, Icon } from "@fxp/design-system";
+import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, FormField, Icon, PropertyList, PropertyRow, StatusBadge, TextareaField } from "@fxp/design-system";
 import { longDateTime } from "@/lib/dates";
 import type { PriceRow } from "@/lib/price-book";
 import type { PlanReview } from "@/server/payment-flow";
-import type { PlanVersionView } from "@/server/plan-change";
+import type { PlanChangeApprovalView, PlanVersionView } from "@/server/plan-change";
 import { PriceFields } from "./payment-setup-section";
 import type { PriceFieldAnswers } from "./payment-setup-section";
 
@@ -15,10 +15,14 @@ export type PlanChangeStart = PriceFieldAnswers;
  * Issue #337, PR D: "Change plan" on /approvals/[id], for the closer who onboarded the player or an admin, while the plan waits for payment with no proof. The same price fields as
  * the closer form (`PriceFields`, the viewer's own price list). A save makes a new plan version and its letter PDF; email 27 then goes to the player and the payer or parent. The
  * offer deadline and the payment reference stay. The result shows under the button (repo rule: alerts below the button). The server checks every rule again.
+ * Issue #363: a change from paying in full to a split waits for the funds approver: the card shows the old total next to the new one, with Approve and Decline for the approver.
+ * The version list marks the newest version "Current" and every earlier one "Voided".
  */
-export function PlanChangeCard({ id, book, start, versions: initialVersions, letterRef, onSaved }: {
+export function PlanChangeCard({ id, book, start, versions: initialVersions, letterRef, onSaved, approval: initialApproval = null, approver = false }: {
   id: string; book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; letterRef: string | null; onSaved?: (review: PlanReview) => void;
+  /** Issue #363: the open full-to-split approval, and whether this viewer is the funds approver. */ approval?: PlanChangeApprovalView | null; approver?: boolean;
 }) {
+  const [approval, setApproval] = useState(initialApproval);
   const [answers, setAnswers] = useState<PriceFieldAnswers>(start), [errors, setErrors] = useState<Record<string, string>>({});
   const [versions, setVersions] = useState(initialVersions), [busy, setBusy] = useState(false), [message, setMessage] = useState<{ tone: "success" | "warning" | "error"; text: string } | null>(null);
   async function save() {
@@ -27,10 +31,12 @@ export function PlanChangeCard({ id, book, start, versions: initialVersions, let
       const body = { planVersion: versions[0]?.version ?? 1, priceRowId: answers.priceRowId, paymentOption: answers.paymentOption, customAmount: answers.customAmount, splitFirst: answers.splitFirst, splitSecond: answers.splitSecond,
         instalments: answers.paymentOption === "custom" ? answers.instalments : "" };
       const response = await fetch(`/api/approvals/${encodeURIComponent(id)}/plan-change`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const data = await response.json().catch(() => ({})) as { ok?: boolean; version?: number; retried?: boolean; letterStored?: boolean; review?: PlanReview; versions?: PlanVersionView[]; error?: string; fields?: Record<string, string> };
+      const data = await response.json().catch(() => ({})) as Answer;
       if (response.ok && data.ok) {
         if (data.versions) setVersions(data.versions);
         if (data.review) onSaved?.(data.review);
+        if (data.approval !== undefined) setApproval(data.approval);
+        if (data.pending) { setMessage({ tone: "success", text: PENDING_TEXT }); return; }
         setMessage(data.letterStored
           ? { tone: "success", text: data.retried ? `The letter of version ${data.version} is made now. The player, and the payer or parent, get the updated letter by email.` : `Version ${data.version} saved with its new letter. The player, and the payer or parent, get the updated letter by email.` }
           : { tone: "warning", text: `Version ${data.version} saved, but its letter PDF could not be made, so no email went. Press "Make the letter again" later, or tell an admin.` });
@@ -54,20 +60,67 @@ export function PlanChangeCard({ id, book, start, versions: initialVersions, let
         <ActionStack notice={notice}><Button type="submit" variant="secondary" icon="file-pdf" disabled={busy || !answers.priceRowId}>{letterMissing ? "Make the letter again" : "Save plan and send updated letter"}</Button></ActionStack>
         {letterMissing && <p className="muted">Version {versions[0].version} has no letter PDF yet, so no email went. Keep the values as they are and press &quot;Make the letter again&quot;. Changed values make a new version instead.</p>}
       </form>
+      {approval && <PendingApproval id={id} approval={approval} approver={approver} onDecided={data => {
+        if (data.versions) setVersions(data.versions);
+        if (data.review) onSaved?.(data.review);
+        setApproval(data.approval ?? null);
+      }} />}
       {versions.length > 0 && (
         <div className="fxp-stack">
           <h3>Plan versions</h3>
           <ul className="fxp-stack" aria-label="Plan versions">
             {versions.map(item => (
               <li key={item.version}>
-                <strong>Version {item.version}{item.current ? " (current letter)" : ""}</strong>: {item.program}, {item.payment}, {item.investment}.{" "}
+                <strong>Version {item.version}</strong> <StatusBadge tone={item.current ? "success" : "neutral"}>{item.current ? "Current" : "Voided"}</StatusBadge> {item.program}, {item.payment}, {item.investment}.{" "}
                 <span className="muted">{longDateTime(item.at)}, {item.by}.{item.letterStored ? "" : " No letter PDF stored."}</span>
-                {item.current && <> <a href={`/api/approvals/${encodeURIComponent(id)}/letter`} target="_blank" rel="noopener"><Icon name="file-pdf" size={16} /> Open letter</a></>}
+                {item.current && item.letterStored && <> <a href={`/api/approvals/${encodeURIComponent(id)}/letter`} target="_blank" rel="noopener"><Icon name="file-pdf" size={16} /> Open letter</a></>}
               </li>
             ))}
           </ul>
         </div>
       )}
     </Card>
+  );
+}
+
+type Answer = { ok?: boolean; version?: number; retried?: boolean; letterStored?: boolean; pending?: boolean; declined?: boolean; review?: PlanReview; versions?: PlanVersionView[];
+  approval?: PlanChangeApprovalView | null; error?: string; fields?: Record<string, string> };
+export const PENDING_TEXT = "Sent to the funds approver. The plan, the letter and the payment screen stay as they are until it is approved.";
+
+/** Issue #363: the full-to-split change waiting for the funds approver: the old total next to the new one. The approver approves (new letter version and email 27) or declines with a reason. */
+function PendingApproval({ id, approval, approver, onDecided }: { id: string; approval: PlanChangeApprovalView; approver: boolean; onDecided: (data: Answer) => void }) {
+  const [reason, setReason] = useState(""), [busy, setBusy] = useState(false), [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  async function decide(decision: "approve" | "decline") {
+    setBusy(true); setMessage(null);
+    try {
+      const response = await fetch(`/api/approvals/${encodeURIComponent(id)}/plan-change/approval`, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ approvalId: approval.id, decision, ...(decision === "decline" ? { reason } : {}) }) });
+      const data = await response.json().catch(() => ({})) as Answer;
+      if (response.ok && data.ok) {
+        onDecided(data);
+        return;
+      }
+      setMessage({ tone: "error", text: data.error || "The decision could not be saved. Try again." });
+    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again." }); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="fxp-stack" aria-label="Change waiting for approval">
+      <h3>Waiting for the funds approver</h3>
+      <p className="muted">{approval.requestedBy} asked to move this plan from paying in full to a split. Nothing changes for the player until it is approved.</p>
+      <PropertyList aria-label="Old and new total">
+        <PropertyRow label="Now">{approval.from.program}, {approval.from.payment}. Total {approval.fromTotal}</PropertyRow>
+        <PropertyRow label="After the change">{approval.to.program}, {approval.to.payment}. Total {approval.toTotal}</PropertyRow>
+      </PropertyList>
+      {approver && <>
+        <FormField label="Reason (for a decline)" help="The closer reads this."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
+        <ActionStack notice={message ? <Alert tone={message.tone} title="Not saved">{message.text}</Alert> : undefined}>
+          <ButtonGroup label="Plan change decision">
+            <ButtonGroupItem disabled={busy} onClick={() => void decide("approve")}>Approve and send the letter</ButtonGroupItem>
+            <ButtonGroupItem disabled={busy || !reason.trim()} onClick={() => void decide("decline")}>Decline</ButtonGroupItem>
+          </ButtonGroup>
+        </ActionStack>
+      </>}
+    </div>
   );
 }

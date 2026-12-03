@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, DatePicker, DetailHeader, Dropdown, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, Select, StatusBadge, TextareaField, buttonClass } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
 import type { StatusTone } from "@fxp/design-system";
-import { PAYMENT_METHODS, countryName, moneyMinor } from "@/lib/payment-plan";
+import { PAYMENT_METHODS, RECEIVED_IN, countryName, moneyMinor } from "@/lib/payment-plan";
 import { CARD_DECLINE_NOTE_MAX, CARD_DECLINE_REASONS, cardDeclineSentence } from "@/lib/card-decline";
 import type { CardDeclineReason } from "@/lib/card-decline";
 import { longDate, longDateTime } from "@/lib/dates";
@@ -18,7 +18,7 @@ import { emptySetup } from "@/lib/payment-plan";
 import { PlanChangeCard } from "./plan-change-card";
 import type { PlanChangeStart } from "./plan-change-card";
 import type { PriceRow } from "@/lib/price-book";
-import type { PlanVersionView } from "@/server/plan-change";
+import type { PlanChangeApprovalView, PlanVersionView } from "@/server/plan-change";
 import { recipientLabel } from "@/lib/email-alerts";
 import { STAFF_NO_INVOICE_OFF, STAFF_NO_INVOICE_ON, parentInviteLine } from "@/lib/invoice";
 import { PaymentTaskList } from "./payment-task-list";
@@ -28,6 +28,8 @@ const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_up
 /** Where an action's result shows: under the button group that caused it. */
 type Spot = "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
+/** Issue #363: the save message names the convert task when Revolut money in another currency was recorded. */
+const revolutNote = (done: string, revolut: boolean, currency: string) => revolut && currency !== "EUR" ? `${done} A convert task is open: convert it in Revolut, then enter the EUR amount.` : done;
 
 /**
  * A new-flow registration at /approvals/[id] (plan 0108): the setup, the split approval, the proofs (Proof checked, Reject proof), Record payment and Funds received, the evidence log
@@ -35,7 +37,7 @@ const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
  */
 /** Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server; off, the Invoices card says "Invoicing is off". */
 /** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
-export function PaymentPlanReview({ initial, invoicing, planChange }: { initial: PlanReview; invoicing: boolean; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[] } }) {
+export function PaymentPlanReview({ initial, invoicing, planChange }: { initial: PlanReview; invoicing: boolean; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null } }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState<CardDeclineReason | "">(""), [cardNote, setCardNote] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
@@ -44,6 +46,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
   // form (invoice link and reason). The amount is typed in that currency (its euro value at the locked rate counts), so it is also the amount received for the invoice.
   const declaredOf = (seq: number) => initial.payments.find(payment => payment.seq === seq && payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt)?.declaredCurrency ?? initial.paymentCurrency;
   const [currency, setCurrency] = useState(declaredOf(1)), [secondCurrency, setSecondCurrency] = useState(declaredOf(initial.second?.seq ?? 2));
+  // Issue #363: where each bank transfer landed (Airwallex by default). Revolut money in another currency opens a convert task.
+  const [receivedIn, setReceivedIn] = useState("airwallex"), [secondReceivedIn, setSecondReceivedIn] = useState("airwallex");
   const [linkUrl, setLinkUrl] = useState(""), [linkReason, setLinkReason] = useState(""), [dueReason, setDueReason] = useState("");
   // Issue #270: the parent staff invite (prefilled with the guardian answer, when there is one).
   const [parentEmail, setParentEmail] = useState(initial.login.parent?.linked ? "" : initial.login.parent?.email ?? ""), [parentName, setParentName] = useState("");
@@ -388,11 +392,12 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
             {notice("proof")}
           </div>
           {recordable && (
-            <form className="fxp-stack plan-review__section" aria-label="Record payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 1, method, amount, currency: firstCurrency, receivedOn, ...(method === "card" ? { shopifyOrder: order } : {}) }, "Payment recorded.", "record"); }}>
+            <form className="fxp-stack plan-review__section" aria-label="Record payment" onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: 1, method, amount, currency: firstCurrency, receivedOn, ...(method === "card" ? { shopifyOrder: order } : { receivedIn }) }, revolutNote("Payment recorded.", method !== "card" && receivedIn === "revolut", firstCurrency), "record"); }}>
               <h3>Record payment</h3>
               <p className="muted">Check the bank (or Shopify) for the reference {review.reference} first. Enter the amount that arrived, in the currency it arrived in.</p>
               <div className="wizard-grid">
                 <FormField label="Method"><Dropdown name="method" options={PAYMENT_METHODS} value={method} onChange={setMethod} /></FormField>
+                {method !== "card" && <FormField label="Received in"><Dropdown name="receivedIn" options={RECEIVED_IN} value={receivedIn} onChange={setReceivedIn} /></FormField>}
                 <FormField label="Amount received"><MoneyInput name="amount" currency={firstCurrency} currencies={method === "card" ? undefined : currencies(1)} onCurrencyChange={setCurrency} value={amount} onChange={setAmount} /></FormField>
                 <FormField label="Date received"><DatePicker name="receivedOn" value={receivedOn} onChange={setReceivedOn} /></FormField>
                 {method === "card" && <FormField label="Shopify order number"><Input name="shopifyOrder" value={order} onChange={event => setOrder(event.target.value)} /></FormField>}
@@ -449,9 +454,10 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
                 Flagged {when(review.second.overdueAt)}{review.second.overdueClearedAt ? `, cleared ${when(review.second.overdueClearedAt)}` : ". It clears when you record the second payment."}
               </Alert>}
               {reviewer && !review.second.recorded ? (
-                <form className="fxp-stack" aria-label={`Record ${review.second.title.toLowerCase()}`} onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: review.second!.seq, method: "bank_transfer", amount: second.amount, currency: secondCurrency, receivedOn: second.receivedOn }, `${review.second!.title} recorded.`, "second"); }}>
+                <form className="fxp-stack" aria-label={`Record ${review.second.title.toLowerCase()}`} onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: review.second!.seq, method: "bank_transfer", amount: second.amount, currency: secondCurrency, receivedOn: second.receivedOn, receivedIn: secondReceivedIn }, revolutNote(`${review.second!.title} recorded.`, secondReceivedIn === "revolut", secondCurrency), "second"); }}>
                   <p className="muted">Bank transfer only. Check the bank for the reference {review.reference} first. The status stays Funds received.</p>
                   <div className="wizard-grid">
+                    <FormField label="Received in"><Dropdown name="secondReceivedIn" options={RECEIVED_IN} value={secondReceivedIn} onChange={setSecondReceivedIn} /></FormField>
                     <FormField label="Amount received"><MoneyInput name="secondAmount" currency={secondCurrency} currencies={currencies(2)} onCurrencyChange={setSecondCurrency} value={second.amount} onChange={value => setSecond({ ...second, amount: value })} /></FormField>
                     <FormField label="Date received"><DatePicker name="secondReceivedOn" value={second.receivedOn} onChange={value => setSecond({ ...second, receivedOn: value })} /></FormField>
                   </div>
@@ -498,7 +504,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
         {/* Issue #344: the funds approver changes the amount due by up to the tolerance before payment (a new letter version and email 27). */}
         {review.canAdjustDue && <AdjustDueCard id={review.id} amountDue={review.amountDue} agreed={review.adjustDue?.agreed ?? review.amountDue} tolerance={review.adjustDue?.tolerance ?? review.tolerance} onSaved={setReview} />}
         {planChange && review.status === "awaiting_payment" && (
-          <PlanChangeCard id={review.id} book={planChange.book} start={planChange.start} versions={planChange.versions} letterRef={review.letterRef} onSaved={setReview} />
+          <PlanChangeCard id={review.id} book={planChange.book} start={planChange.start} versions={planChange.versions} letterRef={review.letterRef} onSaved={setReview} approval={planChange.approval} approver={review.approver} />
         )}
         {review.canSetExpiry && (
           <Card>

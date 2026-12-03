@@ -150,6 +150,8 @@
 .pay-card>.receipt-slip{margin-top:0}.pay-card>.receipt-slip:last-child{margin-bottom:0}
 .pay-form{display:grid;gap:var(--space-4);min-width:0}.pay-form>:is(.section-title,p,.fxp-alert,.upload-field,.form-field){margin-block:0}.pay-form .form-actions{margin-top:0}.pay-form>.fxp-action-stack .fxp-alert{margin-block:0}
 .payment-alt{display:grid;gap:var(--space-4);justify-items:start}.payment-alt>.pay-form{justify-self:stretch}
+/* Issue #363: the Two Window upgrade banner above a player page while the 3-day offer is open. */
+.upgrade-offer-banner{margin-bottom:var(--space-4)}.upgrade-offer-banner__row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);margin-top:var(--space-2)}
 .player-detail__notice{display:grid;justify-items:end}
 .player-detail__notice>*{max-width:min(520px,100%)}
 @media(max-width:640px){.player-detail__notice{justify-items:stretch}}
