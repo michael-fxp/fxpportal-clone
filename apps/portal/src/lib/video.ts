@@ -143,7 +143,8 @@ export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; /** Issu
 export type PlayerVideoCardData =
   | { state: "not_ready" }
   /** Issue #367: `label` is the on-screen label the CV gives now, shown read only in the footage form. */
-  | { state: "form"; cvUrl: string; label?: string }
+  /** Issue #334 (decision 6): `applicationVideo`, the Application's video link when it passes the clip link rule, clip 1 of a new footage form. */
+  | { state: "form"; cvUrl: string; label?: string; applicationVideo?: string }
   | { state: "complete"; cvUrl: string; videoUrl: string }
   /** Issue #297: `youtube` once the video is done and `shortlist_v1` is on: the player's YouTube link ("" until they add it). */
   | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; youtube?: { url: string }; label?: string };

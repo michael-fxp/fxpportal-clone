@@ -59,7 +59,8 @@ export const CV_PHOTO_PATH = "/api/player/cv/photo/";
 
 const text = (max: number) => z.string().max(max, `Keep this to ${max} characters.`).transform(value => value.trim());
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const isRealDate = (value: string) => { if (!DATE.test(value)) return false; const date = new Date(`${value}T00:00:00Z`); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; };
+/** A real calendar day as YYYY-MM-DD ("2005-02-31" is not). */
+export const isRealDate = (value: string) => { if (!DATE.test(value)) return false; const date = new Date(`${value}T00:00:00Z`); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; };
 
 const club = z.object({ name: text(120), country: text(100), years: text(30) }).strict();
 // Issue #365: an old 1 to 5 is read as its name (autosave of an older page may still send one); nothing else is accepted.
@@ -97,14 +98,15 @@ export function readCvAnswers(json: string | null | undefined): CvAnswers {
   try { const parsed = cvDraftSchema.safeParse(JSON.parse(json)); return parsed.success ? parsed.data as CvAnswers : emptyCvAnswers(); } catch { return emptyCvAnswers(); }
 }
 
-/** What the GHL contact gives the form at the start (name, email, phone, date of birth). Blank values stay blank. */
-export function prefillCvAnswers(contact: { name?: string; email?: string; phone?: string; dateOfBirth?: string | number | null }): CvAnswers {
-  const answers = emptyCvAnswers(), dob = contact.dateOfBirth;
-  answers.name = (contact.name ?? "").trim().slice(0, 120);
-  answers.contact.email = (contact.email ?? "").trim().slice(0, 254);
-  answers.contact.phone = (contact.phone ?? "").trim().slice(0, 40);
-  if (dob !== null && dob !== undefined && dob !== "") { const date = new Date(dob); if (!Number.isNaN(date.getTime())) answers.personal.dob = date.toISOString().slice(0, 10); }
-  return answers;
+/** Issue #334: true when the answers hold something beyond the identity fields (name, email, phone, date of birth), so the CV form skips its start choice. */
+export const hasProfilePrefill = (answers: CvAnswers) =>
+  [answers.position, answers.personal.passport, answers.personal.currentClub, answers.personal.height, answers.personal.weight, answers.personal.foot].some(value => value.trim() !== "");
+
+/** Issue #334: true when any answer is filled (prefilled or typed): the upload screen then offers "Back to form" instead of "Start blank instead". */
+export function cvHasAnswers(answers: CvAnswers): boolean {
+  const filled = (values: readonly unknown[]) => values.some(value => (typeof value === "string" ? value.trim() !== "" : value !== null && value !== undefined));
+  return filled([answers.name, answers.position, answers.aboutMe, answers.achievementTitle, answers.photoFileId, ...Object.values(answers.personal), ...Object.values(answers.contact), ...Object.values(answers.stats ?? {}), ...answers.achievements])
+    || answers.clubs.some(row => filled(Object.values(row))) || answers.languages.some(row => filled([row.name, row.level])) || answers.references.some(row => filled(Object.values(row)));
 }
 
 export const CV_REQUIRED_MESSAGES = {

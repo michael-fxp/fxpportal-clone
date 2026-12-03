@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import test from "node:test";
-import { ABOUT_ME_COPY, CV_REQUIRED_MESSAGES, aboutMeCount, compactCvAnswers, cvDraftSchema, cvSubmitErrors, emptyCvAnswers, generatorDate, prefillCvAnswers, readCvAnswers, toGeneratorData } from "../src/lib/cv-answers";
+import { ABOUT_ME_COPY, CV_REQUIRED_MESSAGES, aboutMeCount, compactCvAnswers, cvDraftSchema, cvSubmitErrors, emptyCvAnswers, generatorDate, readCvAnswers, toGeneratorData } from "../src/lib/cv-answers";
+import { buildCvPrefill } from "../src/lib/cv-prefill";
 import type { CvAnswers } from "../src/lib/cv-answers";
 import { GENERATOR_ORIGIN, createHandoff, generatorLaunchUrl } from "../src/lib/cv-generator-handoff";
 import { videoUnlocked } from "../src/lib/video-gate";
@@ -52,11 +53,14 @@ test("the submit rules: each required field has its message under its path; opti
   assert.equal(sectionOf("clubs.0.years"), "Club history"); assert.equal(sectionOf("photoFileId"), "Player identity"); assert.equal(sectionOf("contact.email"), "Personal details");
 });
 
-test("prefill from the GHL contact: name, email, phone and date of birth; nothing else", () => {
-  const answers = prefillCvAnswers({ name: " Ann Lee ", email: "ann@example.test", phone: "+63 900", dateOfBirth: "2008-03-14T00:00:00.000Z" });
+test("prefill from the GHL contact alone: name, email, phone and date of birth; a contact with no CV fields fills nothing else (issue #334: the one builder)", () => {
+  const prefill = (contact: Record<string, unknown>) => buildCvPrefill({ record: null, contact: { id: "c1", ...contact }, fields: [] }).answers;
+  const answers = prefill({ firstName: " Ann", lastName: "Lee ", email: "ann@example.test", phone: "+63 900", dateOfBirth: "2008-03-14T00:00:00.000Z" });
   assert.deepEqual([answers.name, answers.contact.email, answers.contact.phone, answers.personal.dob], ["Ann Lee", "ann@example.test", "+63 900", "2008-03-14"]);
   assert.equal(answers.position, ""); assert.equal(answers.photoFileId, null);
-  assert.equal(prefillCvAnswers({ dateOfBirth: "not a date" }).personal.dob, "");
+  assert.equal(prefill({ dateOfBirth: "not a date" }).personal.dob, "");
+  assert.equal(prefill({ contactName: "Player Ann" }).name, "Player Ann", "the contact name when there are no first and last names");
+  assert.equal(prefill({}).name, "", "never \"Unnamed player\"");
 });
 
 test("toGeneratorData: the generator's shape, always complete, dates as DD/MM/YYYY, blank optional fields stay blank, the blank summary and a missing level are listed", () => {

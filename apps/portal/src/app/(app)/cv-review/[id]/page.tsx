@@ -49,5 +49,5 @@ export default async function CvReviewPlayer({ params }: { params: Promise<{ id:
   }
   // Issue #235: the CV the player uploaded to prefill the form, staff only; a failed list only hides the link.
   const uploaded = await staffUploadedCvs(await db(), await cvFiles(), id).catch(() => { console.error(JSON.stringify({ event: "cv_upload_list_failed" })); return []; });
-  return <CvReviewDetail review={review} now={Date.now()} partner={partner} uploadedCv={uploaded[0] ? { fileName: uploaded[0].fileName, uploadedAt: uploaded[0].uploadedAt } : null} generatorUrl={generator.startsWith("https://") ? generator : ""} generatorEnv={await appEnvironment()} />;
+  return <CvReviewDetail review={review} now={Date.now()} partner={partner} uploadedCv={uploaded[0] ? { fileName: uploaded[0].fileName, uploadedAt: uploaded[0].uploadedAt, ...(uploaded[0].source ? { source: uploaded[0].source } : {}) } : null} generatorUrl={generator.startsWith("https://") ? generator : ""} generatorEnv={await appEnvironment()} />;
 }

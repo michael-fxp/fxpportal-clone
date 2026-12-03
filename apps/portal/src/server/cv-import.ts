@@ -3,12 +3,16 @@ import type { PdfText } from "@fxp/cv-info-redact/text";
 import { checkCvFile } from "@/lib/cv";
 import { CV_IMPORT_MESSAGES, factFields, readCvFacts } from "@/lib/cv-import";
 import type { CvFacts, CvImportField } from "@/lib/cv-import";
-import { cleanFileName } from "@/lib/receipt";
+import { contactIntakeCv, ghlCurrentClub, isExplicitFreeAgent } from "@/lib/cv-prefill";
+import { MAX_RECEIPT_BYTES, cleanFileName, sniffReceipt } from "@/lib/receipt";
 import { inlineDisposition } from "@/lib/player-approvals";
 import { CvError, readCv } from "./cv";
 import { isOpen, ownContactOf, readAnswersRow } from "./cv-answers";
 import { cvNotFound } from "./cv-files";
+import { GHL_API_HOST, GHL_API_VERSION } from "./ghl";
 import type { GhlConfig } from "./ghl";
+import { intakeKeyOf } from "./cv-prefill";
+import { readCapped } from "./onboarding";
 import { isHeld } from "./held-players";
 import type { OwnAccount } from "./own-contact";
 
@@ -51,7 +55,77 @@ export async function importOwnCv(config: GhlConfig, database: D1Database, files
   return { facts, found: factFields(facts) };
 }
 
-export type UploadedCv = { key: string; fileName: string; uploadedAt: string };
+/**
+ * Issue #334 (PR B): the hosts a pre-call CV PDF may be fetched from: GHL's own API host (its document downloads, the only host that gets the GHL token) and GHL's file
+ * storage. HTTPS only; any other host, a redirect or a link with a user name or port is refused. Assumed, to confirm against a real `contact.intake_cv_upload` link.
+ */
+export const INTAKE_HOSTS: readonly { host: string; path?: string; token?: true }[] = [
+  { host: GHL_API_HOST, path: "/documents/", token: true },
+  { host: "storage.googleapis.com", path: "/msgsndr/" },
+  { host: "msgsndr.storage.googleapis.com" },
+  { host: "msgsndr-private.storage.googleapis.com" },
+  { host: "assets.cdn.filesafe.space" },
+];
+/** The allowed host entry for a link, or undefined. */
+export function intakeHostOf(url: string): (typeof INTAKE_HOSTS)[number] | undefined {
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { return undefined; }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) return undefined;
+  return INTAKE_HOSTS.find(entry => parsed.hostname === entry.host && (!entry.path || parsed.pathname.startsWith(entry.path)));
+}
+export const INTAKE_TIMEOUT_MS = 5_000;
+const NOTHING: CvImportResult = { facts: {}, found: [] };
+const skip = (reason: string): CvImportResult => { console.log(JSON.stringify({ event: "cv_intake_import_skipped", reason })); return NOTHING; };
+
+/**
+ * POST /api/player/cv/import-intake: reads the pre-call CV PDF on the player's own contact and answers its facts, for the form to fill only its blank fields (the browser decides).
+ * The link comes only from the contact (never the request). The route checks same origin, the player and the rate limit first; `ownContactOf` then checks the work gate (#366).
+ * A closed form is 409; a form already saved (revision 1 or more) gets no facts. The fetch: an allowed host only, no redirect, 5 s, at most 10 MB, and the bytes must start as a
+ * PDF. A file that cannot be used (not a PDF, a scan, password protected, a failed fetch) gives no facts and no error. An explicit "Free agent" on GHL keeps the club blank.
+ * Decision 10: the first good fetch keeps one copy in `cv-upload/<contact>/` (`source: "intake"`, its key), for admins; a failed copy is logged and does not stop the import.
+ */
+export async function importIntakeCv(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "put" | "list"> | undefined, account: OwnAccount, options: { fetchImpl?: typeof fetch; read?: ReadText } = {}): Promise<CvImportResult> {
+  const own = await ownContactOf(config, database, account);
+  const [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
+  if (!isOpen(cv?.status, row?.portal_flow === 1)) throw new CvError("Your CV form is not open right now.", 409);
+  if (row && row.revision > 0) return NOTHING;
+  const file = contactIntakeCv(own.contact, own.fields);
+  if (!file) return NOTHING;
+  const host = intakeHostOf(file.url);
+  if (!host) return skip("host");
+  let bytes: Uint8Array<ArrayBuffer> | undefined;
+  try {
+    const response = await (options.fetchImpl ?? fetch)(file.url, {
+      redirect: "error", signal: AbortSignal.timeout(INTAKE_TIMEOUT_MS),
+      // Only GHL's own API host gets the token; storage hosts get none.
+      headers: host.token ? { Authorization: `Bearer ${config.token}`, Version: GHL_API_VERSION, Accept: "application/pdf" } : { Accept: "application/pdf" },
+    });
+    if (!response.ok) { await response.body?.cancel().catch(() => undefined); return skip("status"); }
+    if (Number(response.headers.get("content-length") ?? 0) > MAX_RECEIPT_BYTES) { await response.body?.cancel().catch(() => undefined); return skip("too_large"); }
+    bytes = await readCapped(response, MAX_RECEIPT_BYTES);
+  } catch { return skip("fetch"); }
+  if (!bytes) return skip("too_large");
+  if (sniffReceipt(bytes.subarray(0, 16)) !== "pdf") return skip("not_pdf");
+  if (files) await keepIntakeCopy(files, own.contactId, account.id, file.fileName, await intakeKeyOf(own.contactId, file.url), bytes);
+  let text: PdfText;
+  try { text = await (options.read ?? readPdfText)(bytes); } catch { text = { ok: false, reason: "invalid_pdf" }; }
+  if (!text.ok) return skip(text.reason);
+  const facts = readCvFacts(text.rows);
+  if (isExplicitFreeAgent(ghlCurrentClub(own.contact, own.fields))) delete facts.currentClub;
+  return { facts, found: factFields(facts) };
+}
+
+/** Keeps one copy of an intake PDF per file: skipped when an upload with the same key is already there. A failed list or put is logged only. */
+async function keepIntakeCopy(files: Pick<R2Bucket, "put" | "list">, contactId: string, accountId: string, fileName: string, intakeKey: string, bytes: Uint8Array) {
+  try {
+    const listed = await files.list({ prefix: cvUploadPrefix(contactId), include: ["customMetadata"] } as R2ListOptions);
+    if (listed.objects.some(object => object.customMetadata?.intakeKey === intakeKey)) return;
+    await files.put(newCvUploadKey(contactId), bytes, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { fileName: cleanFileName(fileName), accountId, source: "intake", intakeKey } });
+  } catch { console.error(JSON.stringify({ event: "cv_intake_archive_failed" })); }
+}
+
+/** `source` is "intake" for the copy of the pre-call CV (issue #334), absent for "Upload my CV". */
+export type UploadedCv = { key: string; fileName: string; uploadedAt: string; source?: "intake" };
 
 /** The player's uploads, newest first. Only keys of the exact shape under this contact's folder. */
 export async function listUploadedCvs(files: Pick<R2Bucket, "list"> | undefined, contactId: string): Promise<UploadedCv[]> {
@@ -60,7 +134,7 @@ export async function listUploadedCvs(files: Pick<R2Bucket, "list"> | undefined,
   return listed.objects
     .map(object => ({ object, match: CV_UPLOAD_KEY.exec(object.key) }))
     .filter(({ match }) => match?.[1] === contactId)
-    .map(({ object, match }) => ({ key: object.key, fileName: object.customMetadata?.fileName || "cv.pdf", uploadedAt: new Date(Number(match![2])).toISOString() }))
+    .map(({ object, match }) => ({ key: object.key, fileName: object.customMetadata?.fileName || "cv.pdf", uploadedAt: new Date(Number(match![2])).toISOString(), ...(object.customMetadata?.source === "intake" ? { source: "intake" as const } : {}) }))
     .sort((a, b) => b.key.localeCompare(a.key));
 }
 

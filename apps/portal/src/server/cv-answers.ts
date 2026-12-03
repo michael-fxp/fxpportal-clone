@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { CV_PHOTO_ID, compactCvAnswers, cvDraftSchema, cvPhotoKey, cvSubmitErrors, prefillCvAnswers, readCvAnswers } from "@/lib/cv-answers";
+import { CV_PHOTO_ID, compactCvAnswers, cvDraftSchema, cvPhotoKey, cvSubmitErrors, readCvAnswers } from "@/lib/cv-answers";
+import type { CvUnmapped } from "@/lib/cv-prefill";
 import type { CvAnswers } from "@/lib/cv-answers";
 import type { CvStatus } from "@/lib/cv";
 import { footageType, headMatches } from "@/lib/video-files";
@@ -10,6 +11,7 @@ import type { GhlConfig } from "./ghl";
 import { notHeldSql } from "./held-players";
 import { readCapped } from "./onboarding";
 import { resolveOwnContact } from "./own-contact";
+import { cvPrefillFor } from "./cv-prefill";
 import { workOpenFor } from "./invoice-details";
 import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { OwnAccount } from "./own-contact";
@@ -35,12 +37,26 @@ export async function ownContactOf(config: GhlConfig, database: D1Database, acco
   return own;
 }
 
-export type OwnAnswers = { answers: CvAnswers; revision: number; editable: boolean };
+export type OwnAnswers = {
+  answers: CvAnswers; revision: number; editable: boolean;
+  /** Issue #334: GHL positions or passports that did not map to the lists, only with a fresh prefill of an open form. */
+  unmapped?: CvUnmapped;
+  /** Issue #334: the pre-call CV PDF on the contact (its name and a short key, never its link), only with a fresh prefill of an open form. */
+  intakeCv?: { fileName: string; key: string };
+};
 
-/** GET /api/player/cv/answers: the stored draft, or the GHL prefill (name, email, phone, date of birth) when there is no row yet. */
+/**
+ * GET /api/player/cv/answers: a saved draft (revision 1 or more) as it is, never changed. With no row, or the row Create CV with us made (revision 0), the prefill
+ * (issue #334: the onboarding record, then the GHL contact). `unmapped` and `intakeCv` come only while the form is open. No PDF is fetched here.
+ */
 export async function loadOwnAnswers(config: GhlConfig, database: D1Database, account: OwnAccount): Promise<OwnAnswers> {
   const own = await ownContactOf(config, database, account), [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
-  return { answers: row ? readCvAnswers(row.answers) : prefillCvAnswers(own.player), revision: row?.revision ?? 0, editable: isOpen(cv?.status, row?.portal_flow === 1) };
+  const editable = isOpen(cv?.status, row?.portal_flow === 1);
+  if (row && (row.revision > 0 || !editable)) return { answers: readCvAnswers(row.answers), revision: row.revision, editable };
+  const prefill = await cvPrefillFor(database, own, account);
+  if (!editable) return { answers: prefill.answers, revision: row?.revision ?? 0, editable };
+  const unmapped = prefill.unmapped.positions.length || prefill.unmapped.passports.length ? { unmapped: prefill.unmapped } : {};
+  return { answers: prefill.answers, revision: row?.revision ?? 0, editable, ...unmapped, ...(prefill.intakeCv ? { intakeCv: { fileName: prefill.intakeCv.fileName, key: prefill.intakeCv.key } } : {}) };
 }
 
 /** True when the photo is the player's own upload and is still in the bucket. Any other id (another player's, or made up) is false. */
