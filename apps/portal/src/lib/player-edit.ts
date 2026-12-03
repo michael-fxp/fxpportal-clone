@@ -12,7 +12,7 @@ export const EDIT_TABS = [
   { value: "profile", label: "Profile" },
   { value: "contact", label: "Contact" },
   { value: "assets", label: "Links" },
-  { value: "intake", label: "Intake" },
+  { value: "intake", label: "GHL Details" },
 ] as const;
 export type EditTab = typeof EDIT_TABS[number]["value"];
 /** Issue #277: `positions` and `passports` are picked from the fixed lists (lib/field-lists.ts); the value stays comma separated text (codes; country names). */

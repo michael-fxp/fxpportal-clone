@@ -1,0 +1,49 @@
+"use client";
+import { createElement, useId } from "react";
+import type { ReactNode } from "react";
+import { Icon } from "./icons";
+import * as Primitive from "./ui/accordion";
+import { cx } from "./utils";
+
+/**
+ * Section cards (issue #394): a column of collapsible cards, built on the Radix Accordion like `Accordion` (issue #138).
+ * Radix gives the keyboard (Enter and Space toggle, the arrow keys move between the headers), `aria-expanded`, `aria-controls` and the panel's `role="region"` labelled by its header.
+ * Several cards can be open at once. Pass `value` and `onValueChange` to hold the open cards above the component (so they stay open or closed while the page around them changes),
+ * or `defaultValue` to let the group hold them. A closed card's body is not rendered, so nothing in it can take focus.
+ */
+export function SectionCards({ value, defaultValue, onValueChange, className, children }: {
+  /** The open cards' `value`s, when the parent holds them. */
+  value?: string[]; defaultValue?: string[]; onValueChange?: (value: string[]) => void; className?: string; children: ReactNode;
+}) {
+  const controlled = value !== undefined ? { value, onValueChange } : { defaultValue, onValueChange };
+  return <Primitive.Accordion type="multiple" className={cx("ds-section-cards", className)} {...controlled}>{children}</Primitive.Accordion>;
+}
+
+/**
+ * One section card: the header button holds the title and, on the right, a short status summary and the caret; the one-line description sits under it and stays shown when the card is closed.
+ * The heading is an h2 by default (`headingLevel` for a page whose sections sit deeper). The description describes the button (`aria-describedby`).
+ */
+export function SectionCard({ value, title, summary, description, headingLevel = 2, className, children }: {
+  value: string; title: ReactNode;
+  /** The status on the right, such as "Requests open" or "5 entries". Short words, never the only place a fact is shown. */
+  summary?: ReactNode;
+  /** One line under the title saying what the section holds. */
+  description?: ReactNode;
+  headingLevel?: 2 | 3 | 4; className?: string; children?: ReactNode;
+}) {
+  const descriptionId = useId();
+  const trigger = (
+    <Primitive.AccordionTrigger className="ds-section-card__trigger" aria-describedby={description ? descriptionId : undefined}>
+      <span className="ds-section-card__title">{title}</span>
+      {summary !== undefined && summary !== null && summary !== "" && <span className="ds-section-card__summary">{summary}</span>}
+      <Icon name="chevron" size={18} className="ds-section-card__caret" />
+    </Primitive.AccordionTrigger>
+  );
+  return (
+    <Primitive.AccordionItem value={value} className={cx("ds-section-card", className)}>
+      <Primitive.AccordionHeader asChild>{createElement(`h${headingLevel}`, { className: "ds-section-card__heading" }, trigger)}</Primitive.AccordionHeader>
+      {description && <p id={descriptionId} className="ds-section-card__description">{description}</p>}
+      <Primitive.AccordionContent className="ds-section-card__content"><div className="ds-section-card__body">{children}</div></Primitive.AccordionContent>
+    </Primitive.AccordionItem>
+  );
+}

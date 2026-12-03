@@ -99,7 +99,7 @@ const detail = (intake: IntakeCollection[]): PlayerDetail => ({
   player: { id: "c1", name: "Ann Able", window: "Single", passportRegion: "", passportCountry: [], positions: [], partners: [], cvUrl: "", videoUrl: "", tmUrl: "", age: null, preferredCountries: [], club: "", paymentPlan: "", dateOfBirth: null, email: "", phone: "", programStatus: "", list: null },
   submission: null, closer: null, payment: null, pause: null, guardian: null, cv: null, activity: [], nextAction: { kind: "none", title: "No pending action", description: "" }, intake,
 });
-const html = (d: PlayerDetail, audience: "admin" | "player") => renderToStaticMarkup(createElement(PlayerDetailView, { detail: d, now: NOW, tab: "intake", onTabChange: () => undefined, audience }));
+const html = (d: PlayerDetail, audience: "admin" | "player") => renderToStaticMarkup(createElement(PlayerDetailView, { detail: d, now: NOW, tab: "ghl", onTabChange: () => undefined, audience }));
 
 const collections = (markup: string) => [...markup.matchAll(/class="ds-field-sheet__collection-title">([^<]+)</g)].map(match => match[1]);
 
@@ -110,7 +110,7 @@ test("Intake tab: a field sheet for an admin, three collections, shared contact 
   assert.equal(markup.match(/class="ds-field-row( is-empty)?"/g)?.length, 45, "Application form minus the 5 shared keys");
   assert.equal(markup.match(/<dt>First Name<\/dt>/g)?.length, 1, "shared keys once");
   assert.match(markup, /qualification, routing and commercial context/);
-  assert.match(markup, /aria-labelledby="player-tabs-tab-intake"/);
+  assert.match(markup, /aria-labelledby="player-tabs-tab-ghl"/);
 });
 
 test("the player's intake sheet (no longer shown: My profile has no Intake tab since 18 Nov) is still CV + highlights and Shortlist only if built; and a player's ?tab=intake opens Overview", () => {
