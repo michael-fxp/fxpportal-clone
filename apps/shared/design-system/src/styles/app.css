@@ -124,6 +124,14 @@
 .app-sidebar__body>*{flex:none}
 .dash-stat--link{display:block;color:inherit;text-decoration:none;transition:border-color .15s,box-shadow .15s}.dash-stat--link:hover{border-color:#cda249;box-shadow:0 4px 16px rgba(16,24,40,.08)}.dash-stat--link:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.dash-stat--link{transition:none}}
+/* Issue #381: per-figure links, linked bars, a neutral change and the error ("unavailable") state. */
+.dash-stat__value-link,.dash-metric__link{color:inherit;text-decoration:none;border-radius:6px}.dash-stat__value-link:hover,.dash-metric__link:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.dash-stat__row-link{display:inline-flex;align-items:center;gap:8px;color:inherit;text-decoration:none;border-radius:4px}.dash-stat__row-link:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.dash-bars li:has(>.dash-bars__link){display:block}.dash-bars__link{display:grid;grid-template-columns:minmax(96px,140px) minmax(0,1fr) 36px;align-items:center;gap:12px;color:inherit;text-decoration:none;border-radius:6px}.dash-bars__link:hover>span:first-child{text-decoration:underline;text-underline-offset:3px}
+:is(.dash-stat__value-link,.dash-metric__link,.dash-stat__row-link,.dash-bars__link):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.dash-metric em[data-direction=neutral]{color:var(--muted)}
+.dash-metrics .dash-metric:nth-child(2n+1){padding-left:0;border-left:0}
+.dash-error{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;color:var(--error);font-size:13px;line-height:1.4}.dash-error svg{flex:none;margin-top:1px}
 .app-avatar--art{padding:0;overflow:hidden;background:var(--surface-subtle)}.app-avatar--art img{display:block;width:100%;height:100%}
 .app-user__badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.app-user__badges .fxp-status{padding:1px 8px;font-size:11px}
 
