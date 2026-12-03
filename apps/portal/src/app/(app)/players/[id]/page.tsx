@@ -10,23 +10,19 @@ import { db } from "@/server/db";
 import { envValue } from "@/server/runtime-env";
 import { GhlError, ghlConfig } from "@/server/ghl";
 import { getPlayerDetail } from "@/server/player-detail";
-import { PlayerStageCard } from "@/components/player-stage-card";
 import { adminStage } from "@/server/player-stage";
-import { MarketAdminCard } from "@/components/market-admin-card";
 import { adminMarket } from "@/server/market";
-import { OpportunityRequestsAdminCard } from "@/components/opportunity-requests-admin-card";
 import { adminPlayerRequests } from "@/server/opportunity-requests";
 import { staffThreadHref } from "@/lib/messages";
 import { can } from "@/lib/permissions";
-import { WindowsAdminCard } from "@/components/windows-admin-card";
 import { adminWindows } from "@/server/player-windows";
-import { ShortlistAdminCard } from "@/components/shortlist-admin-card";
 import { adminShortlist, playerIdFor } from "@/server/shortlist";
-import { CheckinsAdminCard } from "@/components/checkins-admin-card";
 import { adminCheckins } from "@/server/checkins";
 import { todayIn } from "@/lib/payment-plan";
-import { PlayerManagerCard } from "@/components/player-manager-picker";
 import { playerManager } from "@/server/player-manager";
+import { isHeld } from "@/server/held-players";
+import { nextActionLocked } from "@/lib/player-detail";
+import { playerAdminSlots } from "@/components/player-admin-slots";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +47,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * An unknown ID, or a contact of another type, is the not-found page. Read only: nothing is written to GHL or D1 and no email is sent.
  * Issue #274: admins see the whole page (`players.list`). Staff with the Recruitment or Creatives hub (`players.detail`) see the player's name and only the cards their hubs allow:
  * the stage and the opportunity requests (Recruitment), the Market (Creatives). They reach it from the Opportunities log and CV Review.
+ * Issue #394: the admin cards are built here as slots (`playerAdminSlots`, each only when its `can()` and stage checks pass) and placed in the page's section cards;
+ * staff with only `players.detail` keep their reduced view with the same cards as before.
  */
 export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
   const current = await session();
@@ -74,12 +72,13 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const playerId = full ? await playerIdFor(await db(), contactId) : undefined;
   // Issue #265: the Check-ins card (`checkins.manage`): cycles, answers and holds. A failed read hides it.
   const checkins = stage && can(user, "checkins.manage") ? await adminCheckins({ database: await db(), zone }, contactId).catch(() => { console.error(JSON.stringify({ event: "player_checkins_read_failed" })); return null; }) : null;
-  // Issue #266: Message opens the player's thread (a player with no portal account has none).
-  const cards = stage && <div className="admin-grid">{can(user, "players.stage") && <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} />}{market && <MarketAdminCard contactId={contactId} market={market} />}{requests && <OpportunityRequestsAdminCard contactId={contactId} data={requests} />}{shortlist && <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} />}{checkins && <CheckinsAdminCard data={checkins} today={todayIn(zone, Date.now())} />}</div>;
-  if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
-  const windowsCard = windows.length > 0 && <WindowsAdminCard contactId={contactId} blocks={windows} />;
   // Issue #356: the Manager control (admins, a player in the list). A failed read hides it.
-  const managed = await playerManager(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_manager_read_failed" })); return null; });
-  const managerCard = managed && <PlayerManagerCard contactId={contactId} playerName={detail.player.name} manager={managed.manager} />;
-  return <><PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} playerId={playerId} />{cards}{(windowsCard || managerCard) && <div className="admin-grid">{managerCard}{windowsCard}</div>}</>;
+  const managed = full ? await playerManager(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_manager_read_failed" })); return null; }) : null;
+  const { slots, summaries } = playerAdminSlots({ user, contactId, playerName: detail.player.name, today: todayIn(zone, Date.now()), stage, market, requests, shortlist, checkins, windows, managed });
+  const cards = stage && <div className="admin-grid">{slots.stage}{slots.market}{slots.requests}{slots.shortlist}{slots.checkins}</div>;
+  if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
+  // Issue #394: the Next Action's locked note while the player is held (#366) or the registration is not approved yet. A failed read leaves the note out.
+  const held = await isHeld(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_held_read_failed" })); return false; });
+  // Issue #266: Message opens the player's thread (a player with no portal account has none).
+  return <PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} playerId={playerId} slots={slots} summaries={summaries} locked={nextActionLocked({ held, registration: detail.registration?.status })} />;
 }

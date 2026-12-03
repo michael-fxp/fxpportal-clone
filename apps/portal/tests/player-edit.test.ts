@@ -10,7 +10,7 @@ import { POST as refreshRoute } from "../src/app/api/players/[id]/refresh/route"
 import { EditFieldsPanel } from "../src/components/player-edit-modal";
 import { activityFrom, changeTitle, toPlayerView } from "../src/lib/player-detail";
 import type { ActivityInput, PlayerDetail } from "../src/lib/player-detail";
-import { applyEdit, checkEdit, editForm, editSpecs } from "../src/lib/player-edit";
+import { EDIT_TABS, applyEdit, checkEdit, editForm, editSpecs } from "../src/lib/player-edit";
 import type { GhlContact } from "../src/lib/players";
 import { resetFieldCache } from "../src/server/ghl";
 import { getPlayerDetail } from "../src/server/player-detail";
@@ -46,7 +46,8 @@ const contact: GhlContact = {
 };
 const TODAY = "2026-11-12";
 
-test("the form: Profile, Contact, Links and Intake, each GHL field once, files left out, values as text", () => {
+test("the form: Profile, Contact, Links and GHL Details (value intake), each GHL field once, files left out, values as text", () => {
+  assert.deepEqual(EDIT_TABS.map(tab => [tab.value, tab.label]), [["profile", "Profile"], ["contact", "Contact"], ["assets", "Links"], ["intake", "GHL Details"]], "issue #394: the Intake tab reads GHL Details; its value stays");
   const specs = editSpecs(contact, FIELDS), form = editForm(specs);
   const byTab = (tab: string) => form.fields.filter(field => field.tab === tab).map(field => field.label);
   assert.deepEqual(byTab("profile"), ["First Name", "Last Name", "Date of Birth", "Primary Position", "Passport Countries", "Target Markets"]);

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { Avatar, Button, Card, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, EmbeddedFrame, Icon, Item, ReceiptSlip, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, EmbeddedFrame, Icon, Item, NextActionCard, ReceiptSlip, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import { detailActivity } from "./fixtures";
 
 /** Plan 0068: the pieces of a detail page. Sample data only (invented names); the portal page shows real data. */
@@ -135,5 +135,45 @@ export const DetailsBesideReceipt: Story = {
       details={[{ label: "Program", value: "Single Window" }, { label: "Total program price", value: "USD 1,200", figure: true }, { label: "Amount paid so far", value: "USD 500", figure: true }]} />}>
       <Card><h2 className="section-title">Player</h2><p className="muted">The details stay on the left, and the columns stack when two no longer fit.</p></Card>
     </DetailColumns>
+  ),
+};
+
+/**
+ * Issue #394: section cards beside the Next Action card, as on a staff player page. Sample data only (invented names). The open cards are held above the tabs,
+ * so a card closed on one tab is still closed after a trip to another tab and back. Try Enter and Space on a header, both themes and a narrow width.
+ */
+export const SectionCardsStory: Story = {
+  name: "SectionCards with NextActionCard",
+  render: () => {
+    function Demo() {
+      const [tab, setTab] = useState("overview"), [closed, setClosed] = useState<string[]>([]);
+      const keys = tab === "overview" ? ["profile", "info", "activity"] : ["assets"];
+      return (
+        <div className="story-stack">
+          <Tabs variant="underline" tabs={[{ label: "Overview", value: "overview" }, { label: "Assets", value: "assets" }]} active={tab} onChange={setTab} label="Player sections" />
+          <DetailColumns aside={<NextActionCard title="Awaiting payment" description="Payment link is sent from Approvals." action={<a className={buttonClass()} href="#approvals">Open in Approvals <Icon name="arrow-right" size={18} /></a>} locked="Locked until payment & onboarding complete." />}>
+            <SectionCards value={keys.filter(key => !closed.includes(key))} onValueChange={open => setClosed([...closed.filter(key => !keys.includes(key)), ...keys.filter(key => !open.includes(key))])}>
+              {tab === "overview" ? <>
+                <SectionCard value="profile" title="Profile & Status" summary="Stage 1 of 5: Profile not live" description="The player's status stage and what clubs can see."><p className="muted">The stage control goes here.</p></SectionCard>
+                <SectionCard value="info" title="Player Information" description="Details from GHL and the portal registration."><p>Date of Birth: Feb 14, 2002 (24)</p></SectionCard>
+                <SectionCard value="activity" title="Recent Activity" summary="5 entries" description="Latest portal, WhatsApp, and onboarding events."><Timeline items={detailActivity.slice(0, 3)} label="Recent activity" /></SectionCard>
+              </> : <SectionCard value="assets" title="Assets" description="CV, highlight video and Transfermarkt links."><p className="muted">Links go here.</p></SectionCard>}
+            </SectionCards>
+          </DetailColumns>
+        </div>
+      );
+    }
+    return <Demo />;
+  },
+};
+
+export const NextActionCardStory: Story = {
+  name: "NextActionCard",
+  render: () => (
+    <div className="story-stack">
+      <NextActionCard title="Awaiting payment" description="Payment link is sent from Approvals." action={<a className={buttonClass()} href="#approvals">Open in Approvals <Icon name="arrow-right" size={18} /></a>} />
+      <NextActionCard title="Registration awaiting approval" description="Review the registration and the payment receipt." action={<Button>Review in Approvals</Button>} locked="Locked until payment & onboarding complete." />
+      <NextActionCard done title="No pending action" description="Nothing needs your attention for this player." />
+    </div>
   ),
 };

@@ -37,35 +37,30 @@ const prePortal: PlayerDetail = {
 };
 const html = (detail: PlayerDetail, tab: DetailTab = "overview", audience: "admin" | "player" = "admin") => renderToStaticMarkup(createElement(PlayerDetailView, { detail, now: NOW, tab, onTabChange: () => undefined, audience }));
 const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`))?.[1] ?? "";
+/** Issue #394: the section cards' titles, in order. */
+const titles = (markup: string) => [...markup.matchAll(/<span class="ds-section-card__title">([^<]+)<\/span>/g)].map(match => match[1].replace(/&amp;/g, "&"));
 
-test("header (plan 0088): no back link, initials, the name as the only h1, one position and age line, flag with passport region, pathway, status badge, Send Message and Edit disabled", () => {
+test("header (plan 0088; issue #394): no back link, initials, the name as the only h1, one meta line (pathway, where the record comes from, Player ID), the list chip, Message, Edit and Sync with GHL", () => {
   const markup = html(full);
-  // The header band comes first; the breadcrumb is the way back. Nothing sits between the band and the body any more: the GHL line and Sync with GHL are inside the band.
-  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--actions-end".*?<\/header><section class="form-card"><ol class="progress-steps" role="list" aria-label="Player progress">.*?<\/ol><\/section><section class="[^"]*player-detail__body/, "the staff page shows the player progress stepper between the header and the tabs");
+  // The header band comes first; the breadcrumb is the way back. Issue #394: the stepper, then the tabs with no outer card (each section is a card).
+  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--actions-end".*?<\/header><section class="form-card"><ol class="progress-steps" role="list" aria-label="Player progress">.*?<\/ol><\/section><div class="player-detail__body player-detail__body--sections"><div class="tabs tabs--underline"/, "the staff page shows the player progress stepper between the header and the tabs");
   assert.doesNotMatch(markup, /player-detail__source|Refresh from GHL/);
   assert.doesNotMatch(markup, /Back to Players|back-link|page-title|ds-detail-header__back|<h1 class="sr-only"/);
   assert.equal(markup.match(/<h1/g)?.length, 1);
   assert.match(markup, /aria-label="James T\.">JT<\/span>/);
   assert.match(markup, /<h1 [^>]*class="ds-detail-header__title">James T\.<\/h1>/);
-  // Position and age are one part joined with a bullet, not two parts with the design system's divider between them (plan 0088 retro, bug 1).
-  assert.match(markup, /<span class="ds-detail-header__part">ST • Age 24<\/span>/);
-  assert.equal(markup.match(/Age 24</g)?.length, 1, "the position and age line shows once");
-  assert.doesNotMatch(markup, /<span class="ds-detail-header__part">(ST|Age 24)<\/span>/, "position and age are never separate parts");
-  const twoPositions = html({ ...full, player: { ...full.player, positions: ["ST", "RW"], age: 22 } });
-  assert.match(twoPositions, /<span class="ds-detail-header__part">ST \/ RW • Age 22<\/span>/);
-  // A missing position or age leaves the other alone: no dangling bullet.
-  const noAge = html({ ...full, player: { ...full.player, age: null, dateOfBirth: null } });
-  assert.match(noAge, /<span class="ds-detail-header__part">ST<\/span>/);
-  const noPosition = html({ ...full, player: { ...full.player, positions: [] } });
-  assert.match(noPosition, /<span class="ds-detail-header__part">Age 24<\/span>/);
-  for (const [name, page] of [["no age", noAge], ["no position", noPosition], ["neither", html(prePortal)]] as const) assert.doesNotMatch(page.match(/<header class="ds-detail-header[^"]*".*?<\/header>/)?.[0] ?? "•", /•/, name);
-  assert.match(html(prePortal), /<span class="ds-detail-header__part">Position and age not recorded<\/span>/);
-  // The flag and pathway line keeps its two parts (and so the divider).
-  assert.match(markup, /Non-EU<\/span><span class="ds-detail-header__part">1-Window Pathway<\/span>/);
-  assert.match(markup, /role="img" aria-label="United States">🇺🇸<\/span>Non-EU/);
-  assert.match(markup, />1-Window Pathway</);
-  assert.match(html({ ...full, player: { ...full.player, window: "Double" } }), />2-Window Pathway</);
-  assert.match(markup, /fxp-status--success">Active</);
+  // Issue #394: one meta line under the name, as in the Stitch reference, then the list chip (the existing programBadge chip). Position, age and passport are in Player Information.
+  const identity = markup.match(/<div class="ds-detail-header__identity">.*?<\/div><\/div>/)?.[0] ?? "";
+  assert.match(identity, /<\/h1><p class="ds-detail-header__meta"><span class="ds-detail-header__part">1-Window Pathway · GHL contact<\/span><\/p><div class="ds-detail-header__badges"><span class="fxp-status fxp-status--success">Active<\/span><\/div>/);
+  assert.equal(identity.match(/class="ds-detail-header__meta"/g)?.length, 1, "one meta line");
+  assert.match(html({ ...full, player: { ...full.player, window: "Double" } }), />2-Window Pathway · GHL contact</);
+  const portal = html({ ...full, portalOnly: true });
+  assert.match(portal, /<span class="ds-detail-header__part">1-Window Pathway · Portal registration · Not in GHL<\/span>/);
+  assert.doesNotMatch(portal, /ds-detail-header__note|Read live from GHL|Copied from GHL/, "a portal-only player has no GHL copy line: the meta line says it");
+  const withId = (playerId: string | null) => renderToStaticMarkup(createElement(PlayerDetailView, { detail: full, now: NOW, tab: "overview", onTabChange: () => undefined, playerId }));
+  assert.match(withId("00350"), />1-Window Pathway · GHL contact · Player ID 00350</);
+  assert.match(withId(null), />1-Window Pathway · GHL contact · Player ID pending</, "a pending Player ID still shows on the line");
+  assert.match(html(prePortal), /fxp-status--neutral">Not in a list</, "the chip shows for a player in no list");
   // Right edge of the band: one ButtonGroup (plan 0105) with Message (coming soon), Edit, Sync with GHL, then the copy line under them.
   const side = markup.match(/<div class="ds-detail-header__side">.*?<\/p><\/div>/)?.[0] ?? "";
   assert.match(side, /^<div class="ds-detail-header__side"><div class="ds-detail-header__actions"><div role="group" aria-label="Player actions" data-orientation="horizontal" class="ds-button-group ds-button-group--md ds-button-group--default ds-button-group--stack"><span class="ds-tooltip-wrap"><button type="button" class="ds-button-group__item" disabled=""><svg[^>]*>.*?<\/svg>Message<\/button><\/span><button type="button" class="ds-button-group__item" disabled=""><svg[^>]*>.*?<\/svg>Edit<\/button><button type="button" class="ds-button-group__item"><svg[^>]*>.*?<\/svg>Sync with GHL<\/button><\/div><\/div><p class="ds-detail-header__note">Read live from GHL<\/p><\/div>$/);
@@ -74,13 +69,15 @@ test("header (plan 0088): no back link, initials, the name as the only h1, one p
   assert.match(copied, /<p class="ds-detail-header__note">Copied from GHL <time dateTime="2026-09-13T02:30:00.000Z">[^<]+<\/time><\/p>/);
   assert.match(copied, /<button type="button" class="ds-button-group__item"><svg[^>]*>.*?<\/svg>Edit<\/button>/);
   // A player's own Home has none of it.
-  assert.doesNotMatch(html(full, "overview", "player"), /ds-detail-header__side|Sync with GHL|Edit player|Copied from GHL/);
+  assert.doesNotMatch(html(full, "overview", "player"), /ds-detail-header__side|Sync with GHL|Edit player|Copied from GHL|GHL contact/);
 });
 
-test("seven tabs in order (Intake after Overview, plan 0086), underline style, Overview selected and the panel labelled by it", () => {
+test("seven tabs in order (GHL Details after Overview: plan 0086's Intake, renamed by issue #394), underline style, Overview selected and the panel labelled by it", () => {
   const markup = html(full);
   const tabs = [...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]);
-  assert.deepEqual(tabs, ["Overview", "Intake", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
+  assert.deepEqual(tabs, ["Overview", "GHL Details", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
+  assert.match(markup, /id="player-tabs-tab-ghl" role="tab"/);
+  assert.match(html(full, "intake" as DetailTab), /id="player-panel" role="tabpanel" aria-labelledby="player-tabs-tab-ghl"/, "issue #394: an old ?tab=intake opens GHL Details");
   assert.match(markup, /class="tabs tabs--underline" role="tablist" aria-label="Player sections"/);
   assert.match(markup, /id="player-tabs-tab-overview" role="tab" tabindex="0" aria-selected="true"/);
   assert.match(markup, /id="player-panel" role="tabpanel" aria-labelledby="player-tabs-tab-overview"/);
@@ -104,7 +101,8 @@ test("Overview > Player Information: the rows with real values; Current Location
 
 test("Overview > Next Action has its title and a button; Recent Activity shows the latest few with dates and relative times", () => {
   const markup = html(full);
-  assert.match(markup, /<h2 id="player-next-title" class="section-title">Next Action<\/h2><div class="player-next">.*Balance outstanding.*<button class="btn btn-primary player-next__button" type="button">View payments/);
+  assert.match(markup, /<section class="ds-next-action player-next" aria-label="Next Action"><h2 class="ds-next-action__heading">Next Action<\/h2>.*Balance outstanding.*<div class="ds-next-action__action"><button class="btn btn-primary player-next__button" type="button">View payments/);
+  assert.match(html({ ...full, nextAction: { kind: "approval", title: "Registration awaiting approval", description: "Review the registration and the payment receipt.", action: { label: "Review in Approvals", href: "/approvals/s1" } } }), /<a class="btn btn-primary player-next__button" href="\/approvals\/s1">Review in Approvals/, "a link action");
   assert.equal(markup.split("ds-timeline__item ").length - 1, RECENT_ACTIVITY);
   assert.match(markup, /<time class="ds-timeline__date" dateTime="2026-09-12T12:00:00.000Z">Sep 12, 2026<\/time><span class="ds-timeline__title">Event 1<\/span><span class="ds-timeline__time">2 days ago<\/span>/);
   assert.match(markup, />View all<\/button>/, "more events than fit: a way to the Activity tab");
@@ -117,9 +115,10 @@ test("a pre-portal player: every missing value says Not recorded (never blank or
   assert.match(row(markup, "Payment Status"), /No payment record/);
   assert.match(markup, /No recent activity\./);
   assert.match(markup, /No pending action/);
-  assert.match(markup, /Position and age not recorded/); assert.match(markup, /Passport not recorded/); assert.match(markup, />Not in a list</);
+  assert.match(markup, />1-Window Pathway · GHL contact</); assert.match(markup, />Not in a list</);
   assert.doesNotMatch(markup, /undefined|null|NaN/);
-  assert.doesNotMatch(markup, /player-next__button/, "nothing to do, no button");
+  assert.doesNotMatch(markup, /player-next__button|ds-next-action__locked/, "nothing to do, no button and no locked note");
+  assert.match(markup, /class="ds-next-action is-done player-next"/, "the grey done card");
 });
 
 test("the other tabs: Assets links or Not recorded, Opportunities partners, Social Media coming soon, Documents gone, Payments read only or no record", () => {
@@ -168,7 +167,7 @@ test("issue #143: CV Upload and Video Highlights are wizard steps, not My profil
     assert.doesNotMatch(markup, /Upload my own CV|Loading videos/, tab);
   }
   assert.match(html(full, "cv"), /id="player-tabs-tab-overview" role="tab" tabindex="0" aria-selected="true"/, "an admin's ?tab=cv opens Overview");
-  assert.match(html(full, "assets"), /id="player-assets-title" class="section-title">Assets/);
+  assert.match(html(full, "assets"), /<span class="ds-section-card__title">Assets<\/span>/);
 });
 
 test("the player's My profile (issue #143; plans 0073 and 0088): no back link, the same header with no buttons, the player's tabs, no hidden tab's content, no staff links", () => {
@@ -241,11 +240,13 @@ test("the admin's Assets tab (plan 0075): the GHL link until approved, then the 
   assert.match(html(full, "assets"), /The player has not chosen how to add a CV\./);
 });
 
-test("Payments: the player's details sit beside the Payments card, and with no registration there is no second column", () => {
+test("Payments (issue #394): the Payments section card with the read-only Payments card, then Player Information in its own section card; with no registration, the no-record line", () => {
   const markup = html(full, "payments");
-  assert.match(markup, /class="detail-columns__main"><section class="player-overview__info"[\s\S]*Player Information[\s\S]*Jaden L\.[\s\S]*class="detail-columns__aside"/);
-  assert.doesNotMatch(html(prePortal, "payments"), /detail-columns/);
-  assert.doesNotMatch(html(full), /detail-columns/, "the Overview keeps its own layout");
+  assert.deepEqual(titles(markup), ["Payments", "Player Information"]);
+  assert.match(markup, /<span class="ds-section-card__summary">Deposit paid<\/span>/);
+  assert.match(markup, /Loading payments…[\s\S]*<dt>Assigned Staff<\/dt><dd>[\s\S]*Jaden L\./);
+  assert.match(html(prePortal, "payments"), /No payment record in the portal\./);
+  assert.doesNotMatch(html(full), /detail-columns/, "no second column beside the sections: Next Action has the right");
 });
 
 test("staff Activity tab (issue #275): time as DD/MM/YYYY HH:mm in the business zone, who did it, a link to the related page, a type filter and paging", () => {
@@ -262,4 +263,69 @@ test("staff Activity tab (issue #275): time as DD/MM/YYYY HH:mm in the business 
   assert.ok(!few.includes("Pagination"), "no paging for one page");
   assert.match(html(full, "activity"), /player-activity__head/, "admins get the filtered log");
   assert.ok(!html(full, "activity", "player").includes("player-activity__head"), "a player's own Activity tab keeps the plain timeline");
+});
+
+test("issue #394: the Overview's section cards in the Stitch order, each with its summary and description; the admin cards in their sections; Next Action comes first in the markup (it stacks on top below 768px)", () => {
+  const slot = (name: string) => createElement("p", { className: `slot-${name}` }, name);
+  const slots = { stage: slot("stage"), market: slot("market"), requests: slot("requests"), shortlist: slot("shortlist"), windows: slot("windows"), checkins: slot("checkins"), manager: slot("manager") };
+  const summaries = { stage: "Stage 1 of 5: Profile not live", requests: "Requests open", holds: "No holds" };
+  const markup = renderToStaticMarkup(createElement(PlayerDetailView, { detail: full, now: NOW, tab: "overview", onTabChange: () => undefined, slots, summaries }));
+  assert.deepEqual(titles(markup), ["Profile & Status", "Player Information", "Market & Opportunities", "Management & Operations", "Recent Activity"]);
+  const summary = (title: string) => markup.match(new RegExp(`${title.replace("&", "&amp;")}</span><span class="ds-section-card__summary">([^<]+)<`))?.[1];
+  assert.equal(summary("Profile & Status"), "Stage 1 of 5: Profile not live");
+  assert.equal(summary("Market & Opportunities"), "Requests open");
+  assert.equal(summary("Management & Operations"), "No holds");
+  assert.equal(summary("Recent Activity"), "7 entries");
+  assert.match(markup, /Check-ins, profile holds, and assigned player manager\./); assert.match(markup, /Latest portal, WhatsApp, and onboarding events\./);
+  // Each slot sits in its own section, in the reference's order.
+  const section = (title: string) => markup.split(`<span class="ds-section-card__title">${title.replace("&", "&amp;")}</span>`)[1]?.split('class="ds-section-card"')[0] ?? "";
+  assert.match(section("Profile & Status"), /slot-stage/);
+  assert.match(section("Market & Opportunities"), /slot-market.*slot-requests.*slot-shortlist.*slot-windows/);
+  assert.match(section("Management & Operations"), /slot-checkins.*slot-manager/);
+  assert.doesNotMatch(section("Player Information"), /slot-/);
+  assert.ok(markup.indexOf("ds-next-action") < markup.indexOf("ds-section-cards"), "Next Action first, so it is on top when the columns stack");
+  assert.equal(markup.match(/aria-expanded="true"/g)?.length, 5, "every section card starts open");
+  // No slots (no portal account, or a card the user may not see): the sections say so instead of standing empty.
+  const bare = html(prePortal);
+  assert.match(bare, /This player has no portal account yet, so there is no stage\./);
+  assert.equal(bare.match(/Nothing here yet: the player has no portal account\./g)?.length, 2);
+  assert.match(bare, /Recent Activity<\/span><span class="ds-section-card__summary">0 entries</);
+});
+
+test("issue #394: every other tab is section cards beside the same Next Action card, with the same data as before", () => {
+  const sections = (tab: DetailTab, detail = full) => titles(html(detail, tab));
+  assert.deepEqual(sections("ghl"), ["GHL fields"]);
+  assert.deepEqual(sections("assets"), ["Assets"]);
+  assert.deepEqual(sections("assets", { ...full, video: { status: "editing", finalUrl: "" } as PlayerDetail["video"] }), ["Assets", "Video workflow"]);
+  assert.deepEqual(sections("opportunities"), ["Partner access"]);
+  assert.match(html(full, "opportunities"), /Partner access<\/span><span class="ds-section-card__summary">2 partners</);
+  assert.deepEqual(sections("activity"), ["Activity"]);
+  assert.match(html(full, "activity"), /player-activity__head--filter/, "the type filter, with the section card as the title");
+  assert.deepEqual(sections("social"), ["Social Media"]);
+  assert.deepEqual(sections("payments"), ["Payments", "Player Information"]);
+  for (const tab of ["overview", "ghl", "assets", "opportunities", "activity", "social", "payments"] as const) {
+    const markup = html(full, tab);
+    assert.equal(markup.match(/class="ds-next-action[ "]/g)?.length, 1, `${tab}: the Next Action card`);
+    assert.match(markup, /class="player-detail__panel player-layout"><div class="player-layout__aside"><section class="ds-next-action/, tab);
+  }
+});
+
+test("issue #394: the Next Action's locked note shows only when asked (held, or the registration not approved yet)", () => {
+  const withLock = (locked: boolean) => renderToStaticMarkup(createElement(PlayerDetailView, { detail: full, now: NOW, tab: "assets", onTabChange: () => undefined, locked }));
+  assert.match(withLock(true), /<p class="ds-next-action__locked"><svg[^>]*>.*?<\/svg>Locked until payment &amp; onboarding complete\.<\/p>/);
+  assert.doesNotMatch(withLock(false), /ds-next-action__locked|Locked until/);
+});
+
+test("issue #394: the word Intake is gone from every tab of the staff page (GHL Details), in the visible text and the screen-reader labels", () => {
+  const intake: PlayerDetail["intake"] = [{ key: "application", title: "Application form", subtitle: "2 fields · qualification", sections: [{ title: "Contact", rows: [{ label: "Height (cm)", value: { text: "180" } }, { label: "Club", value: null }] }] },
+    { key: "shortlist", title: "Shortlist", subtitle: "1 field · shortlist", sections: [{ title: "Shortlist", rows: [{ label: "Preferred league", value: null }] }] }] as never;
+  for (const tab of ["overview", "ghl", "assets", "opportunities", "activity", "social", "payments"] as const) {
+    const markup = html({ ...full, intake, edit: { fields: [] } }, tab);
+    const text = markup.replace(/<[^>]+>/g, " "), labels = [...markup.matchAll(/aria-label="([^"]+)"/g)].map(match => match[1]).join(" ");
+    assert.doesNotMatch(`${text} ${labels}`, /\bIntake\b/, tab);
+  }
+  const ghl = html({ ...full, intake }, "ghl");
+  assert.match(ghl, /<h3 id="player-intake-title" class="sr-only">GHL Details<\/h3>/);
+  assert.match(ghl, /aria-label="GHL Details collections"/);
+  assert.match(ghl, /GHL fields<\/span><span class="ds-section-card__summary">1 of 3 recorded</);
 });

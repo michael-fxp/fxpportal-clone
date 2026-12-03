@@ -215,7 +215,11 @@ test("the tabs on a player's My profile (owner, 18 Nov; issue #143 and plans 007
   assert.deepEqual(detailTabs("player").map(tab => tab.value), ["overview", "activity"]);
   assert.deepEqual(detailTabs("player").map(tab => tab.label), ["Overview", "Activity"]);
   assert.equal(detailTab("intake", "player"), "overview");
-  assert.deepEqual(detailTabs().map(tab => tab.value), ["overview", "intake", "assets", "opportunities", "activity", "social", "payments"], "admins keep their seven, in order (plan 0086 adds Intake)");
+  assert.equal(detailTab("ghl", "player"), "overview", "issue #394: no GHL Details for a player either");
+  assert.deepEqual(detailTabs().map(tab => tab.value), ["overview", "ghl", "assets", "opportunities", "activity", "social", "payments"], "admins keep their seven, in order (plan 0086 adds Intake, issue #394 renames it GHL Details)");
+  assert.deepEqual(detailTabs().map(tab => tab.label), ["Overview", "GHL Details", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
+  assert.equal(detailTab("ghl"), "ghl");
+  assert.equal(detailTab("intake"), "ghl", "issue #394: an old staff ?tab=intake link opens GHL Details");
   assert.equal(detailTab("documents"), "overview", "Documents is gone (plan 0075)");
   for (const value of ["payments", "opportunities", "documents", "social", "x", null]) assert.equal(detailTab(value, "player"), "overview");
   for (const value of ["assets", "cv", "video"]) assert.equal(detailTab(value, "player"), "overview", `${value}: the My profile page sends it to the wizard first`);

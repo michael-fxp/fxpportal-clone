@@ -180,10 +180,19 @@
 .player-info dd{margin:0;color:var(--ink);font-size:14px;font-weight:500;overflow-wrap:anywhere}
 .player-info__empty{color:var(--muted);font-weight:400;font-style:italic}
 .player-info__person{display:inline-flex;align-items:center;gap:8px}
-.player-next{display:grid;gap:14px;padding:16px;border:1px solid color-mix(in srgb,var(--soft) 45%,transparent);border-radius:16px;background:var(--gold-surface)}
-.player-next.is-done{border-color:var(--line);background:var(--surface-subtle)}
-.player-next .fxp-item{padding:0}
 .player-next__button.btn{width:100%}
+/* Issue #394 (Stitch layout, staff): the tabs, then the section cards on the left and the Next Action card on the right; below 768px one column with Next Action first (it comes first in the markup). */
+.player-detail__body--sections{display:grid;gap:var(--space-4);min-width:0}
+.player-layout{display:grid;gap:var(--space-4);min-width:0}
+.player-layout__main,.player-layout__aside{min-width:0}
+@media(min-width:768px){.player-layout{grid-template-columns:minmax(0,1fr) minmax(240px,320px);align-items:start;gap:var(--space-5)}.player-layout__aside{grid-column:2;grid-row:1;position:sticky;top:var(--space-4)}.player-layout__main{grid-column:1;grid-row:1}}
+/* The admin cards inside a section card lose their own card frame; a hairline splits two of them. */
+.player-section__card{min-width:0}
+.player-section__card>.form-card{padding:0;border:0;border-radius:0;box-shadow:none;background:transparent}
+.player-section__card+.player-section__card{padding-top:var(--space-4);border-top:1px solid var(--line)}
+.player-section__card .section-title{font-size:15px}
+.player-section__empty{margin:0}
+.player-activity__head--filter{justify-content:flex-end}
 .player-flag{font-size:16px;line-height:1}
 .player-link{display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-weight:600;text-decoration:none}.player-link:hover{text-decoration:underline}
 .player-partners{margin:0;padding:0;list-style:none}

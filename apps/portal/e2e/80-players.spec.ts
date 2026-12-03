@@ -12,6 +12,7 @@ import { needs, rowMenuTrigger } from "./support/page";
  * It never clicks a workflow item (Activate, Mark complete, Pause), because that changes a real player's status, and never clicks an Open item, which would leave the page.
  * Issue #153 PR C: selection across pages, "Select all N matching", Export (a download) and Copy (the clipboard), and a saved view. The saved view is the e2e admin's own
  * row in player_views, deleted at the end; Export and Copy only read players.
+ * Issue #394: the Stitch layout (section cards and the Next Action card on every tab), GHL Details (was Intake) and an old ?tab=intake link. Only reads; the cards are opened and closed.
  * Plan 0084: Player Detail's "Copied from GHL" line and Sync with GHL (named Refresh from GHL before). Sync rewrites the player's D1 copy (never the status, never a GHL write), so that test
  * runs against a local portal only (loopback address, the GHL read stub); its failure case answers the request in the browser and writes nothing.
  */
@@ -103,12 +104,14 @@ test("the player name opens the detail page: six tabs that change ?tab=, a reloa
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("navigation", { name: /breadcrumb/i }).getByText(name)).toBeVisible();
   const tabs = page.getByRole("tablist", { name: "Player sections" }).getByRole("tab");
-  await expect(tabs).toHaveText(["Overview", "Intake", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
+  await expect(tabs).toHaveText(["Overview", "GHL Details", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
   await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
-  for (const heading of ["Player Information", "Next Action", "Recent Activity"]) await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
-  // Plan 0086: the Intake tab, a field sheet with one switcher tab per collection of the field map.
-  await page.getByRole("tab", { name: "Intake" }).click();
-  const collections = page.getByRole("tablist", { name: "Intake collections" });
+  // Issue #394: the Overview's section cards (h2 headers) and the Next Action card.
+  for (const heading of ["Profile & Status", "Player Information", "Market & Opportunities", "Management & Operations", "Recent Activity", "Next Action"]) await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
+  // Plan 0086: the field map tab (GHL Details since issue #394), a field sheet with one switcher tab per collection of the field map.
+  await page.getByRole("tab", { name: "GHL Details" }).click();
+  await expect(page).toHaveURL(/\?tab=ghl$/);
+  const collections = page.getByRole("tablist", { name: "GHL Details collections" });
   for (const name of ["Application form", "CV + highlights", "Shortlist"]) await expect(collections.getByRole("tab", { name: new RegExp(`^${name.replace("+", "\\+")}`) })).toBeVisible();
   await collections.getByRole("tab", { name: /^Shortlist/ }).click();
   await expect(page.getByRole("heading", { level: 3, name: "Shortlist", exact: true })).toBeVisible();
@@ -118,6 +121,65 @@ test("the player name opens the detail page: six tabs that change ?tab=, a reloa
   await expect(page.getByRole("tab", { name: "Assets" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("navigation", { name: /breadcrumb/i }).getByRole("link", { name: "Players" }).click();
   await expect(page).toHaveURL(/\/players$/);
+});
+
+/** Issue #394: the first Active player's detail page, at `query`. */
+async function openDetail(page: Page, query = "") {
+  const row = await firstActiveRow(page);
+  const href = await row.getByRole("cell").first().getByRole("link").getAttribute("href");
+  await page.goto(`${href}${query}`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 });
+  return href!;
+}
+
+test("issue #394: an old ?tab=intake link opens GHL Details, and no tab of the staff page shows the word Intake", async ({ page }) => {
+  await openDetail(page, "?tab=intake");
+  await expect(page.getByRole("tab", { name: "GHL Details" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tablist", { name: "GHL Details collections" })).toBeVisible();
+  for (const tab of ["Overview", "GHL Details", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]) {
+    await page.getByRole("tab", { name: tab, exact: true }).click();
+    await expect(page.getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("main"), tab).not.toContainText(/\bIntake\b/);
+  }
+});
+
+test("issue #394: a section card toggles with Enter and Space, shows its focus ring, says aria-expanded, and stays closed across a tab change", async ({ page }) => {
+  await openDetail(page);
+  const header = page.getByRole("button", { name: /^Player Information/ });
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  const region = page.getByRole("region", { name: /^Player Information/ });
+  await expect(region).toBeVisible();
+  await header.focus();
+  await page.keyboard.press("Enter");
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+  await expect(region).toHaveCount(0);
+  expect(await header.evaluate(element => getComputedStyle(element).outlineStyle), "a visible focus ring").toBe("solid");
+  await page.keyboard.press("Space");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Enter");
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+  // Player Information is on Payments too: closed there, and still closed back on the Overview.
+  await page.getByRole("tab", { name: "Payments", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Player Information/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: /^Payments/ })).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("tab", { name: "Overview", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Player Information/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: /^Recent Activity/ })).toHaveAttribute("aria-expanded", "true");
+});
+
+test("issue #394: at 375px the columns stack with Next Action above the sections and nothing scrolls sideways; wide, Next Action is on the right", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openDetail(page);
+  const next = page.getByRole("region", { name: "Next Action" }), first = page.getByRole("heading", { level: 2, name: /^Profile & Status/ });
+  const [wideNext, wideFirst] = [await next.boundingBox(), await first.boundingBox()];
+  expect(wideNext!.x, "Next Action on the right").toBeGreaterThan(wideFirst!.x + wideFirst!.width - 1);
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const tab of ["Overview", "GHL Details", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]) {
+    await page.getByRole("tab", { name: tab, exact: true }).click();
+    const [narrowNext, section] = [await next.boundingBox(), await page.locator(".ds-section-card").first().boundingBox()];
+    expect(narrowNext!.y + narrowNext!.height, `${tab}: Next Action first`).toBeLessThanOrEqual(section!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${tab}: no sideways scroll`).toBe(true);
+  }
 });
 
 test("View details in the row menu opens the same page (plan 0068)", async ({ page }) => {

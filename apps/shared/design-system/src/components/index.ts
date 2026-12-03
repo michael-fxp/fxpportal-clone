@@ -64,6 +64,8 @@ export * from "./property-list";
 export * from "./controls";
 export * from "./tooltip";
 export * from "./accordion";
+export * from "./section-card";
+export * from "./next-action-card";
 export * from "./show-more";
 export * from "./deadline-countdown";
 export * from "./toast";

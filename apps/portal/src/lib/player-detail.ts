@@ -24,7 +24,7 @@ import type { VideoStatus, VideoSummary } from "./video";
 export const NOT_RECORDED = "Not recorded";
 
 export const DETAIL_TABS = [
-  { value: "overview", label: "Overview" }, { value: "intake", label: "Intake" }, { value: "assets", label: "Assets" }, { value: "opportunities", label: "Opportunities" }, { value: "activity", label: "Activity" },
+  { value: "overview", label: "Overview" }, { value: "ghl", label: "GHL Details" }, { value: "assets", label: "Assets" }, { value: "opportunities", label: "Opportunities" }, { value: "activity", label: "Activity" },
   { value: "social", label: "Social Media" }, { value: "payments", label: "Payments" },
   // Plan 0091: the player's own Home only. The player's Assets tab became these two.
   { value: "cv", label: "CV Upload" }, { value: "video", label: "Video Highlights" },
@@ -43,9 +43,10 @@ export const detailTabs = (audience: DetailAudience = "admin") => (audience === 
 /**
  * The tab named in `?tab=`, or Overview for anything else, including a tab this audience does not have.
  * Plan 0091: a player's old `?tab=assets` (CV emails already sent, bookmarks) opens CV Upload; the address is left as it is.
+ * Issue #394: the staff Intake tab is GHL Details (`ghl`); an old `?tab=intake` link still opens it. A player has neither, so it is Overview for them.
  */
 export const detailTab = (value: unknown, audience: DetailAudience = "admin"): DetailTab => {
-  const asked = audience === "player" && value === "assets" ? "cv" : value;
+  const asked = audience === "player" && value === "assets" ? "cv" : audience === "admin" && value === "intake" ? "ghl" : value;
   return detailTabs(audience).find(tab => tab.value === asked)?.value ?? "overview";
 };
 
@@ -196,6 +197,15 @@ export function nextActionFor(state: { submission: { id: string; status: Approva
   if (missing.length) return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description: noCv ? "The player adds their CV from their Player Portal." : "It shows here once it is on the player's GHL record.", action: { label: "View assets", tab: "assets" } };
   return { kind: "none", title: "No pending action", description: "Nothing needs your attention for this player." };
 }
+
+/** Issue #394: the note under the staff Next Action card while the player's work is not open yet. */
+export const NEXT_ACTION_LOCKED = "Locked until payment & onboarding complete.";
+const NOT_APPROVED_YET: readonly RegistrationStatus[] = ["pending_review", "awaiting_payment", "changes_requested", "proof_uploaded", "card_requested", "card_link_sent"];
+/**
+ * Issue #394: the locked note shows while the player is held (`isHeld`, #366: waiting for funds with no invoice details yet) or their newest registration is not approved yet
+ * (old flow: before approval; new flow: before the funds are received). No registration in the portal (onboarded before it) and a registration on hold: no note.
+ */
+export const nextActionLocked = (state: { held: boolean; registration: RegistrationStatus | null | undefined }) => state.held || (!!state.registration && NOT_APPROVED_YET.includes(state.registration));
 
 /** What the page and `GET /api/players/[id]` return. Dates are ISO strings; `activity` is newest first. */
 export type PlayerDetail = {

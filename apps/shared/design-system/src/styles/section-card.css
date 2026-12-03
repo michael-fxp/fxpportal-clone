@@ -1,0 +1,31 @@
+/* Section cards (issue #394): a column of collapsible cards. The header button spans the card with a visible focus ring; the summary sits on the right with the caret; the description stays under the title when closed. */
+.ds-section-cards{display:grid;gap:var(--space-4);min-width:0}
+.ds-section-card{min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
+.ds-section-card__heading{margin:0;font:inherit}
+.ds-section-card__trigger{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:48px;padding:var(--space-4) var(--space-5);border:0;border-radius:16px;background:none;color:var(--ink);font:inherit;font-size:16px;font-weight:700;text-align:left;cursor:pointer}
+.ds-section-card__trigger:hover{background:var(--surface-subtle)}
+.ds-section-card__trigger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-section-card__title{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.ds-section-card__summary{flex:0 1 auto;min-width:0;padding:2px 10px;border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font-size:12px;font-weight:600;line-height:20px;overflow-wrap:anywhere}
+.ds-section-card__caret{flex:0 0 auto;color:var(--muted);transition:transform .15s ease}
+.ds-section-card__trigger[data-state=open] .ds-section-card__caret{transform:rotate(180deg)}
+.ds-section-card__description{margin:calc(var(--space-3) * -1) 0 0;padding:0 var(--space-5) var(--space-4);color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.ds-section-card__content{min-width:0}
+.ds-section-card__body{display:grid;gap:var(--space-4);min-width:0;padding:var(--space-4) var(--space-5) var(--space-5);border-top:1px solid var(--line)}
+@media(prefers-reduced-motion:reduce){.ds-section-card__caret{transition:none}}
+@media(max-width:480px){.ds-section-card__trigger{flex-wrap:wrap;row-gap:var(--space-1);padding:var(--space-3) var(--space-4)}.ds-section-card__title{flex:1 1 calc(100% - 32px)}.ds-section-card__caret{order:2}.ds-section-card__summary{order:3}.ds-section-card__description{margin-top:calc(var(--space-2) * -1);padding:0 var(--space-4) var(--space-3)}.ds-section-card__body{padding:var(--space-3) var(--space-4) var(--space-4)}}
+
+/* Next Action card (issue #394): the one task on the record, on the gold surface; grey once nothing is pending. The action fills the width; the locked note sits under a hairline. */
+.ds-next-action{display:grid;gap:var(--space-3);min-width:0;padding:var(--space-5);border:1px solid color-mix(in srgb,var(--soft) 45%,transparent);border-radius:16px;background:var(--gold-surface);color:var(--ink)}
+.ds-next-action__heading{margin:0;color:var(--gold-text);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.ds-next-action__task{display:flex;align-items:flex-start;gap:var(--space-3);min-width:0}
+.ds-next-action__icon{display:inline-flex;flex:0 0 auto;padding-top:1px;color:var(--gold-text)}
+.ds-next-action__text{display:grid;gap:var(--space-1);min-width:0}
+.ds-next-action__title{margin:0;color:var(--ink);font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.ds-next-action__description{margin:0;color:var(--text-secondary);font-size:14px;overflow-wrap:anywhere}
+.ds-next-action__action{display:grid;min-width:0}
+.ds-next-action__action>:is(a,button){width:100%}
+.ds-next-action__locked{display:flex;align-items:flex-start;gap:var(--space-2);margin:0;padding-top:var(--space-3);border-top:1px solid color-mix(in srgb,var(--soft) 45%,transparent);color:var(--text-secondary);font-size:13px;font-weight:600}
+.ds-next-action__locked svg{flex:0 0 auto;margin-top:1px}
+.ds-next-action.is-done{border-color:var(--line);background:var(--surface-subtle)}
+.ds-next-action.is-done :is(.ds-next-action__heading,.ds-next-action__icon){color:var(--text-secondary)}
