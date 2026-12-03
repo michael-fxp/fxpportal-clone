@@ -740,3 +740,16 @@ test("styles: a filled board has a fixed height with columns that scroll, the sh
   assert.ok(app.includes(".app-shell:not(.app-shell--contained):has(.ds-kanban--fill){height:100svh;height:100dvh;min-height:0}"), "the viewport height, with no header height written down");
   assert.ok(app.includes(".app-shell:has(.ds-kanban--fill) .app-content>:has(>.ds-kanban--fill){display:flex;flex-direction:column;flex:1 1 0;min-height:0}"));
 });
+
+test("issue #390: Navbar title: the page name in bold before the breadcrumbs; a one-crumb trail that only repeats it is left out; no title keeps the bar as before", async () => {
+  const { Navbar } = await import("../src/components/navbar");
+  const players = renderToStaticMarkup(createElement(Navbar, { title: "Players", breadcrumbs: [{ label: "Dashboard", href: "/" }, { label: "Players" }] }));
+  assert.match(players, /^<div class="navbar"><div class="navbar__start"><p class="navbar__title">Players<\/p><nav class="navbar__crumbs" aria-label="Breadcrumb"><ol><li><a href="\/">Dashboard<\/a><\/li><li><span aria-current="page">Players<\/span><\/li><\/ol><\/nav><\/div>/);
+  const home = renderToStaticMarkup(createElement(Navbar, { title: "Dashboard", breadcrumbs: [{ label: "Dashboard" }] }));
+  assert.ok(home.includes('<p class="navbar__title">Dashboard</p>') && !home.includes("navbar__crumbs"), "the Dashboard shows its title once");
+  assert.equal(renderToStaticMarkup(createElement(Navbar, { breadcrumbs: [{ label: "Dashboard" }] })),
+    '<div class="navbar"><div class="navbar__start"><nav class="navbar__crumbs" aria-label="Breadcrumb"><ol><li><span aria-current="page">Dashboard</span></li></ol></nav></div><div class="navbar__end"></div></div>', "the default is unchanged");
+  const css = readFileSync(new URL("../src/styles/staff-dashboard.css", import.meta.url), "utf8");
+  assert.match(css, /\.navbar__title\{[^}]*color:var\(--ink\)[^}]*text-overflow:ellipsis/);
+  assert.match(css, /@media\(max-width:700px\)\{\.navbar__title\+\.navbar__crumbs\{display:none\}\}/, "phones keep only the title");
+});

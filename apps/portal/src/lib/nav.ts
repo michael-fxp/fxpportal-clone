@@ -138,6 +138,11 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   return [home];
 }
 
+/** Issue #390: the top bar's page title, the current page of the trail (its last crumb): "Dashboard", "Players", the player's name on a player's page. */
+export function pageTitleFor(pathname: string, role?: string, title?: string): string {
+  return breadcrumbsFor(pathname, role, title).at(-1)?.label ?? "";
+}
+
 /** First enabled nav destination whose label contains `query` (case-insensitive), for the navbar's "go to page" search. */
 export function findDestination(groups: readonly SidebarGroupData[], query: string): SidebarItemData | undefined {
   const needle = query.trim().toLowerCase();

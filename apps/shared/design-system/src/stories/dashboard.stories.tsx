@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { BarList, CardGrid, DashboardHeader, KpiCard, KpiRow, Metric, MetricGroup, Panel, PriorityDot, PromoArtwork, PromoCard, ProjectCard, StatCard, StatGrid, StatusChip, Button } from "@fxp/design-system";
+import { AttentionTable, BarList, BreakdownCard, ButtonIcon, CardGrid, DashboardColumns, DashboardHeader, KpiCard, KpiRow, Metric, MetricGroup, Panel, PathwayStrip, PriorityDot, PromoArtwork, PromoCard, ProjectCard, StatCard, StatGrid, StatusChip, Button, buttonClass } from "@fxp/design-system";
 import { people } from "./fixtures";
 
 const meta = {
@@ -106,3 +106,92 @@ export const Promo: Story = {
   },
 };
 
+
+/* Issue #390: the staff Dashboard of the Stitch layout, built from these pieces. */
+
+export const StaffStatRow: Story = {
+  name: "Staff stat row with a locked card",
+  render: () => (
+    <>
+      <DashboardHeader title="Dashboard" subtitle="Players, assets, and approvals." aside={<a className={buttonClass()} href="#onboard"><ButtonIcon name="user-plus" />Onboard player</a>} />
+      <StatGrid columns={4}>
+        <StatCard title="Payment tasks" icon="hand-coins" value="" locked="For funds reviewers only" />
+        <StatCard title="Messages" icon="messages" value={3} caption="3 unread" note="Coming soon: urgent messages." href="#messages" />
+        <StatCard title="Opportunities" icon="opportunities" value={12} caption="2 in review · 4 closed" href="#opportunities" />
+        <StatCard title="Partners" icon="partners" value={6} caption="9 assigned · 1 to decide" href="#partners" />
+      </StatGrid>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const locked = canvas.getByRole("article", { name: "Payment tasks, for funds reviewers only" });
+    await expect(locked).toBeInTheDocument();
+    await expect(within(locked).queryByRole("link")).toBeNull();
+    await expect(canvas.getByRole("link", { name: "Onboard player" })).toHaveAttribute("href", "#onboard");
+  },
+};
+
+export const Breakdowns: Story = {
+  name: "BreakdownCard",
+  render: () => (
+    <StatGrid>
+      <BreakdownCard title="Players" icon="players" total={42} totalLabel="Total" href="#players" totalLinkLabel="42 players" rows={[
+        { value: 30, label: "Active", tone: "green", href: "#active", linkLabel: "30 active players" }, { value: 4, label: "Paused", tone: "amber" },
+        { value: 2, label: "Completed", tone: "blue" }, { value: 6, label: "Onboarding", tone: "gray" },
+      ]} />
+      <BreakdownCard title="Assets" icon="assets" total={7} totalLabel="For review" rows={[
+        { value: 3, label: "CVs", tone: "green" }, { value: 2, label: "Videos", tone: "amber" }, { value: 1, label: "Editing queue", tone: "blue" },
+        { value: 0, label: "Broken videos", tone: "red" }, { value: 1, label: "Extra clips", tone: "gray" },
+      ]} />
+      <BreakdownCard title="Requests" icon="requests" total={0} totalLabel="None waiting" rows={[{ value: 0, label: "New", tone: "red" }, { value: 0, label: "Awaiting club", tone: "amber" }, { value: 0, label: "Awaiting player", tone: "blue" }]} />
+    </StatGrid>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("link", { name: "30 active players" })).toHaveAttribute("href", "#active");
+    await expect(canvas.getByText("None waiting")).toBeInTheDocument();
+  },
+};
+
+export const PathwayAndActivity: Story = {
+  name: "PathwayStrip and MetricGroup rows",
+  render: () => (
+    <DashboardColumns>
+      <Panel title="Player Pathway">
+        <PathwayStrip label="Players at each pathway stage" stages={[
+          { label: "Profile live", soon: true }, { label: "Presented", value: 14, href: "#presented", linkLabel: "14 players at Presented" },
+          { label: "In talks", value: 6, tone: "gold" }, { label: "Offer", value: 2, tone: "gold" }, { label: "Signed", value: 1, tone: "gold" },
+        ]} />
+      </Panel>
+      <Panel title="Activity" action={<span className="muted">Last 30 days</span>}>
+        <MetricGroup layout="rows">
+          <Metric value={8} label="Opportunities" change={{ value: "33%", direction: "up" }} />
+          <Metric value={3} label="Requests" change={{ value: "No change", direction: "neutral" }} />
+          <Metric value={5} label="Stage changes" change={{ value: "20%", direction: "down" }} />
+        </MetricGroup>
+      </Panel>
+    </DashboardColumns>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("list", { name: "Players at each pathway stage" })).toBeInTheDocument();
+    await expect(canvas.getByText("Soon")).toBeInTheDocument();
+  },
+};
+
+export const NeedsAttention: Story = {
+  name: "AttentionTable with a count badge",
+  render: () => (
+    <Panel title="Needs Attention" count={2} action={<a className={buttonClass({ variant: "clear", size: "small" })} href="#all">View all</a>}>
+      <AttentionTable rows={[
+        { id: "1", priority: { tone: "red", label: "High" }, item: "Jordan Ellis", type: "Check-in", status: { label: "Final notice due", tone: "red" }, action: { label: "Open", href: "#checkins", detail: "check-in, Jordan Ellis" } },
+        { id: "2", priority: { tone: "amber", label: "Normal" }, item: "Maya Chen", type: "Approval", status: { label: "Pending review", tone: "amber" }, action: { label: "Review", href: "#approvals", detail: "approval, Maya Chen" } },
+      ]} />
+    </Panel>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("heading", { name: "Needs Attention 2 items" })).toBeInTheDocument();
+    await expect(canvas.getByRole("link", { name: "Review: approval, Maya Chen" })).toHaveAttribute("href", "#approvals");
+  },
+};

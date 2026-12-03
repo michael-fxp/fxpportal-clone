@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { StaffDashboard } from "../src/components/staff-dashboard";
 import { activityWindows, byPriority, changeOf, dashboardRedirect, dashboardSummary } from "../src/server/dashboard";
-import type { AttentionData, CardData, DashboardSummary, DashboardViewer, Section } from "../src/server/dashboard";
+import type { AttentionData, CardData, DashboardSummary, DashboardViewer, Locked, Section } from "../src/server/dashboard";
 import { isHeld } from "../src/server/held-players";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
@@ -141,7 +145,7 @@ async function seed(database: Db) {
   await deletion("del1", "p10", dayAgo(10), null); await deletion("del2", "p11", dayAgo(2), null); await deletion("del3", "p12", dayAgo(20), OLD);
 }
 
-const data = <T>(section: Section<T>): T => { assert.equal(section.state, "data", `expected data, got ${section.state}`); return (section as { data: T }).data; };
+const data = <T>(section: Section<T> | Locked): T => { assert.equal(section.state, "data", `expected data, got ${section.state}`); return (section as { data: T }).data; };
 const values = (section: Section<CardData>) => Object.fromEntries(data(section).figures.map(item => [item.key, item.value]));
 const states = (summary: DashboardSummary) => Object.fromEntries(Object.entries(summary).map(([key, section]) => [key, section.state]));
 
@@ -167,6 +171,14 @@ test("admin: every card with the exact count of each figure; held players, other
     assert.equal(data(summary.assets).total, 8);
     assert.deepEqual(values(summary.requests), { fresh: 2, sent: 1, answer: 1 });
     assert.equal(data(summary.requests).total, 4);
+    // Issue #390: the reference's labels and captions, from the same figures.
+    assert.deepEqual(data(summary.assets).figures.map(item => item.label), ["CVs", "Videos", "Editing queue", "Broken videos", "Extra clips"]);
+    assert.equal(data(summary.assets).caption, "For review");
+    assert.deepEqual(data(summary.requests).figures.map(item => item.label), ["New", "Awaiting club", "Awaiting player"]);
+    assert.equal(data(summary.requests).caption, "Open");
+    assert.equal(data(summary.partners).caption, "2 assigned · 2 to decide");
+    assert.equal(data(summary.messages).caption, "4 unread");
+    assert.equal(data(summary.opportunities).caption, "2 in review · 1 closed");
     assert.deepEqual(values(summary.partners), { assigned: 2, submitted: 2 });
     assert.equal(data(summary.partners).total, 2, "active partners");
     assert.deepEqual(data(summary.partners).comingSoon, ["CVs sent to partners", "partner feedback"]);
@@ -175,13 +187,15 @@ test("admin: every card with the exact count of each figure; held players, other
     assert.deepEqual(values(summary.opportunities), { review: 2, closed: 1 });
     assert.equal(data(summary.opportunities).total, 2, "open opportunities");
     const pathway = data(summary.pathway);
-    assert.deepEqual(pathway.bars.map(bar => [bar.label, bar.value, bar.href]), [["Being presented", 2, "/players"], ["In discussions", 1, "/players"], ["Offer stage", 0, "/players"], ["Signed", 1, "/players"]]);
+    assert.deepEqual(pathway.bars.map(bar => [bar.label, bar.value, bar.href]), [["Presented", 2, "/players"], ["In talks", 1, "/players"], ["Offer", 0, "/players"], ["Signed", 1, "/players"]], "issue #390: the Dashboard's short names");
     assert.deepEqual(pathway.comingSoon, ["Profile live"]);
     const activity = data(summary.activity);
     assert.deepEqual(activity.metrics.map(metric => [metric.key, metric.current, metric.previous, metric.change]), [
       ["posted", 2, 3, { value: "33%", direction: "down" }], ["requests", 1, 1, { value: "No change", direction: "neutral" }], ["stages", 2, 1, { value: "100%", direction: "up" }],
     ]);
     assert.deepEqual([activity.from, activity.to], ["2026-11-01", "2026-11-30"]);
+    assert.equal(activity.range, "Last 30 days");
+    assert.deepEqual(activity.metrics.map(metric => [metric.label, metric.noun]), [["Opportunities", "opportunities posted"], ["Requests", "player requests"], ["Stage changes", "stage changes"]]);
     assert.deepEqual(activity.metrics.map(metric => metric.href), ["/opportunities", "/activity?type=opportunities&from=2026-11-01&to=2026-11-30", "/activity?type=status&from=2026-11-01&to=2026-11-30"]);
   } finally { await proxy.dispose(); }
 });
@@ -249,7 +263,8 @@ test("Needs Attention shows at most 10 rows and an empty list has no View all", 
     const summary = await load(empty.database, ADMIN);
     assert.deepEqual(data(summary.attention), { rows: [], viewAll: null, failedSources: [] });
     assert.deepEqual(values(summary.assets), { cvs: 0, videos: 0, editing: 0, broken: 0, clips: 0 });
-    assert.equal(data(summary.assets).caption, "Nothing waiting");
+    assert.equal(data(summary.assets).caption, "For review", "issue #390: the total's label, zero included");
+    assert.equal(data(summary.requests).caption, "None waiting");
     assert.deepEqual(data(summary.activity).metrics.map(metric => metric.change), [{ value: "No change", direction: "neutral" }, { value: "No change", direction: "neutral" }, { value: "No change", direction: "neutral" }]);
   } finally { await empty.proxy.dispose(); }
 });
@@ -258,12 +273,12 @@ test("roles: Creatives, Recruitment, a highlight editor, funds review and the re
   const { proxy, database } = await world();
   try {
     const creative = await load(database, CREATIVE);
-    assert.deepEqual(states(creative), { paymentTasks: "hidden", players: "hidden", assets: "data", requests: "hidden", partners: "hidden", messages: "data", opportunities: "hidden", pathway: "hidden", activity: "hidden", attention: "hidden" });
+    assert.deepEqual(states(creative), { paymentTasks: "locked", players: "hidden", assets: "data", requests: "hidden", partners: "hidden", messages: "data", opportunities: "hidden", pathway: "hidden", activity: "hidden", attention: "hidden" });
     assert.deepEqual(values(creative.assets), { cvs: 3, clips: 2 });
     assert.deepEqual(values(creative.messages), { unread: 2 }, "the inbox; Creatives have no notifications bell");
 
     const recruiter = await load(database, RECRUITER);
-    assert.deepEqual(states(recruiter), { paymentTasks: "hidden", players: "hidden", assets: "hidden", requests: "data", partners: "hidden", messages: "data", opportunities: "data", pathway: "data", activity: "data", attention: "data" });
+    assert.deepEqual(states(recruiter), { paymentTasks: "locked", players: "hidden", assets: "hidden", requests: "data", partners: "hidden", messages: "data", opportunities: "data", pathway: "data", activity: "data", attention: "data" });
     assert.ok(data(recruiter.pathway).bars.every(bar => bar.href === null), "no link to /players without players.list");
     assert.deepEqual(data(recruiter.activity).metrics.map(metric => metric.key), ["posted"], "activity.view is admin only");
     assert.deepEqual(data(recruiter.attention).rows.map(row => row.kind), ["checkin"], "check-ins only");
@@ -272,15 +287,17 @@ test("roles: Creatives, Recruitment, a highlight editor, funds review and the re
     const editor = await load(database, EDITOR);
     assert.deepEqual(values(editor.assets), { editing: 3 }, "only the editing figure, without the held player's video");
     assert.equal(data(editor.assets).href, "/video/editing");
-    for (const key of ["requests", "partners", "opportunities", "pathway", "activity", "attention", "players", "paymentTasks"] as const) assert.equal(editor[key].state, "hidden", key);
+    for (const key of ["requests", "partners", "opportunities", "pathway", "activity", "attention", "players"] as const) assert.equal(editor[key].state, "hidden", key);
+    assert.deepEqual(editor.paymentTasks, { state: "locked" }, "issue #390: every active staff member without funds review sees the card locked");
 
     const plain = await load(database, PLAIN_ADMIN);
-    assert.equal(plain.paymentTasks.state, "hidden", "an admin who is not a funds reviewer");
+    assert.deepEqual(plain.paymentTasks, { state: "locked" }, "an admin who is not a funds reviewer: locked, with no data");
     assert.ok(!data(plain.attention).rows.some(row => row.kind === "payment_task" || row.kind === "due_date" || row.kind === "approval"), "no funds or approval rows");
     const funds = data((await load(database, ADMIN)).attention).rows.map(row => row.kind);
     assert.ok(funds.includes("payment_task") && funds.includes("due_date"), "the funds reviewer gets payment-task and due-date rows");
     const flagged = await load(database, STAFF_FLAGGED);
-    assert.equal(flagged.paymentTasks.state, "hidden", "the funds reviewer flag on a non-admin grants nothing");
+    assert.deepEqual(flagged.paymentTasks, { state: "locked" }, "the funds reviewer flag on a non-admin grants nothing");
+    assert.equal((await load(database, { ...PLAIN_ADMIN, status: "disabled" })).paymentTasks.state, "hidden", "a disabled account is not told about the card");
     assert.equal(flagged.attention.state, "hidden");
 
     assert.equal(dashboardRedirect({ role: "closer" }), "/closers");
@@ -288,6 +305,42 @@ test("roles: Creatives, Recruitment, a highlight editor, funds review and the re
     assert.equal(dashboardRedirect({ role: "partner" }), "/partner");
     for (const user of [ADMIN, CREATIVE, RECRUITER, EDITOR]) assert.equal(dashboardRedirect(user), null);
     assert.match(readFileSync("src/app/(app)/layout.tsx", "utf8"), /if \(can\(current\.user, "partner\.self"\)\) redirect\("\/partner"\);/, "the layout sends partners to /partner before the page");
+  } finally { await proxy.dispose(); }
+});
+
+// tsx compiles the design-system sources with the classic JSX runtime, which looks up a global React.
+Object.assign(globalThis, { React });
+/** The page's markup without the icons (their path data is full of digits), so a number can be looked for in the text and in every attribute. */
+const pageMarkup = (summary: DashboardSummary) => renderToStaticMarkup(createElement(StaffDashboard, { summary, onboard: true })).replace(/<svg[\s\S]*?<\/svg>/g, "");
+
+test("issue #390: a non-reviewer gets Payment tasks locked with no data: no payment-task or due-date query runs, and neither the page nor its props hold the count", async () => {
+  const { proxy, database } = await world();
+  try {
+    // 37 open tasks: a number no other figure of the seed has.
+    for (let index = 0; index < 35; index++) await run(database, "INSERT INTO payment_tasks (id, kind, status, created_at) VALUES (?, 'unmatched', 'open', ?)", `leak${index}`, dayAgo(3));
+    const reviewer = await load(database, ADMIN);
+    assert.equal(data(reviewer.paymentTasks), 37, "the funds reviewer sees the count");
+    assert.match(pageMarkup(reviewer), /<p class="dash-stat__value">37<span class="sr-only">\. Open payment tasks<\/span><\/p>/, "the check below can find the number");
+
+    for (const who of [PLAIN_ADMIN, CREATIVE, RECRUITER, EDITOR, STAFF_FLAGGED]) {
+      const spy = spied(database);
+      const sqls: string[] = [];
+      const recorded = new Proxy(spy.database, { get(target, key) {
+        if (key === "prepare") return (sql: string) => { sqls.push(sql); return target.prepare(sql); };
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      } });
+      const summary = await load(recorded, who);
+      assert.deepEqual(summary.paymentTasks, { state: "locked" }, `${who.id}: the state carries nothing`);
+      assert.deepEqual(sqls.filter(sql => /payment_tasks|due_date_requests/.test(sql)), [], `${who.id}: no payment-task or due-date query`);
+      if (summary.attention.state === "data") assert.ok(!summary.attention.data.rows.some(row => row.kind === "payment_task" || row.kind === "due_date"), `${who.id}: no funds rows`);
+      // What the server component holds and renders: the summary is the only input of the page (no client component takes it), so the RSC payload holds no more than these two.
+      assert.equal(JSON.stringify(summary.paymentTasks), '{"state":"locked"}');
+      const markup = pageMarkup(summary);
+      assert.doesNotMatch(markup, /\b37\b/, `${who.id}: the count is nowhere in the HTML, text or attributes`);
+      assert.match(markup, /<article class="dash-stat is-locked" aria-label="Payment tasks, for funds reviewers only">/, `${who.id}: the locked card`);
+      assert.doesNotMatch(markup, /href="\/payment-tasks"/, `${who.id}: no link to the list`);
+    }
   } finally { await proxy.dispose(); }
 });
 
