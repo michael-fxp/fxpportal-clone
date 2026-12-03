@@ -33,6 +33,8 @@ import { playerUnread, staffUnread } from "@/server/messages";
 import { can } from "@/lib/permissions";
 import { appEnvironment } from "@/server/environment";
 import { readGhlSync } from "@/server/ghl-sync";
+import { upgradePrompt } from "@/server/upgrade-offers";
+import { UpgradeOfferPrompt } from "@/components/upgrade-offer-prompt";
 
 export const dynamic = "force-dynamic";
 
@@ -78,12 +80,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const previews = home && screen && deps ? portalPreviewBodies(portalPreviews(home, screen, PREVIEW_PAY_HREF, { zone: deps.zone, nowMs: Date.now() }), user.id) : undefined;
   const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} previews={previews} /> : payment
     : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : children;
+  // Issue #363: a One Window member's Two Window upgrade offer, for 3 days from the delivery of the final video: a banner with a countdown, and a pop-up once (never while a gate
+  // holds the pages: `locked`). A failure shows nothing.
+  const upgrade = !locked && can(user, "player.self") ? await upgradePrompt(await db(), user.id, Date.now()) : null;
+  const page = upgrade ? <><UpgradeOfferPrompt price={upgrade.price} closesAt={upgrade.closesAt} popup={upgrade.popup} />{body}</> : body;
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
   // Issue #181: the contacts card is part of the player frame, so it shows on every player screen, before payment (the gate) and after. Issue #364: the closer before funds are
   // confirmed, the onboarding email after. A failure only hides it.
   if (usesPlayerShell(user.role)) {
     const contacts = await ownContacts(await db(), user).catch(() => { console.error(JSON.stringify({ event: "player_contacts_failed" })); return null; });
-    return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{body}</PlayerPortalShell>;
+    return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{page}</PlayerPortalShell>;
   }
   // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL. A failed read shows no tag (it counts as off).
   const ghlSync = (await appEnvironment()) === "staging" ? await (async () => (await readGhlSync(await db(), Date.now())).state)().catch(() => ({ on: false as const })) : undefined;

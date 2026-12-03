@@ -8,7 +8,7 @@ import type { Mail } from "@/lib/approval-notice";
 import type { AppEnvironment } from "@/lib/version";
 import {
   BANK_CURRENCIES, DEFAULT_REVOLUT_TAG, PAYMENT_ONLY, PLAN_STATUSES, REVOLUT_TAG_SETTING, TERMS_PATH, bankDetailsSchema, cardLinkPriceMinor, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
-  fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, longDate, methodLabel, moneyMinor, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
+  fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, longDate, methodLabel, moneyMinor, receivedInLabel, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
   publicCode, quoteMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, revolutTagOk, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
@@ -1070,6 +1070,11 @@ export type PaymentScreen = {
   second: { amount: string; dueText: string; banks: BankBlock[]; canUpload: boolean; uploaded: boolean; recorded: boolean; rejection: string | null; stillDue: string | null;
     /** Issue #174: "Second payment", or "Instalment 3 of 4" in a Custom plan. */ title: string;
     /**
+     * Issue #363 (R2 §5.2, split to full after the first payment): the rest of the plan, payable now with the same reference and bank details ("Pay your balance now"), while
+     * the last part is open and no proof waits. Null otherwise (a Custom plan's earlier instalments are paid one by one).
+     */
+    balance: string | null;
+    /**
      * Issue #186: overdue from the day after its due date until it is recorded in full (`secondPaymentOverdue`); "Need a different date?" (`canRequestDate`: a plain split, not
      * recorded in full, no request open) and the latest request with its answer.
      */
@@ -1215,6 +1220,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
       amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate),
       banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)], fixed }),
       canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
+      balance: second.seq === second.of && second.canUpload ? euro(Math.max(second.amountMinor - second.recordedMinor, 0)) : null,
       stillDue: second.recordedMinor > 0 && !second.recordedAt && requested.has(`${second.seq}:${second.recordedMinor}`) ? euro(second.amountMinor - second.recordedMinor) : null, title: instalmentTitle(second),
       overdue: secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today),
       canRequestDate: !second.recordedAt && !schedule && !!second.dueOn && dateRequest?.status !== "open", dateRequest, dateMin: addDays(today, 1),
@@ -1546,7 +1552,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   const [{ results: payments }, { results: events }, card, flags, second, assets, invoicing, { results: links }, settings] = await Promise.all([
     database.prepare("SELECT * FROM plan_payments WHERE submission_id = ? ORDER BY seq, created_at").bind(id).all<{ id: string; seq: number; file_type: string | null; file_size: number | null; uploaded_at: string | null; checked_at: string | null;
       rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null;
-      voided_at: string | null; void_reason: string | null; currency: string | null; received_minor: number | null; paid_rate: string | null; declared_currency: string | null; declared_amount_minor: number | null }>(),
+      voided_at: string | null; void_reason: string | null; currency: string | null; received_minor: number | null; paid_rate: string | null; declared_currency: string | null; declared_amount_minor: number | null; received_in?: string | null }>(),
     database.prepare(`SELECT at, kind, detail_json FROM plan_events WHERE submission_id = ? AND kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY at, rowid`).bind(id).all<{ at: string; kind: string; detail_json: string }>(),
     database.prepare("SELECT * FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<CardRow>(),
     database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ overdue_flag_at: string | null; overdue_cleared_at: string | null }>(),
@@ -1595,7 +1601,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     payer: { name: plan.payer_name, email: plan.payer_email, whatsapp: plan.payer_whatsapp, separate: payerIsSeparate(plan) },
     activatedAt: plan.activated_at, termsAcceptedAt: plan.terms_accepted_at, termsVersion: plan.terms_version, fundsReceivedAt: plan.funds_received_at,
     payments: payments.map(row => ({ id: row.id, seq: row.seq, fileType: row.file_type, fileSize: row.file_size, uploadedAt: row.uploaded_at, checkedAt: row.checked_at, rejectedAt: row.rejected_at, rejectReason: row.reject_reason,
-      method: row.method, methodLabel: methodLabel(row.method), amount: row.amount_minor ? euro(row.amount_minor) : null, amountMinor: row.amount_minor, receivedOn: row.received_on, shopifyOrder: row.shopify_order, recordedAt: row.recorded_at,
+      method: row.method, methodLabel: `${methodLabel(row.method)}${row.received_in ? ` (${receivedInLabel(row.received_in)})` : ""}`, amount: row.amount_minor ? euro(row.amount_minor) : null, amountMinor: row.amount_minor, receivedOn: row.received_on, shopifyOrder: row.shopify_order, recordedAt: row.recorded_at,
       voidedAt: row.voided_at, voidReason: row.void_reason,
       declaredCurrency: row.declared_currency, declared: row.declared_currency && row.declared_amount_minor !== null ? moneyMinor(row.declared_amount_minor, row.declared_currency) : null,
       receivedCurrency: row.currency && row.currency !== "EUR" && row.received_minor ? row.currency : null,
@@ -1905,6 +1911,9 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       // QA F3: the effective tolerance (never more than half the amount due), and €0 or less is never accepted.
       const tolerance = effectiveTolerance(await readTolerance(database), due), accepted = toleranceAccepts(total, due, tolerance), variance = total - due;
       const task = body.method !== "bank_transfer" ? null : !accepted ? "short_payment" : variance > tolerance ? "over_payment" : null;
+      // Issue #363 (R2 §5.1): money in another currency that landed in Revolut is not converted by the portal: a convert task opens at once (the EUR value counted is the locked
+      // rate's). Entering the EUR amount on it records no second payment (payment-tasks.ts).
+      const receivedIn = body.method === "bank_transfer" ? body.receivedIn ?? null : null, revolutConvert = receivedIn === "revolut" && currency !== "EUR";
       const source = options.source ?? "staff", depositId = options.depositId ?? null;
       // The claim: the state this page read (the waiting proof unrecorded, or no proof waiting) and the status. Review round 3, item 4: in both cases the recorded total must be
       // the one this page read, so a part voided (or recorded) in between makes this a 409 instead of a total computed on stale numbers.
@@ -1916,12 +1925,13 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
         claimEvent(eventId, "payment_recorded", { paymentId, seq, method: body.method, amount: euro(eurAmount), receivedOn: body.receivedOn, ...(shopify ? { shopifyOrder: shopify } : {}),
           currency, received: moneyMinor(receivedMinor, currency), ...(quote !== undefined ? { quote: moneyMinor(quote, currency) } : {}), ...(paidRate ? { rate: paidRate } : {}),
           ...(shortBy ? { shortOfQuote: moneyMinor(shortBy, currency) } : {}), totalRecorded: euro(total), ...(covered ? {} : { stillDue: euro(due - total) }),
-          ...(source !== "staff" ? { source } : {}), ...(depositId ? { depositId } : {}) }, unchanged, [id, plan.status, ...(pending ? [paymentId] : [id]), id, before]),
+          ...(source !== "staff" ? { source } : {}), ...(depositId ? { depositId } : {}), ...(receivedIn ? { receivedIn } : {}) }, unchanged, [id, plan.status, ...(pending ? [paymentId] : [id]), id, before]),
         pending
           ? database.prepare(`UPDATE plan_payments SET method = ?, amount_minor = ?, currency = ?, received_minor = ?, paid_rate = ?, received_on = ?, shopify_order = ?, recorded_at = ?, recorded_by = ?, checked_at = COALESCE(checked_at, ?), checked_by = COALESCE(checked_by, ?),
-              source = ?, deposit_id = ? WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL AND ${claimed}`).bind(body.method, eurAmount, currency, receivedMinor, paidRate, body.receivedOn, shopify, at, actor, at, actor, source, depositId, paymentId, eventId)
-          : database.prepare(`INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, currency, received_minor, paid_rate, received_on, shopify_order, recorded_at, recorded_by, checked_at, checked_by, created_at, source, deposit_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${claimed}`)
-            .bind(paymentId, id, seq, body.method, eurAmount, currency, receivedMinor, paidRate, body.receivedOn, shopify, at, actor, at, actor, at, source, depositId, eventId),
+              source = ?, deposit_id = ?, received_in = ? WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL AND ${claimed}`).bind(body.method, eurAmount, currency, receivedMinor, paidRate, body.receivedOn, shopify, at, actor, at, actor, source, depositId, receivedIn, paymentId, eventId)
+          : database.prepare(`INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, currency, received_minor, paid_rate, received_on, shopify_order, recorded_at, recorded_by, checked_at, checked_by, created_at, source, deposit_id, received_in) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${claimed}`)
+            .bind(paymentId, id, seq, body.method, eurAmount, currency, receivedMinor, paidRate, body.receivedOn, shopify, at, actor, at, actor, at, source, depositId, receivedIn, eventId),
+        ...(revolutConvert ? revolutConvertStatements(database, { submissionId: id, seq, paymentId, currency, amountMinor: receivedMinor, eurMinor: eurAmount, dueMinor: due, at, actor }, eventId) : []),
         // Issue #344: Airwallex money with no proof moves the player to Proof uploaded (their reminders stop as after an upload).
         ...(fromAwaiting ? [database.prepare(`UPDATE onboarding_submissions SET status = 'proof_uploaded', version = version + 1, updated_at = ? WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2 AND ${claimed}`).bind(at, id, eventId)] : []),
         // Issue #344: a later instalment within the tolerance either way is paid in full now (logged as FX variance); its shortfall becomes the allowance, so every "recorded in full"
@@ -2078,6 +2088,25 @@ export function taskStatement(database: D1Database, task: { kind: PaymentTaskKin
       ON CONFLICT(kind, submission_id, seq) WHERE status = 'open' AND submission_id IS NOT NULL AND deposit_id IS NULL
       DO UPDATE SET payment_id = excluded.payment_id, currency = excluded.currency, amount_minor = excluded.amount_minor, eur_minor = excluded.eur_minor, due_minor = excluded.due_minor`)
     .bind(crypto.randomUUID(), task.kind, task.submissionId, task.seq, null, task.paymentId ?? null, task.currency, task.amountMinor, task.eurMinor, task.dueMinor, task.at, eventId);
+}
+
+/**
+ * Issue #363 (R2 §5.1, decision Q1): a convert task for money in another currency that staff recorded as landed in Revolut, after the claim `eventId`. One open convert task per
+ * instalment: a second Revolut part in the same currency adds to it. `eur_minor` is the EUR value counted at the locked rate; the task asks for the EUR amount Revolut gave.
+ */
+function revolutConvertStatements(database: D1Database, task: { submissionId: string; seq: number; paymentId: string; currency: string; amountMinor: number; eurMinor: number; dueMinor: number; at: string; actor: string }, eventId: string) {
+  const claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
+  return [
+    database.prepare(`INSERT INTO payment_tasks(id, kind, submission_id, seq, deposit_id, payment_id, currency, amount_minor, eur_minor, due_minor, status, created_at)
+        SELECT ?,'convert',?,?,NULL,?,?,?,?,?,'open',? WHERE ${claimed}
+        ON CONFLICT(kind, submission_id, seq) WHERE status = 'open' AND submission_id IS NOT NULL AND deposit_id IS NULL
+        DO UPDATE SET payment_id = excluded.payment_id, amount_minor = payment_tasks.amount_minor + excluded.amount_minor, eur_minor = payment_tasks.eur_minor + excluded.eur_minor
+        WHERE payment_tasks.currency = excluded.currency`)
+      .bind(crypto.randomUUID(), task.submissionId, task.seq, task.paymentId, task.currency, task.amountMinor, task.eurMinor, task.dueMinor, task.at, eventId),
+    database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'payment_task_opened',?,? WHERE ${claimed}`)
+      .bind(crypto.randomUUID(), task.submissionId, task.at, task.actor, JSON.stringify({ task: "convert", seq: task.seq, receivedIn: "revolut", received: moneyMinor(task.amountMinor, task.currency),
+        summary: `${moneyMinor(task.amountMinor, task.currency)} landed in Revolut. Convert task open: convert it, then enter the EUR amount.` }), eventId),
+  ];
 }
 
 type DueDateBody = Extract<PlanActionBody, { action: "approve_due_date" | "decline_due_date" }>;

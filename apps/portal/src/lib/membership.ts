@@ -1,4 +1,4 @@
-import { comebackMinor } from "./package-upgrade";
+import { upgradeMinor } from "./package-upgrade";
 import { laterWindow, windowLabel } from "./pathway";
 import { euro, packageLabel } from "./payment-plan";
 import { playerDate } from "./dates";
@@ -28,8 +28,8 @@ export const MEMBERSHIP_COPY = {
   upgradeTitle: "Upgrade to Two Window",
   offerTitle: "Add window 2",
   upgradeLine: "Add window 2 to your program: the same team, a window 1 debrief and a guaranteed opportunity in your next window.",
-  /** The comeback price is still waiting on the owner (#222), so the card says so. */
-  priceNote: "Price to be confirmed. Nothing is charged now: your closer contacts you to confirm the price and the next steps.",
+  /** Issue #363: the price is the difference between the Two Window and the One Window price on the player's own list; nothing is charged by the request itself. */
+  priceNote: "Nothing is charged now: your closer contacts you about the payment and the next steps.",
   upgradeButton: "Request the upgrade",
   requestSent: "Request sent",
   requestSentLine: "Your closer will contact you about the upgrade.",
@@ -38,19 +38,35 @@ export const MEMBERSHIP_COPY = {
   offerEnds: "Offer ends",
 } as const;
 
+/** Issue #363 (R2 §5.2): the upgrade pop-up and banner while the 3-day offer is open. */
+export const UPGRADE_PROMPT_COPY = {
+  label: "Two Window upgrade offer",
+  title: (price: string) => `Upgrade to Two Window for ${price}`,
+  line: "Your highlight video is done. Add window 2 to your program: the same team, a window 1 debrief and a guaranteed opportunity in your next window. This offer is open for 3 days only.",
+  countdown: "Offer ends in",
+  ended: "Offer ended",
+  button: "See the upgrade",
+  later: "Not now",
+  href: "/player/membership",
+  /** Where the pop-up claims its one sight. */
+  seenPath: "/api/player/membership/offer-seen",
+} as const;
+
 /** The upgrade request answers (the same text on the page and from the server). */
 export const UPGRADE_REQUEST_MESSAGES = {
   notMember: "Your membership is not active yet.",
   notOneWindow: "The upgrade is for One Window members.",
+  /** Issue #363: the offer is open for 3 days from the delivery of the final highlight video; after that the request is refused. */
+  closed: "The upgrade offer is not open. Contact your closer.",
   noPrice: "The upgrade is not available for your plan. Contact your closer.",
 } as const;
 
 /**
- * The comeback price: the one place it is worked out (decision: #222 open decision, Jaden). Until the owner sets it, the plan's frozen One Window price (`plan_pathway.one_window_minor`,
- * EUR cents), as `comebackMinor` in lib/package-upgrade.ts. Null (no card) when the plan has no frozen price.
+ * Issue #363 (R2 §5.2, decision Q4): the upgrade price, the one place it is worked out: the Two Window price minus the One Window price frozen on the player's own plan
+ * (`plan_pathway`, EUR cents), for example €2,500 - €1,600 = €900. Null (no offer) when the plan has no frozen prices or Two Window is not dearer.
  */
-export const membershipUpgradePrice = (oneWindowMinor: number | null | undefined): number | null =>
-  oneWindowMinor && oneWindowMinor > 0 ? comebackMinor(oneWindowMinor) : null;
+export const membershipUpgradePrice = (oneWindowMinor: number | null | undefined, twoWindowMinor: number | null | undefined): number | null =>
+  oneWindowMinor && twoWindowMinor && oneWindowMinor > 0 && twoWindowMinor > oneWindowMinor ? upgradeMinor(oneWindowMinor, twoWindowMinor) : null;
 export const UPGRADE_CURRENCY = "EUR";
 
 /** The facts the page reads from the player's own plan. */
@@ -63,6 +79,8 @@ export type MembershipFacts = {
   /** plan_pathway (NULL on a plan made before #223): the windows then come from `windows`, the letter's line. */
   window1: string | null; window2Months: number | null; windows: string;
   oneWindowMinor: number | null;
+  /** Issue #363: the frozen Two Window price (the upgrade is the difference). */
+  twoWindowMinor?: number | null;
   /** Split facts: `split` false for a plan paid in one go (or a split paid in full). */
   split: boolean;
   /** How many parts the plan has (2 for a plain split) and how many are recorded in full. */
@@ -75,6 +93,8 @@ export type MembershipFacts = {
   upgradeRequestedAt: string | null;
   /** Issue #337: the close time of the upgrade offer (migration 0083) while it is open, else null or absent. */
   upgradeOfferClosesAt?: string | null;
+  /** Issue #363: the price frozen on the open offer, when there is one. */
+  upgradeOfferPriceMinor?: number | null;
 };
 
 export type MembershipView = {
@@ -82,7 +102,7 @@ export type MembershipView = {
   program: { label: string; window1: string; window2: string | null };
   investment: { label: string; next: string | null };
   invoices: { paymentId: string; label: string; date: string | null; href: string }[];
-  upgrade: { price: string; requested: boolean; requestedOn: string | null; offerEndsOn?: string } | null;
+  upgrade: { price: string; requested: boolean; requestedOn: string | null; offerEndsOn?: string; /** Issue #363: the offer's close time (ISO) for the countdown. */ closesAt?: string } | null;
 };
 
 export const isOneWindow = (pkg: string) => pkg === "one_window";
@@ -108,7 +128,9 @@ export const invoiceLabel = (invoice: { number: string | null; seq: number }, pa
 export const invoiceHref = (paymentId: string) => `/api/player/invoices/${encodeURIComponent(paymentId)}`;
 
 export function membershipView(facts: MembershipFacts): MembershipView {
-  const price = isOneWindow(facts.package) ? membershipUpgradePrice(facts.oneWindowMinor) : null;
+  // Issue #363: the upgrade shows only while its 3-day offer is open (or once requested, as "Request sent"), at the offer's frozen price.
+  const price = isOneWindow(facts.package) ? facts.upgradeOfferPriceMinor ?? membershipUpgradePrice(facts.oneWindowMinor, facts.twoWindowMinor) : null;
+  const open = !!facts.upgradeOfferClosesAt && !facts.upgradeRequestedAt;
   return {
     name: facts.name,
     memberNumber: facts.reference,
@@ -121,11 +143,11 @@ export function membershipView(facts: MembershipFacts): MembershipView {
       date: invoice.issuedAt ? playerDate(invoice.issuedAt, facts.zone ?? undefined) : null,
       href: invoiceHref(invoice.paymentId),
     })),
-    upgrade: price === null ? null : {
+    upgrade: price === null || (!open && !facts.upgradeRequestedAt) ? null : {
       price: euro(price), requested: !!facts.upgradeRequestedAt,
       requestedOn: facts.upgradeRequestedAt ? playerDate(facts.upgradeRequestedAt, facts.zone ?? undefined) : null,
-      // Issue #337: "Offer ends" only while the offer is open and no request was sent; the request itself stays possible after it closes.
-      ...(facts.upgradeOfferClosesAt && !facts.upgradeRequestedAt ? { offerEndsOn: playerDate(facts.upgradeOfferClosesAt, facts.zone ?? undefined) } : {}),
+      // Issue #337: "Offer ends" only while the offer is open and no request was sent. Issue #363: after it closes the card and the request are gone.
+      ...(open ? { offerEndsOn: playerDate(facts.upgradeOfferClosesAt!, facts.zone ?? undefined), closesAt: facts.upgradeOfferClosesAt! } : {}),
     },
   };
 }

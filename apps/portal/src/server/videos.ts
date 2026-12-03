@@ -9,7 +9,7 @@ import { notifyVideoMove } from "./notifications";
 import { videoWithdrawable } from "@/lib/withdrawals";
 import { deletedKeys, notDeletedSql } from "./deleted-keys";
 import type { PlayerMailDeps } from "./player-event-mail";
-import { upgradeOfferOnReview } from "./upgrade-offers";
+import { upgradeOfferOnDelivery } from "./upgrade-offers";
 import { footageReceivedMails, videoReadyMails } from "./video-mails";
 
 /**
@@ -230,7 +230,7 @@ export async function assignEditor(database: D1Database, id: string, actor: Vide
 
 /**
  * Step 5a: an admin passes the video to the player, which restarts the 3-day clock, or returns it to the editor with a note. Issue #337: a pass sends email 22 (every pass, keyed
- * by this move's event) and, on the video's first pass for a One Window plan, stores and sends the Two Window upgrade offer (email 23).
+ * by this move's event). Issue #363: the Two Window upgrade offer (email 23) opens on delivery (`decidePlayerVideo`), no longer here.
  */
 export async function finalCheck(database: D1Database, id: string, actor: VideoActor, input: { decision: "pass" } | { decision: "return"; note: string }, now = new Date().toISOString(), mail?: PlayerMailDeps) {
   const action = input.decision === "pass" ? "pass_check" : "return_check";
@@ -245,7 +245,6 @@ export async function finalCheck(database: D1Database, id: string, actor: VideoA
   await notifyVideoMove(database, id, move.status, actor, now);
   if (move.status === "player_review" && state.ghl_contact_id) {
     await videoReadyMails(database, mail, { videoId: id, eventId, contactId: state.ghl_contact_id, revisionCount: state.revision_count, passedAt: now });
-    await upgradeOfferOnReview(database, mail, { videoId: id, eventId, contactId: state.ghl_contact_id });
   }
 }
 
@@ -411,10 +410,10 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
   await footageReceivedMails(database, mail, { contactId: player.contactId, accountId: actor.id, videoId: row.id, clips: input.clips });
 }
 
-/** Steps 6 to 9 and 6 to 7. The limit of 3 is in `nextStatus`; the UPDATE repeats the status and the count it read, so a double click cannot pass it. The note goes to the editor through the event log. */
+/** Steps 6 to 9 and 6 to 7 (issue #363: 6 to 9 opens the upgrade offer). The limit of 3 is in `nextStatus`; the UPDATE repeats the status and the count it read, so a double click cannot pass it. The note goes to the editor through the event log. */
 /** Clips added with a revision request (plan 0096) are inserted in the same batch, only while the video is in `player_review`, before the guarded UPDATE, so a stale request stores nothing. */
 export type StoredDecision = { decision: "approve" } | { decision: "revise"; note: string; clips?: (VideoClip & { fileKey: string | null })[] };
-export async function decidePlayerVideo(database: D1Database, contactId: string, actor: VideoActor, input: StoredDecision | VideoDecision, now = new Date().toISOString()) {
+export async function decidePlayerVideo(database: D1Database, contactId: string, actor: VideoActor, input: StoredDecision | VideoDecision, now = new Date().toISOString(), mail?: PlayerMailDeps) {
   const row = await ownRow(database, contactId);
   if (!row) throw new VideoError("Video not found.", 404);
   const { move } = checked(row, input.decision === "approve" ? "approve" : "request_revision", actor);
@@ -435,6 +434,8 @@ export async function decidePlayerVideo(database: D1Database, contactId: string,
       : database.prepare("UPDATE player_videos SET status = ?, revision_count = ?, updated_at = ? WHERE id = ? AND status = ? AND revision_count = ?").bind(move.status, move.revisionCount, now, row.id, row.status, row.revision_count),
   ]);
   await notifyVideoMove(database, row.id, move.status, actor, now, clips.length);
+  // Issue #363 (R2 §5.2, decision Q3): the final video is delivered (approved, `done`), so a One Window plan gets its 3-day Two Window upgrade offer (email 23), once.
+  if (move.status === "done") await upgradeOfferOnDelivery(database, mail, { videoId: row.id, eventId, contactId });
 }
 
 /** The moves a video made to reach a status, in order, for the seed: [from, to, by the editor?, note]. A seeded revision is the first one. */

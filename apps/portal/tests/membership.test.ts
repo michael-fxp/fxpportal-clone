@@ -40,8 +40,13 @@ async function seeded(states: SeedState[]) {
 
 const FACTS: MembershipFacts = {
   name: "Pay Funds", reference: "FXP-QAFUND", fundsReceivedAt: "2026-11-22T10:00:00.000Z", zone: "UTC", package: "one_window", window1: "2027-01", window2Months: 6, windows: "January 2027",
-  oneWindowMinor: 160000, split: false, parts: 1, paidParts: 1, next: null, invoices: [], upgradeRequestedAt: null,
+  oneWindowMinor: 160000, twoWindowMinor: 250000, split: false, parts: 1, paidParts: 1, next: null, invoices: [], upgradeRequestedAt: null,
+  // Issue #363: the 3-day offer is open (it opened when the final video was delivered).
+  upgradeOfferClosesAt: "2026-11-27T10:00:00.000Z",
 };
+/** Issue #363: an open upgrade offer on a plan (Two Window minus One Window: €900), closing 2 days after the test clock. */
+const openOffer = (database: D1Database, state: SeedState, priceMinor = 90000) => database.prepare("INSERT INTO upgrade_offers(submission_id, video_id, opened_at, closes_at, price_minor, currency) VALUES (?, 'v-1', ?, '2026-11-27T10:00:00.000Z', ?, 'EUR')")
+  .bind(seedSubmissionId(state), AT, priceMinor).run();
 
 test("the investment state: paid in full, part 1 of 2 paid with the next amount and date, all parts paid", () => {
   assert.deepEqual(investmentState(FACTS), { label: "Paid in full", next: null });
@@ -58,21 +63,26 @@ test("the program block: One Window shows window 1; Two Window adds window 2 (wi
   assert.deepEqual(programBlock({ ...FACTS, window1: null, window2Months: null, windows: "Winter 2027" }), { label: "One Window", window1: "Winter 2027", window2: null });
 });
 
-test("the member card view: member number is the payment reference, since the funds date; the upgrade card only for One Window with a frozen price", () => {
+test("the member card view: member number is the payment reference, since the funds date; the upgrade card only for One Window with frozen prices and an open offer", () => {
   const view = membershipView(FACTS);
   assert.deepEqual([view.memberNumber, view.memberSince, view.name], ["FXP-QAFUND", "22/11/2026", "Pay Funds"]);
-  assert.deepEqual(view.upgrade, { price: "€1,600.00", requested: false, requestedOn: null }, "the comeback price defaults to the frozen One Window price");
-  assert.equal(membershipUpgradePrice(160000), 160000);
-  assert.equal(membershipUpgradePrice(null), null);
+  assert.deepEqual(view.upgrade, { price: "€900.00", requested: false, requestedOn: null, offerEndsOn: "27/11/2026", closesAt: "2026-11-27T10:00:00.000Z" }, "issue #363: Two Window minus One Window");
+  assert.equal(membershipUpgradePrice(160000, 250000), 90000);
+  assert.equal(membershipUpgradePrice(null, 250000), null);
+  assert.equal(membershipUpgradePrice(160000, null), null);
+  assert.equal(membershipUpgradePrice(160000, 160000), null, "Two Window not dearer: no upgrade");
+  assert.equal(membershipView({ ...FACTS, upgradeOfferClosesAt: null }).upgrade, null, "issue #363: no open offer (not delivered yet, or day 4): no card");
+  assert.equal(membershipView({ ...FACTS, upgradeOfferPriceMinor: 85000 }).upgrade?.price, "€850.00", "the offer's frozen price wins");
   assert.equal(membershipView({ ...FACTS, package: "two_window" }).upgrade, null, "Two Window members get no upgrade card");
   assert.equal(membershipView({ ...FACTS, oneWindowMinor: null }).upgrade, null, "no frozen price, no card");
-  assert.deepEqual(membershipView({ ...FACTS, upgradeRequestedAt: "2026-11-24T09:00:00.000Z" }).upgrade, { price: "€1,600.00", requested: true, requestedOn: "24/11/2026" });
+  assert.deepEqual(membershipView({ ...FACTS, upgradeRequestedAt: "2026-11-24T09:00:00.000Z" }).upgrade, { price: "€900.00", requested: true, requestedOn: "24/11/2026" });
+  assert.deepEqual(membershipView({ ...FACTS, upgradeOfferClosesAt: null, upgradeRequestedAt: "2026-11-24T09:00:00.000Z" }).upgrade?.requested, true, "Request sent stays after the offer closed");
   const invoices = membershipView({ ...FACTS, invoices: [{ paymentId: "pp-1", number: "INV-000123", issuedAt: "2026-11-23T08:00:00.000Z", seq: 1 }] }).invoices;
   assert.deepEqual(invoices, [{ paymentId: "pp-1", label: "Invoice INV-000123", date: "23/11/2026", href: "/api/player/invoices/pp-1" }]);
   assert.deepEqual(breadcrumbsFor("/player/membership", "player"), [{ label: "Home", href: "/player/home" }, { label: "My profile", href: "/player/profile" }, { label: "Membership" }]);
 });
 
-test("the page markup: documents with the Player Agreement and the empty invoice line; the upgrade card says the price is to be confirmed, and Request sent once asked", () => {
+test("the page markup: documents with the Player Agreement and the empty invoice line; the upgrade card with its price and end, and Request sent once asked", () => {
   const html = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView(FACTS), invoicing: true }));
   assert.match(html, /<h1 class="ds-member-card__name ds-display">Pay Funds<\/h1>/); // issue #300: the display name on the metal card face
   assert.match(html, /FXP-QAFUND/);
@@ -82,8 +92,9 @@ test("the page markup: documents with the Player Agreement and the empty invoice
   // Issue #285: with ZOHO_BOOKS_ENABLED off, the empty line does not promise an issued invoice.
   const off = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView(FACTS), invoicing: false }));
   assert.match(off, new RegExp(MEMBERSHIP_COPY.noInvoiceOff)); assert.doesNotMatch(off, new RegExp(MEMBERSHIP_COPY.noInvoice));
-  assert.match(html, /€1,600.00/);
-  assert.match(html, /Price to be confirmed/);
+  assert.match(html, /€900.00/);
+  assert.match(html, new RegExp(MEMBERSHIP_COPY.priceNote));
+  assert.doesNotMatch(html, /Price to be confirmed/);
   assert.match(html, new RegExp(`>${MEMBERSHIP_COPY.upgradeButton}<`));
   const sent = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView({ ...FACTS, upgradeRequestedAt: "2026-11-24T09:00:00.000Z" }), invoicing: true }));
   assert.match(sent, new RegExp(`disabled="" type="button">${MEMBERSHIP_COPY.requestSent}<`));
@@ -103,8 +114,11 @@ test("the page state: paid in full, split part 1 paid, Two Window (no card), unp
     assert.equal(full.view.memberNumber, "FXP-QAFUND");
     assert.deepEqual(full.view.investment, { label: "Paid in full", next: null });
     assert.deepEqual(full.view.program, { label: "One Window", window1: "January 2027", window2: null });
-    assert.deepEqual(full.view.upgrade, { price: "€1,600.00", requested: false, requestedOn: null });
+    assert.equal(full.view.upgrade, null, "issue #363: no offer yet (the final video is not delivered): no card");
     assert.deepEqual(full.view.invoices, []);
+    await openOffer(database, "funds_received");
+    const offered = await membershipState(deps, player("funds_received"));
+    assert.deepEqual(offered.kind === "member" && offered.view.upgrade, { price: "€900.00", requested: false, requestedOn: null, offerEndsOn: "27/11/2026", closesAt: "2026-11-27T10:00:00.000Z" });
 
     const split = await membershipState(deps, player("funds_received_split"));
     assert.equal(split.kind, "member");
@@ -162,6 +176,7 @@ test("the upgrade request: once per plan, the closer and the funds reviewers are
     const submission = seedSubmissionId("funds_received");
     await pathway(database, "funds_received");
     await pathway(database, "awaiting_payment");
+    await openOffer(database, "funds_received");
     const before = await database.prepare("SELECT package, payment_option, bt_price_minor, status FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE p.submission_id = ?").bind(submission).first();
     const post = (user: { id: string; role: string; status: string } | null, origin = ORIGIN) =>
       quietly(() => membershipUpgradeRoute(new Request(`${ORIGIN}/api/player/membership/upgrade`, { method: "POST", headers: { origin, host: "localhost:3000" } }), deps, user));
@@ -179,7 +194,7 @@ test("the upgrade request: once per plan, the closer and the funds reviewers are
     assert.deepEqual(await again.json(), { ok: true, requestedAt: AT }, "the second click answers the first request");
 
     const rows = await database.prepare("SELECT submission_id, requested_by, price_minor, currency, handled_at FROM membership_upgrade_requests").all();
-    assert.deepEqual(rows.results, [{ submission_id: submission, requested_by: "seed-pay-funds_received", price_minor: 160000, currency: "EUR", handled_at: null }]);
+    assert.deepEqual(rows.results, [{ submission_id: submission, requested_by: "seed-pay-funds_received", price_minor: 90000, currency: "EUR", handled_at: null }]);
     const notices = await database.prepare("SELECT account_id, title, href FROM notifications WHERE kind = 'membership_upgrade' ORDER BY account_id").all();
     assert.deepEqual(notices.results, [
       { account_id: "admin-1", title: "Pay funds received asked to upgrade to Two Window", href: `/approvals/${submission}` },
@@ -189,10 +204,10 @@ test("the upgrade request: once per plan, the closer and the funds reviewers are
     assert.deepEqual(await database.prepare("SELECT package, payment_option, bt_price_minor, status FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE p.submission_id = ?").bind(submission).first(), before, "no payment change");
 
     const page = await membershipState(deps, player("funds_received"));
-    assert.deepEqual(page.kind === "member" && page.view.upgrade, { price: "€1,600.00", requested: true, requestedOn: "25/11/2026" }, "the page shows Request sent");
+    assert.deepEqual(page.kind === "member" && page.view.upgrade, { price: "€900.00", requested: true, requestedOn: "25/11/2026" }, "the page shows Request sent");
 
     assert.deepEqual(await requestMembershipUpgrade(deps, player("awaiting_payment")), { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.notMember }, "not paid");
-    assert.deepEqual(await requestMembershipUpgrade(deps, player("funds_received_split")), { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.noPrice }, "no frozen price");
+    assert.deepEqual(await requestMembershipUpgrade(deps, player("funds_received_split")), { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.closed }, "no offer (no frozen price, or not delivered)");
     await pathway(database, "funds_received_split");
     await database.prepare("UPDATE payment_plans SET package = 'two_window' WHERE submission_id = ?").bind(seedSubmissionId("funds_received_split")).run();
     assert.deepEqual(await requestMembershipUpgrade(deps, player("funds_received_split")), { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.notOneWindow }, "Two Window");

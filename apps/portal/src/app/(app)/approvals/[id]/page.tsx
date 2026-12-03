@@ -12,7 +12,7 @@ import { canSeeContactLog, contactLogEntries } from "@/server/contact-log";
 import { can } from "@/lib/permissions";
 import { canWithSettings } from "@/server/permissions";
 import { bookFor } from "@/server/price-book";
-import { planVersions } from "@/server/plan-change";
+import { openPlanChangeApproval, planVersions } from "@/server/plan-change";
 import type { PlanReview } from "@/server/payment-flow";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   // Issue #285: the invoice copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
   // Issue #337, PR D: "Change plan" for the closer who onboarded the player (planReview already scoped `owner`) or an admin, while the plan waits for payment with no proof.
   const planChange = review && can(user, "plans.change") && user.status === "active" && changeable(review)
-    ? { book: await bookFor(database, user), start: startOf(review), versions: await planVersions(database, id) } : undefined;
+    ? { book: await bookFor(database, user), start: startOf(review), versions: await planVersions(database, id), approval: await openPlanChangeApproval(database, id) } : undefined;
   if (review) return <><PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} />{log}</>;
   return <><PlayerApprovalDetail id={id} />{log}</>;
 }
