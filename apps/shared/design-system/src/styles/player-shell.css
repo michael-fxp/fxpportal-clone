@@ -23,7 +23,10 @@
    The identity: the round avatar on the left (64px; 40px compact), beside it the name on one line with an ellipsis, the flags, then the position (mini pitch and label) on its own line.
    Used by the shell (Home, step screens) and by My profile (identity and facts in the same card), so both match. */
 .ds-player-shell__hero{display:grid;gap:var(--space-4);width:100%;max-width:760px;margin:0 auto;padding:var(--space-1) var(--space-4) 0}
-.ds-player-shell__shield{margin:0 auto}
+/* Issue #384: the hero is the trading card's face (was the shield); a long name stays on one line with an ellipsis, as the shield's did. */
+.ds-player-shell__face{width:100%}
+.ds-player-shell__face .ds-trading-card__id{max-width:100%}
+.ds-player-shell__face .ds-trading-card__name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ds-player-card{display:grid;gap:var(--card-gap);min-width:0;padding:var(--card-pad);border-radius:var(--card-radius);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line),0 8px 24px rgba(0,0,0,.28)}
 .ds-player-id{display:flex;align-items:center;gap:var(--space-4);min-width:0}
 .ds-player-id__avatar{display:inline-grid;place-items:center;flex:none;width:64px;height:64px;overflow:hidden;background:var(--surface-subtle);color:var(--gold-text);font-size:22px;font-weight:600}
@@ -82,10 +85,10 @@ button.ds-next-card{cursor:pointer}button.ds-next-card:hover{background:var(--su
 .ds-contacts-card__action:hover{background:var(--menu-hover)}
 .ds-contacts-card__action:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 /* Type and tap targets: body text at least 16px on a phone, every control at least 44px. Headings semibold, not heavy. */
-.ds-player-shell :is(p,li,dt,dd,label,td,th,.muted,.fxp-button,button):not(.ds-player-id__name,.ds-shield-card__name){font-size:max(1em,16px)}
+.ds-player-shell :is(p,li,dt,dd,label,td,th,.muted,.fxp-button,button):not(.ds-player-id__name,.ds-trading-card__name){font-size:max(1em,16px)}
 .ds-player-shell :is(button,.fxp-button,a.fxp-button,[role=tab],select,input:not([type=checkbox]):not([type=radio])){min-height:44px}
 .ds-player-shell :is(input[type=checkbox],input[type=radio]){min-width:22px;min-height:22px}
-.ds-player-shell :is(.ds-wizard-panel__title,h1,h2):not(.ds-player-id__name,.ds-shield-card__name){font-size:max(1em,22px);line-height:1.25;font-weight:600}
+.ds-player-shell :is(.ds-wizard-panel__title,h1,h2):not(.ds-player-id__name,.ds-trading-card__name){font-size:max(1em,22px);line-height:1.25;font-weight:600}
 .ds-player-shell :is(h3,.section-title){font-weight:600}
 /* Cards: flat, one step lighter than the page, 16px corners, a hairline edge; buttons flat with 12px corners. */
 .ds-player-shell[data-theme] :is(.card,.ds-card,.form-card){background:var(--surface);border-color:transparent;border-radius:var(--card-radius);box-shadow:inset 0 0 0 1px var(--line)}

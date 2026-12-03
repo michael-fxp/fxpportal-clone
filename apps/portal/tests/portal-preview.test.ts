@@ -36,7 +36,7 @@ const HOME: UnpaidHome = {
 };
 const OFFER: PreviewOffer = { packageLabel: "One Window", windows: "January 2027", price: "€1,850" };
 const previews = () => portalPreviews(HOME, OFFER, PREVIEW_PAY_HREF, { zone: "UTC", nowMs: NOW_MS });
-const render = (area: PreviewAreaId) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, portalPreviewBodies(previews(), "acct-1")[area]));
+const render = (area: PreviewAreaId) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, portalPreviewBodies(previews())[area]));
 const AREAS = PREVIEW_AREAS.map(area => area.id);
 
 /** The page without the inert paid view: the frame's own controls and the pay button. The view ends where the pay button starts. */
@@ -161,7 +161,7 @@ test("no other player's data: building the unpaid Home and the five previews rea
     const spy = new Proxy(database, { get: (target, key) => key === "prepare" ? (sql: string) => { statements.push(sql); return target.prepare(sql); } : Reflect.get(target, key).bind?.(target) ?? Reflect.get(target, key) });
     const home = await unpaidHome({ database: spy, zone: "UTC", now: () => NOW_MS }, { id: "seed-pay-awaiting_payment", name: "Pay awaiting" }, { positions: ["CM"], passports: [], passportRegion: "" });
     const before = statements.length;
-    portalPreviewBodies(portalPreviews(home, OFFER, PREVIEW_PAY_HREF, { zone: "UTC", nowMs: NOW_MS }), "seed-pay-awaiting_payment");
+    portalPreviewBodies(portalPreviews(home, OFFER, PREVIEW_PAY_HREF, { zone: "UTC", nowMs: NOW_MS }));
     assert.equal(statements.length, before, "the previews read nothing");
     const tables = new Set(statements.flatMap(sql => [...sql.matchAll(/\b(?:FROM|JOIN)\s+([a-z_]+)/gi)].map(match => match[1]!.toLowerCase())));
     // Issue #362: plan_pathway is the player's own plan's pathway (Your pathway card), read by the plan's id.

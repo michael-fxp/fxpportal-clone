@@ -31,7 +31,7 @@ test.describe("player frame", () => {
     await expect(page.locator(".ds-player-shell")).toBeVisible();
     await expect(page.locator("#app-sidebar, .app-breadcrumbs, .navbar__search")).toHaveCount(0);
     await expect(page.getByPlaceholder("Go to page")).toHaveCount(0);
-    await expect(page.locator(".ds-shield-card__name")).not.toBeEmpty();
+    await expect(page.locator(".ds-player-shell__face .ds-trading-card__name")).not.toBeEmpty();
     await expect(page.getByRole("progressbar")).toHaveCount(0);
     await expect(journey(page)).toHaveCount(1);
     await expect(journey(page)).toBeVisible();
@@ -45,21 +45,30 @@ test.describe("player frame", () => {
     expect(tiny).toBe(0);
   });
 
-  test("Home: the tracker under the top bar, then the standalone centred shield (no journey card or next-step row), centred at desktop width", async ({ page }, info) => {
+  test("Home: the tracker under the top bar, then the trading card's face (#384; no shield, journey card or next-step row), centred at desktop width", async ({ page }, info) => {
     await page.goto("/player/home?step=welcome");
     const hero = page.getByRole("region", { name: "Your profile" });
-    const shield = hero.locator("> .ds-shield-card");
-    expect(await hero.evaluate(node => [...node.children].map(child => child.className))).toEqual(["ds-shield-card ds-player-shell__shield"]);
+    const face = hero.locator("> .ds-trading-card");
+    expect(await hero.evaluate(node => [...node.children].map(child => child.className))).toEqual(["ds-trading-card ds-player-shell__face"]);
     await expect(page.locator(".ds-next-card, .ds-player-card__steps, .ds-player-strip")).toHaveCount(0);
-    await expect(shield).toHaveAttribute("data-accent", "gold");
-    const [trackerBox, shieldBox] = [(await journey(page).boundingBox())!, (await shield.boundingBox())!];
-    expect(trackerBox.y + trackerBox.height).toBeLessThanOrEqual(shieldBox.y + 1);
-    const flag = shield.locator(".ds-shield-card__flag");
-    if (await flag.count()) await expect(flag).toHaveAttribute("aria-label", /\S/);
-    const position = shield.locator(".ds-shield-card__position");
+    await expect(page.locator("[class*=shield]")).toHaveCount(0);
+    await expect(face.locator(".ds-club-card__tiles, .ds-club-tile, .ds-club-highlight, .ds-club-card__actions")).toHaveCount(0);
+    // Order: top bar, tracker, card face, contacts, page.
+    const contacts = page.locator(".ds-player-shell__contacts");
+    const hasContacts = (await contacts.count()) > 0;
+    expect(await page.locator(".ds-player-shell").evaluate(node => [...node.children].map(child => child.className.split(" ")[0]).filter(name => /__(top|tracker|hero|contacts|main)$/.test(name))))
+      .toEqual(["ds-player-shell__top", "ds-player-shell__tracker", "ds-player-shell__hero", ...(hasContacts ? ["ds-player-shell__contacts"] : []), "ds-player-shell__main"]);
+    const [topBox, trackerBox, faceBox] = [(await page.locator(".ds-player-shell__top").boundingBox())!, (await journey(page).boundingBox())!, (await face.boundingBox())!];
+    const belowBox = (await (hasContacts ? contacts : page.locator(".ds-player-shell__main")).boundingBox())!;
+    expect(topBox.y + topBox.height).toBeLessThanOrEqual(trackerBox.y + 1);
+    expect(trackerBox.y + trackerBox.height).toBeLessThanOrEqual(faceBox.y + 1);
+    expect(faceBox.y + faceBox.height).toBeLessThanOrEqual(belowBox.y + 1);
+    const country = face.locator(".ds-trading-card__meta dd");
+    if (await country.count()) await expect(country.first()).toHaveText(/\S/);
+    const position = face.locator(".ds-trading-card__position");
     if (await position.count()) {
-      await expect(position.locator(".ds-shield-card__pos-code")).not.toBeEmpty();
-      await expect(position.locator(".ds-position-pitch")).toHaveAttribute("aria-hidden", "true");
+      await expect(position).not.toBeEmpty();
+      await expect(position).toHaveAttribute("aria-label", /^Position: \S/);
     }
     if (info.project.name === "desktop") {
       const box = (await journey(page).boundingBox())!;
@@ -94,24 +103,40 @@ test.describe("player frame", () => {
     await expectNoHorizontalOverflow(page);
   });
 
-  test("the Me tab opens My profile with the standalone shield above the facts line and side-by-side labels and values", async ({ page }) => {
+  test("the Me tab opens My profile with the trading card (or its face) above the facts line and side-by-side labels and values", async ({ page }, info) => {
     await page.goto("/player/home");
-    const cardAvatar = page.locator(".ds-player-shell__hero > .ds-shield-card .ds-shield-card__portrait img");
+    const cardAvatar = page.locator(".ds-player-shell__hero > .ds-trading-card .ds-trading-card__art img");
     await expect(cardAvatar).toHaveAttribute("src", /^data:image\/svg\+xml/);
     const avatar = (await cardAvatar.getAttribute("src"))!;
-    const homeNameSize = await page.locator(".ds-player-shell__hero > .ds-shield-card .ds-shield-card__name").evaluate(el => getComputedStyle(el).fontSize);
+    const homeNameSize = await page.locator(".ds-player-shell__hero > .ds-trading-card .ds-trading-card__name").evaluate(el => getComputedStyle(el).fontSize);
     await expect(journey(page)).toHaveCSS("border-radius", "20px");
     await expect(page.locator(".ds-player-tabs")).toHaveCSS("border-radius", "20px");
     await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Me", exact: true }).click();
     await expect(page).toHaveURL(/\/player\/profile/);
     await expect(page.getByRole("heading", { name: "Player Information" })).toBeVisible();
-    // Standalone PlayerShieldCard above the facts block: the avatar, the name as the h1, the same flag and position.
+    // Issue #384: the full club card leads Me (Membership in its header, no Membership row, Settings stays); when it cannot be built, the card's face with the same avatar.
     const identity = page.locator(".player-detail__identity");
-    const own = identity.locator("> .ds-shield-card");
-    await expect(own.locator(".ds-shield-card__portrait img")).toHaveAttribute("src", avatar);
+    const full = page.locator(".player-me > .ds-club-card");
+    const own = (await full.count()) ? full : identity.locator("> .ds-club-card--face");
     await expect(own.getByRole("heading", { level: 1 })).toBeVisible();
-    // One shield name size on Home and My profile (the shell's h1 rule does not override it).
-    await expect(own.locator(".ds-shield-card__name")).toHaveCSS("font-size", homeNameSize);
+    await expect(page.locator("[class*=shield]")).toHaveCount(0);
+    // One name size on Home and My profile (the shell's h1 rule does not override it).
+    await expect(own.locator(".ds-trading-card__name")).toHaveCSS("font-size", homeNameSize);
+    if (await full.count()) {
+      await expect(full.locator(".ds-club-card__head").getByRole("link", { name: "Membership" })).toHaveAttribute("href", "/player/membership");
+      await expect(page.locator(".player-me > .fxp-item").filter({ hasText: "Membership" })).toHaveCount(0);
+      await expect(page.locator(".player-me > .fxp-item").filter({ hasText: "Settings" })).toHaveCount(1);
+      const tiles = full.locator(".ds-club-tile");
+      await expect(tiles).toHaveCount(3);
+      await expect(full.locator(".ds-club-tile[data-highlight]")).toHaveCount(1);
+      if (info.project.name === "mobile") {
+        const tops = await tiles.evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top)));
+        expect(new Set(tops).size, "the three tiles in one row at 375px").toBe(1);
+      }
+    } else {
+      await expect(own.locator(".ds-trading-card__art img")).toHaveAttribute("src", avatar);
+      await expect(own.locator(".ds-club-tile, .ds-club-card__actions")).toHaveCount(0);
+    }
     await expect(identity.locator(".player-detail__facts")).toBeVisible();
     await expect(page.locator(".player-detail__body").first()).toHaveCSS("border-radius", "20px");
     const rows = page.locator(".player-info > div").filter({ has: page.locator("dt") });
@@ -148,17 +173,16 @@ test.describe("player frame", () => {
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   });
 
-  test("top bar: the logo in the true centre, the bell on the right, no account button; the identity shows the position with its mini pitch when there is one", async ({ page }) => {
+  test("top bar: the logo in the true centre, the bell on the right, no account button; the card face shows the position tag with its full name when there is one", async ({ page }) => {
     await page.goto("/player/home");
     await expect(page.getByRole("button", { name: "Your account" })).toHaveCount(0);
     const [bar, logo] = await Promise.all([page.locator(".ds-player-shell__top").boundingBox(), page.getByRole("link", { name: "FUTXPERFORM, Home" }).boundingBox()]);
     expect(Math.abs(logo!.x + logo!.width / 2 - (bar!.x + bar!.width / 2))).toBeLessThanOrEqual(1);
-    const position = page.locator(".ds-shield-card__position");
+    const position = page.locator(".ds-player-shell__face .ds-trading-card__position");
     if (await position.count()) {
-      await expect(position.locator(".sr-only")).toHaveText(/^Position: \S/);
+      await expect(position).toHaveAttribute("aria-label", /^Position: \S/);
+      await expect(position).toHaveAttribute("role", "img");
       await expect(position).toHaveAttribute("title", /\S/);
-      const pitch = position.locator(".ds-position-pitch");
-      if (await pitch.count()) await expect(pitch).toHaveAttribute("aria-hidden", "true");
     }
     const tabs = page.getByRole("navigation", { name: "Pages" });
     const [island, viewport] = [(await tabs.boundingBox())!, page.viewportSize()!];
@@ -174,7 +198,7 @@ test.describe("player frame", () => {
   test("long names ellipsize; long tracker titles wrap inside their column", async ({ page }) => {
     await page.goto("/player/home?step=welcome");
     const label = "Alexandria Montgomery Long Name and Extended Step Title ".repeat(8).trim();
-    const field = page.locator(".ds-shield-card__name");
+    const field = page.locator(".ds-player-shell__face .ds-trading-card__name");
     await field.evaluate((node, value) => { node.textContent = value; }, label);
     await expect(field).toHaveCSS("text-overflow", "ellipsis");
     expect(await field.evaluate(node => node.scrollWidth)).toBeGreaterThan(await field.evaluate(node => node.clientWidth));
@@ -187,7 +211,7 @@ test.describe("player frame", () => {
     await expect(page.locator(".ds-player-shell__main")).toBeVisible();
     await expect(page.getByRole("region", { name: "Your profile" })).toHaveCount(0);
     await expect(journey(page)).toHaveCount(1);
-    await expect(page.locator(".ds-player-shell .ds-shield-card")).toHaveCount(0);
+    await expect(page.locator(".ds-player-shell .ds-trading-card")).toHaveCount(0);
     await page.goto("/player/home");
     await expect(page.getByRole("region", { name: "Your profile" })).toBeVisible();
   });

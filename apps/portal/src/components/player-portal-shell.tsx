@@ -72,7 +72,7 @@ export function playerTabs(groups: readonly SidebarGroupData[], pathname: string
 /**
  * The player's own portal frame (issue #171), in place of the staff `PortalShell`: no sidebar, breadcrumbs, "Go to page" search or role label.
  * Issue #368: the one journey tracker at the top of every screen (its done, current and verifying steps and its sub-steps open their wizard step), then the identity
- * (the shield on Home, the PlayerIdentity row on a step screen) where the page has no header of its own.
+ * (the trading card face on Home, issue #384; the PlayerIdentity row on a step screen) where the page has no header of its own.
  * The logo in the centre of the top bar, the bell on the right; the pages in the tab island. No account menu: its pages are the tabs, and Sign out is on Settings (SignOutCard).
  * Compact (a step screen) when the page was opened on a `?step=` or the player picked a step here. Home's wizard writes `?step=` into the address on load,
  * so the address alone cannot tell Home from a step screen; the choice is kept in state and follows client navigation without a reload.

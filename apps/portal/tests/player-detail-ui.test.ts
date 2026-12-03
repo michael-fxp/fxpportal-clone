@@ -175,10 +175,15 @@ test("the player's My profile (issue #143; plans 0073 and 0088): no back link, t
   const view: PlayerDetail = { ...full, submission: null, nextAction: { kind: "payment", title: "Payment outstanding", description: "Contact the FUTXPERFORM team if you have questions." } };
   const markup = html(view, "overview", "player");
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
-  // Issue #171: standalone PlayerShieldCard (name as the h1, country and flag, position with the mini pitch) centred over the ambient glow, with the facts block below it.
-  assert.match(markup, /^<div class="player-detail ds-glass-backdrop"><header class="player-detail__identity"><article class="ds-shield-card ds-player-shell__shield" data-accent="gold"[^>]*>.*?<\/article><p class="player-detail__facts">.*?<\/header><section class="[^"]*player-detail__body/);
-  assert.match(markup, /<h1 class="ds-shield-card__name" title="James T\.">James T\.<\/h1>/); assert.match(markup, /fi fi-us fis" role="img" aria-label="United States"/);
-  assert.match(markup, /title="ST · Striker"><span class="ds-shield-card__pos-code" aria-hidden="true">ST<\/span><span class="sr-only">Position: Striker<\/span><svg class="ds-position-pitch ds-shield-card__pitch"[^>]*data-position="ST"/); assert.match(markup, /<p class="player-detail__facts">Age 24 · 1-Window Pathway</);
+  // Issue #384 (was #171's shield): when Me's club card could not be built, the card's face (name as the h1, the position tag, the age and first passport country on the meta
+  // line, the drawn avatar or the silhouette), with no tiles, highlight or actions, then the facts block below it.
+  assert.match(markup, /^<div class="player-detail ds-glass-backdrop"><header class="player-detail__identity"><section class="ds-club-card ds-club-card--trading ds-club-card--face player-detail__card" aria-label="How clubs see you"><p class="ds-club-card__eyebrow">How clubs see you<\/p><div class="ds-trading-card">.*?<\/div><\/section><p class="player-detail__facts">.*?<\/header><section class="[^"]*player-detail__body/);
+  assert.match(markup, /<h1 class="ds-trading-card__name ds-display">James T\.<\/h1><dl class="ds-trading-card__meta"><div><dt class="sr-only">Age<\/dt><dd>24<\/dd><\/div><div><dt class="sr-only">Nationality<\/dt><dd>United States<\/dd><\/div><\/dl>/);
+  assert.match(markup, /<span class="ds-trading-card__position" role="img" aria-label="Position: Striker" title="Striker">ST<\/span>/); assert.match(markup, /<p class="player-detail__facts">Age 24 · 1-Window Pathway</);
+  assert.match(markup, /<span class="ds-trading-card__art" aria-hidden="true"><svg/, "no avatar seed: the gold silhouette");
+  const seeded = renderToStaticMarkup(createElement(PlayerDetailView, { detail: view, now: NOW, tab: "overview", onTabChange: () => undefined, audience: "player", avatarSeed: "acc-1" }));
+  assert.match(seeded, /<span class="ds-trading-card__art" aria-hidden="true"><span class="[^"]*ds-avatar/, "with a seed: the drawn avatar as the portrait");
+  assert.doesNotMatch(markup, /ds-club-card__tiles|ds-club-tile|ds-club-highlight|ds-club-card__actions|shield/, "the face only: no tiles, highlight or actions; no shield");
   assert.doesNotMatch(markup, /ds-detail-header__actions|ds-tooltip-wrap/, "no Send Message or Edit for the player");
   assert.equal(markup.match(/<h1/g)?.length, 1);
   assert.deepEqual([...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]), ["Overview", "Activity"], "owner, 18 Nov: no Intake tab");

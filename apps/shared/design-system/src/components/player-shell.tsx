@@ -4,8 +4,7 @@ import type { IconName } from "./icons";
 import { Logo } from "./logo";
 import { PlayerIdentity } from "./player-identity";
 import type { PlayerCountry, PlayerPosition } from "./player-identity";
-import { PlayerShieldCard } from "./player-shield-card";
-import type { PlayerShieldAccent } from "./player-shield-card";
+import { ClubCardFace } from "./club-card";
 import { cx } from "./utils";
 import { PortalThemeProvider } from "./ui/portal-theme";
 
@@ -18,21 +17,19 @@ export type PlayerTab = { label: string; href: string; icon: IconName; current?:
  * The player's own frame (issue #171): mobile first at 375px, one column, no sidebar, breadcrumbs or search. FXP gold #C9A050 on dark #091418.
  * A top bar (the logo centred, the notifications bell on the right, an empty cell of the same width on the left), the journey tracker, the player's identity, the page, and a floating tab island.
  * Issue #368: the journey tracker (`tracker`, a `JourneyTracker`) is the one progress view on every player page, right under the top bar; the hero holds only the identity
- * (`PlayerShieldCard` on Home, the one-row `PlayerIdentity` in `compact`), with no steps or next-step row of its own.
+ * (the trading card face `ClubCardFace` on Home, issue #384; the one-row `PlayerIdentity` in `compact`), with no steps or next-step row of its own.
  * A `PrimaryAction` inside is pinned to the bottom of the screen on a phone, above the tab island. Flat solid surfaces, no gradients.
  * `compact` (a step screen): on a phone the identity is one row (a small avatar, the name, the flags and the position code).
  */
-export function PlayerShell({ name, greeting, avatar, initials, countries, position, accent = "gold", brand, actions, tracker, tabs, contacts, compact, card = true, children, className }: {
+export function PlayerShell({ name, greeting, avatar, initials, countries, position, brand, actions, tracker, tabs, contacts, compact, card = true, children, className }: {
   name: string; greeting?: string;
-  /** The avatar in the shield card or compact identity row. */
+  /** The avatar in the hero's card face or the compact identity row. */
   avatar?: ReactNode;
   initials?: string;
-  /** Countries the player is eligible to play for; the shield card shows the first country and flag, compact mode shows all flags. */
+  /** Countries the player is eligible to play for; the hero's card face shows the first country on its meta line, compact mode shows all flags. */
   countries?: readonly PlayerCountry[];
   /** The playing position, shown with the mini pitch; without it none. */
   position?: PlayerPosition;
-  /** Shield card accent on non-compact screens (Home). Defaults to `"gold"`. */
-  accent?: PlayerShieldAccent;
   /** The logo link: the app passes its router link to Home. */
   brand?: (logo: ReactNode) => ReactNode;
   actions?: ReactNode;
@@ -44,7 +41,7 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
   contacts?: ReactNode;
   /** A step screen: keeps the compact one-row identity on a phone. */
   compact?: boolean;
-  /** Show the player hero (the identity); false on a page that has its own player header (My profile) and on screens that lead with their own content. */
+  /** Show the player hero (the identity: the trading card face, issue #384, or the compact row); false on a page that has its own player header (My profile) and on screens that lead with their own content. */
   card?: boolean;
   children: ReactNode; className?: string;
 }) {
@@ -67,7 +64,9 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
               <PlayerIdentity name={name} greeting={greeting} avatar={avatar} initials={initials} countries={countries} position={position} />
             </div>
           </div>
-        ) : <PlayerShieldCard className="ds-player-shell__shield" name={name} country={primaryCountry?.name} flag={primaryCountry?.code} position={position} avatar={avatar} accent={accent} />}
+        ) : (
+          <ClubCardFace className="ds-player-shell__face" nameAs="strong" name={name} position={position} avatar={avatar} facts={primaryCountry ? [{ label: "Nationality", value: primaryCountry.name }] : []} />
+        )}
       </section>}
       {contacts && <div className="ds-player-shell__contacts">{contacts}</div>}
       <main id="main" className="ds-player-shell__main" tabIndex={-1}>{children}</main>

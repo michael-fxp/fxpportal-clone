@@ -31,7 +31,7 @@ test("the player frame has no breadcrumbs, search box, sidebar or role label", (
   assert.match(shell, /tabs=\{tabs\.length > 1 && <PlayerTabBar tabs=\{tabs\}/, "one tab (Home while the pages are locked) is no island");
 });
 
-test("no hero (shield and journey card) on the payment step: the gate (terms, payment wizard, proof sent) and Home's Payment step; My profile keeps its own header", () => {
+test("no hero (card face and journey card) on the payment step: the gate (terms, payment wizard, proof sent) and Home's Payment step; My profile keeps its own header", () => {
   const shell = source("../src/components/player-portal-shell.tsx").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
   assert.match(shell, /const hero = pathname !== PLAYER_PROFILE && pathname !== PLAYER_MARKET && !payment && selected !== "onboarding" && !readinessHome && !liveHome;/);
   assert.match(shell, /card=\{hero\}/);
@@ -113,9 +113,11 @@ test("My profile hides the shell's player card (its header already shows the ava
   assert.match(source("../src/app/(app)/player/profile/page.tsx"), /DetailHeader|ds-detail-header|PlayerDetail/);
 });
 
-test("My profile's header renders PlayerShieldCard standalone above the facts line, with the first passport country and flag and the same position", () => {
+test("My profile's fallback header renders the club card's face above the facts line, with the first passport country and the same position (#384)", () => {
   const detail = source("../src/components/player-detail.tsx");
-  assert.match(detail, /<PlayerShieldCard className="ds-player-shell__shield" as="h1" name=\{player\.name\} country=\{primaryCountry\?\.name\} flag=\{primaryCountry\?\.code\} position=\{cardPosition\(player\.positions\)\}/);
+  assert.match(detail, /<ClubCard face heading="How clubs see you" className="player-detail__card" nameAs="h1" name=\{player\.name\} position=\{cardPosition\(player\.positions\)\} emptyText=\{NOT_RECORDED\}/);
+  assert.match(detail, /\{ label: "Nationality", value: primaryCountry\?\.name \}/);
+  assert.doesNotMatch(detail, /Shield/);
   assert.match(detail, /\{!admin \? \(\s*<header className="player-detail__identity">/);
   // The shell reads the same fields through the same helpers.
   const own = source("../src/server/own-player-page.ts");

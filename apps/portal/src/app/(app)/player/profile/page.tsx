@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
  * My profile (issue #143): the player's own Overview and Activity (owner, 18 Nov: no Intake tab or Next Action). Read only.
  * An old `?tab=cv`, `?tab=assets` or `?tab=video` goes to that step of the wizard.
  * Issue #229: this is the "Me" tab; Settings left the tab island and opens from the link at the bottom.
- * Issue #232: "How clubs see you" leads the page (the club card with the shield, tiles, highlights, Contact via FXP, Download CV and Share card); the tabs and Settings follow.
+ * Issue #232: "How clubs see you" leads the page (the trading card, tiles, highlights, Contact via FXP, Download CV and Share card); the tabs and Settings follow.
+ * Issue #384: Membership is the gold link in the card's header, not a row here; when the card cannot be built, the profile leads with the card's face instead.
  */
 export default async function PlayerProfile({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;
@@ -26,9 +27,8 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
     const playerId = await playerIdFor(await db(), detail.player.id);
     return (
       <div className="player-me">
-        {view && <PlayerClubCard audience="player" card={view.card} contactHref={view.contactHref} download={view.download} shareUrl={view.shareUrl} avatarSeed={accountId} />}
+        {view && <PlayerClubCard audience="player" card={view.card} contactHref={view.contactHref} download={view.download} shareUrl={view.shareUrl} />}
         <PlayerDetail detail={detail} now={Date.now()} audience="player" avatarSeed={accountId} identity={!view} playerId={playerId} />
-        {MEMBERSHIP_LINK}
         {SETTINGS_LINK}
       </div>
     );
@@ -42,7 +42,6 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
           <p>If you need anything in the meantime, contact the FUTXPERFORM team using the details in your Welcome guide.</p>
         </Card>
       )}
-      {MEMBERSHIP_LINK}
       {SETTINGS_LINK}
     </div>
   );
@@ -51,7 +50,3 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
 /** Issue #229: Settings (sign out, password, notifications) from Me, now that it is not a tab. */
 const SETTINGS_LINK = <Item variant="outline" icon="settings" title="Settings"
   actions={<a className={buttonClass({ variant: "secondary", size: "small" })} href="/settings">Open</a>} />;
-
-/** Issue #233: the Membership page (member card, documents, the Two Window upgrade) from Me. */
-const MEMBERSHIP_LINK = <Item variant="outline" icon="membership" title="Membership"
-  actions={<a className={buttonClass({ variant: "secondary", size: "small" })} href="/player/membership">Open</a>} />;

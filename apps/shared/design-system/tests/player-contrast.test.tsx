@@ -784,43 +784,35 @@ test("owner review (#171): one radius rule in player scope: cards 20px (--card-r
 });
 
 test("owner review (#171): the identity name keeps its own size; the shell's general h1 and text rules skip it", () => {
-  assert.match(css, /\.ds-player-shell :is\(\.ds-wizard-panel__title,h1,h2\):not\(\.ds-player-id__name,\.ds-shield-card__name\)\{font-size:max\(1em,22px\)/);
-  assert.match(css, /\.ds-player-shell :is\(p,li,dt,dd,label,td,th,\.muted,\.fxp-button,button\):not\(\.ds-player-id__name,\.ds-shield-card__name\)\{font-size:max\(1em,16px\)\}/);
+  assert.match(css, /\.ds-player-shell :is\(\.ds-wizard-panel__title,h1,h2\):not\(\.ds-player-id__name,\.ds-trading-card__name\)\{font-size:max\(1em,22px\)/);
+  assert.match(css, /\.ds-player-shell :is\(p,li,dt,dd,label,td,th,\.muted,\.fxp-button,button\):not\(\.ds-player-id__name,\.ds-trading-card__name\)\{font-size:max\(1em,16px\)\}/);
   assert.match(css, /@media \(min-width:900px\)\{[^}]*\}\.ds-player-id__name\{font-size:30px\}/);
 });
 
-test("PlayerShieldCard: all text and UI pairs pass WCAG AA contrast for both gold and silver accents", () => {
-  const shieldCss = styles("player-shield-card");
-  const parseBlock = (pattern: RegExp) => {
-    const body = pattern.exec(shieldCss)?.[1] ?? "";
-    return Object.fromEntries([...body.matchAll(/--([\w-]+):([^;]+);/g)].map(match => [match[1], match[2].trim()]));
-  };
-  const goldTokens = parseBlock(/\.ds-shield-card\{([^}]*)\}/);
-  const silverTokens = { ...goldTokens, ...parseBlock(/\.ds-shield-card\[data-accent=silver\]\{([^}]*)\}/) };
-  const shieldHex = (map: Record<string, string>, name: string) => {
-    const value = map[name] ?? "";
-    assert.match(value, /^#[0-9a-f]{6}$/i, `--${name} resolves to a hex colour`);
-    return value;
-  };
-  const shieldPairs: [fg: string, bg: string, min: number, what: string][] = [
-    ["shield-ink", "shield-plate", TEXT, "player name on the lower name panel"],
-    ["shield-country", "shield-plate", TEXT, "country name on the lower name panel"],
-    ["shield-ink", "shield-bg", TEXT, "abbreviated position code on the dark upper body"],
-    ["shield-pitch-line", "shield-bg", UI, "mini pitch lines on the dark upper body"],
-    ["shield-accent", "shield-bg", UI, "mini pitch position dot on the dark upper body"],
-  ];
-  for (const [label, map] of [["gold", goldTokens], ["silver", silverTokens]] as const) {
-    for (const [fg, bg, min, what] of shieldPairs) {
-      const value = contrast(shieldHex(map, fg), shieldHex(map, bg));
-      assert.ok(value >= min, `${label} --${fg} on --${bg} (${what}): ${value.toFixed(2)}:1 < ${min}:1`);
-    }
+// Issue #384: the trading card replaced the shield everywhere (Me, the public card, the Me fallback face and the shell's hero), so its pairs carry the shield's checks.
+test("the trading card: the name, meta line, position tag, Target hairline and edge pass WCAG AA on the card's inks, the warm light and the spotlight", () => {
+  const theme = styles("player-theme");
+  const rule = theme.slice(theme.indexOf(":is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-trading-card{")).split("}")[0];
+  const spot = /radial-gradient\(55% 70% at (\d+)% (\d+)%,rgb\((\d+) (\d+) (\d+) \/ \.(\d+)\),transparent 72%\)/.exec(rule);
+  assert.ok(spot, "the warm spotlight behind the portrait");
+  const [, x, , r, g, b, alpha] = spot.map(Number);
+  assert.ok(x! >= 60, "the spotlight sits behind the portrait (right side), off the name and meta column");
+  const warm = /radial-gradient\(70% 80% at 75% 55%,rgb\((\d+) (\d+) (\d+)\),var\(--ink-1\) 65%\)/.exec(rule);
+  assert.ok(warm, "the warm light under it fades to --ink-1");
+  const warmRgb = warm.slice(1, 4).map(Number);
+  const peak = toHex(over([r!, g!, b!], alpha! / 100, warmRgb));
+  for (const [bg, what] of [[resolve("ink-1"), "--ink-1"], [toHex(warmRgb), "the warm light"], [peak, "the spotlight's peak"]] as const) {
+    assert.ok(contrast(resolve("ink"), bg) >= TEXT, `name (--ink) on ${what}: ${contrast(resolve("ink"), bg).toFixed(2)}:1`);
   }
-  assert.ok(contrast(shieldHex(goldTokens, "shield-edge"), resolve("fxp-night")) >= UI, "shield outer edge against the dark player canvas");
-  assert.ok(contrast(resolve("muted"), toHex(glowed)) >= TEXT, "My profile facts line on the worst-case ambient glow behind the standalone shield");
-  assert.ok(!/Arial Narrow|Liberation Sans Narrow|font-stretch|--shield-font-display/.test(shieldCss), "shield uses the portal UI font, not a condensed display font");
-  for (const part of [".ds-shield-card__pos-code{", ".ds-shield-card__name{", ".ds-shield-card__country{"]) {
-    assert.match(shieldCss.slice(shieldCss.indexOf(part)).split("}")[0], /font-family:var\(--font\)/, `${part} uses var(--font)`);
+  for (const [bg, what] of [[resolve("ink-1"), "--ink-1"], [toHex(warmRgb), "the warm light"]] as const) {
+    assert.ok(contrast(resolve("muted"), bg) >= TEXT, `meta line (--muted) on ${what}: ${contrast(resolve("muted"), bg).toFixed(2)}:1`);
   }
+  for (const stop of ["brush-hi", "brush-mid", "brush-lo"]) assert.ok(contrast(resolve("brush-ink"), resolve(stop)) >= TEXT, `position tag: --brush-ink on --${stop}`);
+  assert.match(rule, /box-shadow:inset 0 0 0 1px var\(--hairline-gold\)/, "the gold hairline edge (16%)");
+  assert.ok(contrast(resolve("gold-low"), resolve("ink-1")) >= UI, "the Target tile's gold hairline at 3:1");
+  assert.ok(contrast(resolve("gold-text"), resolve("fxp-night")) >= TEXT, "the gold eyebrow and Membership link on the page");
+  assert.ok(contrast(resolve("muted"), toHex(glowed)) >= TEXT, "My profile facts line on the worst-case ambient glow under the card face");
+  assert.ok(!/Arial Narrow|Liberation Sans Narrow|font-stretch/.test(styles("club-card")), "the card uses the portal fonts, not a condensed display font");
 });
 
 // Issue #300: the premium black-and-gold palette. Every text token on Ink 0, 1 and 2 and on the worst-case glass; the brushed button label on every stop of the brush;
