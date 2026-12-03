@@ -88,11 +88,32 @@ export function buildNav(user: PermissionUser & { hubs: readonly string[] }, cou
     .filter(group => group.items.length);
 }
 
+/** Issue #398: the partner portal's pages, the only ones a partner session has. */
+export const PARTNER_HOME = "/partner", PARTNER_SETTINGS_PATH = "/partner/settings";
+/**
+ * Issue #398: the partner portal's sidebar, built on its own and never from `buildNav`, so no staff item can reach a partner: My players and Opportunities, and
+ * Settings pinned to the bottom. No badges (no counts exist for partners).
+ */
+export function partnerNav(): SidebarGroupData[] {
+  return [
+    { items: [{ label: "My players", icon: "players", href: PARTNER_HOME }, { label: "Opportunities", icon: "opportunities", href: "/partner/opportunities" }] },
+    { pinned: true, items: [{ label: "Settings", icon: "settings", href: PARTNER_SETTINGS_PATH }] },
+  ];
+}
+
 /** Breadcrumb trail for a path. The last crumb is the current page. `title` names a detail page once it is known (the player's name on /players/<id>, plan 0068). */
 export function breadcrumbsFor(pathname: string, role?: string, title?: string): Crumb[] {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   // A player's root is their own Home at /player/home (issue #143; /player before it, plan 0073); other roles do not change.
   const home: Crumb = role !== undefined && roleCan(role, "player.self") ? { label: "Home", href: "/player/home" } : { label: "Dashboard", href: "/" };
+  // Issue #398: a partner's trail starts at My players and names only the partner pages.
+  if (role !== undefined && roleCan(role, "partner.self")) {
+    const mine: Crumb = { label: "My players", href: PARTNER_HOME };
+    if (path === "/partner/opportunities") return [mine, { label: "Opportunities" }];
+    if (path === PARTNER_SETTINGS_PATH) return [mine, { label: "Settings" }];
+    if (path.startsWith("/partner/players/")) return [mine, { label: title?.trim() || "Player" }];
+    return [{ label: "My players" }];
+  }
   if (path === "/") return [{ label: "Dashboard" }];
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];

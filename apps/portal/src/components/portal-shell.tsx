@@ -22,8 +22,9 @@ export const SHELL_BRAND = "FUTXPERFORM";
  * `steps`: a player's wizard steps, shown at the top of the sidebar above the navigation (issue #143).
  * `ghlSyncUntil`: staging with GHL sync on (issue #329): a tag in the top bar, on every page, until that moment.
  * Issue #390: the top bar shows the page title, then the breadcrumbs.
+ * Issue #398: partners get this shell too (the partner layout), with their own groups (`partnerNav`), the brand linking to /partner and no notifications bell (`bell`).
  */
-export function PortalShell({ user, groups, defaultCollapsed, notifications = false, steps, ghlSyncUntil, children }: { ghlSyncUntil?: string; user: { name: string; email?: string; role: string; badges?: string[]; /** The role key (admin, staff, closer); `role` is the label shown in the sidebar. */ key: string }; groups: SidebarGroupData[]; defaultCollapsed: boolean; notifications?: boolean; steps?: readonly WizardStep[]; children: ReactNode }) {
+export function PortalShell({ user, groups, defaultCollapsed, notifications = false, bell = true, steps, ghlSyncUntil, children }: { ghlSyncUntil?: string; /** False: no bell at all (partners, issue #398). */ bell?: boolean; user: { name: string; email?: string; role: string; badges?: string[]; /** The role key (admin, staff, closer); `role` is the label shown in the sidebar. */ key: string }; groups: SidebarGroupData[]; defaultCollapsed: boolean; notifications?: boolean; steps?: readonly WizardStep[]; children: ReactNode }) {
   const pathname = usePathname(), router = useRouter(), [jump, setJump] = useState(""), [missed, setMissed] = useState(false), [crumbTitle, setCrumbTitle] = useState("");
   async function signOut() {
     clearFootageDraft();
@@ -37,11 +38,11 @@ export function PortalShell({ user, groups, defaultCollapsed, notifications = fa
   }
   return (
     <ToastProvider>
-      <AppShell brand={SHELL_BRAND} brandHref={user.key === "player" ? "/player/home" : "/"} pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed} inset={user.key === "player"}
+      <AppShell brand={SHELL_BRAND} brandHref={user.key === "player" ? "/player/home" : user.key === "partner" ? "/partner" : "/"} pathname={pathname} Link={Link as ShellLink} defaultCollapsed={defaultCollapsed} inset={user.key === "player"}
         navbar={<Navbar start={<SidebarToggle />} title={pageTitleFor(pathname, user.key, crumbTitle)} breadcrumbs={breadcrumbsFor(pathname, user.key, crumbTitle)}
           search={<SearchField className="navbar__search" collapsible value={jump} onChange={value => { setJump(value); setMissed(false); }} onSubmit={go} placeholder="Go to page" label="Go to page" invalid={missed}
             results={searchPages(groups, jump)} onSelectResult={href => { setJump(""); router.push(href); }} emptyText="No page matches" />}
-          actions={<>{ghlSyncUntil && <Link href="/settings" className="ghl-sync-tag" title={`Staging writes reach GHL until ${activityTime(ghlSyncUntil)}`}><StatusBadge tone="warning" icon="refresh">GHL sync on</StatusBadge></Link>}{notifications ? <NotificationsBell /> : <button type="button" className="app-icon-button" disabled aria-label="Notifications (none yet)" title="No notifications yet"><Icon name="bell" /></button>}</>} />}
+          actions={<>{ghlSyncUntil && <Link href="/settings" className="ghl-sync-tag" title={`Staging writes reach GHL until ${activityTime(ghlSyncUntil)}`}><StatusBadge tone="warning" icon="refresh">GHL sync on</StatusBadge></Link>}{!bell ? null : notifications ? <NotificationsBell /> : <button type="button" className="app-icon-button" disabled aria-label="Notifications (none yet)" title="No notifications yet"><Icon name="bell" /></button>}</>} />}
         sidebar={<>{steps && <PlayerSidebarSteps steps={steps} />}<SidebarNav groups={groups} /></>}
         sidebarFooter={<SidebarUser name={user.name} email={user.email} role={user.role} badges={user.badges} menu={[{ label: "Sign out", tone: "danger", onSelect: () => void signOut() }]} />}>
         <CrumbTitleContext.Provider value={setCrumbTitle}><SidebarStepsContext.Provider value={steps}><FootageDraftOwner.Provider value={user.email ?? ""}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider></CrumbTitleContext.Provider>

@@ -45,7 +45,7 @@ for (const role of ["admin", "closer"] as Role[]) {
  * Issue #139, loopback only: the seeded local editor (staff with the Highlight Editors hub) and the local player past the payment gate. Each sign-in checks the page it needs
  * opens (the editing board; the Home wizard's rendered Video step) before it saves the session. Never run against a deployed portal.
  */
-const localSignIn = async (page: import("@playwright/test").Page, role: "editor" | "player") => {
+const localSignIn = async (page: import("@playwright/test").Page, role: "editor" | "player" | "partner") => {
   const { email, password } = credentials[role];
   await page.goto("/login");
   await page.getByLabel("Email address").fill(email!);
@@ -70,6 +70,14 @@ setup("sign in as the local player (issue #139)", async ({ page }) => {
   await expect(page).toHaveURL(/step=video/);
   await expect(page.locator(".video-player-card, .video-section").first()).toBeVisible();
   await page.context().storageState({ path: statePath("player") });
+});
+
+setup("sign in as the local partner (issue #398)", async ({ page }) => {
+  setup.skip(!loopback() || !has("partner"), "local only, with FUTXPERFORM_PARTNER_EMAIL and FUTXPERFORM_PARTNER_PASSWORD (a seeded active partner login)");
+  if (fresh("partner")) return;
+  await localSignIn(page, "partner");
+  await expect(page).toHaveURL(/\/partner$/);
+  await page.context().storageState({ path: statePath("partner") });
 });
 
 setup("choose who fills in the form", async () => {

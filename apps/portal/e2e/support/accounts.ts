@@ -4,7 +4,7 @@ import { loadRootEnv } from "./env";
 
 loadRootEnv();
 
-export type Role = "admin" | "closer" | "editor" | "player";
+export type Role = "admin" | "closer" | "editor" | "player" | "partner";
 export const AUTH_DIR = resolve(process.cwd(), "e2e/.auth");
 export const statePath = (role: Role | "actor") => resolve(AUTH_DIR, `${role}.json`);
 
@@ -15,6 +15,8 @@ export const credentials: Record<Role, { email?: string; password?: string }> = 
   // Issue #139, local only: a seeded staff account with the Highlight Editors hub, and a player past the payment gate with the Video step unlocked (`pnpm video:player`).
   editor: { email: process.env.FUTXPERFORM_EDITOR_EMAIL, password: process.env.FUTXPERFORM_EDITOR_PASSWORD },
   player: { email: process.env.FUTXPERFORM_PLAYER_EMAIL, password: process.env.FUTXPERFORM_PLAYER_PASSWORD },
+  // Issue #398, local only: a seeded partner login (active, password set) for the partner portal cases.
+  partner: { email: process.env.FUTXPERFORM_PARTNER_EMAIL, password: process.env.FUTXPERFORM_PARTNER_PASSWORD },
 };
 
 /** Issue #139: the local-only cases and their sign-ins run only against a loopback portal, so no session for them is ever made against a deployed one. */

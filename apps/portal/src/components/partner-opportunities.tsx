@@ -1,8 +1,7 @@
 "use client";
-import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, CheckboxGroup, Dropdown, FormField, HomeSection, Icon, Input, Item, ItemGroup, StatusBadge, Textarea } from "@fxp/design-system";
+import { Alert, Button, CheckboxGroup, Dropdown, FormField, HomeSection, Input, Item, ItemGroup, StatusBadge, Textarea } from "@fxp/design-system";
 import { LEVEL_OPTIONS } from "@/lib/registration";
 import { OPPORTUNITY_KINDS, OPPORTUNITY_POSITIONS_MAX, PASSPORT_REQUIREMENTS } from "@/lib/opportunities";
 import { PARTNER_NOTES_MAX, PARTNER_OFFER_MAX, PARTNER_OPPORTUNITY_COPY as COPY, PARTNER_STATUS_LABEL, PARTNER_STATUS_TONE, PARTNER_TEAM_MAX, submissionFacts } from "@/lib/partner-opportunities";
@@ -19,7 +18,7 @@ const blank = (countries: readonly string[]): Draft => ({ country: countries.len
  * Issue #268, slice C: the partner's opportunity form and the status of their own submissions. `countries` is the partner's countries: when set, the country list is
  * only those; when empty, any country (owner decision 4). The server checks the same rule. The notice sits under the Send button.
  */
-export function PartnerOpportunities({ name, countries, submissions }: { name: string; countries: string[]; submissions: PartnerSubmission[] }) {
+export function PartnerOpportunities({ countries, submissions }: { countries: string[]; submissions: PartnerSubmission[] }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(() => blank(countries)), [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const options = countries.length ? COUNTRIES.filter(option => countries.includes(option.value)) : COUNTRIES;
@@ -35,8 +34,7 @@ export function PartnerOpportunities({ name, countries, submissions }: { name: s
     finally { setBusy(false); }
   }
   return (
-    <PartnerFrame name={name}>
-      <p><Link href="/partner" className="partner-page__back"><Icon name="arrow-left" size={16} /> {COPY.back}</Link></p>
+    <PartnerFrame>
       <h1 className="ds-home-section__title">{COPY.title}</h1>
       <p className="muted">{COPY.intro}</p>
       <HomeSection title={COPY.formTitle}>

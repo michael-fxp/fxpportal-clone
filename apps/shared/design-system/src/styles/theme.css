@@ -34,6 +34,7 @@
 [data-theme=dark] .ds-action-menu button:disabled{color:var(--muted);opacity:.6}
 [data-theme=dark] .ds-table-status[data-status=active]{color:var(--success)}
 [data-theme=dark] .ds-table-status[data-status=invited]{color:#c4a4ff}
+[data-theme=dark] .ds-table-status:is([data-status=archived],[data-status=none]){color:var(--muted)}
 [data-theme=dark] .ds-table-check input:checked,[data-theme=dark] .ds-table-check input:indeterminate{background:#cda249;border-color:#cda249}
 [data-theme=dark] .search-field{--sf-bg:var(--surface-subtle);--sf-border:transparent;color:var(--muted)}
 [data-theme=dark] .search-field[data-variant=outline]{--sf-bg:var(--surface);--sf-border:var(--line)}

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createAccountAuth } from "../src/server/account-auth";
 import { invitePartnerLogin, listPartners, partnerCountriesRoute, partnerLoginRoute, resendPartnerInvitation, setPartnerCountries, updatePartner, createPartner } from "../src/server/partners";
+import { partnerPlayersRoute } from "../src/server/partner-portal";
+import { STAFF_HUB_KEYS } from "../src/lib/hubs";
 import type { InviteDeps } from "../src/server/player-invite";
 import { actorLabel } from "../src/lib/activity-log";
 import { PARTNER_INVITE_SUBJECT } from "../src/lib/partner-portal";
@@ -148,4 +150,146 @@ test("countries: the admin sets a partner's countries (codes from the list, uppe
 
 test("the activity log names a partner's actions 'Partner'", () => {
   assert.equal(actorLabel({ actorId: "p", actorName: "Lee", actorRole: "partner" }), "Partner");
+});
+
+/* ---------- Issue #398: Disable login and Enable login on /partners ---------- */
+
+const loginAction = (world: Awaited<ReturnType<typeof world>>, partnerId: string, action: string, user: Parameters<typeof partnerLoginRoute>[2] = admin, invite: InviteDeps = world.invite, origin = ORIGIN) =>
+  partnerLoginRoute(new Request(`${ORIGIN}/api/partners/${partnerId}/login`, { method: "POST", headers: { origin, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify({ action }) }),
+    world.deps, user, partnerId, async () => invite);
+const statusOf = async (database: D1Database, id: string) => (await database.prepare("SELECT status FROM account WHERE id = ?").bind(id).first<{ status: string }>())?.status;
+/** An invited partner login that accepted its link: active, with a password and a session cookie. */
+async function activePartner(w: Awaited<ReturnType<typeof world>>) {
+  const { accountId } = await invitePartnerLogin(w.deps, w.invite, ADMIN, w.partner.id, { name: "Lee", email: "lee@example.test" });
+  const token = new URL(linkIn(w.sent.at(-1))!).searchParams.get("token");
+  assert.equal((await w.post("reset-password", { token, newPassword: "partner-password" })).status, 200);
+  return { accountId, cookie: await sessionCookieFor(w.database, accountId, ORIGIN) };
+}
+const partnerApi = async (w: Awaited<ReturnType<typeof world>>, cookie: string) => {
+  const user = (await w.auth.api.getSession({ headers: new Headers({ cookie }), allowPartner: true }))?.user ?? null;
+  return (await partnerPlayersRoute(new Request(`${ORIGIN}/api/partner/players`, { headers: { cookie, "sec-fetch-site": "same-origin" } }), { DB: w.database, PORTAL_FILES: w.files }, user)).status;
+};
+const signIn = (w: Awaited<ReturnType<typeof world>>) => w.post("sign-in/email", { email: "lee@example.test", password: "partner-password" });
+
+test("Disable login: one batch as archive (disabled, sessions, tokens and open invitations gone), audited; the old session gets 401 on /api/partner/players and sign-in fails", async () => {
+  const w = await world(), { database } = w;
+  try {
+    const { accountId, cookie } = await activePartner(w);
+    assert.equal(await partnerApi(w, cookie), 200, "the session works before");
+    await database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES ('h-1', ?, 'reset', ?, ?)").bind(accountId, Math.floor(Date.now() / 1000) + 3600, Math.floor(Date.now() / 1000)).run();
+    await database.prepare("INSERT INTO invitations(id,user_id,token_hash,expires_at) VALUES ('inv-open', ?, 'h-2', datetime('now','+1 day'))").bind(accountId).run();
+    const response = await loginAction(w, w.partner.id, "disable");
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(await response.json(), { status: "disabled" });
+    assert.equal(await statusOf(database, accountId), "disabled");
+    assert.equal(await count(database, "session WHERE userId = ?", accountId), 0, "every session ends");
+    assert.equal(await count(database, "auth_tokens WHERE account_id = ?", accountId), 0, "every token is gone");
+    assert.equal(await count(database, "invitations WHERE user_id = ? AND accepted_at IS NULL AND revoked_at IS NULL", accountId), 0, "open invitations are revoked");
+    assert.equal(await partnerApi(w, cookie), 401, "the old session cookie is refused");
+    assert.notEqual((await signIn(w)).status, 200, "sign-in is refused");
+    assert.equal(await w.auth.api.getSession({ headers: new Headers({ cookie }), allowPartner: true }), null);
+    const audit = await database.prepare("SELECT actor_user_id, affected_user_id, metadata_json FROM audit_events WHERE action = 'partner.login_disabled'").all<{ actor_user_id: string; affected_user_id: string; metadata_json: string }>();
+    assert.deepEqual(audit.results.map(row => [row.actor_user_id, row.affected_user_id, JSON.parse(row.metadata_json)]), [[ADMIN, accountId, { partnerId: w.partner.id, partnerName: "Agency A" }]]);
+    assert.equal((await database.prepare("SELECT archived_at FROM partners WHERE id = ?").bind(w.partner.id).first<{ archived_at: string | null }>())?.archived_at, null, "the partner itself stays active");
+    assert.equal((await loginAction(w, w.partner.id, "disable")).status, 409, "a disabled login cannot be disabled again");
+    assert.equal(await count(database, "audit_events WHERE action = 'partner.login_disabled'"), 1);
+    const none = await createPartner(w.deps, ADMIN, { name: "Agency B" });
+    assert.equal((await loginAction(w, none.id, "disable")).status, 404, "a partner with no login");
+    assert.equal((await loginAction(w, "missing", "disable")).status, 404);
+    assert.equal((await loginAction(w, "bad id!", "enable")).status, 404);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("Enable login: a login with a password is active again and signs in; an archived partner is 409; it is audited", async () => {
+  const w = await world(), { database } = w;
+  try {
+    const { accountId } = await activePartner(w);
+    assert.equal((await loginAction(w, w.partner.id, "enable")).status, 409, "an active login is not disabled");
+    assert.equal((await loginAction(w, w.partner.id, "disable")).status, 200);
+    await updatePartner(w.deps, ADMIN, w.partner.id, { archived: true });
+    assert.equal((await loginAction(w, w.partner.id, "enable")).status, 409, "archived: restore it first");
+    assert.equal(await statusOf(database, accountId), "disabled");
+    await updatePartner(w.deps, ADMIN, w.partner.id, { archived: false });
+    assert.equal(await statusOf(database, accountId), "disabled", "restore alone does not enable the login");
+    const sentBefore = w.sent.length, response = await loginAction(w, w.partner.id, "enable");
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(await response.json(), { status: "active" });
+    assert.equal(await statusOf(database, accountId), "active");
+    assert.equal(w.sent.length, sentBefore, "no email: the partner keeps their password");
+    assert.equal((await signIn(w)).status, 200, "the partner signs in again");
+    const audit = await database.prepare("SELECT actor_user_id, affected_user_id, metadata_json FROM audit_events WHERE action = 'partner.login_enabled'").all<{ actor_user_id: string; affected_user_id: string; metadata_json: string }>();
+    assert.deepEqual(audit.results.map(row => [row.actor_user_id, row.affected_user_id, JSON.parse(row.metadata_json)]), [[ADMIN, accountId, { partnerId: w.partner.id, partnerName: "Agency A", status: "active" }]]);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("Enable login with no password set: back to Invited with a new link; a failed email leaves it disabled with no open link", async () => {
+  const w = await world(), { database } = w;
+  try {
+    const { accountId } = await invitePartnerLogin(w.deps, w.invite, ADMIN, w.partner.id, { name: "Lee", email: "lee@example.test" });
+    const oldLink = linkIn(w.sent[0]);
+    assert.equal((await loginAction(w, w.partner.id, "disable")).status, 200, "an invited login can be disabled");
+    assert.equal(await statusOf(database, accountId), "disabled");
+    assert.equal((await w.post("reset-password", { token: new URL(oldLink!).searchParams.get("token"), newPassword: "partner-password" })).status === 200, false, "the old link no longer works");
+
+    const failing: InviteDeps = { ...w.invite, mailer: async () => { throw new Error("down"); } };
+    assert.equal((await quietly(() => loginAction(w, w.partner.id, "enable", admin, failing))).status, 502);
+    assert.equal(await statusOf(database, accountId), "disabled", "a failed email leaves the login disabled");
+    assert.equal(await count(database, "invitations WHERE user_id = ? AND accepted_at IS NULL AND revoked_at IS NULL", accountId), 0);
+    assert.equal(await count(database, "auth_tokens WHERE account_id = ?", accountId), 0);
+    assert.equal(await count(database, "audit_events WHERE action = 'partner.login_enabled'"), 0);
+
+    const response = await loginAction(w, w.partner.id, "enable");
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(await response.json(), { status: "invited", invite: "sent" });
+    assert.equal(await statusOf(database, accountId), "invited");
+    assert.equal(w.sent.length, 2, "a new set-password email");
+    assert.equal(w.sent[1]!.subject, PARTNER_INVITE_SUBJECT);
+    const link = linkIn(w.sent[1]);
+    assert.ok(link && link !== oldLink);
+    assert.equal(await count(database, "invitations WHERE user_id = ? AND accepted_at IS NULL AND revoked_at IS NULL", accountId), 1);
+    const set = await w.post("reset-password", { token: new URL(link).searchParams.get("token"), newPassword: "partner-password" });
+    assert.equal(set.status, 200, "the new link sets the password");
+    assert.equal(await statusOf(database, accountId), "active");
+    const audit = await database.prepare("SELECT metadata_json FROM audit_events WHERE action = 'partner.login_enabled'").first<{ metadata_json: string }>();
+    assert.deepEqual(JSON.parse(audit!.metadata_json), { partnerId: w.partner.id, partnerName: "Agency A", status: "invited" });
+  } finally { await w.proxy.dispose(); }
+});
+
+test("disable and enable are admins only: no session 401; closer, staff, player, parent and partner 403; must-change-password 403; cross-origin 403; nothing changes", async () => {
+  const w = await world(), { database } = w;
+  try {
+    const { accountId } = await activePartner(w);
+    const self = (await w.auth.api.getSession({ headers: new Headers({ cookie: await sessionCookieFor(database, accountId, ORIGIN) }), allowPartner: true }))?.user ?? null;
+    const sessions = await count(database, "session WHERE userId = ?", accountId);
+    assert.equal(self?.role, "partner");
+    for (const action of ["disable", "enable"]) {
+      assert.equal((await loginAction(w, w.partner.id, action, null)).status, 401, `${action}: no session`);
+      for (const role of ["closer", "staff", "player", "parent", "partner"]) assert.equal((await loginAction(w, w.partner.id, action, { ...admin, id: "x", role })).status, 403, `${action}: ${role}`);
+      assert.equal((await loginAction(w, w.partner.id, action, self)).status, 403, `${action}: the partner's own session`);
+      assert.equal((await loginAction(w, w.partner.id, action, { ...admin, hubs: [...STAFF_HUB_KEYS], role: "staff" })).status, 403, `${action}: staff with every hub`);
+      assert.equal((await loginAction(w, w.partner.id, action, { ...admin, mustChangePassword: true })).status, 403, `${action}: password to change`);
+      assert.equal((await loginAction(w, w.partner.id, action, { ...admin, status: "disabled" })).status, 401, `${action}: disabled admin`);
+      assert.equal((await loginAction(w, w.partner.id, action, admin, w.invite, "https://evil.test")).status, 403, `${action}: cross-origin`);
+    }
+    assert.equal(await statusOf(database, accountId), "active", "nothing changed");
+    assert.equal(await count(database, "session WHERE userId = ?", accountId), sessions, "no session ended");
+    assert.equal(await count(database, "audit_events WHERE action IN ('partner.login_disabled','partner.login_enabled')"), 0);
+    assert.equal((await loginAction(w, w.partner.id, "nope")).status, 400, "an unknown action");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("partner Settings: a partner session changes its password through /api/auth/settings/change-password; its other sessions end", async () => {
+  const w = await world(), { database } = w;
+  try {
+    const { accountId, cookie } = await activePartner(w);
+    const other = await sessionCookieFor(database, accountId, ORIGIN);
+    const change = await w.auth.handler(new Request(`${ORIGIN}/api/auth/settings/change-password`, { method: "POST", headers: { origin: ORIGIN, cookie, "content-type": "application/json", "cf-connecting-ip": "1.1.1.1" },
+      body: JSON.stringify({ newPassword: "a-new-partner-password", confirmPassword: "a-new-partner-password" }) }));
+    assert.equal(change.status, 200, await change.clone().text());
+    assert.equal(await partnerApi(w, cookie), 200, "this session stays");
+    assert.equal(await partnerApi(w, other), 401, "the other session ended");
+    assert.notEqual((await signIn(w)).status, 200, "the old password no longer works");
+    assert.equal((await w.post("sign-in/email", { email: "lee@example.test", password: "a-new-partner-password" })).status, 200);
+    assert.equal(await statusOf(database, accountId), "active");
+  } finally { await w.proxy.dispose(); }
 });
