@@ -4,12 +4,12 @@ import type { RefObject } from "react";
 import type { FormEvent } from "react";
 import { Alert, Button, Icon, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ProgressSteps, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
 import type { FileSlotState, PrepItem, ProgressStep, ProgressStepState, ReadinessItem, StatusTone } from "@fxp/design-system";
-import { CLIPS_MAX, CLIP_TITLE_MAX, LABEL_MAX, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_REVISION_STATE_LABEL, PLAYER_CARD_TITLE, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, clipProblem, footageLinkProblem, playerBoardColumns, playerBoardStatus } from "@/lib/video";
+import { CLIPS_MAX, CLIP_TITLE_MAX, FOOTAGE_MIN_SECONDS, LABEL_MAX, LABEL_STATE_TEXT, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_REVISION_STATE_LABEL, PLAYER_CARD_TITLE, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, clipProblem, footageLinkProblem, footageSeconds, footageTotalText, minutesSeconds, playerBoardColumns, playerBoardStatus, timestampSeconds } from "@/lib/video";
 import { CLIP_ACCEPT, CLIP_TYPE_LABEL, ONE_MINUTE, PHOTO_ACCEPT, PHOTO_TYPE_LABEL, footageIdOf, maxBytesOf } from "@/lib/video-files";
 import type { FootageKind, FootageUpload } from "@/lib/video-files";
 import { FOOTAGE_DRAFT_KEY, FootageDraftOwner, clearFootageDraft } from "@/lib/footage-draft";
 import { EXTRA_CLIPS_MAX } from "@/lib/market";
-import type { PlayerRevision, PlayerRevisionState, PlayerVideo, PlayerVideoCardData, VideoClip, VideoStatus } from "@/lib/video";
+import type { LabelState, PlayerRevision, PlayerRevisionState, PlayerVideo, PlayerVideoCardData, VideoClip, VideoStatus } from "@/lib/video";
 import { playerDate } from "@/lib/dates";
 import { BoardState, Notice, OpenLink, useBoard, useVideoAction } from "./video-boards";
 import { FootageStrip, footageKind } from "./video-card-modal";
@@ -63,6 +63,14 @@ export const CLIP_TIMESTAMPS_HINT = "Needed if the clip is 1 minute or longer.";
 /** The file rule under each empty box, and in Before you start. */
 export const fileHint = (kind: FootageKind) => `${kind === "photo" ? "JPG, PNG or WebP" : "MP4, MOV or WebM"}, up to ${Math.round(maxBytesOf(kind) / 1024 / 1024)} MB`;
 const TIMESTAMPS_EXAMPLE = "e.g. 0:05 - 0:10 Good one-on-one dribbling, 0:15 - 0:20 Strong finish";
+/**
+ * Issue #367 (decision Q1, assumed): a link (or a file whose length could not be read) counts the sum of its start and end times toward the 2:00 minimum. Without times it
+ * can read it counts 0:00, and its Timestamps field asks for them.
+ */
+export const LINK_TIMES_NEEDED = "Add start and end times, such as 0:10 - 0:40. Without them this clip counts 0:00 toward the 2:00 minimum.";
+export const linkTimesHelp = (timestamps: string) => { const seconds = timestampSeconds(timestamps); return seconds ? `Counts ${minutesSeconds(seconds)} toward the 2:00 minimum.` : LINK_TIMES_NEEDED; };
+/** The clips that count toward the total: each file in or on its way (once its length is read) and each good link. A file's length is its own, a link's its times. */
+export const footageTotal = (rows: readonly Row[]) => footageSeconds(rows.filter(row => (usable(row, "clip") || (going(row) && !measuring(row)))).map(row => ({ timestamps: row.timestamps, durationSeconds: row.source === "upload" ? row.durationSeconds : null })));
 
 /** Sends one file to the upload route, with progress. XHR, because `fetch` reports no upload progress. `track` receives the request, so a removed file's upload can be stopped. */
 function sendFile(file: File, onProgress: (percent: number) => void, track: (xhr: XMLHttpRequest) => void): Promise<FootageUpload> {
@@ -212,7 +220,7 @@ function FootageList({ kind, rows, setRows, min, max, title, intro, showErrors, 
                     // Next pressed while the length is read: focus comes here, where the hint says why Clips is held.
                     data-problem={showErrors && reading ? true : undefined} />
                 </FormField>
-                <FormField announce={false} label="Timestamps" required={known && long} markOptional={known && !long} help={!known ? CLIP_TIMESTAMPS_HINT : unknownLength ? (isLink ? "Optional for a link." : "Optional for this clip.") : long ? "List the moments the editor should use." : "Not needed for a clip under 1 minute."} error={errors.timestamps}>
+                <FormField announce={false} label="Timestamps" required={known && long} markOptional={known && !long} help={!known ? CLIP_TIMESTAMPS_HINT : unknownLength ? linkTimesHelp(row.timestamps) : long ? "List the moments the editor should use." : "Not needed for a clip under 1 minute."} error={errors.timestamps}>
                   <TextareaField disabled={disabled} value={row.timestamps} maxLength={TIMESTAMPS_MAX} counter={false} rows={2} placeholder={TIMESTAMPS_EXAMPLE} onChange={event => patch(row.key, { timestamps: event.target.value })} />
                 </FormField>
               </>}
@@ -242,6 +250,8 @@ export function footageReadiness(photos: readonly Row[], clips: readonly Row[], 
   const items: ReadinessItem[] = [];
   if (photosMin) items.push({ id: "photos", done: photoCount >= photosMin, label: photoCount >= photosMin ? `${plural(photoCount, "photo")} added` : `${plural(photosMin - photoCount, "more photo")} needed` });
   if (clipsMin) items.push({ id: "clips", done: clipCount >= clipsMin, label: clipCount >= clipsMin ? `${plural(clipCount, "clip")} added` : "At least 1 clip needed" });
+  // Issue #367: at least 2:00 of footage in total before Send.
+  if (clipsMin) { const total = footageTotal(clips); items.push({ id: "footage-total", done: total >= FOOTAGE_MIN_SECONDS, label: total >= FOOTAGE_MIN_SECONDS ? `${minutesSeconds(total)} of footage` : `${footageTotalText(total)}: add ${minutesSeconds(FOOTAGE_MIN_SECONDS - total)} more` }); }
   photos.forEach((row, index) => { const link = linkProblem(row, "photo"); if (link) items.push({ id: "photo-link-" + row.key, done: false, label: `Photo ${index + 1} ${link === "long" ? "has a link that is too long" : "needs a full link"}` }); });
   clips.forEach((row, index) => {
     const errors = rowErrors(row, index, "clip");
@@ -288,7 +298,7 @@ export function reachablePart(asked: string | null | undefined, ready: Record<Fo
 /** What to have ready, from the same rules and hints the fields use. */
 export const FOOTAGE_PREP: readonly PrepItem[] = [
   { id: "photos", icon: "camera", title: `${PHOTOS_MIN} or ${PHOTOS_MAX} photos`, text: `${fileHint("photo")} each. Clear, well-lit photos of you.` },
-  { id: "clips", icon: "film", title: `1 to ${CLIPS_MAX} clips`, text: `${fileHint("clip")} each, or a link that starts with https:// (YouTube, Google Drive and others).` },
+  { id: "clips", icon: "film", title: `1 to ${CLIPS_MAX} clips, at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} in total`, text: `${fileHint("clip")} each, or a link that starts with https:// (YouTube, Google Drive and others). A link counts its start and end times.` },
   { id: "rule", icon: "clock", title: "A title or timestamps for each clip", text: <>Title: {CLIP_TITLE_HINT}<br />Timestamps: {CLIP_TIMESTAMPS_HINT}</> },
 ];
 
@@ -307,12 +317,12 @@ export const FILMING_GUIDE: readonly PrepItem[] = [
  * failed comes back as an empty box. Cleared once the footage is sent. Nothing leaves the device.
  */
 type DraftRow = Pick<Row, "source" | "url" | "title" | "timestamps" | "durationSeconds"> & { name?: string; size?: number };
-export type FootageDraft = { photos: DraftRow[]; clips: DraftRow[]; onScreenLabel: string; clipNote: string; /** The account that wrote it (see `FootageDraftOwner`). */ owner?: string };
+export type FootageDraft = { photos: DraftRow[]; clips: DraftRow[]; /** Issue #367: the player's suggested label ("" for none). */ labelSuggestion: string; clipNote: string; /** The account that wrote it (see `FootageDraftOwner`). */ owner?: string };
 const draftRow = (row: Row): DraftRow => {
   const done = row.source !== "upload" || Boolean(row.url);
   return { source: done ? row.source : "empty", url: done ? row.url : "", title: row.title, timestamps: row.timestamps, durationSeconds: done ? row.durationSeconds : null, ...(done && row.upload ? { name: row.upload.name, size: row.upload.size } : {}) };
 };
-export const footageDraft = (photos: readonly Row[], clips: readonly Row[], onScreenLabel: string, clipNote: string): FootageDraft => ({ photos: photos.map(draftRow), clips: clips.map(draftRow), onScreenLabel, clipNote });
+export const footageDraft = (photos: readonly Row[], clips: readonly Row[], labelSuggestion: string, clipNote: string): FootageDraft => ({ photos: photos.map(draftRow), clips: clips.map(draftRow), labelSuggestion, clipNote });
 /** Rows from a kept draft; anything that does not read as one is ignored. */
 export function draftRows(rows: unknown): Row[] {
   if (!Array.isArray(rows)) return [];
@@ -334,6 +344,38 @@ const writeDraft = (draft: FootageDraft | null) => { try { if (draft) window.ses
 /** Where a clip comes from, for the review: the file's name, or the link's site. */
 const clipSource = (row: Row) => (row.source === "link" ? mediaProvider(row.url.trim()).host || row.url.trim() : row.upload?.name ?? "Uploaded file");
 
+/** Issue #367: the running total under the clips, "1:24 of 2:00 minimum", read out as it changes. */
+export function FootageTotal({ seconds }: { seconds: number }) {
+  const short = seconds < FOOTAGE_MIN_SECONDS;
+  return (
+    <p className={`footage-total${short ? " footage-total--short" : ""}`} role="status" aria-live="polite">
+      <Icon name={short ? "clock" : "check-circle"} size={16} /> <span>Footage total: <strong>{footageTotalText(seconds)}</strong></span>
+      {short && <span className="footage-total__hint">Uploaded files count their full length; links count their start and end times.</span>}
+    </p>
+  );
+}
+
+export const LABEL_FROM_CV_HELP = "Built from your CV: name, primary position and year of birth. To change it, update your CV or suggest a change.";
+export const LABEL_SUGGEST_HELP = `Up to ${LABEL_MAX} characters. An admin approves it when they check your footage; until then your CV label is used.`;
+/** Issue #367: the on-screen label from the CV, read only, and the player's suggested change (optional). */
+export function LabelField({ label, suggestion, suggesting, disabled, onSuggest, onChange, onCancel }: {
+  label: string; suggestion: string; suggesting: boolean; disabled?: boolean; onSuggest: () => void; onChange: (value: string) => void; onCancel: () => void;
+}) {
+  return (
+    <div className="footage-label">
+      <FormField label="On-screen label" help={LABEL_FROM_CV_HELP}><Input readOnly aria-readonly="true" value={label} placeholder="Fill in your CV to build your label" /></FormField>
+      {suggesting
+        ? <>
+          <FormField label="Suggested label" help={LABEL_SUGGEST_HELP}><Input disabled={disabled} value={suggestion} maxLength={LABEL_MAX} placeholder="e.g. Alex Cruz · ST · 2007" onChange={event => onChange(event.target.value)} /></FormField>
+          <div><Button type="button" size="small" variant="clear" icon="close" disabled={disabled} onClick={onCancel}>Remove suggestion</Button></div>
+        </>
+        : <div><Button type="button" size="small" variant="secondary" icon="edit" disabled={disabled} onClick={onSuggest}>Suggest a change</Button></div>}
+    </div>
+  );
+}
+
+const SUGGESTION_TONE: Record<LabelState, StatusTone> = { suggested: "info", approved: "success", declined: "warning" };
+
 /** The heading of a part, focused when the part opens so a screen reader starts there. */
 const focusPart = (section: HTMLElement | null) => requestAnimationFrame(() => section?.querySelector<HTMLElement>(".ds-footage-section__title")?.focus());
 
@@ -345,10 +387,12 @@ const focusPart = (section: HTMLElement | null) => requestAnimationFrame(() => s
  * mount, so the server's markup and the first client render agree). Footage sent before (files missing) opens on the review, every part done, with Edit on
  * each card. The request is the same as before: photos, clips, on-screen label and clip note.
  */
-function SubmissionForm({ video, onDone, partInUrl = false }: { video?: PlayerVideo; onDone: () => void; partInUrl?: boolean }) {
+function SubmissionForm({ video, label = "", onDone, partInUrl = false }: { video?: PlayerVideo; /** Issue #367: the CV label, read only. */ label?: string; onDone: () => void; partInUrl?: boolean }) {
   const [photos, setPhotos] = useState(() => startRows((video?.photos ?? []).map(url => rowOf(url)), PHOTOS_MIN));
   const [clips, setClips] = useState(() => startRows((video?.clips ?? []).map(clip => rowOf(clip.url, clip)), 1));
-  const [onScreenLabel, setLabel] = useState(video?.onScreenLabel ?? ""), [clipNote, setClipNote] = useState(video?.clipNote ?? "");
+  // Issue #367: the label comes from the CV; the player may only suggest another. A declined suggestion is not offered again.
+  const kept = video?.labelSuggestion && video.labelSuggestion.state !== "declined" ? video.labelSuggestion.text : "";
+  const [suggestion, setSuggestion] = useState(kept), [suggesting, setSuggesting] = useState(Boolean(kept)), [clipNote, setClipNote] = useState(video?.clipNote ?? "");
   const ready = footagePartsReady(photos, clips);
   // Sent footage opens on the review when it is all still good; a new form on Photos. The address is read after mount (below), never during render.
   const [part, setPart] = useState<FootagePart>(() => (video ? reachablePart("review", ready) : "photos"));
@@ -364,7 +408,8 @@ function SubmissionForm({ video, onDone, partInUrl = false }: { video?: PlayerVi
   const form = useRef<HTMLFormElement>(null), action = useVideoAction(SUBMIT_PATH, () => { if (keepDraft) writeDraft(null); onDone(); });
   const sections: Record<FootagePart, RefObject<HTMLElement | null>> = { photos: useRef(null), clips: useRef(null), details: useRef(null), review: useRef(null) };
   const { uploading, failed } = uploadState([...photos, ...clips]), readiness = footageReadiness(photos, clips), at = FOOTAGE_PARTS.indexOf(part);
-  const body = () => ({ photos: filled(photos).map(row => row.url.trim()), clips: clipBody(clips), onScreenLabel, clipNote });
+  const total = footageTotal(clips), short = total < FOOTAGE_MIN_SECONDS, suggested = suggesting ? suggestion.trim() : "";
+  const body = () => ({ photos: filled(photos).map(row => row.url.trim()), clips: clipBody(clips), labelSuggestion: suggested, clipNote });
   const open = (index: number) => FOOTAGE_PARTS.slice(0, index).every(item => ready[item]);
 
   useEffect(() => {
@@ -372,7 +417,8 @@ function SubmissionForm({ video, onDone, partInUrl = false }: { video?: PlayerVi
     if (draft) {
       rows = { photos: startRows(draftRows(draft.photos).slice(0, PHOTOS_MAX), PHOTOS_MIN), clips: startRows(draftRows(draft.clips).slice(0, CLIPS_MAX), 1) };
       setPhotos(rows.photos); setClips(rows.clips);
-      setLabel(typeof draft.onScreenLabel === "string" ? draft.onScreenLabel : ""); setClipNote(typeof draft.clipNote === "string" ? draft.clipNote : "");
+      const kept = typeof draft.labelSuggestion === "string" ? draft.labelSuggestion : "";
+      setSuggestion(kept); setSuggesting(Boolean(kept)); setClipNote(typeof draft.clipNote === "string" ? draft.clipNote : "");
       setRestored(true);
     }
     if (!askedPart) return;
@@ -397,8 +443,8 @@ function SubmissionForm({ video, onDone, partInUrl = false }: { video?: PlayerVi
   }, [video, restored]);
   // Every change is kept for a refresh, after the kept draft (if any) is back in place.
   useEffect(() => {
-    if (keepDraft && restored) writeDraft({ ...footageDraft(photos, clips, onScreenLabel, clipNote), owner });
-  }, [keepDraft, restored, owner, photos, clips, onScreenLabel, clipNote]);
+    if (keepDraft && restored) writeDraft({ ...footageDraft(photos, clips, suggested, clipNote), owner });
+  }, [keepDraft, restored, owner, photos, clips, suggested, clipNote]);
   // Focus follows the part once it is on screen (not on a timer that may run before React commits it).
   useEffect(() => {
     const focus = focusNext.current;
@@ -459,13 +505,15 @@ function SubmissionForm({ video, onDone, partInUrl = false }: { video?: PlayerVi
       <section ref={sections.clips} className="footage-wizard__part" hidden={part !== "clips"}>
         <PrepPanel title={FILMING_GUIDE_TITLE} items={FILMING_GUIDE} storageKey={FILMING_KEY} />
         <FootageList kind="clip" title="Clips" rows={clips} setRows={setClips} min={1} max={CLIPS_MAX} showErrors={tried.clips} disabled={action.busy} />
+        <FootageTotal seconds={total} />
       </section>
       <section ref={sections.details} className="footage-wizard__part" hidden={part !== "details"}>
         <FootageSection title="For the editor" count="Optional">
           <div className="footage-form__extras-grid">
             <FormField label="Clip note" help="Your shirt colour and number."><TextareaField disabled={action.busy} value={clipNote} maxLength={NOTE_MAX} counter={false} rows={2} placeholder="e.g. White shirt, number 9" onChange={event => setClipNote(event.target.value)} /></FormField>
-            <FormField label="On-screen label" help="Text shown in the video."><Input disabled={action.busy} value={onScreenLabel} maxLength={LABEL_MAX} placeholder="e.g. Alex Cruz, striker, 2026" onChange={event => setLabel(event.target.value)} /></FormField>
           </div>
+          <LabelField label={label} suggestion={suggestion} suggesting={suggesting} disabled={action.busy}
+            onSuggest={() => setSuggesting(true)} onChange={setSuggestion} onCancel={() => { setSuggesting(false); setSuggestion(""); }} />
         </FootageSection>
       </section>
       <section ref={sections.review} className="footage-wizard__part" hidden={part !== "review"}>
@@ -479,15 +527,17 @@ function SubmissionForm({ video, onDone, partInUrl = false }: { video?: PlayerVi
                 rows={[["Title", row.title.trim()], ["Timestamps", row.timestamps.trim()], ["From", clipSource(row)]]} />
             ))}
             {!clipRows.length && <ReviewCard title="Clips" rows={[]} onEdit={() => go("clips")} editLabel="Edit clips" media={<p className="muted">No clips yet.</p>} />}
-            <ReviewCard title="Details" rows={[["Clip note", clipNote.trim()], ["On-screen label", onScreenLabel.trim()]]} emptyText="Not added" onEdit={() => go("details")} editLabel="Edit details" />
+            <ReviewCard title="Details" rows={[["Clip note", clipNote.trim()], ["On-screen label", label], ...(suggested ? [["Suggested label", `${suggested} (an admin approves it)`] as [string, string]] : [])]} emptyText="Not added" onEdit={() => go("details")} editLabel="Edit details" />
           </div>
+          <FootageTotal seconds={total} />
         </FootageSection>
         <ReadinessList items={readiness} />
       </section>
       <div className="footage-form__send">
         <WizardActions showBack={at > 0} onBack={() => go(FOOTAGE_PARTS[at - 1])}
           nextLabel={part === "review" ? (uploading ? "Uploading…" : action.busy ? "Sending…" : "Send for review") : `Next: ${PART_STEPS[at + 1].title}`}
-          nextProps={part === "review" ? { disabled: action.busy || uploading > 0 || failed, "aria-busy": action.busy || undefined } : undefined} />
+          // Issue #367: Send stays off until the clips add up to 2:00 (the server refuses less too).
+          nextProps={part === "review" ? { disabled: action.busy || uploading > 0 || failed || short, "aria-busy": action.busy || undefined } : undefined} />
         <Notice text={failed ? failedNotice([uploadState(photos).failed && "Photos", uploadState(clips).failed && "Clips"].filter(Boolean).join(" and ")) : action.problem} />
       </div>
     </form>
@@ -577,13 +627,14 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
   return (
     <div className="video-player-card">
       {text && <p>{text}</p>}
-      {(video.finalUrl || (video.status !== "done" && used > 0) || (!editable && (video.onScreenLabel || video.clipNote))) && (
+      {(video.finalUrl || (video.status !== "done" && used > 0) || (!editable && (video.onScreenLabel || video.labelSuggestion || video.clipNote))) && (
         <dl className="player-info">
           {video.finalUrl && <div><dt>Final video</dt><dd>{footageIdOf(video.finalUrl)
             ? <MediaThumbnail kind="clip" url={video.finalUrl} label="Your final video" title="Play your final video" />
             : <OpenLink href={video.finalUrl} label="Open final video" />}</dd></div>}
           {video.status !== "done" && used > 0 && <div><dt>Revision requests</dt><dd>{used} of {MAX_REVISIONS} used</dd></div>}
           {!editable && video.onScreenLabel && <div><dt>On-screen label</dt><dd>{video.onScreenLabel}</dd></div>}
+          {!editable && video.labelSuggestion && <div><dt>Suggested label</dt><dd>{video.labelSuggestion.text} <StatusBadge tone={SUGGESTION_TONE[video.labelSuggestion.state]}>{LABEL_STATE_TEXT[video.labelSuggestion.state]}</StatusBadge></dd></div>}
           {!editable && video.clipNote && <div><dt>Clip note</dt><dd>{video.clipNote}</dd></div>}
         </dl>
       )}
@@ -591,7 +642,7 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
       {card.youtube && <YoutubeLinkField url={card.youtube.url} />}
       {video.missingFilesNote && <Alert tone="warning" title="What is missing">{video.missingFilesNote}</Alert>}
       {editable
-        ? <SubmissionForm video={video} onDone={onDone} partInUrl={partInUrl} />
+        ? <SubmissionForm video={video} label={card.label ?? video.onScreenLabel} onDone={onDone} partInUrl={partInUrl} />
         : <section className="video-section" aria-label="Your footage"><h3 className="video-section__title">Your footage</h3><FootageStrip photos={video.photos} clips={video.clips} /></section>}
       {/* Issue #163: before an editor has it, the player can withdraw the submission and send a new one. */}
       {video.canWithdraw && video.id && (
@@ -652,14 +703,14 @@ export function PlayerVideoBoardView({ card, onChanged }: { card: PlayerVideoCar
         : card.state === "form" && <p className="muted">No CV on file yet. You can still send your footage.</p>)}
       {card.state === "form" && (
         <div className="video-card__form">
-          <p>Upload or link 2 or 3 photos and your video clips. An admin checks them before an editor starts.</p>
+          <p>Upload or link 2 or 3 photos and at least 2 minutes of video clips. An admin checks them before an editor starts.</p>
           <Button type="button" icon="upload" onClick={() => setSending(true)}>Send your footage</Button>
         </div>
       )}
       <KanbanBoard label="Your video" columns={columns} emptyText="Nothing here." pannable />
       {sending && card.state === "form" && (
         <Modal open size="lg" title="Send your footage" onClose={() => setSending(false)}>
-          <SubmissionForm onDone={() => { setSending(false); void (async () => { await onChanged(); focusCard(); })(); }} />
+          <SubmissionForm label={card.label} onDone={() => { setSending(false); void (async () => { await onChanged(); focusCard(); })(); }} />
         </Modal>
       )}
       {open && status && <PlayerVideoModal card={card} status={status} onChanged={onChanged} onClose={() => { setOpen(false); focusCard(); }} />}
@@ -690,7 +741,7 @@ export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCard
       {(card.state === "form" || card.state === "video") && (cvUrl
         ? <p>Your CV goes with your footage: <OpenLink href={cvUrl} label="Open CV" /></p>
         : card.state === "form" && <p className="muted">No CV on file yet. You can still send your footage.</p>)}
-      {card.state === "form" && <SubmissionForm partInUrl onDone={() => void onChanged()} />}
+      {card.state === "form" && <SubmissionForm label={card.label} partInUrl onDone={() => void onChanged()} />}
       {(card.state === "video" || card.state === "complete") && <PlayerVideoDetail key={status ?? "complete"} card={card} partInUrl onDone={() => void onChanged()} />}
     </section>
   );

@@ -1,7 +1,8 @@
 import { cvReviewFile } from "@/lib/cv";
 import { cvVersionSql } from "./cv";
 import { editKey, footageIdOf } from "@/lib/video-files";
-import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
+import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus } from "@/lib/video";
+import type { LabelDecision, LabelState, LabelSuggestion } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
 import { WAITING_FOR_FUNDS, notHeldSql, waitingForFunds, waitingForFundsSql } from "./held-players";
@@ -35,7 +36,26 @@ export const VIDEO_WAITING_FOR_FUNDS = `${WAITING_FOR_FUNDS}: the footage goes t
 type VideoRow = {
   id: string; ghl_contact_id: string; player_name: string; status: VideoStatus; assigned_editor_id: string | null; assigned_at: string | null; on_screen_label: string; clip_note: string;
   missing_files_note: string | null; revision_count: number; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; cv_version: number; waiting_funds: number;
-};
+} & LabelRow & { label_decided_name?: string | null };
+
+/**
+ * Issue #367: the on-screen label a video shows now. An approved suggestion wins. A video sent from #367 on (`label_from_cv`) follows the CV until it is done ("{name} · {primary position} ·
+ * {year of birth}", the CV's name or else the player's), and keeps the label stored at send time when the CV gives nothing. A video sent before keeps its free-text label, unchanged.
+ */
+type LabelRow = { status: VideoStatus; player_name?: string | null; on_screen_label: string; label_from_cv: number | null; label_suggestion: string | null; label_state: LabelState | null; label_decided_at?: string | null; cv_name?: string | null; cv_position?: string | null; cv_dob?: string | null };
+/** The CV's label parts, from the player's CV answers (`player_cv_answers`, joined as `cva`). Answers that are not JSON read as none. */
+const LABEL_COLUMNS = (video: string) => `${video}.on_screen_label, ${video}.label_from_cv, ${video}.label_suggestion, ${video}.label_state, ${video}.label_decided_at,
+  json_extract(cva.answers, '$.name') AS cv_name, json_extract(cva.answers, '$.position') AS cv_position, json_extract(cva.answers, '$.personal.dob') AS cv_dob`;
+const LABEL_JOIN = (video: string) => `LEFT JOIN player_cv_answers cva ON cva.contact_id = ${video}.ghl_contact_id AND json_valid(cva.answers)`;
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+export function videoLabel(row: LabelRow): string {
+  if (row.label_state === "approved" && row.label_suggestion) return row.label_suggestion;
+  if (!row.label_from_cv || row.status === "done") return row.on_screen_label;
+  return cvLabel({ name: text(row.cv_name).trim() || row.player_name, position: text(row.cv_position), dob: text(row.cv_dob) }) || row.on_screen_label;
+}
+/** The suggestion as the admin (with who decided) or the player (without) sees it; null without one. */
+const suggestionOf = (row: LabelRow & { label_decided_name?: string | null }, admin: boolean): LabelSuggestion | null =>
+  row.label_suggestion && row.label_state ? { text: row.label_suggestion, state: row.label_state, ...(admin ? { decidedBy: row.label_state === "suggested" ? null : row.label_decided_name ?? null, decidedAt: row.label_decided_at ?? null } : {}) } : null;
 type FileRow = { video_id: string; kind: "photo" | "clip" | "final" | "capcut"; url: string; title?: string | null; timestamps?: string | null; duration_seconds?: number | null };
 const FILE_COLUMNS = "kind, url, title, timestamps, duration_seconds";
 const clipOf = (file: Omit<FileRow, "video_id">): VideoClip => ({ url: file.url, title: file.title ?? "", timestamps: file.timestamps ?? "", durationSeconds: file.duration_seconds ?? null });
@@ -44,11 +64,12 @@ const clipOf = (file: Omit<FileRow, "video_id">): VideoClip => ({ url: file.url,
  * The note of the last real move into the current status: why it was returned or missing. A CapCut save has the same from and to status, so it does not count.
  * An approved CV in `player_cvs` (plan 0075) wins over `cv_url`, the copy of GHL's link: that workflow writes nothing to GHL, so its CV would otherwise read "No CV". Editors never get either.
  */
-const BOARD_COLUMNS = `v.id, v.ghl_contact_id, v.player_name, v.status, v.assigned_editor_id, v.assigned_at, v.on_screen_label, v.clip_note, v.missing_files_note, v.revision_count, v.cv_url, e.name AS editor_name,
+const BOARD_COLUMNS = `v.id, v.ghl_contact_id, v.player_name, v.status, v.assigned_editor_id, v.assigned_at, v.clip_note, v.missing_files_note, v.revision_count, v.cv_url, e.name AS editor_name,
+  ${LABEL_COLUMNS("v")}, d.name AS label_decided_name,
   EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved') AS cv_approved, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
   ${waitingForFundsSql("v.ghl_contact_id")} AS waiting_funds,
   (SELECT n.note FROM player_video_events n WHERE n.video_id = v.id AND n.to_status = v.status AND n.from_status IS NOT n.to_status ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1) AS latest_note`;
-const FROM_BOARD = "FROM player_videos v LEFT JOIN account e ON e.id = v.assigned_editor_id";
+const FROM_BOARD = `FROM player_videos v LEFT JOIN account e ON e.id = v.assigned_editor_id LEFT JOIN account d ON d.id = v.label_decided_by ${LABEL_JOIN("v")}`;
 const NEWEST_FIRST = "ORDER BY v.updated_at DESC, v.rowid DESC";
 
 function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVideo[] {
@@ -59,7 +80,7 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
     const clips = own.filter(file => file.kind === "clip").map(clipOf);
     return {
       id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.cv_url ?? "",
-      onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
+      onScreenLabel: videoLabel(row), labelSuggestion: suggestionOf(row, true), clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
       photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "", ...(row.waiting_funds ? { waitingForFunds: true } : {}),
     };
   });
@@ -326,9 +347,10 @@ export async function saveCapcut(database: D1Database, id: string, actor: VideoA
  * The player's side (PR B). The contact always comes from `resolveOwnContact`, so no ID from a request reaches these. An open video comes before a finished one;
  * there is only ever one of each in a real run, because a finished video also blocks a new submission.
  */
-type OwnRow = { id: string; status: VideoStatus; revision_count: number; assigned_editor_id: string | null; on_screen_label: string; clip_note: string; missing_files_note: string | null };
+type OwnRow = { id: string; revision_count: number; assigned_editor_id: string | null; clip_note: string; missing_files_note: string | null } & LabelRow;
 const ownRow = (database: D1Database, contactId: string) =>
-  database.prepare("SELECT id, status, revision_count, assigned_editor_id, on_screen_label, clip_note, missing_files_note FROM player_videos WHERE ghl_contact_id = ? ORDER BY status = 'done', created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<OwnRow>();
+  database.prepare(`SELECT v.id, v.status, v.revision_count, v.assigned_editor_id, v.player_name, v.clip_note, v.missing_files_note, ${LABEL_COLUMNS("v")} FROM player_videos v ${LABEL_JOIN("v")}
+    WHERE v.ghl_contact_id = ? ORDER BY v.status = 'done', v.created_at DESC, v.rowid DESC LIMIT 1`).bind(contactId).first<OwnRow>();
 
 type MoveRow = { id: string; actor_id: string; from_status: VideoStatus | null; to_status: VideoStatus; note: string | null; created_at: string };
 /**
@@ -356,7 +378,7 @@ export async function readPlayerVideo(database: D1Database, contactId: string, p
   const { results: moves } = await database.prepare("SELECT id, actor_id, from_status, to_status, note, created_at FROM player_video_events WHERE video_id = ? AND from_status IS NOT to_status ORDER BY created_at, rowid").bind(row.id).all<MoveRow>();
   const urls = (kind: FileRow["kind"]) => results.filter(file => file.kind === kind).map(file => file.url);
   return {
-    status: row.status, onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.status === "files_missing" ? row.missing_files_note : null,
+    status: row.status, onScreenLabel: videoLabel(row), labelSuggestion: suggestionOf(row, false), clipNote: row.clip_note, missingFilesNote: row.status === "files_missing" ? row.missing_files_note : null,
     revisionsLeft: Math.max(0, MAX_REVISIONS - row.revision_count), photos: urls("photo"), clips: results.filter(file => file.kind === "clip").map(clipOf), finalUrl: finalLinkVisible(row.status) ? urls("final").at(-1) ?? "" : "",
     revisions: playerRevisions(moves, results, playerId, row.status),
     // Issue #163: the video's ID reaches the player only while they may withdraw it (before an editor has it); otherwise it stays on the server.
@@ -378,7 +400,11 @@ const stepIf = (database: D1Database, id: string, current: VideoStatus, actor: V
 /** A checked submission whose uploaded files were matched to the player's own R2 keys (`resolveFootage`): a link has a null key. */
 export type StoredSubmission = Omit<VideoSubmission, "photos" | "clips"> & { photos: { url: string; fileKey: string | null }[]; clips: (VideoClip & { fileKey: string | null })[] };
 /** Issue #337: each submission that wrote sends email 21 after its batch (at most one a day per player: `footageReceivedMails`). */
-export async function submitPlayerVideo(database: D1Database, player: { contactId: string; name: string; cvUrl: string; videoUrl: string }, actor: VideoActor, input: StoredSubmission, now = new Date().toISOString(), mail?: PlayerMailDeps) {
+/**
+ * Issue #367: `player.label` is the CV label at this send (`cvLabelFor`), stored as the fallback and marking the video as one whose label follows the CV. The player's suggestion waits
+ * for the staff member doing the footage check; sending the same text that was approved keeps the approval, anything else starts a new suggestion (or none).
+ */
+export async function submitPlayerVideo(database: D1Database, player: { contactId: string; name: string; cvUrl: string; videoUrl: string; label?: string }, actor: VideoActor, input: StoredSubmission, now = new Date().toISOString(), mail?: PlayerMailDeps) {
   const row = await ownRow(database, player.contactId);
   if (row && !PLAYER_EDITABLE.includes(row.status)) throw new VideoError(row.status === "done" ? COMPLETE : "You already have a video in progress.", 409);
   if (!row && player.videoUrl) throw new VideoError(COMPLETE, 409);
@@ -387,12 +413,14 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
   const keys = [...input.photos, ...input.clips].flatMap(item => (item.fileKey ? [item.fileKey] : [])), clean = notDeletedSql(keys);
   const goneOr = async (error: unknown) => { if ((await deletedKeys(database, keys)).size) throw new VideoError(UPLOAD_GONE, 400); throw error; };
   const links = (id: string, current: VideoStatus) => [...input.photos.map(photo => fileIf(database, id, current, "photo", photo.url, now, { fileKey: photo.fileKey }, undefined, undefined, clean)), ...input.clips.map(clip => fileIf(database, id, current, "clip", clip.url, now, clip, undefined, undefined, clean))];
-  const cv = player.cvUrl || null;
+  const cv = player.cvUrl || null, label = player.label || player.name, suggestion = input.labelSuggestion || null;
+  const keepApproval = Boolean(row && suggestion && row.label_state === "approved" && row.label_suggestion === suggestion);
+  const state: LabelState | null = suggestion ? (keepApproval ? "approved" : "suggested") : null;
   if (!row) {
     const { move } = checked({ status: "uploaded", revision_count: 0, assigned_editor_id: null }, "submit", actor), id = crypto.randomUUID();
     const results = await database.batch([
-      database.prepare(`INSERT INTO player_videos (id, ghl_contact_id, player_name, status, on_screen_label, clip_note, cv_url, created_at, updated_at)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM player_videos WHERE ghl_contact_id = ?)${andGuard(clean)}`).bind(id, player.contactId, player.name, move.status, input.onScreenLabel, input.clipNote, cv, now, now, player.contactId, ...(clean?.values ?? [])),
+      database.prepare(`INSERT INTO player_videos (id, ghl_contact_id, player_name, status, on_screen_label, label_from_cv, label_suggestion, label_state, clip_note, cv_url, created_at, updated_at)
+        SELECT ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM player_videos WHERE ghl_contact_id = ?)${andGuard(clean)}`).bind(id, player.contactId, player.name, move.status, label, suggestion, state, input.clipNote, cv, now, now, player.contactId, ...(clean?.values ?? [])),
       stepIf(database, id, move.status, actor, null, "uploaded", now),
       stepIf(database, id, move.status, actor, "uploaded", move.status, now),
       ...links(id, move.status),
@@ -409,10 +437,35 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
     stepIf(database, row.id, row.status, actor, "uploaded", move.status, now, clean),
     database.prepare(`DELETE FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip') AND EXISTS (SELECT 1 FROM player_videos WHERE id = ? AND status = ?)${andGuard(clean)}`).bind(row.id, row.id, row.status, ...(clean?.values ?? [])),
     ...links(row.id, row.status),
-    database.prepare(`UPDATE player_videos SET status = ?, on_screen_label = ?, clip_note = ?, cv_url = ?, missing_files_note = NULL, updated_at = ? WHERE id = ? AND status = ?${andGuard(clean)}`).bind(move.status, input.onScreenLabel, input.clipNote, cv, now, row.id, row.status, ...(clean?.values ?? [])),
+    // A resend is a send: the label follows the CV from now on (the form showed the CV label). A kept approval keeps who decided it; a new suggestion clears the old decision.
+    database.prepare(`UPDATE player_videos SET status = ?, on_screen_label = ?, label_from_cv = 1, label_suggestion = ?, label_state = ?${keepApproval ? "" : ", label_decided_by = NULL, label_decided_at = NULL"}, clip_note = ?, cv_url = ?, missing_files_note = NULL, updated_at = ? WHERE id = ? AND status = ?${andGuard(clean)}`)
+      .bind(move.status, label, suggestion, state, input.clipNote, cv, now, row.id, row.status, ...(clean?.values ?? [])),
   ]).catch(goneOr);
   await notifyVideoMove(database, row.id, move.status, actor, now);
   await footageReceivedMails(database, mail, { contactId: player.contactId, accountId: actor.id, videoId: row.id, clips: input.clips });
+}
+
+/** Issue #367: the CV label of a contact now, from its CV answers, with `fallbackName` when the CV has no name. The route stores it at each send. */
+export async function cvLabelFor(database: D1Database, contactId: string, fallbackName: string): Promise<string> {
+  const row = await database.prepare("SELECT json_extract(answers, '$.name') AS cv_name, json_extract(answers, '$.position') AS cv_position, json_extract(answers, '$.personal.dob') AS cv_dob FROM player_cv_answers WHERE contact_id = ? AND json_valid(answers)")
+    .bind(contactId).first<{ cv_name: unknown; cv_position: unknown; cv_dob: unknown }>().catch(() => null);
+  return cvLabel({ name: text(row?.cv_name).trim() || fallbackName, position: text(row?.cv_position), dob: text(row?.cv_dob) });
+}
+
+export const LABEL_DECIDED = "This label suggestion has already been decided. Reload the board.";
+/**
+ * Issue #367 (decision Q3, assumed): the staff member doing the footage check (an admin with the video board) approves a suggested label (the label becomes the suggestion) or
+ * declines it (the label goes back to the CV's). Only a suggestion still waiting can be decided, and not on a finished video; the guarded UPDATE makes a double click a 409.
+ * Who decided and when are stored on the video, and the activity log reads them. A held player's video reads as missing, as on the boards.
+ */
+export async function decideVideoLabel(database: D1Database, id: string, actor: VideoActor, decision: LabelDecision, now = new Date().toISOString()) {
+  if (actor.kind !== "admin") throw new VideoError(...REFUSALS.not_allowed);
+  const row = await database.prepare(`SELECT status, label_state FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<{ status: VideoStatus; label_state: LabelState | null }>();
+  if (!row) throw new VideoError("Video not found.", 404);
+  if (row.label_state !== "suggested" || row.status === "done") throw new VideoError(LABEL_DECIDED, 409);
+  const result = await database.prepare("UPDATE player_videos SET label_state = ?, label_decided_by = ?, label_decided_at = ?, updated_at = ? WHERE id = ? AND label_state = 'suggested' AND status <> 'done'")
+    .bind(decision === "approve" ? "approved" : "declined", actor.id, now, now, id).run();
+  if ((result.meta.changes ?? 0) !== 1) throw new VideoError(LABEL_DECIDED, 409);
 }
 
 /** Steps 6 to 9 and 6 to 7 (issue #363: 6 to 9 opens the upgrade offer). The limit of 3 is in `nextStatus`; the UPDATE repeats the status and the count it read, so a double click cannot pass it. The note goes to the editor through the event log. */

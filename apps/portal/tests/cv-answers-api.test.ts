@@ -115,7 +115,7 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     await signedIn(database, "admin-b", "admin");
 
     // Issue #182: CV form and footage upload open at the same time after payment (no cv_required gate).
-    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "" });
+    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "", label: "Player ann" });
     const footage = await videoUpload(new Request(`${ORIGIN}/api/player/video/upload`, { method: "POST", headers: headers(ann, { "content-type": "image/jpeg", "content-length": String(JPEG.byteLength) }), body: JPEG }));
     assert.equal(footage.status, 200, "footage upload is open alongside the CV form");
     assert.equal((await files.list({ prefix: "videos/" })).objects.length, 1);
@@ -249,7 +249,7 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     assert.equal(file.status, 200); await file.body?.cancel();
     assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "approve", pdfRef: current }))).status, 200);
     assert.equal(await status(database, "c-ann"), "approved");
-    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "/api/player/cv/file" });
+    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "/api/player/cv/file", label: "Player ann · LB · 2008" });
     assert.notEqual((await videoSubmit(json("POST", "/api/player/video", ann, {}))).status, 409, "no longer the CV gate");
 
     assert.deepEqual(requests.filter(item => item.url.startsWith(STUB) && item.method !== "GET"), [], "GHL is only read");

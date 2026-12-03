@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, CV_PHOTO_NAME, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart, withCvPhoto } from "../src/components/player-video-board";
+import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, LINK_TIMES_NEEDED, CV_PHOTO_NAME, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart, withCvPhoto } from "../src/components/player-video-board";
 import type { Row } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
 import { VideoDetail } from "../src/components/video-card-modal";
@@ -208,7 +208,7 @@ test("the footage form: numbered rows (2 photos and 1 clip to start), one file s
   assert.ok(body.includes("Add another photo") && body.includes("Add another clip"));
   assert.ok(body.includes(CLIP_TITLE_HINT) && body.includes(CLIP_TIMESTAMPS_HINT), "the clip rule sits next to its fields");
   assert.ok(!body.includes("A clip under 1 minute needs a title. A clip of 1 minute"), "no rule paragraph above the form");
-  assert.match(body, /<div class="ds-readiness">[^]*2 more photos needed[^]*At least 1 clip needed[^]*role="status">2 things left<\/p>/, "the checklist is on the review part");
+  assert.match(body, /<div class="ds-readiness">[^]*2 more photos needed[^]*At least 1 clip needed[^]*0:00 of 2:00 minimum: add 2:00 more[^]*role="status">3 things left<\/p>/, "the checklist is on the review part, with the footage total (issue #367)");
 });
 
 test("the footage wizard: a numbered bar of 4 parts, Before you start on Photos, one part shown, Next without Back on the first", () => {
@@ -255,10 +255,13 @@ test("How to film your clips: its own hideable guide at the top of Clips, above 
 test("footagePartsReady and reachablePart: a later part opens only when every part before it is ready", () => {
   const row = (extra: Partial<Row> = {}): Row => ({ key: Math.random().toString(36), source: "upload", url: "/api/files/footage/p", title: "", timestamps: "", durationSeconds: null, ...extra });
   const empty = (): Row => row({ source: "empty", url: "" });
-  const photos = [row(), row()], clip = row({ url: "/api/files/footage/c", durationSeconds: 20, title: "Goal" });
+  const photos = [row(), row()], clip = row({ url: "/api/files/footage/c", durationSeconds: 120, timestamps: "0:05 - 0:10 Goal", title: "Goal" });
   assert.deepEqual(footagePartsReady([empty(), empty()], [empty()]), { photos: false, clips: false, details: true, review: false });
   assert.deepEqual(footagePartsReady(photos, [clip]), { photos: true, clips: true, details: true, review: true });
   assert.equal(footagePartsReady(photos, [row({ url: "/api/files/footage/c", durationSeconds: 20 })]).clips, false, "a short clip with no title is not ready");
+  // Issue #367: Send waits for 2:00 of footage in total; the Clips part itself does not.
+  const short = footagePartsReady(photos, [row({ url: "/api/files/footage/c", durationSeconds: 119, timestamps: "0:05 - 0:10 Goal" })]);
+  assert.deepEqual([short.clips, short.review], [true, false], "1:59 of footage: Clips is done, Send is not");
   const going = row({ url: "", upload: { id: 1, name: "p.jpg", progress: 40, problem: "" } });
   assert.equal(footagePartsReady([row(), going], [clip]).photos, true, "a photo still uploading may finish on a later part");
   assert.equal(footagePartsReady([row(), going], [clip]).review, false, "but Send waits for it");
@@ -296,20 +299,20 @@ test("the form checks links by the server's own rule: a portal file link of the 
   const long = "https://example.com/" + "x".repeat(2000);
   assert.equal(footageLinkProblem(long, "photo"), "long");
   const items = footageReadiness([link(portalPhoto), link(long)], [link("https://example.com/c.mp4")]);
-  assert.deepEqual(items.filter(item => !item.done).map(item => item.label), ["1 more photo needed", "Photo 2 has a link that is too long"]);
+  assert.deepEqual(items.filter(item => !item.done).map(item => item.label), ["1 more photo needed", "0:00 of 2:00 minimum: add 2:00 more", "Photo 2 has a link that is too long"]);
   const padded = "  https://example.com/" + "y".repeat(FOOTAGE_LINK_MAX - 20) + "  ";
   assert.equal(footageLinkProblem(padded, "photo"), "", "spaces around a link do not count towards its length");
-  const tooLong = submissionSchema.safeParse({ photos: [long, "https://example.com/p2.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "t" }] });
+  const tooLong = submissionSchema.safeParse({ photos: [long, "https://example.com/p2.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "t", timestamps: "0:00 - 2:00" }] });
   assert.deepEqual(tooLong.success ? [] : tooLong.error.issues.map(issue => issue.message), ["Each photo link is too long."], "one message for a link that is too long");
-  for (const [value, ok] of [[portalPhoto, true], [long, false], ["example.com/p.jpg", false], [padded, true]] as const) assert.equal(submissionSchema.safeParse({ photos: [value, "https://example.com/p2.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "t" }] }).success, ok, value.slice(0, 40));
+  for (const [value, ok] of [[portalPhoto, true], [long, false], ["example.com/p.jpg", false], [padded, true]] as const) assert.equal(submissionSchema.safeParse({ photos: [value, "https://example.com/p2.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "t", timestamps: "0:00 - 2:00" }] }).success, ok, value.slice(0, 40));
 });
 
 test("clip hints with a file in: a link and an upload whose length could not be read are told different things", () => {
   const clip = (extra: Partial<PlayerVideo["clips"][number]>) => ({ url: "https://example.com/c.mp4", title: "", timestamps: "", durationSeconds: null, ...extra });
   const linked = on("files_missing", { clips: [clip({})] });
-  assert.ok(linked.includes("Needed for a link. Say what happens in it.") && linked.includes("Optional for a link."), "a link");
+  assert.ok(linked.includes("Needed for a link. Say what happens in it.") && linked.includes(LINK_TIMES_NEEDED), "a link, asked for its start and end times (issue #367)");
   const uploaded = on("files_missing", { clips: [clip({ url: "/api/player/video/files/" + "b".repeat(32) + ".mp4" })] });
-  assert.ok(uploaded.includes("We could not read this clip&#x27;s length, so add a title.") && uploaded.includes("Optional for this clip."), "an upload with no length");
+  assert.ok(uploaded.includes("We could not read this clip&#x27;s length, so add a title.") && uploaded.includes(LINK_TIMES_NEEDED), "an upload with no length counts its times, as a link does");
   assert.ok(!uploaded.includes("Needed for a link"), "an upload is never called a link");
 });
 
@@ -318,7 +321,7 @@ test("footageReadiness: counts, each clip that needs a title or timestamps, link
   const photos = [row({ url: "/api/files/footage/p1" }), row({ source: "link", url: "example.com/p2.jpg" })];
   const clips = [row({ url: "/api/files/footage/c1", durationSeconds: 20 }), row({ url: "/api/files/footage/c2", durationSeconds: 90 }), row({ upload: { name: "c3.mp4", progress: 40, problem: "", measured: true } })];
   assert.deepEqual(footageReadiness(photos, clips).map(item => [item.label, item.done]), [
-    ["1 more photo needed", false], ["2 clips added", true], ["Photo 2 needs a full link", false], ["Clip 1 needs a title", false], ["Clip 2 needs timestamps", false], ["Clip 3 needs a title", false], ["1 upload still going", false],
+    ["1 more photo needed", false], ["2 clips added", true], ["1:50 of 2:00 minimum: add 0:10 more", false], ["Photo 2 needs a full link", false], ["Clip 1 needs a title", false], ["Clip 2 needs timestamps", false], ["Clip 3 needs a title", false], ["1 upload still going", false],
   ]);
 });
 
@@ -346,7 +349,7 @@ test("the kept draft: finished files, links, titles and details come back; a fil
   const photos = draftRows(back.photos), clips = draftRows(back.clips);
   assert.deepEqual(photos.map(item => [item.source, item.url !== "", item.upload?.name ?? null]), [["upload", true, "me.jpg"], ["empty", false, null]]);
   assert.deepEqual(clips.map(item => [item.source, item.url, item.title]), [["link", "https://youtu.be/abcdefghijk", "Hat-trick"], ["empty", "", "Kept title"]]);
-  assert.equal(back.onScreenLabel, "Alex, 9"); assert.equal(back.clipNote, "White shirt");
+  assert.equal(back.labelSuggestion, "Alex, 9"); assert.equal(back.clipNote, "White shirt");
   assert.ok(!JSON.stringify(back).includes("late.jpg") && !JSON.stringify(back).includes("Too large"), "nothing of an unfinished upload is kept");
   assert.deepEqual(draftRows([{ source: "evil", url: "x" }, null, "x", { source: "link" }]), [], "anything that does not read as a row is ignored");
   assert.deepEqual(draftRows("nope"), []);

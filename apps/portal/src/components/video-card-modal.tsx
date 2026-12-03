@@ -5,7 +5,7 @@ import { UPLOAD_FAILED, uploadInParts } from "@/lib/chunked-upload";
 import { failureMessage } from "@/lib/http";
 import { WAITING_FOR_FUNDS } from "@/lib/invoice";
 import { manilaTime } from "@/lib/player-sync";
-import { CAPCUT_STATUSES, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
+import { CAPCUT_STATUSES, LABEL_STATE_TEXT, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
 import type { AdminVideo, EditorVideo, VideoActivity, VideoClip, VideoEditor } from "@/lib/video";
 import { CAPCUT_ACCEPT, CAPCUT_TYPE_LABEL, FINAL_ACCEPT, FINAL_TYPE_LABEL, MAX_CAPCUT_BYTES, MAX_FINAL_BYTES, footageIdOf } from "@/lib/video-files";
 import type { EditKind } from "@/lib/video-files";
@@ -119,6 +119,32 @@ function FinalCheckForm({ video, onDone }: { video: AdminVideo; onDone: () => vo
         <Button type="submit" size="small" variant="secondary" disabled={pass.busy || back.busy}>Return to editor</Button>
         <Notice text={back.problem} />
       </form>
+    </div>
+  );
+}
+
+/**
+ * Issue #367 (decision Q3, assumed): the player's suggested on-screen label, for the admin doing the footage check. While it waits: Approve label (the label becomes the suggestion)
+ * and Decline (the label goes back to the CV's). Once decided: who and when, from the activity log's columns. Each button's notice sits under it.
+ */
+export function LabelSuggestionRow({ video, onDone }: { video: AdminVideo; onDone: () => void }) {
+  const path = `/api/videos/${encodeURIComponent(video.id)}/label`, approve = useVideoAction(path, onDone, onDone), decline = useVideoAction(path, onDone, onDone);
+  const suggestion = video.labelSuggestion;
+  if (!suggestion) return null;
+  const busy = approve.busy || decline.busy, tone = suggestion.state === "approved" ? "success" : suggestion.state === "declined" ? "warning" : "info";
+  return (
+    <div className="video-card__form video-label-suggestion">
+      <p><span>{suggestion.text}</span> <StatusBadge tone={tone}>{LABEL_STATE_TEXT[suggestion.state]}</StatusBadge></p>
+      {suggestion.state === "suggested" && video.status !== "done"
+        ? <>
+          <div className="video-label-suggestion__actions">
+            <Button type="button" size="small" icon="check" disabled={busy} onClick={() => void approve.run({ decision: "approve" })}>Approve label</Button>
+            <Button type="button" size="small" variant="secondary" icon="close" disabled={busy} onClick={() => void decline.run({ decision: "decline" })}>Decline</Button>
+          </div>
+          <Notice text={approve.problem || decline.problem} />
+          <p className="video-card__help">Approve uses this text on the video. Decline keeps the label from the CV.</p>
+        </>
+        : suggestion.decidedAt && <p className="video-card__help">{LABEL_STATE_TEXT[suggestion.state]} by {suggestion.decidedBy || "an admin"}, {manilaTime(suggestion.decidedAt)}</p>}
     </div>
   );
 }
@@ -253,6 +279,7 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
         <PropertyList aria-label="Video details" labelWidth={120}>
           <PropertyRow label="Status">{VIDEO_STATUS_LABEL[video.status]}</PropertyRow>
           <PropertyRow label="On-screen label">{video.onScreenLabel || "None"}</PropertyRow>
+          {admin?.labelSuggestion && <PropertyRow label="Suggested label"><LabelSuggestionRow video={admin} onDone={onDone} /></PropertyRow>}
           <PropertyRow label="Editor">{reassignable(view) ? <ChangeEditorForm key={view.video.assignedEditorId} video={view.video} editors={view.editors} onDone={onDone} /> : video.editorName ?? "Unassigned"}</PropertyRow>
           {video.assignedAt && <PropertyRow label="Timeline">{assignmentTimeline(video.assignedAt)}</PropertyRow>}
           {revisions && <PropertyRow label="Revisions">{video.revisionCount} of 3</PropertyRow>}

@@ -110,10 +110,10 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     return { title: to === "own_check" ? "CV uploaded" : `CV moved to ${label}`, tone: to === "approved" ? "success" : to === "own_failed" ? "danger" : "info", href: row.contactId ? `/cv-review/${enc(row.contactId)}` : undefined };
   },
   video: row => {
-    const assigned = { assigned: "Video editor assigned", reassigned: "Video editor changed", capcut: "Video CapCut link added" } as Record<string, string>;
+    const assigned = { assigned: "Video editor assigned", reassigned: "Video editor changed", capcut: "Video CapCut link added", label_approved: "Video label suggestion approved", label_declined: "Video label suggestion declined" } as Record<string, string>;
     const label = VIDEO_STATUS_LABEL[row.kind as VideoStatus];
     const title = assigned[row.kind] ?? (row.kind === "uploaded" ? "Highlight footage sent" : `Video moved to ${label ?? kindLabel(row.kind)}`);
-    return { title, tone: row.kind === "done" ? "success" : row.kind === "files_missing" ? "warning" : "info", href: "/video" };
+    return { title: row.kind.startsWith("label_") && text(row.detail.label) ? `${title}: ${text(row.detail.label)}` : title, tone: row.kind === "done" || row.kind === "label_approved" ? "success" : row.kind === "files_missing" ? "warning" : "info", href: "/video" };
   },
   // Issue #273: an automatic change says so, with the event that caused it (the actor is "System").
   stage: row => {
