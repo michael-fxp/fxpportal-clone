@@ -18,6 +18,14 @@ export function ToneChip({ tone = "neutral", mono = false, title, className, chi
   return <span className={cx("ds-tone-chip", `ds-tone-chip--${tone}`, mono && "ds-tone-chip--mono", className)} title={title}>{children}</span>;
 }
 
+/**
+ * Issue #334 (R2 §2.1): the small tag beside a field label that says where its value came from ("from application": filled from the lead's GHL answers). The field stays
+ * editable; the caller drops the tag once the value changes. Text, never colour alone.
+ */
+export function SourceTag({ children = "from application" }: { children?: ReactNode }) {
+  return <span className="ds-tone-chip ds-tone-chip--info ds-source-tag">{children}</span>;
+}
+
 export type IssueItem = { code: string; label: string; href: string; critical?: boolean };
 
 /**

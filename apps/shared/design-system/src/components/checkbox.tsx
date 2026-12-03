@@ -2,6 +2,7 @@ import type { InputHTMLAttributes, ReactNode } from "react";
 import { useId } from "react";
 import { cx } from "./utils";
 import { Label } from "./ui/label";
+import { SourceTag } from "./tone-chip";
 
 type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { /** Text, or text with an inline link (issue #180: the Terms of Service link in the payment tick). */ label: ReactNode; description?: string; compact?: boolean; wrapperClassName?: string };
 
@@ -25,6 +26,8 @@ export type CheckboxGroupProps = {
   name?: string; required?: boolean; help?: string; error?: string;
   /** Options that cannot be ticked right now (for example the other choices while an exclusive one is ticked). */
   disabledValues?: readonly string[];
+  /** Issue #334: where the value came from ("from application"), shown as a small tag after the legend. */
+  source?: string;
   className?: string;
 };
 
@@ -32,11 +35,11 @@ export type CheckboxGroupProps = {
  * Tick boxes for several choices, in a fieldset with a legend, the help and the error (issue #198: the target regions). `onChange` gets the option ticked or unticked; the caller
  * owns the rule between options (such as one option that clears the others).
  */
-export function CheckboxGroup({ label, options, value, onChange, name, required = false, help = "", error = "", disabledValues = [], className }: CheckboxGroupProps) {
+export function CheckboxGroup({ label, options, value, onChange, name, required = false, help = "", error = "", disabledValues = [], source, className }: CheckboxGroupProps) {
   const generated = useId(), id = "checkboxes-" + generated.replaceAll(":", "");
   return (
     <fieldset id={id} className={cx("choice-field fxp-checkbox-group", !!error && "is-error", className)} aria-describedby={`${id}-help ${id}-error`}>
-      <legend>{label}{required ? " (required)" : ""}</legend>
+      <legend>{label}{required ? " (required)" : ""}{source && <SourceTag>{source}</SourceTag>}</legend>
       <div className="fxp-checkbox-group__options">
         {options.map(option => (
           <Checkbox key={option.value} compact name={name} value={option.value} label={option.label} checked={value.includes(option.value)} disabled={disabledValues.includes(option.value)}

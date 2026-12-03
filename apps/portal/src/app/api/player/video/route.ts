@@ -1,4 +1,5 @@
-import { playerCvLink, submissionSchema } from "@/lib/video";
+import { footageLinkProblem, playerCvLink, submissionSchema } from "@/lib/video";
+import { contactApplicationVideo } from "@/lib/cv-prefill";
 import type { PlayerVideoCardData } from "@/lib/video";
 import { readCv } from "@/server/cv";
 import { withinRateLimit } from "@/server/onboarding";
@@ -27,7 +28,10 @@ export async function GET(request: Request) {
       const youtube = video.status === "done" && await shortlistEnabled(database) ? await contactYoutube(database, own.contactId).then(url => ({ url }), () => undefined) : undefined;
       return videoAnswer({ state: "video", cvUrl, video, label, ...(support ? { support } : {}), ...(youtube ? { youtube } : {}) } satisfies PlayerVideoCardData);
     }
-    return videoAnswer((own.player.videoUrl ? { state: "complete", cvUrl, videoUrl: own.player.videoUrl } : { state: "form", cvUrl, label }) satisfies PlayerVideoCardData);
+    if (own.player.videoUrl) return videoAnswer({ state: "complete", cvUrl, videoUrl: own.player.videoUrl } satisfies PlayerVideoCardData);
+    // Issue #334 (decision 6): the Application's video link from the contact already read (no extra GHL call), only when it is a good clip link.
+    const applicationVideo = contactApplicationVideo(own.contact, own.fields);
+    return videoAnswer({ state: "form", cvUrl, label, ...(applicationVideo && footageLinkProblem(applicationVideo, "clip") === "" ? { applicationVideo } : {}) } satisfies PlayerVideoCardData);
   });
 }
 

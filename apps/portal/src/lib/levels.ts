@@ -11,10 +11,19 @@ export function levelTier(value: string | null | undefined): LevelTier | null {
   return LEVEL_TIERS.find(tier => tier.toLowerCase() === text) ?? null;
 }
 
+/**
+ * Issue #334: the live Application options of "What level are you currently playing?" (GHL `QLlLDsofbMdl5ZRlrfq0`), matched whole before the word rules. "Amateur or youth" is
+ * Amateur (the word rule for "youth" read it as College or academy). "Professional" stays Mid pro (decision 8), through the word rules.
+ */
+const EXACT_TIERS: Readonly<Record<string, LevelTier>> = {
+  "amateur or youth": "Amateur", "college or university": "College or academy", "international academy programme": "College or academy", "international academy program": "College or academy",
+  "semi pro": "Semi pro",
+};
 /** The tier a free-text level from GHL or the pre-call form names, when it names one ("Semi-pro" is Semi pro). Empty when it names none. */
 export function tierOf(text: string): LevelTier | "" {
   const plain = text.toLowerCase().replace(/[^a-z]+/g, " ").trim();
   if (!plain) return "";
+  if (EXACT_TIERS[plain]) return EXACT_TIERS[plain];
   const rules: [RegExp, LevelTier][] = [
     [/\b(college|academy|university|ncaa|youth)\b/, "College or academy"], [/\blow(er)? semi\b/, "Low semi pro"], [/\bsemi\b/, "Semi pro"],
     [/\blow(er)? pro/, "Low pro"], [/\b(mid|middle) pro/, "Mid pro"], [/\bamateur\b/, "Amateur"], [/\bpro(fessional)?\b/, "Mid pro"],

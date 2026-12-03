@@ -10,7 +10,7 @@ const TODAY = new Date("2026-11-25T00:00:00Z");
 
 test("layout 1: one column of 'Label: value' rows with a career section", () => {
   assert.deepEqual(readCvFacts(SAMPLE_CV_ROWS, TODAY), {
-    dob: "2005-03-14", passport: "Brazilian, Portuguese", height: "182 cm", foot: "Right",
+    dob: "2005-03-14", passport: "Brazil, Portugal", height: "182 cm", foot: "Right",
     clubs: [{ name: "SC Exemplo", country: "Portugal", years: "2024 to present" }, { name: "FC Example", country: "Portugal", years: "2022 to 2024" }],
     currentClub: "SC Exemplo",
   });
@@ -23,7 +23,7 @@ test("layout 2: labels in one column and values in the next, a table of clubs, U
     ["REFERENCES"], ["Coach Example 2020 - 2021"],
   ];
   assert.deepEqual(readCvFacts(rows, TODAY), {
-    dob: "2004-03-03", passport: "Spanish, Argentine", currentClub: "CD Ejemplo", height: "185 cm", foot: "Both",
+    dob: "2004-03-03", passport: "Spain, Argentina", currentClub: "CD Ejemplo", height: "185 cm", foot: "Both",
     clubs: [{ name: "CD Ejemplo", country: "Spain - Tercera", years: "2023 to 2025" }, { name: "Atletico Muestra B", country: "Spain", years: "2021 to 2023" }],
   });
 });
@@ -34,7 +34,7 @@ test("layout 3: each label above its value, a season list, and stacked labels wi
     ["Playing career"], ["2025/26 Example Town FC, England"], ["2024/25"], ["Sample Rovers Academy (England)"],
   ];
   assert.deepEqual(readCvFacts(rows, TODAY), {
-    dob: "2006-07-14", passport: "Nigerian, British", foot: "Left",
+    dob: "2006-07-14", passport: "Nigeria, United Kingdom", foot: "Left",
     clubs: [{ name: "Example Town FC", country: "England", years: "2025/26" }, { name: "Sample Rovers Academy", country: "England", years: "2024/25" }],
   });
 });
@@ -47,7 +47,11 @@ test("values that do not pass their rule are left out, so the player fills them 
   assert.equal(readBirthDate("05.06.2005", TODAY), "2005-06-05", "day first otherwise");
   assert.equal(readHeight("182cm"), "182 cm"); assert.equal(readHeight("1,9 m"), "190 cm"); assert.equal(readHeight("6 ft 0 in"), "183 cm"); assert.equal(readHeight("250 cm"), ""); assert.equal(readHeight("178"), "178 cm");
   assert.equal(readFoot("Right"), "Right"); assert.equal(readFoot("right and left"), "Both"); assert.equal(readFoot("two-footed"), "Both"); assert.equal(readFoot("strong"), "");
-  assert.equal(readPassports("EU passport (Portuguese), Brazilian"), "EU, Portuguese, Brazilian");
+  // Issue #334: passports come back as the form's country names; "EU" alone is no country, and "&" or "and" inside a name keep it whole.
+  assert.equal(readPassports("EU passport (Portuguese), Brazilian"), "Portugal, Brazil");
+  assert.equal(readPassports("Trinidad & Tobago, Bosnia and Herzegovina"), "Trinidad and Tobago, Bosnia and Herzegovina");
+  assert.equal(readPassports("Italy/Spain"), "Italy, Spain");
+  assert.equal(readPassports("Passport no. P1234567"), "", "a passport number is never kept");
   assert.equal(readClubRow(["no years here"]), null);
 });
 

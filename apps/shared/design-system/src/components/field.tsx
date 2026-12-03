@@ -3,6 +3,7 @@ import type { InputHTMLAttributes, ReactElement, ReactNode, Ref, SelectHTMLAttri
 import { cloneElement, isValidElement, useId, useState } from "react";
 import { cx } from "./internal";
 import { Label } from "./ui/label";
+import { SourceTag } from "./tone-chip";
 
 export type FieldVariant = "stacked" | "inline" | "plain";
 export type FieldState = "default" | "hover" | "focus";
@@ -92,13 +93,15 @@ type FormFieldProps = {
   wide?: boolean; className?: string;
   /** The error is a live alert (default). Set false where focus moves to the first problem after a submit, so several errors are not read out at once. */
   announce?: boolean;
+  /** Issue #334: where the value came from ("from application"), shown as a small tag after the label. */
+  source?: string;
 };
 
 /**
  * Wizard field: label above a control, with help and error text. The child control receives the
  * id and aria attributes. Wrap Input, Textarea, Select, Dropdown or PhoneField.
  */
-export function FormField({ label, children, help, error, required = false, markOptional = false, wide = false, announce = true, className }: FormFieldProps) {
+export function FormField({ label, children, help, error, required = false, markOptional = false, wide = false, announce = true, source, className }: FormFieldProps) {
   const id = "fxp-" + useId().replaceAll(":", ""), helpId = id + "-help", errorId = id + "-error";
   const describedBy = [help ? helpId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;
   const child = isValidElement(children)
@@ -112,7 +115,7 @@ export function FormField({ label, children, help, error, required = false, mark
   const forId = isValidElement(children) ? (children as ReactElement<{ id?: string }>).props.id || id : id;
   return (
     <div className={cx("wizard-field", wide && "wide", className)}>
-      <Label htmlFor={forId}>{label}{required ? " *" : markOptional ? " (optional)" : ""}</Label>
+      <Label htmlFor={forId}>{label}{required ? " *" : markOptional ? " (optional)" : ""}{source && <SourceTag>{source}</SourceTag>}</Label>
       {child}
       {help && <p id={helpId} className="field-help">{help}</p>}
       {error && <p id={errorId} className="field-error" role={announce ? "alert" : undefined}>{error}</p>}

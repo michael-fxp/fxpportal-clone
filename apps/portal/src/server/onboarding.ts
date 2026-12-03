@@ -111,8 +111,11 @@ export async function withinRateLimit(database: D1Database, adminId: string, now
   return (row?.attempts ?? limit + 1) <= limit;
 }
 
-/** Read the body, giving up as soon as more than `limit` bytes arrive: the declared length is only a claim, so this is what enforces the cap. */
-export async function readCapped(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
+/**
+ * Read the body, giving up as soon as more than `limit` bytes arrive: the declared length is only a claim, so this is what enforces the cap.
+ * Issue #334: a fetched `Response` too (the pre-call CV PDF), so it takes anything with a body.
+ */
+export async function readCapped(request: Pick<Request, "body">, limit: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
   const chunks: Uint8Array[] = [];

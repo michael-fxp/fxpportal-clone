@@ -5,7 +5,8 @@ import { MailRefusedError, mailAllowed } from "@/lib/mail-guard";
 import { cleanFileName } from "@/lib/receipt";
 import { cvDeletable, cvFileIdOf } from "@/lib/withdrawals";
 import type { AppEnvironment } from "@/lib/version";
-import { prefillCvAnswers, readCvAnswers } from "@/lib/cv-answers";
+import { readCvAnswers } from "@/lib/cv-answers";
+import { cvPrefillFor } from "./cv-prefill";
 import { HEIGHT_CHECK_REQUIRED, cvHeightFlag, heightCheckLine } from "@/lib/height-flag";
 import type { Mailer } from "./approval-notice";
 import { newCvKey, storeCvFile } from "./cv-files";
@@ -137,7 +138,8 @@ async function playerStart(config: GhlConfig, database: D1Database, account: Own
  */
 export async function chooseCvForm(config: GhlConfig, database: D1Database, account: OwnAccount): Promise<{ status: CvStoredStatus }> {
   const { own, from, create } = await playerStart(config, database, account, "form_sent");
-  const answers = JSON.stringify(prefillCvAnswers(own.player));
+  // Issue #334: the same prefill as the form's first load (`cvPrefillFor`), so the two paths cannot differ.
+  const answers = JSON.stringify((await cvPrefillFor(database, own, account)).answers);
   const moved = await applyMove(database, {
     contactId: own.contactId, actorId: account.id, from, to: "form_sent", fields: { source: "generated", file_key: null, file_name: null }, create: { ...create, source: "generated" },
     after: at => [database.prepare("INSERT OR REPLACE INTO player_cv_answers(contact_id,answers,revision,portal_flow,updated_at) SELECT ?,?,0,1,? WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = 'form_sent' AND updated_at = ?)")

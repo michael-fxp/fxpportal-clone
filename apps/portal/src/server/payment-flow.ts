@@ -261,6 +261,8 @@ export async function planStatements(database: D1Database, input: { submissionId
     goalsStatement(database, input.submissionId, letter.goals, input.at, letter),
     // Issue #223: the Pathway section, with the version and the list prices the server worked out.
     pathwayStatement(database, input.submissionId, setup.planPathway, input.at),
+    // Issue #334: the pre-call letter fields (countries already tried, the closer's answer to the call question).
+    letterAnswersStatement(database, input.submissionId, letter, input.at),
     database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
       .bind(crypto.randomUUID(), input.submissionId, input.at, "setup_saved", input.actorId, JSON.stringify({ package: setup.package, paymentOption: setup.paymentOption, custom: setup.custom, country: setup.country, priceRowId: setup.priceRow?.id ?? null, priceList: setup.priceRow?.listName ?? null, instalments: setup.schedule?.length ?? null, ...(input.fxRates ? { fxRatesAt: input.fxRates.takenAt, fxSource: input.fxRates.source } : {}) }), input.submissionId),
   ];
@@ -281,6 +283,14 @@ export const pathwayStatement = (database: D1Database, submissionId: string, pat
     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)`)
   .bind(submissionId, pathway.commitment, pathway.provenSpender ? 1 : 0, pathway.window1, pathway.window1Level, pathway.window1Why, pathway.window2Months, pathway.window2Level, pathway.window2Why,
     pathway.version, pathway.oneWindowMinor, pathway.twoWindowMinor, at, at, submissionId);
+/**
+ * Issue #334: the upsert of the plan's pre-call letter fields (one row per plan, `plan_letter_answers`). Conditional on the plan row, like the pathway. Blank fields are NULL; a
+ * re-save of the plan writes the row again.
+ */
+export const letterAnswersStatement = (database: D1Database, submissionId: string, letter: Pick<LetterSetup, "countriesTried" | "callAnswer">, at: string) => database.prepare(`INSERT INTO plan_letter_answers(submission_id,
+    countries_tried, call_answer, created_at, updated_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)
+    ON CONFLICT(submission_id) DO UPDATE SET countries_tried = excluded.countries_tried, call_answer = excluded.call_answer, updated_at = excluded.updated_at`)
+  .bind(submissionId, letter.countriesTried || null, letter.callAnswer || null, at, at, submissionId);
 /** Issue #223: the plan's pathway for the staff view, or null for a plan from before the Pathway section. */
 export const loadPathwayView = (database: D1Database, submissionId: string) => database.prepare("SELECT * FROM plan_pathway WHERE submission_id = ?").bind(submissionId).first<PlanPathwayRow>()
   .then(row => (row ? pathwayView(row) : null));
@@ -325,6 +335,8 @@ type PlanRow = {
   // Issue #223: the pathway (plan_pathway; NULL before #223).
   pw_commitment: string | null; pw_proven_spender: number | null; pw_window1: string | null; pw_window1_level: string | null; pw_window1_why: string | null; pw_window2_months: number | null;
   pw_window2_level: string | null; pw_window2_why: string | null; pw_letter_version: string | null; pw_one_window_minor: number | null; pw_two_window_minor: number | null;
+  // Issue #334: the pre-call letter fields (plan_letter_answers; NULL without a row).
+  la_countries_tried: string | null; la_call_answer: string | null;
 };
 const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.player_email, s.answers_json, s.player_account_id, s.submitted_by_user_id, s.version, p.public_code, p.reference, p.package, p.windows,
   p.payment_option, p.bt_price_minor, p.standard_price_minor, p.saving_minor, p.split_first_minor, p.split_second_minor, p.split_due_date, p.split_custom, p.offer_expires_on, p.country, p.settlement_currency,
@@ -338,9 +350,9 @@ const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.p
   g.regions_json AS goal_regions_json, g.struggles_json AS goal_struggles_json, p.profile_json,
   w.commitment AS pw_commitment, w.proven_spender AS pw_proven_spender, w.window1 AS pw_window1, w.window1_level AS pw_window1_level, w.window1_why AS pw_window1_why,
   w.window2_months AS pw_window2_months, w.window2_level AS pw_window2_level, w.window2_why AS pw_window2_why, w.letter_version AS pw_letter_version,
-  w.one_window_minor AS pw_one_window_minor, w.two_window_minor AS pw_two_window_minor
+  w.one_window_minor AS pw_one_window_minor, w.two_window_minor AS pw_two_window_minor, la.countries_tried AS la_countries_tried, la.call_answer AS la_call_answer
   FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN payment_plan_extras x ON x.submission_id = s.id LEFT JOIN player_goals g ON g.submission_id = s.id
-  LEFT JOIN plan_pathway w ON w.submission_id = s.id`;
+  LEFT JOIN plan_pathway w ON w.submission_id = s.id LEFT JOIN plan_letter_answers la ON la.submission_id = s.id`;
 export type { PlanRow };
 export const loadPlan = (database: D1Database, submissionId: string) => database.prepare(`${PLAN_SELECT} WHERE s.id = ? AND s.flow_version = 2`).bind(submissionId).first<PlanRow>();
 export const nameOf = (plan: Pick<PlanRow, "answers_json">) => { try { return applicantName(JSON.parse(plan.answers_json) as { firstName: string; lastName: string }); } catch { return ""; } };

@@ -9,6 +9,8 @@ import type { GhlContactUpdate } from "@/lib/player-edit";
 import type { FieldDefs, GhlContact, GhlField, GhlFilter, GhlPlayerDetail } from "@/lib/players";
 
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIELD_TTL_MS = 60 * 60 * 1000;
+/** Issue #334: GHL's own API host and version, for the pre-call CV download (`server/cv-import.ts`): the one other host-bound read, kept here with the API's own. */
+export const GHL_API_HOST = new URL(BASE).hostname, GHL_API_VERSION = VERSION;
 
 /**
  * `readOnly` (the write gate, `ghlWriteGate`: GHL_READ_ONLY, plan 0055, and on staging the GHL sync switch, issue #329) makes `ghl()` skip every request that would change GHL;

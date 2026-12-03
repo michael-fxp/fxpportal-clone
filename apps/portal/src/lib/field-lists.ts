@@ -168,15 +168,26 @@ const NATIONALITIES: Record<string, string> = Object.fromEntries(Object.entries(
   sl: "sierra leonean", gm: "gambian", au: "australian,aussie", nz: "kiwi,new zealander", jp: "japanese", kr: "korean,south korean", cn: "chinese", ph: "filipino,filipina,philippine",
   th: "thai", vn: "vietnamese", id: "indonesian", my: "malaysian", sg: "singaporean", in: "indian", pk: "pakistani", sa: "saudi", ae: "emirati", ir: "iranian", iq: "iraqi", jo: "jordanian",
   lb: "lebanese", fj: "fijian", ws: "samoan", to: "tongan",
+  // Issue #334: the EU nationalities the closer form's own parser had (lib/registration.ts), now in the one parser.
+  mt: "maltese", cy: "cypriot", lt: "lithuanian", lv: "latvian", ee: "estonian", lu: "luxembourgish",
 }).flatMap(([iso, words]) => words.split(",").map(word => [word, iso])));
-/** ISO code of a country name, nationality ("Canadian") or two-letter code, or "" when unknown. */
+/** The words a passport or nationality answer may carry around the country ("German Passport (EU Passport)", "UK citizenship"). */
+const COUNTRY_NOISE = /\b(passports?|citizen(ship)?|eu)\b/gi;
+const isoOf = (text: string) => (/^[a-z]{2}$/.test(text) && phoneCountries.some(item => item.iso === text) ? text : "");
+const phoneNameOf = (text: string) => phoneCountries.find(item => item.name.toLowerCase() === text)?.iso ?? "";
+/**
+ * ISO code (lower case) of a country name, nationality ("Canadian") or two-letter code, or "" when unknown. Issue #334: the one country parser. The whole answer is tried first
+ * (a code or a phone list name, so "Timor-Leste", "Côte d'Ivoire" and "Trinidad & Tobago" stay whole); then the passport, citizenship and EU words and the punctuation go, so
+ * "German Passport (EU Passport)", "Germany (EU)", "Italy passport", "DE (EU)" and "UK citizenship" read as their country. "EU" alone is no country.
+ */
 export function countryCode(country: string): string {
-  const name = country.trim().toLowerCase().replace(/\s+(passport|citizen)$/, "").replace(/\s+/g, " ");
-  if (!name) return "";
-  if (COUNTRY_ALIASES[name]) return COUNTRY_ALIASES[name];
-  if (NATIONALITIES[name]) return NATIONALITIES[name];
-  if (/^[a-z]{2}$/.test(name) && phoneCountries.some(item => item.iso === name)) return name;
-  return phoneCountries.find(item => item.name.toLowerCase() === name)?.iso ?? "";
+  const plain = String(country ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!plain) return "";
+  const whole = COUNTRY_ALIASES[plain] || NATIONALITIES[plain] || isoOf(plain) || phoneNameOf(plain);
+  if (whole) return whole;
+  const stripped = plain.replace(COUNTRY_NOISE, " ").replace(/[^a-z\u00c0-\u024f&' -]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!stripped) return "";
+  return COUNTRY_ALIASES[stripped] || NATIONALITIES[stripped] || isoOf(stripped) || phoneNameOf(stripped);
 }
 
 /** A country's name for the list: the phone list's name with "&" spelled "and" (a stored list is split on "&"). */
@@ -192,7 +203,7 @@ export const passportName = (code: string) => PASSPORT_OPTIONS.find(option => op
 export function normalizePassport(value: string): string | null {
   const text = String(value ?? "").trim();
   if (!text) return null;
-  const code = countryCode(text) || PASSPORT_LOOKUP.get(fold(text.replace(/\b(passport|citizen(ship)?)\b/gi, " "))) || "";
+  const code = countryCode(text) || PASSPORT_LOOKUP.get(fold(text.replace(COUNTRY_NOISE, " "))) || "";
   return code ? code.toUpperCase() : null;
 }
 

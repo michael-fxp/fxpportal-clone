@@ -450,6 +450,13 @@ function titleBlock(w: Writer, v: LetterValues, header: NonNullable<LetterValues
   w.rule(C.gold, 1.2);
   w.y -= 4;
 }
+/** Issue #334: the heading of the closer's answer and the label of the countries line. */
+export const CALL_ANSWER_HEADING = "Your question from the call", COUNTRIES_TRIED_LABEL = "Countries you've already tried: ";
+/** Issue #334 (3.3): one line under the player profile, the label muted. */
+function countriesTriedLine(w: Writer, text: string) {
+  w.text([{ text: COUNTRIES_TRIED_LABEL, font: "regular", color: C.muted }, { text, font: "regular" }], { size: 9.5 });
+  w.y -= 8;
+}
 /** Issue #225, pack p.3: the player table, two label and value pairs a row, a rule under each. */
 function playerTable(w: Writer, p: NonNullable<LetterValues["player"]>) {
   const rows: [string, string, string, string][] = [["Player", p.player, "Position", p.position], ["Email", p.email, "WhatsApp", p.whatsapp], ["Based in", p.basedIn, "Passport(s)", p.passports]];
@@ -596,6 +603,7 @@ export async function composeLetter(v: LetterValues) {
     // Issue #225 (pack p.3): the title block, the player table, "Dear [First name]," and the congratulations; the parent line only when a parent joined the call.
     titleBlock(w, v, v.header);
     if (v.player) playerTable(w, v.player);
+    if (v.countriesTried) countriesTriedLine(w, v.countriesTried);
     w.text([{ text: `Dear ${v.headlineName},`, font: "regular" }], { size: 10.5 });
     w.y -= 4;
     w.text([{ text: congratulations(v.header.closerFirstName), font: "regular" }], { size: 10.5 });
@@ -616,6 +624,10 @@ export async function composeLetter(v: LetterValues) {
   w.y -= 8;
   // The staircase's Now step carries the level; an older payload keeps the level box.
   if (!v.pathwaySection) labelBox(w, "Your current level", [{ text: v.playingLevelDetail ? `${v.playingLevel} (${v.playingLevelDetail})` : v.playingLevel, font: "bold" }]);
+  // Issue #334: without the player table (an older layout), the countries line sits with the player's level here.
+  if (v.countriesTried && !(v.header && v.player)) { countriesTriedLine(w, v.countriesTried); w.y -= 4; }
+  // Issue #334 (3.4): the closer's answer to the player's call question, inside section 1 so the pack's section numbers stay. The question itself never prints.
+  if (v.callAnswer) { subheading(w, CALL_ANSWER_HEADING, 30); w.text([{ text: v.callAnswer, font: "regular" }], { size: 10.5 }); w.y -= 8; }
 
   if (v.struggleRows?.length) {
     const head = ["What we found", "What we do about it"] as const, cells = v.struggleRows.map(row => [row.found, row.fix] as const);

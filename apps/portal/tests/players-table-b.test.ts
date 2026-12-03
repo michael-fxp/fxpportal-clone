@@ -68,6 +68,8 @@ test("the level filter keeps one tier; a row with no level, a registration inclu
 
 test("level tiers: free text maps to a tier; the rank puts the pro scale in LEVEL_TIERS order and College or academy outside it", () => {
   assert.deepEqual(["Semi-Pro", "lower semi", "Professional", "NCAA D1", "Sunday league"].map(tierOf), ["Semi pro", "Low semi pro", "Mid pro", "College or academy", ""]);
+  // Issue #334: the live Application options read whole first; "Amateur or youth" is Amateur (it was College or academy), so the Level column moves for those contacts.
+  assert.deepEqual(["Amateur or youth", "College or university", "International academy programme", "Semi pro", "Professional"].map(tierOf), ["Amateur", "College or academy", "College or academy", "Semi pro", "Mid pro"]);
   assert.equal(asTier("Low semi pro"), "Low semi pro"); assert.equal(asTier("semi professional"), "Semi pro");
   assert.deepEqual(["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy", "", null].map(levelRank), [1, 2, 3, 4, 5, 0, null, null]);
 });

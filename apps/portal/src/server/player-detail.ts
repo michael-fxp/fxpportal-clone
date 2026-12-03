@@ -20,7 +20,8 @@ import { paymentLinkState } from "@/lib/payment-link";
 import { playerWizardInput, wizardSteps } from "@/lib/player-wizard";
 import type { WizardInput, WizardStep } from "@/lib/player-wizard";
 import { cvSent } from "@/lib/journey-tracker";
-import { cvSectionsDone, prefillCvAnswers, readCvAnswers } from "@/lib/cv-answers";
+import { cvSectionsDone, readCvAnswers } from "@/lib/cv-answers";
+import { cvPrefillFor } from "./cv-prefill";
 import { loadLedger } from "./payments-ledger";
 import { newFlowSummary } from "./new-flow-summary";
 import { playerTasks } from "./player-tasks";
@@ -133,7 +134,9 @@ export async function getOwnPlayerJourney(config: GhlConfig, database: D1Databas
   const input = playerWizardInput({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, tasks }, cv, player: own.player });
   // The CV form's answers are read only while the CV is still the player's to send (the stored draft, else the GHL prefill the form starts from).
   const answers = cvSent(input.cv, input.cvPortal) || input.cv === "own_failed" ? null
-    : await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(own.contactId).first<{ answers: string }>().then(row => row ? readCvAnswers(row.answers) : prefillCvAnswers(own.player)).catch(() => null);
+    // Issue #334: the same prefill builder as the form (without the pre-call PDF, which only the form imports), so the section count matches what the player sees.
+    : await database.prepare("SELECT answers, revision FROM player_cv_answers WHERE contact_id = ?").bind(own.contactId).first<{ answers: string; revision: number }>()
+      .then(async row => (row && row.revision > 0 ? readCvAnswers(row.answers) : (await cvPrefillFor(database, own, account)).answers)).catch(() => null);
   return { steps: wizardSteps(input), input, cvSections: answers ? cvSectionsDone(answers) : null };
 }
 

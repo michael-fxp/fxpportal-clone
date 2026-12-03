@@ -2,11 +2,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, DatePicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_PROMPT, CV_TYPE_LABEL, checkCvFile } from "@/lib/cv";
-import { ABOUT_ME_COPY, ABOUT_ME_MAX, ABOUT_ME_STORED_MAX, CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS, cvSectionOf, cvSectionsDone } from "@/lib/cv-answers";
+import { ABOUT_ME_COPY, ABOUT_ME_MAX, ABOUT_ME_STORED_MAX, CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS, cvHasAnswers, cvSectionOf, cvSectionsDone, hasProfilePrefill } from "@/lib/cv-answers";
 import type { CvLanguageLevel } from "@/lib/cv-answers";
 import type { CvAnswers } from "@/lib/cv-answers";
-import { CV_IMPORT_LABEL, applyCvFacts, cvStillNeeded } from "@/lib/cv-import";
-import type { CvFacts, CvImportField } from "@/lib/cv-import";
+import { CV_IMPORT_LABEL, applyCvFacts, cvStillNeeded, intakeAnswerCurrent, intakeAttemptKey, restoreFields, snapshotFields } from "@/lib/cv-import";
+import type { CvFacts, CvImportField, CvImportPrevious } from "@/lib/cv-import";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_HELP, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionChoices } from "@/lib/field-lists";
 import { failureMessage } from "@/lib/http";
@@ -16,12 +16,20 @@ import { useJourneyLive } from "./journey-live";
 const todayIso = () => new Date().toISOString().slice(0, 10);
 /** Autosave waits this long after the last keystroke. */
 export const AUTOSAVE_MS = 800;
-type Loaded = { answers: CvAnswers; revision: number; editable: boolean };
+/** Issue #334: `unmapped` (GHL values not on the lists) and `intakeCv` (the pre-call CV PDF) come only with a fresh prefill of an open form. */
+type Loaded = { answers: CvAnswers; revision: number; editable: boolean; unmapped?: Unmapped; intakeCv?: { fileName: string; key: string } };
+type Unmapped = { positions: string[]; passports: string[] };
+const NO_UNMAPPED: Unmapped = { positions: [], passports: [] };
+/** Issue #334: reads the pre-call CV PDF on the player's contact; the server takes the link from the contact, never from here. */
+export const INTAKE_PATH = "/api/player/cv/import-intake";
 type Errors = Record<string, string>;
 /** Issue #235: the start of the CV step. `choose` offers "Upload my CV" or "Start blank"; `upload` takes the PDF; `form` is the form. */
 type Mode = "choose" | "upload" | "form";
-/** What an upload filled in, shown until the player saves or clears it. */
-type Imported = { filled: CvImportField[] };
+/**
+ * What an upload or the pre-call CV filled in, shown until the player saves, clears or edits it. Issue #334: `previous` holds the filled fields' values before (Clear puts back
+ * exactly those) and `wasDirty` whether unsaved edits were waiting then.
+ */
+type Imported = { filled: CvImportField[]; previous: CvImportPrevious; wasDirty: boolean };
 
 /** The words of the start choice (issue #235, owner decision 8). */
 export const CV_START_OPTIONS = [
@@ -32,6 +40,13 @@ export const CV_START_OPTIONS = [
 export const cvImportedNotice = (filled: readonly CvImportField[]) => filled.length
   ? `We filled ${filled.map(field => CV_IMPORT_LABEL[field].toLowerCase()).join(", ")} from your CV. Check each one, then save. Nothing is saved until you do.`
   : "We read your CV but found no date of birth, passport, club, height, foot or club history to fill in. Fill in the form below.";
+
+/** Issue #334: the notice when the pre-call CV filled blank fields while the player was already editing (nothing is held: the form saves as usual). */
+export const cvFilledNotice = (filled: readonly CvImportField[]) => `We filled ${filled.map(field => CV_IMPORT_LABEL[field].toLowerCase()).join(", ")} from the CV you sent before your call. Check each one.`;
+/** Issue #334: the status while the pre-call CV is read. */
+export const cvReadingNotice = (fileName: string) => `Reading details from ${fileName}…`;
+/** Issue #334: the start choice is skipped when the prefill has more than the identity fields, the pre-call CV is there, or answers were saved before. */
+export const skipStartChoice = (loaded: Pick<Loaded, "answers" | "revision" | "intakeCv">) => loaded.revision > 0 || hasProfilePrefill(loaded.answers) || Boolean(loaded.intakeCv);
 
 /** The section each error path belongs to, so Send to team can open the sections with a problem (issue #368: kept in lib, for the journey tracker too). */
 export const sectionOf = cvSectionOf;
@@ -49,19 +64,36 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   // Issue #235: values filled from an uploaded CV wait for the player: no autosave runs until they press Save (owner decision 7).
   const [mode, setMode] = useState<Mode>(startChoice ? "choose" : "form"), [cvFiles, setCvFiles] = useState<File[]>([]), [reading, setReading] = useState(false), [uploadError, setUploadError] = useState("");
   const [imported, setImported] = useState<Imported | null>(null), [refused, setRefused] = useState(""), holding = useRef(false);
+  // Issue #334: GHL values not on the lists (shown in the pickers until that field is edited), the pre-call CV import's status, and its notice when it filled fields mid-edit.
+  const [unmapped, setUnmapped] = useState<Unmapped>(NO_UNMAPPED), [intakeStatus, setIntakeStatus] = useState(""), [filledNote, setFilledNote] = useState("");
+  // Each load has a number: an import answer for an older load (a 409 reload) is stale. `modeNow`, `sendingNow` and `mounted` are read by that late answer.
+  const loadGen = useRef(0), initialized = useRef(false), attempted = useRef(false), importAbort = useRef<AbortController | null>(null);
+  const modeNow = useRef<Mode>(startChoice ? "choose" : "form"), sendingNow = useRef(false), mounted = useRef(false);
+  const goTo = (next: Mode) => { modeNow.current = next; if (next === "upload") importAbort.current?.abort(); setMode(next); };
 
   const load = useCallback(async () => {
+    const gen = ++loadGen.current;
+    importAbort.current?.abort();
     setProblem("");
     try {
       const response = await fetch("/api/player/cv/answers", { cache: "no-store" });
+      if (gen !== loadGen.current) return;
       if (!response.ok) { setProblem(await failureMessage(response, "Your answers could not be loaded.")); return; }
       const data = await response.json() as Loaded;
+      if (gen !== loadGen.current) return;
       answers.current = data.answers; revision.current = data.revision; dirty.current = false; holding.current = false;
-      setLoaded(data); setImported(null);
-    } catch { setProblem("Unable to connect. Please try again."); }
+      setLoaded(data); setImported(null); setUnmapped(data.unmapped ?? NO_UNMAPPED); setFilledNote(""); setIntakeStatus("");
+      // Only the first load decides the start screen and reads the pre-call CV; a later reload (a 409) never moves the player.
+      if (!initialized.current) {
+        initialized.current = true;
+        if (modeNow.current === "choose" && data.editable && skipStartChoice(data)) { modeNow.current = "form"; setMode("form"); }
+        void importIntake(data, gen);
+      }
+    } catch { if (gen === loadGen.current) setProblem("Unable to connect. Please try again."); }
+    // `importIntake` reads only refs and state setters, so the first render's copy is current.
   }, []);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(timer.current); importAbort.current?.abort(); }; }, []);
   // Issue #368: the required sections ready to send go to the journey tracker's CV sub-step ("3 of 5 sections"), while the form can be sent.
   const sections = useMemo(() => (loaded?.editable ? cvSectionsDone(loaded.answers) : undefined), [loaded]);
   useJourneyLive("cvSections", sections);
@@ -91,15 +123,68 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     try { return await run; } finally { if (saving.current === run) saving.current = null; }
   }, [load]);
 
-  /** Changes the answers and schedules the autosave. The changed field's error clears. */
+  /** Changes the answers and schedules the autosave. The changed field's error clears, and (issue #334) its unrecognised GHL values. */
   function change(next: (current: CvAnswers) => CvAnswers, path?: string) {
     if (!answers.current) return;
     answers.current = next(answers.current); dirty.current = true;
     setLoaded(current => current && { ...current, answers: answers.current! });
     if (path) setErrors(current => { if (!(path in current)) return current; const rest = { ...current }; delete rest[path]; return rest; });
+    if (path === "position") setUnmapped(current => (current.positions.length ? { ...current, positions: [] } : current));
+    if (path === "personal.passport") setUnmapped(current => (current.passports.length ? { ...current, passports: [] } : current));
     clearTimeout(timer.current);
-    if (holding.current) return;
+    // Issue #334: an edit (or a photo) while filled details wait releases the hold: the banner closes and autosave saves everything, the filled details too.
+    if (holding.current) { holding.current = false; setImported(null); }
     timer.current = setTimeout(() => void save(), AUTOSAVE_MS);
+  }
+
+  /** Fills the blank fields from facts and holds autosave until the player saves, clears or edits (owner decision 7). `previous` lets Clear put back exactly what was there. */
+  function holdImport(merged: { answers: CvAnswers; filled: CvImportField[] }) {
+    if (!answers.current) return;
+    const previous = snapshotFields(answers.current, merged.filled), wasDirty = dirty.current;
+    clearTimeout(timer.current);
+    answers.current = merged.answers; dirty.current = true; holding.current = true;
+    setLoaded(current => current && { ...current, answers: merged.answers });
+    setStatus("Not saved yet");
+    setImported({ filled: merged.filled, previous, wasDirty });
+  }
+
+  /**
+   * Issue #334: reads the pre-call CV PDF once per browser session per player and file (the mark is written once the answer is in, so a development double mount never
+   * spends it). A stale answer (a reload, the upload screen, Send to team, an unmount) is ignored. Nothing found or a failure only clears the status. When the player is
+   * already editing, only blank fields fill, nothing is held and a notice names them.
+   */
+  async function importIntake(data: Loaded, gen: number) {
+    const file = data.intakeCv;
+    if (!file || !data.editable || data.revision !== 0 || attempted.current) return;
+    const mark = intakeAttemptKey(file.key);
+    try { if (window.sessionStorage.getItem(mark)) return; } catch { /* storage blocked: read once per page */ }
+    attempted.current = true;
+    const controller = new AbortController();
+    importAbort.current = controller;
+    setIntakeStatus(cvReadingNotice(file.fileName));
+    const current = () => intakeAnswerCurrent({ gen, currentGen: loadGen.current, mode: modeNow.current, sending: sendingNow.current, mounted: mounted.current, aborted: controller.signal.aborted });
+    let settled = false;
+    try {
+      const response = await fetch(INTAKE_PATH, { method: "POST", signal: controller.signal });
+      const body = response.ok ? await response.json().catch(() => ({})) as { facts?: CvFacts } : {};
+      settled = true;
+      if (!current() || !body.facts || !answers.current) return;
+      const merged = applyCvFacts(answers.current, body.facts);
+      if (!merged.filled.length) return;
+      if (dirty.current || Boolean(saving.current) || revision.current > 0 || holding.current) {
+        answers.current = merged.answers; dirty.current = true;
+        setLoaded(existing => existing && { ...existing, answers: merged.answers });
+        setFilledNote(cvFilledNotice(merged.filled));
+        if (!holding.current) { clearTimeout(timer.current); timer.current = setTimeout(() => void save(), AUTOSAVE_MS); }
+        return;
+      }
+      holdImport(merged);
+    } catch { /* aborted or offline: nothing to tell */ }
+    finally {
+      if (settled && !controller.signal.aborted) { try { window.sessionStorage.setItem(mark, "1"); } catch { /* storage blocked */ } }
+      if (importAbort.current === controller) importAbort.current = null;
+      if (mounted.current && gen === loadGen.current) setIntakeStatus("");
+    }
   }
 
   /** Issue #235: sends the PDF; the facts found fill only the blank fields, unsaved. A scan is refused with a message and the player goes on with the form (owner decision 3). */
@@ -113,18 +198,22 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       const form = new FormData();
       form.append("file", file);
       const response = await fetch("/api/player/cv/upload", { method: "POST", body: form });
-      if (response.status === 422) { setRefused(await failureMessage(response, "We could not read this PDF. Fill in the form below instead.")); setMode("form"); return; }
+      if (response.status === 422) { setRefused(await failureMessage(response, "We could not read this PDF. Fill in the form below instead.")); goTo("form"); return; }
       if (!response.ok) { setUploadError(await failureMessage(response, "Your CV could not be read.")); return; }
       const { facts } = await response.json() as { facts: CvFacts };
       if (!answers.current) return;
-      const merged = applyCvFacts(answers.current, facts);
-      if (merged.filled.length) {
-        clearTimeout(timer.current);
-        answers.current = merged.answers; dirty.current = true; holding.current = true;
-        setLoaded(current => current && { ...current, answers: merged.answers });
-        setStatus("Not saved yet");
+      // Issue #334: details still held from an earlier import are put back first, so this PDF replaces them rather than being blocked by them.
+      if (holding.current && imported) {
+        answers.current = restoreFields(answers.current, imported.previous); dirty.current = imported.wasDirty; holding.current = false;
+        setLoaded(current => current && { ...current, answers: answers.current! });
       }
-      setImported({ filled: merged.filled }); setRefused(""); setMode("form");
+      const merged = applyCvFacts(answers.current, facts);
+      if (merged.filled.length) holdImport(merged);
+      else {
+        setImported({ filled: [], previous: {}, wasDirty: dirty.current });
+        if (dirty.current) { clearTimeout(timer.current); timer.current = setTimeout(() => void save(), AUTOSAVE_MS); }
+      }
+      setRefused(""); goTo("form");
     } catch { setUploadError("Unable to connect. Please try again."); }
     finally { setReading(false); }
   }
@@ -133,6 +222,28 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   async function keepImported() {
     holding.current = false; dirty.current = true;
     if (await save()) setImported(null);
+  }
+
+  /**
+   * Issue #334: "Clear the filled details" puts back exactly the values from before the import, only in the filled fields, without a reload (no load, no new import).
+   * Edits that were waiting to save before the import are saved as usual.
+   */
+  function clearImported() {
+    if (!imported || !answers.current) return;
+    clearTimeout(timer.current);
+    answers.current = restoreFields(answers.current, imported.previous);
+    holding.current = false; dirty.current = imported.wasDirty;
+    setLoaded(current => current && { ...current, answers: answers.current! });
+    setImported(null);
+    if (imported.wasDirty) { setStatus(""); timer.current = setTimeout(() => void save(), AUTOSAVE_MS); }
+    else setStatus(revision.current > 0 ? "Saved" : "");
+  }
+
+  /** Issue #334: "Upload a CV PDF" from the form. Unsaved edits are saved first (held details stay held, so the next PDF can replace them). */
+  async function openUpload() {
+    clearTimeout(timer.current);
+    if (dirty.current && !holding.current) await save();
+    setUploadError(""); setCvFiles([]); goTo("upload");
   }
   const set = <K extends keyof CvAnswers>(key: K, value: CvAnswers[K]) => change(current => ({ ...current, [key]: value }), key);
   const setPersonal = (key: keyof CvAnswers["personal"], value: string) => change(current => ({ ...current, personal: { ...current.personal, [key]: value } }), `personal.${key}`);
@@ -157,19 +268,23 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
 
   async function send() {
     setSending(true); setNotice("");
+    // Issue #334: Send to team makes a pre-call import still running stale.
+    sendingNow.current = true; importAbort.current?.abort(); setIntakeStatus("");
     try {
       clearTimeout(timer.current);
       holding.current = false;
+      // Issue #334: an unedited prefilled form has no saved revision yet: it is saved first, so Send never fails with "Save your answers first."
+      if (revision.current === 0) dirty.current = true;
       if (!(await save())) return;
       setImported(null);
       const response = await fetch("/api/player/cv/answers/submit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: revision.current }) });
-      if (response.ok) { setErrors({}); onSubmitted?.(); return; }
+      if (response.ok) { setErrors({}); setUnmapped(NO_UNMAPPED); setFilledNote(""); onSubmitted?.(); return; }
       const body = await response.clone().json().catch(() => ({})) as { errors?: Errors };
       if (body.errors) { setErrors(body.errors); setOpen(current => [...new Set([...current, ...Object.keys(body.errors!).map(sectionOf)])]); }
       if (response.status === 409) await load();
       setNotice(await failureMessage(response, "Your answers could not be sent."));
     } catch { setNotice("Unable to connect. Please try again."); }
-    finally { setSending(false); }
+    finally { setSending(false); sendingNow.current = false; }
   }
 
   if (!loaded) return problem ? <Alert tone="error" title="Your CV form could not be loaded">{problem} <Button type="button" variant="secondary" size="small" onClick={() => void load()}>Try again</Button></Alert> : <p className="muted" role="status">Loading your CV form…</p>;
@@ -193,7 +308,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   if (loaded.editable && mode === "choose") return (
     <div className="cv-form">
       {intro && <p className="cv-card__text">{intro}</p>}
-      <StartChoice label="How do you want to start your CV?" options={CV_START_OPTIONS} onChoose={choice => setMode(choice === "upload" ? "upload" : "form")} />
+      <StartChoice label="How do you want to start your CV?" options={CV_START_OPTIONS} onChoose={choice => goTo(choice === "upload" ? "upload" : "form")} />
     </div>
   );
   if (loaded.editable && mode === "upload") return (
@@ -202,7 +317,8 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       <UploadDropzone id="cv-import" label="Your current CV" accept={CV_ACCEPT} typeLabel={CV_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES} prompt={CV_PROMPT} help="One PDF file, up to 10 MB. A scan or a photo cannot be read." value={cvFiles} onChange={next => { setUploadError(""); setCvFiles(next); }} onReject={setUploadError} singleFileName disabled={reading} />
       <ActionGroup label="Upload my CV">
         <Button type="button" icon="upload" loading={reading} onClick={() => void readCv()}>Read my CV</Button>
-        <Button type="button" variant="secondary" disabled={reading} onClick={() => { setUploadError(""); setMode("form"); }}>Start blank instead</Button>
+        {/* Issue #334: with answers already in (prefilled or typed), the way back keeps them. */}
+        <Button type="button" variant="secondary" disabled={reading} onClick={() => { setUploadError(""); goTo("form"); }}>{cvHasAnswers(loaded.answers) ? "Back to form" : "Start blank instead"}</Button>
       </ActionGroup>
       {reading && <p className="muted" role="status">Reading your CV…</p>}
       {uploadError && <Alert tone="error">{uploadError}</Alert>}
@@ -213,6 +329,14 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   return (
     <div className="cv-form">
       {intro && <p className="cv-card__text">{intro}</p>}
+      {/* Issue #334: the start choice can be skipped (a prefilled form), so the form itself offers the PDF upload. */}
+      {loaded.editable && (
+        <div className="cv-card__actions">
+          <Button type="button" variant="secondary" size="small" icon="upload" disabled={locked} onClick={() => void openUpload()}>Upload a CV PDF</Button>
+        </div>
+      )}
+      {intakeStatus && <p className="muted" role="status">{intakeStatus}</p>}
+      {filledNote && <Alert tone="info">{filledNote}</Alert>}
       {refused && <Alert tone="warning" title="We could not use your CV">{refused}</Alert>}
       {imported && (
         <Alert tone="info" title="Check the details from your CV">
@@ -222,7 +346,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
           {imported.filled.length > 0 && (
             <ActionGroup label="Details from your CV">
               <Button type="button" size="small" variant="secondary" icon="check" disabled={locked} onClick={() => void keepImported()}>Save these answers</Button>
-              <Button type="button" size="small" variant="secondary" disabled={locked} onClick={() => void load()}>Clear the filled details</Button>
+              <Button type="button" size="small" variant="secondary" disabled={locked} onClick={clearImported}>Clear the filled details</Button>
             </ActionGroup>
           )}
         </Alert>
@@ -234,7 +358,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
             {text("Full name", "name", value.name, next => set("name", next), { required: true, max: 120, autoComplete: "name" })}
             {/* Issue #277: positions from the list (codes); an older typed answer that does not map is shown as unrecognised until a pick replaces it. Issue #360: the one rule set,
                 blocked options greyed out with the reason, and a saved set that breaks a rule shows why until it is fixed. */}
-            <PositionPicker id="cv-position" label="Position" required options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={positions.codes} unrecognised={positions.unknown}
+            <PositionPicker id="cv-position" label="Position" required options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={positions.codes} unrecognised={[...new Set([...positions.unknown, ...unmapped.positions])]}
               disabledReasons={choices.reasons} chipTags={choices.roles} selectionCount={choices.slots}
               warning={err("position") ? "" : choices.problem} warningTitle="Fix your positions" help={POSITION_HELP} error={err("position")} disabled={locked}
               onChange={codes => set("position", codes.join(", "))} />
@@ -255,7 +379,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
             <DatePicker name="personal.dob" value={value.personal.dob} max={todayIso()} yearMenus disabled={locked} placeholder="Pick your date of birth" onChange={next => setPersonal("dob", next)} />
           </FormField>
           {text("Place of birth", "personal.pob", value.personal.pob, next => setPersonal("pob", next), { required: true, max: 120 })}
-          <CountryPicker id="cv-passport" label="Passports" required options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={passports.codes} unrecognised={passports.unknown}
+          <CountryPicker id="cv-passport" label="Passports" required options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={passports.codes} unrecognised={[...new Set([...passports.unknown, ...unmapped.passports])]}
             help="Each country you hold a passport of." error={err("personal.passport")} disabled={locked} onChange={codes => setPersonal("passport", passportsText(codes))} />
           {text("Current club", "personal.currentClub", value.personal.currentClub, next => setPersonal("currentClub", next), { max: 120, help: "Leave blank if you are a free agent." })}
           {text("Height", "personal.height", value.personal.height, next => setPersonal("height", next), { required: true, max: 20, placeholder: "For example 182 cm" })}

@@ -8,6 +8,7 @@ import { Icon } from "./icons";
 import { keepMovedFocus, tabOutOf } from "./focus";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Label } from "./ui/label";
+import { SourceTag } from "./tone-chip";
 
 export { validatePhone };
 
@@ -25,12 +26,14 @@ export type PhoneFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"
   defaultCountry?: string; country?: string;
   value?: string; defaultValue?: string;
   help?: string; error?: string;
+  /** Issue #334: where the value came from ("from application"), shown as a small tag after the label. */
+  source?: string;
   onCountryChange?: (iso: string) => void;
   onChange?: (event: { country: string; national: string; value: string }) => void;
 };
 
 /** National-number input with a searchable country-code picker (flags, arrow-key navigation) in a shadcn/Radix Popover. */
-export function PhoneField({ name, label, defaultCountry = "us", country: countryProp, value, defaultValue = "", help = "Select your country, then enter your number without the country code.", error = "", onCountryChange, onChange, required = false, id: idProp, className, ...inputProps }: PhoneFieldProps) {
+export function PhoneField({ name, label, defaultCountry = "us", country: countryProp, value, defaultValue = "", help = "Select your country, then enter your number without the country code.", error = "", source, onCountryChange, onChange, required = false, id: idProp, className, ...inputProps }: PhoneFieldProps) {
   const generated = useId(), id = idProp || "phone-" + generated.replaceAll(":", "");
   const [countryInner, setCountry] = useState<PhoneCountry>(find(defaultCountry) || phoneCountries[0]);
   const country = (countryProp && find(countryProp)) || countryInner;
@@ -71,7 +74,7 @@ export function PhoneField({ name, label, defaultCountry = "us", country: countr
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <div className={"phone-component" + (className ? " " + className : "")}>
-        {label && <Label className="phone-label" htmlFor={id}>{label}{required ? " *" : ""}</Label>}
+        {label && <Label className="phone-label" htmlFor={id}>{label}{required ? " *" : ""}{source && <SourceTag>{source}</SourceTag>}</Label>}
         <PopoverAnchor asChild>
           <div className={"field phone-control" + (error ? " is-error" : "")}>
             <PopoverTrigger asChild>

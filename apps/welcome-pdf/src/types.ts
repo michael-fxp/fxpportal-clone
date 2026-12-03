@@ -92,6 +92,11 @@ export type LetterValues = {
    * quoted goal line; without it the letter is the same as before (older payloads).
    */
   opening?: string;
+  /**
+   * Issue #334 (welcome-pdf 0.7.0): the player's "Countries you've already tried" (one line under the player profile) and the closer's answer to the player's call question
+   * (under "Your question from the call"). Each optional; left out or blank, nothing prints, so an older payload renders as before. The question itself never comes here.
+   */
+  countriesTried?: string; callAnswer?: string;
   /** Per-package fixed copy: "What's included" and the guarantee intro (empty: left out). Issue #224: with `includedTwoWindow`, `included` is "Every pathway". */
   included: string[]; guaranteeIntro: string;
   /** Issue #224 (welcome-pdf 0.4.0), each optional so an older payload still renders: section 2 rows (at most 3), section 3, section 4 paragraphs, "Added with Two Window", section 6. */

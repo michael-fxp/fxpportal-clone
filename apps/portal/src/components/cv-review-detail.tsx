@@ -63,7 +63,7 @@ const VERSION_TRIGGER_LABEL: Record<CvVersionTrigger, string> = {
   admin_upload: "Uploaded by admin",
 };
 
-export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = "production", partner = null, uploadedCv = null }: { review: CvReview; now: number; /** Issue #235: the newest CV the player uploaded to prefill the form (staff only); null hides it. */ uploadedCv?: { fileName: string; uploadedAt: string } | null; /** Issue #164: CV_GENERATOR_URL, "" when unset. */ generatorUrl?: string; generatorEnv?: GeneratorEnv; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
+export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = "production", partner = null, uploadedCv = null }: { review: CvReview; now: number; /** Issue #235: the newest CV the player uploaded to prefill the form (staff only); null hides it. */ uploadedCv?: { fileName: string; uploadedAt: string; /** Issue #334: "intake" for the copy of the pre-call form's CV. */ source?: "intake" } | null; /** Issue #164: CV_GENERATOR_URL, "" when unset. */ generatorUrl?: string; generatorEnv?: GeneratorEnv; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
   const router = useRouter(), id = encodeURIComponent(review.contactId), { status } = review, portal = Boolean(review.portalFlow);
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
@@ -242,7 +242,9 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
       {uploadedCv && (
         <Card>
           <h2 className="section-title">CV the player uploaded</h2>
-          <p className="cv-card__text">Staff only. The player uploaded {uploadedCv.fileName} on {eventDate(uploadedCv.uploadedAt)} to fill in the CV form. It is never shared with partners: their CV is the one made on the FUTXPERFORM template.</p>
+          <p className="cv-card__text">Staff only. {uploadedCv.source === "intake"
+            ? <>The player uploaded {uploadedCv.fileName} on the pre-call form. The portal kept a copy on {eventDate(uploadedCv.uploadedAt)} when it filled in the CV form.</>
+            : <>The player uploaded {uploadedCv.fileName} on {eventDate(uploadedCv.uploadedAt)} to fill in the CV form.</>} It is never shared with partners: their CV is the one made on the FUTXPERFORM template.</p>
           <div className="cv-card__actions"><a className={buttonClass({ variant: "secondary" })} href={`/api/cv-review/${id}/upload`} target="_blank" rel="noopener noreferrer"><Icon name="file-pdf" size={16} /> Open uploaded CV</a></div>
         </Card>
       )}

@@ -29,6 +29,7 @@ const FIELDS: Record<SectionKey, readonly string[]> = {
   letter: [
     "strategyCallOn", "playingLevel", "playingLevelDetail", "goalMove", "goalMoveOther", "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther",
     "struggleProblemLine", "struggleFixLine", "struggleFixGroup", "letterOpening", "route", "targetCountry", "caseStudy", "routeConfirmed", "pathway",
+    "countriesTried", "callAnswer",
   ],
 };
 const SECTION_OF = new Map(SECTION_KEYS.flatMap(section => FIELDS[section].map(field => [field, section] as const)));

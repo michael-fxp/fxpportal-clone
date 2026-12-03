@@ -8,6 +8,7 @@ import type { Option } from "./internal";
 import { keepMovedFocus, tabOutOf } from "./focus";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Label } from "./ui/label";
+import { SourceTag } from "./tone-chip";
 
 export type SelectionDropdownProps = {
   label: string; options: readonly Option[];
@@ -15,6 +16,8 @@ export type SelectionDropdownProps = {
   /** Allow several choices (checkbox menu with removable chips); otherwise a single-choice radio menu. */
   multiple?: boolean; maxSelections?: number;
   required?: boolean; help?: string; placeholder?: string; error?: string;
+  /** Issue #334: where the value came from ("from application"), shown as a small tag after the label. */
+  source?: string;
   value?: string | string[]; defaultValue?: string | string[];
   onChange?: (value: string | string[]) => void;
   /** Values that cannot be picked right now (for example the primary position in a secondary list). */
@@ -41,7 +44,7 @@ export type SelectionDropdownProps = {
 const toList = (value: string | string[] | undefined) => (Array.isArray(value) ? value : value ? [value] : []);
 
 /** Radio or checkbox dropdown with removable chips, on the shadcn/Radix Popover. `onChange` gets a string (single) or a fresh string array (multiple). */
-export function SelectionDropdown({ label, options, id: idProp, name, multiple = false, maxSelections = 3, required = false, help = "", placeholder, error = "", value, defaultValue, onChange, disabledValues = [], disabledReasons = {}, chipTags = [], selectionCount, disabled = false, searchable = false, className }: SelectionDropdownProps) {
+export function SelectionDropdown({ label, options, id: idProp, name, multiple = false, maxSelections = 3, required = false, help = "", placeholder, error = "", value, defaultValue, onChange, disabledValues = [], disabledReasons = {}, chipTags = [], selectionCount, disabled = false, searchable = false, source, className }: SelectionDropdownProps) {
   const generated = useId(), id = idProp || "selection-" + generated.replaceAll(":", "");
   const items = normalizeOptions(options), limit = Math.max(1, Number(maxSelections) || 3);
   const shown = placeholder ?? (multiple ? "Select options" : "Select an option");
@@ -84,7 +87,7 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
   return (
     <Popover open={open && !disabled} onOpenChange={next => { setOpen(next); if (!next) setQuery(""); }}>
       <div className={cx("fxp-selection", disabled && "is-disabled", className)} ref={root}>
-        <Label className="fxp-selection__label" id={id + "-label"} htmlFor={id}>{label}{required ? " *" : ""}</Label>
+        <Label className="fxp-selection__label" id={id + "-label"} htmlFor={id}>{label}{required ? " *" : ""}{source && <SourceTag>{source}</SourceTag>}</Label>
         <PopoverAnchor asChild>
           <div className="fxp-selection__control">
             <PopoverTrigger asChild>

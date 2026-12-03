@@ -1,4 +1,6 @@
-import { TARGET_REGIONS, mapLegacyRegions } from "./regions";
+import { TARGET_REGIONS, mapLegacyRegions, regionOf } from "./regions";
+import type { Region, RegionMapping } from "./regions";
+import { normalizePassports } from "./field-lists";
 import { KNOWN_STRUGGLES, LEGACY_STRUGGLES, LETTER_STRUGGLES, OTHER, STRUGGLES, mapLegacyStruggles } from "./struggles";
 
 /**
@@ -140,6 +142,8 @@ export const GOAL_GHL_FIELDS = {
   targetRegions: ["Target Regions", "Player Target Regions", "Target Region"],
   struggles: ["Struggles", "Player Struggles", "Struggle"],
   legacyGoal: ["Goal", "Player Goal", "Application Motivation", "Main Goal"],
+  /** Issue #334: the pre-call form's "Next Move Purpose" (`contact.next_move_purpose`), read only when "Goal Purpose" names none. */
+  nextMovePurpose: ["Next Move Purpose"],
 } as const;
 
 const normalized = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -190,7 +194,17 @@ export const savedStruggles = (json: string | null | undefined): string[] => jso
  * Issue #243: struggles and regions also match their Addendum A labels, mapped to the pack keys (`mapLegacyStruggles`, `mapLegacyRegions`).
  */
 export type GoalPrefill = GoalAnswers;
-export function goalPrefill(values: { goalMove: unknown; goalPurpose: unknown; targetRegions: unknown; struggles: unknown; legacyGoal: unknown }, activeStruggles?: readonly string[]): GoalPrefill {
+/**
+ * Issue #334: the target regions "Countries Preferred" names: region names (the pack's and Addendum A's), and countries through the admin's country to region mapping (`mapping`,
+ * the D1 `country_regions` overrides, else `regionOf`). A country outside the 8 regions is dropped. In the order named, each region once.
+ */
+export function preferredRegions(value: unknown, mapping: RegionMapping = regionOf): Region[] {
+  const named = mapLegacyRegions(matchOptions(value, [...TARGET_REGIONS, ...LEGACY_REGION_LABELS]).keys);
+  const countries = normalizePassports(value).codes.map(code => mapping(code)).filter((region): region is Region => !!region);
+  return [...new Set([...named, ...countries])];
+}
+export function goalPrefill(values: { goalMove: unknown; goalPurpose: unknown; targetRegions: unknown; struggles: unknown; legacyGoal: unknown; nextMovePurpose?: unknown; countriesPreferred?: unknown },
+  activeStruggles?: readonly string[], mapping?: RegionMapping): GoalPrefill {
   const out = emptyGoalAnswers();
   const move = matchOptions(values.goalMove, GOAL_MOVES), legacy = normalized(Array.isArray(values.legacyGoal) ? values.legacyGoal.map(String).join(", ") : String(values.legacyGoal ?? "")).slice(0, OTHER_MAX);
   if (move.keys.length) out.goalMove = move.keys[0];
@@ -203,8 +217,12 @@ export function goalPrefill(values: { goalMove: unknown; goalPurpose: unknown; t
   };
   const purposes = many(values.goalPurpose, GOAL_PURPOSES, MAX_PURPOSES);
   out.goalPurposes = purposes.list; out.goalPurposeOther = purposes.other;
+  // Issue #334 (decision 9): "Next Move Purpose" fills only when "Goal Purpose" names none, and only with list options. An answer off the list stays blank (never "Other").
+  if (!out.goalPurposes) out.goalPurposes = joinKeys(matchOptions(values.nextMovePurpose, GOAL_PURPOSES).keys.slice(0, MAX_PURPOSES));
   const struggles = mapLegacyStruggles(matchOptions(values.struggles, [...STRUGGLES, ...LEGACY_STRUGGLES]).keys);
   out.struggles = joinKeys(struggles.filter(key => !activeStruggles || activeStruggles.includes(key)));
   out.targetRegions = joinKeys(mapLegacyRegions(matchOptions(values.targetRegions, [...TARGET_REGIONS, ...LEGACY_REGION_LABELS]).keys));
+  // Issue #334: "Countries Preferred" fills the target regions only when "Target Regions" names none.
+  if (!out.targetRegions) out.targetRegions = joinKeys(preferredRegions(values.countriesPreferred, mapping));
   return out;
 }

@@ -1,5 +1,7 @@
 import { CV_LIMITS, cvSubmitErrors } from "./cv-answers";
 import type { CvAnswers, CvClub } from "./cv-answers";
+import { MAX_PASSPORTS, normalizePassports, passportName } from "./field-lists";
+import { isFreeAgent } from "./players";
 
 /**
  * Issue #235: "Upload my CV" prefills the FXP CV form from the PDF's text layer, by field rules (no AI, no paid parser). Pure: the server reads the rows, the browser merges the facts.
@@ -72,11 +74,25 @@ export function readFoot(value: string): NonNullable<CvFacts["foot"]> | "" {
   return left && right ? "Both" : left ? "Left" : right ? "Right" : "";
 }
 
-/** Passports or nationalities as one line ("Brazilian, Portuguese"), from a list split by commas, slashes, "&" or "and". Words only: a passport number is never kept. */
+/** Issue #334: the CV's passport text, country names, at most 5, cut at a whole country so it stays within the form's 120 characters. */
+export function cvPassportText(codes: readonly string[]): string {
+  let out = "";
+  for (const code of codes.slice(0, MAX_PASSPORTS)) {
+    const next = out ? `${out}, ${passportName(code)}` : passportName(code);
+    if (next.length > 120) break;
+    out = next;
+  }
+  return out;
+}
+
+/**
+ * Passports or nationalities as the form's country names ("Brazilian, Portuguese" gives "Brazil, Portugal"). Issue #334: brackets separate, the EU and passport words go, and
+ * "&" or "and" inside a name are kept, so "Trinidad & Tobago" and "Bosnia and Herzegovina" stay whole (`normalizePassports`). Answers that are not a country are left out,
+ * so a passport number is never kept.
+ */
 export function readPassports(value: string): string {
-  const items = value.replace(/\bpassports?\b/gi, " ").split(/\s*(?:,|\/|&|;|\||\(|\)|\band\b)\s*/i).map(item => item.replace(/\s+/g, " ").trim())
-    .filter(item => item && /^[\p{L}][\p{L}' -]{1,39}$/u.test(item));
-  return [...new Set(items)].join(", ").slice(0, 120);
+  const cleaned = value.replace(/[()]/g, ",").replace(/\b(eu|passports?)\b/gi, " ").replace(/[ \t]+/g, " ");
+  return cvPassportText(normalizePassports(cleaned).codes);
 }
 
 /** A club or team name: letters, up to 120 characters, not a date or a sentence. */
@@ -93,7 +109,7 @@ const LABELS: readonly Label[] = [
   { field: "foot", pattern: /^foot/i, strict: true },
 ];
 const READ: Record<Label["field"], (value: string, today: Date) => string> = {
-  dob: readBirthDate, passport: value => readPassports(value), currentClub: value => clubName(value), height: value => readHeight(value), foot: value => readFoot(value) || "",
+  dob: readBirthDate, passport: value => readPassports(value), currentClub: value => (isFreeAgent(value) ? "" : clubName(value)), height: value => readHeight(value), foot: value => readFoot(value) || "",
 };
 
 /** A section heading for career history (the rows under it, until the next heading, are clubs). */
@@ -164,7 +180,7 @@ export function readCvFacts(rows: readonly (readonly string[])[], today = new Da
     });
   });
   if (clubs.length) facts.clubs = clubs.map(({ name, country, years }) => ({ name, country, years }));
-  if (!facts.currentClub) { const now = clubs.find(club => club.current); if (now) facts.currentClub = now.name; }
+  if (!facts.currentClub) { const now = clubs.find(club => club.current && !isFreeAgent(club.name)); if (now) facts.currentClub = now.name; }
   return facts;
 }
 
@@ -195,3 +211,29 @@ export function cvStillNeeded(answers: CvAnswers): string[] {
   const errors = Object.keys(cvSubmitErrors(answers));
   return [...new Set(errors.map(path => names[path] ?? (path.startsWith("clubs.") ? "Club history" : path.startsWith("languages.") ? "Languages" : "")).filter(Boolean))];
 }
+
+/** Issue #334: the values of the filled fields before an import, so "Clear the filled details" puts back exactly those (a blank club row too), and nothing else. */
+export type CvImportPrevious = Partial<{ dob: string; passport: string; currentClub: string; height: string; foot: string; clubs: CvClub[] }>;
+export function snapshotFields(answers: CvAnswers, fields: readonly CvImportField[]): CvImportPrevious {
+  const previous: CvImportPrevious = {};
+  for (const field of fields) {
+    if (field === "clubs") previous.clubs = answers.clubs.map(row => ({ ...row }));
+    else previous[field] = answers.personal[field];
+  }
+  return previous;
+}
+/** The answers with the fields of `previous` put back; every other field as it is now. */
+export function restoreFields(answers: CvAnswers, previous: CvImportPrevious): CvAnswers {
+  const personal = { ...answers.personal };
+  for (const field of ["dob", "passport", "currentClub", "height", "foot"] as const) if (previous[field] !== undefined) personal[field] = previous[field];
+  return { ...answers, personal, clubs: previous.clubs ? previous.clubs.map(row => ({ ...row })) : answers.clubs };
+}
+
+/** Issue #334: the browser's mark that the pre-call CV of this player and file was read in this session (the key is a short hash, no personal data). */
+export const intakeAttemptKey = (key: string) => `fxp-cv-intake-attempted:${key}`;
+/**
+ * Issue #334: whether a pre-call import answer may still change the form. Not after a reload (a 409 or Try again: `gen` moved on), a switch to the upload screen, Send to team,
+ * an unmount or an abort.
+ */
+export const intakeAnswerCurrent = (state: { gen: number; currentGen: number; mode: string; sending: boolean; mounted: boolean; aborted: boolean }) =>
+  state.gen === state.currentGen && state.mode !== "upload" && !state.sending && state.mounted && !state.aborted;

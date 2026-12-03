@@ -20,7 +20,9 @@ export const LEGACY_LIMITS = {
 const OPTIONAL = new Set<string>(["playingLevelDetail", "guaranteeIntro"]);
 /** Issue #200: the optional letter opening (one paragraph). */
 export const OPENING_MAX = 1200;
-const KEYS = new Set<string>([...Object.keys(LETTER_LIMITS), ...Object.keys(LEGACY_LIMITS), "opening", "included", "selected", "splitIsQuote", "caseStudy", "guarantee", "plan", "pay", "termsUrl",
+/** Issue #334: the optional pre-call lines, the portal's limits (lib/letter-fields.ts `LETTER_ANSWER_LIMITS`). */
+export const ANSWER_LIMITS = { countriesTried: 200, callAnswer: 300 } as const;
+const KEYS = new Set<string>([...Object.keys(LETTER_LIMITS), ...Object.keys(LEGACY_LIMITS), ...Object.keys(ANSWER_LIMITS), "opening", "included", "selected", "splitIsQuote", "caseStudy", "guarantee", "plan", "pay", "termsUrl",
   "struggleRows", "pathwaySection", "focus", "includedTwoWindow", "guaranteeSection", "header", "player", "parentName", "payment", "nextSteps", "agreementUrl"]);
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 const MAX_INCLUDED = 12, ITEM_MAX = 200, STORY = { name: 80, text: 300, url: 500 } as const;
@@ -210,5 +212,11 @@ export function parseLetterValues(input: unknown): LetterValues {
     caseStudy = { name: line(story.name, "caseStudy.name", STORY.name), text: line(story.text, "caseStudy.text", STORY.text), url: httpsUrl(line(story.url, "caseStudy.url", STORY.url)), sameRoute: story.sameRoute };
   }
   const opening = body.opening === undefined ? "" : line(body.opening, "opening", OPENING_MAX, true);
-  return { ...text, ...(opening ? { opening } : {}), included, guarantee, plan, pay, termsUrl: terms, caseStudy, ...sections(body), ...headerKeys(body) };
+  // Issue #334: each pre-call line only when sent and not blank.
+  const answers: Partial<Record<keyof typeof ANSWER_LIMITS, string>> = {};
+  for (const [key, max] of Object.entries(ANSWER_LIMITS) as [keyof typeof ANSWER_LIMITS, number][]) {
+    const value = body[key] === undefined ? "" : line(body[key], key, max, true);
+    if (value) answers[key] = value;
+  }
+  return { ...text, ...(opening ? { opening } : {}), ...answers, included, guarantee, plan, pay, termsUrl: terms, caseStudy, ...sections(body), ...headerKeys(body) };
 }

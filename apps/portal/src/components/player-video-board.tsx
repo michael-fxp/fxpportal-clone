@@ -32,6 +32,18 @@ export const CV_PHOTO_NAME = "Your CV photo";
 /** The photo rows with the CV photo as photo 1, when every row is still empty; otherwise the rows as they are (the player already picked photos). */
 export const withCvPhoto = (rows: readonly Row[], photo: Pick<FootageUpload, "url">): Row[] =>
   rows.some(row => row.source !== "empty") ? [...rows] : [newRow("upload", { url: photo.url, upload: { id: ++uploadIds, name: CV_PHOTO_NAME, progress: 100, problem: "" } }), ...rows.slice(1)];
+/**
+ * Issue #334 (decision 6): the clip rows with the Application's video link as clip 1, only when the link passes the clip link rule (`footageLinkProblem`) and every clip row is
+ * still empty; otherwise the rows as they are. It is a link like any other (#367): it needs a title, and counts toward 2:00 only through its start and end times.
+ */
+export const withApplicationVideo = (rows: readonly Row[], url: string | undefined): Row[] => {
+  const link = (url ?? "").trim();
+  if (!link || footageLinkProblem(link, "clip") !== "" || rows.some(row => row.source !== "empty")) return [...rows];
+  return [newRow("link", { url: link }), ...rows.slice(1)];
+};
+/** True when a kept footage draft holds anything the player put in (a photo, a clip, a title, times, a label or a note). An empty draft is no draft. */
+export const draftHasContent = (draft: FootageDraft | null) => Boolean(draft && (
+  [...draftRows(draft.photos), ...draftRows(draft.clips)].some(row => row.source !== "empty" || row.url || row.title || row.timestamps) || (draft.labelSuggestion ?? "").trim() || (draft.clipNote ?? "").trim()));
 const STATUS_TEXT: Partial<Record<VideoStatus, string>> = {
   admin_review: "An admin is checking your footage.",
   ready_for_editing: "Your footage has been accepted and an editor is on it.",
@@ -389,7 +401,7 @@ const focusPart = (section: HTMLElement | null) => requestAnimationFrame(() => s
  * mount, so the server's markup and the first client render agree). Footage sent before (files missing) opens on the review, every part done, with Edit on
  * each card. The request is the same as before: photos, clips, on-screen label and clip note.
  */
-function SubmissionForm({ video, label = "", onDone, partInUrl = false }: { video?: PlayerVideo; /** Issue #367: the CV label, read only. */ label?: string; onDone: () => void; partInUrl?: boolean }) {
+function SubmissionForm({ video, label = "", applicationVideo = "", onDone, partInUrl = false }: { video?: PlayerVideo; /** Issue #367: the CV label, read only. */ label?: string; /** Issue #334: the Application's video link, clip 1 of a new form. */ applicationVideo?: string; onDone: () => void; partInUrl?: boolean }) {
   const [photos, setPhotos] = useState(() => startRows((video?.photos ?? []).map(url => rowOf(url)), PHOTOS_MIN));
   const [clips, setClips] = useState(() => startRows((video?.clips ?? []).map(clip => rowOf(clip.url, clip)), 1));
   // Issue #367: the label comes from the CV; the player may only suggest another. A declined suggestion is not offered again.
@@ -441,6 +453,14 @@ function SubmissionForm({ video, label = "", onDone, partInUrl = false }: { vide
     }).catch(() => undefined);
     // Once per form: later changes of the rows never add it again.
   }, [video, restored]);
+  // Issue #334 (decision 6): a new form with no saved footage and no kept draft starts with the Application's video link as clip 1, once. Nothing is saved until the player sends.
+  const appSeeded = useRef(false);
+  useEffect(() => {
+    if (video || !restored || appSeeded.current) return;
+    appSeeded.current = true;
+    if (draftHasContent(draft)) return;
+    setClips(rows => withApplicationVideo(rows, applicationVideo));
+  }, [video, restored, draft, applicationVideo]);
   // Every change is kept for a refresh, after the kept draft (if any) is back in place.
   useEffect(() => {
     if (keepDraft && restored) writeDraft({ ...footageDraft(photos, clips, suggested, clipNote), owner });
@@ -706,7 +726,7 @@ export function PlayerVideoBoardView({ card, onChanged }: { card: PlayerVideoCar
       <KanbanBoard label="Your video" columns={columns} emptyText="Nothing here." pannable />
       {sending && card.state === "form" && (
         <Modal open size="lg" title="Send your footage" onClose={() => setSending(false)}>
-          <SubmissionForm label={card.label} onDone={() => { setSending(false); void (async () => { await onChanged(); focusCard(); })(); }} />
+          <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} onDone={() => { setSending(false); void (async () => { await onChanged(); focusCard(); })(); }} />
         </Modal>
       )}
       {open && status && <PlayerVideoModal card={card} status={status} onChanged={onChanged} onClose={() => { setOpen(false); focusCard(); }} />}
@@ -737,7 +757,7 @@ export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCard
       {(card.state === "form" || card.state === "video") && (cvUrl
         ? <p>Your CV goes with your footage: <OpenLink href={cvUrl} label="Open CV" /></p>
         : card.state === "form" && <p className="muted">No CV on file yet. You can still send your footage.</p>)}
-      {card.state === "form" && <SubmissionForm label={card.label} partInUrl onDone={() => void onChanged()} />}
+      {card.state === "form" && <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} partInUrl onDone={() => void onChanged()} />}
       {(card.state === "video" || card.state === "complete") && <PlayerVideoDetail key={status ?? "complete"} card={card} partInUrl onDone={() => void onChanged()} />}
     </section>
   );
