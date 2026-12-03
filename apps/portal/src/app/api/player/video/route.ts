@@ -1,5 +1,4 @@
 import { playerCvLink, submissionSchema } from "@/lib/video";
-import { CV_REQUIRED_MESSAGE, videoUnlocked } from "@/lib/video-gate";
 import type { PlayerVideoCardData } from "@/lib/video";
 import { readCv } from "@/server/cv";
 import { withinRateLimit } from "@/server/onboarding";
@@ -20,8 +19,6 @@ export async function GET(request: Request) {
   return withOwnVideo(request, async (own, actor, database) => {
     if (own.status !== "ready") return videoAnswer({ state: "not_ready" } satisfies PlayerVideoCardData);
     const cv = await readCv(database, own.contactId), cvUrl = playerCvLink(own.player, cv), video = await readPlayerVideo(database, own.contactId, actor.id);
-    const gate = videoUnlocked(own.player, cv, video);
-    if (gate === "cv_required") return videoAnswer({ state: "cv_required" } satisfies PlayerVideoCardData);
     if (video) {
       const support = video.revisionsLeft === 0 && video.status === "player_review" ? await envValue("SUPPORT_CONTACT").catch(() => undefined) : undefined;
       // Issue #297: the YouTube field, once the video is approved and the Shortlist is on. A failed read hides it.
@@ -40,8 +37,6 @@ export async function POST(request: Request) {
   return withOwnVideo(request, async (own, actor, database) => {
     const input = await parsedBody(request, submissionSchema);
     if (own.status !== "ready") return videoAnswer({ error: SETTING_UP }, 409);
-    // Issue #164: no new submission before an approved CV; a player with a video row can still correct it.
-    if (videoUnlocked(own.player, await readCv(database, own.contactId), await readPlayerVideo(database, own.contactId, actor.id)) === "cv_required") return videoAnswer({ error: CV_REQUIRED_MESSAGE }, 409);
     // `cv_url` stays a copy of GHL's link; the admin board reads an approved CV from `player_cvs` itself.
     // Uploaded files are looked up in the player's own folder only, so another player's file ID is refused as missing.
     const stored = { ...input, ...await resolveFootage(await cvFiles(), own.contactId, input, database) };

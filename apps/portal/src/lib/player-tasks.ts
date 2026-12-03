@@ -47,6 +47,8 @@ export type PlayerTasksView = {
   details: string | null; rules: string | null;
   videoUrl: string | null;
   confirm: { label: string; value: string }[];
-  /** Issue #176: CV information and Footage are open (the first funds confirmed and the invoice details in). Absent: open (old callers). */
+  /** Issue #366: CV information and Footage are open (Proof uploaded or Funds received, with the invoice details in). Absent: open (old callers). */
   workOpen?: boolean;
+  /** Issue #366: the first funds are confirmed (Funds received). Only then is the readiness "Agreement and payment" row done. Absent: not confirmed. */
+  fundsReceived?: boolean;
 };

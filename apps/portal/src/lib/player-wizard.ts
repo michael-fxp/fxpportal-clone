@@ -48,7 +48,7 @@ export type WizardInput = {
   /** The player's GHL record already has a highlight video link (a video made before the portal): the video step is done, as the board shows it complete. */
   ghlVideo?: boolean;
   /** A new-flow registration at Proof uploaded or Funds received: Confirm your details (done or not) and whether the work steps are open. Absent or null: the old steps. The welcome video is always done (issue #179). Issue #365: no step reads the stored rules. */
-  tasks?: Pick<PlayerTasksView, "details" | "workOpen"> | null;
+  tasks?: Pick<PlayerTasksView, "details" | "workOpen" | "fundsReceived"> | null;
 };
 
 export type WizardStep = { id: WizardStepId; title: string; state: StepListState; phase: WizardPhase };
@@ -77,7 +77,7 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
     const tasks = input.tasks, task = (done: string | null): WizardPhase => done ? "done" : "action";
     // UI refresh: Payment stays step 1 (done) after the proof, so the receipt, "You're in" and the second payment upload stay reachable inside the portal.
     const all = [{ id: "onboarding" as const, title: PAYMENT_STEP_TITLE }, ...NEW_FLOW_STEPS];
-    // Issue #176: CV information and Footage open only when the first funds are confirmed and the invoice details are in (replacing the unlock at Proof uploaded).
+    // Issue #366 (replacing #176): CV information and Footage open at Proof uploaded once the invoice details are in, while the payment is checked.
     const work = tasks.workOpen !== false;
     const phases: WizardPhase[] = ["done", "done", task(tasks.details), work ? cvPhase(input.cv, input.cvPortal) : "locked", work ? videoPhase(input.video, input.ghlVideo) : "locked"];
     const current = phases.findIndex(phase => phase === "action" || phase === "waiting");

@@ -17,7 +17,7 @@ import { namedLetterSubject, playerLetterSubject } from "../src/lib/payment-flow
 const REMINDER = /FUTXPERFORM place is waiting$|^Your FUTXPERFORM offer ends soon$|second FUTXPERFORM payment is due \d{2}\/\d{2}\/\d{4}$/;
 const SECOND = /second FUTXPERFORM payment is due/;
 import { PaymentSetupSection, SETUP_SECTION } from "../src/components/payment-setup-section";
-import { listCvQueue } from "../src/server/cv";
+import { listCvQueue, readCvReview } from "../src/server/cv";
 import { listAdminVideos } from "../src/server/videos";
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
@@ -215,19 +215,21 @@ test("AC8: after a first-payment proof is rejected, the CV information and foota
   } finally { await proxy.dispose(); }
 });
 
-test("AC11: Funds received requests the \"You're in\" WhatsApp (youre_in); a CV held before it and footage sent after it appear on the CV Review and Videos boards", async () => {
+test("AC11: Funds received requests the \"You're in\" WhatsApp (youre_in); a CV sent at Proof uploaded shows waiting for funds (issue #366), and footage sent after Funds received appears on the Videos board", async () => {
   const { proxy, database, act, events } = await seeded(["proof_uploaded"]);
   try {
-    // A CV sent before Funds received is held off the CV Review board until the funds are in.
+    // Issue #366: a CV sent at Proof uploaded (invoice details in) is on the CV Review board at once, waiting for funds.
     const contact = seedContactId("proof_uploaded");
     await database.prepare("INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES (?, ?, 'Pay', 'own', 'own_check', '2026-11-18', '2026-11-18')").bind(contact, player("proof_uploaded").id).run();
-    assert.ok(!(await listCvQueue(database)).some(row => row.contactId === contact), "held before Funds received");
+    assert.ok((await listCvQueue(database)).some(row => row.contactId === contact), "shown before Funds received");
+    assert.equal((await readCvReview(database, contact))?.waitingForFunds, true);
     assert.equal((await act("proof_uploaded", { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-18" })).status, 200);
     assert.equal((await quietly(() => act("proof_uploaded", { action: "funds_received" }))).status, 200);
     const whatsapp = (await events("proof_uploaded", "whatsapp_requested")).filter(event => event.template === "youre_in");
     assert.equal(whatsapp.length, 1); assert.equal(whatsapp[0].recipient, "player"); assert.equal(whatsapp[0].result, "stubbed"); assert.ok(whatsapp[0].requestedAt);
 
-    assert.ok((await listCvQueue(database)).some(row => row.contactId === contact), "CV Review shows the CV once funds are received");
+    assert.ok((await listCvQueue(database)).some(row => row.contactId === contact), "CV Review still shows the CV once funds are received");
+    assert.equal((await readCvReview(database, contact))?.waitingForFunds, undefined, "no longer waiting");
     await database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('vid-ac11', ?, 'Pay', 'admin_review', '2026-11-19', '2026-11-19')").bind(contact).run();
     assert.ok((await listAdminVideos(database)).some(row => row.contactId === contact), "Videos shows the later footage");
   } finally { await proxy.dispose(); }

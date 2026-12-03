@@ -72,7 +72,7 @@ export async function ownContactId(database: D1Database, accountId: string): Pro
     FROM onboarding_submissions s
     WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(accountId).first<{ ghl_contact_id: string | null; flow_version: number; status: string; details: number }>();
   // Plan 0108: a new-flow player who may open only the payment screen reaches no contact, so every player API (CV, footage) refuses them, as the pages redirect them.
-  // Issue #176: the same while the invoice details screen is open. The CV and footage APIs also check `workOpenFor` (funds confirmed and details in).
+  // Issue #176: the same while the invoice details screen is open. The CV and footage APIs also check `workOpenFor` (issue #366: Proof uploaded or Funds received, with the details in).
   if (link && playerGate({ flowVersion: link.flow_version, status: link.status, invoiceDetails: link.details === 1 })) return null;
   if (link?.ghl_contact_id) return link.ghl_contact_id;
   const stored = await database.prepare("SELECT contact_id FROM player_account_contacts WHERE account_id = ?").bind(accountId).first<{ contact_id: string }>();

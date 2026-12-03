@@ -79,9 +79,11 @@ export type AdminVideo = {
   id: string; assignedEditorId: string | null; contactId: string; playerName: string; status: VideoStatus; editorName: string | null; assignedAt: string | null; cvUrl: string;
   onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionCount: number; latestNote: string | null;
   photos: string[]; clips: VideoClip[]; finalUrl: string; capcutUrl: string;
+  /** Issue #366: the player's first funds are not confirmed yet: Send to editor reads "Waiting for funds" and the server refuses it. */
+  waitingForFunds?: boolean;
 };
 /** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. A CV carries contact details, so its link stays out too. */
-export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl">;
+export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds">;
 export type VideoEditor = { id: string; name: string };
 /** The Assets tab's read-only line for staff. */
 export type VideoSummary = { status: VideoStatus; finalUrl: string };
@@ -137,8 +139,6 @@ export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; clipNote
 /** The player's card: the submit form, a video in the workflow, a video link already in GHL (decision 5), or no usable contact yet. `support` is only there when the player has to contact an admin. */
 export type PlayerVideoCardData =
   | { state: "not_ready" }
-  /** Issue #164: no approved CV yet, so no new video can start. */
-  | { state: "cv_required" }
   | { state: "form"; cvUrl: string }
   | { state: "complete"; cvUrl: string; videoUrl: string }
   /** Issue #297: `youtube` once the video is done and `shortlist_v1` is on: the player's YouTube link ("" until they add it). */

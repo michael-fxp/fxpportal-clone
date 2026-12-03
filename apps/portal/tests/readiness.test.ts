@@ -11,18 +11,18 @@ import { openPortalDb } from "./portal-db";
 import { seedTestPriceList } from "./onboarding-fixtures";
 
 /*
- * Issue #227: the Window ready score per state (each row; approved, not submitted; a split plan; an old-flow player) and "You are live" (once, and only at 100).
+ * Issue #227: the Window ready score per state. Issue #366: the payment row and the CV and video rows read two facts (funds confirmed, work open) (each row; approved, not submitted; a split plan; an old-flow player) and "You are live" (once, and only at 100).
  */
 const DONE = "2026-11-20T10:00:00Z";
-const paid = (over: Partial<NonNullable<WizardInput["tasks"]>> = {}): NonNullable<WizardInput["tasks"]> => ({ details: DONE, workOpen: true, ...over });
+const paid = (over: Partial<NonNullable<WizardInput["tasks"]>> = {}): NonNullable<WizardInput["tasks"]> => ({ details: DONE, workOpen: true, fundsReceived: true, ...over });
 const input = (over: Partial<WizardInput> = {}): WizardInput => ({ onboarding: "funds_received", cv: null, video: null, tasks: paid(), ...over });
 const states = (value: ReturnType<typeof readinessScore>) => Object.fromEntries(value!.rows.map(row => [row.id, row.state]));
 
 test("each row's points: payment 40, player details 20, CV 20, highlights 20; totals 0, 40, 60, 80 and 100", () => {
-  // Proof uploaded (funds not confirmed), nothing done: 0, the payment with the team, CV and video locked.
-  const none = readinessScore(input({ onboarding: "proof_uploaded", tasks: paid({ details: null, workOpen: false }) }))!;
+  // Proof uploaded with the invoice details (funds not confirmed), nothing done: 0, the payment with the team; issue #366: CV and video are already the player's turn.
+  const none = readinessScore(input({ onboarding: "proof_uploaded", tasks: paid({ details: null, fundsReceived: false }) }))!;
   assert.equal(none.score, 0);
-  assert.deepEqual(states(none), { payment: "team", details: "todo", cv: "locked", video: "locked" });
+  assert.deepEqual(states(none), { payment: "team", details: "todo", cv: "todo", video: "todo" });
   assert.deepEqual(none.next && { id: none.next.id, step: none.next.step }, { id: "details", step: "details" });
   // Funds received and invoice details in: 40.
   const forty = readinessScore(input({ tasks: paid({ details: null }) }))!;
@@ -127,5 +127,35 @@ test("issue #365: a player who never ticked the rules reaches 100 and goes live;
     const after = await playerTasks(database, accountId);
     assert.equal(readinessScore({ onboarding: "funds_received", cv: "approved", cvPortal: true, video: "done", tasks: after })!.score, 100, "a stored tick changes nothing");
     assert.deepEqual(await rows(), stored, "the stored rules acceptance is kept");
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #366 (Q3): CV and video progress from Proof uploaded, but live needs the funds confirmed, the details, an approved CV and an approved video", async () => {
+  const { proxy, database, live, accountId } = await seeded("proof_uploaded");
+  try {
+    const deps = { database, now: () => Date.parse("2026-11-24T09:00:00Z") };
+    const user = { id: accountId, role: "player", status: "active" };
+    assert.equal((await completePlayerTask(new Request("http://localhost/api/player/tasks", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost" }, body: JSON.stringify({ task: "confirm_details" }) }), deps, user)).status, 200);
+    const proof = await playerTasks(database, accountId);
+    assert.deepEqual([proof?.workOpen, proof?.fundsReceived], [true, false], "work open, funds not confirmed");
+    // CV and video rows move while the payment is checked; the payment row stays with the team, so everything else done is 60, never live.
+    const early = readinessScore({ onboarding: "proof_uploaded", cv: "approved", cvPortal: true, video: "done", tasks: proof })!;
+    assert.deepEqual(states(early), { payment: "team", details: "done", cv: "done", video: "done" });
+    assert.equal(early.score, 60);
+    assert.equal(await claimLive(deps, accountId, early), false);
+    assert.equal(await live(), null, "not live before Funds received");
+    // Funds confirmed: each of the four facts on its own still keeps the player under 100.
+    await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(seedSubmissionId("proof_uploaded")).run();
+    const paidNow = await playerTasks(database, accountId);
+    assert.equal(paidNow?.fundsReceived, true);
+    const score = (over: Partial<WizardInput>) => readinessScore({ onboarding: "funds_received", cv: "approved", cvPortal: true, video: "done", tasks: paidNow, ...over })!.score;
+    assert.equal(score({ cv: "for_review" }), 80, "CV not approved");
+    assert.equal(score({ video: "final_review" }), 80, "video not approved");
+    assert.equal(score({ tasks: { ...paidNow!, details: null } }), 80, "details not confirmed");
+    assert.equal(score({ tasks: { ...paidNow!, fundsReceived: false } }), 60, "funds not confirmed");
+    const full = readinessScore({ onboarding: "funds_received", cv: "approved", cvPortal: true, video: "done", tasks: paidNow })!;
+    assert.equal(full.score, 100);
+    assert.equal(await claimLive(deps, accountId, full), true);
+    assert.equal((await live())?.profile_live_at, "2026-11-24T09:00:00.000Z");
   } finally { await proxy.dispose(); }
 });

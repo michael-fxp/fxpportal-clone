@@ -23,7 +23,7 @@ test("Steps 1 to 5: open at Proof uploaded and Funds received, locked in Awaitin
   assert.equal(playerGate(null), null);
 });
 
-test("item 18: the CV Review and Videos boards hold a new-flow player's material until Funds received; old-flow players and the assignment are unchanged", async () => {
+test("item 18 and issue #366: the CV Review and Videos boards hold a new-flow player's material until their work opens (Proof uploaded with the invoice details); old-flow players and the assignment are unchanged", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('editor-1','Eddie','eddie@example.test','staff','active',1)").run();
@@ -41,16 +41,24 @@ test("item 18: the CV Review and Videos boards hold a new-flow player's material
       admin: (await listAdminVideos(database)).map(row => row.contactId).sort(),
       editor: (await listEditingVideos(database, { kind: "editor", id: "editor-1" })).map(row => row.playerName).sort(),
     });
-    assert.deepEqual(await boards(), { cv: ["c-old"], admin: ["c-old"], editor: ["c-old"] }, "nothing from a new-flow player before Funds received; old flow unaffected");
+    // Issue #366: Proof uploaded with the invoice details: the material shows at once (waiting for funds); the card player (no payment sent) stays held.
+    assert.deepEqual(await boards(), { cv: ["c-new", "c-old"], admin: ["c-new", "c-old"], editor: ["c-new", "c-old"] }, "Proof uploaded with details shows; old flow unaffected");
+    assert.deepEqual((await listAdminVideos(database)).map(row => [row.contactId, row.waitingForFunds ?? false]).sort(), [["c-new", true], ["c-old", false]]);
     assert.equal(await playerRedirect(database, { id: "seed-pay-proof_uploaded", role: "player", status: "active" }), null, "the player still works on the steps");
+    // Without the invoice details the Proof uploaded player is held.
+    const details = await database.prepare("SELECT * FROM invoice_details WHERE submission_id = ?").bind(seedSubmissionId("proof_uploaded")).first<Record<string, unknown>>();
+    await database.prepare("DELETE FROM invoice_details WHERE submission_id = ?").bind(seedSubmissionId("proof_uploaded")).run();
+    assert.deepEqual(await boards(), { cv: ["c-old"], admin: ["c-old"], editor: ["c-old"] }, "held before the invoice details");
+    await database.prepare(`INSERT INTO invoice_details(${Object.keys(details!).join(",")}) VALUES (${Object.keys(details!).map(() => "?").join(",")})`).bind(...Object.values(details!)).run();
 
-    // Funds received: the material already sent appears, unchanged, with its editor assignment.
+    // Funds received: the same material, unchanged, with its editor assignment, no longer waiting.
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(seedSubmissionId("proof_uploaded")).run();
     assert.deepEqual(await boards(), { cv: ["c-new", "c-old"], admin: ["c-new", "c-old"], editor: ["c-new", "c-old"] });
+    assert.deepEqual((await listAdminVideos(database)).map(row => row.waitingForFunds ?? false), [false, false]);
     // The card player is held until their own Funds received.
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(seedSubmissionId("card_link_sent")).run();
     assert.deepEqual((await boards()).cv, ["c-card", "c-new", "c-old"]);
-    // A rejected first proof (back to Awaiting payment) holds the material again; it stays stored.
+    // Back to Awaiting payment with no invoice details sent: held again; the material stays stored. (A rejected proof with the details kept stays shown, waiting for funds: tests/work-open-at-proof.test.ts.)
     await database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = ?").bind(seedSubmissionId("card_link_sent")).run();
     assert.deepEqual((await boards()).cv, ["c-new", "c-old"]);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM player_cvs").first<{ n: number }>())?.n, 3, "nothing deleted");

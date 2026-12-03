@@ -4,7 +4,7 @@ import { editKey, footageIdOf } from "@/lib/video-files";
 import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, finalLinkVisible, nextStatus } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
-import { notHeldSql } from "./held-players";
+import { WAITING_FOR_FUNDS, notHeldSql, waitingForFunds, waitingForFundsSql } from "./held-players";
 import { notifyVideoMove } from "./notifications";
 import { videoWithdrawable } from "@/lib/withdrawals";
 import { deletedKeys, notDeletedSql } from "./deleted-keys";
@@ -29,10 +29,12 @@ const REFUSALS: Record<VideoRefusal, [string, number]> = {
   revision_limit: ["All 3 revision requests have been used.", 409],
 };
 const stale = () => new VideoError(...REFUSALS.wrong_status);
+/** Issue #366: the refusal of Send to editor before the player's funds are confirmed. */
+export const VIDEO_WAITING_FOR_FUNDS = `${WAITING_FOR_FUNDS}: the footage goes to an editor once the player's payment is confirmed.`;
 
 type VideoRow = {
   id: string; ghl_contact_id: string; player_name: string; status: VideoStatus; assigned_editor_id: string | null; assigned_at: string | null; on_screen_label: string; clip_note: string;
-  missing_files_note: string | null; revision_count: number; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; cv_version: number;
+  missing_files_note: string | null; revision_count: number; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; cv_version: number; waiting_funds: number;
 };
 type FileRow = { video_id: string; kind: "photo" | "clip" | "final" | "capcut"; url: string; title?: string | null; timestamps?: string | null; duration_seconds?: number | null };
 const FILE_COLUMNS = "kind, url, title, timestamps, duration_seconds";
@@ -44,6 +46,7 @@ const clipOf = (file: Omit<FileRow, "video_id">): VideoClip => ({ url: file.url,
  */
 const BOARD_COLUMNS = `v.id, v.ghl_contact_id, v.player_name, v.status, v.assigned_editor_id, v.assigned_at, v.on_screen_label, v.clip_note, v.missing_files_note, v.revision_count, v.cv_url, e.name AS editor_name,
   EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved') AS cv_approved, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
+  ${waitingForFundsSql("v.ghl_contact_id")} AS waiting_funds,
   (SELECT n.note FROM player_video_events n WHERE n.video_id = v.id AND n.to_status = v.status AND n.from_status IS NOT n.to_status ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1) AS latest_note`;
 const FROM_BOARD = "FROM player_videos v LEFT JOIN account e ON e.id = v.assigned_editor_id";
 const NEWEST_FIRST = "ORDER BY v.updated_at DESC, v.rowid DESC";
@@ -57,12 +60,12 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
     return {
       id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.cv_url ?? "",
       onScreenLabel: row.on_screen_label, clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
-      photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "",
+      photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "", ...(row.waiting_funds ? { waitingForFunds: true } : {}),
     };
   });
 }
 
-/** Every video, for the admin board, except new-flow players before Funds received (plan 0108, item 18). */
+/** Every video, for the admin board, except held new-flow players (plan 0108, item 18): issue #366 shows them from Proof uploaded with the invoice details, waiting for funds. */
 export async function listAdminVideos(database: D1Database): Promise<AdminVideo[]> {
   const [rows, files] = await Promise.all([
     database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${notHeldSql("v.ghl_contact_id")} ${NEWEST_FIRST}`).all<VideoRow>(),
@@ -73,7 +76,7 @@ export async function listAdminVideos(database: D1Database): Promise<AdminVideo[
 
 /** The editor board: an editor's own assigned videos; for an admin every assigned video. The contact ID and the admin's note to the player are left out here, on the server. */
 export async function listEditingVideos(database: D1Database, actor: VideoActor): Promise<EditorVideo[]> {
-  // New-flow players before Funds received stay off both boards (plan 0108, item 18); the assignment step itself is unchanged.
+  // Held new-flow players stay off both boards (plan 0108, item 18). Issue #366: an editor is assigned only once the funds are confirmed (`assignEditor`).
   const own = `${actor.kind === "admin" ? "v.assigned_editor_id IS NOT NULL" : "v.assigned_editor_id = ?1"} AND ${notHeldSql("v.ghl_contact_id")}`;
   const bind = <T extends D1PreparedStatement>(statement: T) => (actor.kind === "admin" ? statement : statement.bind(actor.id));
   const [rows, files] = await Promise.all([
@@ -161,7 +164,7 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
 }
 
 type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null; ghl_contact_id?: string };
-/** Staff actions on one video. A held player's video (new flow, before Funds received) reads as missing, as the boards leave it out (review round 5, item 2). */
+/** Staff actions on one video. A held player's video (new flow, before the proof and the invoice details; issue #366) reads as missing, as the boards leave it out (review round 5, item 2). */
 const readState = (database: D1Database, id: string) => database.prepare(`SELECT status, revision_count, assigned_editor_id, ghl_contact_id FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<StoredState>();
 
 function checked(state: StoredState | null, action: VideoAction, actor: VideoActor) {
@@ -201,6 +204,8 @@ export async function markFilesMissing(database: D1Database, id: string, actor: 
 export async function assignEditor(database: D1Database, id: string, actor: VideoActor, input: VideoAssignment = {}, now = new Date().toISOString(), random: () => number = Math.random) {
   const reassign = "action" in input;
   const { state, move } = checked(await readState(database, id), reassign ? "reassign" : "assign", actor);
+  // Issue #366: footage is seen from Proof uploaded, but goes to an editor only once the funds are confirmed. The disabled button is not the only guard.
+  if (state.ghl_contact_id && await waitingForFunds(database, state.ghl_contact_id)) throw new VideoError(VIDEO_WAITING_FOR_FUNDS, 409);
   if (reassign && (state.assigned_editor_id !== input.expectedEditorId || state.status !== input.expectedStatus)) throw stale();
   if (reassign && state.assigned_editor_id === input.editorId) throw new VideoError("Choose a different editor.", 409);
   let editorId: string;

@@ -107,7 +107,7 @@ test("VAT state in SQL: the stored state first, then the EU-home answer (issue #
   } finally { await proxy.dispose(); }
 });
 
-test("the compulsory screen (UI): the title, every field and the exact tick; no skip and no close; CV and footage locked until the funds are confirmed", () => {
+test("the compulsory screen (UI): the title, every field and the exact tick; no skip and no close; CV and footage open with the details, before the funds (issue #366)", () => {
   const html = renderToStaticMarkup(createElement(InvoiceDetailsScreen, { prefill: { legalName: "Pat Payer", email: "pat@example.test", country: "US" }, invoicing: true }));
   assert.ok(html.includes(INVOICE_SCREEN_TITLE));
   for (const label of ["Full legal name", "Street address", "City", "Postcode", "Country", "Invoice email"]) assert.ok(html.includes(label), label);
@@ -115,12 +115,14 @@ test("the compulsory screen (UI): the title, every field and the exact tick; no 
   assert.ok(html.includes('value="Pat Payer"') && html.includes('value="pat@example.test"'), "name and email prefilled");
   assert.doesNotMatch(html, /type="checkbox"[^>]*checked/, "the tick is never prefilled");
   assert.doesNotMatch(html, />(Skip|Close|Later|Cancel)</i, "no way past it");
-  // Details sent before the funds: Confirm your details open (the welcome video is done on its own, issue #179; no Rules step, issue #365), CV information and Footage stay locked with their notice.
-  const steps = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { details: null, workOpen: false } });
-  assert.deepEqual(steps.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "done"], ["details", "action"], ["cv", "locked"], ["video", "locked"]]);
-  assert.deepEqual(steps.slice(3).map(step => step.state), ["locked", "locked"]);
-  assert.match(renderToStaticMarkup(createElement(PlayerWizardView, { steps, selected: "cv", onSelect: () => undefined })), /This step opens once we confirm your payment\./);
-  const open = wizardSteps({ onboarding: "funds_received", cv: null, video: null, tasks: { details: null, workOpen: true } });
+  // Issue #366: details sent before the funds: Confirm your details (the welcome video is done on its own, issue #179; no Rules step, issue #365), CV information and Footage all open.
+  const steps = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { details: null, workOpen: true, fundsReceived: false } });
+  assert.deepEqual(steps.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "done"], ["details", "action"], ["cv", "action"], ["video", "action"]]);
+  // A closed work step (no tasks view reaches it today; the notice is the server's message).
+  const locked = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { details: null, workOpen: false } });
+  assert.deepEqual(locked.slice(3).map(step => step.state), ["locked", "locked"]);
+  assert.ok(renderToStaticMarkup(createElement(PlayerWizardView, { steps: locked, selected: "cv", onSelect: () => undefined })).includes(WORK_LOCKED_MESSAGE));
+  const open = wizardSteps({ onboarding: "funds_received", cv: null, video: null, tasks: { details: null, workOpen: true, fundsReceived: true } });
   assert.deepEqual(open.slice(3).map(step => step.phase), ["action", "action"]);
 });
 
@@ -183,19 +185,19 @@ test("unlock, funds then details: the gate cannot be skipped (UI redirect and ev
   } finally { await proxy.dispose(); }
 });
 
-test("unlock, details then funds; a card payer meets the screen after staff record the funds; missing Zoho credentials never block the unlock", async () => {
+test("unlock at the details (issue #366): CV and footage open at Proof uploaded, the funds come later; a card payer meets the screen after staff record the funds; missing Zoho credentials never block the unlock", async () => {
   const { proxy, database, flow, act, details, invoices, zoho } = await setup(["proof_uploaded", "card_link_sent"], { zoho: null });
   try {
     const me = player("proof_uploaded");
     assert.equal((await details("proof_uploaded")).status, 200);
     assert.equal(await playerRedirect(database, me), null, "the tasks open");
-    assert.equal(await workOpenFor(database, me.id), false, "CV and footage wait for the funds");
-    assert.equal((await playerTasks(database, me.id))?.workOpen, false);
+    assert.equal(await workOpenFor(database, me.id), true, "issue #366: CV and footage open with the details, while the payment is checked");
+    assert.deepEqual([(await playerTasks(database, me.id))?.workOpen, (await playerTasks(database, me.id))?.fundsReceived], [true, false], "open, but the funds are not confirmed");
     assert.equal((await quietly(() => completePlayerTask(jsonRequest("/api/player/tasks", { task: "confirm_details" }), { database }, me))).status, 200);
-    await assert.rejects(chooseCvForm(NO_GHL, database, account("proof_uploaded")), (error: Error & { status?: number }) => error.status === 403);
     assert.equal((await act("proof_uploaded", { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-17" })).status, 200);
     assert.equal((await act("proof_uploaded", { action: "funds_received" })).status, 200);
-    assert.equal(await workOpenFor(database, me.id), true, "both conditions met");
+    assert.equal(await workOpenFor(database, me.id), true, "still open at Funds received");
+    assert.equal((await playerTasks(database, me.id))?.fundsReceived, true);
     assert.equal(zoho, null);
     assert.deepEqual((await invoices("proof_uploaded")).map(row => row.status), ["ready"], "no credentials: the invoice waits (Q5)");
     // With credentials the job issues it.
