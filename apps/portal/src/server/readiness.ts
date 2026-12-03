@@ -10,7 +10,7 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 export type ReadinessPlan = {
   /** "Fri 27 Nov": the plan's last day to onboard; "" when unknown. */ onboardBy: string;
   /** The window the live screen names ("January"), or null. */ window: string | null;
-  /** Club outreach started (the plan is fully paid; a split counts once its last payment is recorded). */ fullyPaid: boolean;
+  /** The plan is fully paid (a split counts once its last payment is recorded). Issue #391: this is not when club outreach starts (R2: once the CV and video are approved). */ fullyPaid: boolean;
   /** "Your first week, from Jay" (the `first_week_video_url` setting, https only), or null: a placeholder card. */ firstWeekVideoUrl: string | null;
 };
 type Row = { offer_expires_on: string | null; windows: string | null; window1: string | null; club_outreach_started_at: string | null; first_week: string | null };

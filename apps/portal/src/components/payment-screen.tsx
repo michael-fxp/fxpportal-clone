@@ -38,7 +38,7 @@ export const SPEAK_TO_TEAM = "Speak to the team";
 export function speakToTeamHref(fundsConfirmed: boolean): string {
   return fundsConfirmed ? PLAYER_MESSAGES_HREF : `mailto:${EMAIL_SUPPORT_ADDRESS}`;
 }
-/** Issue #364 (R2 §6.2): the box once the plan is fully paid, word for word, in place of "Club outreach started". */
+/** Issue #364 (R2 §6.2): the box once the plan is fully paid, word for word, in place of the old club outreach title (issue #391: outreach starts at CV and video approval). */
 export const NEXT_CV_AND_VIDEO = "Next: your CV and highlight video. Once both are approved, we start presenting you to clubs.";
 
 /**
@@ -119,7 +119,7 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
       )}
       {/* Issue #181: "You're in" with the player's name, the next 2 business days and the receipt. */}
       {paid && <YoureInView screen={screen} playerName={playerName} embedded={embedded} />}
-      {/* Issue #186: the plan is fully paid. Issue #364: what comes next (the CV and the video), not "Club outreach started". */}
+      {/* Issue #186: the plan is fully paid. Issue #364: what comes next (the CV and the video), not the old club outreach title. */}
       {paid && screen.clubOutreachStartedAt && <Alert tone="success">{NEXT_CV_AND_VIDEO}</Alert>}
       {paid && screen.second && (
         <Card className="pay-card">

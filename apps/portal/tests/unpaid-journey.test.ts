@@ -148,7 +148,7 @@ test("no club name and no salary rendered: an opportunity card shows only countr
   assert.ok(html.includes("1 opportunity in Scandinavia in the last 90 days"));
   assert.ok(modal.includes("Signing · Central Midfielder") && modal.includes("Sweden · Semi pro · November 2026") && modal.includes("Complete onboarding to request"));
   assert.ok(html.includes(SECURE_LABEL), "the payment is the main button");
-  assert.ok(html.includes("Sam Player") && html.includes("Goes live to clubs when your payment lands"));
+  assert.ok(html.includes("Sam Player") && html.includes("Goes live to clubs once your CV and video are approved"));
 });
 
 test("#194 closer profile: profile_json read null-safe (older plans, bad JSON), passports split, positions kept; level tiers shared with the closer form", () => {

@@ -328,7 +328,7 @@ type PlanRow = {
   fx_rates_json: string | null; card_price_minor: number | null;
   // Issue #185: the player's one reopen request and the reopen it led to.
   reopen_requested_at: string | null; reopened_at: string | null;
-  // Issue #186: the player picks the second date (1 on new plain Split offers), when they picked it, and when club outreach started (fully paid).
+  // Issue #186: the player picks the second date (1 on new plain Split offers), when they picked it, and when the plan became fully paid (`club_outreach_started_at`).
   second_due_pick_required: number; second_due_picked_at: string | null; club_outreach_started_at: string | null;
   // Issue #200: the saved letter opening (player_goals; NULL before #200 or with no goal row).
   letter_opening: string | null;
@@ -1100,7 +1100,7 @@ export type PaymentScreen = {
    * zone, 4 weeks highlighted; `value` keeps a date picked with a rejected proof while it is still in range. Null when no pick applies (older plans, Custom plans, paid in full).
    */
   secondPick: { min: string; max: string; highlight: string; value: string; amount: string } | null;
-  /** Issue #186: when club outreach started (the plan is fully paid), else null. */
+  /** Issue #186: when the plan became fully paid (`club_outreach_started_at`), else null. */
   clubOutreachStartedAt: string | null;
   /**
    * Issue #359: the player's open "Request a change to my plan" (the button then reads "Change requested"), or null. Issue #226's "Add window 2 before you pay" card is gone:
@@ -1504,7 +1504,7 @@ export type PlanReview = {
   /** Issue #185: the player's reopen request and the reopen the job made on it (null when none). */
   reopenRequestedAt: string | null; reopenedAt: string | null;
   /**
-   * Issue #186: the second payment is overdue (from the day after its due date until recorded in full; the 4-day flag is `second.overdueAt`), when club outreach started, and the
+   * Issue #186: the second payment is overdue (from the day after its due date until recorded in full; the 4-day flag is `second.overdueAt`), when the plan became fully paid, and the
    * latest "Need a different date?" request; `canActDueDate`: a funds reviewer can approve or decline it (open).
    */
   secondOverdue: boolean; clubOutreachStartedAt: string | null; dueDateRequest: DueDateRequestView | null; canActDueDate: boolean;
@@ -2032,7 +2032,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
         .bind(at, actor, earliest.received_on, at, id, eventId),
       // Issue #178: a split paid in full closes as Full (the split stays in split_saved_json): no second payment, no reminders, no overdue flag.
       database.prepare(`UPDATE payment_plans SET payment_option = 'full', updated_at = ? WHERE submission_id = ? AND payment_option = 'split' AND paid_in_full_at IS NOT NULL AND ${claimed}`).bind(at, id, eventId),
-      // Issue #186: a plan paid in full (Full, "I paid in full" or a card link) is fully paid now: club outreach starts (once).
+      // Issue #186: a plan paid in full (Full, "I paid in full" or a card link) is fully paid now: stamp it (once).
       ...outreachStatements(database, id, at, actor, eventId, "(payment_option = 'full' OR paid_in_full_card = 1 OR paid_in_full_at IS NOT NULL)", [], { via: "funds_received" }),
       // A paid card request is closed (its link is spent), and so is a staff-issued card link (issue #180).
       database.prepare(`UPDATE card_requests SET closed_at = ? WHERE submission_id = ? AND closed_at IS NULL AND ${claimed}`).bind(at, id, eventId),
@@ -2048,7 +2048,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
 }
 
 /**
- * Issue #186: club outreach starts once, when the plan is fully paid: the event `club_outreach_started` and the stamp, both only while the stamp is empty and `where` (SQL on
+ * Issue #186: the fully paid stamp, once, when the plan is fully paid: the event `club_outreach_started` and the stamp (names kept; issue #391: outreach starts at CV and video approval), both only while the stamp is empty and `where` (SQL on
  * payment_plans, with `binds`) holds, after the claim `eventId` of the batch.
  */
 function outreachStatements(database: D1Database, id: string, at: string, actor: string, eventId: string, where: string, binds: unknown[], detail: Record<string, unknown>): D1PreparedStatement[] {
@@ -2072,7 +2072,7 @@ export const afterClaim = (database: D1Database, input: { submissionId: string; 
 /**
  * Issue #344: a later instalment (`seq` >= 2, the one now payable) counts as paid in full, after the claim `eventId` of the batch. First the allowance: its shortfall, only while it is
  * short and, with `tolerance`, within it (`override`: any shortfall, the funds approver's decision). Then, on the balance after that, as for a payment recorded in full: the overdue
- * flag clears, the next instalment opens (its allowance back to 0) or, on the last one, club outreach starts.
+ * flag clears, the next instalment opens (its allowance back to 0) or, on the last one, the plan is fully paid.
  */
 export function paidInFullStatements(database: D1Database, plan: PlanRow, seq: number, at: string, actor: string, eventId: string, rule: { tolerance: number } | { override: true }): D1PreparedStatement[] {
   const id = plan.submission_id, claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
@@ -2085,7 +2085,7 @@ export function paidInFullStatements(database: D1Database, plan: PlanRow, seq: n
     database.prepare(`UPDATE payment_plans SET overdue_cleared_at = ?, updated_at = ? WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NULL
       AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`).bind(at, at, id, id, eventId),
     ...advanceStatements(database, plan, seq, at, eventId),
-    // Issue #186: the last payment recorded in full: the plan is fully paid, club outreach starts (once).
+    // Issue #186: the last payment recorded in full: the plan is fully paid, stamp it (once).
     ...(seq === (scheduleOf(plan)?.length ?? 2) ? outreachStatements(database, id, at, actor, eventId, `next_seq = ${seq} AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")}`, [id], { via: "last_payment", seq }) : []),
   ];
 }
