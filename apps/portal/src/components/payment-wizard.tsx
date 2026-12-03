@@ -46,6 +46,14 @@ export type PaymentWizardProps = {
 };
 
 /**
+ * The pay step's bank details: the chosen currency only, with its amount, its bank rows and the reference, each with a copy button. Issue #354: the wizard controls the tab
+ * (`active`), so after "Pay in another currency" the new currency's block shows; without it the tabs kept the offer currency from mount and hid the only block.
+ */
+export function PayBankDetails({ account, reference, split }: { account?: BankAccountBlock; reference: string; split: boolean }) {
+  return <BankAccountTabs accounts={account ? [account] : []} active={account?.currency} reference={reference} referenceHelp={split ? "Use it on both transfers." : "Use it on your transfer."} />;
+}
+
+/**
  * "Complete your payment" as a wizard (UI refresh): Your plan, then Pay and upload proof, then Review and send. Nothing is sent before the last step. The step is kept in `?step=`.
  * Issue #180: the pay step shows the offer currency's bank details, the exact amount and the reference, each with a copy button; "Pay in another currency" switches to another
  * currency's details and amount (all worked out on the server at the locked rates, so a switch makes no request); "Having trouble paying?" and the Revolut card sit under the
@@ -138,7 +146,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
         </>)}
         {panel("pay", <>
           {/* The chosen currency only: its amount, its bank details and the reference, each with a copy button. */}
-          <BankAccountTabs accounts={account ? [account] : []} reference={props.reference} referenceHelp={props.split ? "Use it on both transfers." : "Use it on your transfer."} />
+          <PayBankDetails account={account} reference={props.reference} split={props.split} />
           {accounts.length > 1 && (switching
             ? <div className="pay-switch" ref={switcher}><CurrencyChoice accounts={accounts} value={currency} onChange={setCurrency} /><p className="pay-help__note">The amounts are locked on your offer, so they will not change.</p></div>
             : <button type="button" className="link pay-switch__open" onClick={otherCurrency}><Icon name="currency" size={16} /> Pay in another currency</button>)}

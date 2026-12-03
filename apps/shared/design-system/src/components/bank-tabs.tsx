@@ -6,6 +6,16 @@ import { copyKindFor } from "./copy-kind";
 import { Tabs } from "./navigation";
 import type { BankAccountBlock } from "./payment-blocks";
 
+/** The primary account's currency, or the first account's; "" without accounts. */
+function defaultBankCurrency(accounts: readonly BankAccountBlock[]): string {
+  return (accounts.find(account => account.primary) ?? accounts[0])?.currency ?? "";
+}
+
+/** Issue #354: the currency whose panel shows. The active one when it is in `accounts`, else the primary or the first, so the tabs never hide every panel. */
+export function shownBankCurrency(accounts: readonly BankAccountBlock[], active: string | undefined): string {
+  return active && accounts.some(account => account.currency === active) ? active : defaultBankCurrency(accounts);
+}
+
 /**
  * Bank details by currency in tabs (portal UI refresh): the reference once, then one tab per currency. The player's own currency opens first. Each panel shows the amount to send
  * in that currency and the account rows. Every panel is in the page; only the chosen one shows.
@@ -15,8 +25,9 @@ export function BankAccountTabs({ accounts, reference, referenceLabel = "Payment
   /** Controlled: the chosen currency and its change handler. Without them the tabs keep their own state. */
   active?: string; onActiveChange?: (currency: string) => void;
 }) {
-  const [own, setOwn] = useState((accounts.find(account => account.primary) ?? accounts[0])?.currency ?? "");
-  const active = chosen ?? own, setActive = (value: string) => { setOwn(value); onActiveChange?.(value); };
+  const [own, setOwn] = useState(defaultBankCurrency(accounts));
+  // Issue #354: the state is set once, at mount. When the accounts change (the payment wizard's "Pay in another currency") the chosen currency may be gone; show one anyway.
+  const active = shownBankCurrency(accounts, chosen ?? own), setActive = (value: string) => { setOwn(value); onActiveChange?.(value); };
   return (
     <div className="ds-bank">
       <div className="ds-bank__reference">
