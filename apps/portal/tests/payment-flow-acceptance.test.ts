@@ -87,24 +87,45 @@ async function viaApi() {
   return { proxy, database, flow, sent, onboard };
 }
 
-test("AC16: the payer gets the second-payment reminders 2 days before and on the due date, once each", async () => {
+test("AC16 (issue #361): the payer gets the second-payment reminders 7 days and 1 day before the due date, once each; no 2-day and no due-day email", async () => {
   // First funds 24 days before NOW: the default due date is November 22, 2026 (28 days).
   const { proxy, sent, jobs, events, setClock } = await seeded(["funds_received_split"]);
   try {
-    assert.equal((await jobs()).secondReminders, 1, "the 7-day reminder");
+    assert.equal((await jobs()).secondReminders, 1, "the 7-day reminder (4 days before, in its window)");
     const subjects = () => sent.filter(mail => mail.to === "payer@example.test").map(mail => mail.subject);
     setClock(NOW + 2 * DAY);
-    assert.equal((await jobs()).secondReminders, 1, "2 days before");
+    assert.equal((await jobs()).secondReminders, 0, "no 2-day reminder");
+    setClock(NOW + 3 * DAY);
+    assert.equal((await jobs()).secondReminders, 1, "1 day before");
     assert.equal((await jobs()).secondReminders, 0, "not twice");
     setClock(NOW + 4 * DAY);
-    assert.equal((await jobs()).secondReminders, 1, "on the due date");
-    assert.equal((await jobs()).secondReminders, 0, "not twice");
-    assert.equal(subjects().length, 3);
-    for (const subject of subjects()) assert.match(subject, /second FUTXPERFORM payment is due 22\/11\/2026$/, "issue #337, design 29: one subject with the due date for all 3 sends");
+    assert.equal((await jobs()).secondReminders, 0, "no due-day reminder");
+    setClock(NOW + 5 * DAY);
+    assert.equal((await jobs()).secondReminders, 0, "nothing after the due date");
+    assert.equal(subjects().length, 2);
+    for (const subject of subjects()) assert.match(subject, /second FUTXPERFORM payment is due 22\/11\/2026$/, "issue #337, design 29: one subject with the due date for both sends");
     assert.deepEqual((await events("funds_received_split", "reminder_sent")).map(event => [event.kind, event.recipient, event.date]),
-      [["second_7d", "payer", "2026-11-22"], ["second_2d", "payer", "2026-11-22"], ["second_due", "payer", "2026-11-22"]]);
-    assert.ok(sent.filter(mail => mail.to === "payer@example.test").every(mail => /1,250/.test(mail.text)), "the second amount");
+      [["second_7d", "payer", "2026-11-22"], ["second_1d", "payer", "2026-11-22"]]);
+    assert.ok(sent.filter(mail => mail.to === "payer@example.test").every(mail => /1,250/.test(mail.text) && mail.text.includes("22/11/2026")), "the second amount and the DD/MM/YYYY due date");
   } finally { await proxy.dispose(); }
+});
+
+test("issue #361: a late run sends only the current reminder; a plan that already had the old 2-day reminder gets no 1-day one", async () => {
+  const { proxy, jobs, events, setClock } = await seeded(["funds_received_split"]);
+  try {
+    // The job did not run in the 7-day window: on the day before, only the 1-day reminder goes.
+    setClock(NOW + 3 * DAY);
+    assert.equal((await jobs()).secondReminders, 1);
+    assert.deepEqual((await events("funds_received_split", "reminder_sent")).map(event => event.kind), ["second_1d"]);
+  } finally { await proxy.dispose(); }
+  const inFlight = await seeded(["funds_received_split"]);
+  try {
+    // In flight: the old job already sent the 2-day reminder for this due date.
+    await inFlight.database.prepare("UPDATE payment_plans SET second_reminder_7d_at = ?, second_reminder_2d_at = ? WHERE submission_id = ?").bind("2026-11-15T02:00:00Z", "2026-11-20T02:00:00Z", sub("funds_received_split")).run();
+    inFlight.setClock(NOW + 3 * DAY);
+    assert.equal((await inFlight.jobs()).secondReminders, 0, "no duplicate near-due email");
+    assert.equal(inFlight.sent.filter(mail => SECOND.test(mail.subject)).length, 0);
+  } finally { await inFlight.proxy.dispose(); }
 });
 
 test("AC2: a default split (default amounts) sends the letter and the set-password link at once, with no approval wait", async () => {

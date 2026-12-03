@@ -151,7 +151,7 @@ test("money amounts are drawn in Courier of the same weight; other text stays He
 });
 
 /** Issue #200: the Addendum A5 opening, word for word. */
-export const A5_OPENING = "You want to play senior men's football for the first time, so you can get regular men's minutes and build the stats and CV for your next move. You've been training more than playing, and you don't have a video yet that shows what you can do. Both are fixable, and they're where we start: we build your highlight video and FXP CV first, then we target clubs where you'd realistically get minutes.";
+export const A5_OPENING = "You want to play senior men's football for the first time, so you can get regular men's minutes and build the stats and CV for your next move. You've been training more than playing, and you don't have a video yet that shows what you can do. Both are fixable, and they're where we start."; // Issue #361: the opening names the problems only.
 test("issue #200: the optional opening replaces the quoted goal under Where you are now; an old payload without it keeps the quote; no struggle label prints", async () => {
   const response = await quietly(() => call({ ...SAMPLE, opening: A5_OPENING }));
   assert.equal(response.status, 200);

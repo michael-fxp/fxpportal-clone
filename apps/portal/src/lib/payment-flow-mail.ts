@@ -2,9 +2,11 @@ import type { Mail } from "./approval-notice";
 import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, emailSteps, renderEmail } from "./email-layout";
 import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
-import { amountMinorOk, euro, longDate, packageLabel, priceLine, scheduleText, secondDueText } from "./payment-plan";
+import { amountMinorOk, euro, packageLabel, priceLine, scheduleText, secondDueText } from "./payment-plan";
 import { SET_PASSWORD_BUTTON, SET_PASSWORD_EXPIRY_NOTE } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
+import { cardDeclineSentence } from "./card-decline";
+import type { CardDeclineReason } from "./card-decline";
 
 /**
  * The emails of the new payment flow (issue #145, plan 0108). Pure. Every text follows the wording rule: no "extra", no "5% more", and no card mention (none of these mails is a
@@ -32,13 +34,13 @@ export type LetterInput = LetterPlan & {
 export function letterLines(input: LetterInput): string[] {
   return [
     input.version && input.version > 1 ? `Acceptance Letter (updated, version ${input.version})` : "Acceptance Letter",
-    ...(input.issuedOn ? [longDate(input.issuedOn)] : []),
+    ...(input.issuedOn ? [playerDate(input.issuedOn)] : []),
     `Dear ${bodyLine(input.playerName) || "Player"},`,
     `Congratulations. FUTXPERFORM has accepted you onto the ${packageLabel(input.package)} Program for: ${bodyLine(input.windows)}.`,
     priceLine(input),
-    input.heldUntil ? `This offer is open until ${input.heldUntil}.` : `This offer is open until ${longDate(input.offerExpiresOn)}.`,
+    input.heldUntil ? `This offer is open until ${input.heldUntil}.` : `This offer is open until ${playerDate(input.offerExpiresOn)}.`,
     `Your payment reference is ${input.reference}. Quote it on every transfer.`,
-    "Next steps: open your portal with the button in the email that carried this letter and set your password, accept the Terms of Service, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
+    "Next steps: open your portal with the button in the email that carried this letter and set your password, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
     "We look forward to working with you.",
     "The FUTXPERFORM team",
   ];
@@ -293,10 +295,11 @@ export function cardLinkMail(input: { to: string; playerName: string; price: str
   ];
   return { to: input.to, subject: CARD_LINK_SUBJECT, ...renderEmail({ preheader: "Pay securely by card.", logoUrl: emailLogoUrl(screen), label: "Card payment", headline: "Your card payment link is ready.", blocks }) };
 }
-export function cardDeclinedMail(input: { to: string; playerName: string; reason: string; baseUrl: string }): Mail {
-  const screen = new URL("/player/payment", input.baseUrl).href, reason = sentence(input.reason);
+/** Issue #361: the email carries only the written sentence of the reason the admin picked (lib/card-decline.ts); the admin's note is never in it. */
+export function cardDeclinedMail(input: { to: string; playerName: string; reason: CardDeclineReason; baseUrl: string }): Mail {
+  const screen = new URL("/player/payment", input.baseUrl).href;
   const blocks = [
-    emailParagraph(`We can't offer card payment for your program this time.${reason ? ` ${reason}` : ""}`),
+    emailParagraph(cardDeclineSentence(input.reason)),
     emailParagraph("Your bank transfer payment screen is open again with the same payment option and reference."),
     emailButton(screen, "Open your payment screen"),
   ];
@@ -313,9 +316,10 @@ export function cardReturnedMail(input: { to: string; playerName: string; baseUr
  * Card requested and Card link sent, so they point to the payment screen without naming the method. Staff flags may name card (they are not player copy).
  * Issue #337: the 1d and 3d reminders are design 10, the expiry reminder design 24 (today's recipient and send window), the second-payment reminders design 29 (all 3 send times).
  */
-export type ReminderKind = "1d" | "3d" | "expiry" | "second_7d" | "second_2d" | "second_due";
+/** Issue #361: the job sends `second_7d` and `second_1d` only; `second_2d` and `second_due` stay for reminders already logged (and their WhatsApp retries). */
+export type ReminderKind = "1d" | "3d" | "expiry" | "second_7d" | "second_1d" | "second_2d" | "second_due";
 /** Review round 6, item 2: the expiry reminder goes out in the last 24 hours. It names the date, or says "today" when `today` (the business-time-zone date it is sent) is the expiry date. */
-export const expiryWhen = (date: string, today?: string) => today === date ? `today, ${longDate(date)}` : longDate(date);
+export const expiryWhen = (date: string, today?: string) => today === date ? `today, ${playerDate(date)}` : playerDate(date);
 /** The subject of a reminder: `payer` is a separate payer, so the subject names the player. */
 export function reminderSubject(kind: ReminderKind, date: string, playerName = "", payer = false): string {
   if (kind === "expiry") return "Your FUTXPERFORM offer ends soon";
@@ -486,9 +490,12 @@ export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: s
 export const INVOICE_SUBJECT = "Your FUTXPERFORM invoice";
 /** The invoice number in the subject (design 12: "Your FUTXPERFORM invoice INV-000123"), on one line. */
 export const invoiceSubject = (invoiceNumber: string | null) => { const number = bodyLine(invoiceNumber ?? ""); return number ? `${INVOICE_SUBJECT} ${number}` : INVOICE_SUBJECT; };
-/** The headline thanks the invoice name, which may be a company. `date` (DD/MM/YYYY) fills the summary when the caller has it. */
+/**
+ * The headline thanks the recipient by first name ("Thank you, Alex."; issue #361: never the full or legal name on the invoice). `name`: the recipient's name, the player's for
+ * the player; only its first word prints. `date` (DD/MM/YYYY) fills the summary when the caller has it.
+ */
 export function invoiceMail(input: { to: string; name: string; invoiceNumber: string | null; amount: string; baseUrl: string; attachment: { filename: string; content: string }; date?: string }): Mail {
-  const name = bodyLine(input.name), number = bodyLine(input.invoiceNumber ?? "");
+  const name = firstWord(input.name), number = bodyLine(input.invoiceNumber ?? "");
   const portal = new URL("/player/home", input.baseUrl).href;
   const blocks = [
     emailParagraph(`Your invoice for ${input.amount} is attached. Keep it for your records. If any detail on it is wrong, email ${EMAIL_SUPPORT_ADDRESS}.`),

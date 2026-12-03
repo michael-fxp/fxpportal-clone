@@ -143,7 +143,7 @@ test("a timed offer: reminders and the closer flag use the exact time and zone; 
     await quietly(() => runPaymentJobs(w.flow));
     const expiry = w.sent.find(mail => mail.subject.startsWith("Your FUTXPERFORM offer ends"));
     assert.ok(expiry, "inside the last 24 hours of the deadline");
-    assert.match(expiry!.text, /held until Wednesday, November 25, 2026\./, "emails show the date only (issue #173)");
+    assert.match(expiry!.text, /held until 25\/11\/2026\./, "emails show the date only (issue #173), DD/MM/YYYY (issue #361)");
     const keys = (await w.database.prepare("SELECT key FROM scheduled_sends WHERE key LIKE 'reminder:expiry:%' OR key LIKE 'flag:closer:%'").all<{ key: string }>()).results.map(row => row.key);
     assert.ok(keys.includes(`reminder:expiry:${id}:${Date.parse("2026-11-25T23:59:00Z") / 1000}`), keys.join());
     await w.database.prepare("UPDATE payment_plans SET offer_expires_time = '18:30', offer_deadline_at = '2026-11-25T18:30:00.000Z' WHERE submission_id = ?").bind(id).run();

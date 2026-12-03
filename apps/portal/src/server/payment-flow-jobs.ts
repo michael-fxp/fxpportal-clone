@@ -24,7 +24,7 @@ import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardR
  * - Proof not checked in 24 hours and funds not received 3 days after the proof, per payment (the second split payment has its own). Never in the card statuses (no upload there).
  * - Card request with no action in 12 hours (Contact first counts as an action).
  * - Card link sent when the offer ends: the admins are told to cancel the invoice.
- * - The second split payment: payer reminders 7 days and 2 days before and on the due date; the overdue flag at 4 days (cleared when the payment is recorded, payment-flow.ts).
+ * - The second split payment: payer reminders 7 days and 1 day before the due date (issue #361); the overdue flag at 4 days (cleared when the payment is recorded, payment-flow.ts).
  *   A card request switches a split to pay in full, which ends the split reminders.
  * - Players whose live GHL contact could not be made at setup are retried.
  * - Activations a transient failure left unfinished (review round 2, item 1) are retried after 10 minutes; each activation send has its own key, so nothing goes twice.
@@ -141,6 +141,8 @@ async function raiseFlag(deps: FlowDeps, plan: PlanRow, kind: FlagKind, at: stri
 
 const REMINDER_TEMPLATE: Record<ReminderKind, WhatsappTemplate> = {
   "1d": "reminder_1d", "3d": "reminder_3d", expiry: "reminder_expiry", second_7d: "second_reminder_7d", second_2d: "second_reminder_2d", second_due: "second_reminder_due",
+  // Issue #361: the 1-day copy uses the 2-day reminder's GHL template (it names the absolute due date), so no new GHL field or workflow is needed.
+  second_1d: "second_reminder_2d",
 };
 /**
  * Issue #155 part B: what a reminder email said, recorded (internal `reminder_fingerprint` event, never in the review payload, the evidence export or the activity log) right
@@ -378,7 +380,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     }
   });
 
-  // The second split payment: reminders 7 days and 2 days before and on the due date, the overdue flag at 4 days.
+  // The second split payment: reminders 7 days and 1 day before the due date (issue #361: no 2-day and no due-day email), the overdue flag at 4 days.
   await job("second", async () => {
     const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, p.second_reminder_7d_at, p.second_reminder_2d_at, p.second_reminder_due_at, p.overdue_flag_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
       WHERE s.flow_version = 2 AND s.status = 'funds_received' AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.paid_in_full_at IS NULL AND p.split_second_minor > 0
@@ -398,11 +400,12 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       const proofSent = parts.some(part => !part.rejected_at && !part.recorded_at);
       const stamp = (column: string) => database.prepare(`UPDATE payment_plans SET ${column} = ? WHERE submission_id = ? AND ${column} IS NULL`).bind(at, row.id);
       const amount = (plan.next_due_minor ?? plan.split_second_minor!) - recordedMinor(parts, seq);
-      // One window each, so a late run sends only the reminder that is current; a proof already sent stops them.
+      // One window each, so a late run sends only the reminder that is current; a proof already sent stops them. Issue #361: 7 days before (until the day before) and 1 day
+      // before (the day before only); nothing on or after the due date. A plan that already had the old 2-day or due-day reminder gets no 1-day one (no duplicate in flight).
+      // The 1-day reminder has no column (payment_plans is at D1's 100-column limit): its key (`reminder:second_1d:<id>:<due date>`) alone makes it once per due date.
       if (!proofSent) {
-        const kind: ReminderKind | null = today >= addDays(due, -7) && today < addDays(due, -2) ? "second_7d" : today >= addDays(due, -2) && today < due ? "second_2d" : today >= due && today < addDays(due, 4) ? "second_due" : null;
-        const column = kind === "second_7d" ? "second_reminder_7d_at" : kind === "second_2d" ? "second_reminder_2d_at" : "second_reminder_due_at";
-        if (kind && !row[column as keyof typeof row] && await once(deps, `reminder:${kind}:${row.id}:${due}`, at, stamp(column), () => remind(deps, plan, kind, amount, due, `reminder:${kind}:${row.id}:${due}`, at, due), both(secondGuard(row.id), sameState(row.id, row.state)))) counts.secondReminders++;
+        const kind: ReminderKind | null = today >= addDays(due, -7) && today < addDays(due, -1) ? "second_7d" : today === addDays(due, -1) && !row.second_reminder_2d_at && !row.second_reminder_due_at ? "second_1d" : null;
+        if (kind && !(kind === "second_7d" && row.second_reminder_7d_at) && await once(deps, `reminder:${kind}:${row.id}:${due}`, at, kind === "second_7d" ? stamp("second_reminder_7d_at") : null, () => remind(deps, plan, kind, amount, due, `reminder:${kind}:${row.id}:${due}`, at, due), both(secondGuard(row.id), sameState(row.id, row.state)))) counts.secondReminders++;
       }
       // Item 10: the overdue flag at 4 days. Stored for the club presentation and Apply features; cleared when the second payment is recorded in full.
       // Review round 2, item 3: the stamp is the claim and re-checks the balance in the same statement, so a payment recorded after this job read the row is never flagged.

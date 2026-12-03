@@ -1,9 +1,11 @@
 "use client";
 import { useCallback, useState } from "react";
-import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, DatePicker, DetailHeader, Dropdown, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, StatusBadge, TextareaField, buttonClass } from "@fxp/design-system";
+import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, DatePicker, DetailHeader, Dropdown, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, Select, StatusBadge, TextareaField, buttonClass } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
 import type { StatusTone } from "@fxp/design-system";
 import { PAYMENT_METHODS, countryName, moneyMinor } from "@/lib/payment-plan";
+import { CARD_DECLINE_NOTE_MAX, CARD_DECLINE_REASONS, cardDeclineSentence } from "@/lib/card-decline";
+import type { CardDeclineReason } from "@/lib/card-decline";
 import { longDate, longDateTime } from "@/lib/dates";
 import { STAFF_LOCK_LINE } from "@/lib/opportunities";
 import { ONBOARDING_OVERDUE, STAFF_ONBOARDING_BODY } from "@/lib/onboard-by";
@@ -35,7 +37,7 @@ const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 /** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
 export function PaymentPlanReview({ initial, invoicing, planChange }: { initial: PlanReview; invoicing: boolean; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[] } }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot } | null>(null), [busy, setBusy] = useState(false);
-  const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState("");
+  const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState<CardDeclineReason | "">(""), [cardNote, setCardNote] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
   const [reason, setReason] = useState(""), [method, setMethod] = useState(initial.status === "card_link_sent" ? "card" : "bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
   // Issue #180: the currency each transfer arrived in, defaulting to what the player declared with the waiting proof, else the plan's payment currency (issue #176); the card link
@@ -254,11 +256,18 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
               <div className="fxp-stack card-review__actions">
                 <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the full price of {review.cardRequestPrice} (&quot;FXP {review.package} Program, paid in full&quot;) and paste its invoice link.</Alert>
                 <FormField label="Shopify invoice link"><Input name="invoiceUrl" type="url" value={invoiceUrl} onChange={event => setInvoiceUrl(event.target.value)} placeholder="https://" /></FormField>
-                <FormField label="Reason (for a decline)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={cardReason} onChange={event => setCardReason(event.target.value)} /></FormField>
+                {/* Issue #361: a reason from the fixed list; the player reads only its sentence. The note stays with the team. */}
+                <FormField label="Reason (for a decline)" help={cardReason ? `The player reads: “${cardDeclineSentence(cardReason)}”` : "The player reads the sentence written for the reason."}>
+                  <Select name="cardDeclineReason" value={cardReason} onChange={event => setCardReason(event.target.value as CardDeclineReason | "")}>
+                    <option value="">Choose a reason</option>
+                    {CARD_DECLINE_REASONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                  </Select>
+                </FormField>
+                <FormField label="Note for the team (optional)" help="Kept in the plan's history. Never sent to the player."><TextareaField bare name="cardDeclineNote" rows={2} maxLength={CARD_DECLINE_NOTE_MAX} value={cardNote} onChange={event => setCardNote(event.target.value)} /></FormField>
                 <ActionStack notice={notice("card")}>
                   <ButtonGroup label="Card request actions">
                     <ButtonGroupItem disabled={busy || !invoiceUrl.trim()} onClick={() => void act({ action: "approve_card", invoiceUrl }, "Approved. The player sees the card payment link.", "card")}>Approve</ButtonGroupItem>
-                    <ButtonGroupItem disabled={busy || !cardReason.trim()} onClick={() => void act({ action: "decline_card", reason: cardReason }, "Declined. The player was told why and pays by bank transfer.", "card")}>Decline</ButtonGroupItem>
+                    <ButtonGroupItem disabled={busy || !cardReason} onClick={() => void act({ action: "decline_card", reason: cardReason, ...(cardNote.trim() ? { note: cardNote } : {}) }, "Declined. The player was told why and pays by bank transfer.", "card")}>Decline</ButtonGroupItem>
                     <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "contact_first" }, "Marked as contacted. The request stays open.", "card")}>Contact first</ButtonGroupItem>
                     <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "return_to_bank" }, "Returned to bank transfer.", "card")}>Return to bank transfer</ButtonGroupItem>
                   </ButtonGroup>

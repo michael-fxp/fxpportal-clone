@@ -4,6 +4,7 @@ import { buildSnapshot } from "../src/lib/letter-fields";
 import type { LetterPlanRow } from "../src/lib/letter-fields";
 import { PASSPORT_LINE, focusParagraphs, pathwaySection } from "../src/lib/letter-sections";
 import { letterLines } from "../src/lib/line-library";
+import { letterOpening } from "../src/lib/letter-opening";
 import type { StruggleLine } from "../src/lib/line-library";
 import { STRUGGLES } from "../src/lib/struggles";
 import type { PathwaySnapshot } from "../src/lib/pathway";
@@ -94,4 +95,26 @@ test("issue #224: the snapshot freezes sections 2 to 6: at most 3 struggle rows 
   assert.equal(old.pathwaySection, undefined);
   assert.equal(old.focus, undefined);
   assert.equal(old.pathway, "Why.", "the closer's text stays for the Worker's fallback");
+});
+
+/* Issue #361 (R2 §3): letter section 1 has the goal and the player's problems only; the fixes print once, in the section 2 table. */
+test("issue #361: on the 4 letter types (One Window, Two Window, Two Window only, split) with 1, 2 and 3 problems, each fix prints once (section 2) and section 1 has none", () => {
+  const types: [string, LetterPlanRow][] = [
+    ["One Window", { ...ROW, package: "one_window", bt_price_minor: 160000 }],
+    ["Two Window", ROW],
+    ["Two Window only", { ...ROW, pw_commitment: "committed_two", pw_letter_version: "two_only" }],
+    ["split", { ...ROW, payment_option: "split", split_first_minor: 125000, split_second_minor: 125000, split_due_date: "2027-01-15" }],
+  ];
+  const fixes = (text: string) => text.match(/Fix \d+\b/g) ?? [];
+  for (const [name, row] of types) for (const count of [1, 2, 3]) {
+    const keys = STRUGGLES.filter(item => item.value !== "other").slice(0, count).map(item => item.value);
+    const opening = letterOpening({ move: "first_senior", moveOther: null, purposes: ["regular_minutes"], purposeOther: null, struggles: keys }, LIBRARY);
+    const v = build({ ...row, letter_opening: opening }, keys).personalised!;
+    assert.equal(v.opening, opening, name);
+    assert.deepEqual(fixes(v.opening ?? ""), [], `${name}, ${count}: no fix in section 1`);
+    for (const problem of v.struggleRows!.map(item => item.found)) assert.ok(v.opening!.includes(problem.toLowerCase()) || v.opening!.includes(problem), `${name}, ${count}: the problem in section 1`);
+    assert.equal(v.struggleRows?.length, count, name);
+    const all = fixes(JSON.stringify(v));
+    assert.deepEqual([...all].sort(), v.struggleRows!.map(item => item.fix).sort(), `${name}, ${count}: each fix once, in the section 2 table`);
+  }
 });

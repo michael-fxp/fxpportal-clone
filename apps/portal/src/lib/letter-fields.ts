@@ -139,10 +139,10 @@ export function deadlineText(ms: number, zone: string, audience: "player" | "cop
 }
 
 /**
- * Issue #173: emails show the date only ("Tuesday, November 17, 2026"); the portal shows the time and a live countdown. The day is the deadline's local day, read one minute
- * before it, so a deadline at the start of a day (old date-only plans) names the day that ended.
+ * Issue #173: emails show the date only; the portal shows the time and a live countdown. The day is the deadline's local day, read one minute before it, so a deadline at the
+ * start of a day (old date-only plans) names the day that ended. Issue #361: every date in every email reads DD/MM/YYYY ("17/11/2026").
  */
-export const deadlineDateText = (ms: number, zone: string) => weekdayDate(localOf(ms - 60_000, zone).split("T")[0]);
+export const deadlineDateText = (ms: number, zone: string) => playerDate(localOf(ms - 60_000, zone).split("T")[0]);
 /** As `timedDeadlineText`, for emails and WhatsApp: the date only. Null for a date-only plan. */
 export const timedDeadlineDate = (plan: { offer_deadline_at?: string | null; offer_zone?: string | null }) =>
   plan.offer_deadline_at && plan.offer_zone ? deadlineDateText(Date.parse(plan.offer_deadline_at), plan.offer_zone) : null;

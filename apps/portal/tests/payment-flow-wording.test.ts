@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CARD_REASONS, REVOLUT_SAFETY_LINE, REVOLUT_TITLE, TROUBLE_LABEL, sentTickLabel } from "../src/lib/payment-plan";
 import { CLOSER_CARD_LINE, PAYMENT_CLAUSE, PLAYER_STATUS_TEXT, TERMS_OF_SERVICE, wordingProblems } from "../src/lib/payment-plan";
 import { SETUP_INVITE_INTRO, WELCOME_PACK_SUBJECT, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterLines, letterMail, proofRejectedMail, reviewerAlertMail, welcomePackMail, youreInMail } from "../src/lib/payment-flow-mail";
+import { CARD_DECLINE_REASONS } from "../src/lib/card-decline";
 import { acceptanceLetterPdf } from "../src/server/acceptance-letter";
 import { PaymentScreenView } from "../src/components/payment-screen";
 import type { PaymentScreen } from "../src/server/payment-flow";
@@ -110,7 +111,7 @@ test("AC3 / AC6: the Acceptance Letter PDF is a PDF with the approved copy, the 
 const cardTexts = () => [
   ...CARD_REASONS.map(reason => reason.label),
   ...(() => { const mail = cardLinkMail({ to: "p@example.test", playerName: "Test", price: "€2,625.00", invoiceUrl: "https://shop.test/i", baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html]; })(),
-  ...(() => { const mail = cardDeclinedMail({ to: "p@example.test", playerName: "Test", reason: "Use Wise", baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html]; })(),
+  ...CARD_DECLINE_REASONS.flatMap(reason => { const mail = cardDeclinedMail({ to: "p@example.test", playerName: "Test", reason: reason.value, baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html, reason.label]; }),
   ...(() => { const mail = cardReturnedMail({ to: "p@example.test", playerName: "Test", baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html]; })(),
   reviewerAlertMail({ to: "a@example.test", kind: "card", playerName: "Test", reviewUrl: "https://portal.test/approvals/x", reason: "Transfer fees are too high" }).text,
 ];
@@ -124,14 +125,17 @@ test("wording rule on the card screens: card allowed, never extra or 5% more; th
   const linked = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "card_link_sent", playerText: "Card link sent", canUpload: false, card: { ...screen().card, split: false, invoiceUrl: "https://shop.test/i", price: "€2,625.00" } }), playerName: "Test" }));
   assert.match(linked, /href="https:\/\/shop.test\/i"/); assert.ok(!visibleText(linked).includes("Upload proof of payment")); assert.ok(visibleText(linked).includes("€2,625.00, paid in full"));
   assert.deepEqual(wordingProblems(visibleText(linked), true), []); assert.doesNotMatch(visibleText(linked), /5\s*%/);
-  // Back in Awaiting payment after a decline: the default screen again, with no card mention (the reason is the admin's own words).
-  const declined = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ card: { ...screen().card, declined: "Use Wise" } }), playerName: "Test" })));
-  assert.ok(declined.includes("Use Wise")); assert.deepEqual(wordingProblems(declined), []);
+  // Back in Awaiting payment after a decline: the default screen again. Issue #361: the reason is the written sentence of the reason picked, which may name card (it answers
+  // the player's card request), never extra or 5% more.
+  for (const reason of CARD_DECLINE_REASONS) {
+    const declined = visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ card: { ...screen().card, declined: reason.sentence } }), playerName: "Test" })));
+    assert.ok(declined.includes(reason.sentence)); assert.deepEqual(wordingProblems(declined, true), []);
+  }
 });
 
 test("phase 3: payer reminders never name card, extra or 5% more; staff flags never say extra or 5% more", async () => {
   const { payerReminderMail, staffFlagMail } = await import("../src/lib/payment-flow-mail");
-  for (const kind of ["1d", "3d", "expiry", "second_7d", "second_2d", "second_due"] as const) for (const payer of [true, false]) {
+  for (const kind of ["1d", "3d", "expiry", "second_7d", "second_1d", "second_2d", "second_due"] as const) for (const payer of [true, false]) {
     const mail = payerReminderMail({ to: "p@example.test", kind, playerName: "Pia", payer, amount: "€1,250.00", date: "2026-11-30", baseUrl: "https://portal.test", reference: "FXP-7K2Q9M" });
     assert.deepEqual(wordingProblems(`${mail.subject}\n${mail.text}`), [], `${kind} ${payer}`);
     assert.ok(!/FXP-/.test(mail.subject), "no reference in a subject");

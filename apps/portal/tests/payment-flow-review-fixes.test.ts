@@ -121,7 +121,7 @@ test("item 3: approve and decline at the same time: one wins, the other changes 
   try {
     // Card requests made before issue #180 (the player API now answers 410).
     for (const state of ["awaiting_payment_split", "awaiting_payment"] as const) await seedOldCardRequest(database, sub(state));
-    const both = await Promise.all([act("awaiting_payment_split", { action: "approve_card", invoiceUrl: "https://fxp.myshopify.com/invoices/x" }), act("awaiting_payment_split", { action: "decline_card", reason: "No" })]);
+    const both = await Promise.all([act("awaiting_payment_split", { action: "approve_card", invoiceUrl: "https://fxp.myshopify.com/invoices/x" }), act("awaiting_payment_split", { action: "decline_card", reason: "card_unavailable" })]);
     assert.deepEqual(codes(both), [200, 409]);
     const row = await database.prepare("SELECT s.status, p.paid_in_full_card, c.action, c.closed_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id JOIN card_requests c ON c.submission_id = s.id WHERE s.id = ?")
       .bind(sub("awaiting_payment_split")).first<{ status: string; paid_in_full_card: number; action: string; closed_at: string | null }>();
@@ -131,7 +131,7 @@ test("item 3: approve and decline at the same time: one wins, the other changes 
       : { status: "awaiting_payment", paidInFullCard: 0, action: "declined", closed: true });
     assert.equal(await count("awaiting_payment_split", "card_approved") + await count("awaiting_payment_split", "card_declined"), 1, "the losing action wrote no evidence");
 
-    const twice = await Promise.all([act("awaiting_payment", { action: "decline_card", reason: "No" }), act("awaiting_payment", { action: "decline_card", reason: "No" })]);
+    const twice = await Promise.all([act("awaiting_payment", { action: "decline_card", reason: "card_unavailable" }), act("awaiting_payment", { action: "decline_card", reason: "card_unavailable" })]);
     assert.deepEqual(codes(twice), [200, 409]);
     assert.equal(await count("awaiting_payment", "card_declined"), 1);
     assert.equal(await status("awaiting_payment"), "awaiting_payment");

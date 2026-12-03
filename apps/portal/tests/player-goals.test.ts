@@ -204,7 +204,7 @@ test("the goals are saved in player_goals and shown to staff; no struggle label,
     const staff = await planReview(database, id, { id: "closer-1", reviewer: false, owner: "closer-1" });
     assert.deepEqual(staff?.goals, { move: "Get back to a higher level", purposes: ["Get seen by clubs at a higher level", "Other: Make my family proud"], regions: REGIONS.map(item => item.label), struggles: ["Weak or no video", `Other: ${SECRET}`],
       // Issue #200: the saved letter opening, the closer's lines and the review flag.
-      opening: "You want to get back to a higher level, so you can get seen by clubs at a higher level and make my family proud. Your current clips do not show your full level, and agents have not replied to you. Both are fixable, and they're where we start: we rebuild your highlight video around your best actions, edited and labelled the way scouts watch them, then we go to clubs directly.",
+      opening: "You want to get back to a higher level, so you can get seen by clubs at a higher level and make my family proud. Your current clips do not show your full level, and agents have not replied to you. Both are fixable, and they're where we start.",
       otherLines: { problemLine: "agents have not replied to you", fixLine: "we go to clubs directly", fixGroup: 2 }, needsReview: true });
 
     // The save sends the letter; a second run has nothing left to do.

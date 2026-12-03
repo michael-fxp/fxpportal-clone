@@ -1,4 +1,5 @@
-import { euro, longDate, packageLabel, todayIn } from "@/lib/payment-plan";
+import { euro, packageLabel, todayIn } from "@/lib/payment-plan";
+import { playerDate } from "@/lib/dates";
 import { deadlineText, timedDeadlineDate } from "@/lib/letter-fields";
 import { fullyPaidMail, offerEndedMail, offerReopenedMail, payerReminderMail, smallBalanceMail } from "@/lib/payment-flow-mail";
 import { normalAddress, recipients, sendOnce } from "./mail-once";
@@ -54,7 +55,7 @@ export async function offerEndsSoonCopies(deps: FlowDeps, plan: PlanRow, input: 
  * player can still ask (`reopenState` "available"). The guard re-checks that the offer is unpaid, with no proof, in the same deadline.
  */
 export async function offerEndedMails(deps: FlowDeps, plan: PlanRow, input: { event: string; at: string }): Promise<number> {
-  const canReopen = reopenState(plan) === "available", endedOn = timedDeadlineDate(plan) ?? longDate(plan.offer_expires_on);
+  const canReopen = reopenState(plan) === "available", endedOn = timedDeadlineDate(plan) ?? playerDate(plan.offer_expires_on);
   return sendOnce(deps.database, { email: "25", event: input.event, targets: await offerTargets(deps.database, plan), at: input.at, guard: unpaidOfferGuard(plan.submission_id, plan.offer_expires_on, plan.offer_deadline_at),
     deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerEndedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", endedOn, canReopen, baseUrl: deps.baseUrl }), "offer_ended") });
 }
@@ -69,7 +70,7 @@ export async function offerReopenedMails(deps: FlowDeps, plan: PlanRow, deadline
     return await sendOnce(deps.database, { email: "26", event: `${plan.submission_id}:${Math.floor(deadline.ms / 1000)}`, targets: await offerTargets(deps.database, plan), at,
       guard: unpaidOfferGuard(plan.submission_id, deadline.date, deadlineAt),
       deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerReopenedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player",
-        deadline: deadlineText(deadline.ms, deadline.zone, target.audience === "player" ? "player" : "copy"), deadlineOn: deadline.date, amount: euro(dueOf(plan, 1)), reference: plan.reference, baseUrl: deps.baseUrl }), "offer_reopened") });
+        deadline: deadlineText(deadline.ms, deadline.zone, target.audience === "player" ? "player" : "copy", playerDate), deadlineOn: deadline.date, amount: euro(dueOf(plan, 1)), reference: plan.reference, baseUrl: deps.baseUrl }), "offer_reopened") });
   } catch { console.error(JSON.stringify({ event: "offer_reopened_mail_failed" })); return 0; }
 }
 

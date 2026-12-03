@@ -180,17 +180,27 @@ test("AC13 (a card request made before issue #180): the request switches a split
     assert.equal(contacted?.action, "contact_first"); assert.ok(contacted?.first_action_at); assert.equal(contacted?.closed_at, null);
     assert.equal((await cardQueue(database)).length, 1, "still in the queue");
 
-    // Decline: the reason goes to the player (and the separate payer), Awaiting payment, the split comes back, the upload shows again.
+    // Decline (issue #361): a reason from the fixed list; the player (and the separate payer) reads only its sentence, never the admin's note. Awaiting payment, the split comes
+    // back, the upload shows again.
     sent.length = 0;
     assert.equal((await act("awaiting_payment_split", { action: "decline_card", reason: "" })).status, 400);
-    assert.equal((await act("awaiting_payment_split", { action: "decline_card", reason: "Try Wise for a low-cost transfer" })).status, 200);
+    assert.equal((await act("awaiting_payment_split", { action: "decline_card", reason: "Try Wise for a low-cost transfer" })).status, 400, "free text is not a reason");
+    assert.equal((await act("awaiting_payment_split", { action: "decline_card", reason: "bank_declined", note: "Use a Wise transfer" })).status, 200);
     assert.equal(await status("awaiting_payment_split"), "awaiting_payment");
     assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [["pay-awaiting-payment-split@example.test", CARD_DECLINED_SUBJECT], ["payer@example.test", CARD_DECLINED_SUBJECT]]);
-    assert.match(sent[0].text, /Try Wise for a low-cost transfer/);
+    for (const mail of sent) {
+      assert.ok(mail.text.includes("Your bank declined the card. Please pay by bank transfer."), "the reason's sentence");
+      assert.ok(!/Wise/.test(mail.text) && !/Wise/.test(mail.html ?? ""), "the admin's note is never in the email");
+    }
     const back = await paymentScreen(flow, split);
-    assert.equal(back?.split?.first, "€1,250.00", "the split is back"); assert.equal(back?.canUpload, true); assert.equal(back?.card.declined, "Try Wise for a low-cost transfer");
+    assert.equal(back?.split?.first, "€1,250.00", "the split is back"); assert.equal(back?.canUpload, true); assert.equal(back?.card.declined, "Your bank declined the card. Please pay by bank transfer.");
+    const declined = await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'card_declined'").bind(sub("awaiting_payment_split")).first<{ detail_json: string }>();
+    const detail = JSON.parse(declined!.detail_json) as Record<string, unknown>;
+    assert.ok(detail.requestId, "the request the decline answers");
+    delete detail.requestId;
+    assert.deepEqual(detail, { reason: "bank_declined", note: "Use a Wise transfer", splitRestored: true }, "the note stays in the team's event log");
     assert.equal((await database.prepare("SELECT paid_in_full_card FROM payment_plans WHERE submission_id = ?").bind(sub("awaiting_payment_split")).first<{ paid_in_full_card: number }>())?.paid_in_full_card, 0);
-    assert.equal((await act("awaiting_payment_split", { action: "decline_card", reason: "again" })).status, 409, "a second click changes nothing");
+    assert.equal((await act("awaiting_payment_split", { action: "decline_card", reason: "bank_declined" })).status, 409, "a second click changes nothing");
     assert.equal((await cardQueue(database)).length, 0);
 
     // A new (older-style) request, then Approve with the Shopify invoice link: Card link sent, the player sees the link.

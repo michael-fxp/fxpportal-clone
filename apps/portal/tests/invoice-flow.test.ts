@@ -172,6 +172,7 @@ test("unlock, funds then details: the gate cannot be skipped (UI redirect and ev
     assert.equal(zoho!.state.contacts[0].email, "invoices@example.test");
     const mail = sent.find(item => item.subject === invoiceSubject("INV-001"));
     assert.equal(mail?.to, "invoices@example.test"); assert.equal(mail?.attachments?.[0].filename, "FUTXPERFORM-Invoice-INV-001.pdf");
+    assert.ok(mail!.text.includes("Thank you, Pat.") && !mail!.text.includes("Pat Payer"), "issue #361: the first name, never the legal name");
     assert.ok(Buffer.from(mail!.attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
     const events = (await database.prepare("SELECT kind FROM plan_events WHERE submission_id = ?").bind(sub("proof_uploaded")).all<{ kind: string }>()).results.map(row => row.kind);
     for (const kind of ["invoice_details_submitted", "invoice_issued"]) assert.ok(events.includes(kind), kind);
