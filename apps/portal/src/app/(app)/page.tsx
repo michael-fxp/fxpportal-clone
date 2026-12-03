@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { can } from "@/lib/permissions";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { dashboardRedirect, dashboardSummary } from "@/server/dashboard";
@@ -12,5 +13,6 @@ export default async function Dashboard() {
   if (elsewhere) redirect(elsewhere);
   const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila";
   const summary = await dashboardSummary({ database: await db(), zone }, user);
-  return <StaffDashboard summary={summary} />;
+  // Issue #390: "Onboard player" for whoever may open the Players list (the sidebar's Onboard Player item uses the same action).
+  return <StaffDashboard summary={summary} onboard={can(user, "players.list")} />;
 }

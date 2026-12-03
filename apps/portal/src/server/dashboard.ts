@@ -20,9 +20,12 @@ import { isSeeded, playerCounts } from "./players-store";
  * - Each card is one statement (its allowed figures as scalar subqueries), and the cards run in parallel, so the number of D1 calls is fixed whatever the number of players.
  * - Each section fails on its own: a failed read makes only that section `unavailable` (never a 0) and logs `dashboard_<section>_failed` with no personal data.
  * - Figures with no reliable source stay "coming soon" and are named in `comingSoon` (see the pull request for the reasons).
+ * - Issue #390: staff without `funds.review` get the Payment tasks card as `locked`, a state that carries no data: no payment-task or due-date query runs for them.
  */
 
 export type Section<T> = { state: "data"; data: T } | { state: "hidden" } | { state: "unavailable" } | { state: "coming_soon" };
+/** Issue #390: a card the viewer may know exists but not read. It carries no data, so no figure can reach the page. */
+export type Locked = { state: "locked" };
 export type DashboardViewer = PermissionUser & { id: string; status: string };
 
 /** One count on a card. `href` is the list it counts (null: no list page); `linkLabel` is the link's accessible name, such as "3 CVs to review". */
@@ -30,14 +33,14 @@ export type Figure = { key: string; label: string; value: number; tone: Tone; hr
 export type CardData = { total: number; href: string | null; caption?: string; figures: Figure[]; comingSoon: string[] };
 export type PlayersData = { total: number; active: number; paused: number; completed: number; onboarding: number };
 export type PathwayData = { bars: { stage: number; label: string; value: number; href: string | null }[]; comingSoon: string[] };
-export type ActivityMetric = { key: string; label: string; current: number; previous: number; change: { value: string; direction: "up" | "down" | "neutral" }; href: string };
+export type ActivityMetric = { key: string; label: string; /** What the count counts, for the link's name ("4 player requests in the last 30 days"). */ noun: string; current: number; previous: number; change: { value: string; direction: "up" | "down" | "neutral" }; href: string };
 export type ActivityData = { range: string; from: string; to: string; metrics: ActivityMetric[] };
 export type AttentionKind = "payment_task" | "approval" | "card_request" | "due_date" | "deletion" | "checkin";
 export type AttentionRow = { id: string; kind: AttentionKind; item: string; type: string; status: { label: string; tone: Tone }; overdue: boolean; since: string; href: string; action: string };
 export type AttentionData = { rows: AttentionRow[]; viewAll: string | null; failedSources: string[] };
 
 export type DashboardSummary = {
-  paymentTasks: Section<number>;
+  paymentTasks: Section<number> | Locked;
   players: Section<PlayersData>;
   assets: Section<CardData>;
   requests: Section<CardData>;
@@ -54,6 +57,7 @@ export type DashboardDeps = { database: D1Database; zone?: string; now?: () => n
 
 const HIDDEN = { state: "hidden" } as const;
 const UNAVAILABLE = { state: "unavailable" } as const;
+const LOCKED: Locked = { state: "locked" };
 const DAY_MS = 86_400_000;
 export const ATTENTION_LIMIT = 10;
 /** A deletion request open this long is overdue (the privacy deadline is shown first). */
@@ -92,29 +96,31 @@ async function readFigures(database: D1Database, viewer: DashboardViewer, defs: 
 }
 
 const sum = (figures: readonly Figure[]) => figures.reduce((total, item) => total + item.value, 0);
-const NOTHING_WAITING = "Nothing waiting";
+/** Issue #390: a stat card's caption from its figures, such as "2 in review · 1 closed". A figure the viewer may not see is left out. */
+const captionOf = (figures: readonly Figure[], words: Record<string, string>) => figures.filter(item => item.key in words).map(item => `${item.value} ${words[item.key]}`).join(" · ");
+const NONE_WAITING = "None waiting";
 
 /* Assets: the review queues, without held players (as the CV and video boards). */
 const VIDEO_EDIT_STATUSES = "('ready_for_editing','editing','revision')";
 const ASSET_FIGURES: readonly FigureDef[] = [
-  { key: "cvs", label: "CVs to review", noun: "CVs to review", one: "CV to review", tone: "green", action: "cv.review", href: "/cv-review",
+  { key: "cvs", label: "CVs", noun: "CVs to review", one: "CV to review", tone: "green", action: "cv.review", href: "/cv-review",
     sql: `SELECT COUNT(*) FROM player_cvs WHERE player_cvs.status IN ('own_check','for_review','revision_requested') AND ${notHeldSql("player_cvs.contact_id")}` },
-  { key: "videos", label: "Videos to review", noun: "videos to review", one: "video to review", tone: "amber", action: "videos.manage", href: "/video",
+  { key: "videos", label: "Videos", noun: "videos to review", one: "video to review", tone: "amber", action: "videos.manage", href: "/video",
     sql: `SELECT COUNT(*) FROM player_videos v WHERE v.status IN ('admin_review','final_review') AND ${notHeldSql("v.ghl_contact_id")}` },
-  { key: "editing", label: "My editing queue", noun: "highlights in my editing queue", one: "highlight in my editing queue", tone: "blue", action: "videos.edit", href: "/video/editing",
+  { key: "editing", label: "Editing queue", noun: "highlights in my editing queue", one: "highlight in my editing queue", tone: "blue", action: "videos.edit", href: "/video/editing",
     sql: `SELECT COUNT(*) FROM player_videos v WHERE v.assigned_editor_id = ?1 AND v.status IN ${VIDEO_EDIT_STATUSES} AND ${notHeldSql("v.ghl_contact_id")}` },
   { key: "broken", label: "Broken videos", noun: "broken videos", one: "broken video", tone: "red", action: "videos.manage", href: "/video",
     sql: `SELECT COUNT(*) FROM player_videos v WHERE v.status = 'files_missing' AND ${notHeldSql("v.ghl_contact_id")}` },
-  { key: "clips", label: "Extra clips to review", noun: "extra clips to review", one: "extra clip to review", tone: "gray", action: "players.market", href: null,
+  { key: "clips", label: "Extra clips", noun: "extra clips to review", one: "extra clip to review", tone: "gray", action: "players.market", href: null,
     sql: `SELECT COUNT(*) FROM player_extra_clips x WHERE x.status = 'pending_review' AND ${notHeldSql("x.contact_id")}` },
 ];
 
 const REQUEST_FIGURES: readonly FigureDef[] = [
   { key: "fresh", label: "New", noun: "new requests", one: "new request", tone: "red", action: "opportunities.manage", href: "/opportunities",
     sql: "SELECT COUNT(*) FROM opportunity_requests WHERE status = 'requested'" },
-  { key: "sent", label: "Sent to club, no reply yet", noun: "requests sent to a club with no reply yet", one: "request sent to a club with no reply yet", tone: "amber", action: "opportunities.manage", href: "/opportunities",
+  { key: "sent", label: "Awaiting club", noun: "requests sent to a club with no reply yet", one: "request sent to a club with no reply yet", tone: "amber", action: "opportunities.manage", href: "/opportunities",
     sql: "SELECT COUNT(*) FROM opportunity_requests q WHERE q.status = 'sent_to_club' AND NOT EXISTS (SELECT 1 FROM opportunity_responses r WHERE r.request_id = q.id)" },
-  { key: "answer", label: "Waiting for the player's answer", noun: "requests waiting for the player's answer", one: "request waiting for the player's answer", tone: "blue", action: "opportunities.manage", href: "/opportunities",
+  { key: "answer", label: "Awaiting player", noun: "requests waiting for the player's answer", one: "request waiting for the player's answer", tone: "blue", action: "opportunities.manage", href: "/opportunities",
     sql: "SELECT COUNT(*) FROM opportunity_responses r JOIN opportunity_requests q ON q.id = r.request_id WHERE r.answer IS NULL AND r.closed_at IS NULL AND r.deadline_at > ?1 AND q.status = 'sent_to_club'" },
 ];
 
@@ -141,7 +147,8 @@ async function assets(database: D1Database, viewer: DashboardViewer): Promise<Se
   return guard("assets", async () => {
     const figures = (await readFigures(database, viewer, ASSET_FIGURES, [viewer.id]))!, total = sum(figures);
     const href = figures.find(item => item.href)?.href ?? null;
-    return { total, href, caption: total ? "Waiting for review" : NOTHING_WAITING, figures, comingSoon: [] };
+    // Issue #390: the total is labelled "For review" (the breakdown card's label), zero included.
+    return { total, href, caption: "For review", figures, comingSoon: [] };
   });
 }
 
@@ -149,15 +156,16 @@ async function requests(database: D1Database, viewer: DashboardViewer, nowMs: nu
   if (!can(viewer, "opportunities.manage")) return HIDDEN;
   return guard("requests", async () => {
     const figures = (await readFigures(database, viewer, REQUEST_FIGURES, [new Date(nowMs).toISOString()]))!, total = sum(figures);
-    return { total, href: "/opportunities", caption: total ? "Open player requests" : NOTHING_WAITING, figures, comingSoon: [] };
+    return { total, href: "/opportunities", caption: total ? "Open" : NONE_WAITING, figures, comingSoon: [] };
   });
 }
 
 async function partners(database: D1Database, viewer: DashboardViewer): Promise<Section<CardData>> {
   if (!can(viewer, "partners.manage")) return HIDDEN;
   return guard("partners", async () => {
-    const figures = (await readFigures(database, viewer, PARTNER_FIGURES))!;
-    return { total: figures[0].value, href: "/partners", caption: "Active partners", figures: figures.slice(1), comingSoon: ["CVs sent to partners", "partner feedback"] };
+    const figures = (await readFigures(database, viewer, PARTNER_FIGURES))!, rest = figures.slice(1);
+    // Issue #390: "X assigned · Y to decide" (the second part only for someone who may decide partner opportunities).
+    return { total: figures[0].value, href: "/partners", caption: captionOf(rest, { assigned: "assigned", submitted: "to decide" }), figures: rest, comingSoon: ["CVs sent to partners", "partner feedback"] };
   });
 }
 
@@ -173,15 +181,16 @@ async function messages(database: D1Database, viewer: DashboardViewer): Promise<
     if (threads !== null) figures.push({ key: "unread", label: "Unread threads", value: threads, tone: "amber", href: "/messages", linkLabel: `${threads} unread message ${threads === 1 ? "thread" : "threads"}` });
     if (mine !== null) figures.push({ key: "notifications", label: "My unread notifications", value: mine, tone: "blue", href: "/notifications", linkLabel: `${mine} unread ${mine === 1 ? "notification" : "notifications"}` });
     const total = sum(figures);
-    return { total, href: figures[0].href, caption: total ? "Unread" : NOTHING_WAITING, figures, comingSoon: ["urgent messages"] };
+    // Issue #390: "X unread". There is no total thread count (no new data), so the reference's "Y threads" is a follow-up.
+    return { total, href: figures[0].href, caption: `${total} unread`, figures, comingSoon: ["urgent messages"] };
   });
 }
 
 async function opportunities(database: D1Database, viewer: DashboardViewer): Promise<Section<CardData>> {
   if (!can(viewer, "opportunities.manage")) return HIDDEN;
   return guard("opportunities", async () => {
-    const figures = (await readFigures(database, viewer, OPPORTUNITY_FIGURES))!;
-    return { total: figures[0].value, href: "/opportunities", caption: "Open opportunities", figures: figures.slice(1), comingSoon: [] };
+    const figures = (await readFigures(database, viewer, OPPORTUNITY_FIGURES))!, rest = figures.slice(1);
+    return { total: figures[0].value, href: "/opportunities", caption: captionOf(rest, { review: "in review", closed: "closed" }), figures: rest, comingSoon: [] };
   });
 }
 
@@ -200,7 +209,10 @@ async function players(database: D1Database, viewer: DashboardViewer): Promise<S
   });
 }
 
-/* ---------- Player Pathway Overview ---------- */
+/* ---------- Player Pathway ---------- */
+
+/** Issue #390: the Dashboard's short stage names. Dashboard labels only: `STAGES` (Home, the timeline, the player record) keeps its own names. */
+export const PATHWAY_LABELS: Record<number, string> = { 1: "Profile live", 2: "Presented", 3: "In talks", 4: "Offer", 5: "Signed" };
 
 async function pathway(database: D1Database, viewer: DashboardViewer): Promise<Section<PathwayData>> {
   if (!can(viewer, "players.stage")) return HIDDEN;
@@ -208,13 +220,13 @@ async function pathway(database: D1Database, viewer: DashboardViewer): Promise<S
     const { results } = await database.prepare("SELECT stage, COUNT(*) AS n FROM player_stages WHERE stage BETWEEN 2 AND 5 GROUP BY stage").all<{ stage: number; n: number }>();
     const href = can(viewer, "players.list") ? "/players" : null;
     return {
-      bars: STAGES.filter(item => item.stage >= 2).map(item => ({ stage: item.stage, label: item.short, value: results.find(row => row.stage === item.stage)?.n ?? 0, href })),
-      comingSoon: [STAGES[0].short],
+      bars: STAGES.filter(item => item.stage >= 2).map(item => ({ stage: item.stage, label: PATHWAY_LABELS[item.stage], value: results.find(row => row.stage === item.stage)?.n ?? 0, href })),
+      comingSoon: [PATHWAY_LABELS[STAGES[0].stage]],
     };
   });
 }
 
-/* ---------- Operations Activity ---------- */
+/* ---------- Activity ---------- */
 
 /** The business day `day` starts at this UTC moment. A day with no midnight (a DST gap) falls back to UTC midnight. */
 function dayStartIso(day: string, zone: string): string {
@@ -239,11 +251,11 @@ export function changeOf(current: number, previous: number): ActivityMetric["cha
   return { value: `${Math.round(Math.abs(current - previous) / previous * 100)}%`, direction: current > previous ? "up" : "down" };
 }
 
-type ActivityDef = { key: string; label: string; action: Action; table: string; column: string; href: (window: { from: string; to: string }) => string };
+type ActivityDef = { key: string; label: string; noun: string; action: Action; table: string; column: string; href: (window: { from: string; to: string }) => string };
 const ACTIVITY: readonly ActivityDef[] = [
-  { key: "posted", label: "Opportunities Posted", action: "opportunities.manage", table: "opportunities", column: "created_at", href: () => "/opportunities" },
-  { key: "requests", label: "Player Requests", action: "activity.view", table: "opportunity_requests", column: "created_at", href: w => `/activity?type=opportunities&from=${w.from}&to=${w.to}` },
-  { key: "stages", label: "Stage Changes", action: "activity.view", table: "player_stage_history", column: "set_at", href: w => `/activity?type=status&from=${w.from}&to=${w.to}` },
+  { key: "posted", label: "Opportunities", noun: "opportunities posted", action: "opportunities.manage", table: "opportunities", column: "created_at", href: () => "/opportunities" },
+  { key: "requests", label: "Requests", noun: "player requests", action: "activity.view", table: "opportunity_requests", column: "created_at", href: w => `/activity?type=opportunities&from=${w.from}&to=${w.to}` },
+  { key: "stages", label: "Stage changes", noun: "stage changes", action: "activity.view", table: "player_stage_history", column: "set_at", href: w => `/activity?type=status&from=${w.from}&to=${w.to}` },
 ];
 
 async function activity(database: D1Database, viewer: DashboardViewer, zone: string, nowMs: number): Promise<Section<ActivityData>> {
@@ -258,10 +270,10 @@ async function activity(database: D1Database, viewer: DashboardViewer, zone: str
     const row = await database.prepare(`SELECT ${columns.join(", ")}`).bind(window.edges.previousStart, window.edges.currentStart, window.edges.end).first<Record<string, number>>();
     if (!row) return null;
     return {
-      range: "Last 30 days, against the 30 days before", from: window.from, to: window.to,
+      range: "Last 30 days", from: window.from, to: window.to,
       metrics: allowed.map(def => {
         const current = row[`${def.key}_now`], previous = row[`${def.key}_before`];
-        return { key: def.key, label: def.label, current, previous, change: changeOf(current, previous), href: def.href(window) };
+        return { key: def.key, label: def.label, noun: def.noun, current, previous, change: changeOf(current, previous), href: def.href(window) };
       }),
     };
   });
@@ -353,9 +365,11 @@ export async function dashboardSummary(deps: DashboardDeps, viewer: DashboardVie
   const full: Required<DashboardDeps> = { database: deps.database, zone: deps.zone || "Asia/Manila", now: deps.now ?? Date.now };
   const { database, zone } = full, nowMs = full.now();
   // Funds review is a setting in D1: read once (only for someone the role allows), for the Payment tasks card and the payment and due-date rows.
-  const fundsReview = viewer.status === "active" && await canWithSettings(database, viewer, "funds.review").catch(() => { logFailure("funds_review"); return false; });
+  const active = viewer.status === "active";
+  const fundsReview = active && await canWithSettings(database, viewer, "funds.review").catch(() => { logFailure("funds_review"); return false; });
   const [paymentTasks, players_, assets_, requests_, partners_, messages_, opportunities_, pathway_, activity_, attention_] = await Promise.all([
-    fundsReview ? guard("payment_tasks", () => openTaskCount(database)) : HIDDEN,
+    // Issue #390: every other active staff member gets the card locked, with no count and no query (a CSS blur over a real number would still send it).
+    fundsReview ? guard("payment_tasks", () => openTaskCount(database)) : active ? LOCKED : HIDDEN,
     players(database, viewer), assets(database, viewer), requests(database, viewer, nowMs), partners(database, viewer), messages(database, viewer),
     opportunities(database, viewer), pathway(database, viewer), activity(database, viewer, zone, nowMs), attention(full, viewer, fundsReview),
   ]);

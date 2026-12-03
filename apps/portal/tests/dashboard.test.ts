@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { initials, isActivePath } from "@fxp/design-system";
 import { firstName, formatLongDate, greeting, hourIn } from "../src/lib/dashboard";
-import { breadcrumbsFor, buildNav, findDestination, searchPages } from "../src/lib/nav";
+import { breadcrumbsFor, buildNav, findDestination, pageTitleFor, searchPages } from "../src/lib/nav";
 
 test("greeting follows the hour of day", () => {
   assert.equal(greeting(0), "Good morning"); assert.equal(greeting(11), "Good morning");
@@ -157,4 +157,30 @@ test("the onboarding breadcrumb leads back to Players for an admin and to the Cl
 test("CV Review's breadcrumbs (plan 0075)", () => {
   assert.deepEqual(breadcrumbsFor("/cv-review"), [{ label: "Dashboard", href: "/" }, { label: "CV Review" }]);
   assert.deepEqual(breadcrumbsFor("/cv-review/c1", "admin", "Ana P."), [{ label: "Dashboard", href: "/" }, { label: "CV Review", href: "/cv-review" }, { label: "Ana P." }]);
+});
+
+test("issue #390: the sidebar per role is unchanged: the reference's order, Soon on Assets and Requests, and Payment tasks with its count for funds reviewers only", () => {
+  const nav = (user: Parameters<typeof buildNav>[0]) => buildNav(user, { pendingApprovals: 3, unreadMessages: 2, paymentTasks: 4 }).flatMap(group => group.items.map(item => item.badge ? `${item.label} (${item.badge})` : item.label));
+  const admin = ["Dashboard", "Players", "Onboard Player", "Approvals (3)", "CV Review", "Videos", "Editing", "Assets", "Requests", "Partners", "Messages (2)", "Opportunities log", "Check-ins", "Results",
+    "Window Dates", "Line library", "Users", "Price Book", "Activity", "Privacy requests", "User Manual", "Workspaces", "Settings"];
+  assert.deepEqual(nav({ role: "admin", hubs: [], fundsReviewer: true }), [...admin.slice(0, 4), "Payment tasks (4)", ...admin.slice(4)], "a funds reviewer: the reference's list");
+  assert.deepEqual(nav({ role: "admin", hubs: [] }), admin, "an admin who is not a funds reviewer: no Payment tasks item (the Dashboard shows the card locked)");
+  assert.deepEqual(nav({ role: "staff", hubs: ["creatives"] }), ["Dashboard", "CV Review", "Assets", "Messages (2)", "Workspaces", "Settings"]);
+  assert.deepEqual(nav({ role: "staff", hubs: ["recruitment"] }), ["Dashboard", "Messages (2)", "Opportunities log", "Check-ins", "Workspaces", "Settings"]);
+  assert.deepEqual(nav({ role: "staff", hubs: ["highlight_editors"] }), ["Dashboard", "Editing", "Messages (2)", "Workspaces", "Settings"]);
+  assert.deepEqual(nav({ role: "staff", hubs: [], fundsReviewer: true }), ["Dashboard", "Messages (2)", "Workspaces", "Settings"], "the flag on a non-admin grants nothing");
+  assert.deepEqual(nav({ role: "closer", hubs: [] }), ["Dashboard", "Onboard Player", "My Players", "Approvals", "Settings"], "closers: their own group, no counts");
+  const items = buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items);
+  assert.deepEqual(items.filter(item => item.hint === "Soon").map(item => [item.label, item.disabled]), [["Assets", true], ["Requests", true]]);
+});
+
+test("issue #390: the top bar's page title is the current page of the trail", () => {
+  assert.equal(pageTitleFor("/"), "Dashboard");
+  assert.equal(pageTitleFor("/players"), "Players");
+  assert.equal(pageTitleFor("/players/c1", "admin", "James T."), "James T.", "a detail page takes its name once known");
+  assert.equal(pageTitleFor("/players/c1", "admin"), "Player");
+  assert.equal(pageTitleFor("/payment-tasks"), "Payment tasks");
+  assert.equal(pageTitleFor("/onboarding", "admin"), "Onboard Player");
+  assert.match(readFileSync("src/components/portal-shell.tsx", "utf8"), /<Navbar start=\{<SidebarToggle \/>\} title=\{pageTitleFor\(pathname, user\.key, crumbTitle\)\} breadcrumbs=\{breadcrumbsFor\(pathname, user\.key, crumbTitle\)\}/,
+    "the shell passes the title and keeps the breadcrumbs");
 });

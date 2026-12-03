@@ -17,11 +17,15 @@ export function Breadcrumbs({ items, label = "Breadcrumb" }: { items: readonly C
   );
 }
 
-/** Bar across the top of a page: leading controls and breadcrumbs on the left, search and actions on the right. */
-export function Navbar({ start, breadcrumbs, search, actions, className }: { start?: ReactNode; breadcrumbs?: readonly Crumb[]; search?: ReactNode; actions?: ReactNode; className?: string }) {
+/**
+ * Bar across the top of a page: leading controls and breadcrumbs on the left, search and actions on the right.
+ * `title` (issue #390): the current page's name, shown in bold before the breadcrumbs. A trail of one crumb that only repeats the title is not shown (the Dashboard).
+ */
+export function Navbar({ start, title, breadcrumbs, search, actions, className }: { start?: ReactNode; title?: string; breadcrumbs?: readonly Crumb[]; search?: ReactNode; actions?: ReactNode; className?: string }) {
+  const trail = breadcrumbs && breadcrumbs.length > 0 && !(title && breadcrumbs.length === 1 && breadcrumbs[0].label === title) ? breadcrumbs : null;
   return (
     <div className={cx("navbar", className)}>
-      <div className="navbar__start">{start}{breadcrumbs && breadcrumbs.length > 0 && <Breadcrumbs items={breadcrumbs} />}</div>
+      <div className="navbar__start">{start}{title && <p className="navbar__title">{title}</p>}{trail && <Breadcrumbs items={trail} />}</div>
       <div className="navbar__end">{search}{actions}</div>
     </div>
   );
