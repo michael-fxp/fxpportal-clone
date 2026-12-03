@@ -26,7 +26,7 @@ const C = { ink: hex(0x17191c), muted: hex(0x667085), line: hex(0xd8dfeb), gold:
 export const OPPORTUNITY_TEXT = "One at the level we set together, tested against real club feedback in both directions. If clubs are interested, we push higher. If they need to see more, the target moves to where clubs are saying yes.";
 export const NEXT_STEPS = [
   "Log in to your portal (details sent with this letter). Your pathway and payment details are waiting there",
-  "Accept the Terms of Service, then pay using your reference and upload your confirmation",
+  "Pay using your reference and upload your confirmation",
   "Start building your profile straight away",
   "We verify your payment, and your team starts",
 ] as const;

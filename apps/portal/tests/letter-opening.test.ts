@@ -20,7 +20,8 @@ import { LETTER_SETUP, seedTestPriceList, validAnswers } from "./onboarding-fixt
 const NMM = "we target clubs that give young players first team minutes, so your next season builds real numbers";
 const VIDEO = "we rebuild your highlight video around your best actions, edited and labelled the way scouts watch them";
 const NETWORK = "your profile goes to clubs and scouts across our network, with curated shortlists for your level";
-const EXAMPLE = `You want to play senior men's football for the first time, so you can get regular men's minutes and build the stats and CV for your next move. No men's minutes on your CV yet, and your current clips do not show your full level. Both are fixable, and they're where we start: ${VIDEO}, then ${NMM}.`;
+// Issue #361: the opening names the problems only; the fixes print in the section 2 table, not here.
+const EXAMPLE = "You want to play senior men's football for the first time, so you can get regular men's minutes and build the stats and CV for your next move. No men's minutes on your CV yet, and your current clips do not show your full level. Both are fixable, and they're where we start.";
 // The pack rows of migration 0059, as the library reads them (key, "What we found", "What we do about it", group), in pack order.
 const SEED: [string, string, string, 1 | 2 | 3][] = [
   ["no_mens_minutes", "No men's minutes on your CV yet", "We target clubs that give young players first team minutes, so your next season builds real numbers.", 2],
@@ -43,12 +44,13 @@ test("the 2-struggle example from the pack rows, word for word", () => {
   assert.equal(letterOpening(goals("first_senior", ["regular_minutes", "stats_cv"], ["no_mens_minutes", "weak_video"]), LINES), EXAMPLE);
 });
 
-test("3 struggles, issue #243: the pack's example rows in one sentence each for problems and fixes; a 4th tick is left out (the first 3 in library order are used)", () => {
-  const three = `No men's minutes on your CV yet, your current clips do not show your full level, and no direct contacts with clubs abroad. All are fixable, and they're where we start: ${VIDEO}, ${NMM}, then ${NETWORK}.`;
+test("3 struggles, issue #243: the pack's example rows in one sentence; a 4th tick is left out (the first 3 in library order are used); issue #361: no fix in the opening", () => {
+  const three = "No men's minutes on your CV yet, your current clips do not show your full level, and no direct contacts with clubs abroad. All are fixable, and they're where we start.";
   assert.equal(struggleParagraph(["no_mens_minutes", "weak_video", "no_network"], LINES), three);
   // Ticked later in the list but earlier in the library: free_agent (7th) is the one left out; problems keep the tick order of the 3 used.
   assert.equal(struggleParagraph(["free_agent", "no_network", "weak_video", "no_mens_minutes"], LINES),
-    `No direct contacts with clubs abroad, your current clips do not show your full level, and no men's minutes on your CV yet. All are fixable, and they're where we start: ${VIDEO}, ${NMM}, then ${NETWORK}.`);
+    "No direct contacts with clubs abroad, your current clips do not show your full level, and no men's minutes on your CV yet. All are fixable, and they're where we start.");
+  for (const fix of [VIDEO, NMM, NETWORK]) assert.ok(!struggleParagraph(["no_mens_minutes", "weak_video", "no_network"], LINES).includes(fix));
 });
 
 test("grammar: 0 to 3 struggles x every move x 1 and 2 purposes; each sentence starts with a capital, no struggle label prints", () => {
@@ -62,9 +64,11 @@ test("grammar: 0 to 3 struggles x every move x 1 and 2 purposes; each sentence s
     for (const sentence of text.split(/(?<=\.) /)) assert.match(sentence, /^[A-Z]/, sentence);
     if (picked.length === 2) assert.ok(text.includes(" and "), text);
     if (!struggles.length) assert.equal(text.split(". ").length, 1, text);
-    if (struggles.length === 1) assert.ok(text.endsWith("That's where we start: we move fast on clubs that need players this window."), text);
-    if (struggles.length === 2) assert.ok(text.includes("No direct contacts with clubs abroad, and your current clips do not show") && text.includes("Both are fixable, and they're where we start: "), text);
-    if (struggles.length === 3) assert.ok(text.includes("Past agents or trials did not deliver, your passport limits some leagues, and you are not sure") && text.includes("All are fixable, and they're where we start: "), text);
+    if (struggles.length === 1) assert.ok(text.endsWith("You are without a club right now. It's fixable, and it's where we start."), text);
+    if (struggles.length === 2) assert.ok(text.includes("No direct contacts with clubs abroad, and your current clips do not show") && text.endsWith("Both are fixable, and they're where we start."), text);
+    if (struggles.length === 3) assert.ok(text.includes("Past agents or trials did not deliver, your passport limits some leagues, and you are not sure") && text.endsWith("All are fixable, and they're where we start."), text);
+    // Issue #361: no fix line prints in the opening.
+    for (const [, , fix] of SEED) assert.ok(!text.includes(fix.slice(1, -1)), `${fix}: ${text}`);
     for (const label of LABELS) assert.ok(!text.includes(label), `${label}: ${text}`);
   }
   // "Other" words: first letter lower case, no final full stop; a word in capitals stays.
@@ -72,17 +76,13 @@ test("grammar: 0 to 3 struggles x every move x 1 and 2 purposes; each sentence s
   assert.equal(letterOpening(goals("other", ["other"], [], other), LINES), "You want to sign for a club in Spain, so you can make their family proud.");
 });
 
-test("problems print in tick order, fixes in group order (1, 2, 3), ties by library sort order; an old plan's Other struggle uses the closer's lines and group", () => {
-  const fixesOf = (text: string) => text.split("where we start: ")[1];
+test("problems print in tick order; an old plan's Other struggle uses the closer's problem line (and needs its fix line, as its table row); issue #361: no fix prints", () => {
   const a = letterOpening(goals("step_up", ["get_seen"], ["bad_experience", "weak_video"]), LINES), b = letterOpening(goals("step_up", ["get_seen"], ["weak_video", "bad_experience"]), LINES);
   assert.ok(a.includes("Past agents or trials did not deliver, and your current") && b.includes("Your current clips do not show your full level, and past agents"), "tick order");
-  assert.equal(fixesOf(a), fixesOf(b));
-  assert.ok(fixesOf(a).startsWith("we rebuild your highlight video"), "group 1 first");
-  assert.ok(fixesOf(letterOpening(goals("step_up", ["get_seen"], ["free_agent", "unsure_level"]), LINES)).startsWith("we place you against the right tier"), "same group: library sort order");
   const other = letterOpening(goals("step_up", ["get_seen"], ["other", "no_network"]), LINES, { problemLine: "Agents never answered.", fixLine: "We call them for you", fixGroup: 1 });
-  assert.ok(other.includes("Agents never answered, and no direct contacts") && fixesOf(other).startsWith("we call them for you, then your profile goes"), other);
-  const defaultGroup = letterOpening(goals("step_up", ["get_seen"], ["other", "weak_video"]), LINES, { problemLine: "x happened", fixLine: "we fix x", fixGroup: 2 });
-  assert.ok(fixesOf(defaultGroup).startsWith("we rebuild your highlight video"), defaultGroup);
+  assert.ok(other.endsWith("Agents never answered, and no direct contacts with clubs abroad. Both are fixable, and they're where we start."), other);
+  assert.ok(!/we call them for you/i.test(other));
+  assert.ok(letterOpening(goals("step_up", ["get_seen"], ["other"]), LINES, { problemLine: "x happened", fixLine: "", fixGroup: 2 }).endsWith("so you can get seen by clubs at a higher level."), "no fix line: the Other struggle is left out");
 });
 
 const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-18T02:00:00Z");

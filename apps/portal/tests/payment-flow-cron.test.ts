@@ -73,6 +73,9 @@ test("AC14 / AC15 / AC16 / AC17: each job sends once; a second run sends nothing
     assert.ok(reminders.every(mail => mail.to === "payer@example.test" || (mail.subject === "Your FUTXPERFORM offer ends soon" && mail.to === "pay-card-requested@example.test")));
     assert.deepEqual(reminders.filter(mail => mail.subject === "Your FUTXPERFORM offer ends soon").map(mail => mail.to).sort(), ["pay-card-requested@example.test", "payer@example.test"]);
     for (const state of ["proof_uploaded", "funds_received", "expired", "terms"] as const) assert.deepEqual((await events(state, "reminder_sent")).filter(event => !String(event.kind).startsWith("second")), [], state);
+    // Issue #361: the split in its 7-day window gets the 7-day reminder; a second proof already sent stops the reminders.
+    assert.deepEqual((await events("funds_received_split", "reminder_sent")).map(event => event.kind), ["second_7d"]);
+    assert.deepEqual(await events("second_proof_uploaded", "reminder_sent"), [], "a proof already sent stops the second-payment reminders");
     // The closer flag: in-app and email to the closer, not to the funds reviewers.
     const closer = (await database.prepare("SELECT account_id FROM notifications WHERE kind = 'payment_flag_closer'").all<{ account_id: string }>()).results;
     assert.deepEqual(closer.map(row => row.account_id), ["cl"]);

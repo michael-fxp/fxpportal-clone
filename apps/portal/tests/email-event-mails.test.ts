@@ -200,8 +200,8 @@ test("email 26: the new deadline in the player's wording and the zone name for t
     const reopened = w.sent.filter(mail => mail.subject === OFFER_REOPENED_SUBJECT);
     assert.equal(reopened.length, 4, "two plans, player and payer, one copy each");
     const player = reopened.find(mail => mail.to === seedEmail("awaiting_payment"))!, payer = reopened.find(mail => mail.to === "payer@example.test")!;
-    assert.match(player.text, /Complete your payment before \w+day, \w+ \d+, 2026, 23:59 your time\./);
-    assert.match(payer.text, /Complete the payment before \w+day, \w+ \d+, 2026, 23:59 [A-Za-z_/]+\./);
+    assert.match(player.text, /Complete your payment before \d{2}\/\d{2}\/2026, 23:59 your time\./);
+    assert.match(payer.text, /Complete the payment before \d{2}\/\d{2}\/2026, 23:59 [A-Za-z_/]+\./);
     assert.match(player.text, /Open until: \d{2}\/\d{2}\/2026/);
     assert.doesNotMatch(player.subject + player.text, /24 hours/);
   } finally { await w.proxy.dispose(); }

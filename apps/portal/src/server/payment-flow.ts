@@ -14,6 +14,7 @@ import {
 import type { BankBlock, BankCurrency, BankDetails, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { PARENT_PACK_LINE, SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
 import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
+import { cardDeclineSentence } from "@/lib/card-decline";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
 import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, personalised, playerDeadlineText, reopenDeadline, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
@@ -1262,7 +1263,7 @@ export async function requestCard(request: Request, deps: FlowDeps, user: Player
 /** POST /api/player/payment/terms: closed by issue #180. The Terms of Service are accepted in the final tick of the proof upload; this answers 410 and writes nothing. */
 export async function acceptTerms(request: Request, deps: FlowDeps, user: PlayerSession | null): Promise<Response> {
   void request; void deps; void user;
-  return gone("Accept the Terms of Service in the last step of your payment screen.");
+  return gone("Tick the box in the last step of your payment screen to agree to the Terms of Service.");
 }
 
 /** A split's second payment (phase 3), once the first funds are in: null when there is none (pay in full, a card switch, or not yet Funds received). */
@@ -2230,15 +2231,17 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
   if (body.action === "decline_card") {
     const next = nextPlanStatus(plan.status, "decline_card");
     if (!next) return ctx.stale();
+    // Issue #361: the request keeps the sentence the player was told (their payment screen shows it); the reason key and the team's note go to the event log only.
+    const told = cardDeclineSentence(body.reason), note = body.note ? body.note : undefined;
     const done = await run([
-      act("declined", ", decline_reason = ?, closed_at = ?", [body.reason, at]),
+      act("declined", ", decline_reason = ?, closed_at = ?", [told, at]),
       toStatus(next), restore(),
-      cardEvent("card_declined", { reason: body.reason, splitRestored: plan.payment_option === "split" }),
+      cardEvent("card_declined", { reason: body.reason, ...(note ? { note } : {}), splitRestored: plan.payment_option === "split" }),
     ]);
     if (!done) return ctx.stale();
     await later(deps, (async () => {
       await toPlayer(cardDeclinedMail({ to: plan.player_email, playerName: nameOf(plan), reason: body.reason, baseUrl: deps.baseUrl }), "card_declined");
-      await notify("About your card payment request", body.reason);
+      await notify("About your card payment request", told);
     })());
     return ctx.review();
   }

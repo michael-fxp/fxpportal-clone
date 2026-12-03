@@ -135,8 +135,10 @@ async function issueInvoice(deps: FlowDeps, provider: InvoiceProvider, paymentId
         if (!object) throw new ZohoError("pdf_missing");
         bytes = new Uint8Array(await object.arrayBuffer());
       }
-      const mail = invoiceMail({ to: details.email, name: details.legal_name, invoiceNumber: number, amount: withSign(row.amount_minor / 100, row.currency), baseUrl: deps.baseUrl, attachment: { filename: invoiceFileName(number), content: pdfBase64(bytes) } });
       const recipient = details.email === plan.player_email.trim().toLowerCase() ? "player" : "payer";
+      // Issue #361: the greeting uses the first name (the player's, or the payer's), never the legal name on the invoice; the legal name is the fallback for a payer with no name.
+      const greeting = recipient === "player" ? nameOf(plan) : details.email === plan.payer_email.trim().toLowerCase() && plan.payer_name.trim() ? plan.payer_name : details.legal_name;
+      const mail = invoiceMail({ to: details.email, name: greeting, invoiceNumber: number, amount: withSign(row.amount_minor / 100, row.currency), baseUrl: deps.baseUrl, attachment: { filename: invoiceFileName(number), content: pdfBase64(bytes) } });
       const sent = await sendLoggedResult(deps, submissionId, recipient, mail, "invoice");
       if (sent === "failed") throw new ZohoError("email_failed");
       if (sent === "sent") await store("emailed_at = ?", at);

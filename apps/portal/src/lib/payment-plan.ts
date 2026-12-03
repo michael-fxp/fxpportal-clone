@@ -12,6 +12,7 @@ import { MAX_INSTALMENTS, parseInstalments } from "./price-book";
 import type { PriceRow } from "./price-book";
 import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, presetExpiryDate, vatOk } from "./registration";
 import { passportsText, strictPassports, strictPositions } from "./field-lists";
+import { CARD_DECLINE_NOTE_MAX, CARD_DECLINE_REASON_VALUES } from "./card-decline";
 
 /**
  * The new onboarding payment flow (issue #145, plan 0108). Pure: no database, no clock (today and the time zone are passed in), no React. Shared by the setup form, the API,
@@ -680,7 +681,8 @@ export const planActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("issue_card_link"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…)."), reason: z.string().trim().min(1, "Give the reason for the card link.").max(1000, "Keep this under 1,000 characters.") }),
   z.strictObject({ action: z.literal("funds_received") }),
   z.strictObject({ action: z.literal("approve_card"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…).") }),
-  z.strictObject({ action: z.literal("decline_card"), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),
+  // Issue #361: a reason from the fixed list (the player reads its sentence only) and an optional note for the team, never sent to the player.
+  z.strictObject({ action: z.literal("decline_card"), reason: z.enum(CARD_DECLINE_REASON_VALUES, "Choose a reason."), note: z.string().trim().max(CARD_DECLINE_NOTE_MAX, "Keep this under 1,000 characters.").optional() }),
   z.strictObject({ action: z.literal("contact_first") }),
   z.strictObject({ action: z.literal("invoice_cancelled") }),
   z.strictObject({ action: z.literal("return_to_bank") }),
