@@ -2,7 +2,7 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { FormEvent } from "react";
-import { Alert, Button, buttonClass, Icon, Item, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ProgressSteps, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
+import { Alert, Button, Icon, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ProgressSteps, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
 import type { FileSlotState, PrepItem, ProgressStep, ProgressStepState, ReadinessItem, StatusTone } from "@fxp/design-system";
 import { CLIPS_MAX, CLIP_TITLE_MAX, LABEL_MAX, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_REVISION_STATE_LABEL, PLAYER_CARD_TITLE, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, clipProblem, footageLinkProblem, playerBoardColumns, playerBoardStatus } from "@/lib/video";
 import { CLIP_ACCEPT, CLIP_TYPE_LABEL, ONE_MINUTE, PHOTO_ACCEPT, PHOTO_TYPE_LABEL, footageIdOf, maxBytesOf } from "@/lib/video-files";
@@ -645,7 +645,6 @@ export function PlayerVideoBoardView({ card, onChanged }: { card: PlayerVideoCar
     <section className="video-player-card player-video-board" aria-labelledby="player-video-title">
       <h2 id="player-video-title" className="sr-only">Video Highlights</h2>
       {card.state === "not_ready" && <p className="muted">Your profile is being set up. You can send your footage here once it is ready.</p>}
-      {card.state === "cv_required" && <CvRequiredNotice />}
       {card.state === "complete" && <p>Your highlight video is complete. Open the card in Done to watch it.</p>}
       {card.state === "video" && <p>Your video moves along the board as it goes through each step. Open the card to see where it stands.</p>}
       {(card.state === "form" || card.state === "video") && (cvUrl
@@ -668,16 +667,6 @@ export function PlayerVideoBoardView({ card, onChanged }: { card: PlayerVideoCar
   );
 }
 
-/** Issue #164: the CV-specific lock, separate from the payment lock. Video Highlights opens once the CV is approved; the link goes to the CV step. */
-export function CvRequiredNotice() {
-  return (
-    <div className="video-card__locked" role="status">
-      <Item tone="warning" icon="lock" title="Approve your CV first" description="Video Highlights opens once your CV is approved. Finish your CV, then come back to send your footage." />
-      <a className={buttonClass({ variant: "secondary" })} href="/player/home?step=cv"><Icon name="arrow-right" size={16} /> Go to your CV</a>
-    </div>
-  );
-}
-
 /** The tab's loader: the player's own video from the session's contact, as `PlayerVideoCard` loaded it before. */
 export function PlayerVideoBoard() {
   const { data, problem, load } = useBoard<PlayerVideoCardData>("/api/player/video", "Your video could not be loaded.");
@@ -697,7 +686,6 @@ export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCard
     <section className="video-player-card player-video-step" aria-labelledby="player-video-step-title">
       <h2 id="player-video-step-title" className="sr-only">Your video</h2>
       {card.state === "not_ready" && <p className="muted">Your profile is being set up. You can send your footage here once it is ready.</p>}
-      {card.state === "cv_required" && <CvRequiredNotice />}
       {status && <p><StatusBadge tone={statusTone(status)}>{PLAYER_VIDEO_LABEL[status]}</StatusBadge></p>}
       {(card.state === "form" || card.state === "video") && (cvUrl
         ? <p>Your CV goes with your footage: <OpenLink href={cvUrl} label="Open CV" /></p>

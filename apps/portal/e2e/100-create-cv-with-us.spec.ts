@@ -77,8 +77,9 @@ test.describe("local: the full Create CV with us flow", () => {
     test.skip(!loopback(), "local only");
     const playerContext = await browser.newContext({ storageState: statePath("player") }), adminContext = await browser.newContext({ storageState: statePath("admin") });
     const player = await playerContext.newPage(), admin = await adminContext.newPage();
+    // Issue #182 (and #366, which removed the old lock): footage never waits for an approved CV.
     await player.goto("/player/home?step=video");
-    await expect(player.getByText("Approve your CV first")).toBeVisible();
+    await expect(player.getByText("Approve your CV first")).toHaveCount(0);
     await player.goto("/player/home?step=cv");
     await player.getByRole("radio", { name: "Create one with us" }).click();
     await expect(player.getByRole("button", { name: "Send to team" })).toBeVisible();

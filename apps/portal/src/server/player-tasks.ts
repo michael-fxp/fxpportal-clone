@@ -1,6 +1,7 @@
 import { PLAYER_RULES, RULES_VERSION, WELCOME_VIDEO_SETTING, playerTaskSchema, welcomeVideoUrl } from "@/lib/player-tasks";
 import type { PlayerTask, PlayerTasksView } from "@/lib/player-tasks";
 import { NEW_FLOW_OPEN } from "@/lib/player-wizard";
+import { workOpen } from "@/lib/invoice";
 import { applicantName } from "@/lib/player-approvals";
 import { whatsappNumber } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
@@ -49,7 +50,9 @@ export async function playerTasks(database: D1Database, accountId: string): Prom
       { label: "WhatsApp", value: whatsappNumber({ phoneCountry: answers.phoneCountry ?? "", whatsappNational: answers.whatsappNational ?? "" }) || answers.whatsappNational || "" },
       ...(row.payer_name ? [{ label: "Payer", value: [row.payer_name, row.payer_email].filter(Boolean).join(", ") }] : []),
     ];
-    return { details: done.details ?? null, rules: done.rules ?? null, videoUrl, confirm, workOpen: row.status === "funds_received" };
+    return { details: done.details ?? null, rules: done.rules ?? null, videoUrl, confirm,
+      // Issue #366: the CV and footage are open from Proof uploaded with the invoice details (`open` above); the payment row is done only once the funds are confirmed.
+      workOpen: workOpen({ flowVersion: row.flow_version, status: row.status, invoiceDetails: row.details === 1 }), fundsReceived: row.status === "funds_received" };
   } catch { log("player_tasks_read_failed"); return null; }
 }
 

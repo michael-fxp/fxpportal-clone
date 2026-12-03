@@ -15,7 +15,7 @@ import { listCvVersions, recordAdminUploadVersion } from "./cv-versions";
 import { appEnvironment } from "./environment";
 import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
-import { isHeld, notHeldSql } from "./held-players";
+import { WAITING_FOR_FUNDS, isHeld, notHeldSql, waitingForFunds, waitingForFundsSql } from "./held-players";
 import { isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
 import { workOpenFor } from "./invoice-details";
 import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
@@ -178,6 +178,8 @@ export async function decideCv(config: GhlConfig, database: D1Database, account:
   if (!input.success) throw new CvError(input.error.issues[0]?.path[0] === "note" ? input.error.issues[0].message : "Choose approve, or ask for a change with a note.", 400);
   const to = input.data.action === "approve" ? "approved" : "revision_requested", at = new Date().toISOString();
   const { own, from, row } = await playerStart(config, database, account, to);
+  // Issue #366: no CV is approved before the funds are confirmed, by the player either.
+  if (to === "approved" && await waitingForFunds(database, own.contactId)) throw new CvError(CV_PLAYER_WAITING_FOR_FUNDS, 409);
   // Issue #164: the decision is on the PDF the player was shown; a replaced PDF since then is a 409, here and again inside the batch.
   if (!row?.file_key || await cvPdfRef(row.file_key) !== input.data.pdfRef) throw new CvError(STALE, 409);
   // Issue #269: a change request tells the admins in-app, in the move's batch and only if the move happened.
@@ -188,8 +190,12 @@ export async function decideCv(config: GhlConfig, database: D1Database, account:
   return { status: to };
 }
 
+/** Issue #366: the refusals of a CV approval before the funds are confirmed. */
+export const CV_WAITING_FOR_FUNDS = `${WAITING_FOR_FUNDS}: the CV can be approved once the player's payment is confirmed.`;
+export const CV_PLAYER_WAITING_FOR_FUNDS = "Your CV can be approved once we confirm your payment.";
+
 /** The queue, newest change first. The page applies the default view's rule (`cvNeedsAdmin`). */
-/** New-flow players before Funds received are left out (plan 0108, item 18: `notHeldSql`). */
+/** Held new-flow players (before the proof and the invoice details, issue #366) are left out (plan 0108, item 18: `notHeldSql`). */
 export async function listCvQueue(database: D1Database): Promise<CvQueueRow[]> {
   const { results } = await database.prepare(`SELECT contact_id, player_name, source, status, file_key, review_url, updated_at, coalesce((SELECT portal_flow FROM player_cv_answers x WHERE x.contact_id = player_cvs.contact_id), 0) AS portal_flow
       FROM player_cvs WHERE ${notHeldSql("player_cvs.contact_id")} ORDER BY updated_at DESC, contact_id`).all<Pick<CvRow, "contact_id" | "player_name" | "source" | "status" | "file_key" | "review_url" | "updated_at"> & { portal_flow: number }>();
@@ -199,7 +205,7 @@ export async function listCvQueue(database: D1Database): Promise<CvQueueRow[]> {
 /** True when an own CV with a file has no events at all (older records): the history then shows one derived "First upload" entry at `created_at`. Read only, nothing is written (plan 0087, decision 5). */
 export const cvNeedsUploadEntry = (row: Pick<CvRow, "source" | "file_key">, eventCount: number) => row.source === "own" && Boolean(row.file_key) && eventCount === 0;
 
-/** Staff reads of one CV: none while the player is held (new flow, before Funds received; review round 5, item 2), as the queue leaves them out. */
+/** Staff reads of one CV: none while the player is held (new flow, before the proof and the invoice details; review round 5, item 2, issue #366), as the queue leaves them out. */
 export async function readStaffCv(database: D1Database, contactId: string) {
   return await isHeld(database, contactId) ? null : readCv(database, contactId);
 }
@@ -221,6 +227,7 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
   return {
     contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, approvedAt: row.approved_at,
     history, answers: submitted, heightFlag: cvHeightFlag(submitted), submissionId: answers?.submission_id ?? null, latestNote, versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
+    ...(await waitingForFunds(database, contactId) ? { waitingForFunds: true } : {}),
   };
 }
 
@@ -234,15 +241,15 @@ async function cvPlayerAddress(database: D1Database, deps: CvMailDeps, contactId
 
 /**
  * Issue #337 (PR C), email 20: CV approved, after an admin's approval (Senior Developer decision 4) at `approvedAt`. Once per approval (the event is the contact and the approval
- * time), through the claim of server/mail-once.ts, whose guard re-checks at send time that this CV is still approved from this approval and that the player is not held (funds
- * confirmed: `notHeldSql`). The same address as the other CV emails. Never throws; answers how many were claimed.
+ * time), through the claim of server/mail-once.ts, whose guard re-checks at send time that this CV is still approved from this approval and that the player's funds are
+ * confirmed (`waitingForFundsSql`, issue #366). The same address as the other CV emails. Never throws; answers how many were claimed.
  */
 export async function cvApprovedMails(database: D1Database, deps: CvMailDeps, contactId: string, approvedAt: string): Promise<number> {
   try {
     const player = await cvPlayerAddress(database, deps, contactId);
     if (!player?.email) { console.error(JSON.stringify({ event: "cv_mail_no_address" })); return 0; }
     return await sendOnce(database, { email: "20", event: `${contactId}:${approvedAt}`, targets: recipients([{ audience: "player", to: player.email }]), at: new Date().toISOString(),
-      guard: { sql: `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ? AND c.status = 'approved' AND c.approved_at = ? AND ${notHeldSql("c.contact_id")})`, binds: [contactId, approvedAt] },
+      guard: { sql: `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ? AND c.status = 'approved' AND c.approved_at = ? AND NOT ${waitingForFundsSql("c.contact_id")})`, binds: [contactId, approvedAt] },
       deliver: target => deliverPlayerMail(database, { ...deps, zone: "UTC" }, cvApprovedMail({ to: target.to, baseUrl: deps.baseUrl }), "cv_approved") });
   } catch { console.error(JSON.stringify({ event: "cv_approved_mail_failed" })); return 0; }
 }
@@ -302,6 +309,8 @@ export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<Cv
   const row = await adminRow(database, contactId), portal = await portalFlow(database, contactId);
   if (!canMoveCv("admin", row.status, input.data.to, portal)) throw new CvError(STALE, 409);
   if (input.data.to === "approved" && row.status === "for_review" && !row.file_key) throw new CvError("There is no CV PDF to approve yet.", 409);
+  // Issue #366: the CV is seen from Proof uploaded, but approved only once the funds are confirmed. The disabled button is not the only guard.
+  if (input.data.to === "approved" && await waitingForFunds(database, contactId)) throw new CvError(CV_WAITING_FOR_FUNDS, 409);
   const note = input.data.to === "own_failed" || input.data.to === "revision_requested" ? input.data.note : null;
   // Issue #360: a flagged height does not block approval, but the admin ticks that they checked it; the tick is kept on the approval event (who and when), staff only.
   const flag = input.data.to === "approved" ? await submittedHeightFlag(database, contactId) : null;

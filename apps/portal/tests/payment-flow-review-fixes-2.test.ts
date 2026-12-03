@@ -202,9 +202,11 @@ test("round 2 item 7: only the newest registration holds a player: an old reject
     const cv = (contact: string, account: string) => database.prepare("INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES (?, ?, 'P', 'own', 'own_check', '2026-11-01', '2026-11-01')").bind(contact, account).run();
     await cv("c-in", "seed-pay-funds_received");
     await cv("c-held", "seed-pay-proof_uploaded");
+    // Issue #366: a Proof uploaded player is held only until the invoice details are in.
+    await database.prepare("DELETE FROM invoice_details WHERE submission_id = 'seed-sub-proof-uploaded'").run();
     const queue = (await listCvQueue(database)).map(row => row.contactId);
     assert.ok(queue.includes("c-in"), "the newest registration is Funds received");
-    assert.ok(!queue.includes("c-held"), "a newest registration before Funds received still holds");
+    assert.ok(!queue.includes("c-held"), "a newest registration whose work is not open still holds");
   } finally { await proxy.dispose(); }
 });
 

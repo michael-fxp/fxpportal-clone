@@ -51,6 +51,8 @@ async function seed(database: Db) {
   const batch = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
   await batch(seedSettingsSql("2026-10-01T00:00:00Z"));
   for (const state of [...LIVE, HELD_STATE, "terms"] as SeedState[]) await batch(seedPlayerSql(state, { passwordHash: "hash", now: "2026-10-20T00:00:00Z", offerExpiresOn: "2026-10-27" }));
+  // Issue #366: a player is held only until their work opens (Proof uploaded plus the invoice details), so the held seed has sent no invoice details yet.
+  await run(database, "DELETE FROM invoice_details WHERE submission_id = ?", seedSubmissionId(HELD_STATE));
   for (const user of [ADMIN, PLAIN_ADMIN]) await accounts(database, [user.id], "admin");
   await accounts(database, [CREATIVE.id, RECRUITER.id, EDITOR.id, STAFF_FLAGGED.id, "editor-2"], "staff");
   await run(database, "UPDATE account SET is_funds_reviewer = 1 WHERE id IN (?, ?)", ADMIN.id, STAFF_FLAGGED.id);
@@ -181,6 +183,16 @@ test("admin: every card with the exact count of each figure; held players, other
     ]);
     assert.deepEqual([activity.from, activity.to], ["2026-11-01", "2026-11-30"]);
     assert.deepEqual(activity.metrics.map(metric => metric.href), ["/opportunities", "/activity?type=opportunities&from=2026-11-01&to=2026-11-30", "/activity?type=status&from=2026-11-01&to=2026-11-30"]);
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #366: once the held player sends the invoice details after the proof, their work counts (waiting for funds), as the boards show it", async () => {
+  const { proxy, database } = await world();
+  try {
+    await run(database, "INSERT INTO invoice_details(submission_id, account_id, legal_name, street, city, postcode, country, email, confirm_text, submitted_at) VALUES (?, ?, 'Pay', '1 St', 'Town', '1', 'US', 'pay@example.test', 'x', ?)",
+      seedSubmissionId(HELD_STATE), account(HELD_STATE), OLD);
+    for (const contact of [HELD, `${HELD}-v1`, `${HELD}-v3`]) assert.equal(await isHeld(database, contact), false, `${contact} is shown`);
+    assert.deepEqual(values((await load(database, ADMIN)).assets), { cvs: 4, videos: 3, editing: 0, broken: 2, clips: 3 });
   } finally { await proxy.dispose(); }
 });
 

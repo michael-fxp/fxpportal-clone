@@ -8,6 +8,7 @@ import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, ch
 import type { PartnerSection } from "@/lib/cv-redact";
 import type { CvMailResult, CvReview, CvVersionTrigger } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
+import { WAITING_FOR_FUNDS } from "@/lib/invoice";
 import { eventDate, relativeTime } from "@/lib/player-detail";
 import { cvProgress } from "@/lib/cv-progress";
 import { cvOpenedFor, cvOpenedKey, markCvOpened, pdfModalLinkProps, wasCvOpened } from "@/lib/cv-opened";
@@ -43,6 +44,9 @@ export const CV_FAIL_REASONS = [
   { label: "Details missing", text: "Your contact details or current club are missing. Add them and upload again." },
 ] as const;
 
+/** Issue #366: why Approve reads "Waiting for funds". */
+export const CV_APPROVE_WAITING_HINT = "Approve opens once the player's payment is confirmed. The other actions stay open.";
+
 /** Why Approve is disabled during the quick check, or "" when it can be pressed (plan 0087, decision 1). Client state only: the server rule is unchanged. */
 export const cvApproveBlock = (hasFile: boolean, opened: boolean) => !hasFile ? "There is no PDF to check yet, so it cannot be approved. Fail the check to ask the player to upload it." : !opened ? "Open the PDF first. Approve unlocks once you have looked at it." : "";
 
@@ -75,6 +79,8 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
   // a modifier or middle click on the Open PDF link still opens the browser's viewer in a new tab and unlocks, as before.
   const [pdfOpen, setPdfOpen] = useState(false), pdfLink = pdfModalLinkProps(() => setPdfOpen(true), setOpened);
   const fileHref = `/api/cv-review/${id}/file`, approveBlock = cvApproveBlock(review.hasFile, opened);
+  // Issue #366: the CV is reviewed from Proof uploaded, but Approve waits for the funds (the server refuses it too). Request changes stays open.
+  const waiting = Boolean(review.waitingForFunds);
 
   /** Calls a review route. Reloads the page's data on success; the notice stays, because this component does not remount. */
   async function send(path: string, init: RequestInit, fallback: string, setFailure: (message: string) => void = setError) {
@@ -151,11 +157,13 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
               <div className="cv-card__actions">
                 <ButtonGroup label="CV check" stack>
                   {review.hasFile && <ButtonGroupLink href={fileHref} {...pdfLink} icon="file-pdf">Open PDF</ButtonGroupLink>}
-                  <ButtonGroupItem disabled={busy} aria-disabled={approveBlock ? true : undefined} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => { if (!approveBlock) setDialog("approve"); }} icon="check-circle">Approve</ButtonGroupItem>
+                  {waiting ? <ButtonGroupItem disabled aria-describedby="cv-approve-funds" icon="clock">{WAITING_FOR_FUNDS}</ButtonGroupItem>
+                    : <ButtonGroupItem disabled={busy} aria-disabled={approveBlock ? true : undefined} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => { if (!approveBlock) setDialog("approve"); }} icon="check-circle">Approve</ButtonGroupItem>}
                   <ButtonGroupItem disabled={busy} onClick={() => setDialog("fail")} icon="x-circle">Fail the check</ButtonGroupItem>
                 </ButtonGroup>
               </div>
-              {approveBlock && <p id="cv-approve-block" className="cv-review__hint"><Icon name="lock" size={14} /> {approveBlock}</p>}
+              {waiting ? <p id="cv-approve-funds" className="cv-review__hint"><Icon name="clock" size={14} /> {CV_APPROVE_WAITING_HINT}</p>
+                : approveBlock && <p id="cv-approve-block" className="cv-review__hint"><Icon name="lock" size={14} /> {approveBlock}</p>}
             </>
           )}
           {status === "own_failed" && <p className="cv-card__text">Waiting on the player: they upload again or choose the CV form.</p>}
@@ -167,12 +175,14 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
               <div className="cv-card__actions">
                 <ButtonGroup label="CV accuracy check" stack>
                   <ButtonGroupLink href={fileHref} {...pdfLink} icon="file-pdf">Open PDF</ButtonGroupLink>
-                  <ButtonGroupItem disabled={busy} aria-disabled={approveBlock ? true : undefined} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => { if (!approveBlock) setDialog("approve"); }} icon="check-circle">Approve</ButtonGroupItem>
+                  {waiting ? <ButtonGroupItem disabled aria-describedby="cv-approve-funds" icon="clock">{WAITING_FOR_FUNDS}</ButtonGroupItem>
+                    : <ButtonGroupItem disabled={busy} aria-disabled={approveBlock ? true : undefined} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => { if (!approveBlock) setDialog("approve"); }} icon="check-circle">Approve</ButtonGroupItem>}
                   <ButtonGroupItem disabled={busy} onClick={() => setDialog("revise")} icon="edit">Request changes</ButtonGroupItem>
                   {review.answers && <ButtonGroupItem disabled={busy} onClick={() => void regenerate()} icon="refresh">Regenerate CV</ButtonGroupItem>}
                 </ButtonGroup>
               </div>
-              {approveBlock && <p id="cv-approve-block" className="cv-review__hint"><Icon name="lock" size={14} /> {approveBlock}</p>}
+              {waiting ? <p id="cv-approve-funds" className="cv-review__hint"><Icon name="clock" size={14} /> {CV_APPROVE_WAITING_HINT}</p>
+                : approveBlock && <p id="cv-approve-block" className="cv-review__hint"><Icon name="lock" size={14} /> {approveBlock}</p>}
             </>
           )}
           {status === "for_review" && review.answers && (

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { COUNTRIES } from "./payment-plan";
+import { COUNTRIES, PAYMENT_ONLY } from "./payment-plan";
 import { emailOk } from "./onboarding";
 
 /**
@@ -86,10 +86,17 @@ export type InvoicePrefill = { legalName: string; email: string; country: string
 export const INVOICE_GATE_STATUSES: readonly string[] = ["proof_uploaded", "funds_received"];
 export const needsInvoiceDetails = (record: { flowVersion: number; status: string; invoiceDetails: boolean }) =>
   record.flowVersion === 2 && INVOICE_GATE_STATUSES.includes(record.status) && !record.invoiceDetails;
-/** The CV and footage steps open only when the first funds are confirmed AND the invoice details are in. Old-flow records are never locked here. */
+/**
+ * Issue #366 (R2 §6.4, replacing the #176 rule): the CV and footage steps open at Proof uploaded once the invoice details are in (Funds received with the details opens them too),
+ * so the player works on both while the payment is checked. Staff still wait for the funds to approve the CV or send the footage to an editor (`server/held-players.ts`).
+ * Before the payment is sent (Awaiting payment, card requested or card link sent), including after a rejected proof, the steps are closed: what the player saved stays, nothing new is
+ * sent. Old-flow records are never locked here.
+ */
 export const workOpen = (record: { flowVersion: number; status: string; invoiceDetails: boolean }) =>
-  record.flowVersion !== 2 || !INVOICE_GATE_STATUSES.includes(record.status) || (record.status === "funds_received" && record.invoiceDetails);
-export const WORK_LOCKED_MESSAGE = "This step opens once we confirm your payment and you have sent your invoice details.";
+  record.flowVersion !== 2 || (INVOICE_GATE_STATUSES.includes(record.status) ? record.invoiceDetails : !(PAYMENT_ONLY as readonly string[]).includes(record.status));
+/** Issue #366: the label of a staff action (CV Review Approve, footage Send to editor) that waits for the first funds to be confirmed. */
+export const WAITING_FOR_FUNDS = "Waiting for funds";
+export const WORK_LOCKED_MESSAGE = "This step opens once your payment proof and your invoice details are sent.";
 
 /* ---------- Invoice statuses ---------- */
 
