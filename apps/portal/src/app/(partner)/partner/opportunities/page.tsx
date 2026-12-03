@@ -9,8 +9,8 @@ export const metadata: Metadata = { title: "Opportunities · Partner portal · F
 
 /** Issue #268, slice C: the partner's opportunity form (their countries, or any when none are set) and the status of their own submissions. */
 export default async function PartnerOpportunitiesPage() {
-  const { user, env, partner } = await partnerPage();
+  const { env, partner } = await partnerPage();
   if (!partner) redirect("/login");
   const [countries, submissions] = await Promise.all([partnerCountries(env.DB, partner.id), partnerSubmissions(env.DB, partner.id)]);
-  return <PartnerOpportunities name={user.name} countries={countries} submissions={submissions} />;
+  return <PartnerOpportunities countries={countries} submissions={submissions} />;
 }

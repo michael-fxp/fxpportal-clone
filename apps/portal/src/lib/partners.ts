@@ -56,3 +56,24 @@ export const partnerCountriesSchema = z.object({
     .max(PARTNER_COUNTRIES_MAX, `Choose at most ${PARTNER_COUNTRIES_MAX} countries.`)
     .refine(codes => new Set(codes).size === codes.length, "A country is listed twice."),
 }).strict();
+
+/**
+ * Issue #398: one status per partner row on /partners, from the partner and its login, in this order: Archived, Disabled, Active, Invited, No login.
+ * `none` is a partner with no login. The labels and the Users table's status tones (`ds-table-status`) go with it.
+ */
+export type PartnerRowStatus = "archived" | "disabled" | "active" | "invited" | "none";
+export const PARTNER_ROW_STATUSES: readonly PartnerRowStatus[] = ["active", "invited", "none", "disabled", "archived"];
+export const PARTNER_STATUS_LABELS: Record<PartnerRowStatus, string> = { archived: "Archived", disabled: "Disabled", active: "Active", invited: "Invited", none: "No login" };
+export function partnerRowStatus(partner: Pick<Partner, "archived" | "login">): PartnerRowStatus {
+  if (partner.archived) return "archived";
+  if (!partner.login) return "none";
+  return partner.login.status;
+}
+
+/** Issue #398: the /partners search and filters. `q` matches the partner name, the login name and the login email (ignoring case); `country` a code the partner lists. */
+export function filterPartners<T extends Pick<Partner, "name" | "archived" | "login" | "countries">>(rows: readonly T[], { q = "", status = "", country = "" }: { q?: string; status?: string; country?: string }): T[] {
+  const needle = q.trim().toLowerCase();
+  return rows.filter(row => (!needle || [row.name, row.login?.name ?? "", row.login?.email ?? ""].some(value => value.toLowerCase().includes(needle)))
+    && (!status || partnerRowStatus(row) === status)
+    && (!country || row.countries.includes(country)));
+}

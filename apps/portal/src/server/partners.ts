@@ -9,6 +9,7 @@ import type { InviteDeps, InviteResult } from "./player-invite";
 import { GhlError, readPlayerContacts } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { gate } from "./journey-admin";
+import { storedPassword } from "./credentials";
 import { CONTACT_ID } from "./own-contact";
 
 /**
@@ -89,7 +90,7 @@ export async function createPartner(deps: PartnerDeps, actorId: string, input: u
 /**
  * Renames a partner, or archives or restores it. Archiving keeps its players; it is only hidden from new assignments.
  * Issue #268: archiving a partner with a login also disables that login, revokes its open invitations and ends its sessions, in the same batch. Restoring the
- * partner does not enable the login again: an admin does that in Users.
+ * partner does not enable the login again: an admin does that with Enable login (issue #398) or in Users.
  */
 export async function updatePartner(deps: PartnerDeps, actorId: string, id: string, input: unknown): Promise<void> {
   if (!ID.test(id)) throw new PartnerError("Partner not found.", 404);
@@ -194,6 +195,74 @@ export async function resendPartnerInvitation(database: D1Database, invite: Invi
   if (failed) throw failed;
   await database.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'invitation.resent', ?, '{}')").bind(crypto.randomUUID(), actorId, accountId).run();
   return result;
+}
+
+type PartnerLoginRow = { name: string; archived_at: string | null; account_id: string | null; status: string | null; email: string | null; login_name: string | null };
+/** The partner and its login (account), for the disable and enable actions (issue #398). A partner with no login, or an account that is not a partner's, is 404. */
+async function partnerWithLogin(database: D1Database, partnerId: string): Promise<PartnerLoginRow & { account_id: string; status: string; email: string; login_name: string }> {
+  if (!ID.test(partnerId)) throw new PartnerError("Partner not found.", 404);
+  const row = await database.prepare(`SELECT p.name, p.archived_at, p.account_id, a.status, a.email, a.name AS login_name FROM partners p LEFT JOIN account a ON a.id = p.account_id AND a.role = 'partner'
+      WHERE p.id = ?`).bind(partnerId).first<PartnerLoginRow>();
+  if (!row) throw new PartnerError("Partner not found.", 404);
+  if (!row.account_id || !row.status || row.email === null) throw new PartnerError("This partner has no login yet.", 404);
+  return { ...row, account_id: row.account_id, status: row.status, email: row.email, login_name: row.login_name ?? "" };
+}
+
+/**
+ * Issue #398: Disable login. In one batch, the same statements as archiving a partner (`updatePartner`): the account becomes `disabled` (partner role only), its
+ * open invitations are revoked, its auth tokens and its sessions are deleted, and one `partner.login_disabled` audit row names the account. The partner stays
+ * (active or archived) and keeps its players. A login that is already disabled is 409.
+ */
+export async function disablePartnerLogin(deps: PartnerDeps, actorId: string, partnerId: string): Promise<void> {
+  const { database } = deps, partner = await partnerWithLogin(database, partnerId), login = partner.account_id, at = stamp(deps);
+  if (partner.status === "disabled") throw new PartnerError(`The login of ${partner.name} is already disabled.`, 409);
+  const [changed] = await database.batch([
+    database.prepare("UPDATE account SET status = 'disabled', updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND role = 'partner' AND status <> 'disabled'").bind(login),
+    database.prepare("UPDATE invitations SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND accepted_at IS NULL AND revoked_at IS NULL").bind(login),
+    database.prepare("DELETE FROM auth_tokens WHERE account_id = ?").bind(login),
+    database.prepare("DELETE FROM session WHERE userId = ?").bind(login),
+    database.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, 'partner.login_disabled', ?, ?, ?)")
+      .bind(crypto.randomUUID(), actorId, login, JSON.stringify({ partnerId, partnerName: partner.name }), at),
+  ]);
+  if (changed.meta.changes !== 1) log("partner_login_disable_raced");
+}
+
+/**
+ * Issue #398: Enable login, for a disabled login of an active partner (an archived partner is 409: restore it first; any other state is 409).
+ * A login that has a password becomes `active` again (the partner signs in with it). A login that never set one becomes `invited` with a new 7-day set-password
+ * link (owner to confirm); when that email does not go, the login is disabled again, its new link revoked, and the failure is answered. One
+ * `partner.login_enabled` audit row names the account and the new status.
+ */
+export async function enablePartnerLogin(deps: PartnerDeps, invite: () => Promise<InviteDeps>, actorId: string, partnerId: string): Promise<{ status: "active" | "invited"; result?: InviteResult }> {
+  const { database } = deps, partner = await partnerWithLogin(database, partnerId), login = partner.account_id, at = stamp(deps);
+  if (partner.archived_at) throw new PartnerError(`${partner.name} is archived. Restore it first.`, 409);
+  if (partner.status !== "disabled") throw new PartnerError(`The login of ${partner.name} is not disabled.`, 409);
+  const enabledAudit = (status: "active" | "invited") => database.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, 'partner.login_enabled', ?, ?, ?)")
+    .bind(crypto.randomUUID(), actorId, login, JSON.stringify({ partnerId, partnerName: partner.name, status }), at);
+  // Only a still-disabled partner login of a partner that is not archived changes, so a race with archive or a second enable changes nothing.
+  const still = "id = ? AND role = 'partner' AND status = 'disabled' AND EXISTS (SELECT 1 FROM partners WHERE id = ? AND account_id = ? AND archived_at IS NULL)";
+  if (await storedPassword(database, login)) {
+    const [changed] = await database.batch([database.prepare(`UPDATE account SET status = 'active', updatedAt = CURRENT_TIMESTAMP WHERE ${still}`).bind(login, partnerId, login)]);
+    if (changed.meta.changes !== 1) throw new PartnerError(`The login of ${partner.name} changed. Reload the page.`, 409);
+    await enabledAudit("active").run();
+    return { status: "active" };
+  }
+  const inviteDeps = await invite();
+  if (!stagingEmailAllowed(inviteDeps.environment, partner.email)) throw new PartnerError(STAGING_EMAIL_MESSAGE, 400);
+  const [changed] = await database.batch([database.prepare(`UPDATE account SET status = 'invited', updatedAt = CURRENT_TIMESTAMP WHERE ${still}`).bind(login, partnerId, login)]);
+  if (changed.meta.changes !== 1) throw new PartnerError(`The login of ${partner.name} changed. Reload the page.`, 409);
+  const result = await sendPartnerInvitation(inviteDeps, { id: login, email: partner.email, name: partner.login_name }).catch(() => "failed" as const);
+  const failed = inviteFailure(inviteDeps, result);
+  if (failed) {
+    await database.batch([
+      database.prepare("UPDATE account SET status = 'disabled', updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND role = 'partner' AND status = 'invited'").bind(login),
+      database.prepare("UPDATE invitations SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND accepted_at IS NULL AND revoked_at IS NULL").bind(login),
+      database.prepare("DELETE FROM auth_tokens WHERE account_id = ?").bind(login),
+    ]).catch(() => log("partner_enable_cleanup_failed"));
+    throw failed;
+  }
+  await enabledAudit("invited").run();
+  return { status: "invited", result };
 }
 
 /** Replaces a partner's countries (issue #268, migration 0080). Writes only the added and removed rows and one `partner.countries_set` audit row; no change, no write. */
@@ -357,7 +426,10 @@ export async function partnerImportRoute(request: Request, deps: PartnerDeps, us
   } catch (error) { return failure(error, "partner_import_failed", "The partners could not be imported. Try again."); }
 }
 
-/** POST /api/partners/[id]/login: `{ action: "invite", name, email }` makes the partner's login and emails its link; `{ action: "resend" }` sends a new link. */
+/**
+ * POST /api/partners/[id]/login: `{ action: "invite", name, email }` makes the partner's login and emails its link; `{ action: "resend" }` sends a new link.
+ * Issue #398: `{ action: "disable" }` disables the login (sessions, tokens and open invitations end); `{ action: "enable" }` enables it again. Admins only (`gate`).
+ */
 export async function partnerLoginRoute(request: Request, deps: PartnerDeps, user: Actor, partnerId: string, invite: () => Promise<InviteDeps>): Promise<Response> {
   try {
     const denial = gate(request, user, "partners.manage");
@@ -374,6 +446,14 @@ export async function partnerLoginRoute(request: Request, deps: PartnerDeps, use
       if (!row?.account_id) return json({ error: "This partner has no login yet." }, 404);
       const result = await resendPartnerInvitation(deps.database, await invite(), user!.id, row.account_id);
       return json({ status: result === "sent" ? "sent" : "not_sent" });
+    }
+    if (action === "disable") {
+      await disablePartnerLogin(deps, user!.id, partnerId);
+      return json({ status: "disabled" });
+    }
+    if (action === "enable") {
+      const { status, result } = await enablePartnerLogin(deps, invite, user!.id, partnerId);
+      return json(status === "active" ? { status } : { status, invite: result === "sent" ? "sent" : "not_sent" });
     }
     return json({ error: "Unknown action." }, 400);
   } catch (error) { return failure(error, "partner_login_route_failed", "The login could not be saved. Try again."); }

@@ -113,7 +113,7 @@ test("no planted contact value reaches the partner pages' HTML, their props or a
     const props: { name: string; players?: PartnerPlayer[]; player?: PartnerPlayer }[] = [{ name: "Scout", players }, { name: "Scout", player: ana }, { name: "Scout", player: bo }];
     assert.deepEqual(leaks(JSON.stringify(props)), [], "the props the server pages pass to the client (the RSC payload)");
     const home = renderToStaticMarkup(h(PartnerHome, { name: "Scout", players }));
-    const anaPage = renderToStaticMarkup(h(PartnerPlayerView, { name: "Scout", player: ana })), boPage = renderToStaticMarkup(h(PartnerPlayerView, { name: "Scout", player: bo }));
+    const anaPage = renderToStaticMarkup(h(PartnerPlayerView, { player: ana })), boPage = renderToStaticMarkup(h(PartnerPlayerView, { player: bo }));
     for (const html of [home, anaPage, boPage]) assert.deepEqual(leaks(html), []);
     assert.match(home, /Ana Striker/); assert.match(home, /CV not available/); assert.match(home, /Video not ready/);
     assert.ok(home.includes(`/partner/players/${ana.ref}`));

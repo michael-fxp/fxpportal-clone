@@ -1,25 +1,17 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
 import type { ReactNode } from "react";
-import { Button, HomeGreeting, HomeSection, Icon, Item, ItemGroup, PlayerShell, StatusBadge, buttonClass } from "@fxp/design-system";
+import { HomeGreeting, HomeSection, Icon, Item, ItemGroup, StatusBadge, buttonClass } from "@fxp/design-system";
 import { PARTNER_OPPORTUNITIES_PATH } from "@/lib/partner-opportunities";
 import { PARTNER_COPY, partnerPlayerPath } from "@/lib/partner-portal";
 import type { PartnerPlayer } from "@/lib/partner-portal";
 
-/** The partner pages' frame (issue #268): the player look (the player shell, no admin sidebar) with Sign out. */
-export function PartnerFrame({ name, children }: { name: string; children: ReactNode }) {
-  const [busy, setBusy] = useState(false);
-  async function signOut() {
-    setBusy(true);
-    await fetch("/api/auth/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => undefined);
-    location.assign("/login");
-  }
-  return (
-    <PlayerShell name={name} card={false} actions={<Button variant="secondary" size="small" disabled={busy} onClick={() => void signOut()}>{PARTNER_COPY.signOut}</Button>} className="partner-page">
-      <div className="fxp-stack">{children}</div>
-    </PlayerShell>
-  );
+/**
+ * The partner pages' body (issue #268). Issue #398: the sidebar, the top bar and the account menu (Sign out) come from the partner layout (`PartnerShell`), so this is
+ * only the page's column; it no longer draws the player shell.
+ */
+export function PartnerFrame({ children }: { children: ReactNode }) {
+  return <div className="fxp-stack partner-page">{children}</div>;
 }
 
 /** "Position · 19 · EU · Tier 3": the player's facts that are known, in one line. */
@@ -41,7 +33,7 @@ export function PartnerAssetBadges({ player }: { player: PartnerPlayer }) {
  */
 export function PartnerHome({ name, players }: { name: string; players: PartnerPlayer[] }) {
   return (
-    <PartnerFrame name={name}>
+    <PartnerFrame>
       <HomeGreeting greeting={PARTNER_COPY.title} name={name} />
       <p className="muted">{PARTNER_COPY.intro}</p>
       <HomeSection title={PARTNER_COPY.playersTitle}>

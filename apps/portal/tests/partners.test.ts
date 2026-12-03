@@ -9,6 +9,7 @@ import type { Player } from "../src/lib/players";
 import { resetFieldCache } from "../src/server/ghl";
 import { createPartner, importPartners, IMPORT_DONE, importState, listPartners, partnerImportRoute, partnerRoute, partnersRoute, playerPartners, playerPartnersRoute, setPlayerPartners, updatePartner } from "../src/server/partners";
 import { parsePlayerQuery } from "../src/lib/player-query";
+import { STAFF_HUB_KEYS } from "../src/lib/hubs";
 import { playerFacets, queryPlayers } from "../src/server/players-store";
 import { audits, configFor, count, fakeGhl, FIELDS, importWorld, person } from "./player-import-fixtures";
 import type { FakeContact, FakeGhl } from "./player-import-fixtures";
@@ -210,7 +211,9 @@ test("admin only: no session 401; a closer, staff, or an admin who must change t
     ];
     const statuses = async (user: typeof admin | null, origin = ORIGIN) => (await Promise.all(calls(user, origin))).map(response => response.status);
     assert.deepEqual(await statuses(null), [401, 401, 401, 401, 401, 401]);
-    for (const role of ["closer", "staff", "player"]) assert.deepEqual(await statuses({ ...admin, role }), [403, 403, 403, 403, 403, 403], role);
+    for (const role of ["closer", "staff", "player", "parent", "partner"]) assert.deepEqual(await statuses({ ...admin, role }), [403, 403, 403, 403, 403, 403], role);
+    // Issue #398: staff with every hub is still not an admin here.
+    assert.deepEqual(await statuses({ ...admin, role: "staff", hubs: [...STAFF_HUB_KEYS] }), [403, 403, 403, 403, 403, 403], "staff with every hub");
     assert.deepEqual(await statuses({ ...admin, mustChangePassword: true }), [403, 403, 403, 403, 403, 403]);
     assert.deepEqual(await statuses({ ...admin, status: "disabled" }), [401, 401, 401, 401, 401, 401]);
     assert.deepEqual(await statuses(admin, "https://evil.test"), [200, 403, 403, 200, 403, 403], "reads pass; writes need the same origin");
