@@ -6,7 +6,7 @@ import { SETTING_UP, playerVideoMail, withOwnVideo } from "@/server/player-video
 import { envValue } from "@/server/runtime-env";
 import { cvFiles } from "@/server/cv-routes";
 import { resolveFootage } from "@/server/video-files";
-import { readPlayerVideo, submitPlayerVideo } from "@/server/videos";
+import { cvLabelFor, readPlayerVideo, submitPlayerVideo } from "@/server/videos";
 import { parsedBody, videoAnswer } from "@/server/videos-route";
 import { withdrawPlayerVideo } from "@/server/withdrawals";
 import { WITHDRAW_MESSAGES } from "@/lib/withdrawals";
@@ -19,13 +19,15 @@ export async function GET(request: Request) {
   return withOwnVideo(request, async (own, actor, database) => {
     if (own.status !== "ready") return videoAnswer({ state: "not_ready" } satisfies PlayerVideoCardData);
     const cv = await readCv(database, own.contactId), cvUrl = playerCvLink(own.player, cv), video = await readPlayerVideo(database, own.contactId, actor.id);
+    // Issue #367: the label the CV gives now, read only in the footage form (a send stores it).
+    const label = await cvLabelFor(database, own.contactId, own.player.name);
     if (video) {
       const support = video.revisionsLeft === 0 && video.status === "player_review" ? await envValue("SUPPORT_CONTACT").catch(() => undefined) : undefined;
       // Issue #297: the YouTube field, once the video is approved and the Shortlist is on. A failed read hides it.
       const youtube = video.status === "done" && await shortlistEnabled(database) ? await contactYoutube(database, own.contactId).then(url => ({ url }), () => undefined) : undefined;
-      return videoAnswer({ state: "video", cvUrl, video, ...(support ? { support } : {}), ...(youtube ? { youtube } : {}) } satisfies PlayerVideoCardData);
+      return videoAnswer({ state: "video", cvUrl, video, label, ...(support ? { support } : {}), ...(youtube ? { youtube } : {}) } satisfies PlayerVideoCardData);
     }
-    return videoAnswer((own.player.videoUrl ? { state: "complete", cvUrl, videoUrl: own.player.videoUrl } : { state: "form", cvUrl }) satisfies PlayerVideoCardData);
+    return videoAnswer((own.player.videoUrl ? { state: "complete", cvUrl, videoUrl: own.player.videoUrl } : { state: "form", cvUrl, label }) satisfies PlayerVideoCardData);
   });
 }
 
@@ -40,7 +42,9 @@ export async function POST(request: Request) {
     // `cv_url` stays a copy of GHL's link; the admin board reads an approved CV from `player_cvs` itself.
     // Uploaded files are looked up in the player's own folder only, so another player's file ID is refused as missing.
     const stored = { ...input, ...await resolveFootage(await cvFiles(), own.contactId, input, database) };
-    await submitPlayerVideo(database, { contactId: own.contactId, name: own.player.name, cvUrl: playerCvLink(own.player), videoUrl: own.player.videoUrl }, actor, stored, undefined, await playerVideoMail(request));
+    // Issue #367: the label is the CV's at this send; the body's own label text is ignored (only a suggestion is taken). The 2:00 minimum is in `submissionSchema`.
+    const label = await cvLabelFor(database, own.contactId, own.player.name);
+    await submitPlayerVideo(database, { contactId: own.contactId, name: own.player.name, cvUrl: playerCvLink(own.player), videoUrl: own.player.videoUrl, label }, actor, stored, undefined, await playerVideoMail(request));
     return videoAnswer({ ok: true });
   }, async (actor, database) => (await withinRateLimit(database, actor.id, Date.now(), "player-video", SUBMIT_RATE_LIMIT) ? undefined : videoAnswer({ error: "Too many attempts. Try again later." }, 429)));
 }

@@ -104,7 +104,7 @@ async function uploaded(cookie: string, bytes: Uint8Array, type: string) {
 /** A submission with one uploaded photo, one link photo and one uploaded clip: in admin_review. */
 async function submitted(cookie: string) {
   const photo = await uploaded(cookie, PNG, "image/png"), clip = await uploaded(cookie, MP4, "video/mp4");
-  const body = { photos: [photo.url, LINK_PHOTO], clips: [{ url: clip.url, title: "Goal", durationSeconds: 10 }], onScreenLabel: "Header goal", clipNote: "" };
+  const body = { photos: [photo.url, LINK_PHOTO], clips: [{ url: clip.url, title: "Goal", timestamps: "0:05 - 0:10 Goal", durationSeconds: 120 }], onScreenLabel: "Header goal", clipNote: "" };
   const response = await submit(request("/api/player/video", { method: "POST", cookie, body }));
   assert.equal(response.status, 200, "submitted");
   return { photo, clip, body };
@@ -238,7 +238,7 @@ test("video withdraw from admin_review: row, files and events gone, audit snapsh
       assert.equal(await files.head(key), null, `${key} gone from R2`);
     }
     assert.equal(await count(database, "notifications WHERE account_id = 'admin-a' AND kind = 'video_withdrawn'"), 1, "the admin is told once");
-    assert.deepEqual(await readCard(pia), { state: "form", cvUrl: "https://example.com/legacy-cv.pdf" });
+    assert.deepEqual(await readCard(pia), { state: "form", cvUrl: "https://example.com/legacy-cv.pdf", label: "Player pia" });
     assert.equal((await openFile(new Request(`${ORIGIN}/api/player/video/files/${clip.id}`, { headers: { host: "portal.test", cookie: pia } }), params(clip.id))).status, 404, "the player's file link is closed");
     assert.equal((await openFile(new Request(`${ORIGIN}/api/player/video/files/${clip.id}`, { headers: { host: "portal.test", cookie: admin } }), params(clip.id))).status, 404, "and the admin's");
 

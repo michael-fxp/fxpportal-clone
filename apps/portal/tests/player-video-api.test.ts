@@ -12,6 +12,8 @@ import { POST as check } from "../src/app/api/videos/[id]/check/route";
 import { POST as final } from "../src/app/api/videos/[id]/final/route";
 import { POST as review } from "../src/app/api/videos/[id]/review/route";
 import { POST as start } from "../src/app/api/videos/[id]/start/route";
+import { POST as labelRoute } from "../src/app/api/videos/[id]/label/route";
+import { ACTIVITY_SOURCES } from "../src/server/activity-log";
 import { GET as editingBoard } from "../src/app/api/videos/editing/route";
 import { GET as adminBoard } from "../src/app/api/videos/route";
 import type { AdminVideo, PlayerVideoCardData } from "../src/lib/video";
@@ -27,7 +29,7 @@ const CONTEXT = Symbol.for("__cloudflare-context__");
 /** Issue #164: Video Highlights needs an approved CV or a legacy GHL CV link; fixture players have the legacy link unless a test passes `cv: ""`. */
 const LEGACY_CV = "https://example.com/legacy-cv.pdf";
 const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB };
-const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = [{ url: "https://example.com/c1.mp4", title: "Header goal", timestamps: "", durationSeconds: null }];
+const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = [{ url: "https://example.com/c1.mp4", title: "Header goal", timestamps: "0:00 - 2:00 Full spell", durationSeconds: null }];
 const VALID = { photos: PHOTOS, clips: CLIPS, onScreenLabel: "Header goal", clipNote: "Jersey 9, blue" };
 
 const contacts: Record<string, Record<string, unknown>> = {};
@@ -106,7 +108,7 @@ async function toPlayerReview(id: string, admin: string, carla: string, version 
 test("a full player run across the three boards: submit, missing files, correct, assign, final, check, revision, final, check, approve. GHL is only read and no mail goes out (acceptance 14, 16, 19, 20, 24)", async () => {
   await run(async database => {
     const { admin, carla } = await staffSide(database), pia = await player(database, "pia", { cv: "https://example.com/cv.pdf" });
-    assert.deepEqual(await read(pia), { state: "form", cvUrl: "https://example.com/cv.pdf" });
+    assert.deepEqual(await read(pia), { state: "form", cvUrl: "https://example.com/cv.pdf", label: "Player pia" });
 
     assert.equal((await send(pia)).status, 200);
     const row = (await rowOf(database, "c-pia"))!;
@@ -189,7 +191,7 @@ test("no route can reach another player's video: the contact comes from the sess
     const anns = (await rowOf(database, "c-ann"))!;
     await toPlayerReview(anns.id, admin, carla);
 
-    assert.deepEqual(await read(bea), { state: "form", cvUrl: LEGACY_CV }, "Bea sees her own empty state, nothing of Ann's");
+    assert.deepEqual(await read(bea), { state: "form", cvUrl: LEGACY_CV, label: "Player bea" }, "Bea sees her own empty state, nothing of Ann's");
     const before = await snapshot(database);
     for (const body of [{ decision: "approve", videoId: anns.id }, { decision: "approve", id: anns.id }, { decision: "approve", contactId: "c-ann" }, { decision: "revise", note: "x", ghl_contact_id: "c-ann" }]) {
       assert.equal((await decision(ann, body)).status, 400, "even the owner's request is refused with a named video");
@@ -303,7 +305,7 @@ test("a move from the wrong status is refused and changes nothing, and a double 
 test("a GHL video link means complete, unless the player has a video in the workflow; a legacy GHL CV link opens the form (acceptance 22, 23; issue #164)", async () => {
   await run(async database => {
     const old = await player(database, "old", { video: "https://example.com/old.mp4", cv: "https://example.com/cv.pdf" }), noCv = await player(database, "nocv", { cv: "" });
-    assert.deepEqual(await read(noCv), { state: "form", cvUrl: "" }, "issue #182: video form opens alongside CV form without waiting for an approved CV");
+    assert.deepEqual(await read(noCv), { state: "form", cvUrl: "", label: "Player nocv" }, "issue #182: video form opens alongside CV form without waiting for an approved CV");
     assert.deepEqual(await read(old), { state: "complete", cvUrl: "https://example.com/cv.pdf", videoUrl: "https://example.com/old.mp4" });
     const refused = await send(old);
     assert.equal(refused.status, 409);
@@ -396,9 +398,9 @@ test("a portal-only (skipped-) player sends footage: the video is keyed by the s
     assert.equal((await send(pia, VALID, "https://evil.test")).status, 403, "cross origin");
     assert.equal((await send(pia, { ...VALID, clips: ["ftp://x"] })).status, 400, "links are checked");
     // Issue #182: a portal-only player can submit footage immediately without waiting for CV approval.
-    assert.deepEqual(await read(pia), { state: "form", cvUrl: "" });
+    assert.deepEqual(await read(pia), { state: "form", cvUrl: "", label: "Pia Portal" });
     await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('skipped-pia','pia','Pia Portal','own','approved','cv/skipped-pia/x.pdf','x.pdf',?,?)").bind(at, at).run();
-    assert.deepEqual(await read(pia), { state: "form", cvUrl: "/api/player/cv/file" });
+    assert.deepEqual(await read(pia), { state: "form", cvUrl: "/api/player/cv/file", label: "Pia Portal" });
     assert.equal((await send(pia)).status, 200);
     const board = await (await adminBoard(request("/api/videos", { cookie: admin }))).json() as { videos: AdminVideo[] };
     assert.ok(board.videos.some(video => video.contactId === "skipped-pia" && video.playerName === "Pia Portal"), "on the admin board");
@@ -443,6 +445,102 @@ test("issue #138: GET /api/player/video sends the player's own revision requests
     for (const hidden of ["STAFF-SECRET-NOTE", "capcut", "carla", "boss", "Name ", "final-", "OLA-PRIVATE-NOTE", "ola", id, other, "actor", "c-pia"]) assert.ok(!inside.includes(hidden), `revisions carry no ${hidden}`);
     for (const hidden of ["STAFF-SECRET-NOTE", "capcut", "carla", "OLA-PRIVATE-NOTE", "c-ola", id, other]) assert.ok(!whole.includes(hidden), `the response carries no ${hidden}`);
     assert.deepEqual(Object.keys(revisions[0]).sort(), ["clips", "note", "number", "requestedAt", "state"]);
+    assertOnlyGhlReads();
+  });
+});
+
+/* ---------- Issue #367: the 2-minute minimum and the on-screen label from the CV, through the real routes ---------- */
+
+const linkClip = (timestamps: string) => ({ url: "https://example.com/c1.mp4", title: "Match", timestamps });
+const cvAnswers = (database: D1Database, contactId: string, answers: Record<string, unknown>) =>
+  database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, portal_flow, updated_at) VALUES (?, ?, 1, 1, '2026-12-01T10:00:00.000Z') ON CONFLICT(contact_id) DO UPDATE SET answers = excluded.answers")
+    .bind(contactId, JSON.stringify({ name: "", position: "", personal: { dob: "" }, ...answers })).run();
+const label = (id: string, cookie: string, decision: unknown) => labelRoute(request(`/api/videos/${id}/label`, { method: "POST", cookie, body: { decision } }), params(id));
+
+test("issue #367: links count their timestamp ranges: 1:59 is refused with the total named and nothing stored, 2:00 is accepted", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia");
+    const short = await send(pia, { ...VALID, clips: [linkClip("0:00 - 1:00 first half"), { ...linkClip("1:10-2:09"), url: "https://example.com/c2.mp4" }] });
+    assert.equal(short.status, 400, "1:59 of link times");
+    assert.match(await errorOf(short), /Your clips add up to 1:59\. Send at least 2:00 of footage/);
+    assert.equal(await count(database, "player_videos"), 0, "a refusal stores nothing");
+    assert.equal((await send(pia, { ...VALID, clips: [linkClip("no times here")] })).status, 400, "a link with no times it can read counts 0:00");
+    const ok = await send(pia, { ...VALID, clips: [linkClip("0:00 - 1:00 first half"), { ...linkClip("1:10-2:10"), url: "https://example.com/c2.mp4" }] });
+    assert.equal(ok.status, 200, "2:00 of link times");
+    assertOnlyGhlReads();
+  });
+});
+
+test("issue #367: the label is built from the CV, follows its primary position, is never typed by the player, and a free-text label sent before is kept", async () => {
+  await run(async database => {
+    const { admin, carla } = await staffSide(database), pia = await player(database, "pia");
+    await cvAnswers(database, "c-pia", { name: "Pia Cruz", position: "ST, RW", personal: { dob: "2007-04-12" } });
+    let seen = await read(pia);
+    assert.ok(seen.state === "form" && seen.label === "Pia Cruz · ST · 2007", "the form shows the CV label");
+    await cvAnswers(database, "c-pia", { name: "Pia Cruz", position: "CM, ST", personal: { dob: "2007-04-12" } });
+    seen = await read(pia);
+    assert.ok(seen.state === "form" && seen.label === "Pia Cruz · CM · 2007", "a new primary position changes the label");
+
+    assert.equal((await send(pia, { ...VALID, onScreenLabel: "Typed by hand" })).status, 200, "a free-text label from an older page is ignored, not refused");
+    const id = (await rowOf(database, "c-pia"))!.id;
+    let board = (await listAdminVideos(database))[0];
+    assert.deepEqual([board.onScreenLabel, board.labelSuggestion ?? null], ["Pia Cruz · CM · 2007", null]);
+    assert.equal((await database.prepare("SELECT on_screen_label, label_from_cv FROM player_videos WHERE id = ?").bind(id).first<{ on_screen_label: string; label_from_cv: number }>())!.on_screen_label, "Pia Cruz · CM · 2007", "stored at send");
+    await cvAnswers(database, "c-pia", { name: "Pia Cruz", position: "CAM", personal: { dob: "2007-04-12" } });
+    board = (await listAdminVideos(database))[0];
+    assert.equal(board.onScreenLabel, "Pia Cruz · CAM · 2007", "an open video follows the CV");
+    await staff("assign", id, admin, {});
+    const editing = (await listEditingVideos(database, { kind: "editor", id: "carla" }))[0];
+    assert.equal(editing.onScreenLabel, "Pia Cruz · CAM · 2007", "the editor board gets the same label");
+    assert.ok(!("labelSuggestion" in editing), "an editor gets no suggestion data");
+    void carla;
+
+    // A video sent before #367 keeps its free-text label, whatever the CV says.
+    await database.exec(seedVideoSql({ statuses: ["editing"], suffix: "old", contactId: "c-old", playerName: "Old Player" }).replaceAll("\n", " "));
+    await cvAnswers(database, "c-old", { name: "Old Player", position: "GK", personal: { dob: "2001-01-01" } });
+    const old = (await listAdminVideos(database)).find(video => video.contactId === "c-old")!;
+    const stored = await database.prepare("SELECT on_screen_label FROM player_videos WHERE ghl_contact_id = 'c-old'").first<{ on_screen_label: string }>();
+    assert.equal(old.onScreenLabel, stored!.on_screen_label, "the old label is unchanged");
+    assertOnlyGhlReads();
+  });
+});
+
+test("issue #367: a suggested label waits for the admin doing the footage check: approve makes it the label, decline goes back to the CV label, each logged with who and when", async () => {
+  await run(async database => {
+    const { admin, carla } = await staffSide(database), pia = await player(database, "pia"), bea = await player(database, "bea");
+    await cvAnswers(database, "c-pia", { name: "Pia Cruz", position: "ST", personal: { dob: "2007-04-12" } });
+    assert.equal((await send(pia, { ...VALID, labelSuggestion: "x".repeat(121) })).status, 400, "a suggestion is at most 120 characters");
+    assert.equal((await send(pia, { ...VALID, labelSuggestion: "  Pia Cruz · Striker · 2007  " })).status, 200);
+    const id = (await rowOf(database, "c-pia"))!.id;
+    let video = (await listAdminVideos(database)).find(item => item.id === id)!;
+    assert.deepEqual([video.onScreenLabel, video.labelSuggestion], ["Pia Cruz · ST · 2007", { text: "Pia Cruz · Striker · 2007", state: "suggested", decidedBy: null, decidedAt: null }], "the CV label stays until approved");
+    let mine = await read(pia);
+    assert.ok(mine.state === "video" && mine.video.labelSuggestion?.state === "suggested" && !("decidedBy" in mine.video.labelSuggestion), "the player sees where it stands, without staff names");
+
+    assert.equal((await label(id, carla, "approve")).status, 403, "an editor cannot decide");
+    assert.equal((await label(id, pia, "approve")).status, 403, "the player cannot decide");
+    assert.equal((await label(id, admin, "maybe")).status, 400, "only approve or decline");
+    assert.equal((await label(id, admin, "approve")).status, 200);
+    assert.equal((await label(id, admin, "decline")).status, 409, "decided once");
+    video = (await listAdminVideos(database)).find(item => item.id === id)!;
+    assert.equal(video.onScreenLabel, "Pia Cruz · Striker · 2007", "approved: the label is the suggestion");
+    assert.equal(video.labelSuggestion?.state, "approved");
+    assert.equal(video.labelSuggestion?.decidedBy, "Name boss");
+    mine = await read(pia);
+    assert.ok(mine.state === "video" && mine.video.onScreenLabel === "Pia Cruz · Striker · 2007");
+
+    await cvAnswers(database, "c-bea", { name: "Bea Lim", position: "CB", personal: { dob: "2006-02-02" } });
+    assert.equal((await send(bea, { ...VALID, labelSuggestion: "Bea the Wall" })).status, 200);
+    const beaId = (await rowOf(database, "c-bea"))!.id;
+    assert.equal((await label(beaId, admin, "decline")).status, 200);
+    const declined = (await listAdminVideos(database)).find(item => item.id === beaId)!;
+    assert.deepEqual([declined.onScreenLabel, declined.labelSuggestion?.state], ["Bea Lim · CB · 2006", "declined"], "declined: back to the CV label");
+
+    const sql = ACTIVITY_SOURCES.filter(source => source.key === "video").map(source => source.sql).join(" UNION ALL ");
+    const rows = (await database.prepare(`SELECT * FROM (${sql})`).all<Record<string, unknown>>()).results.filter(row => String(Object.values(row)[0]).startsWith("video-label-"));
+    assert.deepEqual(rows.map(row => [Object.values(row)[3], Object.values(row)[8]]).sort(), [["label_approved", "boss"], ["label_declined", "boss"]], "each decision is in the activity log with who made it");
+    assert.ok(rows.every(row => typeof Object.values(row)[1] === "string" && String(Object.values(row)[1]).startsWith("20")), "and when");
+    assert.equal((await label("missing-video", admin, "approve")).status, 404);
     assertOnlyGhlReads();
   });
 });

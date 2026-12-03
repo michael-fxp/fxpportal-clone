@@ -6,6 +6,7 @@ import { ONE_MINUTE, footageIdOf, kindOfId } from "./video-files";
 import type { PlayerCv } from "./cv";
 import { eventDate } from "./player-detail";
 import { safeUrl } from "./players";
+import { normalizePositions } from "./field-lists";
 import type { Player } from "./players";
 
 /**
@@ -78,12 +79,14 @@ export type VideoClip = { url: string; title: string; timestamps: string; durati
 export type AdminVideo = {
   id: string; assignedEditorId: string | null; contactId: string; playerName: string; status: VideoStatus; editorName: string | null; assignedAt: string | null; cvUrl: string;
   onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionCount: number; latestNote: string | null;
+  /** Issue #367: the player's suggested label and its decision. Admin only. */
+  labelSuggestion?: LabelSuggestion | null;
   photos: string[]; clips: VideoClip[]; finalUrl: string; capcutUrl: string;
   /** Issue #366: the player's first funds are not confirmed yet: Send to editor reads "Waiting for funds" and the server refuses it. */
   waitingForFunds?: boolean;
 };
 /** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. A CV carries contact details, so its link stays out too. */
-export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds">;
+export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds" | "labelSuggestion">;
 export type VideoEditor = { id: string; name: string };
 /** The Assets tab's read-only line for staff. */
 export type VideoSummary = { status: VideoStatus; finalUrl: string };
@@ -135,14 +138,15 @@ export const PLAYER_EDITABLE: readonly VideoStatus[] = ["uploaded", "files_missi
 export type PlayerRevisionState = "with_editor" | "returned" | "approved";
 export type PlayerRevision = { number: number; requestedAt: string; note: string; clips: { title: string; url: string }[]; state: PlayerRevisionState };
 export const PLAYER_REVISION_STATE_LABEL: Record<PlayerRevisionState, string> = { approved: "Approved", returned: "Sent back to you", with_editor: "With the editor" };
-export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: VideoClip[]; finalUrl: string; revisions: PlayerRevision[]; /** Issue #163: only while the player may still withdraw it; the video's ID is not sent otherwise. */ id?: string; canWithdraw?: boolean };
+export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; /** Issue #367: the player's own suggestion and where it stands; no staff name. */ labelSuggestion?: LabelSuggestion | null; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: VideoClip[]; finalUrl: string; revisions: PlayerRevision[]; /** Issue #163: only while the player may still withdraw it; the video's ID is not sent otherwise. */ id?: string; canWithdraw?: boolean };
 /** The player's card: the submit form, a video in the workflow, a video link already in GHL (decision 5), or no usable contact yet. `support` is only there when the player has to contact an admin. */
 export type PlayerVideoCardData =
   | { state: "not_ready" }
-  | { state: "form"; cvUrl: string }
+  /** Issue #367: `label` is the on-screen label the CV gives now, shown read only in the footage form. */
+  | { state: "form"; cvUrl: string; label?: string }
   | { state: "complete"; cvUrl: string; videoUrl: string }
   /** Issue #297: `youtube` once the video is done and `shortlist_v1` is on: the player's YouTube link ("" until they add it). */
-  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; youtube?: { url: string } };
+  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; youtube?: { url: string }; label?: string };
 
 /**
  * The player's own board on their Home (plan 0091), read only: the player's steps in flow order, titled from `PLAYER_VIDEO_LABEL` so the board and the badge never disagree.
@@ -280,15 +284,79 @@ export function clipProblem(clip: VideoClip, number: number): string {
   return clip.timestamps ? "" : `Clip ${number} is 1 minute or longer: add timestamps, such as "0:05 - 0:10 Good dribbling".`;
 }
 
+/* ---------- Issue #367 (R2 §7): the 2-minute footage minimum ---------- */
+
+/** The least raw footage a submission needs, across all its clips: 2:00. */
+export const FOOTAGE_MIN_SECONDS = 120;
+/** A length in whole seconds as m:ss ("1:24", "2:00", "0:05"). */
+export const minutesSeconds = (seconds: number) => { const whole = Math.max(0, Math.floor(seconds)); return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`; };
+/** "1:24 of 2:00 minimum": the running total under the clips. */
+export const footageTotalText = (seconds: number) => `${minutesSeconds(seconds)} of ${minutesSeconds(FOOTAGE_MIN_SECONDS)} minimum`;
+/** A time in a timestamp, "m:ss" or "h:mm:ss", in seconds; NaN when it is not one. */
+const timeOf = (value: string) => {
+  const parts = value.split(":").map(Number);
+  if (parts.some(part => !Number.isInteger(part)) || parts.slice(1).some(part => part > 59)) return NaN;
+  return parts.reduce((total, part) => total * 60 + part, 0);
+};
+/** A range such as "0:10-0:40", "0:10 - 0:40", "0:10–0:40" or "0:10 to 0:40", inside any text. */
+const RANGE = /(\d{1,2}(?::\d{2})?:\d{2})\s*(?:-|–|—|to)\s*(\d{1,2}(?::\d{2})?:\d{2})/gi;
+/**
+ * The seconds a clip's timestamp ranges cover: "0:10-0:40, 1:05-1:30 good run" is 55. Ranges that overlap count once, and a range that ends before it starts counts 0.
+ * Text with no range it can read is 0. Pure: the form and the server use this one function, so the total on screen is the total the server checks.
+ */
+export function timestampSeconds(text: string): number {
+  const ranges = [...text.matchAll(RANGE)].map(match => [timeOf(match[1]), timeOf(match[2])] as const).filter(([start, end]) => Number.isFinite(start) && Number.isFinite(end) && end > start).sort((a, b) => a[0] - b[0]);
+  let total = 0, reached = -1;
+  for (const [start, end] of ranges) {
+    const from = Math.max(start, reached);
+    if (end > from) { total += end - from; reached = end; }
+  }
+  return total;
+}
+/** What one clip adds to the total: an uploaded file its full length (`durationSeconds`), a link (or a file whose length could not be read) the sum of its timestamp ranges. */
+export const clipSeconds = (clip: Pick<VideoClip, "timestamps" | "durationSeconds">) => (clip.durationSeconds != null ? Math.max(0, Math.floor(clip.durationSeconds)) : timestampSeconds(clip.timestamps));
+/** The footage total of a submission's clips, in seconds. */
+export const footageSeconds = (clips: readonly Pick<VideoClip, "timestamps" | "durationSeconds">[]) => clips.reduce((total, clip) => total + clipSeconds(clip), 0);
+/** The server's refusal under 2:00, naming the total it counted. */
+export const footageShortMessage = (seconds: number) => `Your clips add up to ${minutesSeconds(seconds)}. Send at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} of footage in total: add clips, or start and end times to your links.`;
+
+/* ---------- Issue #367 (R2 §7): the on-screen label from the CV ---------- */
+
+/** What the label is built from: the CV's name, its positions ("ST, RW": the first is the primary) and its date of birth (YYYY-MM-DD). */
+export type LabelSource = { name?: string | null; position?: string | null; dob?: string | null };
+/** The year of a date of birth ("2007-04-12" is "2007"); "" when there is none. */
+const birthYear = (dob: string | null | undefined) => /^(\d{4})-\d{2}-\d{2}$/.exec((dob ?? "").trim())?.[1] ?? "";
+/**
+ * "{name} · {primary position} · {year of birth}", from the CV. A part the CV does not have is left out, so the label is never a run of dots; "" only when there is nothing at all
+ * (the caller then keeps the label stored at send time, so the editor never gets a blank one).
+ */
+export function cvLabel(source: LabelSource): string {
+  const primary = normalizePositions(source.position ?? "").codes[0] ?? "";
+  return [(source.name ?? "").trim(), primary, birthYear(source.dob)].filter(Boolean).join(" · ").slice(0, LABEL_MAX);
+}
+/** A label suggestion's state: waiting for the staff member doing the footage check, approved (the label is the suggestion), or declined (the label is the CV's). */
+export const LABEL_STATES = ["suggested", "approved", "declined"] as const;
+export type LabelState = typeof LABEL_STATES[number];
+export const LABEL_STATE_TEXT: Record<LabelState, string> = { suggested: "Waiting for approval", approved: "Approved", declined: "Declined" };
+/** A player's suggested label as the player and the admin see it. `decidedBy` (a name) and `decidedAt` reach the admin only. */
+export type LabelSuggestion = { text: string; state: LabelState; decidedBy?: string | null; decidedAt?: string | null };
+export const labelDecisionSchema = z.strictObject({ decision: z.enum(["approve", "decline"]) });
+export type LabelDecision = z.infer<typeof labelDecisionSchema>["decision"];
+
 /** Step 1: links or uploaded files (issue #88). Blank rows never reach the server, and a missing list counts as an empty one, so the refusal still names the field. The label and clip note are optional: the admin's review catches a gap. */
 export const submissionSchema = z.strictObject({
   photos: z.array(footage("Each photo link", "photo")).min(PHOTOS_MIN, `Add at least ${PHOTOS_MIN} photos.`).max(PHOTOS_MAX, `Add at most ${PHOTOS_MAX} photos.`).prefault([]),
   clips: z.array(footageClipSchema).min(1, "Add at least one clip.").max(CLIPS_MAX, `Add at most ${CLIPS_MAX} clips.`).prefault([]),
-  onScreenLabel: z.string().trim().max(LABEL_MAX, `The on-screen label can be at most ${LABEL_MAX} characters.`).prefault(""),
+  /** Issue #367: the label is built from the CV on the server; the player may only suggest another (`labelSuggestion`). A free-text label from a page loaded before is read and ignored. */
+  onScreenLabel: z.string().max(LABEL_MAX * 4).optional(),
+  labelSuggestion: z.string().trim().max(LABEL_MAX, `A suggested label can be at most ${LABEL_MAX} characters.`).prefault(""),
   clipNote: z.string().trim().max(NOTE_MAX, `The clip note can be at most ${NOTE_MAX} characters.`).prefault(""),
 }).superRefine((value, context) => {
   const problem = value.clips.map((item, index) => clipProblem(item, index + 1)).find(Boolean);
-  if (problem) context.addIssue({ code: "custom", message: problem, path: ["clips"] });
+  if (problem) { context.addIssue({ code: "custom", message: problem, path: ["clips"] }); return; }
+  // Issue #367: at least 2:00 of footage in total, counted as the form counts it.
+  const seconds = footageSeconds(value.clips);
+  if (value.clips.length && seconds < FOOTAGE_MIN_SECONDS) context.addIssue({ code: "custom", message: footageShortMessage(seconds), path: ["clips"] });
 });
 export type VideoSubmission = z.output<typeof submissionSchema>;
 export const decisionSchema = z.discriminatedUnion("decision", [
