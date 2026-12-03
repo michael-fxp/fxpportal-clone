@@ -36,7 +36,7 @@ function Pieces() {
         <Card>
           <p className="ds-eyebrow">What is waiting for you</p>
           <WaitingCards label="What is waiting for you">{[
-            <WaitingCard key="cv" icon="file-doc" title="CV & Highlights Reel" line="Goes live to clubs when your payment lands" locked onOpen={() => undefined} />,
+            <WaitingCard key="cv" icon="file-doc" title="CV & Highlights Reel" line="Goes live to clubs once your CV and video are approved" locked onOpen={() => undefined} />,
             <WaitingCard key="opportunities" icon="opportunities" title="Opportunities" line="23 opportunities in Central Europe and Scandinavia in the last 90 days" locked onOpen={() => undefined} />,
             <WaitingCard key="like-you" icon="trophy" title="Players like you" line="FXP players on your route or at your level. Tap to watch." />,
           ]}</WaitingCards>

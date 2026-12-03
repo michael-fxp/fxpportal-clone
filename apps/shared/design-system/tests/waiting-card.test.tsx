@@ -9,8 +9,8 @@ import { WaitingCard, WaitingCards } from "../src/components";
 const noop = () => undefined;
 
 test("a locked card: the head is one button with the lock and the line read out; the body is part of the card", () => {
-  const html = renderToStaticMarkup(h(WaitingCard, { icon: "file-doc", title: "CV & Highlights Reel", line: "Goes live when your payment lands", locked: true, onOpen: noop }, h("p", null, "Draft")));
-  assert.match(html, /^<section class="ds-waiting-card is-locked" aria-label="CV &amp; Highlights Reel"><button type="button" class="ds-waiting-card__head" aria-label="CV &amp; Highlights Reel, locked. Goes live when your payment lands">/);
+  const html = renderToStaticMarkup(h(WaitingCard, { icon: "file-doc", title: "CV & Highlights Reel", line: "Goes live to clubs once your CV and video are approved", locked: true, onOpen: noop }, h("p", null, "Draft")));
+  assert.match(html, /^<section class="ds-waiting-card is-locked" aria-label="CV &amp; Highlights Reel"><button type="button" class="ds-waiting-card__head" aria-label="CV &amp; Highlights Reel, locked. Goes live to clubs once your CV and video are approved">/);
   assert.match(html, /ds-waiting-card__lock/);
   assert.match(html, /<div class="ds-waiting-card__body"><p>Draft<\/p><\/div><\/section>$/);
 });

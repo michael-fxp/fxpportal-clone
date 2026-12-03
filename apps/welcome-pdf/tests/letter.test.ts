@@ -260,7 +260,7 @@ export const PACK: LetterValues = {
   parentName: "Pat Parent",
   pay: { currency: "USD", amount: "USD 1,470.00", bank: { ...FAKE_GBP, bankName: "Example Bank US" } },
   payment: { pathway: "Two Window Pathway", investment: "€2,500.00", youPay: "USD 2,935.00", rateOn: "13/11/2026", planLine: "Split, USD 1,470.00 by 17/11/2026 then USD 1,465.00 due 28 days after we receive your first payment.",
-    planNote: "Your first payment covers your CV, profile and highlight video. Club outreach starts once fully paid." },
+    planNote: "Your first payment covers your CV, profile and highlight video. Once your CV and highlight video are approved, we start presenting you to clubs." },
   nextSteps: { window: "January 2027", heldUntil: "Friday 27 November 2026", reopen: "If your date passes, your onboarding locks. You can request to reopen it once, which holds the same price until 23:59 the next day in your time zone." },
   agreementUrl: "https://portal.example/player/agreement",
 };
@@ -276,7 +276,7 @@ test("issue #225: company block, title block, player table, Dear and parent line
     "Player Daniel Example, 20", "Position Striker, Right Winger", "WhatsApp +44 7700 900000", "Based in United Kingdom", "Passport(s) Portugal, EU", "Dear Daniel,", "After your call with Cara, you have been accepted",
     "This letter is also for Pat Parent, who joined the call"]) assert.ok(page1.includes(part), part);
   const order = ["6. OUR GUARANTEE", "7. YOUR INVESTMENT AND PAYMENT", "Pathway Two Window Pathway", "Investment €2,500.00", "You pay USD 2,935.00 converted from EUR at the live rate via Airwallex on 13/11/2026",
-    "Payment plan Split, USD 1,470.00 by 17/11/2026", "Club outreach starts once fully paid.", "7.1 Bank details for your payment in USD", "Example Bank US", "Payment reference FXP-0427 please use this",
+    "Payment plan Split, USD 1,470.00 by 17/11/2026", "Once your CV and highlight video are approved, we start presenting you to clubs.", "7.1 Bank details for your payment in USD", "Example Bank US", "Payment reference FXP-0427 please use this",
     "upload your proof of payment in your portal or send it to onboarding@futxperform.com", "Player Agreement and Terms of Service. This letter is part of your Player Agreement.",
     "8. YOUR PLACE AND NEXT STEPS", "Your place for the January 2027 window is held until Friday 27 November 2026.", "1 Secure your place", "4 Go live", "request to reopen it once", "Welcome to FUTXPERFORM.",
     "Jaden Gasking Founder and Director, FUTXPERFORM LTD"];

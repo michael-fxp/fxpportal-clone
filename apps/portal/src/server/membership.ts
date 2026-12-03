@@ -27,7 +27,7 @@ const upgradeRequest = (database: D1Database, submissionId: string) =>
 export async function partsOf(database: D1Database, plan: PlanRow) {
   if (!hasSecondPayment(plan)) return { split: false, parts: 1, paidParts: 1, next: null };
   const parts = scheduleOf(plan)?.length ?? 2;
-  // Fully paid (#186: club outreach starts once every part is recorded).
+  // Fully paid (#186: every part is recorded; stamped as `club_outreach_started_at`).
   if (plan.club_outreach_started_at) return { split: true, parts, paidParts: parts, next: null };
   const second = await secondPayment(database, plan);
   if (!second) return { split: true, parts, paidParts: 1, next: null };

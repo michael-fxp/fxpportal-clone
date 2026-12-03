@@ -136,8 +136,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
     { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rate.rate} ${rate.currency}${rate.fixed ? " (fixed price)" : ""}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)}${review.ratesSource === "airwallex" ? ", Airwallex" : ""})` : ""}` : "EUR only" },
     { label: "Reference", value: review.reference, figure: true },
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
-    // Issue #186: fully paid, so the team presents the player to clubs.
-    ...(review.clubOutreachStartedAt ? [{ label: "Club outreach", value: `Club outreach started ${when(review.clubOutreachStartedAt)}` }] : []),
+    // Issue #186: the date the plan became fully paid (stored as `club_outreach_started_at`). Issue #391 (R2): outreach starts once the CV and video are approved, so the row says "Fully paid".
+    ...(review.clubOutreachStartedAt ? [{ label: "Fully paid", value: `Fully paid ${when(review.clubOutreachStartedAt)}` }] : []),
     { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})` : "Not yet" },
   ];
   const recordable = reviewer && ["proof_uploaded", "card_link_sent"].includes(review.status);

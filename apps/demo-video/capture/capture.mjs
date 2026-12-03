@@ -590,7 +590,7 @@ try {
     await wait("step 1", async () => { await p.goto(`${B}/player/home?step=onboarding`); await settle(p, 1000); await p.getByText(`You're in, ${FIRST}`).first().waitFor(); });
     await hover(p, p.getByText(`You're in, ${FIRST}`).first(), "You're in screen", 1700);
     await hover(p, p.getByRole("heading", { name: "Your next 2 business days" }), "Next 2 business days", 1500);
-    await hover(p, p.getByText("Club outreach started").first(), "Club outreach", 1200).catch(() => {});
+    await hover(p, p.getByText("Next: your CV and highlight video").first(), "Fully paid", 1200).catch(() => {});
     await toTop(p);
     await click(p, p.locator(".ds-contacts-card .ds-progress-disclosure__toggle").first(), "Contacts card");
     await pause(450);

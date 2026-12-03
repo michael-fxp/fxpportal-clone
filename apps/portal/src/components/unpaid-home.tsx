@@ -18,7 +18,8 @@ export const PAY_HREF = "/player/home?step=onboarding";
 export const PAY_LABEL = "Complete your payment";
 export const LOCKED_TITLE = "Unlocks when your payment lands";
 export const APPLY_TITLE = "Complete your payment to apply";
-export const CV_LOCKED = "Goes live to clubs when your payment lands";
+/** Issue #391 (R2 §6.2): clubs see the CV once the CV and the video are approved, not at payment. */
+export const CV_LOCKED = "Goes live to clubs once your CV and video are approved";
 
 /** Issue #234: the unpaid Home's main button and the modal's pay button (the pack's wording). `PAY_LABEL` stays for the other payment screens. */
 export const SECURE_LABEL = "Secure my spot";
@@ -26,7 +27,7 @@ export const SPOT_HELD_TITLE = "Spot held";
 export const VIDEO_TITLE = "A message from Jay";
 /** Issue #362: the four cards of "What is waiting for you", in order. A card with nothing real to show is left out: no card ever says "None yet". */
 export const WAITING_TITLE = "What is waiting for you";
-export const CV_CARD = { title: "CV & Highlights Reel", about: "Your FXP CV and highlights reel, made with the team and sent to clubs once your payment lands." } as const;
+export const CV_CARD = { title: "CV & Highlights Reel", about: "Your FXP CV and highlights reel, made with the team and sent to clubs once both are approved." } as const;
 export const OPPORTUNITIES_CARD = "Opportunities";
 export const LIKE_YOU_CARD = { title: "Players like you", line: "FXP players on your route or at your level. Tap to watch." } as const;
 export const PATHWAY_CARD = "Your pathway";
