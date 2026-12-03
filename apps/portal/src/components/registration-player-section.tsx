@@ -116,7 +116,7 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
           <Dropdown name="country" options={COUNTRIES} placeholder="Choose a country" value={setup.country} onChange={value => onSetup({ country: value })} />
         </FormField>
         <FormField label="Date of birth" required error={err("dateOfBirth")} help="Under 18: a parent pays.">
-          <DatePicker name="dateOfBirth" value={setup.dateOfBirth} max={today} placeholder="Full date of birth" onChange={value => onSetup({ dateOfBirth: value })} />
+          <DatePicker name="dateOfBirth" value={setup.dateOfBirth} max={today} yearMenus placeholder="Full date of birth" onChange={value => onSetup({ dateOfBirth: value })} />
         </FormField>
         {text("nationality", "Nationality", "For example American", 80)}
         <CountryPicker id="passports" name="passports" label="Passports" options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={codesOf(setup.passports)} error={err("passports")}

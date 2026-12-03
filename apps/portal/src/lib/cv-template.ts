@@ -1,4 +1,4 @@
-import type { CvAnswers } from "./cv-answers";
+import type { CvAnswers, CvLanguageLevel } from "./cv-answers";
 import { generatorDate } from "./cv-answers";
 import { safeUrl } from "./players";
 
@@ -29,7 +29,8 @@ export type FxpCvTemplateData = {
   foot: string;
   stats: FxpCvStats;
   clubs: { name: string; country: string; years: string }[];
-  languages: { name: string; level: number | null }[];
+  /** Issue #365: the level by name (Basic, Conversational, Fluent, Native). */
+  languages: { name: string; level: CvLanguageLevel | null }[];
   achievementTitle: string;
   achievements: string[];
   aboutMe: string;

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DatePicker, MoneyInput, cleanAmount, currencySymbol, formatIsoDate, localIsoDate, parseIsoDate } from "../src";
+import { DatePicker, MoneyInput, cleanAmount, currencySymbol, fieldIsoDate, formatIsoDate, localIsoDate, parseIsoDate } from "../src";
 
 const noop = () => {};
 
@@ -38,11 +38,11 @@ test("amount helpers: symbols by code, typing kept to one point and two decimals
   assert.equal(cleanAmount("abc"), "");
 });
 
-test("DatePicker: a field button with the calendar icon and the date, a hidden input carries the value", () => {
+test("DatePicker: a field button with the calendar icon and the date as DD/MM/YYYY, a hidden input carries the ISO value", () => {
   const html = renderToStaticMarkup(createElement(DatePicker, { id: "paid", name: "paymentDate", value: "2026-11-18", onChange: noop, max: "2026-11-19" }));
   assert.match(html, /<button id="paid" type="button" class="field ds-date-picker" aria-haspopup="dialog" aria-expanded="false"/);
   assert.match(html, /<svg[^>]*class="ds-date-picker__icon"/);
-  assert.match(html, /<span class="ds-date-picker__value">November 18, 2026<\/span>/);
+  assert.match(html, /<span class="ds-date-picker__value">18\/11\/2026<\/span>/);
   assert.match(html, /<input type="hidden" name="paymentDate" value="2026-11-18"\/>/);
   const empty = renderToStaticMarkup(createElement(DatePicker, { value: "", onChange: noop, placeholder: "Pick a date" }));
   assert.match(empty, /class="ds-date-picker__value is-placeholder">Pick a date</);
@@ -53,6 +53,10 @@ test("date helpers: local YYYY-MM-DD both ways, impossible dates refused", () =>
   assert.equal(parseIsoDate("2026-02-30"), undefined);
   assert.equal(parseIsoDate("2026-11-18")?.getDate(), 18);
   assert.equal(formatIsoDate("bad"), "");
+  // Issue #365: a date field shows DD/MM/YYYY whatever the locale; running text keeps the long form.
+  assert.equal(fieldIsoDate("2026-01-05"), "05/01/2026");
+  assert.equal(fieldIsoDate("2026-02-30"), "");
+  assert.equal(formatIsoDate("2026-11-18"), "November 18, 2026");
 });
 
 test("the money and date styles use theme tokens only", () => {

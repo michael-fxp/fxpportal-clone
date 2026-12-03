@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardHeader, CardNotices, ConfirmModal, DataTable, Divider, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardHeader, CardNotices, ConfirmModal, DataTable, DatePicker, Divider, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
 import type { ReceiptLine, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { longDay } from "@/lib/dates";
@@ -225,7 +225,8 @@ function AddPaymentDialog({ detail, busy, error, onClose, onSave }: { detail: Pa
     <Modal open onClose={() => { if (!busy) onClose(); }} title="Add payment" description="This entry is unverified until an admin verifies it. It does not reduce the remaining balance yet.">
       <form className="fxp-stack" noValidate onSubmit={event => { event.preventDefault(); if (!busy) submit(); }}>
         <FormField label="Amount" help={`In ${detail.currency}, up to ${limit}.`}><Input inputMode="decimal" autoComplete="off" value={amount} disabled={busy} onChange={event => setAmount(event.target.value)} /></FormField>
-        <FormField label="Date paid"><Input type="date" max={detail.today} value={paidOn} disabled={busy} onChange={event => setPaidOn(event.target.value)} /></FormField>
+        {/* Issue #365: DD/MM/YYYY in every locale (the design-system date picker); the value stays YYYY-MM-DD. */}
+        <FormField label="Date paid"><DatePicker name="paidOn" max={detail.today} value={paidOn} disabled={busy} placeholder="Pick the date" onChange={setPaidOn} /></FormField>
         <FormField label="Receipt or reference note"><TextareaField bare rows={3} maxLength={NOTE_MAX} value={note} disabled={busy} onChange={event => setNote(event.target.value)} /></FormField>
         {(problem || error) && <Alert tone="error">{problem || error}</Alert>}
         <ModalFooter>
@@ -288,7 +289,7 @@ function ProposeDialog({ detail, busy, error, onClose, onSave }: { detail: Payme
         {rows.map((row, index) => (
           <div className="fxp-row" key={index}>
             <FormField label={`Installment ${index + 1} amount`}><Input inputMode="decimal" autoComplete="off" value={row.amount} disabled={busy} onChange={event => change(index, { amount: event.target.value })} /></FormField>
-            <FormField label={`Installment ${index + 1} due date`}><Input type="date" value={row.dueDate} disabled={busy} onChange={event => change(index, { dueDate: event.target.value })} /></FormField>
+            <FormField label={`Installment ${index + 1} due date`}><DatePicker name={`installment-${index + 1}-due`} value={row.dueDate} disabled={busy} placeholder="Pick the date" onChange={dueDate => change(index, { dueDate })} /></FormField>
             {rows.length > 1 && <Button type="button" variant="clear" size="small" disabled={busy} onClick={() => setRows(list => list.filter((_, at) => at !== index))}>Remove</Button>}
           </div>
         ))}

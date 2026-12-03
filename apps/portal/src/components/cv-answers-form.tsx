@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, DatePicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_PROMPT, CV_TYPE_LABEL, checkCvFile } from "@/lib/cv";
-import { CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS } from "@/lib/cv-answers";
+import { ABOUT_ME_COPY, ABOUT_ME_MAX, ABOUT_ME_STORED_MAX, CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS } from "@/lib/cv-answers";
+import type { CvLanguageLevel } from "@/lib/cv-answers";
 import type { CvAnswers } from "@/lib/cv-answers";
 import { CV_IMPORT_LABEL, applyCvFacts, cvStillNeeded } from "@/lib/cv-import";
 import type { CvFacts, CvImportField } from "@/lib/cv-import";
@@ -11,6 +12,7 @@ import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_HELP, POSITION
 import { failureMessage } from "@/lib/http";
 import { MAX_IMAGE_BYTES, PHOTO_ACCEPT, PHOTO_TYPE_LABEL } from "@/lib/video-files";
 
+const todayIso = () => new Date().toISOString().slice(0, 10);
 /** Autosave waits this long after the last keystroke. */
 export const AUTOSAVE_MS = 800;
 type Loaded = { answers: CvAnswers; revision: number; editable: boolean };
@@ -253,8 +255,9 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
           )}
         </>)}
         {section("Personal details", <div className="wizard-grid">
+          {/* Issue #365: DD/MM/YYYY in every locale, with month and year menus; the value stays YYYY-MM-DD. */}
           <FormField label="Date of birth" required error={err("personal.dob")}>
-            <Input name="personal.dob" type="date" value={value.personal.dob} disabled={locked} onChange={event => setPersonal("dob", event.target.value)} />
+            <DatePicker name="personal.dob" value={value.personal.dob} max={todayIso()} yearMenus disabled={locked} placeholder="Pick your date of birth" onChange={next => setPersonal("dob", next)} />
           </FormField>
           {text("Place of birth", "personal.pob", value.personal.pob, next => setPersonal("pob", next), { required: true, max: 120 })}
           <CountryPicker id="cv-passport" label="Passports" required options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={passports.codes} unrecognised={passports.unknown}
@@ -291,7 +294,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
           {value.clubs.length < CV_LIMITS.clubs && <Button type="button" variant="secondary" size="small" icon="plus" disabled={locked} onClick={() => change(current => ({ ...current, clubs: [...current.clubs, { name: "", country: "", years: "" }] }), "clubs")}>Add a club</Button>}
         </>, `${value.clubs.length} of ${CV_LIMITS.clubs}`)}
         {section("Languages", <>
-          <p className="muted">Level 1 is basic, level 5 is fluent or native. Add up to {CV_LIMITS.languages}.</p>
+          <p className="muted">Basic, Conversational, Fluent or Native. Add up to {CV_LIMITS.languages}.</p>
           {listError("languages")}
           {value.languages.map((language, index) => (
             <fieldset key={index} className="cv-form__row">
@@ -299,7 +302,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
               <div className="wizard-grid">
                 {text("Language", `languages.${index}.name`, language.name, next => setRow("languages", index, "name", next), { required: true, max: 24 })}
                 <FormField label="Level" required error={err(`languages.${index}.level`)}>
-                  <Dropdown name={`languages.${index}.level`} options={CV_LANGUAGE_LEVELS.map(level => ({ value: String(level), label: `Level ${level}` }))} value={language.level === null ? "" : String(language.level)} disabled={locked} placeholder="Choose a level" menuClassName="ds-player-menu" onChange={next => setRow("languages", index, "level", next ? Number(next) : null)} />
+                  <Dropdown name={`languages.${index}.level`} options={CV_LANGUAGE_LEVELS.map(level => ({ value: level, label: level }))} value={language.level ?? ""} disabled={locked} placeholder="Choose a level" menuClassName="ds-player-menu" onChange={next => setRow("languages", index, "level", (next || null) as CvLanguageLevel | null)} />
                 </FormField>
               </div>
               {value.languages.length > 1 && remove("languages", index, "Remove language")}
@@ -333,9 +336,13 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
           {value.references.length < CV_LIMITS.references && <Button type="button" variant="secondary" size="small" icon="plus" disabled={locked} onClick={() => change(current => ({ ...current, references: [...current.references, { name: "", role: "", phone: "", email: "" }] }))}>Add a reference</Button>}
         </>, "Optional")}
         {section("About me", (
-          <FormField label="About me" markOptional error={err("aboutMe")} help="A few lines about you as a player. The team writes your CV profile from this.">
-            <TextareaField name="aboutMe" value={value.aboutMe} maxLength={3000} rows={5} disabled={locked} onChange={event => set("aboutMe", event.target.value)} />
-          </FormField>
+          // Issue #365 (R2 §6.3): required, 200 to 400 characters, with a live count. An older, longer answer loads as it is; Send to team asks for it shorter.
+          <>
+            <p className="cv-card__text">{ABOUT_ME_COPY.prompt}</p>
+            <FormField label="About me" required error={err("aboutMe")} help={`${ABOUT_ME_COPY.hint} 200 to ${ABOUT_ME_MAX} characters. The team writes your CV profile from this.`}>
+              <TextareaField name="aboutMe" value={value.aboutMe} softMax={ABOUT_ME_MAX} maxLength={ABOUT_ME_STORED_MAX} rows={5} disabled={locked} placeholder={ABOUT_ME_COPY.placeholder} onChange={event => set("aboutMe", event.target.value)} />
+            </FormField>
+          </>
         ))}
       </Accordion>
       {loaded.editable && (

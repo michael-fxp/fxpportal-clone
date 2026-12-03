@@ -213,10 +213,10 @@ test("items 8 and 9: the Payments to check tab, and closer tabs, labels and mone
   } finally { await proxy.dispose(); }
 });
 
-test("item 10: Steps 1 to 5 for a new-flow player at Proof uploaded: five open tasks, stored with the time; the old steps stay for everyone else", async () => {
-  const pure = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { details: null, rules: null } });
-  // UI refresh: Payment stays step 1 (done) inside the portal, then the five tasks. Issue #179: the welcome video is always done (no "I watched" button).
-  assert.deepEqual(pure.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "done"], ["details", "action"], ["rules", "action"], ["cv", "action"], ["video", "action"]]);
+test("item 10: the work steps for a new-flow player at Proof uploaded, stored with the time; the old steps stay for everyone else", async () => {
+  const pure = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { details: null } });
+  // UI refresh: Payment stays step 1 (done) inside the portal, then the work steps. Issue #179: the welcome video is always done (no "I watched" button). Issue #365: no Rules step.
+  assert.deepEqual(pure.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "done"], ["details", "action"], ["cv", "action"], ["video", "action"]]);
   assert.equal(onboardingPhase("proof_uploaded"), "done", "never waiting"); assert.equal(onboardingPhase("funds_received"), "done");
   assert.deepEqual(wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null }).map(step => step.phase).slice(0, 3), ["done", "action", "action"], "without tasks, CV and footage are still open");
   assert.equal(playerWizardSteps({ journey: { onboarding: "approved", video: null }, cv: null, player: {} })[0].id, "onboarding", "the old flow keeps its steps");
@@ -231,6 +231,7 @@ test("item 10: Steps 1 to 5 for a new-flow player at Proof uploaded: five open t
     assert.equal(before?.confirm.find(row => row.label === "Email")?.value, "pay-proof-uploaded@example.test");
 
     const post = (body: unknown, user = ready) => completePlayerTask(jsonRequest("/api/player/tasks", body), deps, user);
+    // Issue #365: no step asks for the rules any more, but the API still accepts (and stores once, with evidence) a rules tick sent by an older page.
     assert.equal((await post({ task: "rules", version: RULES_VERSION, ticked: PLAYER_RULES.slice(1).map(rule => rule.id) })).status, 400, "every rule must be ticked");
     assert.equal((await post({ task: "confirm_details" }, player("awaiting_payment"))).status, 409);
     assert.equal((await post({ task: "welcome_video" })).status, 400, "issue #179: the welcome video is no task");

@@ -94,15 +94,17 @@ async function withPortal(run: (portal: { database: D1Database; files: R2Bucket 
   try { await run({ database, files }); } finally { global[CONTEXT] = previous; await proxy.dispose(); }
 }
 
+/** Issue #365: About me must be 200 to 400 characters to send. */
+const ABOUT = "Strong in the air. Left-footed centre back who wins the first ball, steps into midfield with the ball and organises the back line. Comfortable in a back three or four. Looking for regular senior minutes at semi pro level in Europe.";
 /** Loads the draft, applies `change`, saves it at the loaded revision, and answers the save. */
 async function edit(cookie: string, change: (answers: CvAnswers) => CvAnswers) {
   const loaded = await (await loadAnswers(get("/api/player/cv/answers", cookie))).json() as { answers: CvAnswers; revision: number };
   return saveAnswers(json("PUT", "/api/player/cv/answers", cookie, { answers: change(loaded.answers), revision: loaded.revision }));
 }
 const complete = (photoFileId: string) => (answers: CvAnswers): CvAnswers => ({
-  ...answers, position: "CB", aboutMe: "Strong in the air.", photoFileId,
+  ...answers, position: "CB", aboutMe: ABOUT, photoFileId,
   personal: { ...answers.personal, pob: "Manila", passport: "Philippines", height: "182 cm", foot: "Right" },
-  clubs: [{ name: "FC One", country: "Philippines", years: "2022 to 2024" }], languages: [{ name: "English", level: 5 }],
+  clubs: [{ name: "FC One", country: "Philippines", years: "2022 to 2024" }], languages: [{ name: "English", level: "Native" }],
 });
 const revisionOf = async (cookie: string) => ((await (await loadAnswers(get("/api/player/cv/answers", cookie))).json()) as { revision: number }).revision;
 const submit = async (cookie: string) => submitAnswers(json("POST", "/api/player/cv/answers/submit", cookie, { revision: await revisionOf(cookie) }));
@@ -196,7 +198,7 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     assert.equal(redeemed.headers.get("cache-control"), "no-store"); assert.equal(redeemed.headers.get("access-control-allow-origin"), SHOP);
     const payload = await redeemed.json() as { data: { personal: { dob: string; weight: string }; summary: string }; aboutMe: string; missing: string[]; photo: string };
     assert.equal(payload.data.personal.dob, "14/03/2008"); assert.equal(payload.data.personal.weight, ""); assert.equal(payload.data.summary, "");
-    assert.deepEqual(payload.missing, ["summary"]); assert.equal(payload.aboutMe, "Strong in the air.");
+    assert.deepEqual(payload.missing, ["summary"]); assert.equal(payload.aboutMe, ABOUT);
     assert.ok(payload.photo.startsWith(`${ORIGIN}/api/cv-generator/photo/`) && !payload.photo.includes(token) && !payload.photo.includes("c-ann"), "no token or contact in the photo URL");
     assert.equal((await generatorData(generator({ token }))).status, 401, "single use");
     const photoUrl = new URL(payload.photo), photoIdParam = photoUrl.pathname.split("/").pop()!;

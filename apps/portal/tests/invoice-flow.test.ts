@@ -115,13 +115,13 @@ test("the compulsory screen (UI): the title, every field and the exact tick; no 
   assert.ok(html.includes('value="Pat Payer"') && html.includes('value="pat@example.test"'), "name and email prefilled");
   assert.doesNotMatch(html, /type="checkbox"[^>]*checked/, "the tick is never prefilled");
   assert.doesNotMatch(html, />(Skip|Close|Later|Cancel)</i, "no way past it");
-  // Details sent before the funds: the two tasks open (the welcome video is done on its own, issue #179), CV information and Footage stay locked with their notice.
-  const steps = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { details: null, rules: null, workOpen: false } });
-  assert.deepEqual(steps.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "done"], ["details", "action"], ["rules", "action"], ["cv", "locked"], ["video", "locked"]]);
-  assert.deepEqual(steps.slice(4).map(step => step.state), ["locked", "locked"]);
+  // Details sent before the funds: Confirm your details open (the welcome video is done on its own, issue #179; no Rules step, issue #365), CV information and Footage stay locked with their notice.
+  const steps = wizardSteps({ onboarding: "proof_uploaded", cv: null, video: null, tasks: { details: null, workOpen: false } });
+  assert.deepEqual(steps.map(step => [step.id, step.phase]), [["onboarding", "done"], ["welcome", "done"], ["details", "action"], ["cv", "locked"], ["video", "locked"]]);
+  assert.deepEqual(steps.slice(3).map(step => step.state), ["locked", "locked"]);
   assert.match(renderToStaticMarkup(createElement(PlayerWizardView, { steps, selected: "cv", onSelect: () => undefined })), /This step opens once we confirm your payment\./);
-  const open = wizardSteps({ onboarding: "funds_received", cv: null, video: null, tasks: { details: null, rules: null, workOpen: true } });
-  assert.deepEqual(open.slice(4).map(step => step.phase), ["action", "action"]);
+  const open = wizardSteps({ onboarding: "funds_received", cv: null, video: null, tasks: { details: null, workOpen: true } });
+  assert.deepEqual(open.slice(3).map(step => step.phase), ["action", "action"]);
 });
 
 test("unlock, funds then details: the gate cannot be skipped (UI redirect and every API); the invoice waits for the details, then is issued, stored and emailed", async () => {

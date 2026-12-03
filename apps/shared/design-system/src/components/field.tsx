@@ -33,15 +33,23 @@ type TextareaFieldProps = TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: 
   state?: FieldState; invalid?: boolean; counter?: boolean;
   /** One bordered textarea with the counter right-aligned below it, instead of the `.field` box around both. */
   bare?: boolean;
+  /**
+   * A target length that does not block typing (issue #365, About me): the counter reads "n / softMax" over the trimmed text, as a server counts it, and turns to the error
+   * colour above it. `maxLength` may still set the hard limit.
+   */
+  softMax?: number;
 };
 
-/** Boxed textarea with a live character counter when `maxLength` is set. */
-export function TextareaField({ state = "default", invalid, counter = true, bare = false, maxLength, className, onChange, defaultValue, ...props }: TextareaFieldProps) {
-  const [typed, setTyped] = useState(String(props.value ?? defaultValue ?? "").length);
+/** Boxed textarea with a live character counter when `maxLength` (or `softMax`) is set. */
+export function TextareaField({ state = "default", invalid, counter = true, bare = false, maxLength, softMax, className, onChange, defaultValue, ...props }: TextareaFieldProps) {
+  const [typed, setTyped] = useState(String(props.value ?? defaultValue ?? ""));
   // A controlled value can change without typing (a suggestion chip, say), so the counter follows it.
-  const length = props.value !== undefined ? String(props.value).length : typed;
-  const count = counter && maxLength !== undefined && <span className="counter">{length}/{maxLength}</span>;
-  const textarea = (boxClass?: string) => <textarea className={boxClass} rows={1} maxLength={maxLength} defaultValue={defaultValue} aria-invalid={invalid || undefined} {...props} onChange={event => { setTyped(event.target.value.length); onChange?.(event); }} />;
+  const text = props.value !== undefined ? String(props.value) : typed, length = text.length;
+  const soft = softMax !== undefined ? text.trim().length : 0;
+  const count = counter && (softMax !== undefined
+    ? <span className={cx("counter", soft > softMax && "is-over")}>{soft} / {softMax}</span>
+    : maxLength !== undefined && <span className="counter">{length}/{maxLength}</span>);
+  const textarea = (boxClass?: string) => <textarea className={boxClass} rows={1} maxLength={maxLength} defaultValue={defaultValue} aria-invalid={invalid || undefined} {...props} onChange={event => { setTyped(event.target.value); onChange?.(event); }} />;
   if (bare) {
     return (
       <div className={cx("textarea-bare", className)}>

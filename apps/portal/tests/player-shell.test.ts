@@ -85,10 +85,11 @@ test("every date on player screens is DD/MM/YYYY", () => {
 
 test("one main action per step, pinned to the bottom on a phone", () => {
   const wizard = source("../src/components/player-wizard.tsx");
-  // Issue #179: the welcome video has no "I watched" button.
-  for (const label of ["My details are correct", "I accept the rules"]) assert.ok(wizard.includes(`${label}</Button></PrimaryAction>`), label);
+  // Issue #179: the welcome video has no "I watched" button. Issue #365: no Rules step, so no "I accept the rules".
+  assert.ok(wizard.includes("My details are correct</Button></PrimaryAction>"));
   assert.ok(!wizard.includes("I watched the welcome video"));
-  assert.equal(wizard.split("<PrimaryAction><Button").length - 1, 2);
+  assert.ok(!wizard.includes("I accept the rules"));
+  assert.equal(wizard.split("<PrimaryAction><Button").length - 1, 1);
 });
 
 test("uploads open the camera roll and files directly: no capture attribute forces the camera", () => {

@@ -34,7 +34,7 @@ export function CvAnswersPanel({ answers, latestNote, generated }: { answers: Cv
       <h3 className="cv-answers__title">Club history</h3>
       {answers.clubs.length ? <ol className="cv-answers__list">{answers.clubs.map((club, index) => <li key={index}>{club.name}, {club.country}, {club.years}</li>)}</ol> : <p className="muted">Not given</p>}
       <h3 className="cv-answers__title">Languages</h3>
-      {answers.languages.length ? <ul className="cv-answers__list">{answers.languages.map((language, index) => <li key={index}>{language.name}{language.level ? `, level ${language.level}` : ""}</li>)}</ul> : <p className="muted">Not given</p>}
+      {answers.languages.length ? <ul className="cv-answers__list">{answers.languages.map((language, index) => <li key={index}>{language.name}{language.level ? `, ${language.level}` : ""}</li>)}</ul> : <p className="muted">Not given</p>}
       <h3 className="cv-answers__title">Achievements</h3>
       {answers.achievements.length ? <>{answers.achievementTitle && <p className="cv-card__text">{answers.achievementTitle}</p>}<ul className="cv-answers__list">{answers.achievements.map((item, index) => <li key={index}>{item}</li>)}</ul></> : <p className="muted">Not given</p>}
       <h3 className="cv-answers__title">References</h3>
