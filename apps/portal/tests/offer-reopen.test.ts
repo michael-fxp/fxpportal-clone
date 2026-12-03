@@ -79,20 +79,15 @@ test("a request reopens the offer on the first job run 25 minutes later, not bef
     const offered = await w.markup();
     assert.match(offered, /Offer expired/); assert.match(offered, /Your offer expired on 25\/11\/2026/); assert.match(offered, /<s>€[\d,.]+<\/s>/, "the price struck through");
     assert.match(offered, /Request to reopen/); assert.doesNotMatch(offered, /Offer ends in/);
-    // Issue #309 (mockup frame 03): the "If reopened" panel and its line, no countdown; "Speak to the team" is hidden with no SUPPORT_WHATSAPP and no Messages (this flow has neither).
+    // Issue #309 (mockup frame 03): the "If reopened" panel and its line, no countdown. Issue #364: "Speak to the team" is the onboarding email (the player has not paid), never WhatsApp.
     assert.ok(offered.includes(`<span class="ds-result__terms-label">${REOPEN_TERMS.label}</span><strong class="ds-result__terms-value">${REOPEN_TERMS.value}</strong>`), "the If reopened panel");
     assert.ok(offered.includes(`<p class="ds-result__terms-note">${REOPEN_TERMS.note}</p>`));
     assert.doesNotMatch(offered, /ds-flip|role="timer"/, "no countdown on Released");
-    assert.doesNotMatch(offered, new RegExp(SPEAK_TO_TEAM), "no support contact and no Messages: no Speak to the team");
-    const screen = (await paymentScreen(w.flow, w.player))!;
-    const withWhatsapp = renderToStaticMarkup(createElement(PaymentScreenView, { screen: { ...screen, help: { ...screen.help, whatsappUrl: "https://wa.me/447700900000" } }, embedded: true }));
-    assert.match(withWhatsapp, /Request to reopen<\/button><\/div><a class="btn btn-secondary" href="https:\/\/wa\.me\/447700900000" target="_blank" rel="noopener noreferrer">Speak to the team<\/a><\/div>/, "outlined, under Request to reopen, to the support WhatsApp");
-    assert.equal((withWhatsapp.match(/class="btn btn-primary/g) ?? []).length, 1, "Request to reopen stays the one primary");
-    const withMessages = renderToStaticMarkup(createElement(PaymentScreenView, { screen, embedded: true, canMessage: true }));
-    assert.match(withMessages, /<a class="btn btn-secondary" href="\/player\/messages">Speak to the team<\/a>/, "no WhatsApp: the player's Messages");
-    assert.equal(speakToTeamHref("https://wa.me/1", true), "https://wa.me/1", "WhatsApp first");
-    assert.equal(speakToTeamHref(null, true), "/player/messages");
-    assert.equal(speakToTeamHref(null, false), null);
+    assert.match(offered, new RegExp(`Request to reopen</button></div><a class="btn btn-secondary" href="mailto:onboarding@futxperform\\.com">${SPEAK_TO_TEAM}</a></div>`), "outlined, under Request to reopen, to the onboarding email");
+    assert.equal((offered.match(/class="btn btn-primary/g) ?? []).length, 1, "Request to reopen stays the one primary");
+    assert.doesNotMatch(offered, /wa\.me|whatsapp/i, "no WhatsApp");
+    assert.equal(speakToTeamHref(false), "mailto:onboarding@futxperform.com", "before funds are confirmed: the onboarding email");
+    assert.equal(speakToTeamHref(true), "/player/messages", "after: portal Messages");
 
     const asked = await w.ask();
     assert.equal(asked.status, 200);

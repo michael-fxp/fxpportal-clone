@@ -20,8 +20,8 @@ export type PaymentWizardProps = {
   /** Issue #180: every currency the player can pay in, with its amounts at the locked rate (worked out on the server). `primary` is the offer currency. */
   accounts: readonly BankAccountBlock[];
   canUpload: boolean; notice?: ReactNode;
-  /** Issue #180: the Terms of Service page, the Revolut tag and the WhatsApp "Message us" link (null: hidden). */
-  termsPath: string; revolutTag: string; whatsappUrl: string | null;
+  /** Issue #180: the Terms of Service page and the Revolut tag. */
+  termsPath: string; revolutTag: string;
   /**
    * Issue #178: on a 2-payment split, "I paid in full" against the full-price quote; null when not offered. `amounts`: the full price in each currency the player can pay in, at the
    * locked rate (issue #180), so the tick names the full amount in the chosen currency.
@@ -150,7 +150,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
             <button type="button" className="link" aria-expanded={dueHelp} onClick={() => setDueHelp(!dueHelp)}>Need a different date?</button>
             {dueHelp && <p className="muted">Choose the closest date you can for now. Once we confirm your first payment, you can ask us for a different date from your payment screen.</p>}
           </div>}
-          <TroublePanel onOtherCurrency={otherCurrency} canSwitch={accounts.length > 1} whatsappUrl={props.whatsappUrl} />
+          <TroublePanel onOtherCurrency={otherCurrency} canSwitch={accounts.length > 1} />
           <RevolutCard tag={props.revolutTag} amount={amount} reference={props.reference} />
           <UploadDropzone id="proof" label="Proof of payment *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
             prompt="Drag your proof here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={file ? [file] : []} onChange={files => void choose(files)} error={fileError} />

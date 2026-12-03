@@ -8,6 +8,7 @@ import { PlanChangeRequestButton } from "./plan-change-request";
 import { YoureInView } from "./youre-in";
 import { PRIVACY_COPY, PRIVACY_PATH, PRIVACY_TITLE } from "@/lib/privacy";
 import { PLAYER_MESSAGES_HREF } from "@/lib/messages";
+import { EMAIL_SUPPORT_ADDRESS } from "@/lib/email-layout";
 
 /**
  * The player's payment page at /player/payment (plan 0108): "Complete your payment": the stepper in a card at the top, the title inside the step card and the offer expiry below it (owner, 19 Nov);
@@ -24,11 +25,13 @@ export const REOPEN_TERMS = { label: "If reopened", value: "Same price, 24 hours
 export const SPEAK_TO_TEAM = "Speak to the team";
 
 /**
- * Issue #309: where "Speak to the team" goes: the support WhatsApp (SUPPORT_WHATSAPP, as its wa.me link), else the player's Messages when they can use it, else nowhere (no button).
+ * Issue #309: where "Speak to the team" goes. Issue #364: no chat app link. Before funds are confirmed, the onboarding email (a mailto: link); after, the player's portal Messages.
  */
-export function speakToTeamHref(whatsappUrl: string | null | undefined, canMessage: boolean): string | null {
-  return whatsappUrl || (canMessage ? PLAYER_MESSAGES_HREF : null);
+export function speakToTeamHref(fundsConfirmed: boolean): string {
+  return fundsConfirmed ? PLAYER_MESSAGES_HREF : `mailto:${EMAIL_SUPPORT_ADDRESS}`;
 }
+/** Issue #364 (R2 §6.2): the box once the plan is fully paid, word for word, in place of "Club outreach started". */
+export const NEXT_CV_AND_VIDEO = "Next: your CV and highlight video. Once both are approved, we start presenting you to clubs.";
 
 /**
  * Issue #185: an expired unpaid offer. The price struck through, the day it ended and the one "Request to reopen"; after the request the pending message (no button, no countdown);
@@ -40,9 +43,7 @@ function ExpiredOffer({ screen, speakHref }: { screen: Screen; speakHref: string
   const action = screen.reopen === "available" ? <ReopenRequestButton />
     : screen.reopen === "requested" ? <Alert tone="info">{REOPEN_PENDING_TEXT}</Alert>
     : <Alert tone="warning">Your offer was already reopened once. Speak with your closer for a new offer.</Alert>;
-  const speak = speakHref && (speakHref.startsWith("/")
-    ? <a className={buttonClass({ variant: "secondary" })} href={speakHref}>{SPEAK_TO_TEAM}</a>
-    : <a className={buttonClass({ variant: "secondary" })} href={speakHref} target="_blank" rel="noopener noreferrer">{SPEAK_TO_TEAM}</a>);
+  const speak = speakHref && <a className={buttonClass({ variant: "secondary" })} href={speakHref}>{SPEAK_TO_TEAM}</a>;
   return <PaymentResult align="start" icon="lock-simple" tone="expired" title="Offer expired" line={`Your offer expired on ${screen.expiredOn}`}
     details={[{ label: "Price", value: <s>{screen.price}</s> }, { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` }]}
     terms={screen.reopen === "used" ? undefined : REOPEN_TERMS} action={<>{action}{speak}</>} />;
@@ -59,8 +60,7 @@ function SecondDateRequest({ second }: { second: NonNullable<Screen["second"]> }
   </>;
 }
 
-export function PaymentScreenView({ screen, playerName, embedded = false, canMessage = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean;
-  /** Issue #309: the player can open Messages (the Released "Speak to the team" falls back to it when SUPPORT_WHATSAPP is unset). */ canMessage?: boolean }) {
+export function PaymentScreenView({ screen, playerName, embedded = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean }) {
   const toAccounts = (blocks: Screen["banks"]) => blocks.map(block => ({
     currency: block.currency, primary: block.primary, amounts: block.amounts,
     rows: BANK_FIELDS.map(field => ({ label: field.label, value: block.details[field.key] ?? "" })),
@@ -79,7 +79,7 @@ export function PaymentScreenView({ screen, playerName, embedded = false, canMes
   return (
     <div className="admin-grid">
       {!wizard && !verifying && !card && !paid && !screen.reopen && <h1 className="ds-display">{title}</h1>}
-      {screen.reopen && <ExpiredOffer screen={screen} speakHref={speakToTeamHref(screen.help.whatsappUrl, canMessage)} />}
+      {screen.reopen && <ExpiredOffer screen={screen} speakHref={speakToTeamHref(paid)} />}
       {verifying && !screen.canUpload || screen.reopen ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended {screen.timed ? "at" : "on"} {screen.expiresText}. Contact your closer for a new offer.</Alert>
         : !wizard && !paid && !card && !verifying && offerOpen}
       {verifying && (
@@ -111,8 +111,8 @@ export function PaymentScreenView({ screen, playerName, embedded = false, canMes
       )}
       {/* Issue #181: "You're in" with the player's name, the next 2 business days and the receipt. */}
       {paid && <YoureInView screen={screen} playerName={playerName} embedded={embedded} />}
-      {/* Issue #186: the plan is fully paid, so the team starts presenting the player to clubs. */}
-      {paid && screen.clubOutreachStartedAt && <Alert tone="success" title="Club outreach started">Your payment is complete. Our team has started presenting you to clubs.</Alert>}
+      {/* Issue #186: the plan is fully paid. Issue #364: what comes next (the CV and the video), not "Club outreach started". */}
+      {paid && screen.clubOutreachStartedAt && <Alert tone="success">{NEXT_CV_AND_VIDEO}</Alert>}
       {paid && screen.second && (
         <Card className="pay-card">
           <h2 className="section-title">{screen.second.title}</h2>
@@ -147,7 +147,7 @@ export function PaymentScreenView({ screen, playerName, embedded = false, canMes
         <PaymentWizard title={title} after={offerOpen} price={screen.price} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
           payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"} secondPick={screen.secondPick}
           reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} payInFull={screen.payInFull}
-          termsPath={screen.termsPath} revolutTag={screen.help.revolutTag} whatsappUrl={screen.help.whatsappUrl}
+          termsPath={screen.termsPath} revolutTag={screen.help.revolutTag}
           planChange={<PlanChangeRequestButton request={screen.planChangeRequest} />}
           notice={(screen.rejection || screen.card.declined) ? <>
             {screen.rejection && <Alert tone="error" title="We could not confirm your payment">{screen.rejection}</Alert>}

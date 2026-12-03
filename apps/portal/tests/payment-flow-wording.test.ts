@@ -55,7 +55,7 @@ const screen = (patch: Partial<PaymentScreen> = {}): PaymentScreen => ({
   banks: [{ currency: "EUR", primary: true, amounts: ["€1,250.00", "€1,250.00"], details: { accountName: "FXP", bankName: "Bank", accountNumber: "DE00", routing: "", address: "" } },
     { currency: "GBP", primary: false, amounts: ["£1,063.00", "£1,063.00"], details: { accountName: "FXP", bankName: "UK Bank", accountNumber: "12345678", routing: "", address: "" } }],
   reference: "FXP-7K2Q9M", canUpload: true, amountStillDue: null, sent: { amount: "€2,500.00", onText: "November 18, 2026" }, rejection: null,
-  card: { split: true, invoiceUrl: null, declined: null, returned: false, price: "€2,630.00", reasonLabel: "", requestedText: null }, termsPath: "/terms", help: { revolutTag: "@futxperform", whatsappUrl: null }, second: null, ...patch,
+  card: { split: true, invoiceUrl: null, declined: null, returned: false, price: "€2,630.00", reasonLabel: "", requestedText: null }, termsPath: "/terms", help: { revolutTag: "@futxperform" }, second: null, ...patch,
 });
 const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
@@ -84,7 +84,7 @@ test("issue #180: the offer currency's details, amount and reference with copy b
   assert.ok(markup.includes('aria-label="Copy Revolut tag"')); assert.match(markup, /href="revolut:\/\/"/); assert.doesNotMatch(markup, /revolut\.me|checkout/i, "no Revolut payment link or checkout");
   assert.ok(text.includes("I sent €1,250.00 with reference FXP-7K2Q9M and agree to the Terms of Service"), "the tick, verbatim, with the amount in the offer currency");
   assert.match(markup, /<a href="\/terms" target="_blank" rel="noopener noreferrer">Terms of Service<\/a>/, "the Terms as a link");
-  assert.doesNotMatch(markup, /wa\.me/, "no Message us link without SUPPORT_WHATSAPP");
+  assert.doesNotMatch(markup, /wa\.me|whatsapp/i, "issue #364: no WhatsApp on the payment screen");
   assert.deepEqual(wordingProblems(text), []);
   // One currency only: no switch.
   assert.ok(!visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ banks: screen().banks.slice(0, 1) }), playerName: "Test" }))).includes("Pay in another currency"));

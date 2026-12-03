@@ -6,8 +6,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PlayerContactsCard, PlayerShell } from "@fxp/design-system";
 import { submissionReference } from "../src/lib/onboarding";
-import { contactMessage, whatsappLink } from "../src/lib/whatsapp";
-import { playerContactRows } from "../src/components/player-portal-shell";
+import { playerContactRows, playerContactsMessage } from "../src/components/player-portal-shell";
 import { ownContacts } from "../src/server/own-contacts";
 import { addContactNote, getContactLog, recordContactTap } from "../src/server/contact-log";
 import type { ContactLogViewer } from "../src/server/contact-log";
@@ -16,13 +15,21 @@ import { openPortalDb } from "./portal-db";
 // tsx compiles the components with the classic JSX runtime, which looks up a global React (see payment-flow-wording.test.ts).
 Object.assign(globalThis, { React });
 
-/* Issue #181: the player's contacts card (closer and FXP Support on WhatsApp, with the reference prefilled) and the contact log that admins and the closer share. */
-const ORIGIN = "https://portal.test", AT = "2026-11-20T09:00:00.000Z", SUPPORT = "+44 7700 900123";
+/* Issue #181: the player's contacts card and the contact log that admins and the closer share. Issue #364: the card by payment state, by email, never WhatsApp. */
+const ORIGIN = "https://portal.test", AT = "2026-11-20T09:00:00.000Z";
 const PLAYER = { id: "player-1", role: "player", name: "Alex Player", status: "active", mustChangePassword: false };
 const ADMIN: ContactLogViewer = { id: "admin-1", role: "admin", status: "active", mustChangePassword: false };
 const CLOSER: ContactLogViewer = { id: "closer-1", role: "closer", status: "active", mustChangePassword: false };
 const OTHER_CLOSER: ContactLogViewer = { id: "closer-2", role: "closer", status: "active", mustChangePassword: false };
-const text = (href: string | null | undefined) => new URL(href!).searchParams.get("text") ?? "";
+const mailBody = (href: string | null | undefined) => new URLSearchParams(href!.split("?")[1]).get("body") ?? "";
+const AFTER_FUNDS = "Questions or problems with the portal? Email onboarding@futxperform.com.";
+const card = (contacts: Awaited<ReturnType<typeof ownContacts>>) => renderToStaticMarkup(h(PlayerContactsCard, { contacts: playerContactRows(contacts), message: playerContactsMessage(contacts), defaultOpen: true }));
+async function addPlan(database: D1Database, fundsReceivedAt: string | null) {
+  await database.prepare(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, offer_expires_on, country,
+    settlement_currency, payer_name, payer_email, payer_whatsapp, created_at, updated_at, funds_received_at) VALUES ('sub-1', 'CODE01', 'FXP-7K2Q9M', 'one_window', '[]', 'full', 1, 1, 0, '2026-12-31', 'PH', 'EUR', 'Payer', 'p@example.test', '+63900', ?, ?, ?)`)
+    .bind(AT, AT, fundsReceivedAt).run();
+  await database.prepare("UPDATE onboarding_submissions SET flow_version = 2 WHERE id = 'sub-1'").run();
+}
 
 async function seed(database: D1Database, closerWhatsapp: string | null) {
   for (const [id, name, role, whatsapp] of [["player-1", "Alex Player", "player", null], ["closer-1", "Cara Closer", "closer", closerWhatsapp], ["closer-2", "Other Closer", "closer", null], ["admin-1", "Ada Admin", "admin", null]] as const)
@@ -31,51 +38,79 @@ async function seed(database: D1Database, closerWhatsapp: string | null) {
     .bind("sub-1", AT, AT, AT, "player-1@example.test", "closer-1", "closer-1@example.test", "player-1").run();
 }
 
-test("the prefilled WhatsApp text includes the player's reference (closer, support, and the closer through support when the closer has no number)", async () => {
-  for (const target of ["closer", "support"] as const) {
-    const href = whatsappLink(SUPPORT, contactMessage({ target, playerName: "Alex Player", reference: "FXP-7K2Q9M", closerName: "Cara Closer" }));
-    assert.match(href!, /^https:\/\/wa\.me\/447700900123\?text=/);
-    assert.ok(text(href).includes("FXP-7K2Q9M"), target);
-  }
-  assert.equal(whatsappLink("call 7700 900123", "x"), null, "not a phone number: no link");
+test("issue #364: before funds are confirmed, with a closer: the closer only (photo, name, an email link with the reference); no FXP Support row, no WhatsApp", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     await seed(database, "+1 202 555 0148");
-    const reference = submissionReference("sub-1"), own = await ownContacts(database, PLAYER, SUPPORT);
-    assert.equal(own?.reference, reference, "a registration without a payment plan uses its submission reference");
-    assert.match(own!.closer!.href!, /^https:\/\/wa\.me\/12025550148\?/);
-    assert.ok(text(own!.closer!.href).includes(reference) && text(own!.closer!.href).startsWith("Hi Cara"));
-    assert.ok(text(own!.support!.href).includes(reference));
-    await database.prepare("UPDATE account SET whatsapp = NULL WHERE id = 'closer-1'").run();
-    const via = await ownContacts(database, PLAYER, SUPPORT);
-    assert.equal(via?.closer?.viaSupport, true);
-    assert.match(via!.closer!.href!, /^https:\/\/wa\.me\/447700900123\?/, "no closer number: the closer button goes to FXP Support");
-    assert.ok(text(via!.closer!.href).includes(reference) && text(via!.closer!.href).includes("Cara Closer"));
+    await addPlan(database, null);
+    const own = await ownContacts(database, PLAYER);
+    assert.equal(own?.fundsConfirmed, false); assert.equal(own?.reference, "FXP-7K2Q9M"); assert.equal(own?.support, null, "no FXP Support row");
+    assert.match(own!.closer!.href!, /^mailto:closer-1@example\.test\?subject=FXP%20reference%20FXP-7K2Q9M&body=/, "the closer's account email");
+    assert.equal(mailBody(own!.closer!.href), "Hi Cara, this is Alex Player. My FXP reference is FXP-7K2Q9M.");
+    const html = card(own);
+    assert.deepEqual(playerContactRows(own).map(row => row.key), ["closer"]);
+    assert.match(html, /Your closer.*Cara Closer/); assert.match(html, /<a class="ds-contacts-card__action" href="mailto:closer-1@example\.test\?[^"]*" aria-label="Email: Cara Closer">/, "opens in place, not a new tab");
+    assert.doesNotMatch(html, /FXP Support|whatsapp|wa\.me/i);
+    // A registration without a payment plan, not approved: still before funds; its submission reference.
+    await database.prepare("DELETE FROM payment_plans").run();
+    await database.prepare("UPDATE onboarding_submissions SET flow_version = 1 WHERE id = 'sub-1'").run();
+    const unplanned = await ownContacts(database, PLAYER);
+    assert.equal(unplanned?.fundsConfirmed, false); assert.equal(unplanned?.reference, submissionReference("sub-1"));
+    assert.equal(await ownContacts(database, { ...PLAYER, role: "parent" }), null, "parents get none");
   } finally { await proxy.dispose(); }
 });
 
-test("the contacts card shows before and after payment: the frame carries it for the payment gate and for every page after it", async () => {
+test("issue #364: before funds are confirmed, without a closer: the onboarding email as a mailto link", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    await seed(database, null);
+    await addPlan(database, null);
+    await database.prepare("UPDATE onboarding_submissions SET submitted_by_user_id = NULL WHERE id = 'sub-1'").run();
+    const own = await ownContacts(database, PLAYER);
+    assert.equal(own?.closer, null);
+    assert.equal(own?.support?.email, "onboarding@futxperform.com");
+    assert.match(own!.support!.href, /^mailto:onboarding@futxperform\.com\?subject=FXP%20reference%20FXP-7K2Q9M&body=/);
+    const html = card(own);
+    assert.match(html, /onboarding@futxperform\.com/); assert.match(html, /href="mailto:onboarding@futxperform\.com\?/);
+    assert.doesNotMatch(html, /whatsapp|wa\.me|target="_blank"/i);
+    // A closer with no usable email: the closer shows with no button, and the onboarding email row gives the player a way to write.
+    await database.prepare("UPDATE onboarding_submissions SET submitted_by_user_id = 'closer-1' WHERE id = 'sub-1'").run();
+    await database.prepare("UPDATE account SET email = 'not an email' WHERE id = 'closer-1'").run();
+    const noEmail = await ownContacts(database, PLAYER);
+    assert.equal(noEmail?.closer?.href, null); assert.equal(noEmail?.support?.email, "onboarding@futxperform.com");
+    assert.deepEqual(playerContactRows(noEmail).map(row => [row.key, row.href ? "button" : "none"]), [["closer", "none"], ["support", "button"]]);
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #364: after funds are confirmed, the card has only the onboarding line, the address as a mailto link; the frame carries it on every player page", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     await seed(database, "+12025550148");
-    const before = await ownContacts(database, PLAYER, SUPPORT);
-    await database.prepare("UPDATE onboarding_submissions SET status = 'approved', ghl_contact_id = 'contact-1' WHERE id = 'sub-1'").run();
-    const after = await ownContacts(database, PLAYER, SUPPORT);
-    assert.deepEqual(after, before, "the same card whatever the payment status");
-    assert.equal(await ownContacts(database, { ...PLAYER, role: "parent" }, SUPPORT), null, "parents get none");
-    for (const card of [false, true]) {
-      // card=false: the payment step (the gate, no hero); card=true: Home after payment.
-      const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", card, contacts: h(PlayerContactsCard, { contacts: playerContactRows(after) }), tabs: h("nav", { className: "tabs-here" }) }, h("p", null, "Page")));
-      // Issue #220: above the page in its flow (not sticky), folded like the stepper: a header row, closed by default, the rows in its panel.
-      assert.match(html, /<div class="ds-player-shell__contacts"><section class="ds-progress-disclosure ds-contacts-card" data-state="closed" aria-label="Your contacts"><button type="button" class="ds-progress-disclosure__toggle" aria-expanded="false" aria-controls="([^"]+)">.*Your contacts.*Cara Closer, FXP Support.*<div id="\1" class="ds-progress-disclosure__panel" hidden="">.*Your closer.*Cara Closer.*FXP Support.*We reply within 2 business days.*<\/section><\/div><main id="main"[^>]*><p>Page<\/p><\/main><nav class="tabs-here">/);
-      assert.equal((html.match(/class="ds-contacts-card__action"/g) ?? []).length, 2, "a WhatsApp button for each");
+    await addPlan(database, AT);
+    const after = await ownContacts(database, PLAYER);
+    assert.deepEqual(after, { reference: "FXP-7K2Q9M", fundsConfirmed: true, closer: null, support: null });
+    assert.deepEqual(playerContactRows(after), [], "no rows: no closer, no FXP Support");
+    const html = card(after);
+    assert.match(html, /<p class="ds-contacts-card__message">Questions or problems with the portal\? Email <a href="mailto:onboarding@futxperform\.com">onboarding@futxperform\.com<\/a>\.<\/p>/);
+    const panel = /<div id="[^"]+" class="ds-progress-disclosure__panel">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+    assert.equal(panel.replace(/<[^>]+>/g, ""), AFTER_FUNDS, "the panel's only text is the line, word for word");
+    assert.doesNotMatch(html, /Cara Closer|FXP Support|ds-contacts-card__row|whatsapp|wa\.me/i);
+    // An old-flow registration (no payment plan) that is approved counts as paid.
+    await database.prepare("DELETE FROM payment_plans").run();
+    await database.prepare("UPDATE onboarding_submissions SET flow_version = 1, status = 'approved', ghl_contact_id = 'contact-1' WHERE id = 'sub-1'").run();
+    assert.equal((await ownContacts(database, PLAYER))?.fundsConfirmed, true);
+    for (const hero of [false, true]) {
+      // hero=false: the payment step (the gate, no hero); hero=true: Home after payment.
+      const shell = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", card: hero, contacts: h(PlayerContactsCard, { contacts: playerContactRows(after), message: playerContactsMessage(after) }), tabs: h("nav", { className: "tabs-here" }) }, h("p", null, "Page")));
+      // Issue #220: above the page in its flow (not sticky), folded like the stepper: a header row, closed by default, the line in its panel.
+      assert.match(shell, /<div class="ds-player-shell__contacts"><section class="ds-progress-disclosure ds-contacts-card" data-state="closed" aria-label="Your contacts"><button type="button" class="ds-progress-disclosure__toggle" aria-expanded="false" aria-controls="([^"]+)">.*Your contacts.*<div id="\1" class="ds-progress-disclosure__panel" hidden="">.*Questions or problems with the portal\?.*<\/section><\/div><main id="main"[^>]*><p>Page<\/p><\/main><nav class="tabs-here">/);
     }
   } finally { await proxy.dispose(); }
   const layout = readFileSync(new URL("../src/app/(app)/layout.tsx", import.meta.url), "utf8");
   // One player frame for all: `body` is the unpaid Home or the payment gate (before payment), the invoice details gate (#176) or the page (after); the contacts do not depend on the gate
   // and are not one of the unpaid Home's blocks.
   assert.match(layout, /const body = payment \? home \? <UnpaidGate [^\n]*\n\s*: invoice \? <PlayerPaymentStep>.*: children;/);
-  assert.match(layout, /const contacts = await ownContacts\(await db\(\), user, /);
+  assert.match(layout, /const contacts = await ownContacts\(await db\(\), user\)/);
   assert.match(layout, /<PlayerPortalShell [^>]*contacts=\{contacts\}>\{body\}<\/PlayerPortalShell>/);
 });
 

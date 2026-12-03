@@ -94,24 +94,28 @@ test("issue #232: Download CV is ready only for an approved CV, disabled with th
   assert.deepEqual(cvDownload({ status: "approved" }), { state: "ready", href: "/api/player/cv/file?download=1" });
 });
 
-test("issue #232: the share link is /card/<contactId>; Contact via FXP goes to FXP's WhatsApp, else FXP's email, else nowhere", () => {
+test("issue #232: the share link is /card/<contactId>; Contact via FXP goes to FXP's WhatsApp, else FXP's email, else nowhere (the club-facing card); issue #364: the player's own card goes to Messages", () => {
   assert.equal(shareCardPath("abc_123"), "/card/abc_123");
   assert.equal(shareCardUrl("https://portal.example.test/", "abc"), "https://portal.example.test/card/abc");
   const whatsapp = contactViaFxp({ whatsapp: "+44 7700 900000", contact: "help@fxp.example.test", audience: "public", playerName: "Ana Striker", cardUrl: "https://portal.example.test/card/abc" });
   assert.ok(whatsapp?.startsWith("https://wa.me/447700900000?text="));
   assert.match(decodeURIComponent(whatsapp!), /Ana Striker.*https:\/\/portal\.example\.test\/card\/abc/);
-  const mail = contactViaFxp({ whatsapp: "not a number", contact: "Email help@fxp.example.test or call", audience: "player", playerName: "Ana", cardUrl: "/card/abc" });
+  const mail = contactViaFxp({ whatsapp: "not a number", contact: "Email help@fxp.example.test or call", audience: "public", playerName: "Ana", cardUrl: "/card/abc" });
   assert.ok(mail?.startsWith("mailto:help@fxp.example.test?subject="));
   assert.equal(contactViaFxp({ whatsapp: undefined, contact: "Call us", audience: "public", playerName: "Ana", cardUrl: "/card/abc" }), null);
+  for (const contact of ["help@fxp.example.test", undefined]) {
+    const own = contactViaFxp({ whatsapp: "+44 7700 900000", contact, audience: "player", playerName: "Ana Striker", cardUrl: "/card/abc" });
+    assert.equal(own, "/player/messages", "the player's own card: portal Messages, never WhatsApp, no Hi FXP Support text");
+  }
 });
 
-const SUPPORT = "https://wa.me/447700900000?text=hi";
+const SUPPORT = "https://wa.me/447700900000?text=hi", MESSAGES = "/player/messages";
 test("issue #232: the player's card shows the facts, tiles, highlights and the three actions, with no player contact details", () => {
   const card = clubCardData({ contactId: "c1", audience: "player", today: TODAY, answers: answers(), plan: plan(), mapping: regionOf });
-  const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: SUPPORT, download: cvDownload({ status: "approved" }), shareUrl: shareCardPath("c1") }));
+  const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: MESSAGES, download: cvDownload({ status: "approved" }), shareUrl: shareCardPath("c1") }));
   for (const text of ["How clubs see you", "Ana Striker", "Striker", "22", "183 cm", "Left", "Brazil", "Santos B", "Semi pro", "Low pro", "Scandinavia, UK and Ireland", "EU", "Contact via FXP", "Download CV", "Share card", HIGHLIGHT_WAITING])
     assert.ok(html.includes(text), `shows ${text}`);
-  assert.ok(html.includes(`href="${SUPPORT.replace("&", "&amp;")}"`));
+  assert.ok(html.includes(`href="${MESSAGES}"`));
   assert.ok(html.includes('href="/api/player/cv/file?download=1"'));
   assert.deepEqual(leaks(html), []);
   assert.ok(!/mailto:|tel:/.test(html), "no mail or phone link of the player");
@@ -208,14 +212,14 @@ test("issue #232: the public card exists only for a contact with an approved CV;
 
 test("issue #309: the player's Profile is the mockup's trading card (tag, name, meta line, three tiles); Contact via FXP sits in the highlights line; the public card keeps the shield", () => {
   const card = clubCardData({ contactId: "c1", audience: "player", today: TODAY, answers: answers(), plan: plan(), mapping: regionOf });
-  const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: SUPPORT, download: cvDownload({ status: "approved" }), shareUrl: shareCardPath("c1"), avatarSeed: "acc1" }));
+  const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: MESSAGES, download: cvDownload({ status: "approved" }), shareUrl: shareCardPath("c1"), avatarSeed: "acc1" }));
   assert.match(html, /<section class="ds-club-card ds-club-card--trading" aria-label="How clubs see you">/);
   assert.ok(!html.includes("ds-shield-card"), "no shield on the player's own card");
   assert.match(html, /<span class="ds-trading-card__position" role="img" aria-label="Position: Striker" title="Striker">ST<\/span>/);
   assert.match(html, /<h1 class="ds-trading-card__name ds-display">Ana Striker<\/h1>/);
   assert.match(html, /<dl class="ds-trading-card__meta"><div><dt class="sr-only">Age<\/dt><dd>22<\/dd><\/div><div><dt class="sr-only">Height<\/dt><dd>183 cm<\/dd><\/div><div><dt class="sr-only">Preferred foot<\/dt><dd>Left foot<\/dd><\/div><div><dt class="sr-only">Nationality<\/dt><dd>Brazil<\/dd><\/div><\/dl>/);
   assert.match(html, /<li class="ds-club-tile" data-highlight="">[\s\S]*?Target/, "Target highlighted");
-  assert.match(html, /Highlights<span class="ds-club-highlight__aside"><a class="club-card__contact" href="https:\/\/wa\.me\/[^"]+" target="_blank" rel="noopener noreferrer"><svg[\s\S]*?<\/svg>Contact via FXP<\/a><\/span><\/h3>/);
+  assert.match(html, /Highlights<span class="ds-club-highlight__aside"><a class="club-card__contact" href="\/player\/messages"><svg[\s\S]*?<\/svg>Contact via FXP<\/a><\/span><\/h3>/);
   const actions = /<div class="ds-club-card__actions">([\s\S]*)<\/div><\/section>$/.exec(html)?.[1] ?? "";
   assert.ok(!actions.includes("Contact via FXP"), "two actions: Download CV and Share card");
   assert.equal((actions.match(/class="btn btn-primary/g) ?? []).length, 1, "Download CV is the one primary");

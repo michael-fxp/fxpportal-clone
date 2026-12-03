@@ -183,7 +183,7 @@ export const NEXT_TWO_DAYS_TITLE = "Your next 2 business days";
 export const NEXT_TWO_DAYS: readonly string[] = [
   "Our team opens your player file and starts work on your program.",
   "Start your profile in the portal: your CV details first, then your highlight video.",
-  "If we need anything from you, we message you on WhatsApp.",
+  "If we need anything from you, we message you here in the portal.",
 ];
 /** Issue #337 (design 16): what to do now, in the You're in email. */
 export const YOURE_IN_STEPS: readonly string[] = [

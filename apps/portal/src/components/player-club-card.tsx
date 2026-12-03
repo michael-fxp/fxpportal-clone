@@ -1,6 +1,7 @@
 import { Avatar, ButtonIcon, ClubCard, ClubHighlight, Icon, ShareLinkButton, buttonClass } from "@fxp/design-system";
 import type { ClubCardTile } from "@fxp/design-system";
 import { NOT_RECORDED } from "@/lib/player-detail";
+import { contactIcon, contactOpensNewTab } from "@/lib/club-card";
 import type { ClubCardData, CvDownload } from "@/lib/club-card";
 
 export const HIGHLIGHT_WAITING = "Your highlight video shows here when it is ready";
@@ -36,12 +37,13 @@ export function PlayerClubCard({ card, audience, contactHref, download, shareUrl
   // Issue #309: the player's own trading card shows the CV photo or the silhouette, as in the mockup; the public shield keeps the drawn avatar.
   const avatar = card.photoUrl ?? (avatarSeed && !player ? <Avatar name={card.name || "Player"} seed={avatarSeed} art="player" decorative /> : undefined);
   const video = card.video;
-  const contactIcon = contactHref?.startsWith("mailto:") ? "mail" : "whatsapp";
+  const icon = contactHref ? contactIcon(contactHref) : "mail", newTab = contactHref && contactOpensNewTab(contactHref) ? { target: "_blank", rel: "noopener noreferrer" } : {};
   // Issue #309: on the player's card "Contact via FXP" is the link in the highlights line ("Highlights · Contact via FXP"); the public card keeps its primary button.
-  const contact = contactHref && player ? <a className="club-card__contact" href={contactHref} target="_blank" rel="noopener noreferrer"><Icon name={contactIcon} size={16} />Contact via FXP</a> : null;
+  // Issue #364: the player's own card links to their portal Messages (opens in place).
+  const contact = contactHref && player ? <a className="club-card__contact" href={contactHref} {...newTab}><Icon name={icon} size={16} />Contact via FXP</a> : null;
   const actions = (
     <>
-      {contactHref && !player && <a className={buttonClass()} href={contactHref} target="_blank" rel="noopener noreferrer"><Icon name={contactIcon} size={18} />Contact via FXP</a>}
+      {contactHref && !player && <a className={buttonClass()} href={contactHref} {...newTab}><Icon name={icon} size={18} />Contact via FXP</a>}
       {player && download?.state === "ready" && <a className={buttonClass()} href={download.href} download><ButtonIcon name="download" motion="drop" size="large" />Download CV</a>}
       {player && download?.state === "disabled" && (
         <div>

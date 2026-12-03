@@ -90,11 +90,6 @@ export type FlowDeps = {
   /** BUSINESS_TIME_ZONE: the offer expires at the end of its date there. */
   zone: string;
   contact?: string;
-  /**
-   * Issue #180: the payment screen's "Message us" link (SUPPORT_WHATSAPP as https://wa.me/<digits>; hidden without it). Issue #337: no email carries it any more (the emails'
-   * support is the address in the footer).
-   */
-  whatsappUrl?: string;
   /** Issue #152: the Acceptance Letter PDF from the welcome-pdf Worker (POST /letter), or undefined when it could not be made. Never throws. Without it: the plain letter. */
   letterPdf?: (values: LetterValues) => Promise<Uint8Array | undefined>;
   now?: () => number;
@@ -1068,9 +1063,9 @@ export type PaymentScreen = {
    * price of an older request); `declined` is the reason of the last declined request (Awaiting payment). Players cannot ask for card any more.
    */
   card: { split: boolean; invoiceUrl: string | null; declined: string | null; returned: boolean; price: string; /** UI refresh: the latest request's reason and date, for the Card requested receipt. */ reasonLabel: string; requestedText: string | null };
-  /** Issue #180: the Terms of Service page the final tick links to, the Revolut tag, and the WhatsApp "Message us" link (null when SUPPORT_WHATSAPP is unset). */
+  /** Issue #180: the Terms of Service page the final tick links to and the Revolut tag. Issue #364: no WhatsApp link for player screens. */
   termsPath: string;
-  help: { revolutTag: string; whatsappUrl: string | null };
+  help: { revolutTag: string };
   /** Phase 3: the second split payment at Funds received (upload from this screen), null otherwise. */
   second: { amount: string; dueText: string; banks: BankBlock[]; canUpload: boolean; uploaded: boolean; recorded: boolean; rejection: string | null; stillDue: string | null;
     /** Issue #174: "Second payment", or "Instalment 3 of 4" in a Custom plan. */ title: string;
@@ -1215,7 +1210,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
       returned: status === "awaiting_payment" && lastCard?.action === "returned",
     },
     termsPath: TERMS_PATH,
-    help: { revolutTag: settings.revolutTag, whatsappUrl: deps.whatsappUrl ?? null },
+    help: { revolutTag: settings.revolutTag },
     second: second ? {
       amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate),
       banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)], fixed }),
