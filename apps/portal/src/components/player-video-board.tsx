@@ -24,6 +24,13 @@ import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
  * Notices sit under the button that triggered them, and typed answers stay in the form when a submission is refused. `PlayerVideoBoardView` and `PlayerVideoDetail` fetch nothing, so the markup tests render them directly.
  */
 const SUBMIT_PATH = "/api/player/video", UPLOAD_PATH = "/api/player/video/upload", DECISION_PATH = "/api/player/video/decision";
+/** Issue #365: the route that gives the CV photo as photo 1 (copied into the player's footage once). */
+export const CV_PHOTO_FOOTAGE_PATH = "/api/player/video/cv-photo";
+/** The name the reused CV photo shows in its slot. */
+export const CV_PHOTO_NAME = "Your CV photo";
+/** The photo rows with the CV photo as photo 1, when every row is still empty; otherwise the rows as they are (the player already picked photos). */
+export const withCvPhoto = (rows: readonly Row[], photo: Pick<FootageUpload, "url">): Row[] =>
+  rows.some(row => row.source !== "empty") ? [...rows] : [newRow("upload", { url: photo.url, upload: { id: ++uploadIds, name: CV_PHOTO_NAME, progress: 100, problem: "" } }), ...rows.slice(1)];
 const STATUS_TEXT: Partial<Record<VideoStatus, string>> = {
   admin_review: "An admin is checking your footage.",
   ready_for_editing: "Your footage has been accepted and an editor is on it.",
@@ -374,6 +381,20 @@ function SubmissionForm({ video, onDone, partInUrl = false }: { video?: PlayerVi
     setFurthest(value => Math.max(value, FOOTAGE_PARTS.indexOf(target)));
     // Only on open: later changes of the rows never move the player.
   }, [askedPart, draft]);
+  // Issue #365: a new form starts with the CV photo as photo 1, once the kept draft (if any) is back; it counts toward the minimum and can be removed or replaced.
+  // Only when every photo row is still empty, so a photo the player picked (or a kept draft's) is never replaced. A missing CV photo leaves the rows as they are.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (video || !restored || seeded.current) return;
+    seeded.current = true;
+    if (photos.some(row => row.source !== "empty")) return;
+    void fetch(CV_PHOTO_FOOTAGE_PATH, { method: "POST" }).then(async response => {
+      if (!response.ok) return;
+      const photo = await response.json() as Partial<FootageUpload>;
+      if (photo.url && footageIdOf(photo.url)) setPhotos(rows => withCvPhoto(rows, { url: photo.url! }));
+    }).catch(() => undefined);
+    // Once per form: later changes of the rows never add it again.
+  }, [video, restored]);
   // Every change is kept for a refresh, after the kept draft (if any) is back in place.
   useEffect(() => {
     if (keepDraft && restored) writeDraft({ ...footageDraft(photos, clips, onScreenLabel, clipNote), owner });
@@ -433,7 +454,7 @@ function SubmissionForm({ video, onDone, partInUrl = false }: { video?: PlayerVi
         onSelect={index => go(FOOTAGE_PARTS[index])} canSelect={open} />
       <section ref={sections.photos} className="footage-wizard__part" hidden={part !== "photos"}>
         <PrepPanel items={FOOTAGE_PREP} storageKey={PREP_KEY} />
-        <FootageList kind="photo" title="Photos" rows={photos} setRows={setPhotos} min={PHOTOS_MIN} max={PHOTOS_MAX} showErrors={tried.photos} disabled={action.busy} />
+        <FootageList kind="photo" title="Photos" intro={photos.some(row => row.upload?.name === CV_PHOTO_NAME && row.url) ? "We added your CV photo as photo 1. Replace or remove it if you like." : undefined} rows={photos} setRows={setPhotos} min={PHOTOS_MIN} max={PHOTOS_MAX} showErrors={tried.photos} disabled={action.busy} />
       </section>
       <section ref={sections.clips} className="footage-wizard__part" hidden={part !== "clips"}>
         <PrepPanel title={FILMING_GUIDE_TITLE} items={FILMING_GUIDE} storageKey={FILMING_KEY} />

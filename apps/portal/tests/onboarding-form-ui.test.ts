@@ -25,7 +25,7 @@ test("payment: Payment plan beside Payment date, then the two MoneyInputs; their
   assert.equal(html.match(/class="ds-money__symbol" aria-hidden="true">€</g)?.length, 2, "both amounts show the form currency's symbol");
   assert.equal(html.match(/role="group" aria-label="Quick add"/g)?.length, 2);
   assert.match(html, /aria-label="Add €1,000"/);
-  assert.match(html, /class="field ds-date-picker"[^>]*>.*November 18, 2026/);
+  assert.match(html, /class="field ds-date-picker"[^>]*>.*18\/11\/2026/);
   assert.match(html, /<input type="hidden" name="paymentDate" value="2026-11-18"\/>/);
   assert.doesNotMatch(html, /type="date"/);
   assert.doesNotMatch(html, /Select a currency|>Currency<\/label>/, "no separate Currency field");

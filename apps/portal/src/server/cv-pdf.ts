@@ -284,7 +284,7 @@ export async function renderFxpCvPdf(
   // --- Languages ---
   if (data.languages.length) {
     w.sectionHeading("Languages");
-    const langText = data.languages.map(l => (l.level ? `${l.name} (Level ${l.level}/5)` : l.name)).join("   •   ");
+    const langText = data.languages.map(l => (l.level ? `${l.name} (${l.level})` : l.name)).join("   •   ");
     w.paragraph(langText, { size: 10 });
   }
 

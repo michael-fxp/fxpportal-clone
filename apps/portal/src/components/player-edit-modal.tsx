@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Alert, Button, ChangeLedger, CountryPicker, FormField, Input, Modal, ModalFooter, PositionPicker, Tabs, TextareaField } from "@fxp/design-system";
+import { Alert, Button, ChangeLedger, CountryPicker, DatePicker, FormField, Input, Modal, ModalFooter, PositionPicker, Tabs, TextareaField } from "@fxp/design-system";
 import type { LedgerItem } from "@fxp/design-system";
 import { EDIT_TABS, EDIT_LONG_MAX, LIST_KINDS, editPositionsProblem, editProblem, normalizeEdit } from "@/lib/player-edit";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionChoices } from "@/lib/field-lists";
@@ -8,7 +8,8 @@ import type { EditField, EditForm, EditTab } from "@/lib/player-edit";
 import type { GuardianDetails } from "@/lib/guardian";
 import { failureMessage } from "@/lib/http";
 
-const INPUT_TYPE: Partial<Record<EditField["kind"], string>> = { date: "date", link: "url", email: "email", phone: "tel" };
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const INPUT_TYPE: Partial<Record<EditField["kind"], string>> = { link: "url", email: "email", phone: "tel" };
 
 /**
  * The Edit player modal (Player Detail, admin): every detail the page shows that lives on the player's GHL contact, in four tabs, with the pending changes listed beside
@@ -99,7 +100,10 @@ export function EditFieldsPanel({ fields, values, errorOf, dirtyKeys, busy, guar
             {fields.filter(field => field.group === group).map(field => LIST_KINDS.has(field.kind) ? <ListField key={field.key} field={field} fields={fields} values={values} error={errorOf(field)} dirty={dirtyKeys.has(field.key)} busy={busy} onChange={onChange} /> : (
               <FormField key={field.key} label={field.label} required={field.required} help={field.help ?? (field.kind === "list" ? "Separate entries with commas." : undefined)} error={errorOf(field)}
                 wide={field.kind === "textarea" || field.kind === "list" || field.kind === "link"} className={dirtyKeys.has(field.key) ? "is-dirty" : undefined}>
-                {field.kind === "textarea"
+                {/* Issue #365: a date shows DD/MM/YYYY in every locale (the design-system date picker); the value stays YYYY-MM-DD. */}
+                {field.kind === "date"
+                  ? <DatePicker name={field.key} value={values[field.key] ?? ""} disabled={busy} yearMenus={field.key === "std.dateOfBirth"} max={field.key === "std.dateOfBirth" ? todayIso() : undefined} placeholder="Pick a date" onChange={value => { onChange(field.key, value); onBlur(field.key); }} />
+                  : field.kind === "textarea"
                   ? <TextareaField name={field.key} rows={4} maxLength={EDIT_LONG_MAX} value={values[field.key] ?? ""} disabled={busy} onChange={event => onChange(field.key, event.target.value)} onBlur={() => onBlur(field.key)} />
                   : <Input name={field.key} type={INPUT_TYPE[field.kind] ?? "text"} autoComplete="off" value={values[field.key] ?? ""} disabled={busy} onChange={event => onChange(field.key, event.target.value)} onBlur={() => onBlur(field.key)} />}
               </FormField>

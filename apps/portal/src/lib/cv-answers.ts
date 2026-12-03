@@ -8,8 +8,33 @@ import { MAX_PASSPORTS, normalizePassports, normalizePositions, positionProblem 
  */
 export const CV_LIMITS = { clubs: 10, languages: 3, achievements: 3, references: 3 } as const;
 export const CV_FEET = ["Right", "Left", "Both"] as const;
-export const CV_LANGUAGE_LEVELS = [1, 2, 3, 4, 5] as const;
+/** Issue #365 (R2 §6.3): plain language levels in place of "Level 1" to "Level 5". */
+export const CV_LANGUAGE_LEVELS = ["Basic", "Conversational", "Fluent", "Native"] as const;
 export type CvLanguageLevel = typeof CV_LANGUAGE_LEVELS[number];
+/** An answer saved before issue #365 (1 to 5), read as its new name: 1 and 2 Basic, 3 Conversational, 4 Fluent, 5 Native. Stored rows are not rewritten. */
+export const OLD_LANGUAGE_LEVEL: Readonly<Record<number, CvLanguageLevel>> = { 1: "Basic", 2: "Basic", 3: "Conversational", 4: "Fluent", 5: "Native" };
+/**
+ * The Shopify CV Generator still takes a level from 1 to 5 (`apps/shopify-theme/cv-generator`, it draws dots): each name goes as one number.
+ * Basic is 2 (old 1 and 2 are both Basic now).
+ */
+export const GENERATOR_LANGUAGE_LEVEL: Readonly<Record<CvLanguageLevel, number>> = { Basic: 2, Conversational: 3, Fluent: 4, Native: 5 };
+/** About me (issue #365): 200 to 400 characters after trimming to send. A draft may hold up to the stored limit (an older, longer answer still loads). */
+export const ABOUT_ME_MIN = 200, ABOUT_ME_MAX = 400, ABOUT_ME_STORED_MAX = 3000;
+export const ABOUT_ME_COPY = {
+  prompt: "How you play, your main strength, and the level you're aiming for.",
+  hint: "Keep it about football. No family background or how you started playing.",
+  placeholder: "Box to box midfielder who wins the ball back and plays forward quickly. Strong in duels and comfortable on both feet. Looking for regular men's minutes at semi pro level in Europe.",
+} as const;
+/** The live count under About me: "n / 400", the trimmed length as the server counts it. */
+export const aboutMeCount = (value: string) => `${value.trim().length} / ${ABOUT_ME_MAX}`;
+/** The About me length problem for Send to team, or "" when 200 to 400 characters after trimming. */
+export function aboutMeProblem(value: string): string {
+  const length = value.trim().length;
+  if (!length) return "Write a few lines about you as a player.";
+  if (length < ABOUT_ME_MIN) return `Write at least ${ABOUT_ME_MIN} characters. You have ${length}.`;
+  if (length > ABOUT_ME_MAX) return `Keep this to ${ABOUT_ME_MAX} characters. You have ${length}.`;
+  return "";
+}
 
 export type CvClub = { name: string; country: string; years: string };
 export type CvLanguage = { name: string; level: CvLanguageLevel | null };
@@ -37,13 +62,14 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isRealDate = (value: string) => { if (!DATE.test(value)) return false; const date = new Date(`${value}T00:00:00Z`); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; };
 
 const club = z.object({ name: text(120), country: text(100), years: text(30) }).strict();
-const language = z.object({ name: text(24), level: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.null()]) }).strict();
+// Issue #365: an old 1 to 5 is read as its name (autosave of an older page may still send one); nothing else is accepted.
+const language = z.object({ name: text(24), level: z.preprocess(value => (typeof value === "number" ? OLD_LANGUAGE_LEVEL[value] ?? value : value), z.enum(CV_LANGUAGE_LEVELS).nullable()) }).strict();
 const reference = z.object({ name: text(120), role: text(120), phone: text(40), email: text(254) }).strict();
 const stats = z.object({ season: text(40), appearances: text(20), goals: text(20), assists: text(20) }).strict();
 
 /** The body of PUT /api/player/cv/answers: every field may be blank and lists may be empty, but nothing unknown and nothing over its limit. */
 export const cvDraftSchema = z.object({
-  name: text(120), position: text(120), aboutMe: text(3000),
+  name: text(120), position: text(120), aboutMe: text(ABOUT_ME_STORED_MAX),
   personal: z.object({ dob: z.string().max(10).transform(value => value.trim()).refine(value => !value || isRealDate(value), "Enter the date as a full date."), pob: text(120), passport: text(120), currentClub: text(120), height: text(20), weight: text(20), foot: z.union([z.literal(""), z.enum(CV_FEET)]) }).strict(),
   contact: z.object({ phone: text(40), email: text(254) }).strict(),
   stats: stats.optional(),
@@ -90,7 +116,7 @@ export const CV_REQUIRED_MESSAGES = {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
- * The rules for Send to team: required fields not blank; a club needs name, country and years; a language needs a name and a level. Answers `{ <path>: message }`, empty when it may be sent.
+ * The rules for Send to team: required fields not blank; About me 200 to 400 characters; a club needs name, country and years; a language needs a name and a level. Answers `{ <path>: message }`, empty when it may be sent.
  * Rows that are entirely blank are ignored (the form keeps an empty row to type in); a part-filled row must be completed.
  */
 export function cvSubmitErrors(answers: CvAnswers): Record<string, string> {
@@ -100,6 +126,9 @@ export function cvSubmitErrors(answers: CvAnswers): Record<string, string> {
   need("personal.height", answers.personal.height); need("personal.foot", answers.personal.foot);
   need("contact.phone", answers.contact.phone); need("contact.email", answers.contact.email);
   if (answers.contact.email && !EMAIL.test(answers.contact.email)) errors["contact.email"] = "Enter a valid email address.";
+  // Issue #365: About me is required, 200 to 400 characters. An older, longer answer loads unchanged and must be shortened before it is sent.
+  const about = aboutMeProblem(answers.aboutMe);
+  if (about) errors.aboutMe = about;
   // Issue #277: the position and passports come from the lists. A draft may hold older free text (autosave takes anything); Send to team needs list values.
   const positions = normalizePositions(answers.position), passports = normalizePassports(answers.personal.passport);
   if (answers.position.trim() && positions.unknown.length) errors.position = "Pick your positions from the list.";
@@ -141,9 +170,11 @@ export const generatorDate = (value: string) => { const match = /^(\d{4})-(\d{2}
 export type GeneratorData = {
   name: string; position: string; summary: string;
   personal: CvAnswers["personal"]; contact: CvAnswers["contact"];
-  achievementTitle: string; achievements: string[]; clubs: CvClub[]; languages: CvLanguage[]; references: CvReference[];
+  achievementTitle: string; achievements: string[]; clubs: CvClub[]; languages: GeneratorLanguage[]; references: CvReference[];
   photo: null;
 };
+/** A language as the Shopify generator takes it: a level from 1 to 5 (see `GENERATOR_LANGUAGE_LEVEL`). */
+export type GeneratorLanguage = { name: string; level: number | null };
 /** The generator paths that must not be blank on the CV. `summary` is always blank here: the admin writes it from About me. */
 const GENERATOR_REQUIRED = ["name", "position", "summary", "personal.dob", "personal.pob", "personal.passport", "personal.height", "personal.foot", "contact.phone", "contact.email"] as const;
 
@@ -157,7 +188,7 @@ export function toGeneratorData(answers: CvAnswers): { data: GeneratorData; abou
     personal: { ...answers.personal, dob: generatorDate(answers.personal.dob) }, contact: { ...answers.contact },
     achievementTitle: answers.achievementTitle, achievements: [...answers.achievements],
     clubs: answers.clubs.length ? answers.clubs.map(row => ({ ...row })) : [{ name: "", country: "", years: "" }],
-    languages: answers.languages.length ? answers.languages.map(row => ({ ...row })) : [{ name: "", level: null }],
+    languages: answers.languages.length ? answers.languages.map(row => ({ name: row.name, level: row.level ? GENERATOR_LANGUAGE_LEVEL[row.level] : null })) : [{ name: "", level: null }],
     references: answers.references.map(row => ({ ...row })),
     photo: null,
   };

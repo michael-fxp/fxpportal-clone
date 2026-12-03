@@ -72,7 +72,7 @@ test("a save is checked: unknown keys refused, bad values named per field, uncha
     "std.firstName": "First Name is required.", "std.email": "Enter an email address such as name@example.com.", "std.dateOfBirth": "Enter a date of birth in the past.",
     "cf.cv": "Enter a full link starting with https://.", "std.phone": "Enter a phone number with the country code, such as +44 7700 900123.",
   });
-  assert.equal((checkEdit(specs, { "std.dateOfBirth": "2003-02-30" }, TODAY) as { errors: Record<string, string> }).errors["std.dateOfBirth"], "Enter a date as YYYY-MM-DD.");
+  assert.equal((checkEdit(specs, { "std.dateOfBirth": "2003-02-30" }, TODAY) as { errors: Record<string, string> }).errors["std.dateOfBirth"], "Pick a full date.");
   assert.equal((checkEdit(specs, { "std.firstName": " Ann " }, TODAY) as { error: string }).error, "Nothing has changed.");
   const good = checkEdit(specs, { "std.firstName": "Ann", "std.dateOfBirth": "2003-06-01", "cf.pp": "ST, CB, ST" }, TODAY);
   assert.ok(good.ok);
@@ -110,7 +110,9 @@ test("markup: the fields panel groups its fields, marks changed ones and shows e
   assert.deepEqual([...markup.matchAll(/<legend>([^<]+)<\/legend>/g)].map(match => match[1]), ["Identity", "Football", "Eligibility and markets"]);
   assert.match(markup, /<div class="wizard-field is-dirty"><label[^>]*>First Name \*<\/label><input [^>]*aria-invalid="true"[^>]*name="std.firstName"/);
   assert.match(markup, /<p id="[^"]+" class="field-error" role="alert">First Name is required\.<\/p>/);
-  assert.match(markup, /<input type="date"[^>]*name="std.dateOfBirth" value="2003-05-01"/);
+  // Issue #365: DD/MM/YYYY in every locale; the hidden input keeps the ISO value.
+  assert.doesNotMatch(markup, /type="date"/);
+  assert.match(markup, /<span class="ds-date-picker__value">01\/05\/2003<\/span>.*<input type="hidden" name="std.dateOfBirth" value="2003-05-01"\/>/);
   assert.doesNotMatch(markup, /Guardian/, "the guardian shows on the Contact tab only");
   const contactTab = renderToStaticMarkup(createElement(EditFieldsPanel, { fields: form.fields.filter(field => field.tab === "contact"), values, errorOf: () => "", dirtyKeys: new Set(), busy: false, guardian: null, onChange: () => undefined, onBlur: () => undefined }));
   assert.match(contactTab, /<legend>Social media<\/legend>.*Instagram Handle/);

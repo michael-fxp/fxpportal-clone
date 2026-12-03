@@ -17,15 +17,14 @@ export const WIZARD_STEPS = [
   { id: "opportunities", title: "Opportunities" },
 ] as const;
 /**
- * The new payment flow's Steps 1 to 5 (plan 0108, review item 10), shown instead of the steps above once a new-flow registration reaches Proof uploaded or Funds received.
- * All five are open together (the player starts work during the payment check); CV information and footage are the existing CV and video steps.
+ * The new payment flow's work steps (plan 0108, review item 10), shown instead of the steps above once a new-flow registration reaches Proof uploaded or Funds received.
+ * CV information and footage are the existing CV and video steps. Issue #365 (R2 §6.3): no Rules step; the Terms of Service cover the rules. Rules ticked before stay stored.
  */
 /** Step 1 of the new payment flow inside the portal (UI refresh): the terms and the payment, then its receipt. */
 export const PAYMENT_STEP_TITLE = "Payment";
 export const NEW_FLOW_STEPS = [
   { id: "welcome", title: "Welcome video" },
   { id: "details", title: "Confirm your details" },
-  { id: "rules", title: "Rules" },
   { id: "cv", title: "CV information" },
   { id: "video", title: "Footage" },
 ] as const;
@@ -48,8 +47,8 @@ export type WizardInput = {
   video: VideoStatus | null;
   /** The player's GHL record already has a highlight video link (a video made before the portal): the video step is done, as the board shows it complete. */
   ghlVideo?: boolean;
-  /** A new-flow registration at Proof uploaded or Funds received: the two stored tasks (done or not). Absent or null: the old steps. The welcome video is always done (issue #179). */
-  tasks?: Pick<PlayerTasksView, "details" | "rules" | "workOpen"> | null;
+  /** A new-flow registration at Proof uploaded or Funds received: Confirm your details (done or not) and whether the work steps are open. Absent or null: the old steps. The welcome video is always done (issue #179). Issue #365: no step reads the stored rules. */
+  tasks?: Pick<PlayerTasksView, "details" | "workOpen"> | null;
 };
 
 export type WizardStep = { id: WizardStepId; title: string; state: StepListState; phase: WizardPhase };
@@ -72,7 +71,7 @@ export function videoPhase(status: VideoStatus | null, ghlVideo = false): Wizard
   return status && VIDEO_WAITING.includes(status) ? "waiting" : "action";
 }
 
-/** The five steps with their list state and content phase. `current` is the first open step that is not done. */
+/** The steps with their list state and content phase. `current` is the first open step that is not done. */
 export function wizardSteps(input: WizardInput): WizardStep[] {
   if (input.tasks) {
     const tasks = input.tasks, task = (done: string | null): WizardPhase => done ? "done" : "action";
@@ -80,7 +79,7 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
     const all = [{ id: "onboarding" as const, title: PAYMENT_STEP_TITLE }, ...NEW_FLOW_STEPS];
     // Issue #176: CV information and Footage open only when the first funds are confirmed and the invoice details are in (replacing the unlock at Proof uploaded).
     const work = tasks.workOpen !== false;
-    const phases: WizardPhase[] = ["done", "done", task(tasks.details), task(tasks.rules), work ? cvPhase(input.cv, input.cvPortal) : "locked", work ? videoPhase(input.video, input.ghlVideo) : "locked"];
+    const phases: WizardPhase[] = ["done", "done", task(tasks.details), work ? cvPhase(input.cv, input.cvPortal) : "locked", work ? videoPhase(input.video, input.ghlVideo) : "locked"];
     const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
     return all.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : phases[index] === "locked" ? "locked" : index === current ? "current" : "pending" }));
   }

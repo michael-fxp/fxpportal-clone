@@ -36,7 +36,8 @@ const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: 
 const sampleAnswers = (photoFileId: string | null = "0123456789abcdef0123456789abcdef.jpg"): CvAnswers => ({
   name: "Mateo Silva",
   position: "CM / CAM",
-  aboutMe: "Box-to-box midfielder with strong vision and pressing intensity.",
+  // Issue #365: 200 to 400 characters to send.
+  aboutMe: "Box-to-box midfielder with strong vision and pressing intensity. Wins the ball back high up the pitch, carries it forward and plays the final pass. Comfortable on both feet. Looking for regular senior minutes in Europe.",
   personal: { dob: "2007-05-19", pob: "Lisbon", passport: "Portugal", currentClub: "Sporting Youth", height: "179 cm", weight: "73 kg", foot: "Right" },
   contact: { phone: "+351 912 345 678", email: "mateo.private@example.test" },
   stats: { season: "2025/26", appearances: "28", goals: "9", assists: "14" },
@@ -44,7 +45,7 @@ const sampleAnswers = (photoFileId: string | null = "0123456789abcdef0123456789a
     { name: "Sporting Youth", country: "Portugal", years: "2024 to 2026" },
     { name: "Benfica Academy", country: "Portugal", years: "2021 to 2024" },
   ],
-  languages: [{ name: "Portuguese", level: 5 }, { name: "English", level: 4 }],
+  languages: [{ name: "Portuguese", level: "Native" }, { name: "English", level: "Fluent" }],
   achievementTitle: "Honours",
   achievements: ["U19 Regional Champion 2025"],
   references: [{ name: "Coach Rui", role: "Head Coach", phone: "+351 999 888 777", email: "coach.rui@example.test" }],
@@ -123,6 +124,7 @@ test("issue #182: FXP template includes required fields, enquiries email, footer
   assert.ok(allText.includes("19/05/2007"), "DOB in DD/MM/YYYY");
   assert.ok(allText.includes("Portugal"), "nationality");
   assert.ok(allText.includes("Sporting Youth"), "club history");
+  assert.ok(allText.includes("Portuguese (Native)") && allText.includes("English (Fluent)") && !/Level \d/.test(allText), "issue #365: language levels by name");
   assert.ok(allText.includes("28") && allText.includes("9") && allText.includes("14"), "stats");
   assert.ok(allText.includes(FXP_CONTACT_BLOCK), "FXP enquiries contact block");
   assert.ok(allText.includes(FXP_FOOTER), "FXP footer");

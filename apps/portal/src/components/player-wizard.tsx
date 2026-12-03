@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, Card, Checkbox, Icon, Item, PrimaryAction, ProgressStepsDisclosure, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
+import { Alert, Button, Card, Icon, Item, PrimaryAction, ProgressStepsDisclosure, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
 import { CV_PLAYER_LABEL, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
 import type { PaymentLinkState } from "@/lib/payment-link";
@@ -11,7 +11,6 @@ import { approvalStatusLabel } from "@/lib/player-approvals";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
 import { playerDateTime } from "@/lib/dates";
-import { PLAYER_RULES, RULES_VERSION } from "@/lib/player-tasks";
 import type { PlayerTask } from "@/lib/player-tasks";
 import { nextOpenStep, stepFromQuery, stepSearch, wizardStepTitle } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
@@ -152,30 +151,9 @@ export function DetailsStep({ detail, onChanged }: { detail?: Detail; onChanged:
   );
 }
 
-/** Step 3 of the new flow: every rule ticked, stored with the time and the rules version. */
-export function RulesStep({ detail, onChanged }: { detail?: Detail; onChanged: () => void }) {
-  const tasks = detail?.journey?.tasks, { busy, error, save } = useTask(onChanged), [ticked, setTicked] = useState<string[]>([]);
-  if (!tasks) return null;
-  const all = PLAYER_RULES.every(rule => ticked.includes(rule.id));
-  return (
-    <Card className="fxp-stack">
-      {tasks.rules ? <>
-        <ul>{PLAYER_RULES.map(rule => <li key={rule.id}>{rule.text}</li>)}</ul>
-        <Alert tone="success" title="Rules accepted">Ticked on {doneText(tasks.rules)}.</Alert>
-      </> : <>
-        {PLAYER_RULES.map(rule => <Checkbox key={rule.id} name={`rule-${rule.id}`} label={rule.text} checked={ticked.includes(rule.id)}
-          onChange={event => setTicked(event.target.checked ? [...ticked, rule.id] : ticked.filter(id => id !== rule.id))} />)}
-        <PrimaryAction><Button type="button" disabled={busy || !all} onClick={() => void save("rules", { version: RULES_VERSION, ticked })}>I accept the rules</Button></PrimaryAction>
-      </>}
-      {error && <Alert tone="error">{error}</Alert>}
-    </Card>
-  );
-}
-
 const DESCRIPTIONS: Record<WizardStepId, string> = {
   welcome: "A short welcome from the FUTXPERFORM team.",
   details: "Check the details we have for you.",
-  rules: "The rules of the program.",
   onboarding: "Your registration, payment and approval. The next steps open once the team approves your registration.",
   cv: "Fill in the FUTXPERFORM CV form. Your FXP-branded CV is generated from your answers and reviewed by the team.",
   video: "Send your photos and clips. An editor makes your highlight video, and you approve it.",
@@ -208,7 +186,6 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   else if (step.id === "onboarding") body = <Card className="onboarding-step__main"><OnboardingStep detail={detail} step={step} /></Card>;
   else if (step.id === "welcome") body = <WelcomeStep detail={detail} />;
   else if (step.id === "details") body = <DetailsStep detail={detail} onChanged={onChanged} />;
-  else if (step.id === "rules") body = <RulesStep detail={detail} onChanged={onChanged} />;
   else if (step.id === "cv") body = <CvStep detail={detail} step={step} onChanged={onChanged} />;
   else body = <VideoStep detail={detail} step={step} onChanged={onChanged} extraClips={extraClips} />;
   return (

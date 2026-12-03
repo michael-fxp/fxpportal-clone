@@ -40,3 +40,12 @@ test("inside a FormField the default mode drops its outer box, so the textarea h
 test("the counter follows a controlled value set without typing (plan 0087 chips)", () => {
   assert.match(renderToStaticMarkup(createElement(TextareaField, { value: "abc", maxLength: 10, onChange: () => undefined })), />3\/10</);
 });
+
+test("softMax (issue #365): counts the trimmed text as \"n / max\", never blocks typing, and marks a count over the target", () => {
+  const under = renderToStaticMarkup(createElement(TextareaField, { name: "aboutMe", softMax: 400, value: "  abc  ", onChange: () => undefined }));
+  assert.match(under, /<span class="counter">3 \/ 400<\/span>/);
+  assert.doesNotMatch(under, /maxLength|maxlength/, "no hard limit unless maxLength is set");
+  const over = renderToStaticMarkup(createElement(TextareaField, { name: "aboutMe", softMax: 400, maxLength: 3000, value: "x".repeat(401), onChange: () => undefined }));
+  assert.match(over, /<span class="counter is-over">401 \/ 400<\/span>/);
+  assert.match(over, /maxLength="3000"/);
+});

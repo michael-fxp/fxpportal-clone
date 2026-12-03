@@ -6,6 +6,8 @@ import { hashPassword } from "../src/server/password";
 import { POST as submit } from "../src/app/api/player/video/route";
 import { POST as decide } from "../src/app/api/player/video/decision/route";
 import { POST as upload } from "../src/app/api/player/video/upload/route";
+import { POST as cvPhoto } from "../src/app/api/player/video/cv-photo/route";
+import { emptyCvAnswers } from "../src/lib/cv-answers";
 import { GET as openFile } from "../src/app/api/player/video/files/[id]/route";
 import { clipProblem, decisionSchema } from "../src/lib/video";
 import { decidePlayerVideo, listVideoActivity, VideoError } from "../src/server/videos";
@@ -318,5 +320,43 @@ test("plan 0096 fix 2: the activity row counts the first clips a revision added,
     await decidePlayerVideo(database, (await database.prepare("SELECT ghl_contact_id FROM player_videos").first<string>("ghl_contact_id"))!, { kind: "player", id: "pia" },
       { decision: "revise", note: "Add", clips: [{ url: "https://youtu.be/one", title: "One", fileKey: null }] }, now);
     assert.equal((await listVideoActivity(database, id, { kind: "admin", id: "ada" }))[0]!.text, "Player asked for changes, added 1 clip");
+  });
+});
+
+test("issue #365: the CV photo is photo 1 of the footage: copied once into the player's own folder, counted as an uploaded photo, never another player's", async () => {
+  await run(async database => {
+    const files = (globalThis as unknown as Record<symbol, { env: { PORTAL_FILES: R2Bucket } }>)[CONTEXT].env.PORTAL_FILES;
+    const pia = await player(database, "pia"), olu = await player(database, "olu");
+    const take = (cookie: string, origin = ORIGIN) => cvPhoto(new Request(`${ORIGIN}/api/player/video/cv-photo`, { method: "POST", headers: { host: "portal.test", origin, ...(cookie ? { cookie } : {}) } }));
+    assert.equal((await take(pia)).status, 404, "no CV answers yet: nothing to reuse");
+    assert.equal((await take(pia, "https://evil.test")).status, 403);
+    assert.equal((await take("")).status, 401);
+    // The draft's photo is used before the CV is sent (issue #366 opens footage early); the submitted one wins once there is one.
+    const draftPhoto = "0123456789abcdef0123456789abcdef.png", sentPhoto = "fedcba9876543210fedcba9876543210.png";
+    const answers = (photoFileId: string | null) => JSON.stringify({ ...emptyCvAnswers(), photoFileId });
+    await files.put(`cvs/c-pia/answers-photo-${draftPhoto}`, PNG, { httpMetadata: { contentType: "image/png" } });
+    await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, updated_at) VALUES ('c-pia', ?, 1, '2026-12-01')").bind(answers(draftPhoto)).run();
+    const first = await take(pia);
+    assert.equal(first.status, 200);
+    const photo = await first.json() as { id: string; url: string; kind: string };
+    assert.deepEqual(photo, { id: draftPhoto, url: `/api/player/video/files/${draftPhoto}`, kind: "photo" });
+    const copy = await files.get(`videos/c-pia/${draftPhoto}`);
+    assert.deepEqual(new Uint8Array(await copy!.arrayBuffer()), PNG, "the same image, in the footage folder");
+    assert.equal(copy!.httpMetadata?.contentType, "image/png");
+    assert.ok(await files.head(`cvs/c-pia/answers-photo-${draftPhoto}`), "the CV photo itself stays");
+    assert.deepEqual(await (await take(pia)).json(), photo, "opening the form again reuses the same copy");
+    assert.equal((await take(olu)).status, 404, "another player never gets Pia's photo");
+    assert.equal((await open(pia, photo.id)).status, 200, "it opens like any upload");
+
+    await files.put(`cvs/c-pia/answers-photo-${sentPhoto}`, PNG, { httpMetadata: { contentType: "image/png" } });
+    await database.prepare("UPDATE player_cv_answers SET submitted_answers = ? WHERE contact_id = 'c-pia'").bind(answers(sentPhoto)).run();
+    assert.equal((await (await take(pia)).json() as { id: string }).id, sentPhoto, "the submitted CV photo wins");
+
+    // It counts toward the 2-photo minimum as an uploaded photo, and is stored with its R2 key.
+    const clip = await uploaded(pia, MP4, "video/mp4");
+    const sent = await send(pia, { photos: [photo.url, LINK_PHOTOS[0]], clips: [{ url: clip.url, title: "Goal", durationSeconds: 10 }], onScreenLabel: "", clipNote: "" });
+    assert.equal(sent.status, 200);
+    const rows = (await database.prepare("SELECT url, file_key FROM player_video_files WHERE kind = 'photo' ORDER BY rowid").all()).results;
+    assert.deepEqual(rows, [{ url: photo.url, file_key: `videos/c-pia/${draftPhoto}` }, { url: LINK_PHOTOS[0], file_key: null }]);
   });
 });

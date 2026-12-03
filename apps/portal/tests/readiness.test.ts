@@ -3,6 +3,8 @@ import test from "node:test";
 import { readinessScore } from "../src/lib/readiness";
 import type { WizardInput } from "../src/lib/player-wizard";
 import { claimLive, readinessPlan } from "../src/server/readiness";
+import { completePlayerTask, playerTasks } from "../src/server/player-tasks";
+import { PLAYER_RULES, RULES_VERSION } from "../src/lib/player-tasks";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { openPortalDb } from "./portal-db";
@@ -12,25 +14,21 @@ import { seedTestPriceList } from "./onboarding-fixtures";
  * Issue #227: the Window ready score per state (each row; approved, not submitted; a split plan; an old-flow player) and "You are live" (once, and only at 100).
  */
 const DONE = "2026-11-20T10:00:00Z";
-const paid = (over: Partial<NonNullable<WizardInput["tasks"]>> = {}): NonNullable<WizardInput["tasks"]> => ({ details: DONE, rules: DONE, workOpen: true, ...over });
+const paid = (over: Partial<NonNullable<WizardInput["tasks"]>> = {}): NonNullable<WizardInput["tasks"]> => ({ details: DONE, workOpen: true, ...over });
 const input = (over: Partial<WizardInput> = {}): WizardInput => ({ onboarding: "funds_received", cv: null, video: null, tasks: paid(), ...over });
 const states = (value: ReturnType<typeof readinessScore>) => Object.fromEntries(value!.rows.map(row => [row.id, row.state]));
 
 test("each row's points: payment 40, player details 20, CV 20, highlights 20; totals 0, 40, 60, 80 and 100", () => {
   // Proof uploaded (funds not confirmed), nothing done: 0, the payment with the team, CV and video locked.
-  const none = readinessScore(input({ onboarding: "proof_uploaded", tasks: paid({ details: null, rules: null, workOpen: false }) }))!;
+  const none = readinessScore(input({ onboarding: "proof_uploaded", tasks: paid({ details: null, workOpen: false }) }))!;
   assert.equal(none.score, 0);
   assert.deepEqual(states(none), { payment: "team", details: "todo", cv: "locked", video: "locked" });
   assert.deepEqual(none.next && { id: none.next.id, step: none.next.step }, { id: "details", step: "details" });
   // Funds received and invoice details in: 40.
-  const forty = readinessScore(input({ tasks: paid({ details: null, rules: null }) }))!;
+  const forty = readinessScore(input({ tasks: paid({ details: null }) }))!;
   assert.equal(forty.score, 40);
-  assert.equal(forty.next?.id, "details");
-  // Details confirmed but the rules open: player details not counted yet, Continue opens Rules.
-  const half = readinessScore(input({ tasks: paid({ rules: null }) }))!;
-  assert.equal(half.score, 40);
-  assert.equal(half.next?.step, "rules");
-  // Both tasks: 60, Continue: Your CV.
+  assert.deepEqual(forty.next && { id: forty.next.id, step: forty.next.step }, { id: "details", step: "details" });
+  // Details confirmed (issue #365: no Rules step, so nothing else is needed): 60, Continue: Your CV.
   const sixty = readinessScore(input())!;
   assert.equal(sixty.score, 60);
   assert.deepEqual(sixty.next && { id: sixty.next.id, title: sixty.next.title, step: sixty.next.step }, { id: "cv", title: "Your CV", step: "cv" });
@@ -99,4 +97,35 @@ test("the plan facts: onboard-by date, the window, and a split not fully paid", 
     await split.database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES ('first_week_video_url', 'https://player.vimeo.com/video/2', '2026-11-01', 'lore')").run();
     assert.deepEqual(await readinessPlan(split.database, split.accountId), { onboardBy: "Fri 27 Nov", window: "Winter", fullyPaid: true, firstWeekVideoUrl: "https://player.vimeo.com/video/2" });
   } finally { await split.proxy.dispose(); }
+});
+
+test("issue #365: a player who never ticked the rules reaches 100 and goes live; a rules tick stored before stays as it was", async () => {
+  const { proxy, database, live, accountId } = await seeded("funds_received");
+  try {
+    let clock = Date.parse("2026-11-24T09:00:00Z");
+    const deps = { database, now: () => clock };
+    const user = { id: accountId, role: "player", status: "active" };
+    const post = (body: unknown) => completePlayerTask(new Request("http://localhost/api/player/tasks", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost" }, body: JSON.stringify(body) }), deps, user);
+    assert.equal((await post({ task: "confirm_details" })).status, 200);
+    const tasks = await playerTasks(database, accountId);
+    assert.ok(tasks?.details, "details confirmed");
+    assert.equal(tasks?.rules, null, "the rules were never ticked");
+    const score = readinessScore({ onboarding: "funds_received", cv: "approved", cvPortal: true, video: "done", tasks })!;
+    assert.equal(score.score, 100);
+    assert.equal(score.rows.find(row => row.id === "details")?.state, "done");
+    assert.equal(await claimLive(deps, accountId, score), true);
+    assert.equal((await live())?.profile_live_at, "2026-11-24T09:00:00.000Z", "profile_live_at is set");
+
+    // An older page may still send the rules: accepted and stored once, with its evidence; nothing reads it for the score and nothing deletes it.
+    clock += 60_000;
+    assert.equal((await post({ task: "rules", version: RULES_VERSION, ticked: PLAYER_RULES.map(rule => rule.id) })).status, 200);
+    const rows = async () => (await database.prepare("SELECT task, completed_at FROM player_tasks WHERE account_id = ? ORDER BY task").bind(accountId).all<{ task: string; completed_at: string }>()).results;
+    const events = async () => (await database.prepare("SELECT COUNT(*) AS n FROM plan_events WHERE submission_id = ? AND kind = 'task_completed'").bind(seedSubmissionId("funds_received")).first<{ n: number }>())?.n;
+    const stored = await rows();
+    assert.deepEqual(stored.map(row => row.task), ["confirm_details", "rules"]);
+    assert.equal(await events(), 2);
+    const after = await playerTasks(database, accountId);
+    assert.equal(readinessScore({ onboarding: "funds_received", cv: "approved", cvPortal: true, video: "done", tasks: after })!.score, 100, "a stored tick changes nothing");
+    assert.deepEqual(await rows(), stored, "the stored rules acceptance is kept");
+  } finally { await proxy.dispose(); }
 });

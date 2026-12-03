@@ -37,7 +37,7 @@ test("nav per state: unpaid Home only; paid not live Home and Me; live Home, Mar
   assert.equal(oldFlowComplete(wizardSteps({ onboarding: "approved", cv: "approved", video: "editing" })), false);
   assert.equal(oldFlowComplete(wizardSteps({ onboarding: "approved", cv: "approved", video: null, ghlVideo: true })), true);
   // A new-flow player's live state is profile_live_at, never the steps.
-  assert.equal(oldFlowComplete(wizardSteps({ onboarding: "funds_received", cv: "approved", video: "done", tasks: { details: "x", rules: "x", workOpen: true } })), false);
+  assert.equal(oldFlowComplete(wizardSteps({ onboarding: "funds_received", cv: "approved", video: "done", tasks: { details: "x", workOpen: true } })), false);
   assert.equal(oldFlowComplete(undefined), false);
 });
 

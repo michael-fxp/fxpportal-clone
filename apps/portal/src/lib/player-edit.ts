@@ -129,7 +129,7 @@ export function editProblem(field: Pick<EditField, "kind" | "label" | "required"
   if (field.kind === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return "Enter an email address such as name@example.com.";
   if (field.kind === "phone" && (!/^\+?[\d\s().-]+$/.test(value) || value.replace(/\D/g, "").length < 6 || value.replace(/\D/g, "").length > 15)) return "Enter a phone number with the country code, such as +44 7700 900123.";
   if (field.kind === "date") {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value) return "Enter a date as YYYY-MM-DD.";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value) return "Pick a full date.";
     if (field.label === "Date of Birth" && (value > today || value < "1900-01-01")) return "Enter a date of birth in the past.";
   }
   if (field.kind === "link") { try { const url = new URL(value); if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error(); } catch { return "Enter a full link starting with https://."; } }

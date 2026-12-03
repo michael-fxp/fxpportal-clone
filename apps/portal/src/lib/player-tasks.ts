@@ -20,7 +20,9 @@ export const welcomeVideoUrl = (value: string | null | undefined) => {
 };
 
 /**
- * The rules the player ticks. PLACEHOLDER copy until the owner supplies the final rules (plan 0108 progress notes); change `RULES_VERSION` with the text, and a player
+ * Issue #365 (R2 §6.3): no wizard step asks for the rules any more (the Terms of Service cover them) and readiness does not need them. Acceptances stored before stay in
+ * `player_tasks` and `plan_events`, untouched; the API still takes a rules tick (an older page may send one) and stores it once, with its evidence.
+ * The rules the player ticked. PLACEHOLDER copy until the owner supplies the final rules (plan 0108 progress notes); change `RULES_VERSION` with the text, and a player
  * who ticked an older version keeps that record.
  */
 export const RULES_VERSION = "2026-11-18-placeholder";

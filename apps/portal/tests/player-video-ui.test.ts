@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart } from "../src/components/player-video-board";
+import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, CV_PHOTO_NAME, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart, withCvPhoto } from "../src/components/player-video-board";
 import type { Row } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
 import { VideoDetail } from "../src/components/video-card-modal";
@@ -433,4 +433,15 @@ test("issue #138: 3 used and back in Player review: all 3 listed, no form, Appro
 test("issue #138: the section carries only what the player sent: no staff words, editor, CapCut or final link", () => {
   const markup = history(REVISIONS);
   for (const hidden of ["capcut", "final", "editor@", "Admin"]) assert.ok(!markup.toLowerCase().includes(hidden.toLowerCase()), hidden);
+});
+
+test("issue #365: a new footage form takes the CV photo as photo 1 only while every photo row is empty; it counts toward the 2-photo minimum", () => {
+  const empty = draftRows([{ source: "empty", url: "" }, { source: "empty", url: "" }]);
+  const url = "/api/player/video/files/0123456789abcdef0123456789abcdef.png";
+  const seeded = withCvPhoto(empty, { url });
+  assert.equal(seeded.length, 2);
+  assert.deepEqual([seeded[0].source, seeded[0].url, seeded[0].upload?.name, seeded[1].source], ["upload", url, CV_PHOTO_NAME, "empty"]);
+  assert.deepEqual(footageReadiness(seeded, []).find(item => item.id === "photos")?.label, "1 more photo needed", "it counts as one of the two");
+  const picked = draftRows([{ source: "link", url: "https://example.com/p.jpg" }, { source: "empty", url: "" }]);
+  assert.deepEqual(withCvPhoto(picked, { url }).map(row => row.url), ["https://example.com/p.jpg", ""], "a photo the player already picked is never replaced");
 });

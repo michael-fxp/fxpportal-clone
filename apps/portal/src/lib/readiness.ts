@@ -3,9 +3,9 @@ import { cvPhase, videoPhase } from "./player-wizard";
 import type { WizardInput, WizardPhase, WizardStepId } from "./player-wizard";
 
 /**
- * The 0 to 100 "Window ready" score (issue #227, pack screen 04), pure. A view on top of the new flow's six wizard steps: the steps and their `?step=` links stay.
+ * The 0 to 100 "Window ready" score (issue #227, pack screen 04), pure. A view on top of the new flow's five wizard steps (Payment, Welcome video, Confirm your details, CV information, Footage): the steps and their `?step=` links stay.
  * - Agreement and payment, 40: the first funds are received and the invoice details are in (the CV and Footage steps need both). A split plan earns the 40 on its first payment.
- * - Player details, 20: Confirm your details and Rules are both done.
+ * - Player details, 20: Confirm your details is done. Issue #365: the Rules step is gone (the Terms of Service cover the rules), so a stored rules tick is neither needed nor counted.
  * - Your CV, 20: the CV is approved by the team. Highlights video, 20: the video is approved (`done`), or the GHL record already has a highlight video.
  * The Welcome step earns nothing. Only a new-flow player whose steps are open (`tasks`) has a score: everyone else keeps the current wizard (null).
  */
@@ -32,7 +32,7 @@ export function readinessScore(input: WizardInput): Readiness | null {
   const states: Record<ReadinessRowId, { state: ReadinessState; step: WizardStepId }> = {
     // Before the funds are confirmed the payment is with the team (Proof uploaded); step 1 shows its receipt.
     payment: { state: work ? "done" : "team", step: "onboarding" },
-    details: { state: tasks.details && tasks.rules ? "done" : "todo", step: tasks.details ? "rules" : "details" },
+    details: { state: tasks.details ? "done" : "todo", step: "details" },
     cv: { state: work ? stateOf(cvPhase(input.cv, input.cvPortal)) : "locked", step: "cv" },
     video: { state: work ? stateOf(videoPhase(input.video, input.ghlVideo)) : "locked", step: "video" },
   };

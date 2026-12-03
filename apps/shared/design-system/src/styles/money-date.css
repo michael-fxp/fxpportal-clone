@@ -25,6 +25,10 @@
 .ds-calendar{--cell:36px;font-size:13px}
 .ds-calendar .rdp-months{position:relative}
 .ds-calendar .rdp-month_caption{display:flex;align-items:center;height:var(--cell);padding:0 4px;font-weight:600}
+.ds-calendar .rdp-dropdowns{display:flex;gap:6px}
+.ds-calendar .rdp-dropdown_root .rdp-caption_label{display:none}
+.ds-calendar .rdp-dropdown{height:30px;padding:0 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+.ds-calendar .rdp-dropdown:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .ds-calendar .rdp-nav{position:absolute;top:0;right:0;display:flex;gap:4px}
 .ds-calendar :is(.rdp-button_previous,.rdp-button_next){display:grid;place-items:center;width:var(--cell);height:var(--cell);border:0;border-radius:10px;background:transparent;color:var(--ink);cursor:pointer}
 .ds-calendar :is(.rdp-button_previous,.rdp-button_next):hover:not(:disabled){background:var(--surface-subtle)}

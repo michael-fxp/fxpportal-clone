@@ -88,7 +88,9 @@ test.describe("local: the full Create CV with us flow", () => {
     await player.getByRole("button", { name: "Send to team" }).click();
     await expect(player.getByText("Choose your preferred foot.")).toBeVisible();
     for (const [name, value] of [["personal.pob", "Manila"], ["personal.passport", "Philippines"], ["personal.height", "182 cm"], ["clubs.0.name", "FC One"], ["clubs.0.country", "Philippines"], ["clubs.0.years", "2022 to 2024"], ["languages.0.name", "English"]] as const) await player.locator(`input[name="${name}"]`).fill(value);
-    for (const [name, option] of [["personal.foot", "Right"], ["languages.0.level", "Level 5"]] as const) { await player.locator(`.fxp-dropdown:has(select[name="${name}"]) [role="combobox"]`).click(); await player.getByRole("option", { name: option }).click(); }
+    for (const [name, option] of [["personal.foot", "Right"], ["languages.0.level", "Native"]] as const) { await player.locator(`.fxp-dropdown:has(select[name="${name}"]) [role="combobox"]`).click(); await player.getByRole("option", { name: option }).click(); }
+    // Issue #365: About me is required, 200 to 400 characters.
+    await player.locator('textarea[name="aboutMe"]').fill("Left-footed centre back who wins the first ball, steps into midfield with the ball and organises the back line. Comfortable in a back three or four. Looking for regular senior minutes at semi pro level in Europe.");
     await player.getByRole("button", { name: "Send to team" }).click();
     await expect(player.getByText("The team is preparing your CV.")).toBeVisible();
 
