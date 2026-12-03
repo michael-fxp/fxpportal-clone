@@ -25,7 +25,6 @@ import { InvoiceDetailsScreen } from "@/components/invoice-details-screen";
 import { invoicePrefill } from "@/server/invoice-details";
 import { INVOICE_DETAILS_GATE } from "@/lib/invoice";
 import { ownContacts } from "@/server/own-contacts";
-import { envValue } from "@/server/runtime-env";
 import { invoicingOn } from "@/server/zoho-books";
 import { playerNav } from "@/lib/player-stage";
 import { playerIsLive } from "@/server/player-stage";
@@ -73,16 +72,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const fundsReviewer = !locked && can(user, "dashboard.admin") ? await isFundsReviewer(await db(), user.id).catch(() => false) : false;
   const paymentTasks = fundsReviewer ? await openTaskCount(await db()) : undefined;
   const groups = locked ? lockNav(buildNav(user, { pendingApprovals })) : can(user, "player.self") ? playerNav(live, playerMessages) : buildNav({ ...user, fundsReviewer }, { pendingApprovals, unreadMessages, paymentTasks });
-  // Issue #309: Released's "Speak to the team" falls back to Messages only when the player can open it (not while the payment gate holds every page).
-  const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded canMessage={!!playerMessages} /></PlayerPaymentStep> : null;
+  // Issue #364: Released's "Speak to the team" is the onboarding email before funds are confirmed (the payment gate holds every page, Messages too).
+  const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : null;
   // Issue #272: the portal preview (`?preview=<area>`), built only from this unpaid Home's own values and the fictional sample module: no other read.
   const previews = home && screen && deps ? portalPreviewBodies(portalPreviews(home, screen, PREVIEW_PAY_HREF, { zone: deps.zone, nowMs: Date.now() }), user.id) : undefined;
   const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} previews={previews} /> : payment
     : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : children;
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
-  // Issue #181: the contacts card (closer and FXP Support) is part of the player frame, so it shows on every player screen, before payment (the gate) and after. A failure only hides it.
+  // Issue #181: the contacts card is part of the player frame, so it shows on every player screen, before payment (the gate) and after. Issue #364: the closer before funds are
+  // confirmed, the onboarding email after. A failure only hides it.
   if (usesPlayerShell(user.role)) {
-    const contacts = await ownContacts(await db(), user, await envValue("SUPPORT_WHATSAPP").catch(() => undefined)).catch(() => { console.error(JSON.stringify({ event: "player_contacts_failed" })); return null; });
+    const contacts = await ownContacts(await db(), user).catch(() => { console.error(JSON.stringify({ event: "player_contacts_failed" })); return null; });
     return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{body}</PlayerPortalShell>;
   }
   // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL. A failed read shows no tag (it counts as off).

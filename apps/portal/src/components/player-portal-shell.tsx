@@ -11,29 +11,29 @@ import { FOCUS_STEP_KEY, PLAYER_HOME, SidebarStepsContext, focusHeading, sidebar
 import { stepFromQuery } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import { FootageDraftOwner } from "@/lib/footage-draft";
-import type { ContactTarget } from "@/lib/whatsapp";
+import { CONTACTS_AFTER_FUNDS } from "@/lib/player-contacts";
 import type { OwnContacts } from "@/server/own-contacts";
 
-/** The tap log (issue #181): a beacon, so the WhatsApp link opens at once and the request survives leaving the page. The server takes the registration from the session. */
-export const CONTACT_TAP_PATH = "/api/player/contacts/tap";
-function logTap(target: ContactTarget) {
-  const body = JSON.stringify({ target });
-  try { if (navigator.sendBeacon?.(CONTACT_TAP_PATH, body)) return; } catch { /* fall back to fetch */ }
-  void fetch(CONTACT_TAP_PATH, { method: "POST", body, keepalive: true, credentials: "same-origin" }).catch(() => undefined);
-}
-
-/** The contacts card's rows (issue #181): the closer (photo or drawn avatar, name, WhatsApp) and FXP Support (WhatsApp, reply time). Null contacts (not a player, or none): no card. */
-export function playerContactRows(contacts: OwnContacts | null | undefined, onTap: (target: ContactTarget) => void = logTap): PlayerContact[] {
-  if (!contacts) return [];
+/**
+ * The contacts card's rows (issue #181, issue #364). Before funds are confirmed: the closer (photo or drawn avatar, name, an email button), or the onboarding email when there is
+ * no closer to email. After: no rows (the card shows only `playerContactsMessage`). Null contacts (not a player, or none): no card.
+ */
+export function playerContactRows(contacts: OwnContacts | null | undefined): PlayerContact[] {
+  if (!contacts || contacts.fundsConfirmed) return [];
   const rows: PlayerContact[] = [];
   if (contacts.closer) {
     const closer = contacts.closer;
-    rows.push({ key: "closer", role: "Your closer", name: closer.name, href: closer.href, actionLabel: "WhatsApp", onAction: () => onTap("closer"),
-      note: closer.viaSupport && closer.href ? "Messages go through FXP Support" : undefined,
+    rows.push({ key: "closer", role: "Your closer", name: closer.name, href: closer.href, actionLabel: "Email", actionIcon: "mail",
       avatar: <Avatar name={closer.name} src={closer.image ?? undefined} seed={closer.image ? undefined : closer.id} decorative /> });
   }
-  if (contacts.support) rows.push({ key: "support", role: "Questions", name: "FXP Support", icon: "messages", note: "We reply within 2 business days", href: contacts.support.href, actionLabel: "WhatsApp", onAction: () => onTap("support") });
+  if (contacts.support) rows.push({ key: "support", role: "Questions", name: contacts.support.email, icon: "mail", href: contacts.support.href, actionLabel: "Email", actionIcon: "mail" });
   return rows;
+}
+
+/** Issue #364: after funds are confirmed, the card's only text, with the onboarding address as a mailto: link. */
+export function playerContactsMessage(contacts: OwnContacts | null | undefined): ReactNode {
+  if (!contacts?.fundsConfirmed) return null;
+  return <>{CONTACTS_AFTER_FUNDS.before}<a href={`mailto:${CONTACTS_AFTER_FUNDS.email}`}>{CONTACTS_AFTER_FUNDS.email}</a>{CONTACTS_AFTER_FUNDS.after}</>;
 }
 
 /** My profile: its own header is the same PlayerIdentity (avatar, name, flags, position), so the shell hides its identity there. */
@@ -66,7 +66,7 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
   payment?: boolean;
   /** Issue #229: the profile is live, so plain Home is the live Home (its own greeting and status): no hero there. */
   live?: boolean;
-  /** Issue #181: the closer and FXP Support for the contacts card, loaded by the layout; part of the frame, not of the page's blocks. */
+  /** Issue #181, #364: the contacts card (the closer before funds are confirmed, the onboarding email after), loaded by the layout; part of the frame, not of the page's blocks. */
   contacts?: OwnContacts | null; children: ReactNode }) {
   const pathname = usePathname(), params = useSearchParams(), router = useRouter();
   const step = pathname === PLAYER_HOME ? params.get("step") : null;
@@ -99,13 +99,13 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
   // One tab (Home, the rest locked) is no island: the logo goes Home, and the page keeps no room for it.
   const tabs = playerTabs(groups, pathname);
   const nextStep = steps?.find(item => item.state === "current");
-  const contactRows = playerContactRows(contacts);
+  const contactRows = playerContactRows(contacts), contactsMessage = playerContactsMessage(contacts);
   return (
     <ToastProvider>
       <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} next={nextStep?.title} onNext={nextStep && (() => select(nextStep.id))} brand={logo => <Link href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</Link>}
         actions={notifications ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined}
         steps={steps && <PlayerStepStrip steps={steps} selected={selected} onSelect={select} label="Setup steps" title="Your journey" />}
-        contacts={contactRows.length > 0 && <PlayerContactsCard contacts={contactRows} />}
+        contacts={(contactRows.length > 0 || !!contactsMessage) && <PlayerContactsCard contacts={contactRows} message={contactsMessage} />}
         tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <Link href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</Link>} />}>
         <SidebarStepsContext.Provider value={steps}><FootageDraftOwner.Provider value={email}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider>
       </PlayerShell>

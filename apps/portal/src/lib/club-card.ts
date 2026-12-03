@@ -9,6 +9,8 @@ import type { RegionMapping } from "./regions";
 import { ageOn, levelTier } from "./registration";
 import { footageIdOf } from "./video-files";
 import { whatsappLink } from "./whatsapp";
+import { PLAYER_MESSAGES_HREF } from "./messages";
+import type { IconName } from "@fxp/design-system";
 import { phoneCountries } from "@fxp/design-system/phone";
 
 /**
@@ -110,19 +112,26 @@ export function clubCardData(input: {
 }
 
 /**
- * "Contact via FXP" (issue #232): always FXP, never the player. The WhatsApp link of SUPPORT_WHATSAPP (the contacts card's number rule) with a prefilled message naming the player and the card, else a
- * mailto: of the first email in SUPPORT_CONTACT, else null (the action is hidden).
+ * "Contact via FXP" (issue #232): always FXP, never the player. Issue #364: on the player's own card it is the player's portal Messages (the card is on Me, open only after
+ * the payment), never WhatsApp. The club-facing card: the WhatsApp link of SUPPORT_WHATSAPP with a prefilled message naming the player and the card, else a mailto: of the
+ * first email in SUPPORT_CONTACT, else null (the action is hidden).
  */
 export function contactViaFxp(input: { whatsapp: string | null | undefined; contact: string | null | undefined; audience: CardAudience; playerName: string; cardUrl: string }): string | null {
+  if (input.audience === "player") return PLAYER_MESSAGES_HREF;
   const name = clean(input.playerName);
-  const message = input.audience === "player"
-    ? `Hi FXP Support${name ? `, this is ${name}` : ""}. I have a question about my club card.`
-    : `Hi FXP, I saw the player card${name ? ` of ${name}` : ""} and would like to know more. ${input.cardUrl}`.trim();
+  const message = `Hi FXP, I saw the player card${name ? ` of ${name}` : ""} and would like to know more. ${input.cardUrl}`.trim();
   const whatsapp = whatsappLink(input.whatsapp, message);
   if (whatsapp) return whatsapp;
   const email = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(input.contact ?? "")?.[0];
   return email ? `mailto:${email}?subject=${encodeURIComponent(name ? `Player card: ${name}` : "Player card")}&body=${encodeURIComponent(message)}` : null;
 }
+
+/** The icon of a "Contact via FXP" link: a page here (Messages), an email, else the club-facing WhatsApp. */
+export function contactIcon(href: string): IconName {
+  return href.startsWith("/") ? "messages" : href.startsWith("mailto:") ? "mail" : "whatsapp";
+}
+/** Only web links open in a new tab; Messages and a mailto: open in place. */
+export const contactOpensNewTab = (href: string) => /^https?:\/\//i.test(href);
 
 /** Download CV (issue #232): the approved FXP CV through the player's own file route; disabled with a reason until approved; hidden when there is no CV record. */
 export type CvDownload = { state: "ready"; href: string } | { state: "disabled"; reason: string } | { state: "hidden" };

@@ -5,7 +5,6 @@ import { newFlowEnabled } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { createLetterPdf } from "./letter-pdf";
 import { ghlConfig } from "./ghl";
-import { supportWhatsappUrl } from "@/lib/whatsapp";
 import { zohoProvider } from "./zoho-books";
 import { airwallexSource, fakeSource } from "./fx-rates";
 import { airwallexApi } from "./airwallex";
@@ -19,13 +18,12 @@ import { appEnvironment } from "./environment";
  * PORTAL_FILES, not that Worker's /generate. A settings problem can only cost an email, never a save.
  */
 export async function flowDeps(requestUrl = "http://localhost:3000"): Promise<FlowDeps> {
-  const [{ env, ctx }, mailer, context, base, contact, zone, whatsapp] = await Promise.all([
+  const [{ env, ctx }, mailer, context, base, contact, zone] = await Promise.all([
     getCloudflareContext({ async: true }), approvalMailer().catch(() => undefined), mailContext(), appBaseUrl(), envValue("SUPPORT_CONTACT").catch(() => undefined), envValue("BUSINESS_TIME_ZONE").catch(() => undefined),
-    envValue("SUPPORT_WHATSAPP").catch(() => undefined),
   ]);
   const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
   return {
-    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila", whatsappUrl: supportWhatsappUrl(whatsapp), // Issue #180: the payment screen's "Message us" (issue #337: no longer in the emails).
+    database: env.DB as D1Database, files: env.PORTAL_FILES as R2Bucket | undefined, mailer, ...context, baseUrl, contact, zone: zone || "Asia/Manila",
     // Issue #152: the Acceptance Letter from the same Worker (POST /letter), as bytes.
     letterPdf: values => createLetterPdf(worker, values),
     defer: work => ctx.waitUntil(work),

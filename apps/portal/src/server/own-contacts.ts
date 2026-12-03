@@ -1,37 +1,46 @@
 import { submissionReference } from "@/lib/onboarding";
-import { contactMessage, whatsappDigits, whatsappLink } from "@/lib/whatsapp";
+import { EMAIL_SUPPORT_ADDRESS } from "@/lib/email-layout";
+import { contactEmailHref } from "@/lib/player-contacts";
 import { can } from "@/lib/permissions";
 
 /**
- * The signed-in player's contacts card (issue #181): their closer and FXP Support, with WhatsApp links that carry the player's reference.
- * Everything comes from the session's account, never from a URL: the newest registration linked to the account (the same record as the payment gate), the account that
- * submitted it (the closer: name, photo, WhatsApp) and its payment reference (a registration without a payment plan uses its submission reference).
- * The closer without a valid number: the closer button goes to FXP Support, naming the closer. FXP Support without a valid SUPPORT_WHATSAPP: no support row.
- * Only players get the card (parents have their own page).
+ * The signed-in player's contacts card (issue #181), in two states by payment (issue #364, R2 §6.1):
+ * - Before funds are confirmed: the closer (name, photo and an email link to the closer's account email, with the player's reference). No FXP Support row.
+ *   With no closer, or a closer without an email, the onboarding email (`EMAIL_SUPPORT_ADDRESS`).
+ * - After funds are confirmed: only the line "Questions or problems with the portal? Email onboarding@futxperform.com." (`fundsConfirmed`); everything else happens in portal Messages.
+ * Funds are confirmed when the plan has `funds_received_at`; an old-flow registration (no payment plan) counts once it is approved.
+ * Everything comes from the session's account, never from a URL: the newest registration linked to the account (the same record as the payment gate) and the account that
+ * submitted it (the closer). Its payment reference (a registration without a payment plan uses its submission reference) goes in the email's subject.
+ * Only players get the card (parents have their own page). No chat app link on it (the automatic GHL messages are separate and unchanged).
  */
 export type OwnContacts = {
   reference: string | null;
-  closer: { id: string; name: string; image: string | null; href: string | null; viaSupport: boolean } | null;
-  support: { href: string } | null;
+  fundsConfirmed: boolean;
+  closer: { id: string; name: string; image: string | null; href: string | null } | null;
+  /** Before funds are confirmed, when there is no closer to email: the onboarding email link. Null otherwise. */
+  support: { email: string; href: string } | null;
 };
 
 /** A stored photo is shown only when it is an https address or a path on this site. */
 const safeImage = (value: string | null) => value && (/^https:\/\//i.test(value) || /^\/(?!\/)/.test(value)) ? value : null;
+const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
-export async function ownContacts(database: D1Database, user: { id: string; role: string; name: string }, supportNumber: string | undefined): Promise<OwnContacts | null> {
+export async function ownContacts(database: D1Database, user: { id: string; role: string; name: string }): Promise<OwnContacts | null> {
   if (!can(user, "player.self")) return null;
-  const row = await database.prepare(`SELECT s.id, p.reference, c.id AS closer_id, c.name AS closer_name, c.image AS closer_image, c.whatsapp AS closer_whatsapp
+  const row = await database.prepare(`SELECT s.id, s.status, s.flow_version, p.reference, p.submission_id AS plan_id, p.funds_received_at,
+      c.id AS closer_id, c.name AS closer_name, c.image AS closer_image, c.email AS closer_email
     FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN account c ON c.id = s.submitted_by_user_id
     WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(user.id)
-    .first<{ id: string; reference: string | null; closer_id: string | null; closer_name: string | null; closer_image: string | null; closer_whatsapp: string | null }>();
+    .first<{ id: string; status: string; flow_version: number; reference: string | null; plan_id: string | null; funds_received_at: string | null;
+      closer_id: string | null; closer_name: string | null; closer_image: string | null; closer_email: string | null }>();
   const reference = row ? row.reference || submissionReference(row.id) : null;
-  const message = (target: "closer" | "support", viaSupport = false) => contactMessage({ target, playerName: user.name, reference, closerName: row?.closer_name ?? undefined, viaSupport });
-  const support = whatsappDigits(supportNumber) ? { href: whatsappLink(supportNumber, message("support"))! } : null;
-  let closer: OwnContacts["closer"] = null;
-  if (row?.closer_id && row.closer_name) {
-    const own = whatsappLink(row.closer_whatsapp, message("closer"));
-    const viaSupport = !own;
-    closer = { id: row.closer_id, name: row.closer_name, image: safeImage(row.closer_image), href: own ?? whatsappLink(supportNumber, message("closer", true)), viaSupport };
-  }
-  return { reference, closer, support };
+  const fundsConfirmed = !!row && (row.plan_id ? !!row.funds_received_at : row.flow_version !== 2 && row.status === "approved");
+  if (fundsConfirmed) return { reference, fundsConfirmed, closer: null, support: null };
+  const closer = row?.closer_id && row.closer_name ? {
+    id: row.closer_id, name: row.closer_name, image: safeImage(row.closer_image),
+    href: contactEmailHref(row.closer_email, { playerName: user.name, reference, greeting: `Hi ${firstName(row.closer_name) || "there"}` }),
+  } : null;
+  // No closer, or a closer the player cannot email: the onboarding email, so the card always has a way to reach the team.
+  const support = closer?.href ? null : { email: EMAIL_SUPPORT_ADDRESS, href: contactEmailHref(EMAIL_SUPPORT_ADDRESS, { playerName: user.name, reference, greeting: "Hi" })! };
+  return { reference, fundsConfirmed, closer, support };
 }

@@ -64,7 +64,7 @@ The email is black in every mode. The template declares `color-scheme: dark`, so
 
 ## Portal settings
 
-The emails do not use `SUPPORT_WHATSAPP` any more. Keep the setting: the payment screen ("Message us") and the contacts card still use it.
+The emails do not use `SUPPORT_WHATSAPP` any more, and since issue #364 no player screen does either. Keep the setting: the club-facing player card ("Contact via FXP" on the public share page) still uses it.
 
 ## Offer emails: the portal sends them, GHL stops (issue #337, PR B)
 

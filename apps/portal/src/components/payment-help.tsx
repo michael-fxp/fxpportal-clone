@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { Button, CopyValue, Icon, buttonClass } from "@fxp/design-system";
 import { REVOLUT_APP_URL, REVOLUT_SAFETY_LINE, REVOLUT_TITLE, REVOLUT_WEB_URL, TROUBLE_LABEL } from "@/lib/payment-plan";
+import { EMAIL_SUPPORT_ADDRESS } from "@/lib/email-layout";
 
 /**
  * "Have Revolut? Pay instantly." (issue #180): copy buttons for the FXP Revolut tag, the amount in the currency the player chose and the reference, an "Open Revolut" button that opens
@@ -31,9 +32,9 @@ export function RevolutCard({ tag, amount, reference, id = "pay-revolut" }: { ta
 
 /**
  * "Having trouble paying?" (issue #180): a link under the bank details that opens a panel: pay in another currency (opens the switch), pay with Wise or Revolut (goes to the Revolut
- * card), then "Message us" on WhatsApp (hidden when SUPPORT_WHATSAPP is unset). There is no card option here, or anywhere for players.
+ * card), then "Email onboarding@futxperform.com" (issue #364: the player has not paid yet, so email, not portal Messages). There is no card option here, or anywhere for players.
  */
-export function TroublePanel({ onOtherCurrency, revolutId = "pay-revolut", whatsappUrl, canSwitch }: { onOtherCurrency: () => void; revolutId?: string; whatsappUrl: string | null; canSwitch: boolean }) {
+export function TroublePanel({ onOtherCurrency, revolutId = "pay-revolut", canSwitch }: { onOtherCurrency: () => void; revolutId?: string; canSwitch: boolean }) {
   const [open, setOpen] = useState(false), panel = useRef<HTMLDivElement>(null);
   function toRevolut() {
     const target = document.getElementById(revolutId);
@@ -48,7 +49,7 @@ export function TroublePanel({ onOtherCurrency, revolutId = "pay-revolut", whats
           <ol className="pay-trouble__list">
             {canSwitch && <li><Button variant="secondary" size="small" icon="currency" onClick={onOtherCurrency}>Pay in another currency</Button><span className="pay-help__note">Your bank may charge less to send one of our other currencies.</span></li>}
             <li><Button variant="secondary" size="small" icon="bolt" onClick={toRevolut}>Pay with Wise or Revolut</Button><span className="pay-help__note">Wise and Revolut send to the bank details above, often at a lower fee.</span></li>
-            {whatsappUrl && <li><a className={buttonClass({ variant: "secondary", size: "small" })} href={whatsappUrl} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" size={16} /> Message us</a><span className="pay-help__note">Still stuck? We'll help you on WhatsApp.</span></li>}
+            <li><a className={buttonClass({ variant: "secondary", size: "small" })} href={`mailto:${EMAIL_SUPPORT_ADDRESS}`}><Icon name="mail" size={16} /> Email {EMAIL_SUPPORT_ADDRESS}</a><span className="pay-help__note">Still stuck? We'll help you by email.</span></li>
           </ol>
         </div>
       )}
