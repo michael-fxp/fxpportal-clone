@@ -147,10 +147,10 @@ async function onboard(deps: Parameters<typeof handleOnboarding>[1], answers: Re
 }
 
 test("editing the prefilled email keeps the stored GHL contact ID: the offer stores the picked lead and the player's contact is that lead, never a search by the new email", async () => {
-  const calls: { method: string; path: string; body: string }[] = [];
+  const calls: { method: string; path: string; body: string; query: URLSearchParams }[] = [];
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input)), method = (init?.method ?? "GET").toUpperCase();
-    calls.push({ method, path: url.pathname, body: String(init?.body ?? "") });
+    calls.push({ method, path: url.pathname, body: String(init?.body ?? ""), query: url.searchParams });
     if (url.pathname.endsWith("/customFields")) return Response.json({ customFields: [] });
     if (url.pathname === "/contacts/search/duplicate") return Response.json({ contact: { id: "someone-else" } });
     return Response.json({});
@@ -175,7 +175,10 @@ test("editing the prefilled email keeps the stored GHL contact ID: the offer sto
     await quietly(() => activatePlan(flow, id));
     const contact = await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(id).first<{ ghl_contact_id: string }>();
     assert.equal(contact?.ghl_contact_id, "lead-77");
-    assert.ok(!calls.some(call => call.path === "/contacts/search/duplicate"), "no lookup by the edited email");
+    const duplicateLookups = calls.filter(call => call.path === "/contacts/search/duplicate");
+    assert.ok(!duplicateLookups.some(call => call.query.has("email")), "no lookup by the edited email");
+    // Issue #355: the one duplicate lookup is the read-only check of the WhatsApp number before the write.
+    assert.deepEqual(duplicateLookups.map(call => [...call.query.keys()].filter(key => key !== "locationId")), [["number"]]);
     const update = calls.find(call => call.method === "PUT" && call.path === "/contacts/lead-77");
     assert.ok(update, calls.map(call => `${call.method} ${call.path}`).join());
     assert.equal((JSON.parse(update!.body) as { email?: string }).email, "paul.new@example.test", "the lead gets the corrected email");

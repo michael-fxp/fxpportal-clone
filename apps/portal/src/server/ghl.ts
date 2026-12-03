@@ -20,8 +20,24 @@ export type GhlConfig = { token: string; locationId: string; contactType: string
 
 /** Only a loopback address may replace the GHL API address (to point a local run at a stub); anything else is ignored. */
 export const localBaseUrl = (value: string | undefined) => (value && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value.trim()) ? value.trim() : undefined);
-/** `status` is what the portal answers with; `upstream` is the status GHL itself returned, when it answered. */
-export class GhlError extends Error { constructor(message: string, readonly status = 502, readonly upstream?: number) { super(message); } }
+/** Issue #355: GHL's error, reduced to a short code from this list. Never the raw message (it can hold a name, an email, a phone number or another contact's ID). */
+export type GhlErrorCode = "duplicate_phone" | "duplicate_email" | "validation" | "other";
+/**
+ * The allowlisted code of a failed GHL answer. A duplicate names its matching field (`meta.matchingField`, for example "phone"); some answers only say it in the message, so a
+ * message about a duplicate that names the phone or the email counts too. Any other 400 or 422 is `validation`; everything else `other`. Pure: the body is read, never logged.
+ */
+export function ghlErrorCode(status: number, body: unknown): GhlErrorCode {
+  const data = (body && typeof body === "object" ? body : {}) as { message?: unknown; meta?: { matchingField?: unknown } | null };
+  const field = String(data.meta?.matchingField ?? "").toLowerCase();
+  if (field === "phone") return "duplicate_phone";
+  if (field === "email") return "duplicate_email";
+  const message = (Array.isArray(data.message) ? data.message.join(" ") : String(data.message ?? "")).toLowerCase();
+  if (/duplicat/.test(message) && /phone/.test(message)) return "duplicate_phone";
+  if (/duplicat/.test(message) && /email/.test(message)) return "duplicate_email";
+  return status === 400 || status === 422 ? "validation" : "other";
+}
+/** `status` is what the portal answers with; `upstream` is the status GHL itself returned, when it answered; `code` the allowlisted reason (issue #355). */
+export class GhlError extends Error { constructor(message: string, readonly status = 502, readonly upstream?: number, readonly code?: GhlErrorCode) { super(message); } }
 
 export { isReadOnly };
 
@@ -69,8 +85,11 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
     }
     if (response.ok) return response.json();
     if (retry && (response.status === 429 || response.status >= 500) && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 400 * 2 ** attempt)); continue; }
-    console.error(JSON.stringify({ event: "ghl_request_failed", path: logPath(path), status: response.status }));
-    throw new GhlError(failure ?? "Player data could not be loaded.", response.status === 429 ? 503 : response.status === 404 ? 404 : 502, response.status);
+    let body: unknown;
+    try { body = JSON.parse(await response.text()); } catch { body = undefined; }
+    const code = ghlErrorCode(response.status, body);
+    console.error(JSON.stringify({ event: "ghl_request_failed", path: logPath(path), status: response.status, code }));
+    throw new GhlError(failure ?? "Player data could not be loaded.", response.status === 429 ? 503 : response.status === 404 ? 404 : 502, response.status, code);
   }
 }
 

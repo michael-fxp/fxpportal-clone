@@ -3,8 +3,10 @@ import type { OnboardingAnswers } from "@/lib/onboarding";
 import { APPROVAL_TAG, buildContact } from "./onboarding-ghl";
 import { whatsappFieldName, whatsappTag } from "@/lib/whatsapp-fields";
 import type { WhatsappTemplate } from "@/lib/whatsapp-fields";
-import { contactIdsByExactPhone, createContact, findContactByEmail, getContactFields, getContactIdentity, updateContact, updateTags } from "./ghl";
-import type { GhlConfig } from "./ghl";
+import { GhlError, contactIdsByExactPhone, createContact, findContactByEmail, findContactByPhone, getContactFields, getContactIdentity, updateContact, updateTags } from "./ghl";
+import type { ContactInput, GhlConfig } from "./ghl";
+import { CONTACT_LINK_MAX_TRIES, CONTACT_LINK_RESET_KINDS, CONTACT_LINK_RETRY_MS, PHONE_ELSEWHERE, contactLinkReasonText, countedFailureSql, countsTowardStop } from "@/lib/contact-link";
+import { applicantName } from "@/lib/player-approvals";
 import { isPortalOnly } from "./own-contact";
 import { addPortalOnlyFlowPlayer } from "./portal-only-players";
 
@@ -14,6 +16,8 @@ import { addPortalOnlyFlowPlayer } from "./portal-only-players";
  * Contact (closes the phase 2 gap): at setup the player gets a contact, so Steps 1 to 5 work from Proof uploaded. Live GHL: the contact with the player's email is updated, or a
  * contact is created, and tagged `pro_pathway`, as an old-flow approval does. Read-only GHL (staging) or no GHL settings (local): a portal-only `skipped-<uuid>` contact and its
  * Players row, as migration 0028 does for approvals. A live GHL failure, or GHL settings that cannot be read in production (round 7), leaves the player unlinked; the scheduled job retries. The boards hold the material until Funds received.
+ * Issue #355: a WhatsApp number that another contact holds is left off the write (so GHL does not refuse it with a 400); a refused link is recorded, retried at most hourly and
+ * stopped after 5 tries with one notice to the funds reviewers.
  *
  * WhatsApp (To confirm items 11 and 24; issue #155): the portal writes the message values into the template's own contact custom field ("FXP WhatsApp <template>",
  * `lib/whatsapp-fields.ts`; a missing field fails the request) and re-adds the template's tag (`fxp-wa-<template>`), which a GHL workflow sends. Read-only GHL, no settings or a portal-only contact: nothing leaves the portal (stubbed). Each request is in the
@@ -48,9 +52,96 @@ export async function linkFlowContact(deps: ContactDeps, submissionId: string): 
   return (await linkContact(deps, submissionId)).id;
 }
 
+/** Issue #355: the WhatsApp number the registration holds (E.164), or "" when none. */
+async function registrationPhone(database: D1Database, submissionId: string): Promise<string> {
+  const row = await database.prepare("SELECT answers_json FROM onboarding_submissions WHERE id = ?").bind(submissionId).first<{ answers_json: string }>();
+  let answers: Partial<OnboardingAnswers> = {};
+  try { answers = JSON.parse(row?.answers_json ?? "{}") as Partial<OnboardingAnswers>; } catch { /* no phone */ }
+  return whatsappNumber({ phoneCountry: answers.phoneCountry ?? "", whatsappNational: answers.whatsappNational ?? "" });
+}
+
+/** Active funds reviewers (else Player Approvers, as the proof alert does). */
+export async function fundsReviewers(database: D1Database) {
+  let { results } = await database.prepare("SELECT id, email FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1").all<{ id: string; email: string }>();
+  if (!results.length) results = (await database.prepare("SELECT id, email FROM account WHERE role = 'admin' AND status = 'active' AND is_player_approver = 1").all<{ id: string; email: string }>()).results;
+  return results;
+}
+
+/** Issue #355: one in-app notice to every funds reviewer, with the player's name and a link to the Approvals record. */
+async function notifyReviewers(deps: ContactDeps, submissionId: string, kind: string, title: (name: string) => string, body: string) {
+  try {
+    const database = deps.database, audience = await fundsReviewers(database);
+    const row = await database.prepare("SELECT answers_json FROM onboarding_submissions WHERE id = ?").bind(submissionId).first<{ answers_json: string }>();
+    let name = "";
+    try { name = applicantName(JSON.parse(row?.answers_json ?? "{}") as { firstName: string; lastName: string }); } catch { /* "A player" */ }
+    if (!audience.length) { log("payment_flag_no_recipient"); return; }
+    await database.batch(audience.map(account => database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), account.id, kind, title(name || "A player"), body, `/approvals/${submissionId}`, iso(deps))));
+  } catch { log("payment_contact_notice_failed"); }
+}
+
+/** Issue #355: the start of the current count (a reviewer's Retry setup emails or Retry welcome), as SQL on `plan_events`. Bind: the submission ID. */
+const RESET_AT_SQL = `COALESCE((SELECT MAX(r.at) FROM plan_events r WHERE r.submission_id = ? AND r.kind IN (${CONTACT_LINK_RESET_KINDS.map(kind => `'${kind}'`).join(", ")})), '')`;
+
+/**
+ * Issue #355: may the link try GHL now? No when the retries stopped (`contact_link_stopped` since the last reset), or when the last 4xx refusal is less than an hour old. One
+ * try per hour after a refusal, whoever calls (setup, the contacts job, a WhatsApp request), so a refused write is never repeated in a tight loop. An outage (5xx, 429,
+ * timeout) is retried on the next call, as before.
+ */
+async function linkAllowed(deps: ContactDeps, submissionId: string): Promise<boolean> {
+  const row = await deps.database.prepare(`SELECT
+      (SELECT COUNT(*) FROM plan_events WHERE submission_id = ? AND kind = 'contact_link_stopped' AND at > ${RESET_AT_SQL}) AS stopped,
+      (SELECT MAX(e.at) FROM plan_events e WHERE e.submission_id = ? AND e.kind = 'contact_link_failed' AND ${countedFailureSql("e")} AND e.at > ${RESET_AT_SQL}) AS last_at`)
+    .bind(submissionId, submissionId, submissionId, submissionId).first<{ stopped: number; last_at: string | null }>();
+  if (!row) return true;
+  if (row.stopped > 0) return false;
+  return !row.last_at || (deps.now ?? Date.now)() - Date.parse(row.last_at) >= CONTACT_LINK_RETRY_MS;
+}
+
+/**
+ * Issue #355, criteria 5 and 6: records a failed link (`contact_link_failed`: the reason, GHL's status, GHL's allowlisted code and the try count; no personal data). After
+ * CONTACT_LINK_MAX_TRIES failures in a row with the same 4xx reason (429 excluded), the retries stop: one `contact_link_stopped` event (a conditional insert, so two calls at
+ * the same time record it once) and one notice to the funds reviewers. A 5xx, a 429 or a timeout is retried on the next call, without a limit, and not counted.
+ */
+async function linkFailed(deps: ContactDeps, submissionId: string, error: unknown) {
+  const ghlError = error instanceof GhlError ? error : undefined, status = ghlError?.upstream ?? 0;
+  const reason = ghlError?.code === "duplicate_phone" ? "duplicate_phone" : status ? `ghl_${status}` : "ghl_unreachable";
+  console.error(JSON.stringify({ event: "payment_contact_ghl_failed", status, code: ghlError?.code ?? "other" }));
+  const database = deps.database;
+  const { results } = await database.prepare(`SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'contact_link_failed' AND at > ${RESET_AT_SQL} ORDER BY at, rowid`)
+    .bind(submissionId, submissionId).all<{ detail_json: string }>();
+  let tries = countsTowardStop(status) ? 1 : 0;
+  if (tries) for (const row of [...results].reverse()) {
+    let detail: { reason?: string; status?: number } = {};
+    try { detail = JSON.parse(row.detail_json) as typeof detail; } catch { /* not counted */ }
+    if (!countsTowardStop(Number(detail.status) || 0)) continue;
+    if (detail.reason !== reason) break;
+    tries++;
+  }
+  const text = contactLinkReasonText(reason, status);
+  await event(deps, submissionId, "contact_link_failed", { reason, status, code: ghlError?.code ?? "other", tries, summary: tries ? `${text} (try ${tries} of ${CONTACT_LINK_MAX_TRIES})` : `${text}, tried again on the next run` });
+  if (tries < CONTACT_LINK_MAX_TRIES) return;
+  const at = iso(deps);
+  const stopped = await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'contact_link_stopped',NULL,?
+      WHERE NOT EXISTS (SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'contact_link_stopped' AND at > ${RESET_AT_SQL})`)
+    .bind((deps.newId ?? (() => crypto.randomUUID()))(), submissionId, at, JSON.stringify({ reason, status, tries, summary: `${text}: stopped after ${tries} tries` }), submissionId, submissionId)
+    .run().catch(() => { log("payment_event_failed"); return null; });
+  if (stopped?.meta.changes !== 1) return;
+  await notifyReviewers(deps, submissionId, "payment_contact_link_failed", name => `GHL contact not linked for ${name}`,
+    `${text}. The portal stopped after ${tries} tries, so the player cannot open CV and Video. Fix the contact in GHL; the Approvals record shows the reason.`);
+}
+
+/** The contact without its phone (issue #355): the number stays on the contact that holds it, and the player's contact keeps its own phone. */
+const withoutPhone = (contact: ContactInput): ContactInput => { const rest = { ...contact }; delete rest.phone; return rest; };
+
 /**
  * As `linkFlowContact`, with why no contact is linked (review round 8, item 3): `ghl_failed` when the GHL settings could not be read in production, else `no_contact`. One
  * settings read per call, so `requestWhatsapp` does not read them twice.
+ *
+ * Issue #355: before the write, a read-only search by the registration's WhatsApp number. When another contact holds it (a parent or an agent, say), the lead or email contact is
+ * updated, or a contact created, without `phone`, so GHL's duplicate rule does not refuse it; that contact is never written to. A 400 that names the phone as the duplicate gets
+ * one retry without it. Either way the link records `phoneOnOtherContact` (no number, no other contact ID), the player's WhatsApp is skipped, and the funds reviewers are told
+ * once. Any other failure is recorded (`linkFailed`) and retried at most hourly, until the stop.
  */
 async function linkContact(deps: ContactDeps, submissionId: string): Promise<{ id: string } | { id: null; reason: "ghl_failed" | "no_contact" }> {
   const none = { id: null, reason: "no_contact" } as const;
@@ -61,9 +152,10 @@ async function linkContact(deps: ContactDeps, submissionId: string): Promise<{ i
     if (row.ghl_contact_id) return { id: row.ghl_contact_id };
     const config = await liveGhl(deps);
     if (config === "failed") return { id: null, reason: "ghl_failed" };
-    let contactId: string;
+    let contactId: string, phoneOnOtherContact = false;
     if (config === "stub") contactId = `skipped-${crypto.randomUUID()}`;
     else {
+      if (!(await linkAllowed(deps, submissionId))) return none;
       let stored: Partial<OnboardingAnswers> = {};
       try { stored = JSON.parse(row.answers_json) as Partial<OnboardingAnswers>; } catch { /* the email is enough */ }
       const answers = withDefaults({ ...stored, playerEmail: stored.playerEmail || row.player_email });
@@ -72,10 +164,19 @@ async function linkContact(deps: ContactDeps, submissionId: string): Promise<{ i
         // Issue #173: the lead the closer picked is the player's contact, even when the email was edited after the pick. Without one, the contact with the player's email.
         const found = row.lead_contact_id ? { id: row.lead_contact_id } : await findContactByEmail(config, answers.playerEmail);
         const { contact } = buildContact(answers, fields, { matchedBy: found ? "player" : "none", withFields: false });
-        if (found) { await updateContact(config, found.id, contact); contactId = found.id; }
-        else contactId = (await createContact(config, contact)).id;
+        // Issue #355: read only. A match on another contact means GHL would refuse the phone.
+        const holder = contact.phone ? await findContactByPhone(config, contact.phone) : undefined;
+        phoneOnOtherContact = !!holder && holder.id !== found?.id;
+        const write = async (body: ContactInput) => { if (found) { await updateContact(config, found.id, body); return found.id; } return (await createContact(config, body)).id; };
+        try { contactId = await write(phoneOnOtherContact ? withoutPhone(contact) : contact); }
+        catch (error) {
+          // Criterion 3: one retry without the phone, only for a 400 that names it; any other refusal is not retried in this call.
+          if (phoneOnOtherContact || !contact.phone || !(error instanceof GhlError && error.upstream === 400 && error.code === "duplicate_phone")) throw error;
+          phoneOnOtherContact = true;
+          contactId = await write(withoutPhone(contact));
+        }
         await updateTags(config, contactId, "add", [APPROVAL_TAG]);
-      } catch { log("payment_contact_ghl_failed"); return none; }
+      } catch (error) { await linkFailed(deps, submissionId, error); return none; }
     }
     const linked = await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = ? WHERE id = ? AND ghl_contact_id IS NULL").bind(contactId, submissionId).run();
     if (linked.meta.changes !== 1) {
@@ -83,10 +184,20 @@ async function linkContact(deps: ContactDeps, submissionId: string): Promise<{ i
       return stored ? { id: stored } : none;
     }
     if (isPortalOnly(contactId)) await addPortalOnlyFlowPlayer(database, submissionId).run();
-    await event(deps, submissionId, "contact_linked", { portalOnly: isPortalOnly(contactId) });
+    await event(deps, submissionId, "contact_linked", { portalOnly: isPortalOnly(contactId), ...(phoneOnOtherContact ? { phoneOnOtherContact: true, summary: `Linked without the phone: ${PHONE_ELSEWHERE}` } : {}) });
+    // Criterion 6: the first duplicate phone tells the funds reviewers once (this link happens once: the update above changed one row).
+    if (phoneOnOtherContact) await notifyReviewers(deps, submissionId, "payment_contact_phone_elsewhere", name => `WhatsApp off for ${name}`,
+      `${PHONE_ELSEWHERE} (for example a parent or an agent). The player's contact is linked without it, so CV and Video work, but the portal skips the player's WhatsApp messages. The emails still go.`);
     return { id: contactId };
   } catch { log("payment_contact_link_failed"); return none; }
 }
+
+/** Issue #355: true when the player's contact was linked without the phone, because another GHL contact holds the number. */
+async function phoneOnOtherContact(database: D1Database, submissionId: string): Promise<boolean> {
+  return !!(await database.prepare("SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'contact_linked' AND json_extract(detail_json, '$.phoneOnOtherContact') = 1 LIMIT 1").bind(submissionId).first());
+}
+/** The `whatsapp_skipped` reason when the number is on another contact (issue #355, criterion 7). */
+export const PHONE_ON_OTHER_CONTACT = "phone_on_other_contact";
 
 /** The values a GHL workflow puts in the WhatsApp message: portal links, and for `set_password` the live set-password link (owner decision 19 Nov 2026); no bank details. */
 export type WhatsappValues = Record<string, string>;
@@ -116,13 +227,15 @@ export type WhatsappOptions = {
  * Round 12: can a WhatsApp request reach a live GHL contact now? "stub" when the contact is portal-only or GHL is read-only or absent (nothing would be sent);
  * "no_contact" / "failed" as `requestWhatsapp` would answer. Lets a caller skip work (a fresh set-password link) that a request could not deliver.
  */
-export async function whatsappReadiness(deps: ContactDeps, submissionId: string): Promise<"live" | "stub" | "no_contact" | "failed"> {
+export async function whatsappReadiness(deps: ContactDeps, submissionId: string): Promise<"live" | "stub" | "no_contact" | "failed" | "phone_elsewhere"> {
   try {
     const linked = await linkContact(deps, submissionId);
     if (linked.id === null) return linked.reason === "ghl_failed" ? "failed" : "no_contact";
     if (isPortalOnly(linked.id)) return "stub";
     const config = await liveGhl(deps);
-    return config === "stub" ? "stub" : config === "failed" ? "failed" : "live";
+    if (config === "stub" || config === "failed") return config;
+    // Issue #355: the number is on another contact, so the player's WhatsApp is skipped for good (the caller records `whatsapp_skipped`).
+    return await phoneOnOtherContact(deps.database, submissionId) ? "phone_elsewhere" : "live";
   } catch { return "failed"; }
 }
 
@@ -209,10 +322,14 @@ export async function requestWhatsapp(deps: ContactDeps, submissionId: string, t
         let contactId = target.contactId;
         const tag = whatsappTag(template), label = whatsappFieldName(template).toLowerCase();
         try {
-          let who: "ok" | "wrong" | "missing";
-          if (recipient === "player") who = await playerRecipient(deps, config, submissionId, contactId);
+          let who: "ok" | "wrong" | "missing" | "elsewhere";
+          // Issue #355, criterion 7: the player's number is on another contact (a parent or an agent): never sent there, never written there. A payer reminder to that same
+          // number is skipped too; a payer with a number of their own is unchanged.
+          if (await phoneOnOtherContact(deps.database, submissionId) && (recipient === "player" || digits(options.payerPhone ?? "") === digits(await registrationPhone(deps.database, submissionId)))) who = "elsewhere";
+          else if (recipient === "player") who = await playerRecipient(deps, config, submissionId, contactId);
           else { const payer = await payerContact(config, options.payerPhone ?? ""); who = payer ? "ok" : "missing"; contactId = payer ?? contactId; }
           if (who === "missing") result = "no_contact";
+          else if (who === "elsewhere") { result = "cancelled"; reason = PHONE_ON_OTHER_CONTACT; }
           else if (who === "wrong") { result = "cancelled"; reason = "wrong_recipient"; }
           else {
             const field = (await getContactFields(config)).find(item => item.name?.trim().toLowerCase() === label);
