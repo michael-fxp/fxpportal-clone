@@ -4,35 +4,28 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Avatar, BankAccountTabs, BankDetailsList, CopyButton, CopyValue, NextStepCard, PlayerShell, PlayerStepStrip, PlayerTabBar, PrimaryAction, ProgressRing, copyKindFor, flagIconCode, copyText, ringFraction } from "../src/components";
+import { Avatar, BankAccountTabs, BankDetailsList, CopyButton, CopyValue, JourneyTracker, NextStepCard, PlayerShell, PlayerTabBar, PrimaryAction, ProgressRing, copyKindFor, flagIconCode, copyText, ringFraction } from "../src/components";
 
 const css = readFileSync(new URL("../src/styles/player-shell.css", import.meta.url), "utf8");
 
-test("the player shell: standalone centred shield above the glass journey/next-step card on Home, no progress bar, sidebar, breadcrumbs or search", () => {
-  const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", initials: "AP", next: "CV", tabs: h(PlayerTabBar, { tabs: [{ label: "Home", href: "/h", icon: "home", current: true }, { label: "Me", href: "/p", icon: "user" }] }), steps: h(PlayerStepStrip, { steps: [{ id: "a", title: "Payment", state: "done" }, { id: "b", title: "CV", state: "current" }, { id: "c", title: "Video", state: "locked" }], selected: "b", onSelect: () => undefined }) }, h("p", null, "Body")));
+test("the player shell (issue #368): the journey tracker under the top bar, then the standalone centred shield; no journey card, next-step row, progress bar, sidebar, breadcrumbs or search", () => {
+  const tracker = h(JourneyTracker, { steps: [{ id: "a", title: "Payment", state: "done" }, { id: "b", title: "CV", state: "current" }, { id: "c", title: "Video", state: "upcoming" }] });
+  const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", initials: "AP", tabs: h(PlayerTabBar, { tabs: [{ label: "Home", href: "/h", icon: "home", current: true }, { label: "Me", href: "/p", icon: "user" }] }), tracker }, h("p", null, "Body")));
   assert.match(html, /<div class="ds-player-shell ds-player-shell--tabs" data-theme="dark">/);
-  assert.match(html, /<section class="ds-player-shell__hero ds-glass-backdrop" aria-label="Your profile"><article class="ds-shield-card ds-player-shell__shield" data-accent="gold" aria-label="Alex Player">.*?<strong class="ds-shield-card__name" title="Alex Player">Alex Player<\/strong>.*?<\/article><div class="ds-player-card ds-glass"><div class="ds-player-card__section ds-player-card__steps">/);
-  assert.ok(!/ds-player-card__(head|portrait|plate|avatar|position)/.test(html), "no old card parts");
-  assert.match(html, /<\/article><div class="ds-player-card ds-glass"><div class="ds-player-card__section ds-player-card__steps"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-player-strip" data-state="auto" aria-label="Your journey">.*?<\/section><\/div><div class="ds-player-card__section ds-player-card__next"><div class="ds-next-card">.*?<\/div><\/div><\/div><\/section><main/);
-  assert.ok(!/progressbar|Progress|ds-player-card__progress|ds-player-card__bar/.test(html), "no progress bar");
+  assert.match(html, /<\/header><div class="ds-player-shell__tracker"><nav class="ds-journey" aria-label="Your journey">.*?<\/nav><\/div><section class="ds-player-shell__hero ds-glass-backdrop" aria-label="Your profile"><article class="ds-shield-card ds-player-shell__shield" data-accent="gold" aria-label="Alex Player">.*?<strong class="ds-shield-card__name" title="Alex Player">Alex Player<\/strong>.*?<\/article><\/section><main/);
+  assert.ok(!/ds-player-card__(head|portrait|plate|avatar|position|steps|next)|ds-next-card|ds-player-strip|ds-progress-disclosure/.test(html), "no old card parts, journey card or next-step row");
+  assert.equal([...html.matchAll(/class="ds-journey"/g)].length, 1, "one tracker");
+  assert.ok(!/progressbar|ds-player-card__progress|ds-player-card__bar/.test(html), "no progress bar");
   assert.ok(!/ds-shield-card__position|ds-position-pitch|rating|ds-player-stat/.test(html), "no position without a position; no rating or stat grid");
   assert.match(html, /<header class="ds-player-shell__top"><span class="ds-player-shell__balance" aria-hidden="true"><\/span><span class="ds-player-shell__brand">.*?<\/span><span class="ds-player-shell__end"><\/span><\/header>/);
-  assert.ok(!/ds-shield-card__flag|ds-player-card__banner|ds-player-stat|ds-ring|>Journey</.test(html), "no flag without countries; no banner, ring, journey line or stats");
-  assert.match(html, /<div class="ds-next-card">.*?Next step.*?<strong class="ds-next-card__title">CV<\/strong>/);
+  assert.ok(!/ds-shield-card__flag|ds-player-card__banner|ds-player-stat|ds-ring/.test(html), "no flag without countries; no banner, ring or stats");
   assert.match(html, /<nav class="ds-player-tabs" aria-label="Pages">.*?<a href="\/h" class="ds-player-tabs__tab" aria-current="page">.*?Home.*?<a href="\/p" class="ds-player-tabs__tab">/);
-  assert.match(html, /class="ds-player-shell ds-player-shell--tabs"/);
-  // Closed row: the step on screen, its count and the caret; no marker or number prefix. Open: the label, then the steps as a list in a nav.
-  assert.match(html, /<span class="ds-progress-disclosure__label">Your journey<\/span><span class="ds-progress-disclosure__summary"><span class="ds-progress-disclosure__title" data-state="current">CV<\/span><span class="ds-progress-disclosure__count"><span aria-hidden="true"> · <\/span>2 of 3<span class="sr-only">, Current step<\/span>/);
-  assert.ok(!/ds-progress-disclosure__marker/.test(html));
-  // Open: the same ProgressSteps list as the sub-steps, vertical, in a nav; reachable stops are buttons, the one on screen has aria-current, locked ones are text.
-  assert.match(html, /class="ds-progress-disclosure__panel"><nav class="ds-player-strip__nav" aria-label="Your steps"><ol class="progress-steps progress-steps--vertical" role="list" aria-label="Your journey">/);
-  assert.match(html, /<li class="progress-step progress-step--current progress-step--after-complete"><button type="button" class="progress-step__button" aria-current="step"><span class="progress-step__marker" aria-hidden="true">2<\/span><span class="progress-step__text"><span class="progress-step__title">CV<span class="sr-only">, Current step<\/span>/);
-  assert.match(html, /progress-step--complete"><button type="button" class="progress-step__button"><span class="progress-step__marker" aria-hidden="true"><svg/);
-  assert.match(html, /<li class="progress-step progress-step--upcoming progress-step--locked"><span class="progress-step__marker" aria-hidden="true">3<\/span><span class="progress-step__text"><span class="progress-step__title">Video<span class="sr-only">, Locked/);
-  assert.equal([...html.matchAll(/<button type="button" class="progress-step__button"/g)].length, 2);
-  assert.ok(!/ds-player-strip__(items|step|marker)/.test(html), "no list of its own");
   assert.ok(!/app-sidebar|breadcrumb|search|Go to page/i.test(html));
   assert.match(html, /<main id="main" class="ds-player-shell__main"/);
+  // Without the hero (My profile, the payment step) the tracker still shows.
+  const bare = renderToStaticMarkup(h(PlayerShell, { name: "A", card: false, tracker }, null));
+  assert.match(bare, /<\/header><div class="ds-player-shell__tracker"><nav class="ds-journey"/);
+  assert.ok(!/ds-player-shell__hero/.test(bare));
 });
 
 test("the player avatar has local artwork tied to the account ID and falls back to initials without a seed", () => {
@@ -110,9 +103,8 @@ test("gradients only in the named brushed and glass recipes (issue #300 replaces
   assert.deepEqual(graded, [":is(.ds-glass-backdrop,.auth-signin__body)::before", ".ds-glass,.ds-glass.form-card"], "only the ambient backdrop and the glass card's sheen");
   assert.match(readFileSync(new URL("../src/styles/index.css", import.meta.url), "utf8"), /@import "\.\/glass\.css";/);
   assert.match(css, /\.ds-player-shell \.ds-show-more__content\[data-clipped\]\{-webkit-mask-image:none;mask-image:none\}/);
-  assert.match(css, /\.ds-player-shell--compact \.ds-player-card__next\{display:none\}/);
-  assert.ok(!/ds-player-shell--compact[^{]*ds-player-(strip|card__steps)[^{]*\{display:none/.test(css), "the stepper stays on a step screen");
-  assert.ok(!/\.ds-player-strip\{[^}]*sticky/.test(css), "the stepper is in the card, not sticky");
+  assert.ok(!/ds-player-shell--compact[^{]*ds-(journey|player-shell__tracker)[^{]*\{display:none/.test(css), "the tracker stays on a step screen");
+  assert.ok(!/\.ds-(journey|player-shell__tracker)\{[^}]*sticky/.test(css), "the tracker scrolls with the page, not sticky");
   assert.match(css, /\.ds-player-card \.ds-next-card\{[^}]*background:transparent;box-shadow:none\}/);
   const html = renderToStaticMarkup(h(PlayerShell, { name: "A", compact: true }, h("p", null, "x")));
   assert.match(html, /class="ds-player-shell ds-player-shell--compact"/);

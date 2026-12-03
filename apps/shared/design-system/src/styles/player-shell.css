@@ -115,10 +115,48 @@ button.ds-next-card{cursor:pointer}button.ds-next-card:hover{background:var(--su
 .ds-player-shell .player-info>div:last-child{border-bottom:0}
 .ds-player-shell .player-info dt{color:var(--muted)}
 .ds-player-shell .player-info dd{text-align:right;font-weight:600;margin:0}
-/* The journey steps: a flush ProgressStepsDisclosure in the profile card (no card of its own, not sticky). Closed: the step on screen and the caret. Open: a vertical list,
-   one 44px row per step (numbered circle and full title, nothing cut at 375px or 1280px); done in the success colour with a check, the step on screen gold and bold on a raised row,
-   later steps muted, locked steps in the readable disabled ink. The list's line runs down between the circles: dashed in the 3:1 control line, solid success after a done step. */
-.ds-player-strip{min-width:0}
+/* Issue #368: the one journey tracker, under the top bar on every player screen. One card: a row of stops (a 28px marker, the title under it, wrapping to two lines;
+   all six fit at 375px with no sideways scroll), joined by a line that is solid gold after a done stop and dashed in the 3:1 control line before a later one.
+   Done: a gold tick on a gold wash. Current: a gold ring on the gold surface, the title in ink and bold. Verifying: a clock in the readable secondary ink and a small note.
+   Upcoming: greyed out (the dim ink, a dashed ring). Under the row, only the current step: "Step N of M · title" and its sub-steps as 44px rows. */
+.ds-player-shell__tracker{width:100%;max-width:760px;margin:0 auto;padding:0 var(--space-4) var(--space-3)}
+.ds-journey{display:grid;gap:var(--space-3);min-width:0;padding:var(--space-3) var(--space-2);border-radius:var(--card-radius);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.ds-journey__steps{display:grid;grid-template-columns:repeat(var(--journey-count,6),minmax(0,1fr));margin:0;padding:0;list-style:none}
+.ds-journey__step{position:relative;display:flex;min-width:0}
+.ds-journey__step+.ds-journey__step::before{content:"";position:absolute;top:13px;left:calc(-50% + 16px);right:calc(50% + 16px);border-top:2px dashed var(--control-line)}
+.ds-journey__step--after-done::before{border-top-style:solid!important;border-top-color:var(--accent)!important}
+.ds-journey__stop{display:grid;justify-items:center;align-content:start;gap:var(--space-1);width:100%;min-width:0;min-height:44px;padding:0 2px;border:0;border-radius:var(--inner-radius);background:transparent;color:var(--muted);font:inherit;text-align:center}
+button.ds-journey__stop{cursor:pointer}button.ds-journey__stop:hover{background:var(--surface-subtle)}
+.ds-journey__stop:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-journey__marker{position:relative;z-index:1;display:inline-grid;place-items:center;width:28px;height:28px;box-sizing:border-box;border:1.5px solid var(--control-line);border-radius:50%;background:var(--surface);color:var(--muted);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.ds-journey__title{font-size:11px;line-height:1.25;font-weight:500;overflow-wrap:break-word;hyphens:auto;text-wrap:balance;max-width:100%}
+.ds-journey__note{font-size:10px;line-height:1.2;color:var(--text-secondary)}
+.ds-journey__step[data-state=done] .ds-journey__marker{border-color:var(--accent);background:var(--gold-wash);color:var(--gold-text)}
+.ds-journey__step[data-state=done] .ds-journey__stop{color:var(--text-secondary)}
+.ds-journey__step[data-state=current] .ds-journey__marker{border-color:var(--accent);background:var(--gold-surface);color:var(--gold-text);box-shadow:0 0 0 3px var(--gold-wash)}
+.ds-journey__step[data-state=current] .ds-journey__stop{color:var(--ink)}.ds-journey__step[data-state=current] .ds-journey__title{font-weight:700}
+.ds-journey__step[data-state=verifying] .ds-journey__marker{border-color:var(--text-secondary);color:var(--text-secondary)}
+.ds-journey__step[data-state=verifying] .ds-journey__stop{color:var(--text-secondary)}
+.ds-journey__step[data-state=upcoming] .ds-journey__marker{border-style:dashed;color:var(--dim)}
+.ds-journey__step[data-state=upcoming] .ds-journey__stop{color:var(--dim)}
+.ds-journey__now{display:grid;gap:var(--space-2);margin:0 calc(-1 * var(--space-2));padding:var(--space-3) var(--space-3) 0;border-top:1px solid var(--line)}
+.ds-journey__heading{margin:0;font-size:15px;line-height:1.35;color:var(--ink)}
+.ds-journey__count{color:var(--muted);font-size:13px}
+.ds-journey__subs{display:grid;gap:var(--space-1);margin:0;padding:0;list-style:none}
+.ds-journey__sub-row{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:44px;padding:var(--space-1) var(--space-2);border:0;border-radius:var(--inner-radius);background:var(--surface-subtle);color:var(--ink);font:inherit;text-align:left}
+button.ds-journey__sub-row{cursor:pointer}button.ds-journey__sub-row:hover{background:var(--menu-hover)}
+.ds-journey__sub-row:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-journey__sub-marker{display:inline-grid;place-items:center;flex:none;width:20px;height:20px;color:var(--muted)}
+.ds-journey__dot{width:12px;height:12px;border-radius:50%;border:2px solid var(--accent);background:var(--gold-surface)}
+.ds-journey__sub[data-state=done] .ds-journey__sub-marker{color:var(--gold-text)}
+.ds-journey__sub[data-state=error] .ds-journey__sub-marker{color:var(--error)}
+.ds-journey__sub[data-state=team] .ds-journey__sub-marker{color:var(--text-secondary)}
+.ds-journey__sub-text{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:var(--space-2);flex:1;min-width:0}
+.ds-journey__sub-title{font-size:15px;font-weight:600}
+.ds-journey__sub-detail{font-size:13px;color:var(--text-secondary)}
+.ds-journey__sub-go{flex:none;color:var(--muted)}
+@media (min-width:641px){.ds-journey{padding:var(--space-4)}.ds-journey__title{font-size:13px}.ds-journey__now{margin:0 calc(-1 * var(--space-4));padding:var(--space-3) var(--space-4) 0}}
+@media (min-width:900px){.ds-player-shell__tracker{max-width:728px;padding-left:0;padding-right:0}}
 /* The journey ring. */
 .ds-ring{position:relative;display:inline-grid;place-items:center;flex:none}
 .ds-ring>svg{position:absolute;inset:0}
@@ -174,7 +212,6 @@ button.ds-next-card{cursor:pointer}button.ds-next-card:hover{background:var(--su
   .ds-player-shell--compact .ds-player-id__position{font-size:13px;gap:var(--space-1)}
   .ds-player-shell--compact .ds-position-pitch{width:20px;height:14px}
   .ds-player-shell--compact .ds-player-id__full{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  .ds-player-shell--compact .ds-player-card__next{display:none}
 }
 /* Review 7501fa07. The upload drop zone and enabled secondary buttons take the 3:1 control line; (0,4,0) beats the dark hairline rule in widgets.css (0,3,0). Drag and error keep their accent and error edges. */
 .ds-player-shell .upload-component .fxp-dropzone:not(.is-dragover,.is-error),.ds-player-shell .upload-zone:not(.is-dragover,.is-error){border-color:var(--control-line)}

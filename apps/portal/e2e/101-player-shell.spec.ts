@@ -13,36 +13,28 @@ async function expectNoHorizontalOverflow(page: Page) {
   );
 }
 
-/** A step's visible title, without its screen-reader state ("CV upload", not "CV upload, Current step"). */
-const stepTitle = (step: Locator) => step.locator(".progress-step__title").evaluate(node => node.firstChild?.textContent ?? "");
-
 async function expectFocusRing(control: Locator) {
   await expect(control).toBeFocused();
   await expect(control).toHaveCSS("outline-style", "solid");
   await expect(control).toHaveCSS("outline-width", "2px");
 }
 
-/** The journey disclosure in the profile card: closed on a phone, open on a desktop (issue #171). */
-const journey = (page: Page) => page.locator(".ds-player-card").getByRole("region", { name: "Your journey" });
-async function openJourney(page: Page) {
-  const toggle = journey(page).locator(".ds-progress-disclosure__toggle");
-  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  return page.getByRole("navigation", { name: "Setup steps" });
-}
+/** Issue #368: the one journey tracker, under the top bar on every player screen. */
+const journey = (page: Page) => page.getByRole("navigation", { name: "Your journey" });
 
 test.describe("player frame", () => {
   test.skip(!loopback() || !has("player"), "local only, with a seeded player sign-in");
   test.use({ storageState: statePath("player") });
 
-  test("no breadcrumbs, search or sidebar; the name and the steps strip in the profile card; no sideways scroll; 44px targets and 16px text on a phone", async ({ page }, info) => {
+  test("no breadcrumbs, search or sidebar; the name and one journey tracker; no sideways scroll; 44px targets and 16px text on a phone", async ({ page }, info) => {
     await page.goto("/player/home");
     await expect(page.locator(".ds-player-shell")).toBeVisible();
     await expect(page.locator("#app-sidebar, .app-breadcrumbs, .navbar__search")).toHaveCount(0);
     await expect(page.getByPlaceholder("Go to page")).toHaveCount(0);
     await expect(page.locator(".ds-shield-card__name")).not.toBeEmpty();
     await expect(page.getByRole("progressbar")).toHaveCount(0);
-    await expect(journey(page).locator(".ds-progress-disclosure__toggle")).toBeVisible();
+    await expect(journey(page)).toHaveCount(1);
+    await expect(journey(page)).toBeVisible();
     await expectNoHorizontalOverflow(page);
     if (info.project.name !== "mobile") return;
     const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".ds-player-shell :is(button, a.fxp-button, .progress-step__button)")]
@@ -53,18 +45,15 @@ test.describe("player frame", () => {
     expect(tiny).toBe(0);
   });
 
-  test("Home hero: standalone centred shield above the glass card with journey and next-step sections, centred at desktop width", async ({ page }, info) => {
-    await page.goto("/player/home");
+  test("Home: the tracker under the top bar, then the standalone centred shield (no journey card or next-step row), centred at desktop width", async ({ page }, info) => {
+    await page.goto("/player/home?step=welcome");
     const hero = page.getByRole("region", { name: "Your profile" });
     const shield = hero.locator("> .ds-shield-card");
-    const card = hero.locator("> .ds-player-card");
-    expect(await hero.evaluate(node => [...node.children].map(child => child.className))).toEqual(["ds-shield-card ds-player-shell__shield", "ds-player-card ds-glass"]);
-    const order = await card.evaluate(node => [...node.children].map(child => child.className));
-    expect(order).toEqual(["ds-player-card__section ds-player-card__steps", "ds-player-card__section ds-player-card__next"]);
+    expect(await hero.evaluate(node => [...node.children].map(child => child.className))).toEqual(["ds-shield-card ds-player-shell__shield"]);
+    await expect(page.locator(".ds-next-card, .ds-player-card__steps, .ds-player-strip")).toHaveCount(0);
     await expect(shield).toHaveAttribute("data-accent", "gold");
-    const [cardBox, shieldBox] = [(await card.boundingBox())!, (await shield.boundingBox())!];
-    expect(shieldBox.y + shieldBox.height).toBeLessThanOrEqual(cardBox.y + 1);
-    expect(Math.abs(shieldBox.x + shieldBox.width / 2 - (cardBox.x + cardBox.width / 2))).toBeLessThanOrEqual(2);
+    const [trackerBox, shieldBox] = [(await journey(page).boundingBox())!, (await shield.boundingBox())!];
+    expect(trackerBox.y + trackerBox.height).toBeLessThanOrEqual(shieldBox.y + 1);
     const flag = shield.locator(".ds-shield-card__flag");
     if (await flag.count()) await expect(flag).toHaveAttribute("aria-label", /\S/);
     const position = shield.locator(".ds-shield-card__position");
@@ -72,50 +61,36 @@ test.describe("player frame", () => {
       await expect(position.locator(".ds-shield-card__pos-code")).not.toBeEmpty();
       await expect(position.locator(".ds-position-pitch")).toHaveAttribute("aria-hidden", "true");
     }
-    const current = (await openJourney(page)).locator(".progress-step--current").first();
-    if (await current.count()) {
-      await expect(card.locator(".ds-next-card__title")).toHaveText(await stepTitle(current));
-    }
     if (info.project.name === "desktop") {
-      const heroBox = (await hero.boundingBox())!;
-      expect(heroBox.width).toBeLessThanOrEqual(728);
-      expect(Math.abs(heroBox.x + heroBox.width / 2 - await page.evaluate(() => document.documentElement.clientWidth / 2))).toBeLessThan(1);
+      const box = (await journey(page).boundingBox())!;
+      expect(box.width).toBeLessThanOrEqual(728);
+      expect(Math.abs(box.x + box.width / 2 - await page.evaluate(() => document.documentElement.clientWidth / 2))).toBeLessThan(1);
     }
   });
 
-  test("the journey: a disclosure row (closed on a phone, open on a desktop, no number prefix); open, a vertical list with states in text, reachable steps are buttons, locked steps are not, no title cut", async ({ page }, info) => {
+  test("the tracker: six stops in one row with states in text, one current step, ticks before it, greyed steps after it that are not buttons, sub-steps only under the current step, nothing cut", async ({ page }) => {
     await page.goto("/player/home");
-    const toggle = journey(page).locator(".ds-progress-disclosure__toggle");
-    await expect(toggle).toHaveAttribute("aria-expanded", info.project.name === "mobile" ? "false" : "true");
-    if (info.project.name === "mobile") await expect(toggle.locator(".ds-progress-disclosure__summary")).toHaveText(/^[^·\d][^·]* · \d of 5, /);
-    else await expect(toggle.locator(".ds-progress-disclosure__label")).toHaveText("Your journey");
-    const strip = await openJourney(page);
-    await expect(strip.getByRole("list")).toBeVisible();
-    // The same ProgressSteps list as the CV and video sub-steps, vertical; reachable stops are buttons, locked ones are text.
-    await expect(strip.locator(".progress-steps--vertical")).toBeVisible();
-    const steps = strip.locator(".progress-step");
-    await expect(steps).toHaveCount(5);
-    const stateText = /, (Complete|Current step|Not started|Locked)$/;
-    for (const step of await steps.all()) {
-      await expect(step.locator(".progress-step__title .sr-only")).toHaveText(stateText);
-      const locked = await step.evaluate(node => node.classList.contains("progress-step--locked"));
-      await expect(step.locator(".progress-step__button")).toHaveCount(locked ? 0 : 1);
-    }
-    const tops = await steps.evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top)));
-    expect(new Set(tops).size).toBe(5);
-    const cut = await strip.locator(".progress-step__title").evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth + 1).length);
+    const tracker = journey(page);
+    const stops = tracker.locator(".ds-journey__step");
+    await expect(stops).toHaveCount(6);
+    const titles = await stops.evaluateAll(nodes => nodes.map(node => node.querySelector(".ds-journey__title")?.firstChild?.textContent ?? ""));
+    expect(titles).toEqual(["Payment", "Welcome", "Your details", "CV and footage", "Highlight video", "Live"]);
+    const tops = await stops.evaluateAll(nodes => nodes.map(node => Math.round(node.querySelector(".ds-journey__marker")!.getBoundingClientRect().top)));
+    expect(new Set(tops).size).toBe(1);
+    const stateText = /, (Done|Current step|Verifying|Not started)$/;
+    for (const stop of await stops.all()) await expect(stop.locator(".ds-journey__title .sr-only")).toHaveText(stateText);
+    const states = await stops.evaluateAll(nodes => nodes.map(node => node.getAttribute("data-state")));
+    const at = states.indexOf("current");
+    expect(states.filter(state => state === "current").length).toBeLessThanOrEqual(1);
+    if (at >= 0) {
+      expect(states.slice(0, at).every(state => state === "done" || state === "verifying")).toBe(true);
+      expect(states.slice(at + 1).every(state => state === "upcoming")).toBe(true);
+      await expect(tracker.locator('[aria-current="step"]')).toHaveCount(1);
+      await expect(tracker.locator(".ds-journey__heading")).toContainText(`Step ${at + 1} of 6`);
+    } else await expect(tracker.locator(".ds-journey__now")).toHaveCount(0);
+    await expect(tracker.locator('.ds-journey__step[data-state="upcoming"] button')).toHaveCount(0);
+    const cut = await tracker.locator(".ds-journey__title, .ds-journey__sub-row").evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth + 1).length);
     expect(cut).toBe(0);
-    const last = strip.getByRole("button").last();
-    const title = await stepTitle(last);
-    await last.click();
-    await expect(last).toHaveAttribute("aria-current", "step");
-    if (info.project.name === "mobile") {
-      // Picking a step on a phone folds the row again; it previews the picked step.
-      await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      await expect(toggle.locator(".ds-progress-disclosure__title")).toHaveText(title);
-    } else {
-      await expect(last.locator(".progress-step__title")).toHaveCSS("font-weight", "700");
-    }
     await expectNoHorizontalOverflow(page);
   });
 
@@ -125,9 +100,7 @@ test.describe("player frame", () => {
     await expect(cardAvatar).toHaveAttribute("src", /^data:image\/svg\+xml/);
     const avatar = (await cardAvatar.getAttribute("src"))!;
     const homeNameSize = await page.locator(".ds-player-shell__hero > .ds-shield-card .ds-shield-card__name").evaluate(el => getComputedStyle(el).fontSize);
-    await expect(page.locator(".ds-player-shell__hero > .ds-player-card")).toHaveCSS("border-radius", "20px");
-    // Liquid glass (owner, 23 Nov): a frosted, translucent journey/next-step card below the standalone shield.
-    await expect(page.locator(".ds-player-shell__hero > .ds-player-card")).toHaveCSS("backdrop-filter", /blur\(20px\)/);
+    await expect(journey(page)).toHaveCSS("border-radius", "20px");
     await expect(page.locator(".ds-player-tabs")).toHaveCSS("border-radius", "20px");
     await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Me", exact: true }).click();
     await expect(page).toHaveURL(/\/player\/profile/);
@@ -150,22 +123,13 @@ test.describe("player frame", () => {
     await expectNoHorizontalOverflow(page);
   });
 
-  test("the next-step card selects the current step and focuses its heading", async ({ page }, info) => {
+  test("the tracker's current step opens its step and focuses its heading", async ({ page }) => {
     await page.goto("/player/home");
-    const strip = await openJourney(page);
-    const title = await stepTitle(strip.locator(".progress-step--current .progress-step__button").first());
-    const current = strip.getByRole("button", { name: title, exact: false }).first();
-    // On a phone a step screen folds the header and hides the card, so the card is used from Home there.
-    if (info.project.name !== "mobile") {
-      const other = strip.getByRole("button").filter({ hasNotText: title }).first();
-      await other.click();
-      await expect(other).toHaveAttribute("aria-current", "step");
-    }
-    await page.getByRole("button", { name: `Next step ${title}` }).click();
-    await expect(current).toHaveAttribute("aria-current", "step");
-    const heading = page.locator(".ds-wizard-panel__title");
-    await expect(heading).toHaveText(title);
-    await expect(heading).toBeFocused();
+    const current = journey(page).locator('button.ds-journey__stop[aria-current="step"]');
+    if (!await current.count()) return; // Live (nothing current), or the current step has no screen (Live).
+    await current.click();
+    await expect(page).toHaveURL(/[?&]step=/);
+    await expect(page.locator(".ds-wizard-panel__title")).toBeFocused();
   });
 
   test("the page tabs show keyboard focus; Settings holds Sign out", async ({ page }) => {
@@ -202,34 +166,27 @@ test.describe("player frame", () => {
     expect(island.x + island.width).toBeLessThan(viewport.width);
     expect(island.y + island.height).toBeLessThan(viewport.height);
     expect(Math.abs(island.x + island.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(1);
-    const [islandRadius, cardRadius] = await Promise.all([tabs.evaluate(node => getComputedStyle(node).borderTopLeftRadius), page.locator(".ds-player-card").first().evaluate(node => getComputedStyle(node).borderTopLeftRadius)]);
+    const [islandRadius, cardRadius] = await Promise.all([tabs.evaluate(node => getComputedStyle(node).borderTopLeftRadius), journey(page).evaluate(node => getComputedStyle(node).borderTopLeftRadius)]);
     expect(islandRadius).toBe(cardRadius);
     await expectNoHorizontalOverflow(page);
   });
 
-  test("long names, card titles and the closed journey row ellipsize", async ({ page }) => {
-    await page.goto("/player/home");
-    const strip = journey(page);
-    const toggle = strip.locator(".ds-progress-disclosure__toggle");
-    if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
-    const tile = toggle.locator(".ds-progress-disclosure__summary");
+  test("long names ellipsize; long tracker titles wrap inside their column", async ({ page }) => {
+    await page.goto("/player/home?step=welcome");
     const label = "Alexandria Montgomery Long Name and Extended Step Title ".repeat(8).trim();
-    for (const field of [page.locator(".ds-shield-card__name"), page.locator(".ds-next-card__title")]) {
-      await field.evaluate((node, value) => { node.textContent = value; }, label);
-      await expect(field).toHaveCSS("text-overflow", "ellipsis");
-      expect(await field.evaluate(node => node.scrollWidth)).toBeGreaterThan(await field.evaluate(node => node.clientWidth));
-    }
-    await tile.locator(".ds-progress-disclosure__title").evaluate((node, value) => { node.textContent = value; }, label);
-    await expect(tile).toHaveCSS("text-overflow", "ellipsis");
-    expect(await tile.evaluate(node => node.scrollWidth)).toBeGreaterThan(await tile.evaluate(node => node.clientWidth));
-    expect((await strip.boundingBox())!.height).toBeLessThanOrEqual(117);
+    const field = page.locator(".ds-shield-card__name");
+    await field.evaluate((node, value) => { node.textContent = value; }, label);
+    await expect(field).toHaveCSS("text-overflow", "ellipsis");
+    expect(await field.evaluate(node => node.scrollWidth)).toBeGreaterThan(await field.evaluate(node => node.clientWidth));
+    await journey(page).locator(".ds-journey__title").first().evaluate(node => { node.firstChild!.textContent = "Highlightvideohighlightvideo"; });
     await expectNoHorizontalOverflow(page);
   });
 
-  test("Home's Payment step (the receipt) shows no hero: the step has its own stepper", async ({ page }) => {
+  test("Home's Payment step (the receipt) shows no hero; the one tracker stays", async ({ page }) => {
     await page.goto("/player/home?step=onboarding");
     await expect(page.locator(".ds-player-shell__main")).toBeVisible();
     await expect(page.getByRole("region", { name: "Your profile" })).toHaveCount(0);
+    await expect(journey(page)).toHaveCount(1);
     await expect(page.locator(".ds-player-shell .ds-shield-card")).toHaveCount(0);
     await page.goto("/player/home");
     await expect(page.getByRole("region", { name: "Your profile" })).toBeVisible();
@@ -273,61 +230,23 @@ test.describe("player frame", () => {
     }
   });
 
-  test("a step screen tightens the profile card on a phone and keeps the stepper; Home keeps the next-step row; Next step goes compact without a reload", async ({ page }, info) => {
+  test("a step screen tightens the identity on a phone and keeps the tracker; Home is not compact", async ({ page }, info) => {
     test.skip(info.project.name !== "mobile", "phone only");
-    await page.goto("/player/home?step=cv");
+    await page.goto("/player/home?step=welcome");
     await expect(page.locator(".ds-player-shell")).toHaveClass(/ds-player-shell--compact/);
-    await expect(page.locator(".ds-next-card")).toBeHidden();
-    // The journey stays as the closed row, the navigation between steps.
-    await expect(journey(page).locator(".ds-progress-disclosure__toggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(journey(page)).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await page.goto("/player/home");
     await expect(page.locator(".ds-player-shell")).not.toHaveClass(/ds-player-shell--compact/);
-    const next = page.locator("button.ds-next-card");
-    await expect(page.locator(".ds-next-card")).toBeVisible();
-    if (!await next.count()) return; // All steps done.
-    await next.click();
-    await expect(page.locator(".ds-player-shell")).toHaveClass(/ds-player-shell--compact/);
-    await page.getByRole("link", { name: "Home" }).last().click();
-    await expect(page.locator(".ds-player-shell")).not.toHaveClass(/ds-player-shell--compact/);
   });
 
-  test("the CV and video sub-steps fold into one row: closed on a phone, open on a desktop; the row toggles by click and keyboard", async ({ page }, info) => {
-    for (const [step, label] of [["cv", "CV progress"], ["video", "Video progress"]] as const) {
+  test("no CV, video, footage or payment stepper of its own on the steps: one tracker", async ({ page }) => {
+    for (const step of ["onboarding", "cv", "video"]) {
       await page.goto(`/player/home?step=${step}`);
-      const card = page.getByRole("region", { name: label });
-      if (!await card.count()) continue; // The step is locked for this player.
-      const toggle = card.locator(".ds-progress-disclosure__toggle");
-      const panel = page.locator(`#${await toggle.getAttribute("aria-controls")}`);
-      await expect(toggle.locator(".ds-progress-disclosure__summary")).toHaveText(/^[^·]+ · \d of \d, /);
-      const mobile = info.project.name === "mobile";
-      await expect(toggle).toHaveAttribute("aria-expanded", mobile ? "false" : "true");
-      await expect(panel).toBeVisible({ visible: !mobile });
-      await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-expanded", mobile ? "true" : "false");
-      await expect(panel).toBeVisible({ visible: mobile });
-      await expect(card.getByRole("status")).toHaveText(mobile ? `${label} shown` : `${label} hidden`);
-      await page.keyboard.press("Shift+Tab");
-      await page.keyboard.press("Tab");
-      await expectFocusRing(toggle);
-      await page.keyboard.press("Enter");
-      await expect(toggle).toHaveAttribute("aria-expanded", mobile ? "false" : "true");
-      const box = (await card.boundingBox())!;
-      expect(box.height).toBeGreaterThanOrEqual(44);
-      // The row is the flush head of the step card (issue #171): no card of its own above it.
-      const main = page.locator(`.${step === "cv" ? "cv-card__main" : "video-step__main"}`);
-      await expect(main.locator(":scope > .ds-progress-disclosure--head")).toHaveCount(1);
-      // A straight, edge-to-edge hairline under the head (owner, 23 Nov), as the player card's inner dividers; the open list is vertical.
-      const head = main.locator(":scope > .ds-progress-disclosure--head");
-      await expect(head).toHaveCSS("border-radius", "0px");
-      await expect(head).toHaveCSS("border-bottom-style", "solid");
-      const [headBox, mainBox] = [(await head.boundingBox())!, (await main.boundingBox())!];
-      expect(Math.abs(headBox.x - mainBox.x)).toBeLessThanOrEqual(1.5);
-      expect(Math.abs(headBox.width - mainBox.width)).toBeLessThanOrEqual(3);
-      if (await panel.isVisible()) await expect(panel.locator(".progress-steps--vertical")).toBeVisible();
-      await expect(main).toHaveCSS("border-radius", "20px");
-      await expect(card).toHaveCSS("box-shadow", "none");
-      await expectNoHorizontalOverflow(page);
+      await expect(page.locator(".ds-player-shell__main")).toBeVisible();
+      await expect(page.getByRole("region", { name: /^(CV progress|Video progress|Payment steps)$/ })).toHaveCount(0);
+      await expect(page.getByRole("list", { name: "Footage steps" })).toHaveCount(0);
+      await expect(page.locator(".ds-journey")).toHaveCount(1);
     }
   });
 
@@ -341,13 +260,17 @@ test.describe("player frame", () => {
     }
   });
 
-  test("the stepper in the profile card stays under 117px on a short phone", async ({ page }, info) => {
+  test("the tracker fits a 375px phone without sideways scroll", async ({ page }, info) => {
     test.skip(info.project.name !== "mobile", "phone only");
     await page.setViewportSize({ width: 375, height: 568 });
-    await page.goto("/player/home?step=cv");
-    const strip = journey(page);
-    await expect(strip).toBeVisible();
-    expect((await strip.boundingBox())!.height).toBeLessThanOrEqual(117);
+    await page.goto("/player/home");
+    const tracker = journey(page);
+    await expect(tracker).toBeVisible();
+    const box = (await tracker.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(375);
+    expect(await tracker.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await expectNoHorizontalOverflow(page);
   });
 
   for (const bottomInset of [0, 34]) {

@@ -1,18 +1,22 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ActionStack, Alert, BankAccountTabs, Button, ChoiceGroup, DatePicker, Divider, FileViewerModal, FormField, Icon, formatIsoDate, PriceWithSaving, ProgressStepsDisclosure, PropertyList, PropertyRow, UploadDropzone } from "@fxp/design-system";
+import { ActionStack, Alert, BankAccountTabs, Button, ChoiceGroup, DatePicker, Divider, FileViewerModal, FormField, Icon, formatIsoDate, PriceWithSaving, PropertyList, PropertyRow, UploadDropzone } from "@fxp/design-system";
 import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
 import { CurrencyChoice, SENT_TICK_MISSING, SentTick, sendProof } from "./payment-forms";
 import { PAY_HREF } from "./unpaid-home";
 import { RevolutCard, TroublePanel } from "./payment-help";
+import { PAYMENT_WIZARD_STEPS } from "@/lib/journey-tracker";
+import type { PaymentWizardKey } from "@/lib/journey-tracker";
+import { useJourneyLive } from "./journey-live";
 
-type StepKey = "plan" | "pay" | "review";
+type StepKey = PaymentWizardKey;
 /** Issue #186: the picker's required message (the server's PICK_REQUIRED). */
 const PICK_MISSING = "Choose the date of your second payment.";
 // UI refresh round 3: three steps. The plan; then the transfer and the proof; then Review and send. Issue #180: bank transfer only (no card option for players).
-const STEPS: readonly { key: StepKey; title: string }[] = [{ key: "plan", title: "Your plan" }, { key: "pay", title: "Pay and upload proof" }, { key: "review", title: "Review and send" }];
+// Issue #368: the steps are the Payment step's parts in the journey tracker, which shows them in place of this wizard's own stepper.
+const STEPS: readonly { key: StepKey; title: string }[] = PAYMENT_WIZARD_STEPS;
 
 export type PaymentWizardProps = {
   price: string; standardPrice: string; program: string; payment: string;
@@ -60,6 +64,8 @@ export function PaymentWizard(props: PaymentWizardProps) {
   const [stepError, setStepError] = useState(""), [sendError, setSendError] = useState(""), [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null), moved = useRef(false), switcher = useRef<HTMLDivElement>(null);
   const step = STEPS[Math.min(index, STEPS.length - 1)];
+  // Issue #368: the step on screen goes to the journey tracker's Payment parts.
+  useJourneyLive("paymentAt", index);
 
   // Restore the step from ?step= after a reload. A chosen file does not survive a reload, so a path past the upload goes back to it.
   useEffect(() => {
@@ -119,9 +125,6 @@ export function PaymentWizard(props: PaymentWizardProps) {
   return (
     <div className="pay-wizard">
       <div className="pay-wizard__card">
-        {/* Owner, 23 Nov: the expandable stepper as the card's flush head, as in the CV and video steps. Done steps go back; later steps are locked. */}
-        <ProgressStepsDisclosure className="pay-wizard__progress" flush="head" orientation="vertical" label="Payment steps" current={index}
-          steps={STEPS.map((item, at) => ({ title: item.title, ...(at < index ? { onSelect: () => go(at) } : at > index ? { locked: true } : {}) }))} />
         {props.title && <h1 className="pay-wizard__heading ds-display">{props.title}</h1>}
         {panel("plan", <>
           {props.notice}

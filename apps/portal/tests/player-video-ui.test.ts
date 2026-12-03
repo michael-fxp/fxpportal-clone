@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, LINK_TIMES_NEEDED, CV_PHOTO_NAME, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart, withCvPhoto } from "../src/components/player-video-board";
+import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, LINK_TIMES_NEEDED, CV_PHOTO_NAME, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PART_STEPS, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart, withCvPhoto } from "../src/components/player-video-board";
 import type { Row } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
 import { VideoDetail } from "../src/components/video-card-modal";
@@ -92,7 +92,7 @@ test("modal, files missing: the admin's note as a warning, and the form filled w
   assert.ok(body.includes("Second photo is blurred") && body.includes("What is missing"));
   assert.ok(body.includes('value="https://example.com/p2.jpg"') && body.includes("Send for review"), "footage sent before opens on the review, every part filled in");
   assert.ok(body.includes('aria-label="Edit photos"') && body.includes('aria-label="Edit clip 1"'), "each card offers Edit");
-  assert.equal(body.match(/progress-step--complete/g)?.length, 3, "Photos, Clips and Details are done, not Not started");
+  assert.ok(!body.includes("progress-step"), "issue #368: no parts stepper; the journey tracker names the part");
   assert.ok(body.includes("Upload a file instead"), "a sent link stays editable in its slot, with the way back to a file");
 });
 
@@ -211,13 +211,10 @@ test("the footage form: numbered rows (2 photos and 1 clip to start), one file s
   assert.match(body, /<div class="ds-readiness">[^]*2 more photos needed[^]*At least 1 clip needed[^]*0:00 of 2:00 minimum: add 2:00 more[^]*role="status">3 things left<\/p>/, "the checklist is on the review part, with the footage total (issue #367)");
 });
 
-test("the footage wizard: a numbered bar of 4 parts, Before you start on Photos, one part shown, Next without Back on the first", () => {
+test("the footage wizard: 4 parts with no stepper of its own (issue #368: the journey tracker names the part), Before you start on Photos, one part shown, Next without Back on the first", () => {
   const body = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "form", cvUrl: "" }, onChanged: () => undefined }));
-  assert.match(body, /<ol class="progress-steps progress-steps--compact footage-wizard__steps" role="list" aria-label="Footage steps">/);
-  assert.deepEqual([...body.matchAll(/<span class="progress-step__title">([^<]+)<span class="sr-only">/g)].map(match => match[1]), ["Photos", "Clips", "Details", "Review &amp; send"]);
-  assert.equal(body.match(/aria-current="step"/g)?.length, 1);
-  assert.match(body, /progress-step--current" aria-current="step"><span class="progress-step__marker" aria-hidden="true">1</);
-  assert.ok(!body.includes("progress-step__button"), "nothing to go back to yet, and later parts wait until Photos is ready");
+  assert.ok(!/Footage steps|footage-wizard__steps|progress-step/.test(body), "no parts stepper");
+  assert.deepEqual(PART_STEPS.map(part => part.title), ["Photos", "Clips", "Details", "Review & send"]);
   const parts = [...body.matchAll(/<section class="footage-wizard__part"( hidden="")?>/g)].map(match => Boolean(match[1]));
   assert.deepEqual(parts, [false, true, true, true], "only Photos is shown; the rest stay mounted but hidden");
   assert.ok(body.indexOf("Before you start") < body.indexOf("Photo 1"), "Before you start sits above the photos");

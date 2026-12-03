@@ -94,11 +94,9 @@ async function record(output: string) {
       const recordingStarted = performance.now();
       await page.goto(framePath);
       const portal = page.frameLocator('iframe[title="Player portal"]');
-      const steps = portal.getByRole("navigation", { name: "Setup steps" });
-      // The journey is a disclosure row, closed on a phone: open it before picking a step (picking one folds it again).
-      const journey = portal.locator(".ds-player-strip .ds-progress-disclosure__toggle");
-      const openJourney = async () => { if (await journey.getAttribute("aria-expanded") === "false") await journey.tap(); };
-      await journey.waitFor();
+      // Issue #368: the one journey tracker under the top bar; its done and current steps are buttons.
+      const steps = portal.getByRole("navigation", { name: "Your journey" });
+      await steps.waitFor();
       trimStart = Math.max(0, (performance.now() - recordingStarted) / 1000 - 0.15);
       const viewport = await portal.locator("html").evaluate(node => ({
         width: node.ownerDocument.defaultView?.innerWidth,
@@ -115,14 +113,12 @@ async function record(output: string) {
       }, toBottom);
 
       await pause();
-      await openJourney();
-      await steps.getByRole("button", { name: /Payment & approval/i }).tap();
+      await steps.getByRole("button", { name: /^Payment/ }).tap();
       await pause();
       await scroll(true);
       await pause();
       await scroll(false);
-      await openJourney();
-      await steps.getByRole("button").last().tap();
+      await steps.locator("button.ds-journey__stop").last().tap();
       await pause();
       await scroll(false);
       await portal.getByRole("button", { name: "Your account" }).tap();

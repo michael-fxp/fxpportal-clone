@@ -16,10 +16,11 @@ const STATE_TEXT: Record<ReadinessRowState, string> = { done: "Done", current: "
  * A readiness score with its checklist (issue #227, pack screen 04), mobile first in the player shell: an optional meta line at the top right ("Onboard by Fri 27 Nov"), the score
  * ring with its caption, one line under it, the rows with their points and state (a tick when done, an open circle otherwise), any extra content (a video card) and a primary action
  * pinned at the bottom on a phone. The ring's label reads "Window ready, 60 of 100".
+ * Issue #368: `items` is optional. The player's Home passes none (the journey tracker is the one step list there); the parent page keeps its rows.
  */
 export function ReadinessPanel({ score, total = 100, caption, label, meta, metaTone, line, items, action, children, className }: {
   score: number; total?: number; caption: string; label?: string; meta?: ReactNode;
-  /** Issue #300: `urgent` (a deadline such as "Onboard by") shows the meta line as a red chip with a dot. */ metaTone?: "urgent"; line?: ReactNode; items: readonly ReadinessRowItem[];
+  /** Issue #300: `urgent` (a deadline such as "Onboard by") shows the meta line as a red chip with a dot. */ metaTone?: "urgent"; line?: ReactNode; items?: readonly ReadinessRowItem[];
   action?: ReactNode; children?: ReactNode; className?: string;
 }) {
   return (
@@ -27,7 +28,7 @@ export function ReadinessPanel({ score, total = 100, caption, label, meta, metaT
       {meta && <p className={cx("ds-readiness__meta", metaTone && `ds-readiness__meta--${metaTone}`)}>{metaTone && <StatusDot tone={metaTone} />}{meta}</p>}
       <ProgressRing className="ds-readiness__ring" done={score} total={total} size={208} caption={caption} label={label ?? `${caption}, ${score} of ${total}`} />
       {line && <p className="ds-readiness__line">{line}</p>}
-      <ul className="ds-readiness__rows">
+      {items && items.length > 0 && <ul className="ds-readiness__rows">
         {items.map(item => (
           <li key={item.key} className="ds-readiness__row" data-state={item.state}>
             <span className="ds-readiness__mark" aria-hidden="true">{item.state === "done" && <Icon name="check" size={14} weight="bold" />}</span>
@@ -35,7 +36,7 @@ export function ReadinessPanel({ score, total = 100, caption, label, meta, metaT
             <span className="ds-readiness__points">+{item.points}<span className="sr-only"> points</span></span>
           </li>
         ))}
-      </ul>
+      </ul>}
       {children}
       {action && <PrimaryAction className="ds-readiness__action">{action}</PrimaryAction>}
     </section>

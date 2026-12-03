@@ -214,13 +214,13 @@ test("the player's CV card (plan 0075, the wizard's CV step since issue #143): t
   // Issue #164 & #182: the portal form replaces the GHL frame and Upload my own CV (no iframe, no new-tab link, no mode switch).
   const frame = html(view({ ...base, status: "form_sent", source: "generated", hasFile: false }));
   assert.doesNotMatch(frame, /<iframe|Open the form in a new tab|Save and upload|Upload my own CV/);
-  assert.match(frame, /Loading your CV form/); assert.match(frame, /<div class="cv-card--player"><section class="form-card cv-card__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head cv-card__progress" data-state="auto" aria-label="CV progress">/, "one card: the progress as its flush head, then the work (issue #171)"); assert.doesNotMatch(frame, /cv-card-title/);
+  assert.match(frame, /Loading your CV form/); assert.match(frame, /<div class="cv-card--player"><section class="form-card cv-card__main">/, "one card, then the work (issue #171)"); assert.doesNotMatch(frame, /CV progress|ds-progress-disclosure/, "issue #368: the journey tracker shows the CV's progress"); assert.doesNotMatch(frame, /cv-card-title/);
   const failed = html(view({ ...base, status: "own_failed", note: "Add your position." }));
   assert.match(failed, /Add your position\./); assert.doesNotMatch(failed, /Upload your CV again/); assert.match(failed, /Loading your CV form/);
   const ready = html(view({ ...base, status: "ready_for_player" }));
   assert.match(ready, /Your CV is ready/); assert.match(ready, /Approve/); assert.match(ready, /Ask for a change/);
   const approved = html(view({ ...base, status: "approved" }, "https://example.test/old.pdf"));
-  assert.match(approved, /Approved/); assert.match(approved, /href="\/api\/player\/cv\/file"[^>]*aria-haspopup="dialog">.*?<\/svg> Open CV<\/a>/, "Open CV opens the PDF modal (plan 0104)"); assert.doesNotMatch(approved, /old\.pdf/, "the D1 CV wins once approved");
+  assert.doesNotMatch(approved, /CV progress/, "issue #368: the journey tracker says where the CV is"); assert.match(approved, /href="\/api\/player\/cv\/file"[^>]*aria-haspopup="dialog">.*?<\/svg> Open CV<\/a>/, "Open CV opens the PDF modal (plan 0104)"); assert.doesNotMatch(approved, /old\.pdf/, "the D1 CV wins once approved");
   assert.match(approved, /Clubs can open this link after the FUTXPERFORM team checks your CV\./, "plan 0113: the hint line under Open CV");
   for (const markup of [none, old, during, frame, failed, ready, approved]) assert.doesNotMatch(markup, /cv-review|CV workflow/, "no staff link");
   assert.doesNotMatch(none, /Highlight video/, "the link rows moved to the Overview (plan 0091)");

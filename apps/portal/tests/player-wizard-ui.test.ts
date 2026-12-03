@@ -109,7 +109,8 @@ test("the payment message says one thing per link state: none yet, open, or no l
 test("onboarding approved: steps 2 and 3 open, 4 and 5 locked; step 1 is done, read only, with Continue", () => {
   const html = view({ onboarding: "approved", cv: null, video: null });
   assert.deepEqual(stepStates(html), ["done", "current", "pending", "locked", "locked"]);
-  assert.match(html, /<div class="cv-card--player"><section class="form-card cv-card__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head cv-card__progress" data-state="auto" aria-label="CV progress"><button type="button" class="ds-progress-disclosure__toggle" aria-expanded="true"[^]*<ol class="progress-steps progress-steps--vertical"/, "the CV step: one card, the progress as its flush head");
+  assert.match(html, /<div class="cv-card--player"><section class="form-card cv-card__main">/, "the CV step: one card");
+  assert.doesNotMatch(html, /CV progress|ds-progress-disclosure|progress-steps/, "issue #368: no CV progress in the step; the journey tracker shows it");
   assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide ds-wizard-panel--header-hidden" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title sr-only" tabindex="-1">CV upload<\/h1><p class="ds-wizard-panel__description sr-only">/, "no visible heading or description; full width");
   assert.doesNotMatch(html, /Your CV<\/h3>|ds-wizard-panel__eyebrow/);
   const first = view({ onboarding: "approved", cv: null, video: null }, "onboarding");
@@ -118,11 +119,11 @@ test("onboarding approved: steps 2 and 3 open, 4 and 5 locked; step 1 is done, r
   assert.doesNotMatch(first, /Pay and upload/);
 });
 
-test("Video highlights uses the CV Upload layout: no visible heading, full width, the video progress card then the main card", () => {
+test("Video highlights uses the CV Upload layout: no visible heading, full width, the main card with no video progress (issue #368: the journey tracker shows it)", () => {
   const html = view({ onboarding: "approved", cv: null, video: "editing" }, "video");
   assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide ds-wizard-panel--header-hidden" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title sr-only" tabindex="-1">Video highlights<\/h1>/i);
-  assert.match(html, /<div class="video-step"><section class="form-card video-step__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head video-step__progress" data-state="auto" aria-label="Video progress">[^]*Editing<\/span><span class="ds-progress-disclosure__count">[^]*3 of 5[^]*<ol class="progress-steps progress-steps--vertical" role="list" aria-label="Video progress">/);
-  assert.match(html, /aria-current="step"[^]*?Editing<span class="sr-only">, Current step/);
+  assert.match(html, /<div class="video-step"><section class="form-card video-step__main">/);
+  assert.doesNotMatch(html, /Video progress|ds-progress-disclosure|progress-steps/);
   assert.doesNotMatch(html, /ds-wizard-panel__eyebrow/);
 });
 
@@ -159,7 +160,7 @@ test("Shortlist and Opportunities say Coming soon in a full-width card (owner, 1
 test("the video step shows its forms in the content area, not in a modal", () => {
   const form = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "form", cvUrl: "" }, onChanged: () => undefined }));
   assert.match(form, /Next: Clips<\/button>/);
-  assert.match(form, /aria-label="Footage steps"/);
+  assert.doesNotMatch(form, /aria-label="Footage steps"/, "issue #368: no parts stepper");
   assert.doesNotMatch(form, /role="dialog"|ds-kanban/);
   const review = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "video", cvUrl: "", video: { status: "player_review", onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionsLeft: 3, photos: [], clips: [], finalUrl: "https://example.test/final", revisions: [] } }, onChanged: () => undefined }));
   assert.match(review, /Ready for your review/);

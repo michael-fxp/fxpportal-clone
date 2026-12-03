@@ -4,7 +4,7 @@ import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, Card, Icon, Item, PrimaryAction, ProgressStepsDisclosure, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
+import { Alert, Button, Card, Icon, Item, PrimaryAction, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
 import { CV_PLAYER_LABEL, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
 import type { PaymentLinkState } from "@/lib/payment-link";
@@ -16,7 +16,6 @@ import type { PlayerTask } from "@/lib/player-tasks";
 import { nextOpenStep, stepFromQuery, stepSearch, wizardStepTitle } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import type { VideoStatus } from "@/lib/video";
-import { videoProgress } from "@/lib/video-progress";
 import { CvCard } from "./cv-card";
 import { useCrumbTitle } from "./crumb-title";
 import { WelcomeVideo } from "./welcome-video";
@@ -99,10 +98,9 @@ function VideoStep({ detail, step, onChanged, extraClips }: { detail?: Detail; s
   return (
     <>
       {step.phase === "waiting" && waiting && <StatusPanel title="Your video is with the team">{waiting}</StatusPanel>}
-      {/* Owner, 18 Nov, and #171: the CV Upload layout. One card, full width and left aligned: the video progress as its flush head, then the work for the player. */}
+      {/* Owner, 18 Nov, and #171: the CV Upload layout. One card, full width and left aligned, the work for the player. Issue #368: no video progress here; the journey tracker shows it. */}
       <div className="video-step">
         <Card className="video-step__main">
-          <ProgressStepsDisclosure className="video-step__progress" flush="head" orientation="vertical" bar label="Video progress" {...videoProgress(status, step.phase === "done")} />
           <PlayerVideoStep onChanged={onChanged} />
         </Card>
         {/* Issue #230: opened from a club feedback card's "Upload extra clips". */}

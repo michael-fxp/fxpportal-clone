@@ -2,8 +2,8 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { FormEvent } from "react";
-import { Alert, Button, Icon, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ProgressSteps, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
-import type { FileSlotState, PrepItem, ProgressStep, ProgressStepState, ReadinessItem, StatusTone } from "@fxp/design-system";
+import { Alert, Button, Icon, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
+import type { FileSlotState, PrepItem, ReadinessItem, StatusTone } from "@fxp/design-system";
 import { CLIPS_MAX, CLIP_TITLE_MAX, FOOTAGE_MIN_SECONDS, LABEL_MAX, LABEL_STATE_TEXT, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_REVISION_STATE_LABEL, PLAYER_CARD_TITLE, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, clipProblem, footageLinkProblem, footageSeconds, footageTotalText, minutesSeconds, playerBoardColumns, playerBoardStatus, timestampSeconds } from "@/lib/video";
 import { CLIP_ACCEPT, CLIP_TYPE_LABEL, ONE_MINUTE, PHOTO_ACCEPT, PHOTO_TYPE_LABEL, footageIdOf, maxBytesOf } from "@/lib/video-files";
 import type { FootageKind, FootageUpload } from "@/lib/video-files";
@@ -14,6 +14,7 @@ import { playerDate } from "@/lib/dates";
 import { BoardState, Notice, OpenLink, useBoard, useVideoAction } from "./video-boards";
 import { FootageStrip, footageKind } from "./video-card-modal";
 import { WithdrawButton } from "./withdraw-button";
+import { useJourneyLive } from "./journey-live";
 import { YoutubeLinkField } from "./youtube-link-field";
 import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
 
@@ -270,7 +271,8 @@ const focusProblemSoon = (form: HTMLElement | null) => requestAnimationFrame(() 
 /** The submit form's parts, in order (issue #143 follow-up): the photos, the clips, the editor's details, then a review with Send. */
 export const FOOTAGE_PARTS = ["photos", "clips", "details", "review"] as const;
 export type FootagePart = (typeof FOOTAGE_PARTS)[number];
-const PART_STEPS: readonly ProgressStep[] = [{ title: "Photos" }, { title: "Clips" }, { title: "Details" }, { title: "Review & send" }];
+/** The parts' names (issue #368: the journey tracker's Footage sub-step names the part on screen; this form has no stepper of its own). */
+export const PART_STEPS: readonly { title: string }[] = [{ title: "Photos" }, { title: "Clips" }, { title: "Details" }, { title: "Review & send" }];
 const PREP_KEY = "fxp.footage.prep", FILMING_KEY = "fxp.footage.filming";
 
 /** A list is ready to leave: no row with a problem, no failed upload, and enough files in or on their way (an upload still going may finish on a later part). */
@@ -396,7 +398,7 @@ function SubmissionForm({ video, label = "", onDone, partInUrl = false }: { vide
   const ready = footagePartsReady(photos, clips);
   // Sent footage opens on the review when it is all still good; a new form on Photos. The address is read after mount (below), never during render.
   const [part, setPart] = useState<FootagePart>(() => (video ? reachablePart("review", ready) : "photos"));
-  const [furthest, setFurthest] = useState(() => (video ? FOOTAGE_PARTS.length - 1 : 0)), [tried, setTried] = useState({ photos: false, clips: false });
+  const [tried, setTried] = useState({ photos: false, clips: false });
   // The part the address asked for when the form opened. Read once and kept, so React's development double mount (which drops `?part=` on its unmount) cannot lose it.
   const [askedPart] = useState(() => (partInUrl && typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("part") : null));
   // A new form on Home keeps its answers in this tab (see FOOTAGE_DRAFT_KEY). Read once, like the part, and applied after mount.
@@ -410,7 +412,6 @@ function SubmissionForm({ video, label = "", onDone, partInUrl = false }: { vide
   const { uploading, failed } = uploadState([...photos, ...clips]), readiness = footageReadiness(photos, clips), at = FOOTAGE_PARTS.indexOf(part);
   const total = footageTotal(clips), short = total < FOOTAGE_MIN_SECONDS, suggested = suggesting ? suggestion.trim() : "";
   const body = () => ({ photos: filled(photos).map(row => row.url.trim()), clips: clipBody(clips), labelSuggestion: suggested, clipNote });
-  const open = (index: number) => FOOTAGE_PARTS.slice(0, index).every(item => ready[item]);
 
   useEffect(() => {
     let rows = { photos, clips };
@@ -424,7 +425,6 @@ function SubmissionForm({ video, label = "", onDone, partInUrl = false }: { vide
     if (!askedPart) return;
     const target = reachablePart(askedPart, footagePartsReady(rows.photos, rows.clips));
     setPart(target);
-    setFurthest(value => Math.max(value, FOOTAGE_PARTS.indexOf(target)));
     // Only on open: later changes of the rows never move the player.
   }, [askedPart, draft]);
   // Issue #365: a new form starts with the CV photo as photo 1, once the kept draft (if any) is back; it counts toward the minimum and can be removed or replaced.
@@ -464,7 +464,6 @@ function SubmissionForm({ video, label = "", onDone, partInUrl = false }: { vide
   }, [partInUrl]);
 
   function go(next: FootagePart, focus: (section: HTMLElement | null) => void = focusPart) {
-    setFurthest(value => Math.max(value, FOOTAGE_PARTS.indexOf(next)));
     if (next === part) { focus(sections[next].current); return; }
     focusNext.current = focus;
     setPart(next);
@@ -488,16 +487,13 @@ function SubmissionForm({ video, label = "", onDone, partInUrl = false }: { vide
     if (readiness.some(item => !item.done)) { setTried({ photos: true, clips: true }); focusPart(sections.review.current); return; }
     void action.run(body());
   }
-  const states: ProgressStepState[] = FOOTAGE_PARTS.map((item, index) =>
-    // A clip whose length is still being read holds Clips, but is not a mistake: the part shows as not done, not in error.
-    index === at ? "current" : item === "review" || index > furthest ? "upcoming" : ready[item] ? "complete" : item === "clips" && clips.some(measuring) ? "upcoming" : "error");
+  // Issue #368: the part on screen and the running total go to the journey tracker's Footage sub-step (a new form only; sent footage is the tracker's "Sent").
+  useJourneyLive("footage", video ? undefined : { part: PART_STEPS[at].title, seconds: total });
   const editClip = (index: number) => go("clips", section => requestAnimationFrame(() => focusFootageRow(section, index)));
   const photoRows = photos.filter(row => usable(row, "photo")), clipRows = clips.map((row, index) => ({ row, index })).filter(({ row }) => usable(row, "clip"));
 
   return (
     <form ref={form} className="video-card__form footage-form footage-wizard" noValidate onSubmit={submit} onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}>
-      <ProgressSteps className="footage-wizard__steps" size="compact" label="Footage steps" steps={PART_STEPS} current={at} states={states}
-        onSelect={index => go(FOOTAGE_PARTS[index])} canSelect={open} />
       <section ref={sections.photos} className="footage-wizard__part" hidden={part !== "photos"}>
         <PrepPanel items={FOOTAGE_PREP} storageKey={PREP_KEY} />
         <FootageList kind="photo" title="Photos" intro={photos.some(row => row.upload?.name === CV_PHOTO_NAME && row.url) ? "We added your CV photo as photo 1. Replace or remove it if you like." : undefined} rows={photos} setRows={setPhotos} min={PHOTOS_MIN} max={PHOTOS_MAX} showErrors={tried.photos} disabled={action.busy} />

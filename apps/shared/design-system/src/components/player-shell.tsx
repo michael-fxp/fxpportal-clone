@@ -12,18 +12,17 @@ import { PortalThemeProvider } from "./ui/portal-theme";
 /** Dialogs, lists, popovers and tooltips opened in the shell are portaled to the body: they carry the player palette themselves. */
 const PLAYER_PORTAL = { className: "ds-player-menu", theme: "dark" } as const;
 
-export type { PlayerStripStep } from "./player-stepper";
 export type PlayerTab = { label: string; href: string; icon: IconName; current?: boolean; /** Portal issue #266: an unread count on the tab's icon, shown above zero (99+ above 99). */ badge?: number };
 
 /**
  * The player's own frame (issue #171): mobile first at 375px, one column, no sidebar, breadcrumbs or search. FXP gold #C9A050 on dark #091418.
- * A top bar (the logo centred, the notifications bell on the right, an empty cell of the same width on the left), the player's identity, the journey card, the page, and a floating tab island.
- * One card (owner review, 22 Nov) holds, split by hairline dividers, the identity (`PlayerIdentity`: the round avatar on the left; the name, the flags, then the position with its mini pitch),
- * the journey steps (`steps`) and the "next step" row; without `steps` the card holds the identity only.
+ * A top bar (the logo centred, the notifications bell on the right, an empty cell of the same width on the left), the journey tracker, the player's identity, the page, and a floating tab island.
+ * Issue #368: the journey tracker (`tracker`, a `JourneyTracker`) is the one progress view on every player page, right under the top bar; the hero holds only the identity
+ * (`PlayerShieldCard` on Home, the one-row `PlayerIdentity` in `compact`), with no steps or next-step row of its own.
  * A `PrimaryAction` inside is pinned to the bottom of the screen on a phone, above the tab island. Flat solid surfaces, no gradients.
- * `compact` (a step screen): on a phone the identity is one row (a small avatar, the name, the flags and the position code) and the next-step row is hidden; the steps stay as the closed row.
+ * `compact` (a step screen): on a phone the identity is one row (a small avatar, the name, the flags and the position code).
  */
-export function PlayerShell({ name, greeting, avatar, initials, countries, position, accent = "gold", next, onNext, brand, actions, steps, tabs, contacts, compact, card = true, children, className }: {
+export function PlayerShell({ name, greeting, avatar, initials, countries, position, accent = "gold", brand, actions, tracker, tabs, contacts, compact, card = true, children, className }: {
   name: string; greeting?: string;
   /** The avatar in the shield card or compact identity row. */
   avatar?: ReactNode;
@@ -34,22 +33,18 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
   position?: PlayerPosition;
   /** Shield card accent on non-compact screens (Home). Defaults to `"gold"`. */
   accent?: PlayerShieldAccent;
-  /** The title of the next open step, shown in the "next step" row; without it (and with `steps`) the row says all steps are done. */
-  next?: string;
-  /** Opens the next step; without it the row is not a button. */
-  onNext?: () => void;
   /** The logo link: the app passes its router link to Home. */
   brand?: (logo: ReactNode) => ReactNode;
   actions?: ReactNode;
-  /** The journey stepper, shown in the journey card below the shield (or under compact identity); with it the card also shows the "next step" row. */
-  steps?: ReactNode;
+  /** Issue #368: the one journey tracker (`JourneyTracker`), on every screen right under the top bar, whether or not the hero shows. */
+  tracker?: ReactNode;
   /** The bottom tab bar (`PlayerTabBar`); only with two tabs or more. With it the shell sets `--island-space` so the page and the pinned actions clear the island. */
   tabs?: ReactNode;
   /** The contacts card (`PlayerContactsCard`, issue #181): on every screen, in the page flow above the page (issue #220: folded by default, scrolls with the page, never sticky). */
   contacts?: ReactNode;
-  /** A step screen: keeps the compact one-row identity and hides the next-step row on a phone. */
+  /** A step screen: keeps the compact one-row identity on a phone. */
   compact?: boolean;
-  /** Show the player hero (shield and journey card); false on a page that has its own player header (My profile) and on the payment step, which has its own stepper. */
+  /** Show the player hero (the identity); false on a page that has its own player header (My profile) and on screens that lead with their own content. */
   card?: boolean;
   children: ReactNode; className?: string;
 }) {
@@ -64,26 +59,15 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
         <span className="ds-player-shell__brand">{brand ? brand(logo) : logo}</span>
         <span className="ds-player-shell__end">{actions && <div className="ds-player-shell__actions">{actions}</div>}</span>
       </header>
+      {tracker && <div className="ds-player-shell__tracker">{tracker}</div>}
       {card && <section className="ds-player-shell__hero ds-glass-backdrop" aria-label="Your profile">
         {compact ? (
           <div className="ds-player-card ds-glass">
             <div className="ds-player-card__section ds-player-card__identity">
               <PlayerIdentity name={name} greeting={greeting} avatar={avatar} initials={initials} countries={countries} position={position} />
             </div>
-            {steps && <>
-              <div className="ds-player-card__section ds-player-card__steps">{steps}</div>
-              <div className="ds-player-card__section ds-player-card__next"><NextStepCard title={next} onSelect={onNext} /></div>
-            </>}
           </div>
-        ) : (
-          <>
-            <PlayerShieldCard className="ds-player-shell__shield" name={name} country={primaryCountry?.name} flag={primaryCountry?.code} position={position} avatar={avatar} accent={accent} />
-            {steps && <div className="ds-player-card ds-glass">
-              <div className="ds-player-card__section ds-player-card__steps">{steps}</div>
-              <div className="ds-player-card__section ds-player-card__next"><NextStepCard title={next} onSelect={onNext} /></div>
-            </div>}
-          </>
-        )}
+        ) : <PlayerShieldCard className="ds-player-shell__shield" name={name} country={primaryCountry?.name} flag={primaryCountry?.code} position={position} avatar={avatar} accent={accent} />}
       </section>}
       {contacts && <div className="ds-player-shell__contacts">{contacts}</div>}
       <main id="main" className="ds-player-shell__main" tabIndex={-1}>{children}</main>

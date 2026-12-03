@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { BankAccountTabs, Button, Card, ChoiceGroup, DeadlineCountdown, LockedTile, LockedTiles, NextStepCard, PlayerShell, PlayerStepStrip, PlayerTabBar, ProgressBar, ProgressRing, SegmentedControl, StatusBadge, StatusDot, StepBar, WaitingCard, WaitingCards } from "@fxp/design-system";
+import { BankAccountTabs, Button, Card, ChoiceGroup, DeadlineCountdown, LockedTile, LockedTiles, JourneyTracker, NextStepCard, PlayerShell, PlayerTabBar, ProgressBar, ProgressRing, SegmentedControl, StatusBadge, StatusDot, StepBar, WaitingCard, WaitingCards } from "@fxp/design-system";
 
 /** Issue #300: the shared pieces of the premium black-and-gold player theme, inside the player frame at 390px. Admin and closer screens do not change. */
 const meta = {
@@ -13,14 +13,18 @@ type Story = StoryObj<typeof meta>;
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 26, 10, 0, 0);
 const tabs = <PlayerTabBar tabs={[{ label: "Home", href: "#home", icon: "home", current: true }, { label: "Market", href: "#market", icon: "globe" }, { label: "Profile", href: "#profile", icon: "user" }]} />;
-const steps = <PlayerStepStrip steps={[{ id: "pay", title: "Payment", state: "done" }, { id: "cv", title: "CV", state: "current" }, { id: "video", title: "Highlights", state: "locked" }]} selected="cv" onSelect={() => undefined} />;
+// Issue #368: the one journey tracker, at "CV and footage" with its two sub-steps running at the same time.
+const tracker = <JourneyTracker
+  steps={[{ id: "payment", title: "Payment", state: "verifying", note: "Verifying", onSelect: () => undefined }, { id: "welcome", title: "Welcome", state: "done", onSelect: () => undefined }, { id: "details", title: "Your details", state: "done", onSelect: () => undefined },
+    { id: "work", title: "CV and footage", state: "current", onSelect: () => undefined }, { id: "video", title: "Highlight video", state: "upcoming" }, { id: "live", title: "Live", state: "upcoming" }]}
+  subSteps={[{ key: "cv", title: "CV", detail: "3 of 5 sections", state: "current", onSelect: () => undefined }, { key: "footage", title: "Footage", detail: "Clips · 1:24 of 2:00", state: "current", onSelect: () => undefined }]} />;
 
 function Pieces() {
   const [currency, setCurrency] = useState("eur");
   const [passport, setPassport] = useState("eu");
   return (
     <div style={{ maxWidth: 390, margin: "0 auto" }}>{/* ds-allow-hardcode: the 390px phone frame the redesign is checked at */}
-      <PlayerShell name="Alex Player" initials="AP" next="CV" onNext={() => undefined} steps={steps} tabs={tabs}>
+      <PlayerShell name="Alex Player" initials="AP" tracker={tracker} tabs={tabs}>
         <Card highlight>
           <p className="ds-eyebrow">Spot held until</p>
           <DeadlineCountdown variant="flip" deadlineMs={NOW + 2 * DAY + 4 * 3_600_000} initialNowMs={NOW} label="Time left" />

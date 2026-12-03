@@ -201,3 +201,22 @@ export function toGeneratorData(answers: CvAnswers): { data: GeneratorData; abou
 
 /** The form's section titles, in the generator's order. The admin's read-only panel uses them too. */
 export const CV_SECTIONS = ["Player identity", "Personal details", "Stats", "Club history", "Languages", "Achievements", "References", "About me"] as const;
+
+/** The section each error path belongs to (Send to team opens the sections with a problem; the journey tracker counts the finished ones). */
+export function cvSectionOf(path: string): typeof CV_SECTIONS[number] {
+  if (path === "name" || path === "position" || path === "photoFileId") return "Player identity";
+  if (path.startsWith("personal.") || path.startsWith("contact.")) return "Personal details";
+  if (path.startsWith("stats.")) return "Stats";
+  if (path.startsWith("clubs")) return "Club history";
+  if (path.startsWith("languages")) return "Languages";
+  if (path.startsWith("achievement")) return "Achievements";
+  if (path.startsWith("references")) return "References";
+  return "About me";
+}
+/** The sections Send to team needs something in: those an empty form has a problem in (Player identity, Personal details, Club history, Languages, About me). */
+export const CV_REQUIRED_SECTIONS: readonly typeof CV_SECTIONS[number][] = CV_SECTIONS.filter(section => Object.keys(cvSubmitErrors(emptyCvAnswers())).some(path => cvSectionOf(path) === section));
+/** Issue #368: how many of the required sections are ready to send ("3 of 5 sections" in the journey tracker): no problem left in them. */
+export function cvSectionsDone(answers: CvAnswers): { done: number; total: number } {
+  const problems = new Set(Object.keys(cvSubmitErrors(answers)).map(cvSectionOf));
+  return { done: CV_REQUIRED_SECTIONS.filter(section => !problems.has(section)).length, total: CV_REQUIRED_SECTIONS.length };
+}

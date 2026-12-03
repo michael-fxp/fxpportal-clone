@@ -1,8 +1,8 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, DatePicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_PROMPT, CV_TYPE_LABEL, checkCvFile } from "@/lib/cv";
-import { ABOUT_ME_COPY, ABOUT_ME_MAX, ABOUT_ME_STORED_MAX, CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS } from "@/lib/cv-answers";
+import { ABOUT_ME_COPY, ABOUT_ME_MAX, ABOUT_ME_STORED_MAX, CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS, cvSectionOf, cvSectionsDone } from "@/lib/cv-answers";
 import type { CvLanguageLevel } from "@/lib/cv-answers";
 import type { CvAnswers } from "@/lib/cv-answers";
 import { CV_IMPORT_LABEL, applyCvFacts, cvStillNeeded } from "@/lib/cv-import";
@@ -11,6 +11,7 @@ import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_HELP, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionChoices } from "@/lib/field-lists";
 import { failureMessage } from "@/lib/http";
 import { MAX_IMAGE_BYTES, PHOTO_ACCEPT, PHOTO_TYPE_LABEL } from "@/lib/video-files";
+import { useJourneyLive } from "./journey-live";
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 /** Autosave waits this long after the last keystroke. */
@@ -32,17 +33,8 @@ export const cvImportedNotice = (filled: readonly CvImportField[]) => filled.len
   ? `We filled ${filled.map(field => CV_IMPORT_LABEL[field].toLowerCase()).join(", ")} from your CV. Check each one, then save. Nothing is saved until you do.`
   : "We read your CV but found no date of birth, passport, club, height, foot or club history to fill in. Fill in the form below.";
 
-/** The section each error path belongs to, so Send to team can open the sections with a problem. */
-export function sectionOf(path: string): typeof CV_SECTIONS[number] {
-  if (path === "name" || path === "position" || path === "photoFileId") return "Player identity";
-  if (path.startsWith("personal.") || path.startsWith("contact.")) return "Personal details";
-  if (path.startsWith("stats.")) return "Stats";
-  if (path.startsWith("clubs")) return "Club history";
-  if (path.startsWith("languages")) return "Languages";
-  if (path.startsWith("achievement")) return "Achievements";
-  if (path.startsWith("references")) return "References";
-  return "About me";
-}
+/** The section each error path belongs to, so Send to team can open the sections with a problem (issue #368: kept in lib, for the journey tracker too). */
+export const sectionOf = cvSectionOf;
 
 /**
  * Create CV with us (issue #164): the player's CV form, in the generator's sections. Every change autosaves (debounced PUT with the revision); a 409 reloads the latest answers.
@@ -70,6 +62,9 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   }, []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // Issue #368: the required sections ready to send go to the journey tracker's CV sub-step ("3 of 5 sections"), while the form can be sent.
+  const sections = useMemo(() => (loaded?.editable ? cvSectionsDone(loaded.answers) : undefined), [loaded]);
+  useJourneyLive("cvSections", sections);
 
   /** Writes the current answers once; a save already running is waited for first, so saves never overlap and each sends the revision the last one returned. */
   const save = useCallback(async (): Promise<boolean> => {
