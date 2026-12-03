@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Alert, Avatar, Button, PlayerShieldCard, ButtonGroup, ButtonGroupItem, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, Item, Pagination, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Alert, Avatar, Button, ButtonGroup, ClubCard, ButtonGroupItem, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, Item, Pagination, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
@@ -77,7 +77,7 @@ function Soon({ label, icon, why = "Coming soon" }: { label: string; icon: "pape
  * and the position with its mini pitch, from the same passport countries and positions; the age, pathway and list badge follow on one muted line, all in one player card.
  * For an admin the band's right edge holds Message (issue #266: opens the player's thread at `messagesHref`; disabled without a portal account), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
  */
-export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true, messagesHref, zone, playerId }: { detail: Detail; now: number; tab: DetailTab; /** Issue #297: "00350", null (pending) or missing (the Shortlist is off: nothing shown). */ playerId?: string | null; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #266: the player's thread for the team; null or missing: no portal account. */ messagesHref?: string | null; /** Issue #232: false on Me, where the club card above leads with the shield; the age, pathway and list line stays. */ identity?: boolean; /** BUSINESS_TIME_ZONE, for the Activity tab's times (issue #275). */ zone?: string }) {
+export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true, messagesHref, zone, playerId }: { detail: Detail; now: number; tab: DetailTab; /** Issue #297: "00350", null (pending) or missing (the Shortlist is off: nothing shown). */ playerId?: string | null; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #266: the player's thread for the team; null or missing: no portal account. */ messagesHref?: string | null; /** Issue #232: false on Me, where the club card above leads; true shows the card's face (#384). The age, pathway and list line stays. */ identity?: boolean; /** BUSINESS_TIME_ZONE, for the Activity tab's times (issue #275). */ zone?: string }) {
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
   const [editing, setEditing] = useState(editingAtStart), [notice, setNotice] = useState<Notice>(null), [syncing, setSyncing] = useState(false);
   async function sync() {
@@ -99,8 +99,10 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
     <div className={admin ? "player-detail" : "player-detail ds-glass-backdrop"}>
       {!admin ? (
         <header className="player-detail__identity">
-          {identity && <PlayerShieldCard className="ds-player-shell__shield" as="h1" name={player.name} country={primaryCountry?.name} flag={primaryCountry?.code} position={cardPosition(player.positions)}
-            avatar={avatarSeed ? <Avatar name={player.name} seed={avatarSeed} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} />}
+          {/* Issue #384: the club card's face when the full card could not be built (tag, portrait, name, meta line; no tiles, highlight or actions). */}
+          {identity && <ClubCard face heading="How clubs see you" className="player-detail__card" nameAs="h1" name={player.name} position={cardPosition(player.positions)} emptyText={NOT_RECORDED}
+            avatar={avatarSeed ? <Avatar name={player.name} seed={avatarSeed} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined}
+            facts={[{ label: "Age", value: player.age === null ? "" : String(player.age) }, { label: "Nationality", value: primaryCountry?.name }]} />}
           <p className="player-detail__facts">
             {[player.age === null ? "" : `Age ${player.age}`, `${pathwayLabel(player.window)} Pathway`, playerId === undefined ? "" : playerIdLine(playerId)].filter(Boolean).join(" · ")}
             {badge && <span className="player-detail__badge"><StatusBadge tone={badge.tone}>{badge.label}</StatusBadge></span>}

@@ -273,20 +273,18 @@
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunities__note>svg{flex:none;vertical-align:-3px;color:var(--gold-text)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-opportunities__deadline{display:inline-flex;align-items:center;gap:6px;color:var(--urgent)}
 
-/* 11 Profile: the club card's hero as a trading card (a warm light behind the shield, a gold hairline), the shield on the player tokens instead of its teal palette,
-   the position code as a brushed tag, and the Target tile highlighted (gold hairline, title in gold highlight). The public /card page has no player scope: unchanged. */
+/* 11 Profile: the club card's eyebrow and tiles on the player tokens, and the Target tile highlighted (gold hairline, title in gold highlight). Since #384 the public /card page
+   renders in the player theme too, so it gets the same card. */
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-card__eyebrow{font-family:"Geist Mono",var(--font-mono);font-size:12px;letter-spacing:.18em;color:var(--gold-text)}
-:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-card__hero{padding:var(--space-4) var(--space-3);border-radius:var(--inner-radius);background:radial-gradient(70% 80% at 75% 35%,rgb(42 35 24),var(--ink-1) 65%);box-shadow:inset 0 0 0 1px var(--hairline-gold),inset 0 1px 0 rgb(255 236 190 / .08)}
-:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-shield-card{--shield-bg:var(--ink-1);--shield-plate:var(--ink-2);--shield-rim:var(--ink-3);--shield-edge:var(--gold-low);--shield-seam:var(--line);--shield-silhouette:#2d2820;--shield-ink:var(--ink);--shield-country:var(--text-secondary);--shield-divider:var(--gold-low);--shield-pitch-line:var(--muted);--shield-accent:var(--accent)}
-:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-shield-card__pos-code{width:auto;padding:3px 6px;border-radius:4px;background:var(--brush);color:var(--brush-ink);font-weight:800;box-shadow:inset 0 1px 0 rgb(255 244 214 / .5)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-tile{border-color:var(--line);background:var(--ink-1)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-tile__label{font-family:"Geist Mono",var(--font-mono);color:var(--muted)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-tile[data-highlight]{border-color:transparent;background:var(--gold-wash);box-shadow:inset 0 0 0 1px rgb(214 182 118 / .28)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-tile[data-highlight] :is(.ds-club-tile__label,.ds-club-tile__title){color:var(--gold-text)}
 
 /* Issue #309, 11 Profile (layout="trading", mockup frame 11): the rectangular trading card on a warm light with a hairline frame, the position as a brushed tag, the silhouette
-   in a dark warm grey; the Target tile keeps the screen's one gold hairline (the 3:1 --gold-low); Download CV is the one brushed button. The shield above is the public card's. */
-:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-trading-card{background:radial-gradient(70% 80% at 75% 55%,rgb(42 35 24),var(--ink-1) 65%);box-shadow:inset 0 0 0 1px var(--hairline-gold)}
+   in a dark warm grey; the Target tile keeps the screen's one gold hairline (the 3:1 --gold-low); Download CV (Me) or Contact via FXP (the public card) is the one brushed button.
+   Issue #384 (screen 11): a warm spotlight behind the portrait and a gold hairline edge with a faint top highlight, like a printed trading card. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-trading-card{background:radial-gradient(55% 70% at 72% 38%,rgb(198 160 90 / .2),transparent 72%),radial-gradient(70% 80% at 75% 55%,rgb(42 35 24),var(--ink-1) 65%);box-shadow:inset 0 0 0 1px var(--hairline-gold),inset 0 1px 0 rgb(227 200 143 / .12)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-trading-card__position{background:var(--brush);color:var(--brush-ink);box-shadow:inset 0 1px 0 rgb(255 244 214 / .5)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-trading-card__art{color:#2d2820}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-trading-card .ds-trading-card__name.ds-display{font-size:clamp(26px,8.7vw,34px);letter-spacing:-.035em;line-height:.95}
@@ -296,7 +294,7 @@
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-card--trading .ds-club-tile[data-highlight]{background:var(--surface);box-shadow:inset 0 0 0 1px var(--gold-low)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-card--trading .ds-club-tile[data-highlight] .ds-club-tile__label{color:var(--muted)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-card--trading .ds-club-highlight{background:var(--surface);box-shadow:inset 0 0 0 1px var(--glass-edge)}
-:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-highlight__aside a{color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) :is(.ds-club-highlight__aside,.ds-club-card__aside) a{color:var(--gold-text)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-club-card--trading .ds-club-card__actions .btn{font-size:15px;letter-spacing:.02em}
 
 /* 12 Membership: the member card's face as a metal card (a dark brushed plate, fine diagonal lines, a gold hairline and a top highlight), the number and date as embossed

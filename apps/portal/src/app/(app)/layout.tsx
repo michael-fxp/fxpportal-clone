@@ -79,7 +79,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Issue #364: Released's "Speak to the team" is the onboarding email before funds are confirmed (the payment gate holds every page, Messages too).
   const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : null;
   // Issue #272: the portal preview (`?preview=<area>`), built only from this unpaid Home's own values and the fictional sample module: no other read.
-  const previews = home && screen && deps ? portalPreviewBodies(portalPreviews(home, screen, PREVIEW_PAY_HREF, { zone: deps.zone, nowMs: Date.now() }), user.id) : undefined;
+  const previews = home && screen && deps ? portalPreviewBodies(portalPreviews(home, screen, PREVIEW_PAY_HREF, { zone: deps.zone, nowMs: Date.now() })) : undefined;
   const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} previews={previews} /> : payment
     : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : children;
   // Issue #363: a One Window member's Two Window upgrade offer, for 3 days from the delivery of the final video: a banner with a countdown, and a pop-up once (never while a gate

@@ -4,71 +4,80 @@ import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { buttonClass } from "./button";
-import { PlayerShieldCard } from "./player-shield-card";
 import { pitchSpot } from "./player-identity";
 import type { PlayerPosition } from "./player-identity";
 import { cx } from "./utils";
 
-/** One fact under the shield ("Height", "183 cm"). An empty value shows the card's `emptyText`. */
+/** One fact on the card's meta line ("Height", "183 cm"); facts with no value are left out (each keeps its label for screen readers). */
 export type ClubCardFact = { label: string; value?: ReactNode };
 /** One of the tiles under the card (Now, Target, Passport): an eyebrow, a headline and an optional second line. An empty headline shows `emptyText`. */
-export type ClubCardTile = { label: string; icon?: IconName; title?: ReactNode; detail?: ReactNode; /** Issue #300: a gold hairline and the title in gold highlight (Target, on the player's own card). */ highlight?: boolean };
+export type ClubCardTile = { label: string; icon?: IconName; title?: ReactNode; detail?: ReactNode; /** Issue #300: a gold hairline and the title in gold highlight (Target). */ highlight?: boolean };
 
 const blank = (value: ReactNode) => value === undefined || value === null || value === false || value === "";
 
 /**
- * "How clubs see you" (issue #232, Portal Pack screen 11): the player's club card. The shield (photo, position, flag, name), the football facts, the tiles, the highlight
- * block and the actions, in that order. Every value is the caller's; the card adds no contact field of its own. Used on the player's Me tab and on the public share page.
+ * The trading card's face (issue #309, #384; mockup frame 11): the position as a brushed tag at the top left, the CV photo with its left fade (or the gold silhouette, or a
+ * drawn avatar node) at the right, the name and one meta line of the facts that have a value ("21 · 185 cm · Right foot · USA") at the bottom left. No tiles, highlight or actions:
+ * `ClubCard` adds those. Used alone in the player shell's hero.
  */
-export function ClubCard({ heading, name, position, country, flag, avatar, facts, tiles, highlight, actions, nameAs = "h2", emptyText = "Not recorded", layout = "shield", className }: {
-  /** The eyebrow over the card ("How clubs see you"). */
-  heading?: string;
-  name: string; position?: string | PlayerPosition; country?: string; flag?: string;
-  /** The photo URL or a node (a drawn avatar); none: the shield's silhouette. */
+export function ClubCardFace({ name, position, avatar, facts = [], nameAs = "h2", emptyText = "Not recorded", className }: {
+  name: string; position?: string | PlayerPosition;
+  /** The photo URL or a node (a drawn avatar); none: the gold silhouette. */
   avatar?: string | ReactNode;
-  facts: readonly ClubCardFact[]; tiles?: readonly ClubCardTile[];
-  highlight?: ReactNode; actions?: ReactNode;
-  /** The heading level of the player's name: `h1` when the card leads the page. */
-  nameAs?: "h1" | "h2";
-  emptyText?: string;
-  /**
-   * Issue #309: `trading` is the player's own Profile (mockup frame 11): a rectangular trading card in place of the shield, with the position as a brushed tag, the name and
-   * one meta line of the facts that have a value ("21 · 185 cm · Right foot · USA"; each fact keeps its label for screen readers), the tiles in a row of three.
-   * `shield` (the default) is the public /card page and anything else.
-   */
-  layout?: "shield" | "trading";
-  className?: string;
+  facts?: readonly ClubCardFact[];
+  /** The name's element: `h1` when the card leads the page, `strong` in the shell's hero (the page has its own heading). */
+  nameAs?: "h1" | "h2" | "strong";
+  emptyText?: string; className?: string;
 }) {
-  const empty = <span className="ds-club-card__empty">{emptyText}</span>;
   const Name = nameAs;
-  const code = typeof position === "string" ? position : position ? (pitchSpot(position)?.code ?? position.code) : "";
+  const code = (typeof position === "string" ? position : position ? (pitchSpot(position)?.code ?? position.code) : "").trim();
   const positionName = typeof position === "string" ? position : position?.name || code;
   const shown = facts.filter(fact => !blank(fact.value));
   return (
-    <section className={cx("ds-club-card", layout === "trading" && "ds-club-card--trading", className)} aria-label={heading || `${name} player card`}>
-      {heading && <p className="ds-club-card__eyebrow">{heading}</p>}
-      {layout === "trading" ? (
-        <div className="ds-trading-card">
-          {code.trim() && <span className="ds-trading-card__position" role="img" aria-label={`Position: ${positionName}`} title={positionName}>{code.trim()}</span>}
-          <span className="ds-trading-card__art" aria-hidden="true">{typeof avatar === "string" ? <img src={avatar} alt="" /> : avatar ?? <Icon name="user" size={160} weight="fill" />}</span>
-          <div className="ds-trading-card__id">
-            <Name className="ds-trading-card__name ds-display">{name || emptyText}</Name>
-            {shown.length > 0 && (
-              <dl className="ds-trading-card__meta">
-                {shown.map(fact => <div key={fact.label}><dt className="sr-only">{fact.label}</dt><dd>{fact.value}</dd></div>)}
-              </dl>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="ds-club-card__hero">
-          <PlayerShieldCard className="ds-club-card__shield" as={nameAs} name={name || emptyText} country={country} flag={flag} position={position} avatar={avatar} />
-          <dl className="ds-club-card__facts">
-            {facts.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{blank(fact.value) ? empty : fact.value}</dd></div>)}
+    <div className={cx("ds-trading-card", className)}>
+      {code && <span className="ds-trading-card__position" role="img" aria-label={`Position: ${positionName}`} title={positionName}>{code}</span>}
+      <span className="ds-trading-card__art" aria-hidden="true">{typeof avatar === "string" ? <img src={avatar} alt="" /> : avatar ?? <Icon name="user" size={160} weight="fill" />}</span>
+      <div className="ds-trading-card__id">
+        <Name className="ds-trading-card__name ds-display">{name || emptyText}</Name>
+        {shown.length > 0 && (
+          <dl className="ds-trading-card__meta">
+            {shown.map(fact => <div key={fact.label}><dt className="sr-only">{fact.label}</dt><dd>{fact.value}</dd></div>)}
           </dl>
-        </div>
-      )}
-      {tiles && tiles.length > 0 && (
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * "How clubs see you" (issues #232, #309, #384; Portal Pack screen 11): the player's club card as a trading card. The face (`ClubCardFace`), the tiles in a row of three,
+ * the highlight block and the actions, in that order. Every value is the caller's; the card adds no contact field of its own. The same card on the player's Me tab and on the
+ * public share page. `face`: the face only (no tiles, highlight or actions), for Me when the full card could not be built.
+ */
+export function ClubCard({ heading, headerAside, name, position, avatar, facts = [], tiles, highlight, actions, face, nameAs = "h2", emptyText = "Not recorded", className }: {
+  /** The eyebrow over the card ("How clubs see you", "Player card"). */
+  heading?: string;
+  /** Issue #384: on the eyebrow's line, at the end (the gold "Membership" link on Me). */
+  headerAside?: ReactNode;
+  name: string; position?: string | PlayerPosition;
+  /** The photo URL or a node (a drawn avatar); none: the gold silhouette. */
+  avatar?: string | ReactNode;
+  facts?: readonly ClubCardFact[]; tiles?: readonly ClubCardTile[];
+  highlight?: ReactNode; actions?: ReactNode;
+  /** Issue #384: the face only; `tiles`, `highlight` and `actions` are not shown. */
+  face?: boolean;
+  /** The heading level of the player's name: `h1` when the card leads the page. */
+  nameAs?: "h1" | "h2";
+  emptyText?: string;
+  className?: string;
+}) {
+  const empty = <span className="ds-club-card__empty">{emptyText}</span>;
+  const eyebrow = heading && <p className="ds-club-card__eyebrow">{heading}</p>;
+  return (
+    <section className={cx("ds-club-card ds-club-card--trading", face && "ds-club-card--face", className)} aria-label={heading || `${name} player card`}>
+      {headerAside ? <div className="ds-club-card__head">{eyebrow}<span className="ds-club-card__aside">{headerAside}</span></div> : eyebrow}
+      <ClubCardFace name={name} position={position} avatar={avatar} facts={facts} nameAs={nameAs} emptyText={emptyText} />
+      {!face && tiles && tiles.length > 0 && (
         <ul className="ds-club-card__tiles">
           {tiles.map(tile => (
             <li key={tile.label} className="ds-club-tile" data-highlight={tile.highlight ? "" : undefined}>
@@ -79,8 +88,8 @@ export function ClubCard({ heading, name, position, country, flag, avatar, facts
           ))}
         </ul>
       )}
-      {highlight}
-      {actions && <div className="ds-club-card__actions">{actions}</div>}
+      {!face && highlight}
+      {!face && actions && <div className="ds-club-card__actions">{actions}</div>}
     </section>
   );
 }

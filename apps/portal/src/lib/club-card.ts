@@ -133,6 +133,27 @@ export function contactIcon(href: string): IconName {
 /** Only web links open in a new tab; Messages and a mailto: open in place. */
 export const contactOpensNewTab = (href: string) => /^https?:\/\//i.test(href);
 
+/** Issue #384: the share page's unfurl (WhatsApp, email). A 1200x630 image (`CARD_OG_IMAGE`) shows what the card shows, never contact details. */
+export const CARD_OG_IMAGE = { url: "/og/player-card.png", width: 1200, height: 630, alt: "FUTXPERFORM player card" } as const;
+
+/**
+ * Issue #384: the share page's title and description, from the public card's fields only (position, age, nationality); never a contact field.
+ * "Sam Doe · Player card · FUTXPERFORM" and "Striker · 21 · Spain". `base` (the runtime APP_URL) makes the image and page URLs absolute; without it they stay relative.
+ */
+export function clubCardMetadata(card: Pick<ClubCardData, "contactId" | "name" | "position" | "age" | "nationality">, base?: string) {
+  const name = clean(card.name);
+  const title = `${name ? `${name} · ` : ""}Player card · FUTXPERFORM`;
+  const description = [card.position?.name, card.age === null ? "" : String(card.age), card.nationality?.name].map(part => clean(part ?? "")).filter(Boolean).join(" · ") || "Player card";
+  let metadataBase: URL | undefined;
+  try { metadataBase = base ? new URL(base) : undefined; } catch { metadataBase = undefined; }
+  const url = shareCardPath(card.contactId);
+  return {
+    title, description, metadataBase,
+    openGraph: { type: "profile" as const, siteName: "FUTXPERFORM", title, description, url, images: [CARD_OG_IMAGE] },
+    twitter: { card: "summary_large_image" as const, title, description, images: [CARD_OG_IMAGE.url] },
+  };
+}
+
 /** Download CV (issue #232): the approved FXP CV through the player's own file route; disabled with a reason until approved; hidden when there is no CV record. */
 export type CvDownload = { state: "ready"; href: string } | { state: "disabled"; reason: string } | { state: "hidden" };
 export const CV_NOT_APPROVED = "Your CV is not approved yet";

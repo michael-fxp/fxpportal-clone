@@ -1,11 +1,6 @@
-/* Issue #232: "How clubs see you" (Portal Pack screen 11): the club card, its tiles, the highlight block and the share note. Token colours only, so it follows the player shell and the public page. */
+/* Issues #232, #309, #384: "How clubs see you" (Portal Pack screen 11): the club card (always the trading card since #384), its tiles, the highlight block and the share note. Token colours only, so it follows the player theme. */
 .ds-club-card{display:grid;gap:var(--space-3);min-width:0;padding:var(--card-pad,var(--space-4));border-radius:var(--card-radius,20px);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
 .ds-club-card__eyebrow{margin:0;font-size:13px;font-weight:500;letter-spacing:.22em;text-transform:uppercase;color:var(--fxp-gold,var(--accent))}
-.ds-club-card__hero{display:grid;justify-items:center;gap:var(--space-3);min-width:0}
-.ds-club-card__facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2) var(--space-3);width:100%;margin:0}
-.ds-club-card__facts>div{display:grid;gap:2px;min-width:0}
-.ds-club-card__facts dt{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.ds-club-card__facts dd{margin:0;font-size:16px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
 .ds-club-card__empty{font-weight:400;color:var(--muted)}
 .ds-club-card__tiles{display:grid;grid-template-columns:1fr;gap:var(--space-2);margin:0;padding:0;list-style:none}
 .ds-club-tile{display:grid;gap:var(--space-1,4px);min-width:0;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--inner-radius,12px);background:var(--canvas)}
@@ -24,11 +19,15 @@
 .ds-share-link{display:grid;gap:4px}
 .ds-share-link__note{min-height:1.4em;margin:0;font-size:13px;color:var(--muted)}
 .ds-share-link__url{overflow-wrap:anywhere;color:var(--ink)}
-/* Issue #309: layout="trading", the player's own Profile (mockup frame 11). The pieces sit on the page (no outer card): a rectangular trading card (the position as a tag at the
+/* Issue #309 (the only layout since #384), mockup frame 11. The pieces sit on the page (no outer card): a rectangular trading card (the position as a tag at the
    top left, the photo or a silhouette at the right, the name and one meta line at the bottom left), the three tiles in a row, the highlights line, then two actions side by side.
    Token colours only; the player frame adds the brushed tag, the warm light and the gold hairline (player-theme.css). */
 .ds-club-card--trading{gap:var(--space-2);padding:0;border-radius:0;background:transparent;box-shadow:none}
-.ds-club-card--trading>.ds-club-card__eyebrow{margin-bottom:var(--space-2)}
+.ds-club-card--trading>.ds-club-card__eyebrow,.ds-club-card__head{margin-bottom:var(--space-2)}
+/* Issue #384: the eyebrow with a link at the end of its line (Membership on Me). */
+.ds-club-card__head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--space-2) var(--space-3);min-width:0}
+.ds-club-card__aside{display:inline-flex;align-items:center}
+.ds-club-card__aside a{display:inline-flex;align-items:center;gap:4px;font-size:14px;font-weight:600;color:var(--gold-text,var(--accent))}
 .ds-trading-card{position:relative;display:flex;align-items:flex-end;min-width:0;min-height:250px;overflow:hidden;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
 .ds-trading-card__position{position:absolute;top:0;left:0;z-index:2;padding:8px 10px;border-bottom-right-radius:6px;background:var(--accent);color:var(--surface);font-size:19px;font-weight:800;line-height:1.1;letter-spacing:-.01em}
 .ds-trading-card__art{position:absolute;inset:0 0 0 auto;z-index:0;display:flex;align-items:flex-end;justify-content:flex-end;width:65%;color:var(--line);pointer-events:none}
@@ -53,9 +52,9 @@
 .ds-club-highlight__aside::before{content:"\00b7"/"";margin-right:2px}
 .ds-club-highlight__aside a{display:inline-flex;align-items:center;gap:4px;color:var(--gold-text,var(--accent));font-weight:600}
 .ds-club-card--trading .ds-club-card__actions{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+/* Issue #384: one action (the public card's "Contact via FXP") takes the full width. */
+.ds-club-card--trading .ds-club-card__actions>:only-child{grid-column:1/-1}
 .ds-club-card--trading .ds-club-card__actions .btn{min-width:0;padding-inline:var(--space-3);white-space:nowrap}
 @media (min-width:720px){
-  .ds-club-card__hero{grid-template-columns:auto minmax(0,1fr);align-items:center;justify-items:start}
   .ds-club-card__tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .ds-club-card__actions{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
 }

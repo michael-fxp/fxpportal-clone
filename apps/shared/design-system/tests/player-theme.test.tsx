@@ -2,7 +2,7 @@
 // reduced-motion rule, and the shared pieces render the markup the screens (PR 2 and PR 3) build on. Colours and contrast: player-contrast.test.tsx.
 // ds-allow-hardcode:start. A test file: the literal values are the expected CSS and markup it asserts.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
@@ -179,7 +179,7 @@ test("progress: a brushed ring (flat gold outside the scope), outlined gold done
 test("one solid-gold rule: the next-step icon tile is outlined; locks are a thin, muted lock-simple", () => {
   assert.match(styles("player-shell"), /\.ds-next-card__icon\{[^}]*background:var\(--gold-surface,#272117\);color:var\(--gold-text,#e3c88f\);box-shadow:inset 0 0 0 1px var\(--accent,#c6a05a\)\}/);
   for (const [prelude, body] of [...rules(theme), ...rules(styles("player-shell"))]) {
-    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch|ds-completion__mark::before|ds-shield-card__pos-code|ds-trading-card__position|ds-stage-timeline__item\[data-state=done\]/.test(prelude)) continue; // the completion mark: a 2px brushed ring, masked to its edge (PR 2); the Profile's brushed position tag (PR 3, the PRD's screen 11; issue #309 moves it to the trading card); done progress markers are no longer skipped (issue #309: outlined); the Market timeline's 2px connector, gold up to the current stage (PR 3)
+    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch|ds-completion__mark::before|ds-trading-card__position|ds-stage-timeline__item\[data-state=done\]/.test(prelude)) continue; // the completion mark: a 2px brushed ring, masked to its edge (PR 2); the Profile's brushed position tag (PR 3, the PRD's screen 11; issue #309 moved it to the trading card, the only card since #384); done progress markers are no longer skipped (issue #309: outlined); the Market timeline's 2px connector, gold up to the current stage (PR 3)
     assert.ok(!/(^|;)background(-color)?:var\(--(fxp-gold|accent|action|brush)\)/.test(body), `solid gold outside the main action: ${prelude}`);
   }
   const tile = renderToStaticMarkup(h(LockedTile, { icon: "film", title: "Highlights", line: "Your best moments", onOpen: () => undefined }));
@@ -195,8 +195,8 @@ test("PublicLayout playerTheme: dark only, no theme switch, the player palette o
   const plain = renderToStaticMarkup(h(PublicLayout, { brandLabel: "Player card", themeToggle: false }, h("p", null, "Body")));
   assert.match(plain, /(^|\/>)<div class="public-screen"><div class="public-frame">/);
   assert.match(bare(theme), /\.public-screen\.ds-player-theme\{background:var\(--canvas\);color:var\(--ink\)\}/);
-  // Issue #310: /privacy and /terms opt in too (they moved out of the default list on purpose).
-  for (const path of ["../../../portal/src/app/(payment)/player/agreement/page.tsx", "../../../portal/src/app/(auth)/pay/[token]/page.tsx", "../../../portal/src/app/(auth)/privacy/page.tsx", "../../../portal/src/app/(auth)/terms/page.tsx"]) {
+  // Issue #310: /privacy and /terms opt in too (they moved out of the default list on purpose). Issue #384: the public player card too.
+  for (const path of ["../../../portal/src/app/card/[id]/page.tsx", "../../../portal/src/app/(payment)/player/agreement/page.tsx", "../../../portal/src/app/(auth)/pay/[token]/page.tsx", "../../../portal/src/app/(auth)/privacy/page.tsx", "../../../portal/src/app/(auth)/terms/page.tsx"]) {
     const page = readFileSync(new URL(path, import.meta.url), "utf8");
     const layouts = [...page.matchAll(/<PublicLayout [^>]*>/g)].map(match => match[0]);
     assert.ok(layouts.length > 0 && layouts.every(tag => / playerTheme>$/.test(tag)), `${path} opts in`);
@@ -204,7 +204,7 @@ test("PublicLayout playerTheme: dark only, no theme switch, the player palette o
   // Issue #310: the shared sign-in screens (sign-in, reset, change and set password, the invitation) all go through PortalAuthLayout, which opts in.
   const portalAuth = readFileSync(new URL("../../../portal/src/components/portal-auth-layout.tsx", import.meta.url), "utf8");
   assert.match(portalAuth, /<AuthLayout [^>]* playerTheme\n/, "portal-auth-layout.tsx opts in");
-  for (const path of ["../../../portal/src/app/card/[id]/page.tsx", "../../../portal/src/app/cv/[slug]/page.tsx", "../../../portal/src/app/cv/[slug]/[id]/page.tsx", "../../../portal/src/app/not-found.tsx"]) {
+  for (const path of ["../../../portal/src/app/cv/[slug]/page.tsx", "../../../portal/src/app/cv/[slug]/[id]/page.tsx", "../../../portal/src/app/not-found.tsx"]) {
     assert.ok(!readFileSync(new URL(path, import.meta.url), "utf8").includes("playerTheme"), `${path} keeps the default`);
   }
 });
@@ -339,13 +339,13 @@ test("PR 3: opportunity badges are outlined (Strong fit green with a dot); the S
   assert.match(css, /\.ds-opportunity-badge\[data-tone=positive\]\{background:var\(--positive-wash\);color:var\(--positive\)/);
 });
 
-test("PR 3: the screens' styles: timeline gold to the current stage, stamp countries, the shield on the player tokens, a metal member card, Paid in full green", () => {
+test("PR 3: the screens' styles: timeline gold to the current stage, stamp countries, a metal member card, Paid in full green; no shield left (#384)", () => {
   const css = bare(theme);
   assert.match(css, /\.ds-stage-timeline__item\[data-state=done\]:not\(:last-child\)::after\{background:var\(--accent\)\}/);
   assert.match(css, /\.ds-stage-timeline__item\[data-state=current\] \.ds-stage-timeline__dot\{border-color:var\(--gold-text\);background:var\(--ink-0\)/, "the current marker is outlined, not solid gold");
   assert.match(css, /\.ds-market-card\{[^}]*outline:1px dashed/);
-  assert.match(css, /\.ds-shield-card\{--shield-bg:var\(--ink-1\);[^}]*--shield-accent:var\(--accent\)\}/, "no teal in the player frame");
-  assert.match(styles("player-shield-card"), /--shield-bg:#121e23/, "outside the frame (the public card) the shield is unchanged");
+  assert.ok(!/shield|ds-club-card__(?:hero|facts)/.test(css), "the shield and the club card's shield hero are gone from the player frame");
+  assert.ok(!readdirSync(new URL("../src/styles/", import.meta.url)).some(file => /shield/.test(file)), "the shield's stylesheet is deleted");
   assert.match(css, /\.ds-member-card__face\{[^}]*repeating-linear-gradient\(115deg/);
   assert.match(css, /\.ds-member-facts__row dd\[data-tone=positive\]\{color:var\(--positive\)\}/);
   assert.match(css, /\.ds-completion__eyebrow--positive\{[^}]*color:var\(--positive\)\}/);
@@ -354,24 +354,27 @@ test("PR 3: the screens' styles: timeline gold to the current stage, stamp count
 });
 // ds-allow-hardcode:end
 
-test("issue #309: the Profile trading card (mockup frame 11): a brushed position tag, the name, one meta line with screen-reader labels, three tiles; the shield stays the default", async () => {
+test("issues #309, #384: the trading card (mockup frame 11) is the only layout: a brushed position tag, the name, one meta line with screen-reader labels, three tiles, a spotlight and a gold edge", async () => {
   const { ClubCard, ClubHighlight } = await import("../src/components");
-  const card = renderToStaticMarkup(h(ClubCard, { layout: "trading", heading: "How clubs see you", nameAs: "h1", name: "Jordan Hale", position: { code: "ST", name: "Striker" },
+  const card = renderToStaticMarkup(h(ClubCard, { heading: "How clubs see you", nameAs: "h1", name: "Jordan Hale", position: { code: "ST", name: "Striker" },
     facts: [{ label: "Age", value: "21" }, { label: "Height", value: "185 cm" }, { label: "Preferred foot", value: "" }, { label: "Nationality", value: "USA" }],
     tiles: [{ label: "Now", title: "College D1" }, { label: "Target", title: "Semi pro EU", highlight: true }, { label: "Passport", title: "Non EU" }] }));
   assert.match(card, /^<section class="ds-club-card ds-club-card--trading" aria-label="How clubs see you"><p class="ds-club-card__eyebrow">How clubs see you<\/p><div class="ds-trading-card">/);
+  assert.ok(!card.includes("ds-club-card--face"), "the full card is not the face-only form");
   assert.match(card, /<span class="ds-trading-card__position" role="img" aria-label="Position: Striker" title="Striker">ST<\/span>/);
   assert.match(card, /<span class="ds-trading-card__art" aria-hidden="true"><svg/, "no photo: the silhouette");
   assert.match(card, /<h1 class="ds-trading-card__name ds-display">Jordan Hale<\/h1>/);
   assert.match(card, /<dl class="ds-trading-card__meta"><div><dt class="sr-only">Age<\/dt><dd>21<\/dd><\/div><div><dt class="sr-only">Height<\/dt><dd>185 cm<\/dd><\/div><div><dt class="sr-only">Nationality<\/dt><dd>USA<\/dd><\/div><\/dl>/, "a blank fact is left out of the line");
-  assert.ok(!card.includes("ds-shield-card") && !card.includes("ds-club-card__facts"), "no shield and no facts grid");
+  assert.ok(!/shield|ds-club-card__(?:hero|facts)/.test(card), "no shield and no facts grid");
   assert.match(card, /<li class="ds-club-tile" data-highlight="">[\s\S]*Target/);
-  assert.match(renderToStaticMarkup(h(ClubCard, { layout: "trading", name: "A", facts: [], avatar: "/photo.jpg" })), /<span class="ds-trading-card__art" aria-hidden="true"><img src="\/photo.jpg" alt=""\/><\/span>/);
-  const shield = renderToStaticMarkup(h(ClubCard, { name: "Ana", facts: [{ label: "Age", value: "22" }] }));
-  assert.match(shield, /^<section class="ds-club-card" aria-label="Ana player card"><div class="ds-club-card__hero">/, "the default is the shield (the public /card page)");
+  assert.match(renderToStaticMarkup(h(ClubCard, { name: "A", facts: [], avatar: "/photo.jpg" })), /<span class="ds-trading-card__art" aria-hidden="true"><img src="\/photo.jpg" alt=""\/><\/span>/);
+  const plain = renderToStaticMarkup(h(ClubCard, { name: "Ana", facts: [{ label: "Age", value: "22" }] }));
+  assert.match(plain, /^<section class="ds-club-card ds-club-card--trading" aria-label="Ana player card"><div class="ds-trading-card">/, "with no options it is the trading card (the public /card page too)");
   assert.match(renderToStaticMarkup(h(ClubHighlight, { emptyText: "x", aside: h("a", { href: "/c" }, "Contact via FXP") })), /<h3 class="ds-club-highlight__title"><svg[\s\S]*?<\/svg>Highlights<span class="ds-club-highlight__aside"><a href="\/c">Contact via FXP<\/a><\/span><\/h3>/);
   const css = bare(theme);
   assert.match(css, /\.ds-trading-card__position\{background:var\(--brush\);color:var\(--brush-ink\)/, "the position as a brushed tag");
+  assert.match(css, /\.ds-trading-card\{background:radial-gradient\(55% 70% at 72% 38%,rgb\(198 160 90 \/ \.2\),transparent 72%\),radial-gradient\(70% 80% at 75% 55%,rgb\(42 35 24\),var\(--ink-1\) 65%\);box-shadow:inset 0 0 0 1px var\(--hairline-gold\),inset 0 1px 0 rgb\(227 200 143 \/ \.12\)\}/, "screen 11: the warm spotlight behind the portrait and the gold hairline edge");
+  assert.match(css, /:is\(\.ds-club-highlight__aside,\.ds-club-card__aside\) a\{color:var\(--gold-text\)\}/, "the Membership link in gold");
   assert.match(css, /\.ds-club-card--trading \.ds-club-tile\[data-highlight\]\{background:var\(--surface\);box-shadow:inset 0 0 0 1px var\(--gold-low\)\}/, "Target: the 3:1 gold hairline");
   assert.match(styles("club-card"), /\.ds-club-card--trading \.ds-club-card__tiles\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/, "the three tiles in a row");
   assert.match(styles("club-card"), /\.ds-club-card--trading \.ds-club-card__actions\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/, "Download CV and Share card side by side");

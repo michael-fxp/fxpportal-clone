@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as React from "react";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CV_NOT_APPROVED, cardPhotoPath, cardVideoPath, clubCardData, contactViaFxp, cvDownload, heightLabel, shareCardPath, shareCardUrl } from "../src/lib/club-card";
+import { CARD_OG_IMAGE, CV_NOT_APPROVED, cardPhotoPath, clubCardMetadata, cardVideoPath, clubCardData, contactViaFxp, cvDownload, heightLabel, shareCardPath, shareCardUrl } from "../src/lib/club-card";
 import type { CardPlan } from "../src/lib/club-card";
 import { emptyCvAnswers } from "../src/lib/cv-answers";
 import type { CvAnswers } from "../src/lib/cv-answers";
@@ -129,8 +130,11 @@ test("issue #232: an unapproved CV disables Download CV with the reason; missing
   // Issue #309: the player's trading card has one meta line of the facts that have a value (mockup frame 11), so a missing fact is left out there; each tile still reads Not recorded.
   assert.ok((html.match(/Not recorded/g) ?? []).length >= 3, "each missing tile");
   assert.ok(!html.includes("ds-trading-card__meta"), "no facts: no meta line");
-  const shield = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "public", contactHref: null }));
-  assert.ok((shield.match(/Not recorded/g) ?? []).length >= 8, "the public shield card: each missing fact and tile");
+  // Issue #384: the public card is the same trading card: each missing tile reads Not recorded, a missing fact is left out of its meta line, and no support number: no action at all.
+  const pub = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "public", contactHref: null }));
+  assert.ok((pub.match(/Not recorded/g) ?? []).length >= 3, "the public card: each missing tile");
+  assert.ok(!pub.includes("ds-trading-card__meta"), "the public card: no facts, no meta line");
+  assert.ok(!/Contact via FXP|<a class="btn|<button/.test(pub), "the public card: no support number, no action");
   assert.ok(!html.includes("Contact via FXP"));
   const none = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: null, download: cvDownload(null), shareUrl: "/card/c1" }));
   assert.ok(!none.includes("Download CV"), "no CV record: no Download CV");
@@ -210,11 +214,11 @@ test("issue #232: the public card exists only for a contact with an approved CV;
   } finally { await proxy.dispose(); }
 });
 
-test("issue #309: the player's Profile is the mockup's trading card (tag, name, meta line, three tiles); Contact via FXP sits in the highlights line; the public card keeps the shield", () => {
+test("issue #309: the player's Profile is the mockup's trading card (tag, name, meta line, three tiles); Contact via FXP sits in the highlights line", () => {
   const card = clubCardData({ contactId: "c1", audience: "player", today: TODAY, answers: answers(), plan: plan(), mapping: regionOf });
-  const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: MESSAGES, download: cvDownload({ status: "approved" }), shareUrl: shareCardPath("c1"), avatarSeed: "acc1" }));
+  const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: MESSAGES, download: cvDownload({ status: "approved" }), shareUrl: shareCardPath("c1") }));
   assert.match(html, /<section class="ds-club-card ds-club-card--trading" aria-label="How clubs see you">/);
-  assert.ok(!html.includes("ds-shield-card"), "no shield on the player's own card");
+  assert.ok(!/shield/.test(html), "no shield on the player's own card");
   assert.match(html, /<span class="ds-trading-card__position" role="img" aria-label="Position: Striker" title="Striker">ST<\/span>/);
   assert.match(html, /<h1 class="ds-trading-card__name ds-display">Ana Striker<\/h1>/);
   assert.match(html, /<dl class="ds-trading-card__meta"><div><dt class="sr-only">Age<\/dt><dd>22<\/dd><\/div><div><dt class="sr-only">Height<\/dt><dd>183 cm<\/dd><\/div><div><dt class="sr-only">Preferred foot<\/dt><dd>Left foot<\/dd><\/div><div><dt class="sr-only">Nationality<\/dt><dd>Brazil<\/dd><\/div><\/dl>/);
@@ -225,9 +229,65 @@ test("issue #309: the player's Profile is the mockup's trading card (tag, name, 
   assert.equal((actions.match(/class="btn btn-primary/g) ?? []).length, 1, "Download CV is the one primary");
   assert.match(actions, /Download CV[\s\S]*Share card/);
   assert.ok(!html.includes("ds-avatar"), "the photo or the silhouette, not the drawn avatar");
-  const pub = renderToStaticMarkup(h(PlayerClubCard, { card: clubCardData({ contactId: "c1", audience: "public", today: TODAY, answers: answers(), plan: plan() }), audience: "public", contactHref: SUPPORT }));
-  assert.match(pub, /<section class="ds-club-card" aria-label="Player card"><p class="ds-club-card__eyebrow">Player card<\/p><div class="ds-club-card__hero">/, "the public /card page is unchanged: the shield");
-  assert.match(pub, /<div class="ds-club-card__actions"><a class="btn btn-primary[^"]*" href="https:\/\/wa\.me/, "the public Contact via FXP stays the primary button");
+});
+
+test("issue #384: the public card is the same trading card (eyebrow Player card, Target highlighted, one meta line) with one brushed-gold Contact via FXP and nothing else", () => {
+  const card = clubCardData({ contactId: "c1", audience: "public", today: TODAY, answers: answers(), plan: plan(), mapping: regionOf, videoUrl: "https://youtu.be/abc" });
+  const pub = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "public", contactHref: SUPPORT }));
+  assert.match(pub, /^<link rel="preload" as="image" href="\/card\/c1\/photo"\/><section class="ds-club-card ds-club-card--trading" aria-label="Player card"><p class="ds-club-card__eyebrow">Player card<\/p><div class="ds-trading-card">/, "the eyebrow, then the card; no header link");
+  assert.ok(!/shield|ds-club-card__(?:hero|facts)/.test(pub), "no shield and no facts grid");
+  assert.match(pub, /<span class="ds-trading-card__position" role="img" aria-label="Position: Striker" title="Striker">ST<\/span>/);
+  assert.match(pub, /<span class="ds-trading-card__art" aria-hidden="true"><img src="\/card\/c1\/photo" alt=""\/><\/span>/, "the approved CV photo");
+  assert.match(pub, /<h1 class="ds-trading-card__name ds-display">Ana Striker<\/h1>/);
+  assert.match(pub, /<dl class="ds-trading-card__meta"><div><dt class="sr-only">Age<\/dt><dd>22<\/dd><\/div><div><dt class="sr-only">Height<\/dt><dd>183 cm<\/dd><\/div><div><dt class="sr-only">Preferred foot<\/dt><dd>Left foot<\/dd><\/div><div><dt class="sr-only">Nationality<\/dt><dd>Brazil<\/dd><\/div><\/dl>/, "the same meta line as Me");
+  assert.deepEqual([...pub.matchAll(/<li class="ds-club-tile"( data-highlight="")?>(?:<span class="ds-club-tile__label">(?:<svg[\s\S]*?<\/svg>)?([A-Za-z]+)<\/span>)/g)].map(match => [match[2], !!match[1]]), [["Now", false], ["Target", true], ["Passport", false]], "Target is the one highlighted tile");
+  assert.match(pub, /Highlights<\/h3><a class="ds-club-highlight__link" href="https:\/\/youtu\.be\/abc"/, "the highlights block, with no inline Contact via FXP");
+  const actions = /<div class="ds-club-card__actions">([\s\S]*)<\/div><\/section>$/.exec(pub)?.[1] ?? "";
+  assert.match(actions, /^<a class="btn btn-primary[^"]*" href="https:\/\/wa\.me\/[^"]+" target="_blank" rel="noopener noreferrer"><svg[\s\S]*?<\/svg>Contact via FXP<\/a>$/, "exactly one action: the primary (brushed in the player theme) Contact via FXP");
+  assert.equal((pub.match(/Contact via FXP/g) ?? []).length, 1, "no inline contact link");
+  assert.ok(!/Download CV|Share card|Membership|\/player\/membership|\/api\/player\/|club-card__contact/.test(pub), "no Download CV, Share card or Membership");
+  assert.deepEqual(leaks(pub), []);
+});
+
+test("issue #384: Me's card has the gold Membership link in its header, opposite How clubs see you", () => {
+  const card = clubCardData({ contactId: "c1", audience: "player", today: TODAY, answers: answers(), plan: plan() });
+  const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: SUPPORT, download: cvDownload({ status: "approved" }), shareUrl: shareCardPath("c1") }));
+  assert.match(html, /<section class="ds-club-card ds-club-card--trading" aria-label="How clubs see you"><div class="ds-club-card__head"><p class="ds-club-card__eyebrow">How clubs see you<\/p><span class="ds-club-card__aside"><a href="\/player\/membership"><svg[\s\S]*?<\/svg>Membership<\/a><\/span><\/div><div class="ds-trading-card">/);
+  assert.equal((html.match(/Membership/g) ?? []).length, 1);
+});
+
+test("issue #384: the share page's metadata: the player's name in the title, position, age and nationality in the description, the static card image; never a contact value", () => {
+  const card = clubCardData({ contactId: "c 1", audience: "public", today: TODAY, answers: answers(), plan: plan(), mapping: regionOf });
+  const meta = clubCardMetadata(card, "https://portal.example.test");
+  assert.equal(meta.title, "Ana Striker · Player card · FUTXPERFORM");
+  assert.equal(meta.description, "Striker · 22 · Brazil");
+  assert.equal(meta.metadataBase?.href, "https://portal.example.test/");
+  assert.deepEqual(meta.openGraph, { type: "profile", siteName: "FUTXPERFORM", title: meta.title, description: meta.description, url: "/card/c%201", images: [CARD_OG_IMAGE] });
+  assert.deepEqual(CARD_OG_IMAGE, { url: "/og/player-card.png", width: 1200, height: 630, alt: "FUTXPERFORM player card" });
+  assert.equal(meta.twitter.card, "summary_large_image");
+  const text = JSON.stringify(meta);
+  assert.deepEqual(leaks(text), []);
+  assert.ok(!/mailto:|tel:|wa\.me|whatsapp|@/i.test(text), "no phone, email, WhatsApp or mailto: value");
+  assert.equal(clubCardMetadata(card, "not a url").metadataBase, undefined, "a bad APP_URL leaves the URLs relative");
+  const blank = clubCardMetadata({ contactId: "c2", name: " ", position: null, age: null, nationality: null });
+  assert.equal(blank.title, "Player card · FUTXPERFORM");
+  assert.equal(blank.description, "Player card");
+});
+
+test("issue #384: the share page renders the card in the player theme, reads it once for the page and its metadata, and keeps noindex, no-referrer and the 404", () => {
+  const page = readFileSync(new URL("../src/app/card/[id]/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /<PublicLayout brandLabel="Player card" brandHref="\/" playerTheme>/);
+  assert.match(page, /const cardView = cache\(async \(id: string\) => \{/);
+  assert.equal((page.match(/publicClubCardView\(/g) ?? []).length, 1, "one read, through cache()");
+  assert.match(page, /const PAGE_RULES: Metadata = \{ title: "Player card · FUTXPERFORM", robots: \{ index: false, follow: false \}, referrer: "no-referrer" \};/);
+  assert.match(page, /if \(!view\) return PAGE_RULES;/, "a 404 card gets no player metadata");
+  assert.match(page, /robots: PAGE_RULES\.robots, referrer: PAGE_RULES\.referrer/);
+  assert.match(page, /clubCardMetadata\(view\.card, await appBaseUrl\(\)\)/, "metadataBase from the runtime APP_URL");
+  assert.match(page, /if \(!view\) notFound\(\);/);
+  assert.ok(!/contactHref[^}]*Metadata|clubCardMetadata\(view\)/.test(page), "the metadata takes the card only, not the contact link");
+  const png = readFileSync(new URL("../public/og/player-card.png", import.meta.url));
+  assert.equal(png.subarray(1, 4).toString(), "PNG");
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630], "a 1200x630 image");
 });
 
 test("issue #309: the meta line's foot reads as in the mockup", () => {
@@ -238,4 +298,13 @@ test("issue #309: the meta line's foot reads as in the mockup", () => {
   assert.equal(foot("Left footed"), "Left footed");
   assert.equal(foot(""), "");
   assert.deepEqual(metaFacts(base).map(fact => fact.label), ["Age", "Height", "Preferred foot", "Nationality"]);
+});
+
+test("issue #384: Me has no separate Membership row in either branch (the card's header links it); the Settings row stays; the fallback leads with the card's face", () => {
+  const page = readFileSync(new URL("../src/app/(app)/player/profile/page.tsx", import.meta.url), "utf8");
+  assert.ok(!/MEMBERSHIP_LINK|title="Membership"|href="\/player\/membership"/.test(page), "no Membership row");
+  assert.equal((page.match(/\{SETTINGS_LINK\}/g) ?? []).length, 2, "Settings stays in both branches");
+  assert.match(page, /const SETTINGS_LINK = <Item variant="outline" icon="settings" title="Settings"/);
+  assert.match(page, /\{view && <PlayerClubCard audience="player" card=\{view\.card\} contactHref=\{view\.contactHref\} download=\{view\.download\} shareUrl=\{view\.shareUrl\} \/>\}/);
+  assert.match(page, /identity=\{!view\}/, "no card: PlayerDetail shows the card's face");
 });

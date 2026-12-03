@@ -136,8 +136,9 @@
 .ds-player-shell .player-detail__body{gap:var(--card-gap)}
 /* 12px from the part before it on the same line (the band's column gap less 13px), and no indent when it wraps to a line of its own. */
 .player-detail__badge{display:inline-flex}
-/* My profile (#171): standalone shield centred over the ambient glow, then one muted facts block under it. */
+/* My profile (#171, #384): the club card's face (when the full card could not be built) full width, then one muted facts block under it. */
 .player-detail__identity{display:grid;justify-items:center;gap:var(--card-gap);min-width:0}
+.player-detail__card{justify-self:stretch}
 .player-detail__facts{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--space-2);margin:0;color:var(--muted);font-size:14px}
 /* Issue #232: the club card's passport flags, and the Me tab's stack (club card, then the profile tabs, then Settings). */
 .club-card__flags{display:inline-flex;flex-wrap:wrap;gap:6px}

@@ -8,17 +8,19 @@ import { Avatar, BankAccountTabs, BankDetailsList, CopyButton, CopyValue, Journe
 
 const css = readFileSync(new URL("../src/styles/player-shell.css", import.meta.url), "utf8");
 
-test("the player shell (issue #368): the journey tracker under the top bar, then the standalone centred shield; no journey card, next-step row, progress bar, sidebar, breadcrumbs or search", () => {
+test("the player shell (issues #368, #384): the journey tracker under the top bar, then the trading card face; no shield, journey card, next-step row, progress bar, sidebar, breadcrumbs or search", () => {
   const tracker = h(JourneyTracker, { steps: [{ id: "a", title: "Payment", state: "done" }, { id: "b", title: "CV", state: "current" }, { id: "c", title: "Video", state: "upcoming" }] });
   const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", initials: "AP", tabs: h(PlayerTabBar, { tabs: [{ label: "Home", href: "/h", icon: "home", current: true }, { label: "Me", href: "/p", icon: "user" }] }), tracker }, h("p", null, "Body")));
   assert.match(html, /<div class="ds-player-shell ds-player-shell--tabs" data-theme="dark">/);
-  assert.match(html, /<\/header><div class="ds-player-shell__tracker"><nav class="ds-journey" aria-label="Your journey">.*?<\/nav><\/div><section class="ds-player-shell__hero ds-glass-backdrop" aria-label="Your profile"><article class="ds-shield-card ds-player-shell__shield" data-accent="gold" aria-label="Alex Player">.*?<strong class="ds-shield-card__name" title="Alex Player">Alex Player<\/strong>.*?<\/article><\/section><main/);
+  assert.match(html, /<\/header><div class="ds-player-shell__tracker"><nav class="ds-journey" aria-label="Your journey">.*?<\/nav><\/div><section class="ds-player-shell__hero ds-glass-backdrop" aria-label="Your profile"><div class="ds-trading-card ds-player-shell__face"><span class="ds-trading-card__art" aria-hidden="true"><svg[^>]*>.*?<\/svg><\/span><div class="ds-trading-card__id"><strong class="ds-trading-card__name ds-display">Alex Player<\/strong><\/div><\/div><\/section><main/);
   assert.ok(!/ds-player-card__(head|portrait|plate|avatar|position|steps|next)|ds-next-card|ds-player-strip|ds-progress-disclosure/.test(html), "no old card parts, journey card or next-step row");
   assert.equal([...html.matchAll(/class="ds-journey"/g)].length, 1, "one tracker");
+  assert.equal([...html.matchAll(/class="ds-trading-card /g)].length, 1, "one card face");
   assert.ok(!/progressbar|ds-player-card__progress|ds-player-card__bar/.test(html), "no progress bar");
-  assert.ok(!/ds-shield-card__position|ds-position-pitch|rating|ds-player-stat/.test(html), "no position without a position; no rating or stat grid");
+  assert.ok(!/ds-trading-card__position|ds-position-pitch|rating|ds-player-stat|shield/.test(html), "no position without a position; no rating or stat grid; no shield");
+  assert.ok(!/ds-trading-card__(stats|stat|highlight|actions)/.test(html), "the face only: no tiles, highlight or actions");
   assert.match(html, /<header class="ds-player-shell__top"><span class="ds-player-shell__balance" aria-hidden="true"><\/span><span class="ds-player-shell__brand">.*?<\/span><span class="ds-player-shell__end"><\/span><\/header>/);
-  assert.ok(!/ds-shield-card__flag|ds-player-card__banner|ds-player-stat|ds-ring/.test(html), "no flag without countries; no banner, ring or stats");
+  assert.ok(!/ds-trading-card__meta|ds-player-card__banner|ds-player-stat|ds-ring/.test(html), "no country line without countries; no banner, ring or stats");
   assert.match(html, /<nav class="ds-player-tabs" aria-label="Pages">.*?<a href="\/h" class="ds-player-tabs__tab" aria-current="page">.*?Home.*?<a href="\/p" class="ds-player-tabs__tab">/);
   assert.ok(!/app-sidebar|breadcrumb|search|Go to page/i.test(html));
   assert.match(html, /<main id="main" class="ds-player-shell__main"/);
@@ -54,24 +56,24 @@ test("brand colours, 16px body text, 44px tap targets and the main action pinned
   assert.equal(renderToStaticMarkup(h(PrimaryAction, null, h("button", null, "Go"))), '<div class="ds-primary-action"><button>Go</button></div>');
 });
 
-test("eligible-country flags: shield uses the first passport country and round flag; compact mode keeps all flags in PlayerIdentity", () => {
+test("eligible countries: the card face names the first passport country on its meta line; compact mode keeps all flags in PlayerIdentity", () => {
   assert.equal(flagIconCode({ code: "PH", name: "Philippines" }), "ph");
   assert.equal(flagIconCode({ code: "GB", name: "England" }), "gb-eng");
   assert.equal(flagIconCode({ code: "GB", name: "Wales" }), "gb-wls");
   assert.equal(flagIconCode({ code: "GB", name: "United Kingdom" }), "gb");
   assert.equal(flagIconCode({ code: "GBR", name: "Nowhere" }), "");
   const home = renderToStaticMarkup(h(PlayerShell, { name: "Alex", countries: [{ code: "GB", name: "England" }, { code: "it", name: "Italy" }, { code: "", name: "Nowhere" }] }, null));
-  assert.match(home, /<span class="ds-shield-card__flag fi fi-gb-eng fis" role="img" aria-label="England" title="England"><\/span>/);
-  assert.match(home, /<span class="ds-shield-card__country" title="England">England<\/span>/);
+  assert.match(home, /<dl class="ds-trading-card__meta"><div><dt class="sr-only">Nationality<\/dt><dd>England<\/dd><\/div><\/dl>/);
+  assert.ok(!/Italy|Nowhere/.test(home), "the face names the first country only");
   const compact = renderToStaticMarkup(h(PlayerShell, { name: "Alex", compact: true, countries: [{ code: "GB", name: "England" }, { code: "it", name: "Italy" }, { code: "", name: "Nowhere" }] }, null));
   assert.match(compact, /<div class="ds-player-id__text"><strong class="ds-player-id__name">Alex<\/strong><div class="ds-player-id__meta"><ul class="ds-player-id__flags" role="list" aria-label="Eligible countries"><li><span class="ds-player-id__flag fi fi-gb-eng" role="img" aria-label="England" title="England"><\/span><\/li><li><span class="ds-player-id__flag fi fi-it" role="img" aria-label="Italy" title="Italy"><\/span><\/li><\/ul><\/div><\/div>/);
 });
 
-test("the position: shield renders abbreviated code over mini pitch with full name for screen readers; compact keeps the inline row", () => {
+test("the position: the card face renders the code as a brushed tag with the full name for screen readers; compact keeps the inline row", () => {
   const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex", position: { code: "CM", name: "Central Midfielder" }, actions: h("button", null, "Bell") }, null));
-  assert.match(html, /<span class="ds-shield-card__pos-code" aria-hidden="true">CM<\/span><span class="sr-only">Position: Central Midfielder<\/span><svg class="ds-position-pitch ds-shield-card__pitch" width="28" height="20" viewBox="0 0 28 20" aria-hidden="true" focusable="false" data-position="CM">.*?<circle class="ds-position-pitch__dot" cx="14" cy="10" r="2\.5"><\/circle><\/svg>/);
+  assert.match(html, /<div class="ds-trading-card ds-player-shell__face"><span class="ds-trading-card__position" role="img" aria-label="Position: Central Midfielder" title="Central Midfielder">CM<\/span>/);
   assert.match(html, /<span class="ds-player-shell__end"><div class="ds-player-shell__actions"><button>Bell<\/button><\/div><\/span>/);
-  assert.ok(!renderToStaticMarkup(h(PlayerShell, { name: "Alex", position: { code: "", name: "" } }, null)).includes("ds-shield-card__position"), "an empty position shows none");
+  assert.ok(!renderToStaticMarkup(h(PlayerShell, { name: "Alex", position: { code: "", name: "" } }, null)).includes("ds-trading-card__position"), "an empty position shows none");
   const compact = renderToStaticMarkup(h(PlayerShell, { name: "Alex", compact: true, position: { code: "CM", name: "Central Midfielder" } }, null));
   assert.match(compact, /<div class="ds-player-id__meta"><span class="ds-player-id__position" title="CM · Central Midfielder"><svg class="ds-position-pitch" width="28" height="20" viewBox="0 0 28 20" aria-hidden="true" focusable="false" data-position="CM">/);
 });
@@ -88,8 +90,8 @@ test("gradients only in the named brushed and glass recipes (issue #300 replaces
     /\.ds-glass--highlight$/, /\.ds-player-tabs$/, /\.ds-player-tabs__tab\[aria-current=page\]$/, /\.ds-flip__tile$/, /\.ds-step-bar__step\[data-state=current\]$/,
     // PR 2 (the paid journey screens): the brushed "One thing today" card, the "You're in" glow and brushed icon ring, the completion moment's light and brushed ring.
     /\.ds-action-card$/, /\.ds-result--celebrate$/, /\.ds-result--celebrate \.ds-result__icon$/, /\.ds-completion$/, /\.ds-completion__mark::before$/,
-    // PR 3 (the remaining screens): the gold-hairline feedback and Strong fit cards, the brushed "Request this opportunity", the trading-card hero, the metal member card.
-    /\.ds-feedback-card$/, /\.ds-opportunity-card\[data-highlight\]$/, /\.ds-opportunity-action:not\(:disabled\)$/, /\.ds-club-card__hero$/, /\.ds-member-card__face$/,
+    // PR 3 (the remaining screens): the gold-hairline feedback and Strong fit cards, the brushed "Request this opportunity", the metal member card (the trading-card hero went with the shield, #384).
+    /\.ds-feedback-card$/, /\.ds-opportunity-card\[data-highlight\]$/, /\.ds-opportunity-action:not\(:disabled\)$/, /\.ds-member-card__face$/,
     // Issue #309: the player Profile's rectangular trading card (mockup frame 11), its warm light.
     /\.ds-trading-card$/,
     // Issue #310: the player sign-in screens, the gold-only ambient glow behind the card and the card's player glass (the player glass rule skips .auth-card).
@@ -142,16 +144,21 @@ test("bank details: the reference, each amount and each detail have their own co
   for (const name of ["Copy Payment reference", "Copy amount", "Copy IBAN", "Copy Revolut tag"]) assert.ok(tabs.includes(`aria-label="${name}"`), name);
 });
 
-test("card={false} (My profile): no player hero, so the page's own standalone shield is the only shield; bare Home renders the shield without an empty glass card; compact keeps PlayerIdentity", () => {
+test("issue #384: the hero's card face keeps a long name on one line with an ellipsis, as the shield did", () => {
+  assert.match(css, /\.ds-player-shell__face \.ds-trading-card__name\{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/);
+  assert.match(css, /\.ds-player-shell__face\{width:100%\}/);
+});
+
+test("card={false} (My profile): no player hero, so the page's own club card is the only card; bare Home renders the card face without an empty glass card; compact keeps PlayerIdentity", () => {
   const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", initials: "AP", card: false }, h("p", null, "Body")));
-  assert.ok(!/ds-player-shell__hero|ds-shield-card|ds-player-id|ds-player-card|Alex Player/.test(html));
+  assert.ok(!/ds-player-shell__hero|ds-trading-card|ds-player-id|ds-player-card|Alex Player/.test(html));
   assert.match(html, /<main id="main" class="ds-player-shell__main" tabindex="-1"><p>Body<\/p><\/main>/);
   const bare = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player" }, null));
-  assert.match(bare, /<section class="ds-player-shell__hero ds-glass-backdrop" aria-label="Your profile"><article class="ds-shield-card ds-player-shell__shield"[^>]*>.*?<\/article><\/section>/, "without steps the standalone shield renders without an empty glass card");
+  assert.match(bare, /<section class="ds-player-shell__hero ds-glass-backdrop" aria-label="Your profile"><div class="ds-trading-card ds-player-shell__face">.*?<strong class="ds-trading-card__name ds-display">Alex Player<\/strong><\/div><\/div><\/section>/, "without steps the card face renders without an empty glass card");
   assert.ok(!/ds-player-card/.test(bare), "no empty glass card without steps");
   const compact = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", compact: true }, null));
   assert.match(compact, /<div class="ds-player-card ds-glass"><div class="ds-player-card__section ds-player-card__identity"><div class="ds-player-id">.*?<\/div><\/div><\/div><\/section>/, "compact step screens keep PlayerIdentity inside the card");
-  assert.ok(!/ds-shield-card/.test(compact), "no shield card in compact mode");
+  assert.ok(!/ds-trading-card/.test(compact), "no card face in compact mode");
 });
 
 test("top bar squircles: logo container, logo image and bell button share the squircle rule with avatar; hover, pressed and focus stay in player scope", () => {
