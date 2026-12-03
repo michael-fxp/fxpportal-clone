@@ -167,6 +167,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
     <div className="admin-grid plan-review">
       <DetailHeader title={review.playerName || review.playerEmail} meta={[review.playerEmail]} badges={<StatusBadge tone={TONE[review.status] ?? "neutral"}>{review.statusLabel}</StatusBadge>} />
       <EmailAlerts alerts={review.emailAlerts} />
+      {/* Issue #355: the GHL contact link, when it failed or went without the phone. */}
+      {review.contactNotice && <Alert tone={review.contactNotice.tone} title={review.contactNotice.title}>{review.contactNotice.body}</Alert>}
       {!reviewer && <Alert tone="info">Only the Head of Ops or Lore (funds reviewers) can check proofs, record payments and tick Funds received.</Alert>}
       <OnboardingSteps progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, video: review.videoStatus })} />
       {/* Issue #276: a paid player not live after the onboard-by date. Requests stay locked until onboarding is complete; the lock lifts by itself. */}

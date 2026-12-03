@@ -41,11 +41,13 @@ import type { LockedRates } from "@/lib/fx";
 import { takeRates } from "./fx-rates";
 import { lockWithFixedPrices } from "./fixed-prices";
 import type { FxSource } from "./fx-rates";
-import { SEND, linkFlowContact, noteWhatsapp, requestWhatsapp, skipWhatsapp, whatsappReadiness } from "./payment-flow-contact";
+import { PHONE_ON_OTHER_CONTACT, SEND, linkFlowContact, noteWhatsapp, requestWhatsapp, skipWhatsapp, whatsappReadiness } from "./payment-flow-contact";
 import type { WhatsappCheck, WhatsappResult, WhatsappTemplate } from "./payment-flow-contact";
 import { setupInvite, storeInviteLink, withInviteLock } from "./set-password-link";
 import { redactMailText, withMailEvidence } from "./player-mail-evidence";
 import { emailAlerts } from "@/lib/email-alerts";
+import { contactLinkNotice } from "@/lib/contact-link";
+import type { ContactLinkNotice } from "@/lib/contact-link";
 import type { EmailAlert } from "@/lib/email-alerts";
 import { goalsOfRow, goalsView, savedRegions, savedStruggles } from "@/lib/player-goals";
 import { parsePassportCountries } from "@/lib/passport-region";
@@ -700,6 +702,8 @@ async function setupWhatsapp(deps: FlowDeps, submissionId: string, account: { id
   const first = await setupVerdict(deps, submissionId, account.id, now());
   if ("skip" in first && first.skip === "no_email") { await skipWhatsapp(deps, submissionId, "set_password", "no_email"); return true; }
   const readiness = await whatsappReadiness(deps, submissionId);
+  // Issue #355: the number is on another GHL contact: no WhatsApp, closed for good with the reason; the email carries the link.
+  if (readiness === "phone_elsewhere") { await skipWhatsapp(deps, submissionId, "set_password", PHONE_ON_OTHER_CONTACT); return true; }
   if (readiness !== "live") {
     await noteWhatsapp(deps, submissionId, "set_password", readiness === "stub" ? "stubbed" : readiness);
     return readiness === "stub" ? true : readiness === "no_contact" ? "no_contact" : false;
@@ -1475,6 +1479,8 @@ export type PlanReview = {
   events: { at: string; kind: string; detail: Record<string, unknown> }[];
   /** Issue #188: the player-facing emails that were skipped or failed and not sent since (derived from `events`), oldest first. */
   emailAlerts: EmailAlert[];
+  /** Issue #355: why the player's GHL contact is not linked (or was linked without the phone), from `events`; null when nothing is wrong. */
+  contactNotice: ContactLinkNotice | null;
   reviewer: boolean;
   /** Plan 2: the newest card request (open or closed), null when none. */
   card: CardRequestView | null;
@@ -1630,6 +1636,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     canAdjustDue,
     adjustDue: canAdjustDue ? await agreedFirstDue(database, plan).then(agreed => ({ agreed: euro(agreed), tolerance: euro(effectiveTolerance(settings.toleranceMinor, agreed)) }), () => null) : null,
     events: logged, emailAlerts: emailAlerts(logged, { player: plan.player_email, payer: plan.payer_email, parent: guardianOf(plan.answers_json)?.email }),
+    contactNotice: contactLinkNotice(logged, !!(await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(id).first<{ ghl_contact_id: string | null }>().catch(() => null))?.ghl_contact_id),
     reviewer: viewer.reviewer,
     card: card ? cardView(card) : null, paidInFullCard: plan.paid_in_full_card === 1, paidInFull: !!plan.paid_in_full_at,
     lockedRates: Object.entries(rates).map(([currency, rate]) => ({ currency, rate: rate!, ...(fixed[currency] && Object.keys(fixed[currency]!).length ? { fixed: true } : {}) })), ratesLockedAt: lockedJson?.takenAt ?? plan.fx_fixed_at, ratesSource: typeof lockedJson?.source === "string" ? lockedJson.source : null, quotes,

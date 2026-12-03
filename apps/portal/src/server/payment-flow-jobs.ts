@@ -2,13 +2,14 @@ import { addDays, euro, longDate, packageLabel, secondDueOn, todayIn } from "@/l
 import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
 import { payerReminderMail, staffFlagMail, flagBody, FLAG_TITLE } from "@/lib/payment-flow-mail";
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
-import { SEND, ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
+import { SEND, fundsReviewers, ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappCheck, WhatsappResult, WhatsappTemplate } from "./payment-flow-contact";
 import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow, WhatsappGiveUp } from "./payment-flow";
 import { processInvoices } from "./invoices";
 import { offerEndedMails, offerEndsSoonCopies } from "./event-mails";
 import { launchedAt } from "./mail-once";
+import { CONTACT_LINK_RESET_KINDS, CONTACT_LINK_RETRY_MS, countedFailureSql } from "@/lib/contact-link";
 import { onboardStateOf } from "./onboard-by";
 import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardReminderBody, onboardReminderKind, onboardReminderMail, onboardReminderTitle } from "@/lib/onboard-by";
 
@@ -119,11 +120,7 @@ async function noContactSince(database: D1Database, id: string, templates: reado
 }
 
 /** Active funds reviewers (else Player Approvers, as the proof alert does). */
-async function reviewers(database: D1Database) {
-  let { results } = await database.prepare("SELECT id, email FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1").all<{ id: string; email: string }>();
-  if (!results.length) results = (await database.prepare("SELECT id, email FROM account WHERE role = 'admin' AND status = 'active' AND is_player_approver = 1").all<{ id: string; email: string }>()).results;
-  return results;
-}
+const reviewers = fundsReviewers;
 
 /** In-app notice and email to the audience of a flag, and the `flag_raised` event. */
 async function raiseFlag(deps: FlowDeps, plan: PlanRow, kind: FlagKind, at: string, extra: { seq?: number; paymentId?: string } = {}, expiry?: { date: string; today: string; deadline?: string }) {
@@ -423,10 +420,15 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     }
   });
 
-  // Live GHL contacts that failed at setup.
+  // Live GHL contacts that failed at setup. Issue #355: not the ones whose retries stopped or that GHL refused (4xx) less than an hour ago (`linkContact` checks it again), so those never
+  // fill the batch; the oldest failure first.
   await job("contacts", async () => {
+    const resetAt = `COALESCE((SELECT MAX(r.at) FROM plan_events r WHERE r.submission_id = s.id AND r.kind IN (${CONTACT_LINK_RESET_KINDS.map(kind => `'${kind}'`).join(", ")})), '')`;
     const { results } = await database.prepare(`SELECT s.id FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.flow_version = 2 AND s.ghl_contact_id IS NULL
-      AND p.activated_at IS NOT NULL AND s.status != 'rejected' LIMIT 20`).all<{ id: string }>();
+      AND p.activated_at IS NOT NULL AND s.status != 'rejected'
+      AND NOT EXISTS (SELECT 1 FROM plan_events e WHERE e.submission_id = s.id AND e.kind = 'contact_link_stopped' AND e.at > ${resetAt})
+      AND NOT EXISTS (SELECT 1 FROM plan_events e WHERE e.submission_id = s.id AND e.kind = 'contact_link_failed' AND ${countedFailureSql("e")} AND e.at > ?)
+      ORDER BY p.activated_at, s.id LIMIT 20`).bind(new Date(nowMs - CONTACT_LINK_RETRY_MS).toISOString()).all<{ id: string }>();
     for (const row of results) if (await linkFlowContact(deps, row.id)) counts.contacts++;
   });
 
