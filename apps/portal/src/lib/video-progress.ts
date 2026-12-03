@@ -2,7 +2,7 @@ import type { ProgressStep } from "@fxp/design-system";
 import type { VideoStatus } from "./video";
 
 /**
- * The player's highlight video as five steps, shown above the Video highlights step like the CV progress above CV Upload (issue #143).
+ * The player's highlight video as five steps (issue #143). Issue #368: no longer a stepper of its own; the journey tracker's Video sub-step names the stop it is at.
  * The admin's check and the hand-over to an editor are not the player's steps, so they read as Team check and Editing.
  */
 export const VIDEO_STEPS: readonly ProgressStep[] = [

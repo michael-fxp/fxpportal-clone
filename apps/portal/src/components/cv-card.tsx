@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ProgressStepsDisclosure, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL } from "@/lib/cv";
 import type { CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
@@ -59,11 +59,9 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 
   const formOpen = status === "not_started" || status === "own_failed" || status === "form_sent";
   return (
-    // Issue #171 (owner): one card, full width and left aligned: the CV progress as its flush head, then the work for the player.
+    // Issue #171 (owner): one card, full width and left aligned, the work for the player. Issue #368: no CV progress here; the journey tracker shows where the CV is.
     <div className="cv-card--player">
       <Card className="cv-card__main">
-      <ProgressStepsDisclosure className="cv-card__progress" flush="head" orientation="vertical" bar label="CV progress" {...cvProgress(status, cv?.source ?? "generated", "player")} />
-
       {oldLink && status !== "approved" && (
         <div className="cv-card__actions">
           <span className="cv-card__text">Your current CV</span>

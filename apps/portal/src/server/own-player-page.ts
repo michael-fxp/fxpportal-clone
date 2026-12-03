@@ -7,7 +7,8 @@ import { session } from "./auth";
 import { db } from "./db";
 import { GhlError, ghlConfig } from "./ghl";
 import { OWN_CONTACT_EVENTS, resolveOwnContact } from "./own-contact";
-import { getOwnPlayerDetail, getOwnPlayerSteps } from "./player-detail";
+import { getOwnPlayerDetail, getOwnPlayerJourney } from "./player-detail";
+import type { OwnJourney } from "./player-detail";
 import type { WizardStep } from "@/lib/player-wizard";
 import { can } from "@/lib/permissions";
 
@@ -38,11 +39,14 @@ export async function ownPlayerPage(): Promise<{ detail?: PlayerDetail; accountI
  * The signed-in player's wizard steps for the sidebar (issue #143), on every player page: `getOwnPlayerSteps` (the same gate and status columns as Home, not the full record).
  * Cached per request. undefined for anyone who is not a player, or when the steps could not be read (the sidebar then shows no step list rather than wrong states).
  */
-export const ownPlayerSteps = cache(async (): Promise<WizardStep[] | undefined> => {
+export const ownPlayerSteps = cache(async (): Promise<WizardStep[] | undefined> => (await ownPlayerJourney())?.steps);
+
+/** Issue #368: the same read with the statuses behind the steps, for the journey tracker. Cached per request; undefined as `ownPlayerSteps`. */
+export const ownPlayerJourney = cache(async (): Promise<OwnJourney | undefined> => {
   const current = await session();
   if (!current || !can(current.user, "player.self")) return undefined;
   try {
-    return await getOwnPlayerSteps(await ghlConfig(), await db(), current.user, await ownContact(current.user));
+    return await getOwnPlayerJourney(await ghlConfig(), await db(), current.user, await ownContact(current.user));
   } catch (error) {
     // As ownPlayerPage: a GHL failure (a player with no D1 copy while GHL is down) is not logged; Home shows it.
     if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_sidebar_steps_failed" }));

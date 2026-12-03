@@ -6,7 +6,8 @@ import { roleLabels } from "@/lib/hubs";
 import type { Role } from "@/lib/hubs";
 import { canDecide, canView } from "@/lib/player-approvals";
 import { buildNav } from "@/lib/nav";
-import { ownPlayerCountries, ownPlayerPosition, ownPlayerProfile, ownPlayerSteps } from "@/server/own-player-page";
+import { ownPlayerCountries, ownPlayerJourney, ownPlayerPosition, ownPlayerProfile } from "@/server/own-player-page";
+import { frameJourney } from "@/lib/journey-tracker";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { canUseNotifications } from "@/server/notifications";
@@ -63,7 +64,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const pendingApprovals = canView(user) ? await pendingApprovalCount(await db()) : undefined;
   // A player's wizard steps go at the top of the sidebar (issue #143): the same gate and statuses as Home (`getOwnPlayerSteps`); D1 contact copy first, GHL only without a copy. A shared layout is not re-rendered on in-app navigation,
   // so Home compares its own fresh steps with these and refreshes when they differ (PlayerWizard).
-  const steps = locked ? paymentGateSteps() : can(user, "player.self") ? await ownPlayerSteps() : undefined;
+  const journey = !locked && can(user, "player.self") ? await ownPlayerJourney() : undefined;
+  const steps = locked ? paymentGateSteps() : journey?.steps;
   // Issue #229: a paid player's tabs are Home and Me until the profile is live (new flow: `profile_live_at`; old flow: every old step done), then Home, Market, Opportunities and Me.
   const live = !locked && can(user, "player.self") ? await playerIsLive(await db(), user.id, steps) : false;
   // Issue #266: the Messages badge. A player's unread messages and announcements; for admins and staff, the team's unread threads. A failed count shows no badge.
@@ -89,7 +91,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // confirmed, the onboarding email after. A failure only hides it.
   if (usesPlayerShell(user.role)) {
     const contacts = await ownContacts(await db(), user).catch(() => { console.error(JSON.stringify({ event: "player_contacts_failed" })); return null; });
-    return <PlayerPortalShell name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{page}</PlayerPortalShell>;
+    // Issue #368: the one journey tracker, at the top of every player screen: the payment's parts while a gate holds the pages, else the player's own statuses.
+    const tracker = frameJourney(screen ? "wizard" : invoice ? "invoice" : null, journey, live);
+    return <PlayerPortalShell tracker={tracker} name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{page}</PlayerPortalShell>;
   }
   // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL. A failed read shows no tag (it counts as off).
   const ghlSync = (await appEnvironment()) === "staging" ? await (async () => (await readGhlSync(await db(), Date.now())).state)().catch(() => ({ on: false as const })) : undefined;

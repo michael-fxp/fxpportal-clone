@@ -18,16 +18,17 @@ test.describe("player", () => {
     await page.waitForURL(url => !url.pathname.startsWith("/login"), { timeout: 30_000 });
   });
 
-  test("Home is the wizard inside the player's own frame (issue #171): FUTXPERFORM logo, the 5 steps in the top strip, the account menu; Shortlist is Coming soon", async ({ page }) => {
+  test("Home is the wizard inside the player's own frame (issue #171): FUTXPERFORM logo, one journey tracker of 6 steps (issue #368); Shortlist is Coming soon", async ({ page }) => {
     await page.goto("/player/home");
     await expect(page.locator(".ds-wizard")).toBeVisible();
     await expect(page.locator(".ds-wizard__top, .ds-wizard__close, .ds-wizard__side, #app-sidebar")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /notifications/i }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "FUTXPERFORM, Home" })).toBeVisible();
-    const nav = page.getByRole("navigation", { name: "Setup steps" });
-    await expect(nav.locator(".progress-step")).toHaveCount(5);
-    // Locked steps (Shortlist) are not tappable in the stepper; the step still opens from its link.
-    await expect(nav.getByRole("button", { name: /Shortlist/ })).toHaveCount(0);
+    const nav = page.getByRole("navigation", { name: "Your journey" });
+    await expect(nav).toHaveCount(1);
+    await expect(nav.locator(".ds-journey__step")).toHaveCount(6);
+    // Greyed-out steps are never buttons. Shortlist is not a journey step; it still opens from its link.
+    await expect(nav.locator('.ds-journey__step[data-state="upcoming"] button')).toHaveCount(0);
     await page.goto("/player/home?step=shortlist");
     await expect(page.getByText("is coming soon.")).toBeVisible();
     // No account menu (owner review, #171): the pages are the tabs; Sign out is on Settings.
@@ -42,22 +43,23 @@ test.describe("player", () => {
     await expect(page).toHaveURL(/step=(onboarding|cv|video)$/);
     await page.goto("/player/profile");
     await expect(page.getByRole("tab")).toHaveText(["Overview", "Activity"]);
-    // From another page a step in the journey opens Home on that step (open the row first: it is closed on a phone).
-    const toggle = page.locator(".ds-player-strip .ds-progress-disclosure__toggle");
-    if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
-    await page.getByRole("navigation", { name: "Setup steps" }).getByRole("button", { name: /Video highlights/ }).click();
-    await expect(page).toHaveURL(/\/player\/home\?step=video$/);
-    await expect(page.locator(".ds-wizard-panel__title")).toBeFocused();
+    // From another page a step in the tracker opens Home on that step.
+    const current = page.getByRole("navigation", { name: "Your journey" }).locator('button.ds-journey__stop[aria-current="step"]');
+    if (await current.count()) {
+      await current.click();
+      await expect(page).toHaveURL(/\/player\/home\?step=\w+$/);
+      await expect(page.locator(".ds-wizard-panel__title")).toBeFocused();
+    }
   });
 
   test("Video highlights, before footage is sent: the footage wizard opens on Photos with Before you start; Next on an empty part stays and points at the problem", async ({ page }) => {
     await page.goto("/player/home?step=video");
-    const steps = page.getByRole("list", { name: "Footage steps" });
     // Only a player whose footage is not sent yet has the form; anyone else has nothing to check here.
-    const shown = await steps.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+    const shown = await page.getByRole("button", { name: "Next: Clips" }).waitFor({ timeout: 15_000 }).then(() => true, () => false);
     test.skip(!shown, "this player has already sent footage");
-    await expect(steps.locator(".progress-step__title")).toHaveText([/^Photos/, /^Clips/, /^Details/, /^Review & send/]);
-    await expect(steps.locator('[aria-current="step"]')).toContainText("Photos");
+    // Issue #368: no parts stepper in the form; the tracker's Footage sub-step names the part and the running total.
+    await expect(page.getByRole("list", { name: "Footage steps" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Your journey" }).locator(".ds-journey__sub").filter({ hasText: "Footage" })).toContainText(/Photos · 0:00 of 2:00/);
     await expect(page).toHaveURL(/[?&]part=photos/);
     const prep = page.getByRole("region", { name: "Before you start" });
     const toggle = prep.getByRole("button", { name: /before you start/i });
@@ -68,8 +70,7 @@ test.describe("player", () => {
     await page.reload();
     await expect(page.getByRole("region", { name: "Before you start" }).getByRole("button", { name: /before you start/i })).toHaveAttribute("aria-expanded", "false");
     await page.getByRole("region", { name: "Before you start" }).getByRole("button", { name: /before you start/i }).click();
-    // Clips cannot be opened from the bar before Photos is ready, and Next stays on Photos with the first box in focus.
-    await expect(steps.getByRole("button")).toHaveCount(0);
+    // Next stays on Photos with the first box in focus.
     await page.getByRole("button", { name: "Next: Clips" }).click();
     await expect(page).toHaveURL(/[?&]part=photos/);
     await expect(page.getByRole("button", { name: "Choose file for photo 1" })).toBeFocused();

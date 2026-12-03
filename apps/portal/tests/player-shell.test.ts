@@ -24,7 +24,9 @@ test("the player frame has no breadcrumbs, search box, sidebar or role label", (
   const shell = source("../src/components/player-portal-shell.tsx").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
   assert.ok(!/breadcrumb|SearchField|Go to page|SidebarNav|SidebarUser|AppShell|roleLabels|Approver/.test(shell));
   assert.match(shell, /<PlayerShell name=\{name\}/);
-  assert.match(shell, /<PlayerStepStrip /);
+  // Issue #368: the one journey tracker in place of the step strip.
+  assert.ok(!/PlayerStepStrip/.test(shell));
+  assert.match(shell, /tracker=\{trackerView && <JourneyTracker steps=\{trackerView\.steps\} subSteps=\{trackerView\.subSteps\}/);
   assert.match(shell, /const tabs = playerTabs\(groups, pathname\)/);
   assert.match(shell, /tabs=\{tabs\.length > 1 && <PlayerTabBar tabs=\{tabs\}/, "one tab (Home while the pages are locked) is no island");
 });

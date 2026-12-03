@@ -133,7 +133,8 @@ test("9: one primary button when ready; Previous version in the PDF row; the for
   assert.match(revising, /<div class="cv-card__pdf">/, "the PDF shows as a first-page thumbnail (drawn in the browser)");
   assert.match(cardSource, /<CvPdfThumbnail src=\{FILE_ROUTE\} label=\{status === "own_check" \? "The CV you uploaded" : "Previous version"\} onOpen=\{openPdf\} \/>/);
   assert.doesNotMatch(card(own("revision_requested", { hasFile: false })), /cv-card__pdf/);
-  assert.match(revising, /^<div class="cv-card--player"><section class="form-card cv-card__main"><section class="ds-progress-disclosure ds-progress-disclosure--flush ds-progress-disclosure--head cv-card__progress" data-state="auto" aria-label="CV progress">/, "the player's CV: one card, the progress as its flush head (issue #171)");
+  assert.match(revising, /^<div class="cv-card--player"><section class="form-card cv-card__main">/, "the player's CV: one card (issue #171)");
+  assert.doesNotMatch(revising, /ds-progress-disclosure|CV progress|progress-steps/, "issue #368: no CV progress in the card; the journey tracker shows it");
   assert.doesNotMatch(revising, /Open the PDF you last had/);
   // Issue #164: Create CV with us is the portal form, so no GHL form link and no frame.
   const form = card(own("form_sent", { hasFile: false, source: "generated" }));

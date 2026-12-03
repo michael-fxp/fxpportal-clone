@@ -17,8 +17,10 @@ import { readGuardian } from "./guardian";
 import { CONTACT_ID, isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
 import type { OwnAccount, OwnContact } from "./own-contact";
 import { paymentLinkState } from "@/lib/payment-link";
-import { playerWizardSteps } from "@/lib/player-wizard";
-import type { WizardStep } from "@/lib/player-wizard";
+import { playerWizardInput, wizardSteps } from "@/lib/player-wizard";
+import type { WizardInput, WizardStep } from "@/lib/player-wizard";
+import { cvSent } from "@/lib/journey-tracker";
+import { cvSectionsDone, prefillCvAnswers, readCvAnswers } from "@/lib/cv-answers";
 import { loadLedger } from "./payments-ledger";
 import { newFlowSummary } from "./new-flow-summary";
 import { playerTasks } from "./player-tasks";
@@ -114,15 +116,25 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
  * is one; GHL is read only when there is no copy, as for Home. Not ready: the steps of a profile being set up, as Home shows them.
  */
 export async function getOwnPlayerSteps(config: GhlConfig, database: D1Database, account: OwnAccount, resolved?: OwnContact): Promise<WizardStep[]> {
+  return (await getOwnPlayerJourney(config, database, account, resolved)).steps;
+}
+
+/** Issue #368: the wizard's steps with the statuses they come from (the journey tracker reads both), and the CV form's ready sections while the CV is not sent. */
+export type OwnJourney = { steps: WizardStep[]; input: WizardInput; cvSections: { done: number; total: number } | null };
+export async function getOwnPlayerJourney(config: GhlConfig, database: D1Database, account: OwnAccount, resolved?: OwnContact): Promise<OwnJourney> {
   const own = resolved ?? await resolveOwnContact(config, database, account);
-  if (own.status !== "ready") return playerWizardSteps(undefined);
+  if (own.status !== "ready") { const input = playerWizardInput(undefined); return { steps: wizardSteps(input), input, cvSections: null }; }
   const [submission, cv, video, tasks] = await Promise.all([
     database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id, own.contactId).first<{ status: RegistrationStatus }>(),
     cvSummary(database, own.contactId),
     videoSummary(database, own.contactId),
     playerTasks(database, account.id),
   ]);
-  return playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, tasks }, cv, player: own.player });
+  const input = playerWizardInput({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, tasks }, cv, player: own.player });
+  // The CV form's answers are read only while the CV is still the player's to send (the stored draft, else the GHL prefill the form starts from).
+  const answers = cvSent(input.cv, input.cvPortal) || input.cv === "own_failed" ? null
+    : await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(own.contactId).first<{ answers: string }>().then(row => row ? readCvAnswers(row.answers) : prefillCvAnswers(own.player)).catch(() => null);
+  return { steps: wizardSteps(input), input, cvSections: answers ? cvSectionsDone(answers) : null };
 }
 
 /** The page's data from one player's GHL fields, the player's D1 status and the given registrations (newest first). */

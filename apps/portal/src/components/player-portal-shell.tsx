@@ -1,16 +1,20 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Avatar, PlayerContactsCard, PlayerShell, PlayerStepStrip, PlayerTabBar, ToastProvider } from "@fxp/design-system";
-import type { PlayerContact, PlayerCountry, PlayerPosition, PlayerTab, SidebarGroupData } from "@fxp/design-system";
+import { Avatar, JourneyTracker, PlayerContactsCard, PlayerShell, PlayerTabBar, ToastProvider } from "@fxp/design-system";
+import type { JourneyStep, JourneySubStep, PlayerContact, PlayerCountry, PlayerPosition, PlayerTab, SidebarGroupData } from "@fxp/design-system";
 import { NotificationsBell } from "./notifications";
 import { FOCUS_STEP_KEY, PLAYER_HOME, SidebarStepsContext, focusHeading, sidebarStepTarget } from "./player-sidebar-steps";
 import { stepFromQuery } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import { FootageDraftOwner } from "@/lib/footage-draft";
+import { journeyTracker, withLive } from "@/lib/journey-tracker";
+import type { JourneyInput, TrackerLive } from "@/lib/journey-tracker";
+import { JourneyLiveContext } from "./journey-live";
+import type { JourneyPublish } from "./journey-live";
 import { CONTACTS_AFTER_FUNDS } from "@/lib/player-contacts";
 import type { OwnContacts } from "@/server/own-contacts";
 
@@ -36,6 +40,17 @@ export function playerContactsMessage(contacts: OwnContacts | null | undefined):
   return <>{CONTACTS_AFTER_FUNDS.before}<a href={`mailto:${CONTACTS_AFTER_FUNDS.email}`}>{CONTACTS_AFTER_FUNDS.email}</a>{CONTACTS_AFTER_FUNDS.after}</>;
 }
 
+/**
+ * Issue #368: the tracker's steps and sub-steps from the journey and what the page on screen published. A step or sub-step with a wizard step is a button that opens it (`onSelect`);
+ * Live and the payment's parts are not. The DS component shows a button only on a done, current or verifying step, so greyed-out steps stay plain text.
+ */
+export function trackerProps(journey: JourneyInput, live: TrackerLive, open: readonly WizardStep[] | undefined, onSelect: (id: WizardStepId) => void): { steps: JourneyStep[]; subSteps: JourneySubStep[] } {
+  const { steps, subSteps } = journeyTracker(withLive(journey, live));
+  // Only a wizard step the player has (an old-flow player has no Welcome or Your details step) and that is not locked.
+  const go = (target?: WizardStepId) => target && open?.some(step => step.id === target && step.state !== "locked") ? { onSelect: () => onSelect(target) } : {};
+  return { steps: steps.map(({ target, ...step }) => ({ ...step, ...go(target) })), subSteps: subSteps.map(({ target, ...sub }) => ({ ...sub, ...go(target) })) };
+}
+
 /** My profile: its own header is the same PlayerIdentity (avatar, name, flags, position), so the shell hides its identity there. */
 const PLAYER_PROFILE = "/player/profile";
 const PLAYER_MARKET = "/player/market";
@@ -56,13 +71,16 @@ export function playerTabs(groups: readonly SidebarGroupData[], pathname: string
 }
 /**
  * The player's own portal frame (issue #171), in place of the staff `PortalShell`: no sidebar, breadcrumbs, "Go to page" search or role label.
- * One player card: the PlayerIdentity (avatar, name, eligible-country flags, then the position with its mini pitch), the wizard steps as a disclosure row (open: a vertical list) and the next step.
+ * Issue #368: the one journey tracker at the top of every screen (its done, current and verifying steps and its sub-steps open their wizard step), then the identity
+ * (the shield on Home, the PlayerIdentity row on a step screen) where the page has no header of its own.
  * The logo in the centre of the top bar, the bell on the right; the pages in the tab island. No account menu: its pages are the tabs, and Sign out is on Settings (SignOutCard).
  * Compact (a step screen) when the page was opened on a `?step=` or the player picked a step here. Home's wizard writes `?step=` into the address on load,
  * so the address alone cannot tell Home from a step screen; the choice is kept in state and follows client navigation without a reload.
  */
-export function PlayerPortalShell({ name, accountId, email, countries, position, groups, notifications, steps, payment = false, live = false, contacts, children }: { name: string; accountId: string; email: string; countries?: readonly PlayerCountry[]; position?: PlayerPosition; groups: readonly SidebarGroupData[]; notifications: boolean; steps?: readonly WizardStep[];
-  /** The payment step (the gate before the payment is sent: terms, the payment wizard, proof sent): no hero, the step has its own stepper. */
+export function PlayerPortalShell({ name, accountId, email, countries, position, groups, notifications, steps, tracker, payment = false, live = false, contacts, children }: { name: string; accountId: string; email: string; countries?: readonly PlayerCountry[]; position?: PlayerPosition; groups: readonly SidebarGroupData[]; notifications: boolean; steps?: readonly WizardStep[];
+  /** Issue #368: the journey tracker's input (null or absent: no tracker), shown at the top of every screen. */
+  tracker?: JourneyInput | null;
+  /** The payment step (the gate before the payment is sent: terms, the payment wizard, proof sent): no hero; the tracker shows the payment's parts. */
   payment?: boolean;
   /** Issue #229: the profile is live, so plain Home is the live Home (its own greeting and status): no hero there. */
   live?: boolean;
@@ -89,25 +107,31 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
     } else if (id !== selected) window.history.pushState(null, "", target.url);
     else focusHeading();
   }
-  // No hero on My profile (its own header shows the avatar, name and flags) nor on the payment step: the gate (terms, payment wizard, proof sent) and, after it,
-  // Home's Payment step (the receipt). There the journey card would only repeat "Payment, 1 of 6" above the payment's own stepper, with every other step locked.
-  // Issue #227: a new-flow player's plain Home is the readiness screen (score ring, rows, Continue), which replaces the journey card.
+  // No hero (the identity) on My profile (its own header shows the avatar, name and flags), on the payment step (the gate, and Home's Payment step after it),
+  // on the readiness screen (issue #227: score ring, Continue), on the live Home (issue #229) and on the Market (issue #230: its own header). The tracker shows on every screen.
   const readinessHome = pathname === PLAYER_HOME && !params.get("step") && !params.get("tab") && !!steps?.some(item => item.id === "welcome");
   const liveHome = live && pathname === PLAYER_HOME && !params.get("step") && !params.get("tab");
-  // Issue #230: the Market tab has its own header (YOUR MARKET), so no hero there.
   const hero = pathname !== PLAYER_PROFILE && pathname !== PLAYER_MARKET && !payment && selected !== "onboarding" && !readinessHome && !liveHome;
   // One tab (Home, the rest locked) is no island: the logo goes Home, and the page keeps no room for it.
   const tabs = playerTabs(groups, pathname);
-  const nextStep = steps?.find(item => item.state === "current");
   const contactRows = playerContactRows(contacts), contactsMessage = playerContactsMessage(contacts);
+  // Issue #368: what the page on screen publishes into the tracker (the payment wizard's step, the CV form's sections, the footage total).
+  const [published, setPublished] = useState<TrackerLive>({});
+  const publish = useCallback<JourneyPublish>((key, value) => setPublished(current => {
+    if (JSON.stringify(current[key] ?? null) === JSON.stringify(value ?? null)) return current;
+    const next = { ...current };
+    if (value === undefined) delete next[key]; else next[key] = value;
+    return next;
+  }), []);
+  const trackerView = tracker ? trackerProps(tracker, published, steps, id => select(id)) : null;
   return (
     <ToastProvider>
-      <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} next={nextStep?.title} onNext={nextStep && (() => select(nextStep.id))} brand={logo => <Link href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</Link>}
+      <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} brand={logo => <Link href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</Link>}
         actions={notifications ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined}
-        steps={steps && <PlayerStepStrip steps={steps} selected={selected} onSelect={select} label="Setup steps" title="Your journey" />}
+        tracker={trackerView && <JourneyTracker steps={trackerView.steps} subSteps={trackerView.subSteps} label="Your journey" />}
         contacts={(contactRows.length > 0 || !!contactsMessage) && <PlayerContactsCard contacts={contactRows} message={contactsMessage} />}
         tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <Link href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</Link>} />}>
-        <SidebarStepsContext.Provider value={steps}><FootageDraftOwner.Provider value={email}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider>
+        <JourneyLiveContext.Provider value={publish}><SidebarStepsContext.Provider value={steps}><FootageDraftOwner.Provider value={email}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider></JourneyLiveContext.Provider>
       </PlayerShell>
     </ToastProvider>
   );

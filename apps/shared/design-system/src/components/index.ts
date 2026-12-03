@@ -99,7 +99,8 @@ export { ClubCard, ClubHighlight, ShareLinkButton } from "./club-card";
 export type { ClubCardFact, ClubCardTile } from "./club-card";
 export * from "./player-shell";
 export * from "./player-contacts-card";
-export { PlayerStepStrip } from "./player-stepper";
+// Issue #368: the one journey tracker on player pages (replaces the player step strip).
+export * from "./journey-tracker";
 export * from "./locked-preview";
 export * from "./waiting-card";
 export * from "./chip-toggle-group";
