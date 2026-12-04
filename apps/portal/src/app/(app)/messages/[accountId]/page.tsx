@@ -4,6 +4,7 @@ import { StaffThreadView } from "@/components/messages";
 import { canUseInbox } from "@/lib/messages";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
+import { messagesV2Enabled } from "@/server/chat";
 import { staffThread } from "@/server/messages";
 import { can } from "@/lib/permissions";
 
@@ -16,8 +17,9 @@ export default async function MessageThreadPage({ params }: { params: Promise<{ 
   // A player has only their own thread (/player/messages): another thread's address is not found for them, as the API answers.
   if (can(current?.user, "player.self")) notFound();
   if (!canUseInbox(current?.user)) redirect("/forbidden");
-  const thread = await staffThread(await db(), (await params).accountId);
+  const database = await db(), thread = await staffThread(database, (await params).accountId);
   if (!thread) notFound();
   const playerHref = can(current!.user, "players.detail") && thread.player.contactId ? `/players/${encodeURIComponent(thread.player.contactId)}` : null;
-  return <StaffThreadView initial={thread} playerHref={playerHref} />;
+  // Issue #375: with messages_v2 on, the thread is live.
+  return <StaffThreadView initial={thread} playerHref={playerHref} live={await messagesV2Enabled(database)} />;
 }

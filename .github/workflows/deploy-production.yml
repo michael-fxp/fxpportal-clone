@@ -2,10 +2,11 @@ name: Deploy production
 
 # CD only (plans 0041 and 0055): the checks (typecheck, lint, tests) run locally in the pre-push hook (`pnpm run check`). A push deploys nothing, on any branch.
 # This workflow runs when a GitHub RELEASE is published (target branch main, tag v{version}, where {version} is the version in apps/portal/package.json).
-# It deploys FIVE Workers for production; the search engine, the Welcome PDF Worker and the CV redaction Worker first (they run side by side) because the portal calls them through the service bindings SEARCH_ENGINE, WELCOME_PDF (plan 0067) and CV_REDACT (plan 0113):
+# It deploys SIX Workers for production; the search engine, the Welcome PDF Worker, the CV redaction Worker and the chat Worker first (they run side by side) because the portal calls them through the service bindings SEARCH_ENGINE, WELCOME_PDF (plan 0067), CV_REDACT (plan 0113) and CHAT (issue #375):
 #   portal-search-engine-production   (portal-search-engine-db-production, its queues; hourly cron)
 #   welcome-pdf-generator-production   (writes the Welcome PDFs under welcome/ in the portal's private bucket portal-files-production, which the portal serves; no database, no secret)
 #   cv-info-redact-production   (removes contact details from approved CVs for partners; stores nothing, no database, no secret)
+#   portal-chat-production   (issue #375: live messages, one Durable Object per conversation on the SQLite backend; stores no messages; NO signing key yet, so it refuses every socket until the owner adds one and uploads DOTENV_PRIVATE_KEY with pnpm --filter @fxp/portal-chat secrets:upload --env production)
 #   portal-production   (portal-db-production, receipts bucket portal-files-production)
 #   ghl-contact-sync-production   (plan 0083: the nightly contact sync's cron Worker, LAST, because it calls portal-production through its service binding PORTAL; daily at 18:30 UTC; secret SYNC_CRON_SECRET set by the owner)
 # The Cloudflare resources must already exist (created once by hand). The dotenvx private keys are NOT used here: each Worker has its own runtime secret DOTENV_PRIVATE_KEY
@@ -179,8 +180,61 @@ jobs:
         working-directory: apps/cv-info-redact
         run: pnpm exec wrangler deployments list --env production
 
+
+  deploy-portal-chat:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    # One deploy at a time; a newer release waits instead of cancelling a deploy halfway.
+    concurrency:
+      group: deploy-production-portal-chat
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0 # the branch check below needs the history
+
+      # The tag has to be v + the version in apps/portal/package.json (), and its commit has to be on the main branch, so a release cut from the wrong branch or with a stale version deploys nothing.
+      - name: Check the release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          version=$(node -p "require('./apps/portal/package.json').version")
+          expected="v$version"
+          test "$TAG" = "$expected" || { echo "::error::The tag is $TAG but apps/portal/package.json says $expected. Bump the version or fix the tag."; exit 1; }
+          test "$PRERELEASE" = "false" || { echo "::error::A release is expected here (prerelease=false)."; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::The tagged commit is not on the main branch."; exit 1; }
+
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Check secrets
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets."; exit 1; }
+
+      - run: pnpm install --frozen-lockfile
+
+      # Issue #375: Production has no .env.production yet (owner decision): nothing is embedded and the Worker refuses every socket until the owner adds CHAT_SIGNING_KEY and uploads
+      # DOTENV_PRIVATE_KEY (pnpm --filter @fxp/portal-chat secrets:upload --env production). The deploy applies the Durable Object migration v1. messages_v2 stays off in production meanwhile.
+      - name: Deploy
+        working-directory: apps/portal-chat
+        run: pnpm run deploy --env production
+
+      # The Worker is private (no public address), so there is no URL to health-check: show the deployment instead.
+      - name: Show deployment
+        working-directory: apps/portal-chat
+        run: pnpm exec wrangler deployments list --env production
+
   deploy-portal:
-    needs: [deploy-search-engine, deploy-welcome-pdf, deploy-cv-redact]
+    needs: [deploy-search-engine, deploy-welcome-pdf, deploy-cv-redact, deploy-portal-chat]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     concurrency:

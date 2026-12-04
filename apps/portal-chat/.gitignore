@@ -1,0 +1,7 @@
+# Plaintext secrets stay out of the repo. .env is committed, but only dotenvx-encrypted (pnpm env:encrypt); the private key lives in .env.keys.
+.env.keys
+.env.keys.*
+.env.local
+.dev.vars
+.wrangler/
+node_modules/

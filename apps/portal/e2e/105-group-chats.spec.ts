@@ -1,0 +1,97 @@
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { has, loopback, statePath } from "./support/accounts";
+
+/*
+ * Issue #375: live messages and group chats, with a staff and a player browser at once. Local only (a loopback portal with the admin and the seeded player sign-ins).
+ * The live cases need the switch on (portal_settings messages_v2 = 'on', or MESSAGES_V2=on) and E2E_MESSAGES_V2=1, and a portal that serves the Worker entry
+ * (`pnpm preview:portal` with `pnpm dev:chat` running); under `next dev` there is no socket, so they check the 30-second fallback instead (E2E_CHAT_FALLBACK=1).
+ * With E2E_MESSAGES_V2 unset, the #266 flow is checked unchanged (no groups, no socket).
+ * They write test messages and one "PW group" per run; nothing else.
+ */
+const LIVE = process.env.E2E_MESSAGES_V2 === "1", FALLBACK = process.env.E2E_CHAT_FALLBACK === "1";
+const within = FALLBACK ? 35_000 : 2_000;
+
+async function pages(browser: Browser): Promise<{ staff: Page; player: Page; close: () => Promise<void> }> {
+  const staffContext = await browser.newContext({ storageState: statePath("admin") }), playerContext = await browser.newContext({ storageState: statePath("player") });
+  return { staff: await staffContext.newPage(), player: await playerContext.newPage(), close: async () => { await staffContext.close(); await playerContext.close(); } };
+}
+/** The signed-in player's account id, from their own list (the FXP team row carries it). */
+async function playerId(player: Page) {
+  const response = await player.request.get("/api/player/messages/conversations");
+  expect(response.ok()).toBeTruthy();
+  return ((await response.json()) as { conversations: { key: string; id: string }[] }).conversations.find(row => row.key === "team")!.id;
+}
+const ORIGIN = () => new URL(process.env.FUTXPERFORM_PORTAL_URL ?? "http://localhost:3000").origin;
+const stamp = () => new Date().toISOString().slice(11, 19);
+
+test.describe("live messages and group chats", () => {
+  test.skip(!loopback() || !has("admin") || !has("player") || !LIVE, "local only, with the admin and player sign-ins and E2E_MESSAGES_V2=1");
+
+  test("a staff reply appears in the player's open thread without a reload", async ({ browser }) => {
+    const { staff, player, close } = await pages(browser);
+    try {
+      const id = await playerId(player);
+      await player.goto("/player/messages/team");
+      await staff.goto(`/messages/${encodeURIComponent(id)}`);
+      const text = `PW live reply ${stamp()}`;
+      await staff.getByRole("textbox", { name: /^Reply to / }).fill(text);
+      await staff.getByRole("button", { name: "Send" }).click();
+      await expect(player.getByText(text)).toBeVisible({ timeout: within });
+      await expect(player.getByRole("list", { name: "Your messages with the FXP team" }).getByText("FXP team").last()).toBeVisible();
+    } finally { await close(); }
+  });
+
+  test("an admin makes a group and adds the player; both see messages live; a phone number is refused; a deleted message shows as deleted for both", async ({ browser }) => {
+    const { staff, player, close } = await pages(browser);
+    try {
+      const id = await playerId(player), name = `PW group ${stamp()}`;
+      const created = await staff.request.post("/api/messages/groups", { data: { name, accountIds: [id] }, headers: { origin: ORIGIN() } });
+      expect(created.ok()).toBeTruthy();
+      const groupId = ((await created.json()) as { id: string }).id;
+      await staff.goto(`/messages/groups/${groupId}`);
+      await player.goto("/player/messages");
+      await player.getByRole("link", { name: new RegExp(name) }).click();
+      await expect(player.getByRole("heading", { name })).toBeVisible();
+
+      const hello = `Welcome ${stamp()}`;
+      await staff.getByRole("textbox", { name: `Message to ${name}` }).fill(hello);
+      await staff.getByRole("button", { name: "Send" }).click();
+      await expect(player.getByText(hello)).toBeVisible({ timeout: within });
+
+      const reply = `Thanks ${stamp()}`;
+      await player.getByRole("textbox", { name: `Message to ${name}` }).fill(reply);
+      await player.getByRole("button", { name: "Send" }).click();
+      await expect(staff.getByText(reply)).toBeVisible({ timeout: within });
+
+      await player.getByRole("textbox", { name: `Message to ${name}` }).fill("call me on 07700 900123");
+      await player.getByRole("button", { name: "Send" }).click();
+      // Next.js keeps its own role="alert" route announcer on the page, so pick the composer error by its text.
+      await expect(player.getByRole("alert").filter({ hasText: "Phone numbers cannot be shared in group chats" })).toBeVisible();
+
+      await staff.getByRole("listitem").filter({ hasText: reply }).getByRole("button", { name: /^Delete message/ }).click();
+      await staff.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+      await expect(staff.getByRole("list", { name: `Messages in ${name}` }).getByText("Message deleted")).toBeVisible();
+      await expect(player.getByText("Message deleted")).toBeVisible({ timeout: within });
+      await expect(player.getByText(reply)).toHaveCount(0);
+
+      // Tidy up: archive the test group.
+      await staff.request.patch(`/api/messages/groups/${groupId}`, { data: { archived: true }, headers: { origin: ORIGIN() } });
+    } finally { await close(); }
+  });
+});
+
+test.describe("messages with the switch off (#266 unchanged)", () => {
+  test.skip(!loopback() || !has("player") || LIVE, "local only, with the player sign-in and E2E_MESSAGES_V2 unset");
+  test.use({ storageState: statePath("player") });
+
+  test("the player's Messages tab is the one thread with the FXP team; there are no groups and no socket", async ({ page }) => {
+    const sockets: string[] = [];
+    page.on("websocket", socket => sockets.push(socket.url()));
+    await page.goto("/player/messages");
+    await expect(page.getByRole("heading", { name: "FXP team" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Message to the FXP team" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Your conversations" })).toHaveCount(0);
+    expect((await page.request.get("/api/player/messages/conversations")).status()).toBe(404);
+    expect(sockets.filter(url => url.includes("/api/chat/socket"))).toEqual([]);
+  });
+});

@@ -75,6 +75,9 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     rowsIn<{ submission_id: string }>(database, "SELECT submission_id FROM letter_files WHERE submission_id IN (?ids)", submissionIds),
     readGuardian(database, accountId),
   ]);
+  // Issue #375: the player's own group messages (their text only, never another member's), with the group's name; a deleted one shows as deleted, with no text.
+  const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
+    WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
 
   const files: FileEntry[] = [
     ...submissions.flatMap(row => receiptNames(row.files_json).map(name => ({ name, kind: "payment receipt", href: null }))),
@@ -96,6 +99,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     cv: cvs.map(row => ({ status: row.status, source: row.source, approvedAt: row.approved_at })),
     videos, events: { plan: planEvents, cv: cvEvents, video: videoEvents },
     extraClips: clips, opportunityRequests, consents, deletionRequests: deletions, files,
+    groupMessages: groupMessages.map(row => ({ group: row.group_name, body: row.deleted_at ? null : row.body, sentAt: row.created_at, deletedAt: row.deleted_at })),
   };
 }
 
@@ -230,6 +234,9 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
     ...clearPasswordStatements(database, accountId),
     database.prepare("DELETE FROM sign_in_sessions WHERE account_id = ?").bind(accountId),
     database.prepare("DELETE FROM notifications WHERE account_id = ?").bind(accountId),
+    // Issue #375: out of every group, and their group messages cleared like a deleted message (the rows stay, so each conversation still reads in order).
+    database.prepare("DELETE FROM message_group_members WHERE account_id = ?").bind(accountId),
+    database.prepare("UPDATE group_messages SET body = '', sender_name = NULL, deleted_at = COALESCE(deleted_at, ?), deleted_by = COALESCE(deleted_by, ?) WHERE sender_account_id = ?").bind(at, admin.id, accountId),
     database.prepare("UPDATE account SET name = ?, email = ?, image = NULL, whatsapp = NULL, status = 'disabled', updatedAt = ? WHERE id = ?").bind(ANONYMISED_NAME, anonymisedEmail(accountId), at, accountId),
     database.prepare("INSERT INTO deletion_request_events(id, request_id, at, kind, actor_account_id, detail_json) VALUES (?, ?, ?, 'anonymised', ?, ?)")
       .bind(crypto.randomUUID(), requestId, at, admin.id, JSON.stringify({ registrations: submissionIds.length, contacts: contactIds.length })),

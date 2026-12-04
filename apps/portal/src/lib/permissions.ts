@@ -68,6 +68,8 @@ export const PERMISSIONS = {
   // Team
   "messages.inbox": { roles: ["admin", "staff"], label: "Messages inbox and replies" },
   "messages.announce": { roles: ADMIN, label: "Announcements" },
+  // Issue #375: create, rename and archive group chats and add or remove their players (behind the messages_v2 switch). Everyone with messages.inbox reads, posts and moderates in every group.
+  "messages.groups": { roles: ADMIN, label: "Group chats: create, rename, archive, add and remove players" },
   "notifications.view": { roles: ["admin", "player"], staffHubs: ["highlight_editors", "recruitment"], label: "Notifications bell (Recruitment staff: new partner opportunities, issue #268)" },
   "partners.manage": { roles: ADMIN, label: "Partners" },
   "users.manage": { roles: ADMIN, label: "Users: invite, role, hubs, reviewer settings, sessions, passwords" },

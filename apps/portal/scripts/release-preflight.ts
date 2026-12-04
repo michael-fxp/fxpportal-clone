@@ -28,7 +28,7 @@ import { accessHeaders, appDir, d1Rows, optionOf, readEnvConfig, releaseDatabase
 import type { ReleaseDatabase, Runner } from "./lib/release-target";
 
 /** The Workers whose env blocks name resources. */
-const RESOURCE_APPS = ["portal", "portal-search-engine", "welcome-pdf", "ghl-contact-sync", "cv-info-redact"] as const;
+const RESOURCE_APPS = ["portal", "portal-search-engine", "welcome-pdf", "ghl-contact-sync", "cv-info-redact", "portal-chat"] as const;
 /** The file that declares each app's settings as typed fields (scanned for names in story 4a). */
 const TYPE_FILES: Record<EnvApp, string> = { portal: "src/cloudflare.d.ts", "portal-search-engine": "src/types.ts", "ghl-contact-sync": "src/index.ts" };
 
@@ -103,8 +103,8 @@ function envSection(env: ReleaseEnv, deps: PreflightDeps): Section[] {
   }
   const opened = Object.fromEntries(ENV_APPS.map(app => [app, deps.openSettings(app, env)])) as Record<EnvApp, OpenedSettings>;
   return [
-    { heading: "Env keys", checks: parity, note: `Key names from the committed \`.env.${env}\` compared with the other environment's. Values are never printed. Deliberate staging-only keys: FX_FAKE_RATES, AIRWALLEX_BASE_URL, GHL_READ_ONLY. Optional: PAYMENT_FLOW_V2.` },
-    { heading: "Keys the code reads that neither file has", checks: code, note: "Optional and unset by decision (story 4a): LETTER_MAIL_BCC, ZOHO_BOOKS_* other than ZOHO_BOOKS_ENABLED, ZOHO_ACCOUNTS_BASE, GHL_API_BASE, MAIL_CAPTURE." },
+    { heading: "Env keys", checks: parity, note: `Key names from the committed \`.env.${env}\` compared with the other environment's. Values are never printed. Deliberate staging-only keys: FX_FAKE_RATES, AIRWALLEX_BASE_URL, GHL_READ_ONLY. Optional: PAYMENT_FLOW_V2, MESSAGES_V2. CHAT_SIGNING_KEY missing in production warns (issue #375: live chat stays off there).` },
+    { heading: "Keys the code reads that neither file has", checks: code, note: "Optional and unset by decision (story 4a): LETTER_MAIL_BCC, ZOHO_BOOKS_* other than ZOHO_BOOKS_ENABLED, ZOHO_ACCOUNTS_BASE, GHL_API_BASE, MAIL_CAPTURE, MESSAGES_V2." },
     { heading: "Private checks", checks: privateChecks(env, opened, deps.mailDomain), note: "yes, no or not checked only. Values are decrypted in memory with the app's local `.env.keys`; nothing is printed or written. Without the key: not checked." },
   ];
 }

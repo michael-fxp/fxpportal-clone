@@ -44,10 +44,15 @@ export type EnvApp = (typeof ENV_APPS)[number];
 
 /** Deliberate differences: these keys belong in staging only. In production they would fake rates, use the Airwallex demo API or stop GHL writes. */
 export const STAGING_ONLY = ["FX_FAKE_RATES", "AIRWALLEX_BASE_URL", "GHL_READ_ONLY"] as const;
-/** May be absent anywhere. PAYMENT_FLOW_V2 overrides the D1 switch, so production uses the D1 switch in Settings instead (open question 2). */
-export const OPTIONAL_KEYS = ["PAYMENT_FLOW_V2"] as const;
-/** PRD story 4a: keys the code reads that may stay unset in both files, by decision. */
-export const CODE_OPTIONAL = ["LETTER_MAIL_BCC", "ZOHO_BOOKS_READ_ONLY", "GHL_API_BASE", "MAIL_CAPTURE", "ZOHO_ACCOUNTS_BASE"] as const;
+/** May be absent anywhere. PAYMENT_FLOW_V2 overrides the D1 switch, so production uses the D1 switch in Settings instead (open question 2). Issue #375: MESSAGES_V2 is the same for messages_v2. */
+export const OPTIONAL_KEYS = ["PAYMENT_FLOW_V2", "MESSAGES_V2"] as const;
+/**
+ * Issue #375: the live chat's signing key (shared with apps/portal-chat). Staging has it; production has none yet by owner decision, so live chat refuses connections there
+ * and messages_v2 stays off. Missing in production is a warning, not a failure.
+ */
+export const LIVE_CHAT_KEY = "CHAT_SIGNING_KEY";
+/** PRD story 4a: keys the code reads that may stay unset in both files, by decision. Issue #375: MESSAGES_V2 (the D1 switch is used instead). */
+export const CODE_OPTIONAL = ["LETTER_MAIL_BCC", "ZOHO_BOOKS_READ_ONLY", "GHL_API_BASE", "MAIL_CAPTURE", "ZOHO_ACCOUNTS_BASE", "MESSAGES_V2"] as const;
 const codeOptional = (key: string) => has(CODE_OPTIONAL, key) || (key.startsWith("ZOHO_BOOKS_") && key !== "ZOHO_BOOKS_ENABLED");
 /** Names the code reads that never come from an env file: Worker variables, the runtime secret and the build's own values. */
 export const NOT_FILE_KEYS = ["APP_ENV", "DOTENV_PRIVATE_KEY", "ENCRYPTED_ENV", "NODE_ENV", "CLOUDFLARE_ENV"] as const;
@@ -80,6 +85,7 @@ export function keyParity(app: EnvApp, env: ReleaseEnv, names: Record<ReleaseEnv
       return { name, status: "pass", detail: "set" };
     }
     if (stagingOnly && env === "production") return { name, status: "pass", detail: "missing (staging only, deliberate)" };
+    if (key === LIVE_CHAT_KEY && env === "production") return { name, status: "warn", detail: "missing: live chat refuses connections until it is set (keep messages_v2 off)" };
     if (optional) return { name, status: "pass", detail: "missing (optional)" };
     return { name, status: "fail", detail: `missing (set in ${other})` };
   });
@@ -147,8 +153,8 @@ export function privateChecks(env: ReleaseEnv, opened: Record<EnvApp, OpenedSett
 
 /* ---------- Workers, admins, on-hold records, GHL writes, Time Travel ---------- */
 
-/** The five Workers a release deploys, in deploy order. */
-export const RELEASE_WORKERS = ["portal-search-engine", "welcome-pdf", "cv-info-redact", "portal", "ghl-contact-sync"] as const;
+/** The six Workers a release deploys, in deploy order. Issue #375: portal-chat before the portal (its CHAT binding). */
+export const RELEASE_WORKERS = ["portal-search-engine", "welcome-pdf", "cv-info-redact", "portal-chat", "portal", "ghl-contact-sync"] as const;
 
 /**
  * PRD stories 6 and 6c: the current version of a Worker from `wrangler deployments list --json` (oldest first), for rollback. A Worker that does not exist yet is a first

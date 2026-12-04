@@ -38,6 +38,8 @@ Settings are committed as dotenvx ciphertext in `.env.production` and `.env.stag
 | `RESEND_API_KEY`, `RESEND_MAIL_FROM` | Email delivery. Sender must use a verified Resend domain |
 | `SUPPORT_CONTACT` | Support details in player emails and Welcome PDFs |
 | `SUPPORT_WHATSAPP` | Optional. WhatsApp support number (E.164): linked in the footer of the player emails (issue #177) and the "Message us" link on the payment screen (issue #180). Unset hides both |
+| `CHAT_SIGNING_KEY` | Issue #375. HMAC key shared with the portal-chat Worker: signs the 60-second socket tickets and every publish. Set (encrypted) in `.env.staging` only; a local run without it uses a fixed development key, and staging or production without it serve no socket (pages poll). |
+| `MESSAGES_V2` | Issue #375. `on` turns on group chats and live messages (same as the D1 setting `portal_settings.messages_v2` = `on`). Unset and no setting: #266 messages unchanged. |
 | `CV_FORM_URL` | Legacy GHL CV form. No longer needed to choose Create CV with us (issue #164); removed in a later cleanup |
 | `CV_GENERATOR_URL` | The Shopify CV Generator page that **Open CV Generator** opens (issue #164). HTTPS. Staging and production both use the live page |
 | `CV_PHOTO_SIGNING_KEY` | Random 32-byte secret that signs the 5-minute photo URLs the CV Generator fetches (issue #164) |
@@ -191,6 +193,24 @@ Migration `0032_video_assignment_events.sql` adds nullable assignment fields to 
 Video workflow changes currently send no email and write nothing to GHL. Reminders and final-link synchronization remain separate work.
 
 Rules: [`cv.ts`](src/lib/cv.ts), [`video.ts`](src/lib/video.ts). Detailed [CV](../../docs/prd/0075_cv_upload_workflow.md) and [video](../../docs/prd/0076_video_highlights_workflow.md) plans.
+
+### Messages and group chats (issue #375)
+
+Everything here is behind the `messages_v2` switch. Turn it on with `MESSAGES_V2=on` or in D1:
+
+```bash
+pnpm exec wrangler d1 execute DB --local --command "INSERT INTO portal_settings (key, value, updated_at) VALUES ('messages_v2', 'on', datetime('now')) ON CONFLICT(key) DO UPDATE SET value = 'on'"
+```
+
+With the switch off, Messages is the #266 one-to-one thread with a 30-second poll, unchanged.
+
+- **Staff** `/messages`: one list of player threads and groups (Archived shows archived groups). Admins (`messages.groups`) create a group, add players one by one or by audience (at most 200), remove or mute members, rename and archive. Every inbox staff member sees every group and can delete any message.
+- **Players** `/player/messages`: the FXP team thread pinned first, then their groups. In groups they cannot send phone numbers, emails or links, and can delete their own messages. A deleted message reads "Message deleted" for everyone.
+- **Guardian email:** the first time a player under 18 is added to a group, their guardian gets one email (placeholder copy; never again for that player).
+- **History** is D1 only (migration 0095). **Live delivery** is the `apps/portal-chat` Worker (service binding `CHAT`): every stored write is published, and each open page holds one WebSocket. The portal's Worker entry `worker.ts` wraps the OpenNext handler and forwards `GET /api/chat/socket` upgrades to portal-chat once the route has checked the session and signed a ticket.
+- **Without portal-chat** (plain `pnpm dev:portal`, or a failed publish) nothing breaks: the route answers 503, `chat_publish_failed` is logged and pages keep the 30-second poll.
+
+Local live run: `pnpm preview:portal` (serves `worker.ts`) and `pnpm dev:chat` in a second terminal. Rules: [`messages.ts`](src/lib/messages.ts), [`group-messages.ts`](src/server/group-messages.ts), [`chat.ts`](src/server/chat.ts).
 
 ## Authentication and email
 
