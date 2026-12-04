@@ -1,10 +1,14 @@
-/* Issue #371: a section as its own card (stacked in a .form-sections form), with an optional step number, a tag and a header that opens and closes it. */
+/* Issue #371 & Onboard Player restyle: numbered collapsible section cards, divided form groups, elevated inputs, segmented ChoiceGroup trays, multi-column CheckboxGroups and split FormActions. Theme tokens only. */
 .form-sections{display:grid;gap:var(--space-6);min-width:0}
 .form-fields[hidden]{display:none}
-.form-section--card,.form-section--card:first-child{gap:0;padding:0;border:1px solid var(--line);border-radius:var(--card-radius,12px);background:var(--surface);overflow:hidden}
+.form-section--card,.form-section--card:first-child{--fs-input-bg:var(--surface-subtle);--fs-input-line:color-mix(in srgb,var(--line) 68%,var(--muted));gap:0;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);overflow:hidden}
 .form-section--card>.form-section__heading{position:relative;display:flex;align-items:center;gap:var(--space-4);padding:var(--space-6)}
-.form-section--card>.form-fields{padding:var(--space-6);border-top:1px solid var(--line)}
-.form-section__number{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;box-sizing:border-box;border:1px solid var(--line);border-radius:50%;background:var(--surface-subtle);color:var(--muted);font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.form-section--card>.form-section__heading .form-section__title-row h2{margin:0;color:var(--ink);font-size:22px;font-weight:600;line-height:1.3;letter-spacing:-.015em}
+.form-section--card>.form-section__heading p{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
+.form-section--card>.form-fields{padding:var(--space-6);gap:var(--space-5);border-top:1px solid var(--line)}
+.form-section--card:not(.form-section--collapsible)>.form-section__heading{padding-bottom:var(--space-4)}
+.form-section--card:not(.form-section--collapsible)>.form-fields{padding-top:0;border-top:0}
+.form-section__number{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;box-sizing:border-box;border:1px solid var(--line);border-radius:50%;background:var(--surface-subtle);color:var(--text-secondary);font-family:var(--font-mono);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
 .form-section[data-open="true"] .form-section__number{border-color:var(--accent);background:var(--gold-surface);color:var(--gold-text)}
 .form-section__titles{display:grid;gap:var(--space-1);flex:1 1 auto;min-width:0}
 .form-section__title-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
@@ -14,21 +18,118 @@
 /* The whole header row opens and closes the section; the button stays the one control. */
 .form-section__toggle::after{content:"";position:absolute;inset:0}
 .form-section__toggle:focus-visible{outline:none}
-.form-section--collapsible>.form-section__heading:hover{background:var(--surface-subtle)}
+.form-section--collapsible>.form-section__heading:hover{background:color-mix(in srgb,var(--surface-subtle) 65%,var(--surface))}
 .form-section--collapsible>.form-section__heading:has(.form-section__toggle:focus-visible){outline:2px solid var(--focus);outline-offset:-2px}
 .form-section__chevron{flex:none;color:var(--muted)}
-/* A sub-group of fields inside a section, and a closed panel for rarely needed content. */
-.form-group{display:grid;gap:var(--space-4);min-width:0;padding:var(--space-5);border:1px solid var(--line);border-radius:10px;background:var(--surface-subtle)}
+
+/* Sub-groups inside a section card: separated by crisp 1px top dividers, not nested boxes. */
+.form-group{display:grid;gap:var(--space-4);min-width:0}
+.form-group+.form-group{padding-top:var(--space-5);border-top:1px solid var(--line)}
 .form-group__head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2)}
-.form-group__head h3{margin:0;color:var(--ink);font-size:15px;font-weight:700;letter-spacing:-.1px}
-.form-group__aside{color:var(--muted);font-size:12px}
-.form-disclosure{min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
-.form-disclosure__summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-height:44px;padding:0 var(--space-3);border-radius:8px;color:var(--text-secondary);font-size:13px;font-weight:600;list-style:none;cursor:pointer}
+.form-group__head h3{margin:0;color:var(--ink);font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.01em}
+.form-group__aside{color:var(--muted);font-size:12px;font-weight:500}
+
+/* Closed-by-default disclosure row inside a form group. */
+.form-disclosure{min-width:0;padding-top:var(--space-3);border-top:1px solid var(--line)}
+.form-disclosure__summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-height:40px;padding:var(--space-1) 0;border-radius:6px;color:var(--text-secondary);font-size:13px;font-weight:500;list-style:none;cursor:pointer}
 .form-disclosure__summary::-webkit-details-marker{display:none}
 .form-disclosure__summary:hover{color:var(--ink)}
-.form-disclosure__summary:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.form-disclosure__summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .form-disclosure__chevron{flex:none;color:var(--muted)}
 .form-disclosure[open] .form-disclosure__chevron{transform:rotate(180deg)}
-.form-disclosure__body{display:grid;gap:var(--space-3);padding:var(--space-3);border-top:1px solid var(--line);color:var(--text-secondary);font-size:13px}
+.form-disclosure__body{display:grid;gap:var(--space-3);padding:var(--space-3) 0 var(--space-1);color:var(--text-secondary);font-size:13px;line-height:1.5}
 .form-disclosure__body p{margin:0}
-@media(max-width:540px){.form-section--card,.form-section--card:first-child{padding:0}.form-section--card>.form-section__heading,.form-section--card>.form-fields{padding:var(--space-4)}.form-section--card>.form-section__heading{gap:var(--space-3)}.form-group{padding:var(--space-4)}}
+
+/* Label row with right-aligned aside (such as a live character counter on TextareaField). */
+.wizard-field__head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-2);margin-bottom:var(--space-2)}
+.wizard-field__head>label{margin:0;color:var(--text-secondary);font-size:12px;font-weight:500;line-height:1.4}
+.wizard-field__aside{flex:none;color:var(--muted);font-family:var(--font-mono);font-size:12px;font-variant-numeric:tabular-nums;line-height:1.4}
+
+/* Elevated input surface & crisp 8px controls inside section cards, maintaining clear card-vs-input contrast in light and dark. */
+.form-section--card .wizard-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4)}
+.form-section--card .wizard-field>label,.form-section--card .wizard-grid .phone-label,.form-section--card .fxp-selection__label{margin-bottom:var(--space-2);color:var(--text-secondary);font-size:12px;font-weight:500;line-height:1.4}
+.form-section--card .wizard-field input:not([type=checkbox]):not(.ds-money__input):not([aria-invalid=true]),
+.form-section--card .wizard-field select:not([aria-invalid=true]),
+.form-section--card .wizard-field textarea:not([aria-invalid=true]),
+.form-section--card .textarea-bare>.textarea-bare__box:not([aria-invalid=true]),
+.form-section--card .wizard-field .ds-money__control:not(.is-error),
+.form-section--card .wizard-field .ds-date-picker,
+.form-section--card .fxp-dropdown>.fxp-dropdown__trigger:not([aria-invalid=true]),
+.form-section--card .fxp-selection .fxp-selection__trigger:not([aria-invalid=true]),
+.form-section--card .phone-component .field.phone-control:not(.is-error){background:var(--fs-input-bg);border-color:var(--fs-input-line);border-radius:8px;min-height:44px;color:var(--ink)}
+.form-section--card .wizard-field input:not([type=checkbox]):not(.ds-money__input),
+.form-section--card .wizard-field select,
+.form-section--card .wizard-field textarea,
+.form-section--card .textarea-bare>.textarea-bare__box,
+.form-section--card .wizard-field .ds-date-picker{border-radius:8px;min-height:44px;padding:10px 12px}
+.form-section--card .wizard-field .ds-money__control{border-radius:8px;min-height:44px;padding:0 4px 0 12px}
+.form-section--card .fxp-dropdown>.fxp-dropdown__trigger,
+.form-section--card .fxp-selection .fxp-selection__trigger{border-radius:8px;min-height:44px;padding:10px 44px 10px 12px}
+.form-section--card .fxp-selection .fxp-selection__control{min-height:44px;background:transparent;border:0}
+.form-section--card .fxp-selection .fxp-selection__chips{min-height:44px;padding:6px 42px 6px 10px}
+.form-section--card .phone-component .field.phone-control{border-radius:8px;min-height:44px;padding:0}
+.form-section--card .phone-component .phone-control .phone-country{background:transparent;border-right-color:var(--line);border-radius:7px 0 0 7px;padding:10px;color:var(--ink);font-family:var(--font-mono);font-size:13px;font-weight:500}
+.form-section--card .phone-component .phone-control .phone-country:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.form-section--card .phone-component .phone-control input{background:transparent;border:0;border-radius:0 7px 7px 0;min-height:42px;padding:10px 12px;color:var(--ink);font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.form-section--card .wizard-field :is(input:not([type=checkbox]):not(.ds-money__input),select,textarea)[aria-invalid=true],
+.form-section--card .textarea-bare>.textarea-bare__box[aria-invalid=true],
+.form-section--card .fxp-dropdown>.fxp-dropdown__trigger[aria-invalid=true],
+.form-section--card .fxp-selection .fxp-selection__trigger[aria-invalid=true],
+.form-section--card .wizard-field .ds-money__control.is-error,
+.form-section--card .phone-component .field.phone-control.is-error{background:var(--fs-input-bg);border-color:var(--error);color:var(--ink)}
+.form-section--card .wizard-field input:not([type=checkbox]):not(.ds-money__input):disabled,
+.form-section--card .fxp-dropdown>.fxp-dropdown__trigger:disabled,
+.form-section--card .fxp-selection .fxp-selection__trigger:disabled,
+.form-section--card .textarea-bare>.textarea-bare__box:disabled{background:var(--canvas);color:var(--muted);opacity:.72}
+.form-section--card .field-help,.form-section--card .fxp-selection__help{font-size:12px;line-height:1.45;color:var(--muted)}
+.form-section--card .fxp-checkbox{min-height:36px;padding:var(--space-1) 0;margin:0;gap:var(--space-2);font-size:14px}
+.form-section--card .fxp-checkbox>input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;margin-top:2px;border-radius:4px}
+.form-section--card .fxp-checkbox>input[type=checkbox]:not(:checked){background-color:var(--fs-input-bg);border-color:var(--fs-input-line)}
+.form-section--card .fxp-checkbox__copy{padding-top:0}
+.form-section--card .fxp-checkbox__description{font-size:13px;line-height:1.45}
+.form-section--card .fxp-checkbox-group>legend{margin-bottom:var(--space-3);color:var(--ink);font-size:15px;font-weight:600;line-height:1.4}
+.form-section--card .fxp-checkbox-group+.fxp-checkbox-group>legend{width:100%;padding-top:var(--space-4);border-top:1px solid var(--line)}
+
+/* ChoiceGroup segmented variant: compact pill tray with gold active highlight. */
+.choice-field--segmented legend{margin-bottom:var(--space-2);color:var(--text-secondary);font-size:12px;font-weight:500;line-height:1.4}
+.choice-field--segmented .choice-options{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--space-1);padding:var(--space-1);max-width:100%;box-sizing:border-box;border:1px solid color-mix(in srgb,var(--line) 68%,var(--muted));border-radius:8px;background:var(--surface-subtle)}
+.choice-field--segmented .choice-item{border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text-secondary);box-shadow:none}
+.choice-field--segmented .choice-item:hover{background:color-mix(in srgb,var(--ink) 7%,transparent);border-color:transparent;color:var(--ink)}
+.choice-field--segmented .choice-item:has(>.choice-option[data-state=checked]){background:var(--action);border-color:var(--action);box-shadow:none;color:var(--btn-primary-ink)}
+.choice-field--segmented .choice-item .choice-content{min-height:36px;padding:6px var(--space-3);border-radius:6px;font-size:13px;font-weight:500;line-height:1.3;box-sizing:border-box}
+.choice-field--segmented .choice-item .choice-option:focus-visible>span{outline:2px solid var(--focus);outline-offset:2px}
+.choice-field--segmented.is-error .choice-options{border-color:var(--error);outline:none;border-radius:8px}
+
+/* CheckboxGroup multi-column grid variants (4/2 for Target regions, 3/2 for Struggles). */
+.fxp-checkbox-group--cols-4 .fxp-checkbox-group__options{grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-2) var(--space-4)}
+.fxp-checkbox-group--cols-3 .fxp-checkbox-group__options{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2) var(--space-4)}
+.fxp-checkbox-group--cols-2 .fxp-checkbox-group__options{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2) var(--space-4)}
+.fxp-checkbox-group:is(.fxp-checkbox-group--cols-2,.fxp-checkbox-group--cols-3,.fxp-checkbox-group--cols-4) .fxp-checkbox--compact{min-height:32px;padding:var(--space-1) 0;gap:var(--space-2);font-size:14px}
+.fxp-checkbox-group:is(.fxp-checkbox-group--cols-2,.fxp-checkbox-group--cols-3,.fxp-checkbox-group--cols-4) .fxp-checkbox--compact>input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;margin-top:0;border-radius:4px}
+
+/* Divided / split FormActions footer row. */
+.form-actions--divided{margin-top:0;padding-top:var(--space-4);border-top:1px solid var(--line)}
+.form-actions--split{justify-content:space-between;align-items:center;gap:var(--space-3) var(--space-4)}
+.form-actions__primary{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.form-actions__aside{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-3);margin-left:auto}
+.form-actions__aside .draft-status{margin:0;color:var(--muted);font-size:13px;line-height:1.4}
+.form-actions__aside .draft-status:empty{display:none}
+
+@media(max-width:760px){
+  .form-section--card .wizard-grid{grid-template-columns:minmax(0,1fr)}
+  .form-section--card .wizard-grid .wide{grid-column:auto}
+  .fxp-checkbox-group--cols-4 .fxp-checkbox-group__options,
+  .fxp-checkbox-group--cols-3 .fxp-checkbox-group__options{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:540px){
+  .form-section--card,.form-section--card:first-child{padding:0}
+  .form-section--card>.form-section__heading,.form-section--card>.form-fields{padding:var(--space-4)}
+  .form-section--card:not(.form-section--collapsible)>.form-section__heading{padding-bottom:var(--space-3)}
+  .form-section--card:not(.form-section--collapsible)>.form-fields{padding-top:0}
+  .form-section--card>.form-section__heading{gap:var(--space-3)}
+  .form-section--card>.form-section__heading .form-section__title-row h2{font-size:20px}
+  .form-actions--split{flex-direction:column;align-items:stretch}
+  .form-actions__primary{width:100%}
+  .form-actions__aside{margin-left:0;justify-content:space-between}
+  .form-actions__aside .btn{width:auto}
+}

@@ -95,13 +95,15 @@ type FormFieldProps = {
   announce?: boolean;
   /** Issue #334: where the value came from ("from application"), shown as a small tag after the label. */
   source?: string;
+  /** Content aligned to the right of the label row (for example a live character counter like `0/1200`). */
+  labelAside?: ReactNode;
 };
 
 /**
  * Wizard field: label above a control, with help and error text. The child control receives the
  * id and aria attributes. Wrap Input, Textarea, Select, Dropdown or PhoneField.
  */
-export function FormField({ label, children, help, error, required = false, markOptional = false, wide = false, announce = true, source, className }: FormFieldProps) {
+export function FormField({ label, children, help, error, required = false, markOptional = false, wide = false, announce = true, source, labelAside, className }: FormFieldProps) {
   const id = "fxp-" + useId().replaceAll(":", ""), helpId = id + "-help", errorId = id + "-error";
   const describedBy = [help ? helpId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined;
   const child = isValidElement(children)
@@ -113,9 +115,12 @@ export function FormField({ label, children, help, error, required = false, mark
       })
     : children;
   const forId = isValidElement(children) ? (children as ReactElement<{ id?: string }>).props.id || id : id;
+  const labelNode = <Label htmlFor={forId}>{label}{required ? " *" : markOptional ? " (optional)" : ""}{source && <SourceTag>{source}</SourceTag>}</Label>;
   return (
     <div className={cx("wizard-field", wide && "wide", className)}>
-      <Label htmlFor={forId}>{label}{required ? " *" : markOptional ? " (optional)" : ""}{source && <SourceTag>{source}</SourceTag>}</Label>
+      {labelAside !== undefined && labelAside !== null && labelAside !== false
+        ? <div className="wizard-field__head">{labelNode}<span className="wizard-field__aside">{labelAside}</span></div>
+        : labelNode}
       {child}
       {help && <p id={helpId} className="field-help">{help}</p>}
       {error && <p id={errorId} className="field-error" role={announce ? "alert" : undefined}>{error}</p>}

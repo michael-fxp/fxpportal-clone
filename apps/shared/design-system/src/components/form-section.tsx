@@ -77,7 +77,7 @@ export function FormDisclosure({ summary, defaultOpen = false, children }: { sum
 }
 
 /** Footer of a single-page form: an optional quiet Save draft action and the one submit button. The submit button submits the surrounding form. */
-export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "Save draft", busy = false, submitProps, align = "end", submitIcon, submitMotion, submitVariant = "primary" }: {
+export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "Save draft", busy = false, submitProps, align = "end", submitIcon, submitMotion, submitVariant = "primary", aside, divided = false }: {
   submitLabel?: string; onSaveDraft?: () => void; saveLabel?: string; /** Where the buttons sit on a wide screen: at the end (default) or the start. On a narrow screen they take the full width either way. */ align?: "start" | "end";
   /** Disable the submit button and mark it busy while a request runs. */
   busy?: boolean; submitProps?: ButtonHTMLAttributes<HTMLButtonElement>;
@@ -85,11 +85,20 @@ export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "
   submitIcon?: IconName; submitMotion?: ButtonIconMotion;
   /** Issue #300: `secondary` when another button is the screen's one primary action (the paid "You're in" with a second payment). Default primary. */
   submitVariant?: ButtonVariant;
+  /** Optional content aligned to the opposite end of the footer row (for example draft status and a Clear form button). */
+  aside?: ReactNode;
+  /** Draw a 1px top border separating the footer row from the fields above it. */
+  divided?: boolean;
 }) {
-  return (
-    <div className={align === "start" ? "form-actions form-actions--start" : "form-actions"}>
+  const buttons = (
+    <>
       {onSaveDraft && <Button type="button" variant="clear" size="small" onClick={onSaveDraft}>{saveLabel}</Button>}
       <Button type="submit" variant={submitVariant} disabled={busy} aria-busy={busy || undefined} icon={submitIcon} motion={submitMotion} {...submitProps}>{submitLabel}</Button>
+    </>
+  );
+  return (
+    <div className={cx("form-actions", align === "start" && "form-actions--start", divided && "form-actions--divided", Boolean(aside) && "form-actions--split")}>
+      {aside ? <><div className="form-actions__primary">{buttons}</div><div className="form-actions__aside">{aside}</div></> : buttons}
     </div>
   );
 }

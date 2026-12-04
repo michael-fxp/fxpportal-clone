@@ -44,12 +44,12 @@ export function ProgressSteps({ steps, current, error = false, label = "Progress
   onSelect?: (index: number) => void;
   canSelect?: (index: number) => boolean;
   size?: "default" | "compact";
-  /** `auto`: a row, a vertical list below 760px. `vertical`: a vertical list at every width. */
-  orientation?: "auto" | "vertical";
+  /** `auto`: a row, a vertical list below 760px. `vertical`: a vertical list at every width. `horizontal`: equal columns at every width, scrolling sideways on narrow screens. */
+  orientation?: "auto" | "vertical" | "horizontal";
 }) {
   const states = given ?? progressStepStates(steps.length, current, error);
   return (
-    <ol className={cx("progress-steps", size === "compact" && "progress-steps--compact", orientation === "vertical" && "progress-steps--vertical", className)} role="list" aria-label={label}>
+    <ol className={cx("progress-steps", size === "compact" && "progress-steps--compact", orientation === "vertical" && "progress-steps--vertical", orientation === "horizontal" && "progress-steps--horizontal", className)} role="list" aria-label={label}>
       {steps.map((step, index) => {
         const state = states[index];
         const body = <>

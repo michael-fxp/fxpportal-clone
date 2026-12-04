@@ -93,7 +93,7 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
     </FormField>
   );
   return (
-    <FormSection id="contact" {...PLAYER_SECTION} number={1} tag={<ToneChip tone="warning">Required</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
+    <FormSection id="contact" {...PLAYER_SECTION} tag={<ToneChip tone="warning">Required</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
       <FormGroup title="Lead lookup" aside="Optional auto-fill">
       <FormField label="Find the lead" help={leadHelp} error={err("leadContactId")} wide>
         <EmailLookupField type="text" name="leadSearch" placeholder="Name, email or WhatsApp number" maxLength={100} value={query} autoComplete="off"
@@ -129,7 +129,7 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
         <CountryPicker id="passports" name="passports" label="Passports" options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={codesOf(setup.passports)} error={err("passports")}
           help="Pick each passport country. An EU passport opens Europe routes." unrecognised={unmapped.passports} source={source("passports")}
           onChange={value => onSetup({ passports: joined(value) })} />
-        <PositionPicker id="positions" name="positions" label="Positions" options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={positions} error={err("positions")}
+        <PositionPicker id="positions" name="positions" label="Positions" className="wide" options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={positions} error={err("positions")}
           help={POSITION_HELP} disabledReasons={choices.reasons} chipTags={choices.roles} selectionCount={choices.slots}
           warning={err("positions") ? "" : choices.problem} warningTitle="Fix these positions" unrecognised={unmapped.positions} source={source("positions")}
           onChange={value => onSetup({ positions: joined(value) })} />

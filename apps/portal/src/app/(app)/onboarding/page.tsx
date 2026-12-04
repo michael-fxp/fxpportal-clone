@@ -43,6 +43,6 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   // Issue #371: the form draws the page header (title, subtitle, Expand all) above the journey tracker.
   return (
     <OnboardingForm initial={initial} detailBase={can(current.user, "registrations.all") ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} businessToday={businessToday} book={book} lines={lines}
-      journey={<OnboardingSteps progress={journeyProgress({ status: correcting ? "changes_requested" : "draft", link: null, cv: null, video: null })} />} />
+      journey={<OnboardingSteps horizontal progress={journeyProgress({ status: correcting ? "changes_requested" : "draft", link: null, cv: null, video: null })} />} />
   );
 }

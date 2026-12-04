@@ -102,7 +102,7 @@ export const Actions: Story = {
     <div className="story-stack">
       <WizardActions showBack onBack={fn()} onSaveDraft={fn()} nextLabel="Continue" />
       <FormActions submitLabel="Submit application" onSaveDraft={fn()} />
-      <DraftStatus>Draft saved at 10:42.</DraftStatus>
+      <FormActions align="start" divided submitLabel="Save registration" aside={<><DraftStatus>Draft saved at 10:42.</DraftStatus><Button type="button" variant="clear" size="small">Clear form</Button></>} />
     </div>
   ),
 };
@@ -143,6 +143,7 @@ export const ProgressStepsStates: Story = {
       <ProgressSteps steps={flow} current={2} label="In progress" />
       <ProgressSteps steps={flow.map((step, index) => index === 1 ? { ...step, description: "Link expired: resend" } : step)} current={1} error label="Needs attention" />
       <ProgressSteps steps={flow} current={4} label="Complete" />
+      <ProgressSteps steps={flow} current={0} orientation="horizontal" label="Horizontal strip" />
     </div>
   ),
   play: async ({ canvasElement }) => {
