@@ -187,6 +187,8 @@
    outlined buttons; Profile & Status puts Player Information (two columns, label over value) beside the plain Next Action card. Below 768px the columns stack, Next Action after. */
 .player-detail__body--sections{gap:0}
 .player-detail__body--sections .ds-section-cards--joined{border-top-left-radius:0}
+/* Issue #412 (portal 0.119.0): the first section's full-width header highlight keeps the square corner under the tab too. */
+.player-detail__body--sections .ds-section-cards--joined>.ds-section-card:first-child>.ds-section-card__header{border-top-left-radius:0}
 .player-detail__actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
 .player-profile{display:grid;gap:var(--space-5);min-width:0}
 .player-profile__info,.player-profile__next{min-width:0}
