@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DetailHeader } from "../src/components/detail-header";
+import { DetailHeader, DetailHeaderAction, DetailHeaderDot, DetailHeaderMeta } from "../src/components/detail-header";
 import { FieldGrid } from "../src/components/field";
 import { readFileSync } from "node:fs";
 import { Tabs } from "../src/components/navigation";
@@ -47,6 +47,19 @@ test("Tabs folder, SectionCards joined and NextActionCard plain (no task icon) a
   assert.match(list, /^<ol class="progress-steps" role="list"/);
   assert.match(list, /Registered/);
   assert.doesNotMatch(list, /progress-steps--inline/);
+});
+
+test("issue #414: DetailHeaderAction is an icon-only, borderless button named by aria-label inside a tooltip (a disabled one too); DetailHeaderDot is a hidden toned dot", () => {
+  const edit = renderToStaticMarkup(h(DetailHeaderAction, { label: "Edit", icon: "edit" }));
+  assert.match(edit, /^<span class="ds-tooltip-wrap"><button class="btn btn-clear btn-sm ds-detail-header__icon-action" type="button" aria-label="Edit"><svg [^>]*aria-hidden="true"[^>]*>.*?<\/svg><\/button><\/span>$/);
+  assert.doesNotMatch(edit, />Edit</, "no visible words");
+  const off = renderToStaticMarkup(h(DetailHeaderAction, { label: "Message", icon: "paper-plane", tooltip: "The player has no portal account yet", disabled: true }));
+  assert.match(off, /<button class="btn btn-clear btn-sm ds-detail-header__icon-action" disabled="" type="button" aria-label="Message">/);
+  const meta = renderToStaticMarkup(h(DetailHeaderMeta, null, "Portal registration · ", h(DetailHeaderDot, { tone: "warning" }), "Not in GHL"));
+  assert.equal(meta, '<span class="ds-detail-header__part">Portal registration · <span class="ds-detail-header__dot ds-detail-header__dot--warning" aria-hidden="true"></span>Not in GHL</span>');
+  const css = readFileSync(new URL("../src/styles/detail.css", import.meta.url), "utf8");
+  assert.match(css, /\.ds-detail-header \.btn\.ds-detail-header__icon-action\{width:36px;min-height:36px;padding:0;/, "a 36px square");
+  assert.match(css, /\.ds-detail-header__dot--warning\{background:var\(--gold-text\)\}/, "the warning dot is a token");
 });
 
 test("FieldGrid: two columns by default, three on request; the pill-tab rule leaves the folder tabs alone", () => {

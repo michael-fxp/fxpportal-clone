@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, EmbeddedFrame, Icon, Item, NextActionCard, ProgressStepsPopover, ReceiptSlip, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderAction, DetailHeaderContact, DetailHeaderDot, DetailHeaderMeta, EmbeddedFrame, Icon, Item, NextActionCard, ProgressStepsPopover, ReceiptSlip, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import { detailActivity } from "./fixtures";
 
 /** Plan 0068: the pieces of a detail page. Sample data only (invented names); the portal page shows real data. */
@@ -49,6 +49,24 @@ export const ProgressStepsPopoverStory: Story = {
         <ProgressStepsPopover steps={pathway.map((step, index) => index === 1 ? { ...step, description: "Link expired: resend" } : step)} current={1} error label="Needs attention" />
         <ProgressStepsPopover steps={pathway} current={6} label="Complete" />
       </div>
+    </div>
+  ),
+};
+
+/**
+ * Issue #414: the card header of the Player Detail mockup: a warning dot before "Not in GHL" on the meta line, icon-only Message and Edit with tooltips (Message off, with why),
+ * Sync with GHL outlined with its words, then the full-width Next Action banner under it. Narrow the canvas below 768px to see the banner stack.
+ */
+export const DetailHeaderIconActions: Story = {
+  name: "DetailHeader, icon actions and Next Action banner",
+  render: () => (
+    <div className="story-stack">
+      <DetailHeader variant="card" actionsEnd title="James T." titleAside={<ProgressStepsPopover steps={pathway} current={1} />}
+        meta={[<DetailHeaderMeta key="meta"><span className="ds-detail-header__value">1-Window Pathway · Portal registration · <DetailHeaderDot tone="warning" />Not in GHL · Player ID 00350</span></DetailHeaderMeta>]}
+        badges={<StatusBadge tone="success">Active</StatusBadge>}
+        actions={<><DetailHeaderAction label="Message" icon="paper-plane" tooltip="The player has no portal account yet" disabled /><DetailHeaderAction label="Edit" icon="edit" /><Button type="button" variant="secondary" size="small" icon="refresh">Sync with GHL</Button></>}
+        actionsNote="Read live from GHL" />
+      <NextActionCard variant="banner" title="Awaiting payment" description="Send the payment link from Approvals." action={<a className={buttonClass()} href="#approvals">Open in Approvals <Icon name="arrow-right" size={18} /></a>} locked="Locked until payment & onboarding complete." />
     </div>
   ),
 };
@@ -195,6 +213,10 @@ export const NextActionCardStory: Story = {
       <NextActionCard title="Awaiting payment" description="Payment link is sent from Approvals." action={<a className={buttonClass()} href="#approvals">Open in Approvals <Icon name="arrow-right" size={18} /></a>} />
       <NextActionCard title="Registration awaiting approval" description="Review the registration and the payment receipt." action={<Button>Review in Approvals</Button>} locked="Locked until payment & onboarding complete." />
       <NextActionCard done title="No pending action" description="Nothing needs your attention for this player." />
+      {/* Issue #414: the banner, full width under a page header; the action sits on the right from 768px and under the text below it. */}
+      <NextActionCard variant="banner" title="Awaiting payment" description="Send the payment link from Approvals." action={<a className={buttonClass()} href="#approvals">Open in Approvals <Icon name="arrow-right" size={18} /></a>} />
+      <NextActionCard variant="banner" title="Registration awaiting approval" description="Review the registration and the payment receipt." action={<Button>Review in Approvals</Button>} locked="Locked until payment & onboarding complete." />
+      <NextActionCard variant="banner" done title="No pending action" description="Nothing needs your attention for this player." />
     </div>
   ),
 };

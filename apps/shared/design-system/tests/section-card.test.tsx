@@ -56,6 +56,18 @@ test("NextActionCard: the heading, the task with its clock, the action and the l
   assert.doesNotMatch(done, /ds-next-action__(action|locked|description)/);
 });
 
+test("issue #414: NextActionCard banner: the same parts in the same order with the banner class and no task icon; the CSS puts the action right from 768px and keeps it at its own width", () => {
+  const html = renderToStaticMarkup(h(NextActionCard, { variant: "banner", title: "Awaiting payment", description: "Send the payment link from Approvals.", action: h("a", { href: "/approvals/s1" }, "Open in Approvals"), locked: "Locked until payment & onboarding complete." }));
+  assert.match(html, /^<section class="ds-next-action ds-next-action--banner" aria-label="Next Action"><h2 class="ds-next-action__heading">Next Action<\/h2><div class="ds-next-action__task"><div class="ds-next-action__text"><p class="ds-next-action__title">Awaiting payment<\/p><p class="ds-next-action__description">Send the payment link from Approvals\.<\/p><\/div><\/div><div class="ds-next-action__action"><a href="\/approvals\/s1">Open in Approvals<\/a><\/div><p class="ds-next-action__locked">/);
+  assert.doesNotMatch(html, /ds-next-action__icon/, "no clock: the banner leads with its label");
+  assert.match(renderToStaticMarkup(h(NextActionCard, { variant: "banner", done: true, title: "No pending action" })), /class="ds-next-action ds-next-action--banner is-done"/);
+  const css = readFileSync(new URL("../src/styles/section-card.css", import.meta.url), "utf8");
+  assert.match(css, /\.ds-next-action--banner\{grid-template-columns:minmax\(0,1fr\);grid-template-areas:"heading" "task" "action" "locked";/, "one column on a phone, the action under the text");
+  assert.match(css, /@media\(min-width:768px\)\{\s*\.ds-next-action--banner\{grid-template-columns:minmax\(0,1fr\) auto;grid-template-areas:"heading action" "task action" "locked locked";/, "the action on the right from 768px");
+  assert.match(css, /\.ds-next-action--banner \.ds-next-action__action>:is\(a,button\)\{width:auto\}/);
+  assert.doesNotMatch(css, /\.ds-next-action--banner[^{]*\{[^}]*#[0-9a-f]{3,6}/i, "tokens only");
+});
+
 test("the styles: a visible focus ring on the header, the caret turns when open, theme tokens only, imported by the package", () => {
   const css = readFileSync(new URL("../src/styles/section-card.css", import.meta.url), "utf8");
   assert.match(css, /\.ds-section-card__header:has\(\.ds-section-card__trigger:focus-visible\)\{outline:2px solid var\(--focus\)/);

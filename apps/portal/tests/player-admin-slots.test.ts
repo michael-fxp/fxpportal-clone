@@ -74,6 +74,17 @@ test("the page builds the cards through the slots, keeps the reduced view for pl
   assert.doesNotMatch(page, /<(PlayerStageCard|MarketAdminCard|OpportunityRequestsAdminCard|ShortlistAdminCard|CheckinsAdminCard|WindowsAdminCard|PlayerManagerCard)\b/, "no card is rendered outside the slots any more");
 });
 
+test("issue #414: the header and Next Action banner change only the layout: the page still passes Message's thread (portal account only), the slots and the locked note, and the view places the banner once, outside the section cards", () => {
+  const page = readFileSync("src/app/(app)/players/[id]/page.tsx", "utf8");
+  assert.match(page, /<PlayerDetail [^>]*messagesHref=\{stage \? staffThreadHref\(stage\.accountId\) : null\}/, "Message opens the thread only with a portal account");
+  const view = readFileSync("src/components/player-detail.tsx", "utf8");
+  assert.equal(view.match(/<NextAction /g)?.length, 1, "one Next Action, the banner");
+  assert.match(view, /\{admin && <NextAction detail=\{detail\} locked=\{locked\} onTabChange=\{onTabChange\} \/>\}/, "staff only, with the locked note and the tab change");
+  assert.match(view, /<NextActionCard className="player-next" variant="banner"/);
+  assert.doesNotMatch(view, /player-layout__aside|player-profile__next/, "no second copy beside the sections or inside Profile & Status");
+  assert.match(view, /\{slots\.stage \? <div className="player-section__card">\{slots\.stage\}<\/div>/, "the stage slot stays in Profile & Status");
+});
+
 test("the locked note: held, or a registration not approved yet (either flow); not once approved or funds received, not on hold, not without a registration", () => {
   for (const status of ["pending_review", "awaiting_payment", "changes_requested", "proof_uploaded", "card_requested", "card_link_sent"] as const) assert.equal(nextActionLocked({ held: false, registration: status }), true, status);
   for (const status of ["approved", "funds_received", "rejected", null, undefined] as const) assert.equal(nextActionLocked({ held: false, registration: status }), false, String(status));
