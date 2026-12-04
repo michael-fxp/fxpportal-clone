@@ -23,6 +23,7 @@ import { PlayerPartnersEditor } from "./player-partners-editor";
 import { PlayerVideoBoard } from "./player-video-board";
 import { PLAYER_ID_LABEL, PLAYER_ID_PENDING } from "@/lib/player-id";
 import type { PlayerSlots, PlayerSummaries } from "./player-admin-slots";
+import { STAFF_READINESS_TITLE } from "./staff-readiness";
 
 const playerIdLine = (id: string | null) => (id ? `${PLAYER_ID_LABEL} ${id}` : PLAYER_ID_PENDING);
 
@@ -84,6 +85,7 @@ function Soon({ label, icon, why = "Coming soon" }: { label: string; icon: "pape
  * at its foot; the tabs are a folder tab on one card whose rows are the sections. On the Overview, Profile & Status holds Player Information (two columns) with the Next Action
  * card beside it; the other tabs keep the Next Action beside their sections.
  * Issue #413: the progress steps are a chip beside the name (`ProgressStepsPopover`) whose popover lists every stop, in place of the row at the card's foot.
+ * Issue #250: on the Overview, a Window readiness card under Profile & Status (the player's score, rows, onboard-by and live time) when the server built its slot.
  * Issue #414 (the mockup): the meta line marks "Not in GHL" with a warning dot; Message and Edit are icon-only buttons with tooltips (Sync with GHL keeps its label); the Next Action
  * is one full-width banner under the header (and its alerts) on every tab, so the sections take the full width; Player Information is a label-over-value grid of up to four columns.
  */
@@ -265,6 +267,9 @@ function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, 
       </div>
       {slots.stage ? <div className="player-section__card">{slots.stage}</div> : none(summaries.stage ?? "This player has no portal account yet, so there is no stage.")}
     </> },
+    // Issue #250: the player's Window ready score, under Profile & Status (open at first), for a new-flow player only: no slot, no card.
+    ...(slots.readiness ? [{ value: "readiness", title: STAFF_READINESS_TITLE, summary: summaries.readiness, description: "The score the player sees on their Home: the four parts, the onboard-by date and when the profile went live.",
+      body: <div className="player-section__card">{slots.readiness}</div> }] : []),
     { value: "market", title: "Market & Opportunities", summary: summaries.requests, description: "What the player sees on their Market tab, their opportunity requests, Shortlist and windows.",
       body: cardsOr([slots.market, slots.requests, slots.shortlist, slots.windows].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>), "Nothing here yet: the player has no portal account.") },
     { value: "management", title: "Management & Operations", summary: summaries.holds, description: "Check-ins, profile holds, and assigned player manager.",

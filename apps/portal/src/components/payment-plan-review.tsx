@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useState } from "react";
+import type { ReactNode } from "react";
 import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, DatePicker, DetailHeader, Dropdown, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, Select, StatusBadge, TextareaField, buttonClass } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
 import type { StatusTone } from "@fxp/design-system";
@@ -37,7 +38,7 @@ const revolutNote = (done: string, revolut: boolean, currency: string) => revolu
  */
 /** Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server; off, the Invoices card says "Invoicing is off". */
 /** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
-export function PaymentPlanReview({ initial, invoicing, planChange }: { initial: PlanReview; invoicing: boolean; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null } }) {
+export function PaymentPlanReview({ initial, invoicing, planChange, readiness }: { initial: PlanReview; invoicing: boolean; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null }; /** Issue #250: the Window readiness card, built on the server for the viewers allowed to see it. */ readiness?: ReactNode }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState<CardDeclineReason | "">(""), [cardNote, setCardNote] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
@@ -173,6 +174,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange }: { initial:
       <OnboardingSteps progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, video: review.videoStatus })} />
       {/* Issue #276: a paid player not live after the onboard-by date. Requests stay locked until onboarding is complete; the lock lifts by itself. */}
       {review.onboardingOverdue && <Alert tone="error" title={ONBOARDING_OVERDUE}>{STAFF_ONBOARDING_BODY}</Alert>}
+      {/* Issue #250: the player's Window ready score under the onboarding steps (new flow, admins and the closer who onboarded the player). */}
+      {readiness}
       <ReceiptSlip title="Payment plan" layout="columns" details={setup} total={{ label: "Amount due now", value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} />
       {/* Issue #225: the Acceptance Letter as first made and sent (stored PDF). */}
       {review.letterStored && <div className="fxp-row"><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(review.id)}/letter`} target="_blank" rel="noopener">Open the Acceptance Letter{review.letterRef ? ` ${review.letterRef}` : ""} (PDF)</a></div>}

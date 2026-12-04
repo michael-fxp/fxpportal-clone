@@ -49,3 +49,25 @@
 .ds-completion__items li span{font-weight:800;color:var(--fxp-gold,#c9a050);font-variant-numeric:tabular-nums}
 .ds-completion__action{display:flex;width:100%;margin-top:auto;padding-top:var(--space-5,24px)}
 .ds-completion__action>*{flex:1;text-transform:uppercase;letter-spacing:.04em;font-weight:800}
+
+/* Issue #250: the staff readiness summary (admin Player Detail, /approvals/[id]). Staff theme tokens only, so light and dark follow the page; the ring keeps its gold arc. */
+.ds-readiness-summary{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:var(--space-5);min-width:0}
+.ds-readiness-summary__ring{margin-top:var(--space-1)}
+.ds-readiness-summary .ds-ring__track{stroke:var(--line)}
+.ds-readiness-summary .ds-ring__caption{letter-spacing:.08em;color:var(--gold-text)}
+.ds-readiness-summary__body{display:grid;gap:var(--space-4);min-width:0}
+.ds-readiness-summary__rows{margin:0;padding:0;list-style:none}
+.ds-readiness-summary__row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:var(--space-3);min-height:44px;padding:var(--space-1) 0;border-bottom:1px solid var(--line)}
+.ds-readiness-summary__row:last-child{border-bottom:0}
+.ds-readiness-summary__mark{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;box-sizing:border-box;border:2px solid var(--control-line,var(--muted));color:var(--surface)}
+.ds-readiness-summary__row[data-state=done] .ds-readiness-summary__mark{border-color:var(--accent);background:var(--accent)}
+.ds-readiness-summary__row[data-state=team] .ds-readiness-summary__mark{border-style:dashed;border-color:var(--accent)}
+.ds-readiness-summary__label{min-width:0;font-size:14px;font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.ds-readiness-summary__row[data-state=locked] .ds-readiness-summary__label{color:var(--muted)}
+.ds-readiness-summary__points{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ds-readiness-summary__state{justify-self:end}
+.ds-readiness-summary__facts{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-6);margin:0}
+.ds-readiness-summary__facts>div{display:grid;gap:2px}
+.ds-readiness-summary__facts dt{font-size:12px;color:var(--muted)}
+.ds-readiness-summary__facts dd{margin:0;font-size:14px;font-weight:500;color:var(--ink)}
+@media (max-width:559px){.ds-readiness-summary{grid-template-columns:minmax(0,1fr);justify-items:center}.ds-readiness-summary__body{width:100%}.ds-readiness-summary__row{grid-template-columns:auto minmax(0,1fr) auto;row-gap:var(--space-1)}.ds-readiness-summary__state{grid-column:2 / -1;justify-self:start}}

@@ -16,11 +16,13 @@ import { PlayerManagerCard } from "./player-manager-picker";
 import { PlayerStageCard } from "./player-stage-card";
 import { ShortlistAdminCard } from "./shortlist-admin-card";
 import { WindowsAdminCard } from "./windows-admin-card";
+import { StaffReadinessSummary, staffReadinessSummary } from "./staff-readiness";
+import type { StaffReadiness } from "@/server/staff-readiness";
 
 /** Issue #394: the admin cards the server builds for the player page, each in the section card it belongs to. A missing slot is a card this user may not see, or one with no data. */
-export type PlayerSlots = { stage?: ReactNode; market?: ReactNode; requests?: ReactNode; shortlist?: ReactNode; windows?: ReactNode; checkins?: ReactNode; manager?: ReactNode; /** The Check-ins card's holds, as their own card (the Stitch mockup's Management & Operations). */ holds?: ReactNode };
+export type PlayerSlots = { stage?: ReactNode; market?: ReactNode; requests?: ReactNode; shortlist?: ReactNode; windows?: ReactNode; checkins?: ReactNode; manager?: ReactNode; /** Issue #250: the Window ready score (admins, a new-flow player). */ readiness?: ReactNode; /** The Check-ins card's holds, as their own card (the Stitch mockup's Management & Operations). */ holds?: ReactNode };
 /** The section cards' status summaries, from the same reads: "Stage 1 of 5: Profile live", "Requests open", "No holds". Missing: nothing to say. */
-export type PlayerSummaries = { stage?: string; requests?: string; holds?: string };
+export type PlayerSummaries = { stage?: string; requests?: string; holds?: string; /** Issue #250: "60 of 100" or "Live". */ readiness?: string };
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
@@ -33,6 +35,7 @@ export function playerAdminSlots(input: {
   user: PermissionUser; contactId: string; playerName: string; today: string;
   stage: AdminStage | null; market: AdminMarket | null; requests: AdminPlayerRequests | null; shortlist: AdminShortlist | null; checkins: AdminCheckins | null;
   windows: readonly AdminWindowBlock[]; managed: { manager: PlayerManager | null } | null;
+  /** Issue #250: `contactReadiness` (already checked for this user); null or missing: no card. */ readiness?: StaffReadiness | null; /** BUSINESS_TIME_ZONE, for the live time. */ zone?: string;
 }): { slots: PlayerSlots; summaries: PlayerSummaries } {
   const { user, contactId, stage } = input, full = can(user, "players.list");
   const market = stage && can(user, "players.market") ? input.market : null;
@@ -41,6 +44,8 @@ export function playerAdminSlots(input: {
   const shortlist = stage ? input.shortlist : null;
   const windows = full && can(user, "players.windows") ? input.windows : [];
   const managed = full ? input.managed : null;
+  // Issue #250: the full page only (admins); the server read already applied the approvals rule (admins and the closer who onboarded the player).
+  const readiness = full ? input.readiness ?? null : null;
   const slots: PlayerSlots = {
     ...(stage && can(user, "players.stage") ? { stage: <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} /> } : {}),
     ...(market ? { market: <MarketAdminCard contactId={contactId} market={market} /> } : {}),
@@ -48,12 +53,14 @@ export function playerAdminSlots(input: {
     ...(shortlist ? { shortlist: <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} /> } : {}),
     ...(checkins ? { checkins: <CheckinsAdminCard data={checkins} today={input.today} part="checkins" />, holds: <CheckinsAdminCard data={checkins} today={input.today} part="holds" /> } : {}),
     ...(windows.length > 0 ? { windows: <WindowsAdminCard contactId={contactId} blocks={[...windows]} /> } : {}),
+    ...(readiness ? { readiness: <StaffReadinessSummary view={readiness} zone={input.zone} /> } : {}),
     ...(managed ? { manager: <PlayerManagerCard contactId={contactId} playerName={input.playerName} manager={managed.manager} /> } : {}),
   };
   const active = checkins ? checkins.holds.filter(hold => hold.active).length : 0;
   const summaries: PlayerSummaries = {
     ...(stage ? { stage: `Stage ${stage.stage.stage} of ${STAGE_TOTAL}: ${stage.blocked ? "Profile not live" : stageName(stage.stage.stage)}` } : {}),
     ...(requests ? { requests: requests.locked ? "Requests locked" : requests.pause.paused ? "Requests paused" : "Requests open" } : {}),
+    ...(readiness ? { readiness: staffReadinessSummary(readiness) } : {}),
     ...(checkins ? { holds: active ? `${plural(active, "active hold")}` : "No holds" } : {}),
   };
   return { slots, summaries };

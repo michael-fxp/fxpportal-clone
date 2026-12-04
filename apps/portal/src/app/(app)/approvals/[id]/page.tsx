@@ -11,6 +11,8 @@ import { ContactLog } from "@/components/contact-log";
 import { canSeeContactLog, contactLogEntries } from "@/server/contact-log";
 import { can } from "@/lib/permissions";
 import { canWithSettings } from "@/server/permissions";
+import { submissionReadiness } from "@/server/staff-readiness";
+import { StaffReadinessCard } from "@/components/staff-readiness";
 import { bookFor } from "@/server/price-book";
 import { openPlanChangeApproval, planVersions } from "@/server/plan-change";
 import type { PlanReview } from "@/server/payment-flow";
@@ -26,16 +28,18 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   const current = await session();
   if (!current?.user || !canViewApprovals(current.user)) redirect("/forbidden");
   const { id } = await params, database = await db(), user = current.user;
-  const reviewer = await canWithSettings(database, user, "funds.review");
+  const reviewer = await canWithSettings(database, user, "funds.review"), zone = (await flowDeps()).zone;
   const approver = reviewer && await canWithSettings(database, user, "funds.approve");
-  const review = await planReview(database, id, { id: user.id, reviewer, approver, owner: can(user, "registrations.all") ? undefined : user.id, admin: can(user, "registrations.all") && user.status === "active", welcomePack: can(user, "welcomePack.manage") && user.status === "active" }, { zone: (await flowDeps()).zone });
+  const review = await planReview(database, id, { id: user.id, reviewer, approver, owner: can(user, "registrations.all") ? undefined : user.id, admin: can(user, "registrations.all") && user.status === "active", welcomePack: can(user, "welcomePack.manage") && user.status === "active" }, { zone });
   // Issue #181: the contact log (WhatsApp taps and staff notes) under both the new-flow and the v1 detail, for admins and the closer who onboarded the player.
   const log = await canSeeContactLog(database, user, id) ? <ContactLog id={id} initial={await contactLogEntries(database, id)} /> : null;
   // Issue #285: the invoice copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
   // Issue #337, PR D: "Change plan" for the closer who onboarded the player (planReview already scoped `owner`) or an admin, while the plan waits for payment with no proof.
   const planChange = review && can(user, "plans.change") && user.status === "active" && changeable(review)
     ? { book: await bookFor(database, user), start: startOf(review), versions: await planVersions(database, id), approval: await openPlanChangeApproval(database, id) } : undefined;
-  if (review) return <><PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} />{log}</>;
+  // Issue #250: the player's Window ready score (read only) for the same viewers as the review (admins, the closer who onboarded the player). Old flow or a failed read: nothing.
+  const readiness = review ? await submissionReadiness(database, user, id) : null;
+  if (review) return <><PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} readiness={readiness ? <StaffReadinessCard view={readiness} zone={zone} /> : undefined} />{log}</>;
   return <><PlayerApprovalDetail id={id} />{log}</>;
 }
 
