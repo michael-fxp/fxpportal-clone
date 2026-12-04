@@ -52,3 +52,32 @@
 .ds-messages-announce__actions{display:flex;justify-content:flex-end}
 /* Five tabs (Home, Market, Opportunities, Messages, Me) fit a 360 px phone. */
 .ds-player-tabs__items:has(>li:nth-child(5)) .ds-player-tabs__tab{min-width:56px;padding:0 var(--space-1);font-size:11px}
+
+/* Portal issue #375: group chats. A tombstone, the team badge and Delete on a message; the mixed conversation list with its icons; the member picker and the member list. */
+.ds-message__team{display:inline-block;padding:0 6px;border-radius:999px;background:var(--fxp-gold,#c9a050);color:#000;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;vertical-align:1px}
+.ds-message__delete{display:inline-flex;align-items:center;gap:2px;padding:0 4px;border:0;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
+.ds-message__delete:hover{color:var(--danger,#d92d20)}
+.ds-message__delete:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-message__body--deleted{color:var(--muted);font-style:italic;border-style:dashed}
+.ds-message[data-side=mine] .ds-message__body--deleted{border-color:var(--line);background:none}
+.ds-conversations__link{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--space-3)}
+.ds-conversations__icon{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:999px;background:var(--menu-hover,color-mix(in srgb,var(--ink) 6%,transparent));color:var(--ink)}
+.ds-conversations__icon[data-kind=group]{color:var(--fxp-gold,#c9a050)}
+.ds-conversations__text{display:grid;gap:var(--space-1);min-width:0}
+.ds-conversations__meta{flex:none;font-size:12px;color:var(--muted)}
+.ds-conversations>li[data-archived] .ds-conversations__text{opacity:.7}
+.ds-member-picker{display:grid;gap:var(--space-2)}
+.ds-member-picker__picked{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:0;padding:0;list-style:none}
+.ds-member-picker__chip{display:inline-flex;align-items:center;gap:var(--space-1);padding:2px 4px 2px 10px;border:1px solid var(--line);border-radius:999px;font-size:13px;color:var(--ink)}
+.ds-member-picker__unpick{display:inline-flex;padding:4px;border:0;border-radius:999px;background:none;color:var(--muted);cursor:pointer}
+.ds-member-picker__unpick:hover{color:var(--ink)}
+.ds-member-picker__search{display:flex;align-items:center;gap:var(--space-2);padding:0 var(--space-3);min-height:44px;border:1px solid var(--line);border-radius:var(--inner-radius,12px);color:var(--muted)}
+.ds-member-picker__search input{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;outline:none}
+.ds-member-picker__search:focus-within{outline:2px solid var(--focus);outline-offset:1px}
+.ds-member-picker__results,.ds-group-members{display:grid;margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.ds-member-picker__result,.ds-group-members__row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:52px;padding:var(--space-2) 0;border-bottom:1px solid var(--line)}
+.ds-member-picker__who{display:grid;min-width:0}
+.ds-member-picker__name{font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-member-picker__detail,.ds-member-picker__status,.ds-member-picker__added,.ds-group-members__muted{font-size:13px;color:var(--muted)}
+.ds-member-picker__status{margin:0}
+.ds-group-members__actions{display:flex;flex-wrap:wrap;gap:var(--space-2);justify-content:flex-end}

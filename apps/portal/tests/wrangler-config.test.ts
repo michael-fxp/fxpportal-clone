@@ -5,10 +5,11 @@ import { unstable_readConfig } from "wrangler";
 // Service bindings are not inherited by the env blocks, so each environment has to repeat the search engine binding (plan 0034) and the Welcome PDF binding (plan 0067).
 // Production binds portal-search-engine-production (plan 0056) and staging portal-search-engine-staging (plan 0055); the default (local development) keeps portal-search-engine.
 // The Welcome PDF Worker follows the same names: welcome-pdf-generator, welcome-pdf-generator-staging, welcome-pdf-generator-production. So does the CV redaction Worker (plan 0113): cv-info-redact, -staging, -production.
-for (const [env, engine, welcome, redact] of [[undefined, "portal-search-engine", "welcome-pdf-generator", "cv-info-redact"], ["staging", "portal-search-engine-staging", "welcome-pdf-generator-staging", "cv-info-redact-staging"], ["production", "portal-search-engine-production", "welcome-pdf-generator-production", "cv-info-redact-production"]] as const) {
-  test(`the ${env ?? "default"} environment binds the search engine Worker as SEARCH_ENGINE, the Welcome PDF Worker as WELCOME_PDF and the CV redaction Worker as CV_REDACT`, () => {
+// Issue #375: and the live chat Worker as CHAT: portal-chat, -staging, -production.
+for (const [env, engine, welcome, redact, chat] of [[undefined, "portal-search-engine", "welcome-pdf-generator", "cv-info-redact", "portal-chat"], ["staging", "portal-search-engine-staging", "welcome-pdf-generator-staging", "cv-info-redact-staging", "portal-chat-staging"], ["production", "portal-search-engine-production", "welcome-pdf-generator-production", "cv-info-redact-production", "portal-chat-production"]] as const) {
+  test(`the ${env ?? "default"} environment binds the search engine Worker as SEARCH_ENGINE, the Welcome PDF Worker as WELCOME_PDF, the CV redaction Worker as CV_REDACT and the chat Worker as CHAT`, () => {
     const config = unstable_readConfig({ config: "wrangler.jsonc", env });
-    assert.deepEqual(config.services?.map(({ binding, service }) => ({ binding, service })), [{ binding: "SEARCH_ENGINE", service: engine }, { binding: "WELCOME_PDF", service: welcome }, { binding: "CV_REDACT", service: redact }]);
+    assert.deepEqual(config.services?.map(({ binding, service }) => ({ binding, service })), [{ binding: "SEARCH_ENGINE", service: engine }, { binding: "WELCOME_PDF", service: welcome }, { binding: "CV_REDACT", service: redact }, { binding: "CHAT", service: chat }]);
   });
 }
 
@@ -41,6 +42,8 @@ test("no environment shares a database, a bucket, a search engine or a Welcome P
     (c: (typeof configs)[number]) => c.r2_buckets[0].bucket_name,
     (c: (typeof configs)[number]) => c.services?.[0].service,
     (c: (typeof configs)[number]) => c.services?.[1].service,
+    (c: (typeof configs)[number]) => c.services?.[2].service,
+    (c: (typeof configs)[number]) => c.services?.[3].service,
     (c: (typeof configs)[number]) => c.name,
   ]) assert.equal(new Set(configs.map(pick)).size, 3, String(pick));
 });
@@ -61,6 +64,19 @@ test("both deploy workflows deploy the CV redaction Worker before the portal (pl
     assert.match(job, new RegExp(`group: deploy-${env}-cv-redact\\n`), "its own concurrency group");
     assert.match(job, /working-directory: apps\/cv-info-redact\n\s+run: pnpm exec wrangler deploy --env /);
     assert.match(workflow, /\n  deploy-portal:\n    needs: \[[^\]]*\bdeploy-cv-redact\b[^\]]*\]/, "the portal waits for it");
+  }
+});
+
+// Issue #375: the chat Worker is deployed before the portal too, with its encrypted .env.<env> embedded (pnpm run deploy, not a bare wrangler deploy).
+test("both deploy workflows deploy the chat Worker before the portal, with its settings embedded (issue #375)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const [file, env] of [["deploy-staging.yml", "staging"], ["deploy-production.yml", "production"]] as const) {
+    const workflow = await readFile(new URL(`../../../.github/workflows/${file}`, import.meta.url), "utf8");
+    const job = workflow.match(/\n  deploy-portal-chat:\n([\s\S]*?)\n  deploy-/)?.[1] ?? "";
+    assert.ok(job, `${file} has a deploy-portal-chat job`);
+    assert.match(job, new RegExp(`group: deploy-${env}-portal-chat\\n`), "its own concurrency group");
+    assert.match(job, new RegExp(`working-directory: apps/portal-chat\\n\\s+run: pnpm run deploy --env ${env}\\n`));
+    assert.match(workflow, /\n  deploy-portal:\n    needs: \[[^\]]*\bdeploy-portal-chat\b[^\]]*\]/, "the portal waits for it");
   }
 });
 

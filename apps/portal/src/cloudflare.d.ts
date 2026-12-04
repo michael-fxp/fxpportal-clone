@@ -19,6 +19,12 @@ interface CloudflareEnv {
   WELCOME_PDF?: Fetcher;
   /** Service binding to the cv-info-redact Worker (apps/cv-info-redact, plan 0113): removes contact details from approved CVs and assembles partner copies. Absent = not available (fail closed). */
   CV_REDACT?: Fetcher;
+  /** Issue #375: service binding to the portal-chat Worker (apps/portal-chat): socket upgrades (`/connect`) and publishes (`/publish`). Absent locally when it is not running: the socket route answers 503 and a publish only logs `chat_publish_failed`. */
+  CHAT?: Fetcher;
+  /** Issue #375: the HMAC key shared with portal-chat (dotenvx-encrypted in .env.staging; production has none yet, so live chat refuses connections there). Read through envValue. A local run uses a constant development key. */
+  CHAT_SIGNING_KEY?: string;
+  /** Issue #375: "on" turns on group chats and live messages, like the portal_settings key `messages_v2`. Read through envValue. */
+  MESSAGES_V2?: string;
   GHL_PRIVATE_TOKEN?: string;
   GHL_LOCATION_ID?: string;
   REQUIRED_CONTACT_TYPE?: string;

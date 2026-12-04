@@ -1,0 +1,60 @@
+# portal-chat
+
+Private Cloudflare Worker for live messages in the portal (issue #375). One Durable Object (`ChatRoom`) per conversation sends new events to the browsers that have the conversation open. **It stores no messages.** D1 (the portal) is the only record; this Worker only fans out.
+
+## What it does
+
+- **Rooms.** One `ChatRoom` per conversation: `dm:<player account id>` (a player's thread with the FXP team), `group:<group id>`, `inbox:staff` (the team's list and badge) and `inbox:<player account id>` (one player's list and badge).
+- **WebSocket Hibernation.** The room uses `ctx.acceptWebSocket`, `webSocketMessage`, `webSocketClose` and `webSocketError`. Each socket keeps an attachment with the account id and the side (`player` or `staff`). An idle room is evicted and costs nothing; the next publish wakes it and delivers from the attachments alone. A text `ping` gets `pong` from the runtime without waking the room. Clients only listen.
+- **SQLite backend, no storage.** The class is declared with `new_sqlite_classes`, which the Workers Free plan includes. The room writes nothing to it.
+- **Private.** `workers_dev: false`, `preview_urls: false`, no route. The only caller is the portal, through its service binding `CHAT`.
+
+## How the portal uses it
+
+1. The browser opens `GET /api/chat/socket?c=<conversation>` on the portal. The portal checks the session, the account status, the password state and the access (membership, or `messages.inbox` for staff).
+2. The portal forwards the upgrade to `GET /connect` here with the header `x-chat-ticket`: `<conversation>|<account id>|<side>|<expiry>|<HMAC-SHA256>`, valid for about 60 s. The Worker and the room both check it. An unsigned, expired or wrongly signed upgrade gets 401.
+3. After a message is written to D1, the portal calls `POST /publish` with `x-chat-signature` (an HMAC over the exact body) and `{ deliveries: [{ conversation, events: [{ to, author?, event }] }] }`. `to` is `all`, `player`, `staff` or `account:<id>`. The portal builds a player view and a staff view of each message, so a player never receives a staff member's name. The room sends each event as given; `author` becomes `mine: true|false` per socket and is never sent on.
+4. A failed publish does not lose a message: the portal logs `chat_publish_failed` and the browser catches up on its 30 s reload.
+
+The shared contract is in `src/protocol.ts` and `src/signing.ts`. The portal imports them as `@fxp/portal-chat/protocol` and `@fxp/portal-chat/signing`.
+
+## Settings
+
+One setting: `CHAT_SIGNING_KEY`, the HMAC key. It is the **same value** as `CHAT_SIGNING_KEY` in `apps/portal/.env.<environment>`.
+
+- **Local** (`APP_ENV` local or unset): a constant development key from `src/signing.ts`. Nothing to set.
+- **Staging:** encrypted in the committed `.env.staging` (dotenvx, its own key pair in the git-ignored `.env.keys`). The Worker secret `DOTENV_PRIVATE_KEY` opens it.
+- **Production:** no key yet, by decision. There is no `.env.production`. The production Worker refuses every upgrade and every publish, and the portal's `messages_v2` switch stays off. To turn it on later (owner approval needed): generate a key (`openssl rand -hex 32`), add it to both `apps/portal-chat/.env.production` and `apps/portal/.env.production` with `pnpm exec dotenvx set CHAT_SIGNING_KEY <value> -f .env.production`, add `!apps/portal-chat/.env.production` to the root `.gitignore`, deploy, then upload the secret.
+
+Never commit `.env.keys`, a plain `.env` or `.env.local`. A test in the portal (`tests/env-files.test.ts`) fails if a committed value is not ciphertext.
+
+## Local development
+
+```sh
+pnpm dev:chat                       # from the repo root: wrangler dev, APP_ENV local, development key
+pnpm --filter @fxp/portal-chat dev --env staging   # staging's settings, opened with DOTENV_PRIVATE_KEY_STAGING from .env.keys
+```
+
+The portal still runs without this Worker. Its socket route answers 503 and the browser falls back to the 30 s reload. `pnpm dev:portal` runs `next dev`, which cannot pass a WebSocket upgrade through, so live delivery needs `pnpm preview:portal` (the Worker runtime) with `pnpm dev:chat` running beside it.
+
+## Deploy
+
+Deploys run in GitHub Actions (`deploy-portal-chat` in `.github/workflows/deploy-staging.yml` and `deploy-production.yml`), before the portal, because the portal's `CHAT` binding needs the Worker to exist. By hand:
+
+```sh
+cd apps/portal-chat
+pnpm run deploy --env staging       # portal-chat-staging, with .env.staging embedded (ciphertext only)
+pnpm secrets:upload --env staging   # once, after the first deploy: DOTENV_PRIVATE_KEY_STAGING from .env.keys as the Worker secret DOTENV_PRIVATE_KEY
+```
+
+`secrets:upload` checks that the key opens every value of `.env.staging` before it uploads, and pipes the key to wrangler without printing it. It changes the live Worker, so the owner runs it.
+
+## Checks
+
+```sh
+pnpm --filter @fxp/portal-chat lint
+pnpm --filter @fxp/portal-chat typecheck
+pnpm --filter @fxp/portal-chat test
+```
+
+The tests cover the signing (valid, tampered, expired, wrong key, the development key only on a local run), the protocol (audiences, `mine`, never the author id), the room's fan-out with fake sockets (every socket of a room, no other room, and a room built again after hibernation), the wrangler config, and the real Worker and `ChatRoom` in wrangler's local runtime (`unstable_startWorker`): unsigned and expired upgrades are refused and a publish reaches the sockets of its room only.

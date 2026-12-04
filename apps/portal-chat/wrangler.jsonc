@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Issue #375: live delivery for portal messages. One Durable Object (ChatRoom) per conversation fans out events to open WebSockets. It stores no messages: D1 (the portal) stays the only record.
+  "name": "portal-chat",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-20",
+  "compatibility_flags": ["nodejs_compat"],
+  // Private: no workers.dev address, no preview URLs and no route. The only caller is the portal, through its service binding CHAT (socket upgrades and publishes).
+  "workers_dev": false,
+  "preview_urls": false,
+  // Workers Logs: event names only (never a message, a name or an account id).
+  "observability": { "enabled": true },
+  // Which environment this is. Only "local" (or unset) may use the constant development signing key; staging and production need CHAT_SIGNING_KEY or every upgrade is refused.
+  "vars": { "APP_ENV": "local" },
+  // ChatRoom uses the SQLite storage backend (new_sqlite_classes), which the Workers Free plan includes, and the WebSocket Hibernation API, so an idle room costs nothing.
+  // It writes nothing to that storage; the backend is only what the Free plan allows a Durable Object class to use.
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ChatRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChatRoom"] }],
+  // Staging and production are portal-chat-staging and portal-chat-production (name + env). vars and durable_objects are not inherited, so each block repeats them;
+  // workers_dev, preview_urls, observability and migrations are inherited.
+  "env": {
+    "staging": {
+      "vars": { "APP_ENV": "staging" },
+      "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ChatRoom" }] },
+    },
+    // Production has no CHAT_SIGNING_KEY yet (owner decision): it refuses every upgrade until the owner adds one, and the portal's messages_v2 switch stays off there.
+    "production": {
+      "vars": { "APP_ENV": "production" },
+      "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ChatRoom" }] },
+    },
+  },
+}

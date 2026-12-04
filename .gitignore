@@ -10,6 +10,8 @@
 !apps/portal-search-engine/.env.staging
 !apps/ghl-contact-sync/.env.production
 !apps/ghl-contact-sync/.env.staging
+# Issue #375: portal-chat commits its staging file only (production has no key yet, by decision).
+!apps/portal-chat/.env.staging
 .env.keys
 .env.keys.*
 .dev.vars

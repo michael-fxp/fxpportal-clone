@@ -134,6 +134,8 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/messages") return [home, { label: "Messages" }];
   if (path.startsWith("/messages/")) return [home, { label: "Messages", href: "/messages" }, { label: title?.trim() || "Conversation" }];
   if (path === "/player/messages") return [home, { label: "Messages" }];
+  // Issue #375: the player's thread with the FXP team and their groups, under Messages.
+  if (path.startsWith("/player/messages/")) return [home, { label: "Messages", href: "/player/messages" }, { label: title?.trim() || (path === "/player/messages/team" ? "FXP team" : "Group") }];
   if (path === "/player") return [{ label: "Player Portal" }];
   // The player's Home names the wizard step on screen (owner, 18 Nov): Home / Payment & approval. Without a step yet, Home alone.
   if (path === "/player/home") return title?.trim() ? [home, { label: title.trim() }] : [{ label: "Home" }];

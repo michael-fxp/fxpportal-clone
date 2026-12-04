@@ -31,6 +31,8 @@ import { playerNav } from "@/lib/player-stage";
 import { playerIsLive } from "@/server/player-stage";
 import { canUseInbox } from "@/lib/messages";
 import { playerUnread, staffUnread } from "@/server/messages";
+import { messagesV2Enabled } from "@/server/chat";
+import { ChatBadgeListener } from "@/components/group-messages";
 import { can } from "@/lib/permissions";
 import { appEnvironment } from "@/server/environment";
 import { readGhlSync } from "@/server/ghl-sync";
@@ -70,8 +72,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const live = !locked && can(user, "player.self") ? await playerIsLive(await db(), user.id, steps) : false;
   // Issue #266: the Messages badge. A player's unread messages and announcements; for admins and staff, the team's unread threads. A failed count shows no badge.
   const unread = (read: () => Promise<number>) => read().catch(() => { console.error(JSON.stringify({ event: "messages_unread_failed" })); return 0; });
-  const unreadMessages = !locked && canUseInbox(user) ? await unread(async () => staffUnread(await db())) : undefined;
-  const playerMessages = !locked && can(user, "player.self") ? { unread: await unread(async () => playerUnread(await db(), user.id)) } : undefined;
+  // Issue #375: with messages_v2 on, the counts include group chats and a live listener refreshes the badge.
+  const liveMessages = !locked && (canUseInbox(user) || can(user, "player.self")) ? await messagesV2Enabled(await db()) : false;
+  const unreadMessages = !locked && canUseInbox(user) ? await unread(async () => staffUnread(await db(), { groups: liveMessages })) : undefined;
+  const playerMessages = !locked && can(user, "player.self") ? { unread: await unread(async () => playerUnread(await db(), user.id, { groups: liveMessages })) } : undefined;
   // Issue #344: Payment tasks shows for funds reviewers only (the setting is read from D1 for admins), with the open task count as its badge. A failed read hides both.
   const fundsReviewer = !locked && can(user, "dashboard.admin") ? await isFundsReviewer(await db(), user.id).catch(() => false) : false;
   const paymentTasks = fundsReviewer ? await openTaskCount(await db()) : undefined;
@@ -81,7 +85,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Issue #272: the portal preview (`?preview=<area>`), built only from this unpaid Home's own values and the fictional sample module: no other read.
   const previews = home && screen && deps ? portalPreviewBodies(portalPreviews(home, screen, PREVIEW_PAY_HREF, { zone: deps.zone, nowMs: Date.now() })) : undefined;
   const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} />} payment={payment} previews={previews} /> : payment
-    : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : children;
+    : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : liveMessages ? <><ChatBadgeListener />{children}</> : children;
   // Issue #363: a One Window member's Two Window upgrade offer, for 3 days from the delivery of the final video: a banner with a countdown, and a pop-up once (never while a gate
   // holds the pages: `locked`). A failure shows nothing.
   const upgrade = !locked && can(user, "player.self") ? await upgradePrompt(await db(), user.id, Date.now()) : null;

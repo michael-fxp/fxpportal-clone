@@ -10,17 +10,24 @@ import { cx } from "./utils";
  * - `MessageComposer`: a textarea with a character counter and a Send button; Enter with Ctrl or Cmd sends.
  * - `AnnouncementCard`: a read-only announcement, marked "Announcement", with an unread dot. No reply.
  * - `InboxList`: the team's list of threads (name, preview, time), unread ones marked.
+ * Issue #375 (group chats): a thread item may be a tombstone (`deleted`: "Message deleted", no text), carry the gold team badge (`team`) and a Delete button (`canDelete` with
+ * `onDelete`). `ConversationList` is the one mixed list of 1:1 threads and groups, each with its Phosphor icon; `MemberPicker` searches and picks players for a group;
+ * `GroupMemberList` lists a group's members with mute and remove actions.
  */
-export type ThreadItem = { id: string; mine: boolean; sender: string; body: string; time: string; dateTime: string };
+export type ThreadItem = { id: string; mine: boolean; sender: string; body: string; time: string; dateTime: string; /** A deleted message: the row stays, the text is gone. */ deleted?: boolean;
+  /** The FXP team's message as a player sees it: a gold team badge by the sender. */ team?: boolean; /** Shows Delete (with `onDelete` on the thread). */ canDelete?: boolean };
 
-export function MessageThread({ items, empty = "No messages yet.", label = "Messages", className }: { items: readonly ThreadItem[]; empty?: ReactNode; label?: string; className?: string }) {
+export function MessageThread({ items, empty = "No messages yet.", label = "Messages", deletedLabel = "Message deleted", onDelete, className }: {
+  items: readonly ThreadItem[]; empty?: ReactNode; label?: string; deletedLabel?: string; /** Called with the message id when its Delete button is pressed. */ onDelete?: (id: string) => void; className?: string;
+}) {
   if (!items.length) return <p className={cx("ds-message-thread__empty", className)}>{empty}</p>;
   return (
     <ol className={cx("ds-message-thread", className)} aria-label={label}>
       {items.map(item => (
-        <li key={item.id} className="ds-message" data-side={item.mine ? "mine" : "theirs"}>
-          <p className="ds-message__meta"><span className="ds-message__sender">{item.sender}</span> <time dateTime={item.dateTime}>{item.time}</time></p>
-          <p className="ds-message__body">{item.body}</p>
+        <li key={item.id} className="ds-message" data-side={item.mine ? "mine" : "theirs"} data-deleted={item.deleted || undefined}>
+          <p className="ds-message__meta"><span className="ds-message__sender">{item.sender}</span>{item.team && <> <span className="ds-message__team">Team</span></>} <time dateTime={item.dateTime}>{item.time}</time>
+            {onDelete && item.canDelete && !item.deleted && <> <button type="button" className="ds-message__delete" onClick={() => onDelete(item.id)} aria-label={`Delete message from ${item.time}`}><Icon name="trash" size={14} /> Delete</button></>}</p>
+          {item.deleted ? <p className="ds-message__body ds-message__body--deleted">{deletedLabel}</p> : <p className="ds-message__body">{item.body}</p>}
         </li>
       ))}
     </ol>
@@ -80,6 +87,111 @@ export function InboxList({ items, link, empty = "No conversations yet.", label 
         const props = { className: "ds-inbox__link", "aria-current": item.current ? "page" as const : undefined };
         return <li key={item.key} data-unread={item.unread || undefined}>{link ? link(item, content, props) : <a href={item.href} {...props}>{content}</a>}</li>;
       })}
+    </ul>
+  );
+}
+
+/* ---------- Issue #375: the mixed conversation list, the member picker and the member list ---------- */
+
+export type ConversationItem = {
+  key: string; kind: "direct" | "group"; name: string; preview: string; time: string; dateTime: string; unread: boolean; href: string;
+  /** A short line after the name, for example "12 members" or "Archived". */ meta?: string; archived?: boolean; current?: boolean;
+};
+/** 1:1 threads and groups in one list (the caller sorts: unread first, then newest). A Phosphor icon says which is which; the icon's label is read by screen readers. */
+export function ConversationList({ items, link, empty = "No conversations yet.", label = "Conversations", className }: {
+  items: readonly ConversationItem[]; link?: (item: ConversationItem, content: ReactNode, props: { className: string; "aria-current"?: "page" }) => ReactNode; empty?: ReactNode; label?: string; className?: string;
+}) {
+  if (!items.length) return <p className={cx("ds-inbox__empty", className)}>{empty}</p>;
+  return (
+    <ul className={cx("ds-inbox ds-conversations", className)} aria-label={label}>
+      {items.map(item => {
+        const content = (
+          <>
+            <span className="ds-conversations__icon" data-kind={item.kind}><Icon name={item.kind === "group" ? "group" : "messages"} size={20} aria-label={item.kind === "group" ? "Group" : "Direct message"} /></span>
+            <span className="ds-conversations__text">
+              <span className="ds-inbox__top">
+                <span className="ds-inbox__name">{item.name}</span>
+                {item.meta && <span className="ds-conversations__meta">{item.meta}</span>}
+                {item.unread && <span className="ds-inbox__dot"><span className="sr-only">Unread</span></span>}
+                <time className="ds-inbox__time" dateTime={item.dateTime}>{item.time}</time>
+              </span>
+              <span className="ds-inbox__preview">{item.preview}</span>
+            </span>
+          </>
+        );
+        const props = { className: "ds-inbox__link ds-conversations__link", "aria-current": item.current ? "page" as const : undefined };
+        return <li key={item.key} data-unread={item.unread || undefined} data-kind={item.kind} data-archived={item.archived || undefined}>{link ? link(item, content, props) : <a href={item.href} {...props}>{content}</a>}</li>;
+      })}
+    </ul>
+  );
+}
+
+export type PickerPerson = { id: string; name: string; /** A second line, for example an email or "Already in the group". */ detail?: string; disabled?: boolean };
+/**
+ * Search for players and pick them (issue #375: add members to a group). Controlled: the caller runs the search and keeps the picked list. Picked people show as removable chips
+ * above the results; a result already picked or `disabled` has no Add button. `max` caps the picked list.
+ */
+export function MemberPicker({ query, onQuery, results, picked, onPick, onUnpick, searching = false, max, label = "Search players", placeholder = "Name or email", empty = "No player matches.", className }: {
+  query: string; onQuery: (value: string) => void; results: readonly PickerPerson[]; picked: readonly PickerPerson[]; onPick: (person: PickerPerson) => void; onUnpick: (id: string) => void;
+  searching?: boolean; max?: number; label?: string; placeholder?: string; empty?: ReactNode; className?: string;
+}) {
+  const full = max !== undefined && picked.length >= max, chosen = new Set(picked.map(person => person.id));
+  return (
+    <div className={cx("ds-member-picker", className)}>
+      {picked.length > 0 && (
+        <ul className="ds-member-picker__picked" aria-label="Picked players">
+          {picked.map(person => (
+            <li key={person.id} className="ds-member-picker__chip">
+              <span>{person.name}</span>
+              <button type="button" className="ds-member-picker__unpick" onClick={() => onUnpick(person.id)} aria-label={`Remove ${person.name}`}><Icon name="close" size={14} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <label className="ds-member-picker__search">
+        <span className="sr-only">{label}</span>
+        <Icon name="search" size={18} />
+        <input type="search" value={query} placeholder={placeholder} aria-label={label} autoComplete="off" onChange={event => onQuery(event.target.value)} />
+      </label>
+      {query.trim() && (searching
+        ? <p className="ds-member-picker__status" role="status">Searching…</p>
+        : results.length
+          ? <ul className="ds-member-picker__results" aria-label="Matching players">
+              {results.map(person => (
+                <li key={person.id} className="ds-member-picker__result">
+                  <span className="ds-member-picker__who"><span className="ds-member-picker__name">{person.name}</span>{person.detail && <span className="ds-member-picker__detail">{person.detail}</span>}</span>
+                  {chosen.has(person.id) ? <span className="ds-member-picker__added">Picked</span>
+                    : !person.disabled && <Button type="button" size="small" variant="secondary" icon="user-plus" disabled={full} onClick={() => onPick(person)}>Add</Button>}
+                </li>
+              ))}
+            </ul>
+          : <p className="ds-member-picker__status" role="status">{empty}</p>)}
+      {full && <p className="ds-member-picker__status">The group is full ({max} players).</p>}
+    </div>
+  );
+}
+
+export type GroupMember = { id: string; name: string; detail?: string; muted: boolean };
+/** A group's members with Mute or Unmute and Remove (each shown only when its handler is given). A muted member reads but cannot post. */
+export function GroupMemberList({ members, onMute, onRemove, busy, empty = "No players in this group yet.", label = "Members", className }: {
+  members: readonly GroupMember[]; onMute?: (member: GroupMember, muted: boolean) => void; onRemove?: (member: GroupMember) => void; /** The member id whose action is running. */ busy?: string;
+  empty?: ReactNode; label?: string; className?: string;
+}) {
+  if (!members.length) return <p className={cx("ds-inbox__empty", className)}>{empty}</p>;
+  return (
+    <ul className={cx("ds-group-members", className)} aria-label={label}>
+      {members.map(member => (
+        <li key={member.id} className="ds-group-members__row" data-muted={member.muted || undefined}>
+          <span className="ds-member-picker__who">
+            <span className="ds-member-picker__name">{member.name}{member.muted && <span className="ds-group-members__muted"> · Muted</span>}</span>
+            {member.detail && <span className="ds-member-picker__detail">{member.detail}</span>}
+          </span>
+          <span className="ds-group-members__actions">
+            {onMute && <Button type="button" size="small" variant="secondary" icon={member.muted ? "unmute" : "mute"} disabled={busy === member.id} onClick={() => onMute(member, !member.muted)}>{member.muted ? "Unmute" : "Mute"}</Button>}
+            {onRemove && <Button type="button" size="small" variant="secondary" icon="user-minus" disabled={busy === member.id} onClick={() => onRemove(member)}>Remove</Button>}
+          </span>
+        </li>
+      ))}
     </ul>
   );
 }

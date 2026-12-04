@@ -87,6 +87,18 @@ test("production carrying a staging-only key fails, and PAYMENT_FLOW_V2 there wa
   assert.equal(by(checks, "portal PAYMENT_FLOW_V2").status, "warn");
 });
 
+// Issue #375: the live chat's key is in staging only for now (production has none, by decision): missing in production warns, it does not fail. MESSAGES_V2 is optional like PAYMENT_FLOW_V2.
+test("production without CHAT_SIGNING_KEY warns (live chat stays off there), MESSAGES_V2 is optional and warns when set in production", () => {
+  const checks = keyParity("portal", "production", { staging: ["CHAT_SIGNING_KEY", "MESSAGES_V2"], production: [] });
+  assert.deepEqual(by(checks, "portal CHAT_SIGNING_KEY"), { name: "portal CHAT_SIGNING_KEY", status: "warn", detail: "missing: live chat refuses connections until it is set (keep messages_v2 off)" });
+  assert.equal(by(checks, "portal MESSAGES_V2").detail, "missing (optional)");
+  assert.equal(by(keyParity("portal", "production", { staging: [], production: ["MESSAGES_V2", "CHAT_SIGNING_KEY"] }), "portal MESSAGES_V2").status, "warn");
+  assert.equal(by(keyParity("portal", "production", { staging: ["CHAT_SIGNING_KEY"], production: ["CHAT_SIGNING_KEY"] }), "portal CHAT_SIGNING_KEY").status, "pass");
+  assert.equal(by(keyParity("portal", "staging", { staging: ["CHAT_SIGNING_KEY"], production: [] }), "portal CHAT_SIGNING_KEY").status, "pass");
+  assert.equal(by(keyParity("portal", "staging", { staging: [], production: ["CHAT_SIGNING_KEY"] }), "portal CHAT_SIGNING_KEY").status, "fail", "only production's absence is accepted");
+  assert.equal(codeKeyChecks("portal", ["MESSAGES_V2"], { staging: [], production: [] })[0].status, "pass", "the code reads it; unset by decision");
+});
+
 test("staging: deliberate staging-only keys pass, and a key only production has is missing", () => {
   const checks = keyParity("portal", "staging", { staging: envKeyNames(STAGING_FILE), production: envKeyNames(PRODUCTION_FILE) });
   assert.equal(by(checks, "portal FX_FAKE_RATES").detail, "set (staging only, deliberate)");
@@ -255,7 +267,7 @@ test("the report is Markdown with one table per section, and only a FAIL sets ex
 
 /* ---------- Preflight end to end, with fakes ---------- */
 
-const RESOURCE_APPS = ["portal", "portal-search-engine", "welcome-pdf", "ghl-contact-sync", "cv-info-redact"];
+const RESOURCE_APPS = ["portal", "portal-search-engine", "welcome-pdf", "ghl-contact-sync", "cv-info-redact", "portal-chat"];
 type AccountOptions = { dropBucket?: boolean; secretless?: string; admins?: number; onHold?: number; ghlSwitchUntil?: string; newWorker?: string };
 /** A fake account where everything the env blocks name exists, every Worker has its key and a version, and each database has all migrations but the last. */
 function fakeAccount(env: ReleaseEnv, options: AccountOptions = {}) {
@@ -314,6 +326,8 @@ test("preflight on the committed env files prints key names and set or missing, 
   assert.match(markdown, /\| appUrl \| WARN \| not reported \(build older than 0\.89\.0\) \|/);
   assert.match(markdown, /portal-db-production migrations \| PASS \| 1 pending/);
   assert.match(markdown, /\| cv-info-redact-production current version \| PASS \| version cv-info-redact-version-id \|/);
+  assert.match(markdown, /\| portal-chat-production current version \| PASS \| version portal-chat-version-id \|/, "issue #375: the chat Worker is a release Worker too");
+  assert.match(markdown, /\| portal CHAT_SIGNING_KEY \| WARN \| missing: live chat refuses connections until it is set/, "production has no chat key yet: a warning");
   assert.match(markdown, /\| active admins \| PASS \| 2 \|/);
   assert.match(markdown, /\| D1 Time Travel retention \| INFO \| plan: check \(30 days on Workers Paid, 7 days on Free\)/);
   assert.match(markdown, /\| APP_URL matches https:\/\/portal-production\.futxperform1\.workers\.dev \| INFO \| not checked \(no private key here\) \|/);

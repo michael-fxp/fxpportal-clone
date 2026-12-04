@@ -1,7 +1,8 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "portal",
-  "main": ".open-next/worker.js",
+  // Issue #375: the Worker entry is worker.ts, which wraps the OpenNext handler (.open-next/worker.js) so the live-messages socket upgrade can go to portal-chat.
+  "main": "worker.ts",
   "compatibility_date": "2026-10-20",
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
@@ -16,9 +17,10 @@
   ],
   // Private bucket for onboarding payment receipts. It has to exist before a deploy (see the README).
   "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files" }],
-  // The contact search engine Worker (apps/portal-search-engine, plan 0034) and the Welcome PDF Worker (apps/welcome-pdf, plan 0067). Service bindings are not inherited by the env blocks, so each one repeats them.
-  // Both Workers have to be deployed before a portal deploy that carries these bindings (the workflows order them).
-  "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator" }, { "binding": "CV_REDACT", "service": "cv-info-redact" }],
+  // The contact search engine Worker (apps/portal-search-engine, plan 0034), the Welcome PDF Worker (apps/welcome-pdf, plan 0067), the CV redaction Worker (apps/cv-info-redact, plan 0113)
+  // and the live chat Worker (apps/portal-chat, issue #375: socket upgrades and publishes). Service bindings are not inherited by the env blocks, so each one repeats them.
+  // These Workers have to be deployed before a portal deploy that carries these bindings (the workflows order them). Locally a missing Worker only turns its feature off.
+  "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator" }, { "binding": "CV_REDACT", "service": "cv-info-redact" }, { "binding": "CHAT", "service": "portal-chat" }],
   "vars": {
     "APP_URL": "http://localhost:3000",
     "BUSINESS_TIME_ZONE": "Asia/Manila",
@@ -38,7 +40,7 @@
         },
       ],
       "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files-staging" }],
-      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-staging" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator-staging" }, { "binding": "CV_REDACT", "service": "cv-info-redact-staging" }],
+      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-staging" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator-staging" }, { "binding": "CV_REDACT", "service": "cv-info-redact-staging" }, { "binding": "CHAT", "service": "portal-chat-staging" }],
       "observability": { "enabled": true },
     },
     "production": {
@@ -52,7 +54,7 @@
         },
       ],
       "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files-production" }],
-      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-production" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator-production" }, { "binding": "CV_REDACT", "service": "cv-info-redact-production" }],
+      "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-production" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator-production" }, { "binding": "CV_REDACT", "service": "cv-info-redact-production" }, { "binding": "CHAT", "service": "portal-chat-production" }],
       // Workers Logs for production (Cloudflare dashboard > Workers > portal-production > Observability).
       "observability": { "enabled": true },
     },

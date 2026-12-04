@@ -10,6 +10,7 @@ FUTXPERFORM uses this portal for sign-in, dashboards, user access and player man
 | `apps/portal-search-engine` | Private Hono Worker (plan 0034). It refreshes a D1 copy of GHL player contacts hourly through a queue. It supplies name and email suggestions for onboarding. Only the portal can call it, through a service binding. See its [README](apps/portal-search-engine/README.md). |
 | `apps/welcome-pdf` | Private Worker (plan 0067). It creates Welcome PDFs with pdf-lib and stores them under `welcome/` in the portal's private R2 bucket. The portal serves each PDF at `/welcome/<id>.pdf` and calls the Worker through `WELCOME_PDF`. See its [README](apps/welcome-pdf/README.md). |
 | `apps/cv-info-redact` | Private Worker (plan 0113). It removes a player's contact details from an approved CV (`POST /redact`) and builds the image-only partner copy (`POST /assemble`). It stores nothing; the portal calls it through `CV_REDACT`. See its [README](apps/cv-info-redact/README.md). |
+| `apps/portal-chat` | Private Worker (issue #375). One Durable Object (`ChatRoom`, WebSocket Hibernation, SQLite backend on the Free plan) per conversation pushes new messages to open portal pages. It stores no messages (D1 stays the record); the portal calls it through `CHAT`. See its [README](apps/portal-chat/README.md). |
 | `apps/shared/design-system` | `@fxp/design-system`: React components, styles and a gallery. Icons are Phosphor only. |
 | `apps/legacy-admin`, `apps/legacy-affiliate` | Previous Cloudflare apps, kept for reference. Not part of the pnpm workspace. |
 | `docs/` | Specs, process flows, wireframes and delivery plans and PRDs (`docs/prd`). |
@@ -22,6 +23,7 @@ Use Node 22 and pnpm 10. The root `packageManager` field pins pnpm.
 pnpm install
 pnpm --filter @fxp/portal db:migrate:local   # local D1
 pnpm dev:portal                              # http://localhost:3000
+pnpm dev:chat                                # optional: live messages (portal-chat Worker, issue #375)
 pnpm preview                                 # design-system gallery
 ```
 
