@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { ActionMenu, AnnouncementCard, Badge, Button, ChatHeader, ChatPane, DateDivider, InboxList, MessageComposer, MessageThread, ReadReceipt, SearchField, ThreadList, TwoPaneEmpty, TwoPaneLayout } from "@fxp/design-system";
+import { ActionMenu, AnnouncementCard, Badge, Button, ChatHeader, ChatPane, DateDivider, Icon, InboxList, MessageComposer, MessageThread, ReadReceipt, SearchField, ThreadList, TwoPaneEmpty, TwoPaneLayout } from "@fxp/design-system";
 import type { ThreadEntry, ThreadListItem } from "@fxp/design-system";
 
 /** Portal issue #266: messaging between a player and the FXP team, and one-way announcements. */
@@ -63,20 +63,19 @@ export const TwoPane: Story = {
     const shown = threads.filter(item => `${item.name} ${item.preview}`.toLowerCase().includes(query.trim().toLowerCase()));
     return (
       <div style={{ padding: 24 }}>
-        <TwoPaneLayout active back={<a href="#list">All conversations</a>} list={
-          <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><strong>Messages</strong><Button size="small" icon="new-message">New message</Button></div>
-            <SearchField value={query} onChange={setQuery} label="Search conversations" placeholder="Search conversations" shortcut={null} variant="outline" />
-            <ThreadList items={shown} empty="No conversation matches." />
-          </>
-        }>
-          <div className="story-stack">
-            <MessageThread items={[
-              { id: "1", mine: false, sender: "Mateo Silva", body: "Hi, I just uploaded my match clips.", time: "11:38", dateTime: "2026-12-04T11:38:00Z" },
-              { id: "2", mine: true, sender: "Sam Staff", body: "Got it, reviewing your clips now.", time: "11:40", dateTime: "2026-12-04T11:40:00Z" },
-            ]} />
-            <MessageComposer value={value} onChange={setValue} onSend={() => setValue("")} />
-          </div>
+        <TwoPaneLayout active back={<a href="#list">All conversations</a>}
+          listHeader={
+            <>
+              <SearchField value={query} onChange={setQuery} label="Search conversations" placeholder="Search" shortcut={null} variant="outline" />
+              <Button type="button" variant="secondary" className="ds-two-pane__icon-btn" aria-label="New message" title="New message"><Icon name="new-message" size={18} /></Button>
+            </>
+          }
+          list={<ThreadList items={shown} empty="No conversation matches." />}>
+          <ChatPane label="Messages with Mateo Silva"
+            header={<ChatHeader name="Mateo Silva" meta="Left Wing · Portugal" actions={<ActionMenu label="Conversation options" items={[{ label: "View profile", icon: "user", onSelect: () => undefined }]} />} />}
+            footer={<MessageComposer variant="chat" value={value} onChange={setValue} onSend={() => setValue("")} label="Reply to Mateo Silva" placeholder="Type message" />}>
+            <MessageThread variant="chat" items={chat} label="Messages with Mateo Silva" />
+          </ChatPane>
         </TwoPaneLayout>
       </div>
     );
@@ -86,13 +85,23 @@ export const TwoPane: Story = {
 export const TwoPaneNothingOpen: Story = {
   name: "TwoPaneLayout, nothing open",
   parameters: { layout: "fullscreen" },
-  render: () => (
-    <div style={{ padding: 24 }}>
-      <TwoPaneLayout active={false} list={<ThreadList items={threads.map(item => ({ ...item, current: false }))} />}>
-        <TwoPaneEmpty title="No conversation open">Choose a player or a group from the list, or start one with New message.</TwoPaneEmpty>
-      </TwoPaneLayout>
-    </div>
-  ),
+  render: function Render() {
+    const [query, setQuery] = useState("");
+    return (
+      <div style={{ padding: 24 }}>
+        <TwoPaneLayout active={false}
+          listHeader={
+            <>
+              <SearchField value={query} onChange={setQuery} label="Search conversations" placeholder="Search" shortcut={null} variant="outline" />
+              <Button type="button" variant="secondary" className="ds-two-pane__icon-btn" aria-label="New message" title="New message"><Icon name="new-message" size={18} /></Button>
+            </>
+          }
+          list={<ThreadList items={threads.map(item => ({ ...item, current: false }))} />}>
+          <TwoPaneEmpty title="No conversation open">Choose a player or a group from the list, or start one with New message.</TwoPaneEmpty>
+        </TwoPaneLayout>
+      </div>
+    );
+  },
 };
 
 /* ---------- Portal issue #420: the staff chat pane ---------- */
@@ -111,13 +120,20 @@ export const StaffChatPane: Story = {
   name: "ChatPane (staff, issue #420)",
   parameters: { layout: "fullscreen" },
   render: function Render() {
-    const [value, setValue] = useState("");
+    const [query, setQuery] = useState(""), [value, setValue] = useState("");
     return (
-      <div style={{ padding: 24, ["--ds-two-pane-offset" as string]: "120px" }}>
-        <TwoPaneLayout active list={<ThreadList items={threads} />} back={<a href="#list">All conversations</a>}>
+      <div style={{ padding: 24, ["--ds-two-pane-offset" as string]: "48px" }}>
+        <TwoPaneLayout active
+          listHeader={
+            <>
+              <SearchField value={query} onChange={setQuery} label="Search conversations" placeholder="Search" shortcut={null} variant="outline" />
+              <Button type="button" variant="secondary" className="ds-two-pane__icon-btn" aria-label="New message" title="New message"><Icon name="new-message" size={18} /></Button>
+            </>
+          }
+          list={<ThreadList items={threads} />} back={<a href="#list">All conversations</a>}>
           <ChatPane label="Messages with Mateo Silva"
             header={<ChatHeader name="Mateo Silva" meta="Left Winger · Portugal" actions={<ActionMenu label="Conversation options" items={[{ label: "View profile", icon: "user", onSelect: () => undefined }]} />} />}
-            footer={<><MessageComposer value={value} onChange={setValue} onSend={() => setValue("")} label="Reply to Mateo Silva" placeholder="Reply as the FXP team" />
+            footer={<><MessageComposer variant="chat" value={value} onChange={setValue} onSend={() => setValue("")} label="Reply to Mateo Silva" placeholder="Type message" />
               <p className="ds-chat-pane__note">The player sees your replies as from the FXP team. Your name is kept for the team.</p></>}>
             <MessageThread variant="chat" items={chat} label="Messages with Mateo Silva" />
           </ChatPane>

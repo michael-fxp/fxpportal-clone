@@ -162,7 +162,7 @@ export function StaffThreadView({ initial, playerHref, live = false }: { initial
       header={<ChatHeader name={player.name} meta={meta || undefined} actions={<ChatMenu items={menu} />} />}
       footer={player.active
         ? <>
-            <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void send()} sending={sending} error={error} maxLength={MESSAGE_MAX} label={`Reply to ${player.name}`} placeholder="Reply as the FXP team" />
+            <MessageComposer variant="chat" value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void send()} sending={sending} error={error} maxLength={MESSAGE_MAX} label={`Reply to ${player.name}`} placeholder="Type message" />
             <p className="ds-chat-pane__note">The player sees your replies as from the FXP team. Your name is kept for the team.</p>
           </>
         : <Alert tone="info">This player's account is not active, so no reply can be sent.</Alert>}>

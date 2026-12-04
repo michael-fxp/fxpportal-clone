@@ -62,23 +62,29 @@ export function StaffMessagesShell({ initial, archivedInitial, live, canManage, 
     return archived ? listed : [announcements, ...listed];
   }, [rows, archived, zone, pathname, latest]);
   const text = query.trim().toLocaleLowerCase(), shown = items.filter(item => matches(item, text));
-  const Title = active ? "h2" : "h1", listHref = archived ? `${STAFF_MESSAGES_HREF}?archived=1` : STAFF_MESSAGES_HREF;
+  const listHref = archived ? `${STAFF_MESSAGES_HREF}?archived=1` : STAFF_MESSAGES_HREF;
 
+  const listHeader = (
+    <>
+      {!active && <h1 className="sr-only">{archived ? "Archived groups" : "Messages"}</h1>}
+      <SearchField value={query} onChange={setQuery} label="Search conversations" placeholder="Search" shortcut={null} variant="outline" />
+      {canManage && !archived && (
+        <Button type="button" variant="secondary" className="ds-two-pane__icon-btn" aria-label="New group" title="New group" onClick={() => setDialog("group")}>
+          <Icon name="group" size={18} />
+        </Button>
+      )}
+      <Button type="button" variant="secondary" className="ds-two-pane__icon-btn" aria-label="New message" title="New message" onClick={() => setDialog("message")}>
+        <Icon name="new-message" size={18} />
+      </Button>
+    </>
+  );
+  const listFooter = live ? (
+    <Link href={archived ? STAFF_MESSAGES_HREF : `${STAFF_MESSAGES_HREF}?archived=1`} className="staff-inbox__filter">
+      <Icon name={archived ? "arrow-left" : "archive"} size={16} />{archived ? "Active conversations" : "Archived groups"}
+    </Link>
+  ) : undefined;
   const list = (
     <>
-      <div className="staff-inbox__head">
-        <Title className="staff-inbox__title">{archived ? "Archived groups" : "Messages"}</Title>
-        <div className="staff-inbox__actions">
-          {canManage && !archived && <Button size="small" variant="secondary" icon="group" onClick={() => setDialog("group")}>New group</Button>}
-          <Button size="small" icon="new-message" onClick={() => setDialog("message")}>New message</Button>
-        </div>
-      </div>
-      <SearchField value={query} onChange={setQuery} label="Search conversations" placeholder="Search conversations" shortcut={null} variant="outline" />
-      {live && (
-        <Link href={archived ? STAFF_MESSAGES_HREF : `${STAFF_MESSAGES_HREF}?archived=1`} className="staff-inbox__filter">
-          <Icon name={archived ? "arrow-left" : "archive"} size={16} />{archived ? "Active conversations" : "Archived groups"}
-        </Link>
-      )}
       {archived && <p className="staff-inbox__hint">Archived groups are read only.</p>}
       <ThreadList items={shown} label={archived ? "Archived groups" : "Conversations"}
         empty={text ? `No conversation matches “${query.trim()}”.` : archived ? "No archived groups." : "No conversations yet. Start one with New message."}
@@ -87,7 +93,7 @@ export function StaffMessagesShell({ initial, archivedInitial, live, canManage, 
   );
   return (
     <>
-      <TwoPaneLayout list={list} active={active} listLabel="Conversations" mainLabel="Conversation"
+      <TwoPaneLayout list={list} listHeader={listHeader} listFooter={listFooter} active={active} listLabel="Conversations" mainLabel="Conversation"
         back={<Link href={listHref}><Icon name="arrow-left" size={16} />{archived ? "Archived groups" : "All conversations"}</Link>}>
         {children}
       </TwoPaneLayout>
