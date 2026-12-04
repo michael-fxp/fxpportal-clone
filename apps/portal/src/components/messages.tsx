@@ -1,10 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "@/lib/router";
-import { Alert, AnnouncementCard, Button, buttonClass, Dropdown, FormField, MessageComposer, MessageThread, TextareaField, useToast } from "@fxp/design-system";
-import type { ThreadItem } from "@fxp/design-system";
-import { MESSAGE_MAX, messageTime } from "@/lib/messages";
+import { ActionMenu, Alert, AnnouncementCard, Button, ChatHeader, ChatPane, Dropdown, FormField, MessageComposer, MessageThread, TextareaField, useToast } from "@fxp/design-system";
+import type { ActionMenuItem, ThreadItem } from "@fxp/design-system";
+import { MESSAGE_MAX, messageTime, staffChatItems } from "@/lib/messages";
 import { POLL_MS } from "@/lib/notice-alerts";
 import { failureMessage } from "@/lib/http";
 import { useCrumbTitle } from "./crumb-title";
@@ -111,53 +110,65 @@ export function PlayerMessagesView({ initial }: { initial: PlayerMessages }) {
 
 /* ---------- The team's thread ---------- */
 
+/** Issue #420: the chat header's menu ("Conversation options"); nothing when there is no item. */
+export function ChatMenu({ items }: { items: ActionMenuItem[] }) {
+  return items.length ? <ActionMenu label="Conversation options" items={items} className="ds-chat-header__menu" /> : null;
+}
+/** Issue #420: "now" for the day lines, taken once on screen and again with each new thread state (so "Today" follows a page left open past midnight). */
+export function useNow(version: unknown) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { setNow(Date.now()); }, [version]);
+  return now;
+}
+
 export function StaffThreadView({ initial, playerHref, live = false }: { initial: StaffThread; /** The player record, for admins; null for staff. */ playerHref: string | null; /** Issue #375: messages_v2 on: live socket. */ live?: boolean }) {
   const router = useRouter(), zone = useZone(), id = initial.player.accountId;
   const [thread, setThread] = useState(initial), [draft, setDraft] = useState(""), [error, setError] = useState(""), [sending, setSending] = useState(false);
-  const newest = useRef(initial.messages.at(-1)?.id);
+  const newest = useRef(initial.messages.at(-1)?.id), now = useNow(thread);
   useCrumbTitle(initial.player.name);
   const read = useCallback(async () => { if (await markRead(`/api/messages/${encodeURIComponent(id)}/read`)) router.refresh(); }, [id, router]);
   useEffect(() => { void read(); }, [read]);
-  // Issue #375: a new message arrives live; the 30 s reload runs only while the socket is closed.
-  const socket = useChatSocket(live ? `dm:${id}` : null, event => {
-    if (event.type !== "message") return;
-    setThread(current => current.messages.some(message => message.id === event.id) ? current : { ...current, messages: [...current.messages, { id: event.id, side: event.side, sender: event.sender, body: event.body, createdAt: event.createdAt }] });
-    newest.current = event.id;
-    if (event.side === "player") void read();
-  });
-  usePoll(async () => {
+  const load = useCallback(async () => {
     const response = await fetch(`/api/messages/${encodeURIComponent(id)}`, { cache: "no-store" }).catch(() => null);
     if (!response?.ok) return;
     const next = await response.json() as StaffThread;
     setThread(next);
     const last = next.messages.at(-1);
     if (last && last.id !== newest.current) { newest.current = last.id; if (last.side === "player") void read(); }
-  }, socket !== "open");
+  }, [id, read]);
+  // Issue #375: a new message arrives live; the 30 s reload runs only while the socket is closed. Issue #420: "changed" (the player read the thread) reloads for the receipt.
+  const socket = useChatSocket(live ? `dm:${id}` : null, event => {
+    if (event.type === "changed") { void load(); return; }
+    if (event.type !== "message") return;
+    setThread(current => current.messages.some(message => message.id === event.id) ? current
+      : { ...current, messages: [...current.messages, { id: event.id, side: event.side, sender: event.sender, body: event.body, createdAt: event.createdAt, mine: !!event.mine }] });
+    newest.current = event.id;
+    if (event.side === "player") void read();
+  });
+  usePoll(load, socket !== "open");
   async function send() {
     setSending(true); setError("");
     const result = await post(`/api/messages/${encodeURIComponent(id)}`, { body: draft });
     setSending(false);
     if (!result.ok) { setError(result.error); return; }
     newest.current = result.message.id;
-    setDraft(""); setThread(current => current.messages.some(message => message.id === result.message.id) ? current : ({ ...current, messages: [...current.messages, result.message] }));
+    setDraft(""); setThread(current => current.messages.some(message => message.id === result.message.id) ? current : ({ ...current, messages: [...current.messages, { ...result.message, mine: true }] }));
   }
-  const end = useBottom(thread.messages.length);
+  const end = useBottom(thread.messages.length), player = thread.player;
+  const meta = [player.position, player.country].filter(Boolean).join(" · ");
+  const menu: ActionMenuItem[] = playerHref ? [{ label: "View profile", icon: "user", onSelect: () => router.push(playerHref) }] : [];
   return (
-    <div className="admin-grid ds-messages-page">
-      <div className="ds-messages-page__head">
-        <h1 className="ds-messages-page__title">{thread.player.name}</h1>
-        <div className="ds-messages-page__links">
-          <Link href="/messages" className={buttonClass({ variant: "secondary", size: "small" })}>All messages</Link>
-          {playerHref && <Link href={playerHref} className={buttonClass({ variant: "secondary", size: "small" })}>Player record</Link>}
-        </div>
-      </div>
-      <p className="ds-messages-page__hint">The player sees your replies as from the FXP team. Your name is kept for the team.</p>
-      <MessageThread items={threadItems(thread.messages, "staff", zone)} label={`Messages with ${thread.player.name}`} empty="No messages yet. Start the conversation below." />
+    <ChatPane label={`Messages with ${player.name}`}
+      header={<ChatHeader name={player.name} meta={meta || undefined} actions={<ChatMenu items={menu} />} />}
+      footer={player.active
+        ? <>
+            <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void send()} sending={sending} error={error} maxLength={MESSAGE_MAX} label={`Reply to ${player.name}`} placeholder="Reply as the FXP team" />
+            <p className="ds-chat-pane__note">The player sees your replies as from the FXP team. Your name is kept for the team.</p>
+          </>
+        : <Alert tone="info">This player's account is not active, so no reply can be sent.</Alert>}>
+      <MessageThread variant="chat" items={staffChatItems(thread.messages, thread.playerReadAt, zone, now)} label={`Messages with ${player.name}`} empty="No messages yet. Start the conversation below." />
       <div ref={end} />
-      {thread.player.active
-        ? <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void send()} sending={sending} error={error} maxLength={MESSAGE_MAX} label={`Reply to ${thread.player.name}`} placeholder="Reply as the FXP team" />
-        : <Alert tone="info">This player's account is not active, so no reply can be sent.</Alert>}
-    </div>
+    </ChatPane>
   );
 }
 

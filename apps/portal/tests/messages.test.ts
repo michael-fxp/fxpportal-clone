@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MESSAGE_ERRORS, MESSAGE_MAX, audienceLabel, canAnnounce, canUseInbox, isPlayer, messageText, messageTime, parseAudience } from "../src/lib/messages";
+import {
+  MESSAGE_ERRORS, MESSAGE_MAX, audienceLabel, canAnnounce, canUseInbox, dayIn, dayLabel, isPlayer, messageClock, messageText, messageTime, parseAudience, readReceipt, staffChatItems,
+  staffGroupChatItems, withDayLines,
+} from "../src/lib/messages";
 import { breadcrumbsFor, buildNav } from "../src/lib/nav";
 import { playerNav } from "../src/lib/player-stage";
 import { playerTabs } from "../src/components/player-portal-shell";
 import {
   UNREAD_MAIL_SUBJECT, announcementsRoute, audienceOptions, inbox, inboxRoute, markPlayerRead, playerMessages, playerMessagesRoute, playerReadRoute, playerUnread, postAnnouncement,
-  runMessageEmails, sendPlayerMessage, sendStaffMessage, staffReadRoute, staffThreadRoute, staffUnread,
+  runMessageEmails, sendPlayerMessage, sendStaffMessage, staffReadRoute, staffThread, staffThreadRoute, staffUnread,
 } from "../src/server/messages";
+import type { Delivery } from "@fxp/portal-chat/protocol";
 import type { Mail } from "../src/lib/approval-notice";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { openPortalDb } from "./portal-db";
@@ -253,5 +257,95 @@ test("email: a staff message unread after 15 minutes sends one email, at most on
     try { assert.deepEqual(await runMessageEmails({ database, now: () => T0 + 420 * MIN, baseUrl: "https://portal.example", mailer: async () => { throw new Error("down"); } }), { messageEmails: 0 }); }
     finally { console.error = quiet; }
     assert.deepEqual(await jobs(T0 + 430 * MIN), { messageEmails: 0 });
+  } finally { await proxy.dispose(); }
+});
+
+/* ---------- Issue #420: the staff chat pane ---------- */
+
+test("issue #420: clock times, day lines in the viewer's zone (Today, Yesterday, a date) and the read receipt under the newest team message", () => {
+  assert.equal(messageClock("2026-12-04T11:45:00Z", "Asia/Manila"), "19:45");
+  assert.equal(messageClock("nope"), "");
+  assert.equal(dayIn("2026-12-04T20:00:00Z", "Asia/Manila"), "2026-12-05", "the day in the zone, not in UTC");
+  assert.deepEqual(["2026-12-04", "2026-12-03", "2026-12-01", "2025-12-31"].map(day => dayLabel(day, "2026-12-04")), ["Today", "Yesterday", "Dec 1, 2026", "Dec 31, 2025"]);
+  assert.equal(dayLabel("2026-02-28", "2026-03-01"), "Yesterday", "across a month end");
+
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const lines = withDayLines([{ dateTime: "2026-12-01T09:00:00Z" }, { dateTime: "2026-12-01T10:00:00Z" }, { dateTime: "2026-12-03T23:30:00Z" }, { dateTime: "2026-12-04T08:00:00Z" }], "UTC", now);
+  assert.deepEqual(lines.map(line => "divider" in line ? line.divider : "msg"), ["Dec 1, 2026", "msg", "msg", "Yesterday", "msg", "Today", "msg"]);
+  assert.deepEqual(withDayLines([{ dateTime: "2026-12-03T23:30:00Z" }], "Asia/Manila", now).map(line => "divider" in line ? line.divider : "msg"), ["Today", "msg"], "23:30 UTC is the 4th in Manila");
+
+  const messages = [
+    { id: "m1", side: "staff" as const, createdAt: "2026-12-04T10:00:00Z" },
+    { id: "m2", side: "player" as const, createdAt: "2026-12-04T10:05:00Z" },
+    { id: "m3", side: "staff" as const, createdAt: "2026-12-04T11:45:00Z" },
+  ];
+  assert.deepEqual(readReceipt(messages, null), { id: "m3", seen: false }, "never read: Sent");
+  assert.deepEqual(readReceipt(messages, "2026-12-04T11:44:59Z"), { id: "m3", seen: false }, "read before the newest team message: Sent");
+  assert.deepEqual(readReceipt(messages, "2026-12-04T11:45:00Z"), { id: "m3", seen: true }, "read at the same moment: Seen");
+  assert.equal(readReceipt([messages[1]], "2026-12-04T12:00:00Z"), null, "no team message: no receipt");
+});
+
+test("issue #420: the team's chat items: player on the left, team on the right, the name only on another staff member's message, one receipt", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  const items = staffChatItems([
+    { id: "a", side: "player", sender: "Ada", body: "Hi", createdAt: "2026-12-03T18:05:00Z" },
+    { id: "b", side: "staff", sender: "Sam", body: "Hello", createdAt: "2026-12-04T11:40:00Z", mine: false },
+    { id: "c", side: "staff", sender: "Me", body: "On it", createdAt: "2026-12-04T11:45:00Z", mine: true },
+  ], "2026-12-04T11:50:00Z", "UTC", now);
+  assert.deepEqual(items.map(item => "divider" in item ? item.divider : [item.id, item.mine, item.showSender, item.time, item.receipt ?? null]), [
+    "Yesterday", ["a", false, false, "18:05", null], "Today", ["b", true, true, "11:40", null], ["c", true, false, "11:45", { seen: true, time: "11:50", dateTime: "2026-12-04T11:50:00Z" }],
+  ]);
+  const sent = staffChatItems([{ id: "c", side: "staff", sender: "Me", body: "x", createdAt: "2026-12-04T11:45:00Z", mine: true }], "2026-12-01T08:00:00Z", "UTC", now).at(-1);
+  assert.deepEqual(sent && "receipt" in sent ? sent.receipt : null, { seen: false });
+  const earlier = staffChatItems([{ id: "c", side: "staff", sender: "Me", body: "x", createdAt: "2026-12-02T11:45:00Z", mine: true }], "2026-12-03T08:00:00Z", "UTC", now).at(-1);
+  assert.deepEqual(earlier && "receipt" in earlier ? earlier.receipt : null, { seen: true, time: messageTime("2026-12-03T08:00:00Z", "UTC"), dateTime: "2026-12-03T08:00:00Z" }, "seen on an earlier day: the day too");
+
+  const group = staffGroupChatItems([
+    { id: "g1", side: "player", sender: "Ada", body: "Hi", createdAt: "2026-12-04T09:00:00Z", mine: false, deleted: false },
+    { id: "g2", side: "staff", sender: "Sam", body: "", createdAt: "2026-12-04T09:01:00Z", mine: false, deleted: true },
+    { id: "g3", side: "staff", sender: "Me", body: "Yo", createdAt: "2026-12-04T09:02:00Z", mine: true, deleted: false },
+  ], "UTC", now);
+  assert.deepEqual(group.map(item => "divider" in item ? item.divider : [item.id, item.mine, item.showSender, item.deleted, item.canDelete]), [
+    "Today", ["g1", false, true, false, true], ["g2", true, true, true, true], ["g3", true, false, false, true],
+  ]);
+});
+
+test("issue #420: the staff thread carries the player's read time, marks the viewer's own messages, and the position and country from D1; the player's read reloads the team's open thread", async () => {
+  const { proxy, database } = await seeded();
+  try {
+    await seedTestPriceList(database);
+    const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
+    await run(seedSettingsSql("2026-11-01T00:00:00Z"));
+    await run(seedPlayerSql("funds_received", { passwordHash: "hash", now: "2026-11-18T02:00:00Z", offerExpiresOn: "2026-11-27" }));
+    const seededPlayer = "seed-pay-funds_received";
+    await database.prepare("UPDATE payment_plans SET profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ nationality: "Portuguese", positions: ["LW"] }), seedSubmissionId("funds_received")).run();
+
+    const empty = await staffThread(database, "player-a", ADMIN.id);
+    assert.deepEqual([empty?.player.position, empty?.player.country, empty?.playerReadAt, empty?.messages], [null, null, null, []], "no plan, no thread yet: the fields are left out");
+    const known = await staffThread(database, seededPlayer, ADMIN.id);
+    assert.ok(known?.player.position, "the plan's position");
+    assert.match(known!.player.position!, /wing/i);
+    assert.equal(known?.player.country, "Portugal", "the nationality as its country");
+
+    await sendStaffMessage({ database, now: () => T0 }, ADMIN, "player-a", { body: "From me" });
+    await sendStaffMessage({ database, now: () => T0 + MIN }, STAFF, "player-a", { body: "From Sam" });
+    let thread = await staffThread(database, "player-a", ADMIN.id);
+    assert.deepEqual(thread?.messages.map(message => [message.body, message.mine]), [["From me", true], ["From Sam", false]]);
+    assert.equal(thread?.playerReadAt, null);
+    const live: Delivery[] = [];
+    await markPlayerRead({ database, now: () => T0 + 2 * MIN, publish: async deliveries => { live.push(...deliveries); } }, "player-a");
+    thread = await staffThread(database, "player-a", ADMIN.id);
+    assert.equal(thread?.playerReadAt, new Date(T0 + 2 * MIN).toISOString());
+    assert.deepEqual(readReceipt(thread!.messages, thread!.playerReadAt), { id: thread!.messages[1].id, seen: true });
+    assert.deepEqual(live, [{ conversation: "dm:player-a", events: [{ to: "staff", event: { type: "changed" } }] }], "only the team's view reloads; no text, no name");
+    const announcementsOnly: Delivery[] = [];
+    await markPlayerRead({ database, now: () => T0 + 3 * MIN, publish: async deliveries => { announcementsOnly.push(...deliveries); } }, "player-a", "announcements");
+    assert.deepEqual(announcementsOnly, [], "reading only the announcements does not touch the thread");
+
+    const routed = await json(await staffThreadRoute(request("/api/messages/player-a"), { database }, STAFF, "player-a"));
+    assert.deepEqual((routed.body.messages as { mine: boolean }[]).map(message => message.mine), [false, true], "the route marks the caller's own messages");
+    assert.equal(routed.body.playerReadAt, new Date(T0 + 2 * MIN).toISOString());
+    const player = await json(await playerMessagesRoute(request("/api/player/messages"), { database }, ALICE));
+    assert.doesNotMatch(JSON.stringify(player.body), /playerReadAt|"mine"|staff-1 name|admin-1 name/, "the player's own view is unchanged: no read receipt, no staff name");
   } finally { await proxy.dispose(); }
 });

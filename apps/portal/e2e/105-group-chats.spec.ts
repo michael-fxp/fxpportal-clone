@@ -74,6 +74,12 @@ test.describe("live messages and group chats", () => {
       await expect(player.getByText("Message deleted")).toBeVisible({ timeout: within });
       await expect(player.getByText(reply)).toHaveCount(0);
 
+      // Issue #420: the group's actions are in the chat header's menu (an admin: Members, Rename, Archive).
+      await staff.getByRole("button", { name: "Conversation options" }).click();
+      await expect(staff.getByRole("menu", { name: "Conversation options" }).getByRole("menuitem")).toHaveText(["Members", "Rename", "Archive"]);
+      await staff.keyboard.press("Escape");
+      await expect(staff.getByText(`1 player + FXP team`)).toBeVisible();
+
       // Tidy up: archive the test group.
       await staff.request.patch(`/api/messages/groups/${groupId}`, { data: { archived: true }, headers: { origin: ORIGIN() } });
     } finally { await close(); }
@@ -139,6 +145,41 @@ test.describe("the two-pane staff inbox (#419)", () => {
         await expect(list).toBeVisible();
         expect(await staff.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       }
+    } finally { await close(); }
+  });
+});
+
+/*
+ * Issue #420: the staff chat pane. Reads only (sends nothing): the header with the player's name, the menu (View profile for an admin when the player has a record), the day
+ * lines and the read receipt when the thread has messages, and the composer pinned in view at the bottom of the pane on desktop and on a phone, with one back link.
+ */
+test.describe("the staff chat pane (#420)", () => {
+  test.skip(!loopback() || !has("admin") || !has("player") || !LIVE, "local only, with the admin and player sign-ins and E2E_MESSAGES_V2=1");
+
+  test("header, menu, day lines, receipt and the composer pinned at the bottom", async ({ browser }) => {
+    const { staff, player, close } = await pages(browser);
+    try {
+      const id = await playerId(player), path = `/messages/${encodeURIComponent(id)}`;
+      const thread = (await (await staff.request.get(`/api/messages/${encodeURIComponent(id)}`)).json()) as { player: { name: string; contactId: string | null }; messages: { side: string }[] };
+      await staff.setViewportSize({ width: 1440, height: 900 });
+      await staff.goto(path);
+      await expect(staff.getByRole("heading", { level: 1, name: thread.player.name })).toBeVisible();
+      if (thread.player.contactId) {
+        await staff.getByRole("button", { name: "Conversation options" }).click();
+        await expect(staff.getByRole("menu", { name: "Conversation options" }).getByRole("menuitem")).toHaveText(["View profile"]);
+        await staff.keyboard.press("Escape");
+      } else await expect(staff.getByRole("button", { name: "Conversation options" })).toHaveCount(0);
+      const list = staff.getByRole("list", { name: `Messages with ${thread.player.name}` });
+      if (thread.messages.length) await expect(list.getByText(/^(Today|Yesterday|[A-Z][a-z]{2} \d{1,2}, \d{4})$/).first()).toBeVisible();
+      if (thread.messages.some(message => message.side === "staff")) await expect(list.getByText(/^(Sent|Seen\b)/)).toHaveCount(1);
+      const composer = staff.getByRole("textbox", { name: /^Reply to / });
+      await expect(composer).toBeInViewport();
+      for (const [width, height] of [[800, 900], [375, 800]]) {
+        await staff.setViewportSize({ width, height });
+        await expect(composer).toBeInViewport();
+      }
+      await expect(staff.getByRole("link", { name: "All conversations" })).toHaveCount(1);
+      await expect(staff.getByRole("link", { name: "All messages" })).toHaveCount(0);
     } finally { await close(); }
   });
 });

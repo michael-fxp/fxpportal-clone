@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { AnnouncementCard, Button, InboxList, MessageComposer, MessageThread, SearchField, ThreadList, TwoPaneEmpty, TwoPaneLayout } from "@fxp/design-system";
-import type { ThreadListItem } from "@fxp/design-system";
+import { ActionMenu, AnnouncementCard, Badge, Button, ChatHeader, ChatPane, DateDivider, InboxList, MessageComposer, MessageThread, ReadReceipt, SearchField, ThreadList, TwoPaneEmpty, TwoPaneLayout } from "@fxp/design-system";
+import type { ThreadEntry, ThreadListItem } from "@fxp/design-system";
 
 /** Portal issue #266: messaging between a player and the FXP team, and one-way announcements. */
 const meta = {
@@ -91,6 +91,74 @@ export const TwoPaneNothingOpen: Story = {
       <TwoPaneLayout active={false} list={<ThreadList items={threads.map(item => ({ ...item, current: false }))} />}>
         <TwoPaneEmpty title="No conversation open">Choose a player or a group from the list, or start one with New message.</TwoPaneEmpty>
       </TwoPaneLayout>
+    </div>
+  ),
+};
+
+/* ---------- Portal issue #420: the staff chat pane ---------- */
+
+const chat: ThreadEntry[] = [
+  { divider: "Dec 1, 2026", key: "2026-12-01", dateTime: "2026-12-01" },
+  { id: "c1", mine: false, sender: "Mateo Silva", body: "Hi coach, just registered on the portal. Where should I upload my match clips?", time: "16:15", dateTime: "2026-12-01T16:15:00Z" },
+  { id: "c2", mine: true, sender: "Sam Staff", body: "Welcome Mateo! You can upload them under Assets or share the links here.", time: "16:22", dateTime: "2026-12-01T16:22:00Z", showSender: true },
+  { divider: "Today", key: "2026-12-04", dateTime: "2026-12-04" },
+  { id: "c3", mine: false, sender: "Mateo Silva", body: "I just uploaded my match clips and updated my passport details.", time: "11:38", dateTime: "2026-12-04T11:38:00Z" },
+  { id: "c4", mine: true, sender: "You", body: "Got it, reviewing your clips and details now.", time: "11:40", dateTime: "2026-12-04T11:40:00Z", receipt: { seen: true, time: "11:42", dateTime: "2026-12-04T11:42:00Z" } },
+];
+
+/** The team's open conversation: the header with the menu, day lines, bubbles (the player's on the left, the team's on the right), the receipt and the pinned composer. */
+export const StaffChatPane: Story = {
+  name: "ChatPane (staff, issue #420)",
+  parameters: { layout: "fullscreen" },
+  render: function Render() {
+    const [value, setValue] = useState("");
+    return (
+      <div style={{ padding: 24, ["--ds-two-pane-offset" as string]: "120px" }}>
+        <TwoPaneLayout active list={<ThreadList items={threads} />} back={<a href="#list">All conversations</a>}>
+          <ChatPane label="Messages with Mateo Silva"
+            header={<ChatHeader name="Mateo Silva" meta="Left Winger · Portugal" actions={<ActionMenu label="Conversation options" items={[{ label: "View profile", icon: "user", onSelect: () => undefined }]} />} />}
+            footer={<><MessageComposer value={value} onChange={setValue} onSend={() => setValue("")} label="Reply to Mateo Silva" placeholder="Reply as the FXP team" />
+              <p className="ds-chat-pane__note">The player sees your replies as from the FXP team. Your name is kept for the team.</p></>}>
+            <MessageThread variant="chat" items={chat} label="Messages with Mateo Silva" />
+          </ChatPane>
+        </TwoPaneLayout>
+      </div>
+    );
+  },
+};
+
+/** A group in the team's chat pane: the group icon and member count; players' names over their bubbles; a deleted message keeps its row. */
+export const StaffGroupChat: Story = {
+  name: "ChatPane, group (issue #420)",
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <div style={{ padding: 24 }}>
+      <TwoPaneLayout active list={<ThreadList items={threads} />}>
+        <ChatPane label="Messages in January intake"
+          header={<ChatHeader name="January intake" icon="group" iconLabel="Group" meta={<>12 players + FXP team<Badge muted>Archived</Badge></>}
+            actions={<ActionMenu label="Conversation options" items={[{ label: "Members", icon: "group", onSelect: () => undefined }, { label: "Rename", icon: "edit", onSelect: () => undefined }, { label: "Restore", icon: "renew", onSelect: () => undefined }]} />} />}
+          footer={<p className="ds-chat-pane__note">This group is archived, so it is read only.</p>}>
+          <MessageThread variant="chat" label="Messages in January intake" onDelete={() => undefined} items={[
+            { divider: "Yesterday", key: "y" },
+            { id: "g1", mine: false, sender: "Ada Lima", body: "Is the trial in Malmö confirmed?", time: "09:10", dateTime: "2026-12-03T09:10:00Z", showSender: true, canDelete: true },
+            { id: "g2", mine: false, sender: "Bo Chen", body: "", time: "09:12", dateTime: "2026-12-03T09:12:00Z", showSender: true, deleted: true, canDelete: true },
+            { id: "g3", mine: true, sender: "Sam Staff", body: "Yes, details in your Opportunities tab.", time: "09:30", dateTime: "2026-12-03T09:30:00Z", showSender: true, canDelete: true },
+          ]} />
+        </ChatPane>
+      </TwoPaneLayout>
+    </div>
+  ),
+};
+
+/** The small pieces on their own. */
+export const ChatPieces: Story = {
+  name: "DateDivider and ReadReceipt (issue #420)",
+  render: () => (
+    <div className="story-stack" style={{ maxWidth: 420 }}>
+      <DateDivider label="Today" />
+      <DateDivider label="Dec 1, 2026" dateTime="2026-12-01" />
+      <ReadReceipt seen={false} />
+      <ReadReceipt seen time="11:45" dateTime="2026-12-04T11:45:00Z" />
     </div>
   ),
 };

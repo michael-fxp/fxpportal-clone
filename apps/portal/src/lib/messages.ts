@@ -74,6 +74,79 @@ export function messageTime(at: string, zone = "UTC"): string {
   } catch { return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(time)); }
 }
 
+/* ---------- Issue #420: the staff chat pane's times, day lines and read receipt ---------- */
+
+const formatIn = (zone: string, options: Intl.DateTimeFormatOptions, locale = "en-GB") => {
+  try { return new Intl.DateTimeFormat(locale, { timeZone: zone, ...options }); } catch { return new Intl.DateTimeFormat(locale, { timeZone: "UTC", ...options }); }
+};
+/** "10:02" in the zone: the clock time under a chat bubble (its day is on the day line above). "" for a bad time. */
+export function messageClock(at: string, zone = "UTC"): string {
+  const time = Date.parse(at);
+  return Number.isNaN(time) ? "" : formatIn(zone, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(time));
+}
+/** The day (YYYY-MM-DD) a moment falls on in the zone, or "" for a bad time. */
+export function dayIn(at: string | number, zone = "UTC"): string {
+  const time = typeof at === "number" ? at : Date.parse(at);
+  return Number.isNaN(time) ? "" : formatIn(zone, { year: "numeric", month: "2-digit", day: "2-digit" }, "en-CA").format(new Date(time));
+}
+/** A day line's label: "Today", "Yesterday", else "Dec 1, 2026". `day` and `today` are YYYY-MM-DD in the viewer's zone. */
+export function dayLabel(day: string, today: string): string {
+  if (day === today) return "Today";
+  const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  if (day === yesterday) return "Yesterday";
+  const time = Date.parse(`${day}T12:00:00Z`);
+  return Number.isNaN(time) ? day : new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }).format(new Date(time));
+}
+/** The thread with a day line before the first message of each day (in the viewer's zone). */
+export function withDayLines<T extends { dateTime: string }>(items: readonly T[], zone: string, now: number): (T | { divider: string; key: string; dateTime: string })[] {
+  const today = dayIn(now, zone), out: (T | { divider: string; key: string; dateTime: string })[] = [];
+  let last = "";
+  for (const item of items) {
+    const day = dayIn(item.dateTime, zone);
+    if (day && day !== last) out.push({ divider: dayLabel(day, today), key: day, dateTime: day });
+    if (day) last = day;
+    out.push(item);
+  }
+  return out;
+}
+/**
+ * The read receipt of a direct thread: under the newest team message only, "Seen" once the player's read time is at or after it, else "Sent". Null without a team message.
+ * Answers the id of that message and whether it was seen.
+ */
+export function readReceipt(messages: readonly { id: string; side: "player" | "staff"; createdAt: string }[], playerReadAt: string | null): { id: string; seen: boolean } | null {
+  const last = [...messages].reverse().find(message => message.side === "staff");
+  if (!last) return null;
+  const read = playerReadAt ? Date.parse(playerReadAt) : Number.NaN, sent = Date.parse(last.createdAt);
+  return { id: last.id, seen: !Number.isNaN(read) && !Number.isNaN(sent) && read >= sent };
+}
+
+/** "Seen 11:45" today, "Seen 3 Dec, 11:45" on an earlier day: the receipt's time in the viewer's zone. */
+export const seenTime = (at: string, zone: string, now: number) => (dayIn(at, zone) === dayIn(now, zone) ? messageClock(at, zone) : messageTime(at, zone));
+type ChatMessage = { id: string; side: "player" | "staff"; sender: string; body: string; createdAt: string; mine?: boolean };
+/**
+ * Issue #420: a direct thread in the team's chat pane: the player's messages on the left, the team's on the right with the name only on another staff member's message, the
+ * clock time under each (the day is on the day line), and the read receipt under the newest team message.
+ */
+export function staffChatItems(messages: readonly ChatMessage[], playerReadAt: string | null, zone: string, now: number) {
+  const receipt = readReceipt(messages, playerReadAt);
+  return withDayLines(messages.map(message => ({
+    id: message.id, mine: message.side === "staff", sender: message.sender, body: message.body, time: messageClock(message.createdAt, zone), dateTime: message.createdAt,
+    showSender: message.side === "staff" && !message.mine,
+    ...(receipt?.id === message.id ? { receipt: receipt.seen && playerReadAt ? { seen: true, time: seenTime(playerReadAt, zone, now), dateTime: playerReadAt } : { seen: false } } : {}),
+  })), zone, now);
+}
+
+/**
+ * Issue #420: a group in the team's chat pane: the players' messages on the left with their names, the team's on the right (the name only on another staff member's), the
+ * clock time under each and day lines. The team may delete any message; a deleted one keeps its row.
+ */
+export function staffGroupChatItems(messages: readonly (ChatMessage & { mine: boolean; deleted: boolean })[], zone: string, now: number) {
+  return withDayLines(messages.map(message => ({
+    id: message.id, mine: message.side === "staff", sender: message.sender, body: message.body, time: messageClock(message.createdAt, zone), dateTime: message.createdAt,
+    deleted: message.deleted, canDelete: true, showSender: !message.mine,
+  })), zone, now);
+}
+
 /* ---------- Issue #375: group chats and live messages (behind the messages_v2 switch) ---------- */
 
 /** The switch: portal_settings `messages_v2` = "on", or the env value MESSAGES_V2=on. Off: no socket, no groups, #266 as it was. */

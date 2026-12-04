@@ -15,26 +15,116 @@ import { cx } from "./utils";
  * Issue #375 (group chats): a thread item may be a tombstone (`deleted`: "Message deleted", no text), carry the gold team badge (`team`) and a Delete button (`canDelete` with
  * `onDelete`). `ConversationList` is the one mixed list of 1:1 threads and groups, each with its Phosphor icon; `MemberPicker` searches and picks players for a group;
  * `GroupMemberList` lists a group's members with mute and remove actions.
+ * Issue #420 (the staff chat pane): `ChatPane`, `ChatHeader`, `DateDivider`, `ReadReceipt` and `MessageThread`'s `chat` variant (bubbles, day lines, read receipts).
  * Issue #419 (the two-pane staff inbox): `TwoPaneLayout` puts the list beside the open conversation (one third and two thirds from 1024 px; one pane at a time below, with
  * a back link), and `ThreadList` is the list with an avatar, the name, the newest message, its time and an unread count per row.
  */
 export type ThreadItem = { id: string; mine: boolean; sender: string; body: string; time: string; dateTime: string; /** A deleted message: the row stays, the text is gone. */ deleted?: boolean;
-  /** The FXP team's message as a player sees it: a gold team badge by the sender. */ team?: boolean; /** Shows Delete (with `onDelete` on the thread). */ canDelete?: boolean };
+  /** The FXP team's message as a player sees it: a gold team badge by the sender. */ team?: boolean; /** Shows Delete (with `onDelete` on the thread). */ canDelete?: boolean;
+  /** Issue #420, `variant="chat"` only: show the sender's name over the bubble (else it is read to screen readers only). */ showSender?: boolean;
+  /** Issue #420, `variant="chat"` only: "Sent" or "Seen <time>" under the message. */ receipt?: ReadReceiptState };
+/** Issue #420: a day line between messages ("Today", "Yesterday", "Dec 1, 2026"). */
+export type ThreadDivider = { divider: string; key: string; dateTime?: string };
+export type ThreadEntry = ThreadItem | ThreadDivider;
+const isDivider = (entry: ThreadEntry): entry is ThreadDivider => "divider" in entry;
 
-export function MessageThread({ items, empty = "No messages yet.", label = "Messages", deletedLabel = "Message deleted", onDelete, className }: {
-  items: readonly ThreadItem[]; empty?: ReactNode; label?: string; deletedLabel?: string; /** Called with the message id when its Delete button is pressed. */ onDelete?: (id: string) => void; className?: string;
+/**
+ * The conversation, oldest first. `variant="default"` (the player's screens): every message with its sender and time over a bordered card, mine on the right.
+ * Issue #420, `variant="chat"` (the team's chat pane): bubbles, the other side's on the left in the subtle surface with a small avatar, mine on the right in the inverse
+ * colours; the sender's name only where `showSender`; the time and the read receipt under the bubble; day lines between days.
+ */
+export function MessageThread({ items, empty = "No messages yet.", label = "Messages", deletedLabel = "Message deleted", onDelete, variant = "default", className }: {
+  items: readonly ThreadEntry[]; empty?: ReactNode; label?: string; deletedLabel?: string; /** Called with the message id when its Delete button is pressed. */ onDelete?: (id: string) => void;
+  variant?: "default" | "chat"; className?: string;
 }) {
-  if (!items.length) return <p className={cx("ds-message-thread__empty", className)}>{empty}</p>;
+  if (!items.some(entry => !isDivider(entry))) return <p className={cx("ds-message-thread__empty", className)}>{empty}</p>;
+  const remove = (item: ThreadItem) => onDelete && item.canDelete && !item.deleted
+    ? <button type="button" className="ds-message__delete" onClick={() => onDelete(item.id)} aria-label={`Delete message from ${item.time}`}><Icon name="trash" size={14} /> Delete</button> : null;
+  if (variant === "chat") return (
+    <ol className={cx("ds-message-thread ds-message-thread--chat", className)} aria-label={label}>
+      {items.map(entry => isDivider(entry)
+        ? <li key={`divider-${entry.key}`} className="ds-message-thread__divider"><DateDivider label={entry.divider} dateTime={entry.dateTime} /></li>
+        : (
+          <li key={entry.id} className="ds-message ds-message--chat" data-side={entry.mine ? "mine" : "theirs"} data-deleted={entry.deleted || undefined}>
+            {entry.showSender
+              ? <p className="ds-message__from">{entry.sender}{entry.team && <> <span className="ds-message__team">Team</span></>}</p>
+              : <span className="sr-only">{entry.sender}: </span>}
+            <div className="ds-message__row">
+              {!entry.mine && <Avatar name={entry.sender} tone={toneOf(entry.sender)} size="sm" decorative className="ds-message__avatar" />}
+              {entry.deleted ? <p className="ds-message__bubble ds-message__bubble--deleted">{deletedLabel}</p> : <p className="ds-message__bubble">{entry.body}</p>}
+            </div>
+            <p className="ds-message__meta"><time dateTime={entry.dateTime}>{entry.time}</time>{entry.receipt && <ReadReceipt {...entry.receipt} />}{remove(entry)}</p>
+          </li>
+        ))}
+    </ol>
+  );
   return (
     <ol className={cx("ds-message-thread", className)} aria-label={label}>
-      {items.map(item => (
+      {items.map(item => isDivider(item)
+        ? <li key={`divider-${item.key}`} className="ds-message-thread__divider"><DateDivider label={item.divider} dateTime={item.dateTime} /></li>
+        : (
         <li key={item.id} className="ds-message" data-side={item.mine ? "mine" : "theirs"} data-deleted={item.deleted || undefined}>
           <p className="ds-message__meta"><span className="ds-message__sender">{item.sender}</span>{item.team && <> <span className="ds-message__team">Team</span></>} <time dateTime={item.dateTime}>{item.time}</time>
-            {onDelete && item.canDelete && !item.deleted && <> <button type="button" className="ds-message__delete" onClick={() => onDelete(item.id)} aria-label={`Delete message from ${item.time}`}><Icon name="trash" size={14} /> Delete</button></>}</p>
+            {onDelete && item.canDelete && !item.deleted && <> {remove(item)}</>}</p>
           {item.deleted ? <p className="ds-message__body ds-message__body--deleted">{deletedLabel}</p> : <p className="ds-message__body">{item.body}</p>}
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Issue #420: a day line in a thread: a rule each side of the label ("Today", "Yesterday", "Dec 1, 2026"). */
+export function DateDivider({ label, dateTime, className }: { label: ReactNode; /** The day, for example "2026-12-01". */ dateTime?: string; className?: string }) {
+  return (
+    <div className={cx("ds-date-divider", className)}>
+      <span className="ds-date-divider__label">{dateTime ? <time dateTime={dateTime}>{label}</time> : label}</span>
+    </div>
+  );
+}
+
+export type ReadReceiptState = { seen: boolean; /** When it was seen, as shown ("11:45 AM"). */ time?: string; dateTime?: string };
+/** Issue #420: under the newest message to the player: "Sent" (one tick) until they read it, then "Seen <time>" (two ticks). */
+export function ReadReceipt({ seen, time, dateTime, className }: ReadReceiptState & { className?: string }) {
+  return (
+    <span className={cx("ds-read-receipt", className)} data-seen={seen || undefined}>
+      <Icon name={seen ? "checks" : "check"} size={14} />
+      {seen ? <>Seen{time && <> {dateTime ? <time dateTime={dateTime}>{time}</time> : time}</>}</> : "Sent"}
+    </span>
+  );
+}
+
+/**
+ * Issue #420: the top of an open conversation: an avatar with the initials (or an icon, for a group), the name as the page heading, a line under it (for example the
+ * position and country, or the member count) and the actions on the right (for example an `ActionMenu`).
+ */
+export function ChatHeader({ name, meta, icon, iconLabel, actions, className }: {
+  name: string; meta?: ReactNode; /** An icon in place of the initials, with its label for screen readers. */ icon?: IconName; iconLabel?: string; actions?: ReactNode; className?: string;
+}) {
+  return (
+    <header className={cx("ds-chat-header", className)}>
+      {icon
+        ? <span className="ds-chat-header__icon"><Icon name={icon} size={20} aria-label={iconLabel} /></span>
+        : <Avatar name={name} tone={toneOf(name)} size="md" decorative className="ds-chat-header__avatar" />}
+      <div className="ds-chat-header__text">
+        <h1 className="ds-chat-header__name">{name}</h1>
+        {meta && <p className="ds-chat-header__meta">{meta}</p>}
+      </div>
+      {actions && <div className="ds-chat-header__actions">{actions}</div>}
+    </header>
+  );
+}
+
+/**
+ * Issue #420: an open conversation filling the two-pane layout's conversation pane: the header on top, the thread scrolling in the middle and the `footer` (the composer, or
+ * a notice) pinned at the bottom. The scrolling part takes keyboard focus, so it scrolls with the arrow keys too.
+ */
+export function ChatPane({ header, children, footer, label = "Messages", className }: { header: ReactNode; children: ReactNode; footer?: ReactNode; /** The scrolling part's name. */ label?: string; className?: string }) {
+  return (
+    <div className={cx("ds-chat-pane", className)}>
+      {header}
+      <div className="ds-chat-pane__body" role="region" aria-label={label} tabIndex={0}>{children}</div>
+      {footer && <div className="ds-chat-pane__footer">{footer}</div>}
+    </div>
   );
 }
 

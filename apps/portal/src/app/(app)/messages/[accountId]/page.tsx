@@ -11,13 +11,16 @@ import { can } from "@/lib/permissions";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Messages · FUTXPERFORM" };
 
-/** Issue #266: one player's thread for the team. Admins and staff; an unknown or non-player account is not found. Admins get a link to the player record. */
+/**
+ * Issue #266: one player's thread for the team. Admins and staff; an unknown or non-player account is not found. Admins get a link to the player record.
+ * Issue #420: the chat pane (header with the position and country, View profile in its menu, day lines, bubbles, the read receipt, the composer pinned at the bottom).
+ */
 export default async function MessageThreadPage({ params }: { params: Promise<{ accountId: string }> }) {
   const current = await session();
   // A player has only their own thread (/player/messages): another thread's address is not found for them, as the API answers.
   if (can(current?.user, "player.self")) notFound();
   if (!canUseInbox(current?.user)) redirect("/forbidden");
-  const database = await db(), thread = await staffThread(database, (await params).accountId);
+  const database = await db(), thread = await staffThread(database, (await params).accountId, current!.user.id);
   if (!thread) notFound();
   const playerHref = can(current!.user, "players.detail") && thread.player.contactId ? `/players/${encodeURIComponent(thread.player.contactId)}` : null;
   // Issue #375: with messages_v2 on, the thread is live.

@@ -3,11 +3,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/router";
 import {
-  Alert, AnnouncementCard, Badge, Button, buttonClass, ConfirmModal, ConversationList, Dropdown, FormField, GroupMemberList, Input, MemberPicker, MessageComposer, MessageThread, Modal, ModalFooter, PromptModal, useToast,
+  Alert, AnnouncementCard, Badge, Button, buttonClass, ChatHeader, ChatPane, ConfirmModal, ConversationList, Dropdown, FormField, GroupMemberList, Input, MemberPicker, MessageComposer, MessageThread, Modal,
+  ModalFooter, PromptModal, useToast,
 } from "@fxp/design-system";
-import type { ConversationItem, PickerPerson, ThreadItem } from "@fxp/design-system";
+import type { ActionMenuItem, ConversationItem, PickerPerson, ThreadItem } from "@fxp/design-system";
 import type { ChatEvent } from "@fxp/portal-chat/protocol";
-import { GROUP_MAX_MEMBERS, GROUP_NAME_MAX, MESSAGE_MAX, TEAM_NAME, messageTime, staffGroupHref } from "@/lib/messages";
+import { GROUP_MAX_MEMBERS, GROUP_NAME_MAX, MESSAGE_MAX, TEAM_NAME, messageTime, staffGroupChatItems, staffGroupHref } from "@/lib/messages";
 import { failureMessage } from "@/lib/http";
 import { windowLabel } from "@/lib/pathway";
 import { stageName } from "@/lib/player-stage";
@@ -16,7 +17,7 @@ import type { AudienceOptions, PlayerMessages, ThreadMessage } from "@/server/me
 import type { Candidate, ConversationRow, GroupMemberRow, GroupMessage, GroupThread } from "@/server/group-messages";
 import { useChatSocket } from "./chat-socket";
 import { useCrumbTitle } from "./crumb-title";
-import { OFFLINE, markRead, players, post, threadItems, useBottom, usePoll, useZone } from "./messages";
+import { ChatMenu, OFFLINE, markRead, players, post, threadItems, useBottom, useNow, usePoll, useZone } from "./messages";
 
 /**
  * Issue #375: the messaging screens with the messages_v2 switch on. One mixed list of 1:1 threads and groups for the team and for each player, the player's thread with the
@@ -180,32 +181,11 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
     if (ok) setThread(current => ({ ...current, messages: current.messages.map(message => message.id === messageId ? { ...message, body: "", deleted: true } : message) }));
   }
 
-  const end = useBottom(thread.messages.length), group = thread.group;
+  const end = useBottom(thread.messages.length), group = thread.group, now = useNow(thread);
   const listHref = side === "staff" ? "/messages" : "/player/messages";
-  return (
-    <div className="admin-grid ds-messages-page">
-      <div className="ds-messages-page__head">
-        <h1 className="ds-messages-page__title">{group.name}</h1>
-        <div className="ds-messages-page__links">
-          <Link href={listHref} className={buttonClass({ variant: "secondary", size: "small" })}>All messages</Link>
-          {side === "staff" && <Button size="small" variant="secondary" icon="group" onClick={() => { setDialogError(""); setDialog("members"); }}>Members</Button>}
-          {canManage && <Button size="small" variant="secondary" icon="edit" onClick={() => { setDialogError(""); setDialog("rename"); }}>Rename</Button>}
-          {canManage && <Button size="small" variant="secondary" icon="archive" onClick={() => { setDialogError(""); setDialog("archive"); }}>{group.archived ? "Restore" : "Archive"}</Button>}
-        </div>
-      </div>
-      <p className="ds-messages-page__hint">
-        {players(group.memberCount)} + {TEAM_NAME}{group.archived && <> · <Badge muted>Archived</Badge></>}
-        {side === "staff" ? " · Players see your messages as from the FXP team." : " · The FXP team reads every group. Phone numbers, emails and social media handles cannot be shared here."}
-      </p>
-      <MessageThread items={groupItems(thread.messages, side, zone)} label={`Messages in ${group.name}`} empty="No messages yet. Say hello below."
-        onDelete={gone || (side === "player" && group.archived) ? undefined : messageId => { setDialogError(""); setDialog({ delete: messageId }); }} />
-      <div ref={end} />
-      {gone ? <Alert tone="info">You are no longer in this group.</Alert>
-        : group.archived ? <Alert tone="info">This group is archived, so it is read only.</Alert>
-          : side === "player" && group.muted ? <Alert tone="info">You are muted in this group, so you can read but not post.</Alert>
-            : <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
-              label={`Message to ${group.name}`} placeholder={side === "staff" ? "Write to the group as the FXP team" : "Write to the group"} />}
-
+  const open = (next: "members" | "rename" | "archive") => () => { setDialogError(""); setDialog(next); };
+  const dialogs = (
+    <>
       {dialog && typeof dialog === "object" && (
         <ConfirmModal open title="Delete this message?" description="Everyone in the group will see “Message deleted” in its place. This cannot be undone." tone="danger" confirmLabel="Delete"
           busy={busy} error={dialogError} onConfirm={() => void removeMessage(dialog.delete)} onClose={() => setDialog(null)} />
@@ -223,6 +203,56 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
       {dialog === "members" && side === "staff" && (
         <MembersModal groupId={id} members={members} canManage={canManage} options={options} archived={group.archived} onChanged={() => void load()} onClose={() => setDialog(null)} />
       )}
+    </>
+  );
+  const onDelete = gone || (side === "player" && group.archived) ? undefined : (messageId: string) => { setDialogError(""); setDialog({ delete: messageId }); };
+
+  // Issue #420: the team's chat pane: the header with the member count and the group's actions in its menu (Members for the team; Rename and Archive or Restore for admins).
+  if (side === "staff") {
+    const menu: ActionMenuItem[] = [
+      { label: "Members", icon: "group", onSelect: open("members") },
+      ...(canManage ? [{ label: "Rename", icon: "edit" as const, onSelect: open("rename") }, { label: group.archived ? "Restore" : "Archive", icon: group.archived ? "renew" as const : "archive" as const, onSelect: open("archive") }] : []),
+    ];
+    return (
+      <>
+        <ChatPane label={`Messages in ${group.name}`}
+          header={<ChatHeader name={group.name} icon="group" iconLabel="Group" meta={<>{players(group.memberCount)} + {TEAM_NAME}{group.archived && <Badge muted>Archived</Badge>}</>} actions={<ChatMenu items={menu} />} />}
+          footer={gone ? <Alert tone="info">You are no longer in this group.</Alert>
+            : group.archived ? <Alert tone="info">This group is archived, so it is read only.</Alert>
+              : <>
+                  <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
+                    label={`Message to ${group.name}`} placeholder="Write to the group as the FXP team" />
+                  <p className="ds-chat-pane__note">Players see your messages as from the FXP team.</p>
+                </>}>
+          <MessageThread variant="chat" items={staffGroupChatItems(thread.messages, zone, now)} label={`Messages in ${group.name}`} empty="No messages yet. Say hello below." onDelete={onDelete} />
+          <div ref={end} />
+        </ChatPane>
+        {dialogs}
+      </>
+    );
+  }
+  return (
+    <div className="admin-grid ds-messages-page">
+      <div className="ds-messages-page__head">
+        <h1 className="ds-messages-page__title">{group.name}</h1>
+        <div className="ds-messages-page__links">
+          <Link href={listHref} className={buttonClass({ variant: "secondary", size: "small" })}>All messages</Link>
+        </div>
+      </div>
+      <p className="ds-messages-page__hint">
+        {players(group.memberCount)} + {TEAM_NAME}{group.archived && <> · <Badge muted>Archived</Badge></>}
+        {" · The FXP team reads every group. Phone numbers, emails and social media handles cannot be shared here."}
+      </p>
+      <MessageThread items={groupItems(thread.messages, side, zone)} label={`Messages in ${group.name}`} empty="No messages yet. Say hello below."
+        onDelete={onDelete} />
+      <div ref={end} />
+      {gone ? <Alert tone="info">You are no longer in this group.</Alert>
+        : group.archived ? <Alert tone="info">This group is archived, so it is read only.</Alert>
+          : group.muted ? <Alert tone="info">You are muted in this group, so you can read but not post.</Alert>
+            : <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
+              label={`Message to ${group.name}`} placeholder="Write to the group" />}
+
+      {dialogs}
     </div>
   );
 }

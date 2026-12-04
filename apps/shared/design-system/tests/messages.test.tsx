@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AnnouncementCard, InboxList, MessageComposer, MessageThread } from "../src/components/messages";
+import { AnnouncementCard, ChatHeader, ChatPane, DateDivider, InboxList, MessageComposer, MessageThread, ReadReceipt } from "../src/components/messages";
 import { PlayerTabBar } from "../src/components/player-shell";
 
 test("the thread lists messages oldest first, mine on the right side, each with sender and time; empty shows the empty line", () => {
@@ -150,4 +150,58 @@ test("the member picker can open one conversation: its result button takes anoth
   const html = renderToStaticMarkup(createElement(MemberPicker, { query: "ma", onQuery: () => undefined, onPick: () => undefined, onUnpick: () => undefined, picked: [], results: [{ id: "a", name: "Maya", detail: "maya@example.test" }], pickLabel: "Message", pickIcon: "messages" }));
   assert.match(html, />Message<\/button>/);
   assert.doesNotMatch(html, />Add<\/button>/);
+});
+
+/* ---------- Portal issue #420: the staff chat pane ---------- */
+
+test("issue #420: the chat thread has day lines, the other side's bubbles on the left with an avatar, mine on the right, and the name only where asked", () => {
+  const html = renderToStaticMarkup(createElement(MessageThread, { variant: "chat", label: "Messages with Ada", items: [
+    { divider: "Yesterday", key: "2026-12-03", dateTime: "2026-12-03" },
+    { id: "1", mine: false, sender: "Ada Player", body: "Hi <coach>", time: "18:05", dateTime: "2026-12-03T18:05:00Z" },
+    { divider: "Today", key: "2026-12-04", dateTime: "2026-12-04" },
+    { id: "2", mine: true, sender: "Sam Staff", body: "Got it", time: "11:40", dateTime: "2026-12-04T11:40:00Z", showSender: true },
+    { id: "3", mine: true, sender: "Me", body: "On it", time: "11:45", dateTime: "2026-12-04T11:45:00Z", receipt: { seen: false } },
+  ] }));
+  assert.match(html, /^<ol class="ds-message-thread ds-message-thread--chat" aria-label="Messages with Ada"><li class="ds-message-thread__divider"><div class="ds-date-divider"><span class="ds-date-divider__label"><time dateTime="2026-12-03">Yesterday<\/time><\/span><\/div><\/li>/);
+  assert.match(html, /<li class="ds-message ds-message--chat" data-side="theirs"><span class="sr-only">Ada Player: <\/span><div class="ds-message__row"><span class="ds-avatar ds-avatar--sm ds-message__avatar"[^>]*aria-hidden="true">AP<\/span><p class="ds-message__bubble">Hi &lt;coach&gt;<\/p><\/div>/, "the body is text, with a decorative avatar");
+  assert.match(html, /data-side="mine"><p class="ds-message__from">Sam Staff<\/p><div class="ds-message__row"><p class="ds-message__bubble">Got it<\/p><\/div>/, "another staff member's name over the bubble, no avatar on mine");
+  assert.match(html, /<span class="sr-only">Me: <\/span>/, "my own name is for screen readers only");
+  assert.match(html, /<p class="ds-message__meta"><time dateTime="2026-12-04T11:45:00Z">11:45<\/time><span class="ds-read-receipt">.*Sent<\/span><\/p>/);
+  assert.equal(html.match(/ds-read-receipt/g)?.length, 1, "only the item given a receipt has one");
+  assert.equal(renderToStaticMarkup(createElement(MessageThread, { variant: "chat", items: [{ divider: "Today", key: "d" }], empty: "Say hello" })), '<p class="ds-message-thread__empty">Say hello</p>', "day lines alone are empty");
+});
+
+test("issue #420: a deleted chat message keeps its row; Delete shows for the allowed ones", () => {
+  const html = renderToStaticMarkup(createElement(MessageThread, { variant: "chat", onDelete: () => undefined, items: [
+    { id: "1", mine: false, sender: "Ada", body: "", time: "10:00", dateTime: "t1", deleted: true, canDelete: true, showSender: true },
+    { id: "2", mine: false, sender: "Bo", body: "Hello", time: "10:01", dateTime: "t2", canDelete: true, showSender: true },
+  ] }));
+  assert.match(html, /data-deleted="true"><p class="ds-message__from">Ada<\/p><div class="ds-message__row">.*<p class="ds-message__bubble ds-message__bubble--deleted">Message deleted<\/p>/);
+  assert.equal(html.match(/ds-message__delete/g)?.length, 1, "no Delete on a deleted message");
+  assert.match(html, /aria-label="Delete message from 10:01"/);
+});
+
+test("issue #420: the default (player) thread keeps its markup", () => {
+  const html = renderToStaticMarkup(createElement(MessageThread, { items: [{ id: "1", mine: true, sender: "You", body: "Hi", time: "10:02", dateTime: "d", showSender: true, receipt: { seen: true, time: "10:03" } }] }));
+  assert.equal(html, '<ol class="ds-message-thread" aria-label="Messages"><li class="ds-message" data-side="mine"><p class="ds-message__meta"><span class="ds-message__sender">You</span> <time dateTime="d">10:02</time></p><p class="ds-message__body">Hi</p></li></ol>');
+});
+
+test("issue #420: the read receipt says Sent (one tick) or Seen with the time (two ticks)", () => {
+  const sent = renderToStaticMarkup(createElement(ReadReceipt, { seen: false }));
+  assert.match(sent, /^<span class="ds-read-receipt"><svg[^>]*aria-hidden="true"[\s\S]*<\/svg>Sent<\/span>$/);
+  const seen = renderToStaticMarkup(createElement(ReadReceipt, { seen: true, time: "11:45", dateTime: "2026-12-04T11:45:00Z" }));
+  assert.match(seen, /^<span class="ds-read-receipt" data-seen="true"><svg[\s\S]*<\/svg>Seen <time dateTime="2026-12-04T11:45:00Z">11:45<\/time><\/span>$/);
+  assert.notEqual(sent.match(/<path[^>]*d="([^"]+)"/)?.[1], seen.match(/<path[^>]*d="([^"]+)"/)?.[1], "a different tick icon");
+});
+
+test("issue #420: the day line, the chat header and the pane", () => {
+  assert.equal(renderToStaticMarkup(createElement(DateDivider, { label: "Today" })), '<div class="ds-date-divider"><span class="ds-date-divider__label">Today</span></div>');
+  const person = renderToStaticMarkup(createElement(ChatHeader, { name: "Ada Player", meta: "Left Wing · Portugal", actions: createElement("button", { type: "button" }, "More") }));
+  assert.match(person, /^<header class="ds-chat-header"><span class="ds-avatar ds-avatar--md ds-chat-header__avatar"[^>]*aria-hidden="true">AP<\/span><div class="ds-chat-header__text"><h1 class="ds-chat-header__name">Ada Player<\/h1><p class="ds-chat-header__meta">Left Wing · Portugal<\/p><\/div><div class="ds-chat-header__actions"><button type="button">More<\/button><\/div><\/header>$/);
+  const group = renderToStaticMarkup(createElement(ChatHeader, { name: "January intake", icon: "group", iconLabel: "Group" }));
+  assert.match(group, /<span class="ds-chat-header__icon"><svg[^>]*aria-label="Group"/);
+  assert.doesNotMatch(group, /ds-chat-header__meta|ds-chat-header__actions|ds-avatar/, "no line and no actions when not given");
+  const pane = renderToStaticMarkup(createElement(ChatPane, { header: createElement("header", null, "H"), footer: "F", label: "Messages with Ada" }, "Thread"));
+  assert.equal(pane, '<div class="ds-chat-pane"><header>H</header><div class="ds-chat-pane__body" role="region" aria-label="Messages with Ada" tabindex="0">Thread</div><div class="ds-chat-pane__footer">F</div></div>');
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ChatPane, { header: null }, "x")), /ds-chat-pane__footer/);
 });

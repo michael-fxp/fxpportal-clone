@@ -2,11 +2,12 @@
 import { createContext, useContext, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
+import type { IconName } from "./icons";
 import { cx } from "./internal";
 import { keepMovedFocus, tabOutOf } from "./focus";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
-export type ActionMenuItem = { label: string; onSelect: () => void; tone?: "danger"; disabled?: boolean };
+export type ActionMenuItem = { label: string; onSelect: () => void; tone?: "danger"; disabled?: boolean; /** Issue #420: a Phosphor icon before the label. */ icon?: IconName };
 /** A line between two groups of items. */
 export type ActionMenuDivider = { divider: true };
 export type ActionMenuEntry = ActionMenuItem | ActionMenuDivider;
@@ -21,7 +22,7 @@ export function ActionMenuList({ items, onSelect }: { items: readonly ActionMenu
     if ("divider" in entry) return inMenu
       ? <DropdownMenuSeparator key={`divider-${index}`} className="ds-action-menu__divider" />
       : <div key={`divider-${index}`} className="ds-action-menu__divider" role="separator" />;
-    const button = <button key={entry.label} type="button" role="menuitem" className={entry.tone === "danger" ? "is-danger" : undefined} disabled={entry.disabled} onClick={inMenu ? undefined : () => onSelect(entry)}>{entry.label}</button>;
+    const button = <button key={entry.label} type="button" role="menuitem" className={entry.tone === "danger" ? "is-danger" : undefined} disabled={entry.disabled} onClick={inMenu ? undefined : () => onSelect(entry)}>{entry.icon ? <><Icon name={entry.icon} size={18} className="ds-action-menu__icon" />{entry.label}</> : entry.label}</button>;
     return inMenu ? <DropdownMenuItem key={entry.label} asChild disabled={entry.disabled} onSelect={() => onSelect(entry)}>{button}</DropdownMenuItem> : button;
   });
 }
