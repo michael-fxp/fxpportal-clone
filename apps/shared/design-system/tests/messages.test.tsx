@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AnnouncementCard, InboxList, MessageComposer, MessageThread } from "../src/components/messages";
+import { AnnouncementCard, ChatHeader, ChatPane, DateDivider, InboxList, MessageComposer, MessageThread, ReadReceipt } from "../src/components/messages";
 import { PlayerTabBar } from "../src/components/player-shell";
 
 test("the thread lists messages oldest first, mine on the right side, each with sender and time; empty shows the empty line", () => {
@@ -105,4 +105,103 @@ test("the member list offers Mute or Unmute and Remove only with their handlers"
   assert.match(html, />Unmute<\/button>/); assert.match(html, />Mute<\/button>/);
   assert.equal((html.match(/>Remove<\/button>/g) ?? []).length, 2);
   assert.doesNotMatch(renderToStaticMarkup(createElement(GroupMemberList, { members })), /<button/);
+});
+
+// Issue #419: the two-pane staff inbox.
+import { ThreadList, TwoPaneEmpty, TwoPaneLayout } from "../src/components/messages";
+import { readFileSync } from "node:fs";
+
+test("the two-pane layout labels the list and the conversation, marks an open conversation and carries the back link", () => {
+  const open = renderToStaticMarkup(createElement(TwoPaneLayout, { list: createElement("p", null, "List"), active: true, back: createElement("a", { href: "/messages" }, "All conversations") }, createElement("p", null, "Chat")));
+  assert.equal(open, '<div class="ds-two-pane" data-active="true"><aside class="ds-two-pane__list" aria-label="Conversations"><p>List</p></aside><section class="ds-two-pane__main" aria-label="Conversation"><div class="ds-two-pane__back"><a href="/messages">All conversations</a></div><p>Chat</p></section></div>');
+  const none = renderToStaticMarkup(createElement(TwoPaneLayout, { list: "L", active: false, listLabel: "Threads", mainLabel: "Thread" }, "C"));
+  assert.equal(none, '<div class="ds-two-pane"><aside class="ds-two-pane__list" aria-label="Threads">L</aside><section class="ds-two-pane__main" aria-label="Thread">C</section></div>', "nothing open, no back link");
+  assert.match(renderToStaticMarkup(createElement(TwoPaneEmpty, { title: "No conversation open" }, "Choose one.")), /^<div class="ds-two-pane__empty"><span class="ds-two-pane__empty-icon"><svg[^>]*aria-hidden="true"[\s\S]*<p class="ds-two-pane__empty-title">No conversation open<\/p><p class="ds-two-pane__empty-text">Choose one.<\/p><\/div>$/);
+});
+
+test("the two panes split one third and two thirds from 1024 px and show one at a time below, with theme tokens only", () => {
+  const css = readFileSync(new URL("../src/styles/messages.css", import.meta.url), "utf8"), part = css.slice(css.indexOf(".ds-two-pane{"));
+  assert.match(part, /\.ds-two-pane\[data-active\] \.ds-two-pane__list,\.ds-two-pane:not\(\[data-active\]\) \.ds-two-pane__main\{display:none\}/);
+  assert.match(part, /@media \(min-width:1024px\)\{\n  \.ds-two-pane\{grid-template-columns:minmax\(0,1fr\) minmax\(0,2fr\);/);
+  assert.match(part, /\.ds-two-pane__back\{display:none\}/, "no back link while the list is in view");
+  assert.doesNotMatch(part, /#[0-9a-f]{3,8}\b/i, "no hex colours: light and dark come from the theme");
+});
+
+test("a thread list row has an avatar (initials, or an icon with its label), the name, the newest message, the time and the unread count", () => {
+  const html = renderToStaticMarkup(createElement(ThreadList, { items: [
+    { key: "a", name: "Mateo Silva", preview: "Got it", time: "11:42", dateTime: "2026-12-04T11:42:00Z", unreadCount: 3, href: "/messages/a", current: true },
+    { key: "g", name: "January intake", preview: "Maya: hi", time: "3 Dec", dateTime: "2026-12-03", unreadCount: 120, href: "/messages/groups/g", icon: "group", iconLabel: "Group" },
+    { key: "o", name: "Old squad", preview: "", time: "1 Dec", dateTime: "2026-12-01", unreadCount: 0, href: "/messages/groups/o", icon: "group", iconLabel: "Group", archived: true, meta: "Archived" },
+  ] }));
+  assert.match(html, /^<ul class="ds-thread-list" aria-label="Conversations"><li data-unread="true"><a href="\/messages\/a" class="ds-thread-list__link" aria-current="page"><span class="ds-avatar ds-avatar--md ds-thread-list__avatar" data-tone="[1-4]" aria-hidden="true">MS<\/span>/);
+  assert.match(html, /<span class="ds-thread-list__name">Mateo Silva<\/span><time class="ds-thread-list__time" dateTime="2026-12-04T11:42:00Z">11:42<\/time>/);
+  assert.match(html, /<span class="ds-thread-list__preview">Got it<\/span><span class="ds-thread-list__count">3<span class="sr-only"> unread<\/span><\/span>/);
+  assert.match(html, /<span class="ds-thread-list__icon"><svg[^>]*aria-label="Group"/);
+  assert.match(html, />99\+<span class="sr-only"> unread<\/span>/, "above 99 shows 99+");
+  assert.match(html, /<li data-archived="true"><a href="\/messages\/groups\/o" class="ds-thread-list__link">/, "no count and no unread mark at 0");
+  assert.match(html, /<span class="ds-thread-list__meta">Archived<\/span>/);
+  assert.equal((html.match(/ds-thread-list__count/g) ?? []).length, 2);
+  const same = (name: string) => renderToStaticMarkup(createElement(ThreadList, { items: [{ key: "x", name, preview: "", time: "", dateTime: "", unreadCount: 0, href: "#" }] })).match(/data-tone="(\d)"/)![1];
+  assert.equal(same("Kofi Mensah"), same("Kofi Mensah"), "a person keeps their avatar tone");
+  assert.equal(renderToStaticMarkup(createElement(ThreadList, { items: [], empty: "No conversation matches." })), '<p class="ds-thread-list__empty">No conversation matches.</p>');
+});
+
+test("the member picker can open one conversation: its result button takes another label and icon; Add stays the default", () => {
+  const html = renderToStaticMarkup(createElement(MemberPicker, { query: "ma", onQuery: () => undefined, onPick: () => undefined, onUnpick: () => undefined, picked: [], results: [{ id: "a", name: "Maya", detail: "maya@example.test" }], pickLabel: "Message", pickIcon: "messages" }));
+  assert.match(html, />Message<\/button>/);
+  assert.doesNotMatch(html, />Add<\/button>/);
+});
+
+/* ---------- Portal issue #420: the staff chat pane ---------- */
+
+test("issue #420: the chat thread has day lines, the other side's bubbles on the left with an avatar, mine on the right, and the name only where asked", () => {
+  const html = renderToStaticMarkup(createElement(MessageThread, { variant: "chat", label: "Messages with Ada", items: [
+    { divider: "Yesterday", key: "2026-12-03", dateTime: "2026-12-03" },
+    { id: "1", mine: false, sender: "Ada Player", body: "Hi <coach>", time: "18:05", dateTime: "2026-12-03T18:05:00Z" },
+    { divider: "Today", key: "2026-12-04", dateTime: "2026-12-04" },
+    { id: "2", mine: true, sender: "Sam Staff", body: "Got it", time: "11:40", dateTime: "2026-12-04T11:40:00Z", showSender: true },
+    { id: "3", mine: true, sender: "Me", body: "On it", time: "11:45", dateTime: "2026-12-04T11:45:00Z", receipt: { seen: false } },
+  ] }));
+  assert.match(html, /^<ol class="ds-message-thread ds-message-thread--chat" aria-label="Messages with Ada"><li class="ds-message-thread__divider"><div class="ds-date-divider"><span class="ds-date-divider__label"><time dateTime="2026-12-03">Yesterday<\/time><\/span><\/div><\/li>/);
+  assert.match(html, /<li class="ds-message ds-message--chat" data-side="theirs"><span class="sr-only">Ada Player: <\/span><div class="ds-message__row"><span class="ds-avatar ds-avatar--sm ds-message__avatar"[^>]*aria-hidden="true">AP<\/span><p class="ds-message__bubble">Hi &lt;coach&gt;<\/p><\/div>/, "the body is text, with a decorative avatar");
+  assert.match(html, /data-side="mine"><p class="ds-message__from">Sam Staff<\/p><div class="ds-message__row"><p class="ds-message__bubble">Got it<\/p><\/div>/, "another staff member's name over the bubble, no avatar on mine");
+  assert.match(html, /<span class="sr-only">Me: <\/span>/, "my own name is for screen readers only");
+  assert.match(html, /<p class="ds-message__meta"><time dateTime="2026-12-04T11:45:00Z">11:45<\/time><span class="ds-read-receipt">.*Sent<\/span><\/p>/);
+  assert.equal(html.match(/ds-read-receipt/g)?.length, 1, "only the item given a receipt has one");
+  assert.equal(renderToStaticMarkup(createElement(MessageThread, { variant: "chat", items: [{ divider: "Today", key: "d" }], empty: "Say hello" })), '<p class="ds-message-thread__empty">Say hello</p>', "day lines alone are empty");
+});
+
+test("issue #420: a deleted chat message keeps its row; Delete shows for the allowed ones", () => {
+  const html = renderToStaticMarkup(createElement(MessageThread, { variant: "chat", onDelete: () => undefined, items: [
+    { id: "1", mine: false, sender: "Ada", body: "", time: "10:00", dateTime: "t1", deleted: true, canDelete: true, showSender: true },
+    { id: "2", mine: false, sender: "Bo", body: "Hello", time: "10:01", dateTime: "t2", canDelete: true, showSender: true },
+  ] }));
+  assert.match(html, /data-deleted="true"><p class="ds-message__from">Ada<\/p><div class="ds-message__row">.*<p class="ds-message__bubble ds-message__bubble--deleted">Message deleted<\/p>/);
+  assert.equal(html.match(/ds-message__delete/g)?.length, 1, "no Delete on a deleted message");
+  assert.match(html, /aria-label="Delete message from 10:01"/);
+});
+
+test("issue #420: the default (player) thread keeps its markup", () => {
+  const html = renderToStaticMarkup(createElement(MessageThread, { items: [{ id: "1", mine: true, sender: "You", body: "Hi", time: "10:02", dateTime: "d", showSender: true, receipt: { seen: true, time: "10:03" } }] }));
+  assert.equal(html, '<ol class="ds-message-thread" aria-label="Messages"><li class="ds-message" data-side="mine"><p class="ds-message__meta"><span class="ds-message__sender">You</span> <time dateTime="d">10:02</time></p><p class="ds-message__body">Hi</p></li></ol>');
+});
+
+test("issue #420: the read receipt says Sent (one tick) or Seen with the time (two ticks)", () => {
+  const sent = renderToStaticMarkup(createElement(ReadReceipt, { seen: false }));
+  assert.match(sent, /^<span class="ds-read-receipt"><svg[^>]*aria-hidden="true"[\s\S]*<\/svg>Sent<\/span>$/);
+  const seen = renderToStaticMarkup(createElement(ReadReceipt, { seen: true, time: "11:45", dateTime: "2026-12-04T11:45:00Z" }));
+  assert.match(seen, /^<span class="ds-read-receipt" data-seen="true"><svg[\s\S]*<\/svg>Seen <time dateTime="2026-12-04T11:45:00Z">11:45<\/time><\/span>$/);
+  assert.notEqual(sent.match(/<path[^>]*d="([^"]+)"/)?.[1], seen.match(/<path[^>]*d="([^"]+)"/)?.[1], "a different tick icon");
+});
+
+test("issue #420: the day line, the chat header and the pane", () => {
+  assert.equal(renderToStaticMarkup(createElement(DateDivider, { label: "Today" })), '<div class="ds-date-divider"><span class="ds-date-divider__label">Today</span></div>');
+  const person = renderToStaticMarkup(createElement(ChatHeader, { name: "Ada Player", meta: "Left Wing · Portugal", actions: createElement("button", { type: "button" }, "More") }));
+  assert.match(person, /^<header class="ds-chat-header"><span class="ds-avatar ds-avatar--md ds-chat-header__avatar"[^>]*aria-hidden="true">AP<\/span><div class="ds-chat-header__text"><h1 class="ds-chat-header__name">Ada Player<\/h1><p class="ds-chat-header__meta">Left Wing · Portugal<\/p><\/div><div class="ds-chat-header__actions"><button type="button">More<\/button><\/div><\/header>$/);
+  const group = renderToStaticMarkup(createElement(ChatHeader, { name: "January intake", icon: "group", iconLabel: "Group" }));
+  assert.match(group, /<span class="ds-chat-header__icon"><svg[^>]*aria-label="Group"/);
+  assert.doesNotMatch(group, /ds-chat-header__meta|ds-chat-header__actions|ds-avatar/, "no line and no actions when not given");
+  const pane = renderToStaticMarkup(createElement(ChatPane, { header: createElement("header", null, "H"), footer: "F", label: "Messages with Ada" }, "Thread"));
+  assert.equal(pane, '<div class="ds-chat-pane"><header>H</header><div class="ds-chat-pane__body" role="region" aria-label="Messages with Ada" tabindex="0">Thread</div><div class="ds-chat-pane__footer">F</div></div>');
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ChatPane, { header: null }, "x")), /ds-chat-pane__footer/);
 });

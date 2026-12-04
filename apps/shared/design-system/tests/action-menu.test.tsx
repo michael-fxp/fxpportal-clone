@@ -31,3 +31,9 @@ test("the closed menu shows only its trigger", () => {
   assert.match(html, /aria-label="Actions for Ada"[^>]*aria-expanded="false"/);
   assert.doesNotMatch(html, /role="menu"|separator/);
 });
+
+test("issue #420: an item with an icon shows the Phosphor icon before its label; one without keeps the plain label", () => {
+  const html = list([{ label: "View profile", onSelect: noop, icon: "user" }, { label: "Plain", onSelect: noop }]);
+  assert.match(html, /^<button type="button" role="menuitem"><svg[^>]*class="ds-action-menu__icon"[^>]*aria-hidden="true"[\s\S]*?<\/svg>View profile<\/button>/);
+  assert.match(html, /<button type="button" role="menuitem">Plain<\/button>$/);
+});

@@ -440,3 +440,5 @@
 .payment-tasks{list-style:none;margin:0;padding:0}
 /* Issue #371: Onboard Player is one centred column, as in the owner's mockup. */
 .onboarding-page{width:100%;max-width:960px;margin-inline:auto}
+/* Issue #419: the staff Messages page's list pane head (title, New message, New group), the archived filter link and the pane height under the top bar. */
+.ds-two-pane{--ds-two-pane-offset:150px}.staff-inbox__head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2)}.staff-inbox__title{margin:0;font-size:20px;font-weight:700;color:var(--ink)}.staff-inbox__actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}.staff-inbox__filter{display:inline-flex;align-items:center;gap:var(--space-1);justify-self:start;min-height:32px;color:var(--text-secondary);font-size:13px;font-weight:600;text-decoration:none}.staff-inbox__filter:hover{color:var(--ink)}.staff-inbox__filter:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}.staff-inbox__hint{margin:0;font-size:13px;color:var(--muted)}

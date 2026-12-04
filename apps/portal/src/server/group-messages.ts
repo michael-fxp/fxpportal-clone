@@ -3,6 +3,7 @@ import {
   groupNoticeTitle, isPlayer, messageText, parseAudience, playerGroupHref, senderLabel, staffGroupHref,
 } from "@/lib/messages";
 import type { Viewer } from "@/lib/messages";
+import { directConversation } from "@/lib/inbox-rows";
 import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import type { Mail } from "@/lib/approval-notice";
 import { ACCOUNT_ID, STAFF_INBOX, dmConversation, groupConversation, isConversation, playerInbox } from "@fxp/portal-chat/protocol";
@@ -105,10 +106,11 @@ export async function groupMembers(database: D1Database, groupId: string): Promi
 }
 
 /** One row of the mixed list: a 1:1 thread or a group. Sorted unread first, then newest first. */
-export type ConversationRow = { key: string; kind: "direct" | "group"; id: string; name: string; preview: string; lastAt: string; unread: boolean; memberCount?: number; archived?: boolean; href: string };
+export type ConversationRow = { key: string; kind: "direct" | "group"; id: string; name: string; preview: string; lastAt: string; unread: boolean;
+  /** Issue #419: the unread messages (for the team: the players' messages since the team last read it). */ unreadCount: number; memberCount?: number; archived?: boolean; href: string };
 const cut = (text: string) => { const flat = text.replace(/\s+/g, " ").trim(); return flat.length > 120 ? `${flat.slice(0, 119)}…` : flat; };
 const sortRows = (rows: ConversationRow[]) => rows.sort((a, b) => Number(b.unread) - Number(a.unread) || b.lastAt.localeCompare(a.lastAt));
-type GroupListRow = { id: string; name: string; created_at: string; archived_at: string | null; last_message_at: string | null; member_count: number; unread: number;
+type GroupListRow = { id: string; name: string; created_at: string; archived_at: string | null; last_message_at: string | null; member_count: number; unread: number; unread_count?: number;
   last_side: "player" | "staff" | null; last_sender: string | null; last_staff_name: string | null; last_player_name: string | null; last_body: string | null; last_deleted: string | null };
 const LAST = (field: string) => `(SELECT ${field} FROM group_messages gm LEFT JOIN account la ON la.id = gm.sender_account_id WHERE gm.group_id = g.id ORDER BY gm.created_at DESC, gm.rowid DESC LIMIT 1)`;
 const LAST_FIELDS = `${LAST("gm.sender_side")} AS last_side, ${LAST("gm.sender_account_id")} AS last_sender, ${LAST("gm.sender_name")} AS last_staff_name, ${LAST("la.name")} AS last_player_name,
@@ -124,13 +126,14 @@ export async function staffConversations(database: D1Database, viewer: GroupView
   const [threads, groups] = await Promise.all([
     archived ? Promise.resolve([]) : inbox(database),
     database.prepare(`SELECT g.id, g.name, g.created_at, g.archived_at, g.last_message_at, (SELECT COUNT(*) FROM message_group_members m WHERE m.group_id = g.id) AS member_count,
-      (g.last_player_message_at IS NOT NULL AND g.last_player_message_at > COALESCE(g.staff_read_at, '')) AS unread, ${LAST_FIELDS}
+      (g.last_player_message_at IS NOT NULL AND g.last_player_message_at > COALESCE(g.staff_read_at, '')) AS unread,
+      (SELECT COUNT(*) FROM group_messages gm WHERE gm.group_id = g.id AND gm.sender_side = 'player' AND gm.created_at > COALESCE(g.staff_read_at, '')) AS unread_count, ${LAST_FIELDS}
       FROM message_groups g WHERE g.archived_at IS ${archived ? "NOT NULL" : "NULL"} ORDER BY COALESCE(g.last_message_at, g.created_at) DESC LIMIT 200`).all<GroupListRow>().then(result => result.results),
   ]);
   return sortRows([
-    ...threads.map(row => ({ key: `dm:${row.accountId}`, kind: "direct" as const, id: row.accountId, name: row.name, preview: `${row.lastSide === "staff" ? "FXP team: " : ""}${row.preview}`, lastAt: row.lastAt, unread: row.unread, href: `/messages/${encodeURIComponent(row.accountId)}` })),
+    ...threads.map(directConversation),
     ...groups.map(row => ({ key: `group:${row.id}`, kind: "group" as const, id: row.id, name: row.name, preview: groupPreview(viewer, row), lastAt: row.last_message_at ?? row.created_at, unread: !!row.unread,
-      memberCount: row.member_count, archived: !!row.archived_at, href: staffGroupHref(row.id) })),
+      unreadCount: row.unread ? Math.max(1, row.unread_count ?? 0) : 0, memberCount: row.member_count, archived: !!row.archived_at, href: staffGroupHref(row.id) })),
   ]);
 }
 
@@ -146,10 +149,10 @@ export async function playerConversations(database: D1Database, viewer: GroupVie
       ${LAST_FIELDS}
       FROM message_group_members mm JOIN message_groups g ON g.id = mm.group_id WHERE mm.account_id = ? AND g.archived_at IS NULL LIMIT 200`).bind(viewer.id).all<GroupListRow>().then(result => result.results),
   ]);
-  const team: ConversationRow = { key: "team", kind: "direct", id: viewer.id, name: TEAM_NAME, href: PLAYER_TEAM_HREF, unread: (thread?.unread ?? 0) > 0, lastAt: thread?.last_message_at ?? "",
+  const team: ConversationRow = { key: "team", kind: "direct", id: viewer.id, name: TEAM_NAME, href: PLAYER_TEAM_HREF, unread: (thread?.unread ?? 0) > 0, unreadCount: thread?.unread ?? 0, lastAt: thread?.last_message_at ?? "",
     preview: thread?.body ? cut(`${thread.side === "staff" ? TEAM_NAME : "You"}: ${thread.body}`) : "Ask the team anything about your journey." };
   return sortRows([team, ...groups.map(row => ({ key: `group:${row.id}`, kind: "group" as const, id: row.id, name: row.name, preview: groupPreview(viewer, row), lastAt: row.last_message_at ?? row.created_at,
-    unread: row.unread > 0, memberCount: row.member_count, href: playerGroupHref(row.id) }))]);
+    unread: row.unread > 0, unreadCount: row.unread, memberCount: row.member_count, href: playerGroupHref(row.id) }))]);
 }
 
 /** Active players matching a name or email, for the member picker (20 at most), with whether each is in the group already. */

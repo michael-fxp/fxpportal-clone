@@ -9,6 +9,10 @@ import { requireSameOrigin } from "./security";
 import { ACCOUNT_ID, STAFF_INBOX, dmConversation, playerInbox } from "@fxp/portal-chat/protocol";
 import type { Delivery } from "@fxp/portal-chat/protocol";
 import type { Publisher } from "./chat";
+import { clubCardData } from "@/lib/club-card";
+import type { CardPlan } from "@/lib/club-card";
+import { readCvAnswers } from "@/lib/cv-answers";
+import { readAnswersRow } from "./cv-answers";
 
 /**
  * Issue #266: messaging (migration 0067). Every read and write checks access here, on the server, from the session's account; never from the body.
@@ -37,14 +41,15 @@ const nowOf = (deps: MessageDeps) => (deps.now ?? Date.now)();
 
 /* ---------- Reads ---------- */
 
-export type ThreadMessage = { id: string; side: "player" | "staff"; /** The player sees "FXP team" for staff; the team sees the staff member's name. */ sender: string; body: string; createdAt: string };
+export type ThreadMessage = { id: string; side: "player" | "staff"; /** The player sees "FXP team" for staff; the team sees the staff member's name. */ sender: string; body: string; createdAt: string;
+  /** Issue #420, the team's view only: a team message the viewing staff member sent (their name is not shown on it). */ mine?: boolean };
 export type PlayerAnnouncement = { id: string; body: string; createdAt: string; read: boolean };
 export type PlayerMessages = { messages: ThreadMessage[]; announcements: PlayerAnnouncement[]; unread: number };
-type MessageRow = { id: string; sender_side: "player" | "staff"; sender_name: string | null; body: string; created_at: string };
+type MessageRow = { id: string; sender_side: "player" | "staff"; sender_account_id: string | null; sender_name: string | null; body: string; created_at: string };
 const THREAD_LIMIT = 500;
 
 const threadRows = (database: D1Database, accountId: string) =>
-  database.prepare(`SELECT * FROM (SELECT id, sender_side, sender_name, body, created_at, rowid AS r FROM messages WHERE player_account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ${THREAD_LIMIT})
+  database.prepare(`SELECT * FROM (SELECT id, sender_side, sender_account_id, sender_name, body, created_at, rowid AS r FROM messages WHERE player_account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ${THREAD_LIMIT})
     ORDER BY created_at ASC, r ASC`).bind(accountId).all<MessageRow>().then(rows => rows.results);
 
 /** The player's own thread and announcements, newest announcement first. Only the session's account is read. */
@@ -105,27 +110,57 @@ export async function threadPlayer(database: D1Database, raw: string): Promise<T
   return row ? { accountId: row.id, name: row.name?.trim() || "Player", contactId: row.contact_id, active: row.status === "active" } : null;
 }
 
-export type StaffThread = { player: ThreadPlayer; messages: ThreadMessage[] };
-/** A thread as the team sees it (the staff member's name on each staff message). Null: not a player account. */
-export async function staffThread(database: D1Database, accountId: string): Promise<StaffThread | null> {
-  const player = await threadPlayer(database, accountId);
-  if (!player) return null;
-  const rows = await threadRows(database, player.accountId);
-  return { player, messages: rows.map(row => ({ id: row.id, side: row.sender_side, sender: row.sender_side === "staff" ? row.sender_name?.trim() || TEAM_NAME : player.name, body: row.body, createdAt: row.created_at })) };
+/** Issue #420: the chat header's line under the player's name, from D1 only (no GHL call): null when the player has none. */
+export type PlayerFacts = { position: string | null; country: string | null };
+export type StaffThread = { player: ThreadPlayer & PlayerFacts; messages: ThreadMessage[]; /** Issue #420: when the player last read the thread (the read receipt), or null. */ playerReadAt: string | null };
+
+const FACTS_PLAN_SQL = `SELECT p.playing_level, p.target_country, p.profile_json, NULL AS regions_json, NULL AS window1_level FROM onboarding_submissions s
+  JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_account_id = ? AND s.flow_version = 2 ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`;
+/**
+ * Issue #420: the player's position and country as the club card picks them (#232): the CV answers (submitted, else the draft), then the closer form's lead profile of the
+ * newest registration. A read that fails leaves the field out; it never fails the thread.
+ */
+export async function playerFacts(database: D1Database, player: Pick<ThreadPlayer, "accountId" | "contactId">): Promise<PlayerFacts> {
+  const [row, plan] = await Promise.all([
+    player.contactId ? readAnswersRow(database, player.contactId).catch(() => null) : Promise.resolve(null),
+    database.prepare(FACTS_PLAN_SQL).bind(player.accountId).first<CardPlan>().catch(() => null),
+  ]);
+  const card = clubCardData({ contactId: player.contactId ?? "", audience: "player", today: iso(Date.now()).slice(0, 10), answers: row ? readCvAnswers(row.submitted_answers ?? row.answers) : null, plan });
+  return { position: card.position?.name || null, country: card.nationality?.name || null };
 }
 
-export type InboxRow = { accountId: string; name: string; preview: string; lastSide: "player" | "staff"; lastAt: string; unread: boolean };
-/** The team's inbox: unread threads first, then newest first. The preview is the newest message, cut to 120 characters. */
+/**
+ * A thread as the team sees it (the staff member's name on each staff message). Null: not a player account. Issue #420: `viewerId` marks the viewer's own team messages
+ * (`mine`); with the player's position and country, and their read time.
+ */
+export async function staffThread(database: D1Database, accountId: string, viewerId?: string): Promise<StaffThread | null> {
+  const player = await threadPlayer(database, accountId);
+  if (!player) return null;
+  const [rows, facts, read] = await Promise.all([
+    threadRows(database, player.accountId),
+    playerFacts(database, player),
+    database.prepare("SELECT player_read_at FROM message_threads WHERE player_account_id = ?").bind(player.accountId).first<{ player_read_at: string | null }>(),
+  ]);
+  return {
+    player: { ...player, ...facts }, playerReadAt: read?.player_read_at ?? null,
+    messages: rows.map(row => ({ id: row.id, side: row.sender_side, sender: row.sender_side === "staff" ? row.sender_name?.trim() || TEAM_NAME : player.name, body: row.body, createdAt: row.created_at,
+      mine: row.sender_side === "staff" && !!viewerId && row.sender_account_id === viewerId })),
+  };
+}
+
+export type InboxRow = { accountId: string; name: string; preview: string; lastSide: "player" | "staff"; lastAt: string; unread: boolean; /** Issue #419: the player's messages since the team last read the thread. */ unreadCount: number };
+/** The team's inbox: unread threads first, then newest first. The preview is the newest message, cut to 120 characters. Issue #419: with each thread's unread count. */
 export async function inbox(database: D1Database): Promise<InboxRow[]> {
   const { results } = await database.prepare(`SELECT t.player_account_id AS id, a.name, t.last_message_at,
       (t.last_player_message_at IS NOT NULL AND t.last_player_message_at > COALESCE(t.staff_read_at, '')) AS unread,
+      (SELECT COUNT(*) FROM messages m WHERE m.player_account_id = t.player_account_id AND m.sender_side = 'player' AND m.created_at > COALESCE(t.staff_read_at, '')) AS unread_count,
       (SELECT m.body FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS body,
       (SELECT m.sender_side FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS side
     FROM message_threads t JOIN account a ON a.id = t.player_account_id ORDER BY unread DESC, t.last_message_at DESC LIMIT 200`)
-    .all<{ id: string; name: string | null; last_message_at: string; unread: number; body: string | null; side: "player" | "staff" | null }>();
+    .all<{ id: string; name: string | null; last_message_at: string; unread: number; unread_count: number; body: string | null; side: "player" | "staff" | null }>();
   return results.map(row => {
     const text = (row.body ?? "").replace(/\s+/g, " ").trim();
-    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastAt: row.last_message_at, unread: !!row.unread };
+    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastAt: row.last_message_at, unread: !!row.unread, unreadCount: row.unread ? Math.max(1, row.unread_count) : 0 };
   });
 }
 
@@ -179,7 +214,7 @@ export async function sendStaffMessage(deps: MessageDeps, staff: { id: string; n
     { conversation: playerInbox(accountId), events: [{ to: "all", event: { type: "unread", count: await playerUnread(database, accountId, { groups: deps.groups }) } }] },
     { conversation: STAFF_INBOX, events: [{ to: "staff", event: { type: "changed" } }] },
   ]);
-  return { ok: true, message: { id, side: "staff", sender: name, body: text.text, createdAt: at } };
+  return { ok: true, message: { id, side: "staff", sender: name, body: text.text, createdAt: at, mine: true } };
 }
 
 /**
@@ -193,6 +228,8 @@ export async function markPlayerRead(deps: MessageDeps, accountId: string, scope
     database.prepare("UPDATE announcement_recipients SET read_at = ? WHERE account_id = ? AND read_at IS NULL").bind(at, accountId),
     database.prepare(`UPDATE notifications SET read_at = ? WHERE account_id = ? AND kind IN (${scope === "all" ? "'message', " : ""}'announcement') AND read_at IS NULL`).bind(at, accountId),
   ]);
+  // Issue #420: the team's open thread reloads, so its read receipt turns to "Seen" live.
+  if (scope === "all") await publishWith(deps, async () => [{ conversation: dmConversation(accountId), events: [{ to: "staff", event: { type: "changed" } }] }]);
 }
 
 /** The team has read a player's thread; the reader's own notices for it are read too. */
@@ -263,6 +300,12 @@ export async function postAnnouncement(deps: MessageDeps, admin: { id: string; n
   ]);
   const stored = await database.prepare("SELECT recipient_count AS n FROM announcements WHERE id = ?").bind(id).first<{ n: number }>();
   return { ok: true, id, recipients: stored?.n ?? count };
+}
+
+/** Issue #419: the newest announcement (its text and time), for the Announcements row of the staff inbox; null before the first one. */
+export async function latestAnnouncement(database: D1Database): Promise<{ body: string; createdAt: string } | null> {
+  const row = await database.prepare("SELECT body, created_at FROM announcements ORDER BY created_at DESC LIMIT 1").first<{ body: string; created_at: string }>();
+  return row ? { body: row.body, createdAt: row.created_at } : null;
 }
 
 export type AnnouncementRow = { id: string; body: string; audience: string; author: string; recipients: number; read: number; createdAt: string };
@@ -348,6 +391,23 @@ export async function inboxRoute(request: Request, deps: MessageDeps, user: View
   return guarded("messages_inbox_failed", "The inbox could not be loaded. Try again.", async () => answer({ threads: await inbox(deps.database), unread: await staffUnread(deps.database, { groups: deps.groups }) }));
 }
 
+/** Issue #419: an active player to start a thread with (New message), by name or email (2 characters at least, 20 at most). Read only; works with messages_v2 on or off. */
+export type PlayerMatch = { accountId: string; name: string; email: string };
+export async function searchPlayers(database: D1Database, query: string): Promise<PlayerMatch[]> {
+  const text = query.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (text.length < 2) return [];
+  const like = `%${text.replace(/[\\%_]/g, character => `\\${character}`)}%`;
+  const { results } = await database.prepare(`SELECT a.id, a.name, a.email FROM account a WHERE a.role = 'player' AND a.status = 'active' AND (a.name LIKE ?1 ESCAPE '\\' OR a.email LIKE ?1 ESCAPE '\\')
+    ORDER BY lower(a.name), a.id LIMIT 20`).bind(like).all<{ id: string; name: string | null; email: string | null }>();
+  return results.map(row => ({ accountId: row.id, name: row.name?.trim() || "Player", email: row.email ?? "" }));
+}
+
+/** GET /api/messages/players?q=: active players for the New message picker. Admins and staff with the inbox. */
+export async function playerSearchRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined): Promise<Response> {
+  if (!canUseInbox(user)) return denied(user);
+  return guarded("messages_player_search_failed", "Players could not be searched. Try again.", async () => answer({ players: await searchPlayers(deps.database, new URL(request.url).searchParams.get("q") ?? "") }));
+}
+
 const NOT_FOUND = () => answer({ error: "This player was not found." }, 404);
 /**
  * A player addressing a thread by id (their own or another's) is refused like every staff API (403, the plan 0067 guard in player-access.test.ts): players have only their own
@@ -361,7 +421,7 @@ export async function staffThreadRoute(request: Request, deps: MessageDeps, user
   if (request.method !== "GET" && !sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
   if (!canUseInbox(user)) return threadDenied(user);
   if (request.method === "GET") return guarded("messages_thread_failed", "The thread could not be loaded. Try again.", async () => {
-    const thread = await staffThread(deps.database, accountId);
+    const thread = await staffThread(deps.database, accountId, user!.id);
     return thread ? answer(thread) : NOT_FOUND();
   });
   const body = await request.json().catch(() => undefined);

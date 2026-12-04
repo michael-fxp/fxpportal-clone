@@ -3,20 +3,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/router";
 import {
-  Alert, AnnouncementCard, Badge, Button, buttonClass, ConfirmModal, ConversationList, Dropdown, FormField, GroupMemberList, Input, MemberPicker, MessageComposer, MessageThread, Modal, ModalFooter, PromptModal, useToast,
+  Alert, AnnouncementCard, Badge, Button, buttonClass, ChatHeader, ChatPane, ConfirmModal, ConversationList, Dropdown, FormField, GroupMemberList, Input, MemberPicker, MessageComposer, MessageThread, Modal,
+  ModalFooter, PromptModal, useToast,
 } from "@fxp/design-system";
-import type { ConversationItem, PickerPerson, ThreadItem } from "@fxp/design-system";
+import type { ActionMenuItem, ConversationItem, PickerPerson, ThreadItem } from "@fxp/design-system";
 import type { ChatEvent } from "@fxp/portal-chat/protocol";
-import { GROUP_MAX_MEMBERS, GROUP_NAME_MAX, MESSAGE_MAX, TEAM_NAME, messageTime, staffGroupHref } from "@/lib/messages";
+import { GROUP_MAX_MEMBERS, GROUP_NAME_MAX, MESSAGE_MAX, TEAM_NAME, messageTime, staffGroupChatItems, staffGroupHref } from "@/lib/messages";
 import { failureMessage } from "@/lib/http";
 import { windowLabel } from "@/lib/pathway";
 import { stageName } from "@/lib/player-stage";
 import type { StageNumber } from "@/lib/player-stage";
-import type { AnnouncementRow, AudienceOptions, PlayerMessages, ThreadMessage } from "@/server/messages";
+import type { AudienceOptions, PlayerMessages, ThreadMessage } from "@/server/messages";
 import type { Candidate, ConversationRow, GroupMemberRow, GroupMessage, GroupThread } from "@/server/group-messages";
 import { useChatSocket } from "./chat-socket";
 import { useCrumbTitle } from "./crumb-title";
-import { AnnouncementForm, OFFLINE, markRead, players, post, threadItems, useBottom, usePoll, useZone } from "./messages";
+import { ChatMenu, OFFLINE, markRead, players, post, threadItems, useBottom, useNow, usePoll, useZone } from "./messages";
 
 /**
  * Issue #375: the messaging screens with the messages_v2 switch on. One mixed list of 1:1 threads and groups for the team and for each player, the player's thread with the
@@ -51,50 +52,6 @@ export function ChatBadgeListener() {
 }
 
 /* ---------- Lists ---------- */
-
-export function StaffConversationsView({ initial, announcements, options, canManage, archived }: {
-  initial: ConversationRow[]; announcements: AnnouncementRow[]; /** Admins only: the groups to announce to and to add by. */ options: AudienceOptions | null; canManage: boolean; archived: boolean;
-}) {
-  const zone = useZone(), refresh = useRefreshSoon();
-  const [rows, setRows] = useState(initial), [creating, setCreating] = useState(false);
-  // Moving between /messages and /messages?archived=1 keeps this component: take the server's new rows at once.
-  useEffect(() => setRows(initial), [initial]);
-  const load = useCallback(async () => {
-    const response = await fetch(`/api/messages/conversations${archived ? "?archived=1" : ""}`, { cache: "no-store" }).catch(() => null);
-    if (response?.ok) setRows((await response.json() as { conversations: ConversationRow[] }).conversations);
-  }, [archived]);
-  useChatSocket("inbox", event => { if (event.type === "unread" || event.type === "changed") { void load(); refresh(); } });
-  usePoll(load);
-  return (
-    <div className="admin-grid ds-messages-page">
-      <div className="ds-messages-page__head">
-        <h1 className="ds-messages-page__title">Messages</h1>
-        <div className="ds-messages-page__links">
-          <Link href={archived ? "/messages" : "/messages?archived=1"} className={buttonClass({ variant: "secondary", size: "small" })}>{archived ? "Active conversations" : "Archived groups"}</Link>
-          {canManage && !archived && <Button size="small" icon="group" onClick={() => setCreating(true)}>New group</Button>}
-        </div>
-      </div>
-      <section aria-labelledby="inbox-title" className="ds-messages-page__section">
-        <h2 id="inbox-title" className="ds-messages-page__subtitle">{archived ? "Archived groups" : "Conversations"}</h2>
-        <p className="ds-messages-page__hint">{archived ? "Archived groups are read only." : "Player threads and groups, unread first. Every staff member is in every group."}</p>
-        <ConversationList items={conversationItems(rows, zone)} label={archived ? "Archived groups" : "Conversations"}
-          empty={archived ? "No archived groups." : "No conversations yet. Open a player record to write to a player, or make a group."}
-          link={(item, content, props) => <Link href={item.href} {...props}>{content}</Link>} />
-      </section>
-      {!archived && (
-        <section aria-labelledby="announce-title" className="ds-messages-page__section">
-          <h2 id="announce-title" className="ds-messages-page__subtitle">Announcements</h2>
-          {options && <AnnouncementForm options={options} />}
-          {announcements.length
-            ? announcements.map(item => <AnnouncementCard key={item.id} body={item.body} time={messageTime(item.createdAt, zone)} dateTime={item.createdAt}
-              from={`${item.audience} · by ${item.author} · read by ${item.read} of ${players(item.recipients)}`} />)
-            : <p className="ds-messages-page__hint">No announcements yet.</p>}
-        </section>
-      )}
-      {creating && <NewGroupModal onClose={() => setCreating(false)} />}
-    </div>
-  );
-}
 
 export function PlayerConversationsView({ initial, data }: { initial: ConversationRow[]; data: PlayerMessages }) {
   const zone = useZone(), refresh = useRefreshSoon();
@@ -224,32 +181,11 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
     if (ok) setThread(current => ({ ...current, messages: current.messages.map(message => message.id === messageId ? { ...message, body: "", deleted: true } : message) }));
   }
 
-  const end = useBottom(thread.messages.length), group = thread.group;
+  const end = useBottom(thread.messages.length), group = thread.group, now = useNow(thread);
   const listHref = side === "staff" ? "/messages" : "/player/messages";
-  return (
-    <div className="admin-grid ds-messages-page">
-      <div className="ds-messages-page__head">
-        <h1 className="ds-messages-page__title">{group.name}</h1>
-        <div className="ds-messages-page__links">
-          <Link href={listHref} className={buttonClass({ variant: "secondary", size: "small" })}>All messages</Link>
-          {side === "staff" && <Button size="small" variant="secondary" icon="group" onClick={() => { setDialogError(""); setDialog("members"); }}>Members</Button>}
-          {canManage && <Button size="small" variant="secondary" icon="edit" onClick={() => { setDialogError(""); setDialog("rename"); }}>Rename</Button>}
-          {canManage && <Button size="small" variant="secondary" icon="archive" onClick={() => { setDialogError(""); setDialog("archive"); }}>{group.archived ? "Restore" : "Archive"}</Button>}
-        </div>
-      </div>
-      <p className="ds-messages-page__hint">
-        {players(group.memberCount)} + {TEAM_NAME}{group.archived && <> · <Badge muted>Archived</Badge></>}
-        {side === "staff" ? " · Players see your messages as from the FXP team." : " · The FXP team reads every group. Phone numbers, emails and social media handles cannot be shared here."}
-      </p>
-      <MessageThread items={groupItems(thread.messages, side, zone)} label={`Messages in ${group.name}`} empty="No messages yet. Say hello below."
-        onDelete={gone || (side === "player" && group.archived) ? undefined : messageId => { setDialogError(""); setDialog({ delete: messageId }); }} />
-      <div ref={end} />
-      {gone ? <Alert tone="info">You are no longer in this group.</Alert>
-        : group.archived ? <Alert tone="info">This group is archived, so it is read only.</Alert>
-          : side === "player" && group.muted ? <Alert tone="info">You are muted in this group, so you can read but not post.</Alert>
-            : <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
-              label={`Message to ${group.name}`} placeholder={side === "staff" ? "Write to the group as the FXP team" : "Write to the group"} />}
-
+  const open = (next: "members" | "rename" | "archive") => () => { setDialogError(""); setDialog(next); };
+  const dialogs = (
+    <>
       {dialog && typeof dialog === "object" && (
         <ConfirmModal open title="Delete this message?" description="Everyone in the group will see “Message deleted” in its place. This cannot be undone." tone="danger" confirmLabel="Delete"
           busy={busy} error={dialogError} onConfirm={() => void removeMessage(dialog.delete)} onClose={() => setDialog(null)} />
@@ -267,14 +203,64 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
       {dialog === "members" && side === "staff" && (
         <MembersModal groupId={id} members={members} canManage={canManage} options={options} archived={group.archived} onChanged={() => void load()} onClose={() => setDialog(null)} />
       )}
+    </>
+  );
+  const onDelete = gone || (side === "player" && group.archived) ? undefined : (messageId: string) => { setDialogError(""); setDialog({ delete: messageId }); };
+
+  // Issue #420: the team's chat pane: the header with the member count and the group's actions in its menu (Members for the team; Rename and Archive or Restore for admins).
+  if (side === "staff") {
+    const menu: ActionMenuItem[] = [
+      { label: "Members", icon: "group", onSelect: open("members") },
+      ...(canManage ? [{ label: "Rename", icon: "edit" as const, onSelect: open("rename") }, { label: group.archived ? "Restore" : "Archive", icon: group.archived ? "renew" as const : "archive" as const, onSelect: open("archive") }] : []),
+    ];
+    return (
+      <>
+        <ChatPane label={`Messages in ${group.name}`}
+          header={<ChatHeader name={group.name} icon="group" iconLabel="Group" meta={<>{players(group.memberCount)} + {TEAM_NAME}{group.archived && <Badge muted>Archived</Badge>}</>} actions={<ChatMenu items={menu} />} />}
+          footer={gone ? <Alert tone="info">You are no longer in this group.</Alert>
+            : group.archived ? <Alert tone="info">This group is archived, so it is read only.</Alert>
+              : <>
+                  <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
+                    label={`Message to ${group.name}`} placeholder="Write to the group as the FXP team" />
+                  <p className="ds-chat-pane__note">Players see your messages as from the FXP team.</p>
+                </>}>
+          <MessageThread variant="chat" items={staffGroupChatItems(thread.messages, zone, now)} label={`Messages in ${group.name}`} empty="No messages yet. Say hello below." onDelete={onDelete} />
+          <div ref={end} />
+        </ChatPane>
+        {dialogs}
+      </>
+    );
+  }
+  return (
+    <div className="admin-grid ds-messages-page">
+      <div className="ds-messages-page__head">
+        <h1 className="ds-messages-page__title">{group.name}</h1>
+        <div className="ds-messages-page__links">
+          <Link href={listHref} className={buttonClass({ variant: "secondary", size: "small" })}>All messages</Link>
+        </div>
+      </div>
+      <p className="ds-messages-page__hint">
+        {players(group.memberCount)} + {TEAM_NAME}{group.archived && <> · <Badge muted>Archived</Badge></>}
+        {" · The FXP team reads every group. Phone numbers, emails and social media handles cannot be shared here."}
+      </p>
+      <MessageThread items={groupItems(thread.messages, side, zone)} label={`Messages in ${group.name}`} empty="No messages yet. Say hello below."
+        onDelete={onDelete} />
+      <div ref={end} />
+      {gone ? <Alert tone="info">You are no longer in this group.</Alert>
+        : group.archived ? <Alert tone="info">This group is archived, so it is read only.</Alert>
+          : group.muted ? <Alert tone="info">You are muted in this group, so you can read but not post.</Alert>
+            : <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
+              label={`Message to ${group.name}`} placeholder="Write to the group" />}
+
+      {dialogs}
     </div>
   );
 }
 
 /* ---------- Members, the picker and a new group ---------- */
 
-/** Searches active players for the picker (250 ms after typing stops). */
-function useCandidates(query: string, groupId?: string) {
+/** Searches active players for the picker (250 ms after typing stops). Issue #419: `endpoint` /api/messages/players is the staff inbox's New message search. */
+export function useCandidates(query: string, groupId?: string, endpoint = "/api/messages/groups/candidates") {
   const [results, setResults] = useState<PickerPerson[]>([]), [searching, setSearching] = useState(false);
   useEffect(() => {
     const text = query.trim();
@@ -283,14 +269,14 @@ function useCandidates(query: string, groupId?: string) {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(`/api/messages/groups/candidates?q=${encodeURIComponent(text)}${groupId ? `&group=${encodeURIComponent(groupId)}` : ""}`, { cache: "no-store", signal: controller.signal });
-        const body = response.ok ? await response.json() as { players: Candidate[] } : { players: [] };
-        setResults(body.players.map(player => ({ id: player.accountId, name: player.name, detail: player.member ? "Already in the group" : player.email, disabled: player.member })));
+        const response = await fetch(`${endpoint}?q=${encodeURIComponent(text)}${groupId ? `&group=${encodeURIComponent(groupId)}` : ""}`, { cache: "no-store", signal: controller.signal });
+        const body = response.ok ? await response.json() as { players: (Omit<Candidate, "member"> & { member?: boolean })[] } : { players: [] };
+        setResults(body.players.map(player => ({ id: player.accountId, name: player.name, detail: player.member ? "Already in the group" : player.email, disabled: !!player.member })));
       } catch { /* aborted or offline: keep the last results */ }
       finally { if (!controller.signal.aborted) setSearching(false); }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [query, groupId]);
+  }, [query, groupId, endpoint]);
   return { results, searching };
 }
 
@@ -360,7 +346,8 @@ function MembersModal({ groupId, members, canManage, options, archived, onChange
   );
 }
 
-function NewGroupModal({ onClose }: { onClose: () => void }) {
+/** Issue #375: an admin makes a group (name and players), then opens it. Issue #419: opened from the staff inbox's list pane. */
+export function NewGroupModal({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [name, setName] = useState(""), [query, setQuery] = useState(""), [picked, setPicked] = useState<PickerPerson[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const { results, searching } = useCandidates(query);
