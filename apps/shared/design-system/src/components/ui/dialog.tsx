@@ -9,6 +9,7 @@ import { usePortalTheme } from "./portal-theme";
  * shadcn/ui Dialog on Radix Dialog. Differences from upstream: no Tailwind classes or icon (callers style it and draw
  * their own close button), `DialogContent` takes `overlayClassName` for its backdrop, and it returns focus to whatever
  * had it when the dialog opened (Radix returns it to a `DialogTrigger`, and these dialogs are opened by state, not by one).
+ * The overlay draws the shared scrim (`background: var(--modal-backdrop)` in the backdrop classes): a flat darken with no backdrop blur.
  */
 /** Whether the dialog is open, for `DialogPortal`. */
 const DialogOpen = createContext(false);
@@ -48,7 +49,8 @@ function DialogContent({ className, overlayClassName, children, onOpenAutoFocus,
   const opener = useRef<HTMLElement | null>(null), portal = usePortalTheme();
   return (
     <DialogPortal>
-      <DialogOverlay className={overlayClassName} />
+      {/* The scrim takes the frame's theme too, so a dark frame (the player shell) gets the dark `--modal-backdrop` over a light page. */}
+      <DialogOverlay data-theme={portal["data-theme"]} className={overlayClassName} />
       <DialogPrimitive.Content data-theme={portal["data-theme"]} className={cn(portal.className, className)} {...props}
         onOpenAutoFocus={event => { opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null; onOpenAutoFocus?.(event); }}
         onCloseAutoFocus={event => {
