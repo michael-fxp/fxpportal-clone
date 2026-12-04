@@ -6,4 +6,5 @@ packages:
   - apps/portal-chat
   - apps/ghl-contact-sync
   - apps/demo-video
+  - apps/demo-slides
   - apps/shared/design-system

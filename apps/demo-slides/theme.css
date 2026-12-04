@@ -1,0 +1,563 @@
+/*
+ * FXP black and gold slide theme for reveal.js.
+ * Token values copied directly from apps/shared/design-system/src/styles/theme.css
+ * (dark theme and spacing tokens); no new palette.
+ */
+:root {
+  /* Spacing tokens (theme.css line 2) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Dark theme palette (theme.css line 3) */
+  --canvas: #131313;
+  --sidebar: #0f0f0f;
+  --sidebar-active: #181818;
+  --sidebar-line: #232323;
+  --sidebar-tree: #3a3a3a;
+  --surface: #131313;
+  --surface-subtle: #1f1f1f;
+  --ink: #f5f5f5;
+  --text-secondary: #d4d4d4;
+  --muted: #a3a3a3;
+  --line: #303030;
+  --soft: #cda249;
+  --pressed: #e1b75f;
+  --focus: #e1b75f;
+  --error: #ff9ba8;
+  --error-surface: #352022;
+  --accent: #e1b75f;
+  --action: #cda249;
+  --gold-surface: #393123;
+  --gold-text: #f0ce83;
+  --gold-ink: #211a0c;
+  --success: #6bdd9c;
+  --menu-surface: #262626;
+  --menu-hover: #333333;
+  --gold-selected: #4d3f1d;
+  --control-off: #6b6b6b;
+
+  /* Status/chip tones (theme.css lines 36, 48-51) */
+  --tone-amber-bg: #43341e;
+  --tone-amber-fg: #ffd58a;
+  --tone-green-bg: #203c30;
+  --tone-green-fg: #91e7b5;
+  --tone-blue-bg: #26384e;
+  --tone-blue-fg: #a5caff;
+  --tone-red-bg: #432934;
+  --tone-red-fg: #ffacbc;
+  --tone-purple-fg: #c4a4ff;
+
+  /* Typography (design system font stack) */
+  --font: "Geist", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* reveal.js custom property overrides */
+  --r-background-color: var(--canvas);
+  --r-main-font: var(--font);
+  --r-main-font-size: 24px;
+  --r-main-color: var(--ink);
+  --r-heading-font: var(--font);
+  --r-heading-color: var(--ink);
+  --r-heading-font-weight: 700;
+  --r-heading-text-transform: none;
+  --r-heading-letter-spacing: -0.02em;
+  --r-link-color: var(--gold-text);
+  --r-link-color-hover: var(--pressed);
+  --r-selection-background-color: var(--gold-selected);
+  --r-selection-color: var(--ink);
+}
+
+html,
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font);
+  margin: 0;
+  padding: 0;
+}
+
+.reveal-viewport {
+  background: var(--canvas);
+}
+
+.reveal {
+  font-family: var(--font);
+  color: var(--ink);
+}
+
+.reveal .slides {
+  text-align: left;
+}
+
+.reveal .slides section {
+  height: 100%;
+  box-sizing: border-box;
+  padding: var(--space-5) var(--space-8) 44px;
+  display: flex !important;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.reveal .progress {
+  color: var(--action);
+  background: var(--sidebar-line);
+  height: 4px;
+}
+
+.reveal .controls {
+  color: var(--action);
+}
+
+.reveal .slide-number {
+  background: var(--sidebar);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  right: var(--space-8);
+  bottom: 10px;
+}
+
+/* ---------- Shared header & brand ---------- */
+.slide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.slide-head__left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.slide-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-text);
+  margin: 0;
+}
+
+.slide-title {
+  font-size: 31px;
+  line-height: 1.15;
+  font-weight: 700;
+  color: var(--ink);
+  margin: 0;
+}
+
+.slide-subtitle {
+  font-size: 17px;
+  color: var(--muted);
+  margin: var(--space-1) 0 0;
+}
+
+.slide-head__right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+/* ---------- Role chips ---------- */
+.role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.role-chip::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.role-chip--player {
+  background: var(--gold-surface);
+  color: var(--gold-text);
+  border-color: var(--action);
+}
+
+.role-chip--closer {
+  background: var(--tone-blue-bg);
+  color: var(--tone-blue-fg);
+  border-color: var(--tone-blue-fg);
+}
+
+.role-chip--admin {
+  background: var(--tone-amber-bg);
+  color: var(--tone-amber-fg);
+  border-color: var(--tone-amber-fg);
+}
+
+.role-chip--editor {
+  background: var(--tone-green-bg);
+  color: var(--tone-green-fg);
+  border-color: var(--tone-green-fg);
+}
+
+.role-chip--system {
+  background: var(--surface-subtle);
+  color: var(--tone-purple-fg);
+  border-color: var(--line);
+}
+
+.route-pill {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-secondary);
+  background: var(--sidebar);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px;
+}
+
+/* ---------- Overview slide: full swimlane ---------- */
+.overview-grid {
+  flex: 1;
+  display: grid;
+  grid-template-rows: auto repeat(5, 1fr);
+  gap: var(--space-2);
+  min-height: 0;
+}
+
+.swim-cols-head {
+  display: grid;
+  grid-template-columns: 150px repeat(12, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+
+.swim-cols-head span {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: center;
+  color: var(--muted);
+  padding: 4px 0;
+  background: var(--sidebar);
+  border: 1px solid var(--sidebar-line);
+  border-radius: 6px;
+}
+
+.swim-cols-head span:first-child {
+  text-align: left;
+  padding-left: var(--space-3);
+  color: var(--gold-text);
+}
+
+.swim-lane {
+  display: grid;
+  grid-template-columns: 150px repeat(12, 1fr);
+  gap: 6px;
+  align-items: stretch;
+  background: var(--sidebar);
+  border: 1px solid var(--sidebar-line);
+  border-radius: 10px;
+  padding: 8px;
+}
+
+.swim-lane__role {
+  display: flex;
+  align-items: center;
+  padding-left: var(--space-1);
+}
+
+.swim-cell {
+  border-radius: 8px;
+  border: 1px dashed var(--sidebar-line);
+  background: var(--canvas);
+  min-height: 0;
+}
+
+.swim-node {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.swim-node:hover {
+  border-color: var(--accent);
+  background: var(--menu-hover);
+}
+
+.swim-node--primary {
+  background: var(--gold-surface);
+  border-color: var(--action);
+}
+
+.swim-node--secondary {
+  background: var(--menu-surface);
+  border-color: var(--line);
+}
+
+.swim-node__num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--gold-text);
+  font-weight: 700;
+}
+
+.swim-node__label {
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.overview-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: 14px;
+  color: var(--muted);
+  padding-top: var(--space-2);
+  padding-right: 90px;
+  border-top: 1px solid var(--line);
+}
+
+.overview-legend__keys {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.overview-legend kbd {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--surface-subtle);
+  color: var(--gold-text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+/* ---------- Step slide layout ---------- */
+.step-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(360px, 0.95fr);
+  gap: var(--space-6);
+  min-height: 0;
+  align-items: stretch;
+}
+
+.shot-frame {
+  background: var(--sidebar);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shot-frame__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 var(--space-1);
+}
+
+.shot-frame__viewport {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--canvas);
+  border-radius: 10px;
+  border: 1px solid var(--sidebar-line);
+  overflow: hidden;
+}
+
+.shot-frame__viewport img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  margin: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  display: block;
+}
+
+.step-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.meta-card {
+  background: var(--sidebar);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.meta-card--highlight {
+  background: var(--gold-surface);
+  border-color: var(--action);
+}
+
+.meta-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-text);
+  margin: 0;
+}
+
+.meta-value {
+  font-size: 18px;
+  line-height: 1.4;
+  color: var(--ink);
+  margin: 0;
+}
+
+.meta-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.meta-list li strong {
+  color: var(--ink);
+}
+
+.edge-hint {
+  margin-top: auto;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: var(--space-2) var(--space-3);
+}
+
+.edge-hint strong {
+  color: var(--gold-text);
+}
+
+/* ---------- Mini swimlane footer on each step slide ---------- */
+.mini-swim {
+  background: var(--sidebar);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  display: grid;
+  grid-template-columns: 74px repeat(12, 1fr);
+  gap: 4px 6px;
+  align-items: center;
+}
+
+.mini-swim__lane {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.mini-swim__cell {
+  height: 10px;
+  border-radius: 4px;
+  background: var(--sidebar-active);
+  border: 1px solid var(--sidebar-line);
+}
+
+.mini-swim__cell--active {
+  background: var(--menu-surface);
+  border-color: var(--control-off);
+}
+
+.mini-swim__cell--current {
+  background: var(--action);
+  border-color: var(--gold-text);
+  box-shadow: 0 0 0 1px var(--gold-text);
+}
+
+.mini-swim__stepnum {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.mini-swim__stepnum--current {
+  color: var(--gold-text);
+  font-weight: 700;
+}
+
+/* ---------- Print / PDF layout ---------- */
+@media print {
+  @page {
+    size: 1600px 900px;
+    margin: 0;
+  }
+
+  html,
+  body,
+  .reveal-viewport {
+    background: var(--canvas) !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .reveal .slides section {
+    page-break-after: always;
+    break-after: page;
+  }
+}

@@ -1,0 +1,1054 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FUTXPERFORM · Player Onboarding Workflow</title>
+  <link rel="stylesheet" href="reveal/reset.css" />
+  <link rel="stylesheet" href="reveal/reveal.css" />
+  <link rel="stylesheet" href="theme.css" />
+</head>
+<body>
+  <div class="reveal">
+    <div class="slides">
+
+      <!-- SLIDE 0: OVERVIEW SWIMLANE -->
+      <section id="overview" data-slide="overview">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">FUTXPERFORM · Internal Staff Training</p>
+            <h1 class="slide-title">Player Onboarding Workflow: Lead to Activation</h1>
+            <p class="slide-subtitle">End-to-end handoffs across Player, Closer, Admin, Editor, and System (12 steps).</p>
+          </div>
+          <div class="slide-head__right">
+            <span class="role-chip role-chip--player">Player</span>
+            <span class="role-chip role-chip--closer">Closer</span>
+            <span class="role-chip role-chip--admin">Admin</span>
+            <span class="role-chip role-chip--editor">Editor</span>
+            <span class="role-chip role-chip--system">System</span>
+          </div>
+        </div>
+
+        <div class="overview-grid" role="region" aria-label="Onboarding workflow swimlane">
+          <div class="swim-cols-head">
+            <span>LANE / STEP</span>
+            <span>01</span><span>02</span><span>03</span><span>04</span>
+            <span>05</span><span>06</span><span>07</span><span>08</span>
+            <span>09</span><span>10</span><span>11</span><span>12</span>
+          </div>
+
+          <!-- Lane: Player -->
+          <div class="swim-lane">
+            <div class="swim-lane__role"><span class="role-chip role-chip--player">Player</span></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <a class="swim-node swim-node--primary" href="#/step-4"><span class="swim-node__num">04</span><span class="swim-node__label">Set password</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-5"><span class="swim-node__num">05</span><span class="swim-node__label">Unpaid Home</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-6"><span class="swim-node__num">06</span><span class="swim-node__label">Payment wizard</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-7"><span class="swim-node__num">07</span><span class="swim-node__label">Proof &amp; invoice</span></a>
+            <div class="swim-cell"></div>
+            <a class="swim-node swim-node--primary" href="#/step-9"><span class="swim-node__num">09</span><span class="swim-node__label">You're in</span></a>
+            <a class="swim-node swim-node--secondary" href="#/step-10"><span class="swim-node__num">10</span><span class="swim-node__label">Fill FXP CV</span></a>
+            <a class="swim-node swim-node--secondary" href="#/step-11"><span class="swim-node__num">11</span><span class="swim-node__label">Upload &amp; approve</span></a>
+            <a class="swim-node swim-node--secondary" href="#/step-12"><span class="swim-node__num">12</span><span class="swim-node__label">Market &amp; Opps</span></a>
+          </div>
+
+          <!-- Lane: Closer -->
+          <div class="swim-lane">
+            <div class="swim-lane__role"><span class="role-chip role-chip--closer">Closer</span></div>
+            <a class="swim-node swim-node--primary" href="#/step-1"><span class="swim-node__num">01</span><span class="swim-node__label">Search GHL lead</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-2"><span class="swim-node__num">02</span><span class="swim-node__label">Closer setup</span></a>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+          </div>
+
+          <!-- Lane: Admin -->
+          <div class="swim-lane">
+            <div class="swim-lane__role"><span class="role-chip role-chip--admin">Admin</span></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <a class="swim-node swim-node--primary" href="#/step-8"><span class="swim-node__num">08</span><span class="swim-node__label">Funds received</span></a>
+            <div class="swim-cell"></div>
+            <a class="swim-node swim-node--primary" href="#/step-10"><span class="swim-node__num">10</span><span class="swim-node__label">CV Review</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-11"><span class="swim-node__num">11</span><span class="swim-node__label">Videos board</span></a>
+            <div class="swim-cell"></div>
+          </div>
+
+          <!-- Lane: Editor -->
+          <div class="swim-lane">
+            <div class="swim-lane__role"><span class="role-chip role-chip--editor">Editor</span></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <a class="swim-node swim-node--primary" href="#/step-11"><span class="swim-node__num">11</span><span class="swim-node__label">Editing board</span></a>
+            <div class="swim-cell"></div>
+          </div>
+
+          <!-- Lane: System -->
+          <div class="swim-lane">
+            <div class="swim-lane__role"><span class="role-chip role-chip--system">System</span></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <a class="swim-node swim-node--primary" href="#/step-3"><span class="swim-node__num">03</span><span class="swim-node__label">Letter &amp; PDF</span></a>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <div class="swim-cell"></div>
+            <a class="swim-node swim-node--primary" href="#/step-12"><span class="swim-node__num">12</span><span class="swim-node__label">Live &amp; outreach</span></a>
+          </div>
+        </div>
+
+        <div class="overview-legend">
+          <span>Gold cards mark primary step ownership; grey cards show shared handoffs on the same step.</span>
+          <span class="overview-legend__keys">
+            <span><kbd>&larr;</kbd> <kbd>&rarr;</kbd> Navigate</span>
+            <span><kbd>S</kbd> Speaker notes &amp; edge cases</span>
+            <span><kbd>Esc</kbd> Slide grid</span>
+          </span>
+        </div>
+
+        <aside class="notes">
+          Welcome to the FUTXPERFORM onboarding walkthrough for owner and staff training.
+          This deck covers the full new payment flow from a GHL lead through club outreach activation (12 steps).
+          Key architectural shift (R2):
+          - Proof upload + invoice details immediately unlock the player's CV and footage steps while payment shows "Verifying", so players keep momentum.
+          - Staff approval of CV and Send to editor still wait for Funds received.
+          - Club outreach starts once both CV and highlight video are approved (R2, #391), not at payment.
+          - Split-plan players unlock the live portal at 100/100 readiness, while Shortlist visibility to clubs requires being paid in full (#297).
+          Use arrow keys to step through, or click any step tile on this swimlane to jump straight there. Press S for edge cases on every step.
+        </aside>
+      </section>
+
+      <!-- STEP 1 -->
+      <section id="step-1" data-step="1">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 01 of 12 · Lead Intake</p>
+            <h2 class="slide-title">Lead in GHL, and the closer searches it</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/onboarding</span>
+            <span class="role-chip role-chip--closer">Closer</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Onboard Player &rarr; Player &rarr; Lead lookup</span>
+              <span>Closer view · fictional seed data</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/01-lead-search.png" alt="Onboard Player lead lookup dropdown showing fictional matches" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Lead applies in GHL, completes the strategy call, and the closer opens <strong>Onboard Player</strong> to search by name, email, or WhatsApp number.</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Lead linked (<code>leadContactId</code>) and player, eligibility, level, goals, and pre-call fields prefill with <strong>"from application"</strong> tags.</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">Portal behaviour</p>
+              <ul class="meta-list">
+                <li><strong>Name / email search</strong> reads the D1 search-engine copy (<code>portal-search-engine</code>); <strong>WhatsApp search</strong> queries GHL directly.</li>
+                <li>Picking a lead clears prior values first and tags prefilled fields until edited; <strong>Not this lead</strong> resets cleanly.</li>
+                <li>Also available to Admins with <code>onboarding.submit</code> permission.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> Lead missing, unmapped positions/passports, duplicate open registration.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 1 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum mini-swim__stepnum--current">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 1 — Lead in GHL, and the closer searches it (/onboarding).
+          Talking points:
+          - Lead lookup is optional auto-fill, but using it links the GHL contact ID cleanly and brings in Application + Pre-Call fields (playing level, passports, country of residence, call date, countries tried, case study pick).
+          - The player's pre-call question shows read-only for the closer and is never stored.
+          Edge cases:
+          - Lead not in search index yet (hourly refresh): search by WhatsApp number (live GHL lookup) or enter details manually.
+          - Wrong lead picked: click "Not this lead" to reset the form; race guards prevent a stale lead response from overwriting edits.
+          - Unmapped GHL positions or passports: warnings appear under the pickers and must be fixed before saving.
+          - Duplicate open registration for the same player email: save returns HTTP 409 naming the existing status/closer and linking admins directly to Approvals.
+        </aside>
+      </section>
+
+      <!-- STEP 2 -->
+      <section id="step-2" data-step="2">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 02 of 12 · Offer Configuration</p>
+            <h2 class="slide-title">Closer setup: Price Book, payer, Pathway, Acceptance Letter</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/onboarding</span>
+            <span class="role-chip role-chip--closer">Closer</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Onboard Player &rarr; Payment setup, Pathway, Acceptance Letter, Consent</span>
+              <span>Closer view · Main price list</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/02-closer-setup.png" alt="Closer Payment setup section showing Price Book dropdowns, Onboard by deadline, VAT, and payer controls" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Closer configures offer terms from their assigned <strong>Price Book</strong>, sets payer/VAT/expiry, builds the <strong>Pathway</strong> and <strong>Acceptance Letter</strong> fields, ticks consent, and clicks <strong>Save registration</strong>.</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Plan saved as <strong>Awaiting payment</strong> (<code>awaiting_payment</code>) with unique <code>FXP-XXXXXX</code> reference and locked EUR/local FX rates.</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">Four collapsible form sections</p>
+              <ul class="meta-list">
+                <li><strong>Payment setup:</strong> Closer's Price Book row (Full, Split, or Custom), offer currency, <em>Onboard by</em> preset (48h / 72h / 7d / custom 23:59 local), EU VAT, and payer.</li>
+                <li><strong>Pathway:</strong> Verbal commitment + <em>Proven spender</em> pick Full vs Two Window Only letter and the 2-window staircase.</li>
+                <li><strong>Acceptance Letter:</strong> Goals, regions, <strong>Line library</strong> struggles, live opening, route, and case study.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> Custom plan / price override hold, under-18 parent payer, "Other" struggle review, pre-payment plan change.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 2 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum mini-swim__stepnum--current">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 2 — Closer setup (/onboarding).
+          Talking points:
+          - Each closer only sees the Price Book list assigned to them in /price-book; the server recalculates every amount and deadline from that list on save.
+          - Euros are always the binding settlement currency; local currency quotes are locked from Airwallex or Price Book fixed prices.
+          Edge cases:
+          - Custom instalment schedule or Custom amount price override: letter is held until a Funds Reviewer approves the custom terms on /approvals/[id].
+          - Player under 18 (from Date of Birth): "Player is paying" is disabled and parent details are required; guardian must agree to privacy consent.
+          - "Other" struggle written manually: flags the registration "Needs Jaden's review" on /approvals/[id] so an admin can verify the opening copy.
+          - Need to adjust plan before payment: closer (for own players) or admin uses "Change plan" on /approvals/[id], which creates plan version 2+ and sends an updated letter.
+        </aside>
+      </section>
+
+      <!-- STEP 3 -->
+      <section id="step-3" data-step="3">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 03 of 12 · Automated Offer Delivery</p>
+            <h2 class="slide-title">Letter email and Letter PDF</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">welcome-pdf /letter</span>
+            <span class="role-chip role-chip--system">System</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Black Card Acceptance Letter email + attached Letter PDF</span>
+              <span>Rendered offline · token masked</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/03-letter-email-pdf.png" alt="Acceptance Letter Black Card email alongside Page 1 of the generated Acceptance Letter PDF" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Standard Price Book registration saved by closer, or Custom/override plan approved by a Funds Reviewer.</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Player account created as <strong>Invited</strong> (<code>invited</code>); Black Card email sent with 30-day set-password button and attached <strong>Acceptance Letter PDF</strong>.</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">What goes out</p>
+              <ul class="meta-list">
+                <li><strong>One setup email</strong> combines the Acceptance Letter summary, the attached PDF from <code>apps/welcome-pdf</code>, and the <strong>Open your portal</strong> button.</li>
+                <li>Bank details are <strong>never</strong> emailed — the player always reads live bank details inside the portal payment screen.</li>
+                <li>Parents receive their own login email; non-parent payers get a copy with no login button.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> Failed send / PDF retry, already-active account button, updated letter v2+, WhatsApp link sync.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 3 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum mini-swim__stepnum--current">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 3 — Letter email and Letter PDF (apps/welcome-pdf POST /letter + letterMail).
+          Talking points:
+          - The letter snapshot is frozen in D1 on save so retries and copies always render the exact same PDF without storing duplicate files.
+          - The set-password token is single-use, valid for 30 days (or until the offer deadline if later), and never logged or exposed in admin API payloads.
+          Edge cases:
+          - Email or PDF generation fails: recorded in plan_events and evidence log on /approvals/[id]; Funds Reviewer or Admin can click "Retry setup emails" or "Resend login link".
+          - Player account already active: email switches the CTA button to "Sign in to your portal" instead of minting a new invite token.
+          - Plan changed before payment (#337): sends an updated email and PDF marked "updated, version 2+".
+          - WhatsApp setup link (#155): carries the exact same live link as the email, guarded by an invitation lock so concurrent resends never revoke it mid-flight.
+        </aside>
+      </section>
+
+      <!-- STEP 4 -->
+      <section id="step-4" data-step="4">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 04 of 12 · Account Activation</p>
+            <h2 class="slide-title">Set password</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/accept-invite</span>
+            <span class="role-chip role-chip--player">Player</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Set your password (/accept-invite?token=••••••••••••••••)</span>
+              <span>Player view · token masked</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/04-set-password.png" alt="Set your password screen greeting Mateo by first name" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Player taps <strong>Open your portal</strong> in the Acceptance Letter email and opens <code>/accept-invite</code>.</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Player account moves from <strong>Invited</strong> to <strong>Active</strong> (<code>active</code>), session opens, and the player lands on <strong>Unpaid Home</strong>.</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">Security &amp; UX checks</p>
+              <ul class="meta-list">
+                <li>Greets the player by first name using a read-only token lookup before claiming anything.</li>
+                <li>Token is claimed atomically on password submit; form always POSTs (never sends passwords in URL).</li>
+                <li>Parents follow their own separate invite link and land read-only on <code>/parent</code>.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> Expired/revoked link, already-used link redirect, admin resend login link.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 4 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum mini-swim__stepnum--current">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 4 — Set password (/accept-invite).
+          Talking points:
+          - Links stay live for 30 days (or until the offer expiry if later) so players who reopen an offer do not get locked out of setting their password.
+          - Note the offer expiry is enforced by the payment screen, not by the invite link.
+          Edge cases:
+          - Unknown, expired, revoked, or replaced token: page displays "Invalid or expired link" with no password form; player can request a fresh link from /login, or an admin clicks "Resend login link" on /approvals/[id] or /users/[id].
+          - Already-used token (player taps the email button again later): redirects automatically to / (if signed in) or /login until the link expires.
+          - Disabled account: token is treated as invalid so disabled users cannot reactivate themselves.
+        </aside>
+      </section>
+
+      <!-- STEP 5 -->
+      <section id="step-5" data-step="5">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 05 of 12 · Pre-Payment Player Experience</p>
+            <h2 class="slide-title">Unpaid Home (Spot held, What is waiting for you)</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/player/home</span>
+            <span class="role-chip role-chip--player">Player</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Player Home (UnpaidGate) &rarr; Spot held &amp; What is waiting for you</span>
+              <span>Player view · awaiting_payment</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/05-unpaid-home.png" alt="Unpaid Home showing Spot held countdown, A message from Jay, and What is waiting for you cards" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Signed-in player whose plan is <strong>Awaiting payment</strong> lands on <code>/player/home</code> inside the payment gate.</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Player taps pinned <strong>Secure my spot</strong> button &rarr; opens the <strong>Payment wizard</strong> (<code>/player/home?step=onboarding</code>).</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">What the player sees</p>
+              <ul class="meta-list">
+                <li><strong>Spot held:</strong> Live countdown (<code>2d 23h 59m</code>) to the offer deadline in the player's time zone.</li>
+                <li><strong>What is waiting for you:</strong> Blurred <em>CV &amp; Highlights Reel</em> draft, locked <em>Opportunities</em> count, playable <em>Players like you</em> results, and <em>Your pathway</em>.</li>
+                <li><strong>Portal preview:</strong> Inert preview tabs with Sample badges; tapping any locked item opens the payment modal.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> Spot expired ("Offer expired" / Released), one-time 24h reopen request, 1-day/3-day/expiry reminders.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 5 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum mini-swim__stepnum--current">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 5 — Unpaid Home (/player/home while status is awaiting_payment).
+          Talking points:
+          - The payment gate holds every other player route (CV, footage, profile, messages) until payment proof is sent, while still showing the real value waiting inside.
+          - Cards with no real matching data are hidden automatically — no card ever shows "None yet".
+          - The contacts card in the header shows the player's closer before funds are confirmed (no WhatsApp button on player screens, #364).
+          Edge cases:
+          - Spot expires (offer deadline passes): Spot held hides and the payment screen switches to "Offer expired" (Released) with struck-through price and a one-time "Request to reopen" button (same price, 24 hours).
+          - Second expiry after reopen is already used: player sees "Speak with your closer for a new offer" and cannot self-reopen again; admin can set a new expiry date on /approvals/[id].
+          - Scheduled reminders fire at 1 day, 3 days, and 24 hours before expiry, plus closer flag on expiry.
+        </aside>
+      </section>
+
+      <!-- STEP 6 -->
+      <section id="step-6" data-step="6">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 06 of 12 · Transfer &amp; Proof Upload</p>
+            <h2 class="slide-title">Payment wizard</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/player/home?step=onboarding</span>
+            <span class="role-chip role-chip--player">Player</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Complete your payment &rarr; Pay and upload proof</span>
+              <span>Bank IBAN &amp; BIC masked</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/06-payment-wizard.png" alt="Payment wizard step 2 showing payment reference, locked amount, and masked bank details" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Player taps <strong>Secure my spot</strong> on Unpaid Home (or follows a reminder link via <code>/player/payment</code>, which redirects here).</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Uploading proof and ticking Terms moves plan to <strong>Proof uploaded</strong> (<code>proof_uploaded</code>) and opens the <strong>Invoice details</strong> gate.</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">Three wizard sub-steps</p>
+              <ul class="meta-list">
+                <li><strong>1. Your plan:</strong> Program, windows, agreed price, Split/Full summary, and <em>Request a change to my plan</em>.</li>
+                <li><strong>2. Pay and upload proof:</strong> Offer-currency bank details + <code>FXP-XXXXXX</code> reference with copy buttons, <em>Pay in another currency</em> switcher, Revolut help, Split 2nd-date picker, and proof upload.</li>
+                <li><strong>3. Review and send:</strong> Required <em>"I sent it and agree to Terms of Service"</em> tick (no separate Terms page).</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> No self-serve card button (#180), Shopify card link (+5% by reviewer), Split "I paid in full", rejected proof loop.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 6 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum mini-swim__stepnum--current">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 6 — Payment wizard (/player/home?step=onboarding; /player/payment redirects here).
+          Talking points:
+          - All local-currency amounts are pre-computed on the server at the plan's locked FX rates, so switching currency via "Pay in another currency" updates bank details instantly (#354).
+          - Plain Split plans ask the player to pick their second payment date (tomorrow to 6 weeks, 4 weeks highlighted) unless they choose "I paid in full".
+          Edge cases:
+          - Player wants to pay by card: there is no self-serve card button (#180). The player contacts the team, and a Funds Reviewer can issue a Shopify card link (full price + 5%, full payment only) from /approvals/[id], moving status to card_link_sent.
+          - Player wants to change plan before paying: taps "Request a change to my plan" on step 1; closer or admin updates the plan on /approvals/[id].
+          - Proof rejected later by admin: status returns to awaiting_payment, the wizard reopens with the rejection reason on step 1, and any picked second-payment date is retained.
+        </aside>
+      </section>
+
+      <!-- STEP 7 -->
+      <section id="step-7" data-step="7">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 07 of 12 · Billing Gate &amp; Early Access</p>
+            <h2 class="slide-title">Proof sent, and the invoice details</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/player/home</span>
+            <span class="role-chip role-chip--player">Player</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Journey Tracker (Proof sent ✓ &rarr; Invoice details) + Invoice form</span>
+              <span>Player view · proof_uploaded</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/07-proof-invoice.png" alt="Compulsory Invoice details screen with Journey Tracker showing Proof sent complete and Invoice details active" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Player submits payment proof (<code>proof_uploaded</code>) with no saved <code>invoice_details</code> record yet.</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Saving invoice details lifts the gate: Payment shows <strong>Verifying</strong>, and <strong>Welcome</strong>, <strong>Your details</strong>, <strong>CV</strong>, and <strong>Footage</strong> open right away (R2, #366).</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">Compulsory gate &amp; R2 rule</p>
+              <ul class="meta-list">
+                <li>Legal name and email come prefilled; player enters street, city, postcode, country, and confirms — no skip or close.</li>
+                <li>Once saved, payment screen shows <strong>Payment sent, we're verifying</strong> (1 working day SLA).</li>
+                <li>CV and footage can be drafted and sent immediately, while staff approval &amp; Send to editor wait for funds.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> Proof rejected while work is in progress, card-link payers meet this at Funds received, Zoho Books switch.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 7 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum mini-swim__stepnum--current">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 7 — Proof sent, and the invoice details (/player/home behind InvoiceDetailsScreen).
+          Talking points:
+          - Per R2 (#366), unlocking CV and footage at Proof uploaded removes dead waiting time while international bank wires settle.
+          - The Journey Tracker clearly shows Payment as "Verifying" rather than a completed tick until funds land.
+          Edge cases:
+          - Proof rejected after the player started filling CV or footage: status reverts to awaiting_payment, portal re-locks to the payment wizard with the rejection reason, and all CV/footage drafts stay safely saved.
+          - Card-link payers never pass proof_uploaded, so they hit this compulsory Invoice details screen right at funds_received.
+          - Zoho Books switch (ZOHO_BOOKS_ENABLED): when on, copy reads "Generate your Confirmed Payment Invoice"; when off, it still collects billing details and states FXP will send the invoice.
+          - Short payment: if funds arrive short, the verifying screen adds a "Balance due" warning and lets the player upload a top-up proof.
+        </aside>
+      </section>
+
+      <!-- STEP 8 -->
+      <section id="step-8" data-step="8">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 08 of 12 · Funds Verification</p>
+            <h2 class="slide-title">Funds received (admin)</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/approvals/[id]</span>
+            <span class="route-pill">/payment-tasks</span>
+            <span class="role-chip role-chip--admin">Admin</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Approvals &rarr; Review &rarr; Proofs and payments / Record payment / Funds received</span>
+              <span>Funds Reviewer view</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/08-funds-received.png" alt="Admin Approvals review screen showing Open proof, Proof checked, Reject proof, Record payment, and Funds received controls" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Player uploads proof (<code>proof_uploaded</code>) or an Airwallex deposit arrives; a <strong>Funds Reviewer</strong> admin opens <code>/approvals/[id]</code> or <code>/payment-tasks</code>.</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Status moves to <strong>Funds received</strong> (<code>funds_received</code>): GHL contact links, "You're in" email &amp; Welcome Pack send, and CV approval + Send to editor unlock.</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">Who can act &amp; what they check</p>
+              <ul class="meta-list">
+                <li>Requires Admin with the <strong>Funds reviewer</strong> setting (<code>funds.review</code>); overrides require <strong>Funds approver</strong> (<code>funds.approve</code>).</li>
+                <li>Reviewer checks proof, chooses <strong>Airwallex</strong> or <strong>Revolut</strong>, enters received currency, amount, and date, records payment, then clicks <strong>Funds received</strong>.</li>
+                <li>Earns 40/100 on the player's Window ready score and sets Split 2nd-payment due date.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> Reject proof, short-payment tolerance &amp; Payment tasks, Revolut convert task, GHL duplicate-phone retry (#355).</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 8 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum mini-swim__stepnum--current">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 8 — Funds received (/approvals/[id] and /payment-tasks).
+          Talking points:
+          - Closers can view their own submissions in Approvals read-only, but only an Admin with the Funds Reviewer setting can verify proofs or record funds.
+          - Staff without funds.review see Payment tasks locked on the Dashboard with no figures exposed (#390).
+          Edge cases:
+          - Proof rejected (unreadable, wrong amount, transfer missing): enter a player-facing reason and click Reject proof; plan reverts to awaiting_payment and emails the player.
+          - Short payment: if within the configured tolerance, it auto-accepts; if short outside tolerance, a Balance due stays open and appears on /payment-tasks where a Funds Approver (Jaden) can override, adjust amount due, or request a top-up.
+          - Non-EUR bank transfer landing in Revolut (#363): opens a Revolut convert task on /payment-tasks to convert to EUR and record the settled EUR amount.
+          - Duplicate WhatsApp phone in GHL (#355): contact link automatically retries without the phone so a GHL 400 never locks a paid player out of CV and Video; email still sends and reviewers see the reason on the Approvals record.
+        </aside>
+      </section>
+
+      <!-- STEP 9 -->
+      <section id="step-9" data-step="9">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 09 of 12 · Confirmed Onboarding Start</p>
+            <h2 class="slide-title">You're in</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/player/home?step=onboarding</span>
+            <span class="role-chip role-chip--player">Player</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Player Home (step 1) &rarr; You're in celebration &amp; next 2 business days</span>
+              <span>Player view · funds_received</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/09-youre-in.png" alt="You're in celebration screen greeting Mateo with next 2 business days and payment receipt" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Funds Reviewer marks <strong>Funds received</strong> and the player opens <code>/player/home</code> (auto-opens step 1 once via <code>claimYoureIn</code>).</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Payment ticks done in the Journey Tracker; player moves through <strong>Welcome</strong>, <strong>Your details</strong>, <strong>CV</strong>, and <strong>Footage</strong> toward 100/100 Window ready.</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">What unlocks on Home</p>
+              <ul class="meta-list">
+                <li>Celebration card with program, amount paid, reference, and the 3-step <strong>Your next 2 business days</strong> checklist.</li>
+                <li>Plain <code>/player/home</code> shows the <strong>Window ready</strong> score ring (40/100 for payment, 20 Details, 20 CV, 20 Highlight video) and <em>Onboard by</em> countdown.</li>
+                <li>Contacts card switches from closer to portal Messages &amp; onboarding support.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> Split second-payment card, "Pay your balance now", date-change request, overdue lock.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 9 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum mini-swim__stepnum--current">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 9 — You're in (/player/home?step=onboarding after funds_received).
+          Talking points:
+          - Auto-opens once per player via a conditional write (claimYoureIn) on the first Home load after Funds received; stays reachable on step 1 afterwards.
+          - The player's bottom tab island currently shows Home, Messages, and Me — Market and Opportunities unlock only once live at Step 12.
+          Edge cases:
+          - Split payment plan: below You're in, the player sees their Second payment card with due date, bank details, "Pay your balance now" early-settlement option (#363), and "Need a different date?" (one open request at a time, admin approves or declines).
+          - Second payment overdue: red alert appears and opportunity requests pause once live until the balance is settled.
+          - Onboard-by deadline missed (#276): readiness Home displays an "Onboarding overdue" warning banner.
+        </aside>
+      </section>
+
+      <!-- STEP 10 -->
+      <section id="step-10" data-step="10">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 10 of 12 · Player Profile Asset</p>
+            <h2 class="slide-title">CV: player fills it in, admin reviews on CV Review</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/player/home?step=cv</span>
+            <span class="route-pill">/cv-review/[id]</span>
+            <span class="role-chip role-chip--player">Player</span>
+            <span class="role-chip role-chip--admin">Admin</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>CV Review &rarr; Mateo Alvarez (Accuracy check &rarr; Generate / Approve)</span>
+              <span>Admin &amp; Creatives staff view</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/10-cv-review.png" alt="CV Review detail page for Mateo Alvarez showing 4-step CV workflow, Generate FXP CV, and For Review status" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Player completes the prefilled <strong>FXP CV form</strong> (<code>/player/home?step=cv</code>) and submits &rarr; enters <strong>CV Review</strong> (<code>/cv-review</code>) as <strong>For Review</strong>.</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Admin (or Creatives staff) approves CV &rarr; status <strong>Approved</strong> (<code>approved</code>), hosted CV + redacted partner copy generated, +20 Window ready points.</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">R2 CV form &amp; review rules</p>
+              <ul class="meta-list">
+                <li>Prefills from onboarding record + GHL, or optional pre-call CV PDF import (own-CV upload removed, #182).</li>
+                <li>DD/MM/YYYY dates, named language levels, 200–400 char About me, and CV photo carries into footage photo 1.</li>
+                <li>Staff with the <strong>Creatives</strong> hub also hold <code>cv.review</code> access alongside Admins.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> CV sent back (revision_requested), waiting for funds lock, height flag check (#360), auto-regeneration when video approves.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 10 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum mini-swim__stepnum--current">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 10 — CV (/player/home?step=cv and /cv-review, /cv-review/[id]).
+          Talking points:
+          - Player fills the FXP CV form (no Rules step under R2, #365) and sends it for accuracy review.
+          - On approval, the portal creates a stable hosted link (/cv/[contactId]) and automatically triggers contact-detail redaction via apps/cv-info-redact for partner sharing.
+          Edge cases:
+          - CV sent back (Request changes -> revision_requested): reviewer enters a note explaining what to fix; the player edits their answers and resubmits to for_review.
+          - Player submitted CV while payment is still Verifying (proof_uploaded): reviewer sees the record held until Funds received (#366) — approval is blocked until funds confirm.
+          - Height flag (#360): if the player's height triggers the flag, the reviewer must tick "I've checked the height flag" before Approve succeeds.
+          - Video approved later: automatically regenerates a new CV version embedding the approved highlight link.
+        </aside>
+      </section>
+
+      <!-- STEP 11 -->
+      <section id="step-11" data-step="11">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 11 of 12 · Highlight Reel Production</p>
+            <h2 class="slide-title">Video highlights: player uploads; editor &amp; admin boards</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/video</span>
+            <span class="route-pill">/video/editing</span>
+            <span class="role-chip role-chip--player">Player</span>
+            <span class="role-chip role-chip--admin">Admin</span>
+            <span class="role-chip role-chip--editor">Editor</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Videos admin board (/video) &rarr; Review &rarr; Ready for Editing &rarr; Editing &rarr; Final Check</span>
+              <span>Admin &amp; Editor pipeline</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/11-video-boards.png" alt="Admin Videos Kanban board showing cards in Review, Ready for Editing, and Editing with Sam Editor assigned" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Player uploads photos and clips (&ge; 2:00 total footage, #367) on <code>/player/home?step=video</code> &rarr; lands in <strong>Review</strong> on <code>/video</code>.</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value">Admin assigns editor &rarr; Editor cuts on <code>/video/editing</code> &rarr; Admin passes <strong>Final Check</strong> &rarr; Player approves &rarr; <strong>Done</strong> (<code>done</code>, +20 points).</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">Board separation &amp; privacy</p>
+              <ul class="meta-list">
+                <li><strong>Admin board (<code>/video</code>):</strong> Full 8-column Kanban (Missing Files through Records); approves label suggestions and assigns editors.</li>
+                <li><strong>Editor board (<code>/video/editing</code>):</strong> Staff with <em>Highlight Editors</em> hub see assigned cards only — zero email, phone, payment, or CV links.</li>
+                <li>Nobody may pass Final Check on a video assigned to themselves.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> Files missing loop, Waiting for funds lock, Final Check bounce-back, max 3 player revisions, 3-day Two Window upgrade offer.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 11 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum mini-swim__stepnum--current">11</span><span class="mini-swim__stepnum">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--current"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span>
+        </div>
+
+        <aside class="notes">
+          Step 11 — Video highlights (/player/home?step=video, /video, /video/editing).
+          Talking points:
+          - Footage form starts with the Application video link as clip 1 when valid (#334), enforces a 2:00 running minimum on both client and server (#367), and derives the on-screen label from the CV (player may suggest a change for admin approval).
+          - Players only see the final video link once it passes admin Final Check (player_review or done).
+          Edge cases:
+          - Missing or unusable clips: admin marks "Files missing" with a note -> player re-uploads and resubmits to Review.
+          - Footage submitted before funds confirm: "Send to editor" reads "Waiting for funds" and the server refuses assignment until funds_received (#366).
+          - Admin rejects editor's cut in Final Check: bounces back to Editing (or Revision if already in revision).
+          - Player revisions: capped at 3 revisions (MAX_REVISIONS = 3); after 3, player must contact the team.
+          - One Window players receive a 3-day Two Window upgrade offer banner &amp; one-time pop-up when the final video is delivered (#363).
+        </aside>
+      </section>
+
+      <!-- STEP 12 -->
+      <section id="step-12" data-step="12">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">Step 12 of 12 · Profile Live &amp; Club Outreach</p>
+            <h2 class="slide-title">Activation: CV &amp; video approved, outreach &amp; Opportunities</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">/player/home</span>
+            <span class="route-pill">/player/opportunities</span>
+            <span class="role-chip role-chip--system">System</span>
+            <span class="role-chip role-chip--player">Player</span>
+          </div>
+        </div>
+
+        <div class="step-body">
+          <div class="shot-frame">
+            <div class="shot-frame__bar">
+              <span>Live Player Home &rarr; Stage 1 Profile live + Market &amp; Opportunities tabs</span>
+              <span>Player view · profile_live_at set</span>
+            </div>
+            <div class="shot-frame__viewport">
+              <img src="shots/12-activation.png" alt="Live player Home showing all 6 Journey Tracker steps complete, Stage 1 Profile live, and unlocked Market and Opportunities tabs" />
+            </div>
+          </div>
+
+          <div class="step-meta">
+            <div class="meta-card">
+              <p class="meta-label">Trigger</p>
+              <p class="meta-value">Window ready hits <strong>100/100</strong>: Funds received (40) + Player details (20) + CV approved (20) + Highlight video done (20).</p>
+            </div>
+            <div class="meta-card meta-card--highlight">
+              <p class="meta-label">Next state</p>
+              <p class="meta-value"><code>profile_live_at</code> stamped, Stage 1 (<strong>Profile live</strong>), club outreach starts (R2, #391), and <strong>Market</strong>, <strong>Opportunities</strong>, &amp; <strong>Shortlist</strong> unlock.</p>
+            </div>
+            <div class="meta-card">
+              <p class="meta-label">What opens after activation</p>
+              <ul class="meta-list">
+                <li>One-time <strong>You are live to clubs</strong> screen, then Live Home (Stage 1 of 5, days to window, matching opportunities).</li>
+                <li>Tab island unlocks <strong>Market</strong> (<code>/player/market</code>) and <strong>Opportunities</strong> (<code>/player/opportunities</code>: Fits me, All, Requested).</li>
+                <li><strong>Shortlist</strong> (#297): clubs see live players who are <strong>paid in full</strong>; stages 2–3 lift automatically on club sends/responses.</li>
+              </ul>
+            </div>
+            <p class="edge-hint"><strong>Speaker notes (S):</strong> Split plan not fully paid (live portal vs Shortlist hold), overdue balance lock, Double Window alerts.</p>
+          </div>
+        </div>
+
+        <div class="mini-swim" aria-label="Workflow position: Step 12 of 12">
+          <span class="mini-swim__lane">Step</span>
+          <span class="mini-swim__stepnum">1</span><span class="mini-swim__stepnum">2</span><span class="mini-swim__stepnum">3</span><span class="mini-swim__stepnum">4</span><span class="mini-swim__stepnum">5</span><span class="mini-swim__stepnum">6</span><span class="mini-swim__stepnum">7</span><span class="mini-swim__stepnum">8</span><span class="mini-swim__stepnum">9</span><span class="mini-swim__stepnum">10</span><span class="mini-swim__stepnum">11</span><span class="mini-swim__stepnum mini-swim__stepnum--current">12</span>
+          <span class="mini-swim__lane">Player</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--current"></span>
+          <span class="mini-swim__lane">Closer</span>
+          <span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Admin</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">Editor</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span>
+          <span class="mini-swim__lane">System</span>
+          <span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--active"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell"></span><span class="mini-swim__cell mini-swim__cell--current"></span>
+        </div>
+
+        <aside class="notes">
+          Step 12 — Activation (/player/home, /player/market, /player/opportunities).
+          Talking points:
+          - R2 rule (#391): club outreach begins once both CV and highlight video are approved, not at payment.
+          - Reaching 100/100 stamps profile_live_at via claimLive(), opens "You are live to clubs" once, and unlocks Market and Opportunities in the player's tab bar.
+          - Stage 1 (Profile live) is automatic; sending a request to a club lifts to Stage 2 (Actively being presented), and a club response lifts to Stage 3 (In discussions). Stages 4 (Offer stage) and 5 (Signed) are set by Recruitment staff/admins.
+          Edge cases:
+          - Split plan live but not yet paid in full (#297, #391): the player still reaches 100 and unlocks the live portal, but sees "Clubs see your profile once your plan is fully paid", stays off Shortlist, and cannot move to stages 2–5 until the final balance clears.
+          - Unpaid / overdue balance or missed bi-weekly check-in hold: locks new opportunity requests until resolved.
+          - Public shareable player card (/card/[id]) and YouTube link on highlights become available once approved.
+        </aside>
+      </section>
+
+    </div>
+  </div>
+
+  <script src="reveal/reveal.js"></script>
+  <script src="reveal/plugin/notes.js"></script>
+  <script>
+    Reveal.initialize({
+      width: 1600,
+      height: 900,
+      margin: 0,
+      minScale: 0.2,
+      maxScale: 2.0,
+      hash: true,
+      controls: true,
+      controlsLayout: "edges",
+      progress: true,
+      slideNumber: "c/t",
+      center: false,
+      transition: "fade",
+      pdfSeparateFragments: false,
+      pdfMaxPagesPerSlide: 1,
+      plugins: [RevealNotes],
+    });
+  </script>
+</body>
+</html>
