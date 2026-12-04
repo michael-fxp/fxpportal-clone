@@ -192,6 +192,8 @@ test("what a player receives, stored and live, never carries a staff name; one b
     await sendGroupMessage(at(6), viewer(CARL), id, { body: "and again" });
     assert.equal(await staffUnread(database, { groups: true }), 1, "a player wrote after the team last read: one unread group");
     assert.equal((await staffConversations(database, viewer(STAFF)))[0].unread, true, "unread first in the team's list");
+    // Issue #419: the two-pane inbox shows how many: Carl's two messages since the team's last post read the group (staff messages never count).
+    assert.equal((await staffConversations(database, viewer(STAFF)))[0].unreadCount, 2, "the group's unread count for the team");
     assert.equal((await messageNotices("player-a")).length, 2, "still one open notice");
 
     // Delete: the author deletes their own (another player cannot: 403), staff delete any; the row stays as "Message deleted" for every member.

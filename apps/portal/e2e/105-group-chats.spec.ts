@@ -95,3 +95,50 @@ test.describe("messages with the switch off (#266 unchanged)", () => {
     expect(sockets.filter(url => url.includes("/api/chat/socket"))).toEqual([]);
   });
 });
+
+/*
+ * Issue #419: the staff Messages page is two panes in the portal shell (the list one third, the open conversation two thirds from 1024 px; one pane at a time below).
+ * Reads only: it opens the New message dialog and a thread, and sends nothing. Runs with the switch on or off.
+ */
+test.describe("the two-pane staff inbox (#419)", () => {
+  test.skip(!loopback() || !has("admin") || !has("player"), "local only, with the admin and player sign-ins");
+
+  test("the list sits beside the open conversation; search filters it; New message finds a player; below 1024 px one pane shows at a time with a back link", async ({ browser }) => {
+    const { staff, player, close } = await pages(browser);
+    try {
+      const id = LIVE ? await playerId(player) : null;
+      await staff.setViewportSize({ width: 1440, height: 900 });
+      await staff.goto("/messages");
+      await expect(staff.getByRole("heading", { level: 1, name: "Messages" })).toBeVisible();
+      const list = staff.getByRole("complementary", { name: "Conversations" });
+      await expect(list).toBeVisible();
+      await expect(staff.getByText("No conversation open")).toBeVisible();
+      await expect(list.getByRole("link", { name: /Announcements/ })).toBeVisible();
+
+      await list.getByRole("searchbox", { name: "Search conversations" }).fill("zz-no-such-conversation");
+      await expect(list.getByText(/No conversation matches/)).toBeVisible();
+      await list.getByRole("searchbox", { name: "Search conversations" }).fill("");
+
+      await list.getByRole("button", { name: "New message" }).click();
+      const dialog = staff.getByRole("dialog", { name: "New message" });
+      await expect(dialog.getByRole("searchbox", { name: "Search players" })).toBeVisible();
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await expect(dialog).toHaveCount(0);
+
+      await list.getByRole("link", { name: /Announcements/ }).click();
+      await expect(staff.getByRole("heading", { name: "Announcements" })).toBeVisible();
+      await expect(list.getByRole("link", { name: /Announcements/ })).toHaveAttribute("aria-current", "page");
+
+      if (id) {
+        await staff.goto(`/messages/${encodeURIComponent(id)}`);
+        await expect(staff.getByRole("textbox", { name: /^Reply to / })).toBeVisible();
+        await expect(list).toBeVisible();
+        await staff.setViewportSize({ width: 375, height: 800 });
+        await expect(list).toBeHidden();
+        await staff.getByRole("link", { name: "All conversations" }).click();
+        await expect(list).toBeVisible();
+        expect(await staff.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      }
+    } finally { await close(); }
+  });
+});

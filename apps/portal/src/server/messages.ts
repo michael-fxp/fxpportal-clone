@@ -114,18 +114,19 @@ export async function staffThread(database: D1Database, accountId: string): Prom
   return { player, messages: rows.map(row => ({ id: row.id, side: row.sender_side, sender: row.sender_side === "staff" ? row.sender_name?.trim() || TEAM_NAME : player.name, body: row.body, createdAt: row.created_at })) };
 }
 
-export type InboxRow = { accountId: string; name: string; preview: string; lastSide: "player" | "staff"; lastAt: string; unread: boolean };
-/** The team's inbox: unread threads first, then newest first. The preview is the newest message, cut to 120 characters. */
+export type InboxRow = { accountId: string; name: string; preview: string; lastSide: "player" | "staff"; lastAt: string; unread: boolean; /** Issue #419: the player's messages since the team last read the thread. */ unreadCount: number };
+/** The team's inbox: unread threads first, then newest first. The preview is the newest message, cut to 120 characters. Issue #419: with each thread's unread count. */
 export async function inbox(database: D1Database): Promise<InboxRow[]> {
   const { results } = await database.prepare(`SELECT t.player_account_id AS id, a.name, t.last_message_at,
       (t.last_player_message_at IS NOT NULL AND t.last_player_message_at > COALESCE(t.staff_read_at, '')) AS unread,
+      (SELECT COUNT(*) FROM messages m WHERE m.player_account_id = t.player_account_id AND m.sender_side = 'player' AND m.created_at > COALESCE(t.staff_read_at, '')) AS unread_count,
       (SELECT m.body FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS body,
       (SELECT m.sender_side FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS side
     FROM message_threads t JOIN account a ON a.id = t.player_account_id ORDER BY unread DESC, t.last_message_at DESC LIMIT 200`)
-    .all<{ id: string; name: string | null; last_message_at: string; unread: number; body: string | null; side: "player" | "staff" | null }>();
+    .all<{ id: string; name: string | null; last_message_at: string; unread: number; unread_count: number; body: string | null; side: "player" | "staff" | null }>();
   return results.map(row => {
     const text = (row.body ?? "").replace(/\s+/g, " ").trim();
-    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastAt: row.last_message_at, unread: !!row.unread };
+    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastAt: row.last_message_at, unread: !!row.unread, unreadCount: row.unread ? Math.max(1, row.unread_count) : 0 };
   });
 }
 
@@ -265,6 +266,12 @@ export async function postAnnouncement(deps: MessageDeps, admin: { id: string; n
   return { ok: true, id, recipients: stored?.n ?? count };
 }
 
+/** Issue #419: the newest announcement (its text and time), for the Announcements row of the staff inbox; null before the first one. */
+export async function latestAnnouncement(database: D1Database): Promise<{ body: string; createdAt: string } | null> {
+  const row = await database.prepare("SELECT body, created_at FROM announcements ORDER BY created_at DESC LIMIT 1").first<{ body: string; created_at: string }>();
+  return row ? { body: row.body, createdAt: row.created_at } : null;
+}
+
 export type AnnouncementRow = { id: string; body: string; audience: string; author: string; recipients: number; read: number; createdAt: string };
 /** The announcements sent, newest first, with how many recipients have read each. */
 export async function listAnnouncements(database: D1Database): Promise<AnnouncementRow[]> {
@@ -346,6 +353,23 @@ export async function playerReadRoute(request: Request, deps: MessageDeps, user:
 export async function inboxRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined): Promise<Response> {
   if (!canUseInbox(user)) return denied(user);
   return guarded("messages_inbox_failed", "The inbox could not be loaded. Try again.", async () => answer({ threads: await inbox(deps.database), unread: await staffUnread(deps.database, { groups: deps.groups }) }));
+}
+
+/** Issue #419: an active player to start a thread with (New message), by name or email (2 characters at least, 20 at most). Read only; works with messages_v2 on or off. */
+export type PlayerMatch = { accountId: string; name: string; email: string };
+export async function searchPlayers(database: D1Database, query: string): Promise<PlayerMatch[]> {
+  const text = query.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (text.length < 2) return [];
+  const like = `%${text.replace(/[\\%_]/g, character => `\\${character}`)}%`;
+  const { results } = await database.prepare(`SELECT a.id, a.name, a.email FROM account a WHERE a.role = 'player' AND a.status = 'active' AND (a.name LIKE ?1 ESCAPE '\\' OR a.email LIKE ?1 ESCAPE '\\')
+    ORDER BY lower(a.name), a.id LIMIT 20`).bind(like).all<{ id: string; name: string | null; email: string | null }>();
+  return results.map(row => ({ accountId: row.id, name: row.name?.trim() || "Player", email: row.email ?? "" }));
+}
+
+/** GET /api/messages/players?q=: active players for the New message picker. Admins and staff with the inbox. */
+export async function playerSearchRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined): Promise<Response> {
+  if (!canUseInbox(user)) return denied(user);
+  return guarded("messages_player_search_failed", "Players could not be searched. Try again.", async () => answer({ players: await searchPlayers(deps.database, new URL(request.url).searchParams.get("q") ?? "") }));
 }
 
 const NOT_FOUND = () => answer({ error: "This player was not found." }, 404);

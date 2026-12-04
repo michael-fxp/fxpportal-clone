@@ -107,6 +107,7 @@ test("a player writes to the team: the admins are told, staff see the unread thr
     assert.deepEqual((await playerMessages(database, "player-b")).messages, [], "another player's thread is empty for Bob");
     const [row] = await inbox(database);
     assert.deepEqual([row.accountId, row.unread, row.lastSide, row.preview], ["player-a", false, "staff", "Next week."]);
+    assert.equal(row.unreadCount, 0, "issue #419: a read thread has no unread count");
 
     await markPlayerRead({ database, now: () => T0 + 2 * MIN }, "player-a");
     assert.equal(await playerUnread(database, "player-a"), 0);

@@ -12,11 +12,11 @@ import { failureMessage } from "@/lib/http";
 import { windowLabel } from "@/lib/pathway";
 import { stageName } from "@/lib/player-stage";
 import type { StageNumber } from "@/lib/player-stage";
-import type { AnnouncementRow, AudienceOptions, PlayerMessages, ThreadMessage } from "@/server/messages";
+import type { AudienceOptions, PlayerMessages, ThreadMessage } from "@/server/messages";
 import type { Candidate, ConversationRow, GroupMemberRow, GroupMessage, GroupThread } from "@/server/group-messages";
 import { useChatSocket } from "./chat-socket";
 import { useCrumbTitle } from "./crumb-title";
-import { AnnouncementForm, OFFLINE, markRead, players, post, threadItems, useBottom, usePoll, useZone } from "./messages";
+import { OFFLINE, markRead, players, post, threadItems, useBottom, usePoll, useZone } from "./messages";
 
 /**
  * Issue #375: the messaging screens with the messages_v2 switch on. One mixed list of 1:1 threads and groups for the team and for each player, the player's thread with the
@@ -51,50 +51,6 @@ export function ChatBadgeListener() {
 }
 
 /* ---------- Lists ---------- */
-
-export function StaffConversationsView({ initial, announcements, options, canManage, archived }: {
-  initial: ConversationRow[]; announcements: AnnouncementRow[]; /** Admins only: the groups to announce to and to add by. */ options: AudienceOptions | null; canManage: boolean; archived: boolean;
-}) {
-  const zone = useZone(), refresh = useRefreshSoon();
-  const [rows, setRows] = useState(initial), [creating, setCreating] = useState(false);
-  // Moving between /messages and /messages?archived=1 keeps this component: take the server's new rows at once.
-  useEffect(() => setRows(initial), [initial]);
-  const load = useCallback(async () => {
-    const response = await fetch(`/api/messages/conversations${archived ? "?archived=1" : ""}`, { cache: "no-store" }).catch(() => null);
-    if (response?.ok) setRows((await response.json() as { conversations: ConversationRow[] }).conversations);
-  }, [archived]);
-  useChatSocket("inbox", event => { if (event.type === "unread" || event.type === "changed") { void load(); refresh(); } });
-  usePoll(load);
-  return (
-    <div className="admin-grid ds-messages-page">
-      <div className="ds-messages-page__head">
-        <h1 className="ds-messages-page__title">Messages</h1>
-        <div className="ds-messages-page__links">
-          <Link href={archived ? "/messages" : "/messages?archived=1"} className={buttonClass({ variant: "secondary", size: "small" })}>{archived ? "Active conversations" : "Archived groups"}</Link>
-          {canManage && !archived && <Button size="small" icon="group" onClick={() => setCreating(true)}>New group</Button>}
-        </div>
-      </div>
-      <section aria-labelledby="inbox-title" className="ds-messages-page__section">
-        <h2 id="inbox-title" className="ds-messages-page__subtitle">{archived ? "Archived groups" : "Conversations"}</h2>
-        <p className="ds-messages-page__hint">{archived ? "Archived groups are read only." : "Player threads and groups, unread first. Every staff member is in every group."}</p>
-        <ConversationList items={conversationItems(rows, zone)} label={archived ? "Archived groups" : "Conversations"}
-          empty={archived ? "No archived groups." : "No conversations yet. Open a player record to write to a player, or make a group."}
-          link={(item, content, props) => <Link href={item.href} {...props}>{content}</Link>} />
-      </section>
-      {!archived && (
-        <section aria-labelledby="announce-title" className="ds-messages-page__section">
-          <h2 id="announce-title" className="ds-messages-page__subtitle">Announcements</h2>
-          {options && <AnnouncementForm options={options} />}
-          {announcements.length
-            ? announcements.map(item => <AnnouncementCard key={item.id} body={item.body} time={messageTime(item.createdAt, zone)} dateTime={item.createdAt}
-              from={`${item.audience} · by ${item.author} · read by ${item.read} of ${players(item.recipients)}`} />)
-            : <p className="ds-messages-page__hint">No announcements yet.</p>}
-        </section>
-      )}
-      {creating && <NewGroupModal onClose={() => setCreating(false)} />}
-    </div>
-  );
-}
 
 export function PlayerConversationsView({ initial, data }: { initial: ConversationRow[]; data: PlayerMessages }) {
   const zone = useZone(), refresh = useRefreshSoon();
@@ -273,8 +229,8 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
 
 /* ---------- Members, the picker and a new group ---------- */
 
-/** Searches active players for the picker (250 ms after typing stops). */
-function useCandidates(query: string, groupId?: string) {
+/** Searches active players for the picker (250 ms after typing stops). Issue #419: `endpoint` /api/messages/players is the staff inbox's New message search. */
+export function useCandidates(query: string, groupId?: string, endpoint = "/api/messages/groups/candidates") {
   const [results, setResults] = useState<PickerPerson[]>([]), [searching, setSearching] = useState(false);
   useEffect(() => {
     const text = query.trim();
@@ -283,14 +239,14 @@ function useCandidates(query: string, groupId?: string) {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(`/api/messages/groups/candidates?q=${encodeURIComponent(text)}${groupId ? `&group=${encodeURIComponent(groupId)}` : ""}`, { cache: "no-store", signal: controller.signal });
-        const body = response.ok ? await response.json() as { players: Candidate[] } : { players: [] };
-        setResults(body.players.map(player => ({ id: player.accountId, name: player.name, detail: player.member ? "Already in the group" : player.email, disabled: player.member })));
+        const response = await fetch(`${endpoint}?q=${encodeURIComponent(text)}${groupId ? `&group=${encodeURIComponent(groupId)}` : ""}`, { cache: "no-store", signal: controller.signal });
+        const body = response.ok ? await response.json() as { players: (Omit<Candidate, "member"> & { member?: boolean })[] } : { players: [] };
+        setResults(body.players.map(player => ({ id: player.accountId, name: player.name, detail: player.member ? "Already in the group" : player.email, disabled: !!player.member })));
       } catch { /* aborted or offline: keep the last results */ }
       finally { if (!controller.signal.aborted) setSearching(false); }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [query, groupId]);
+  }, [query, groupId, endpoint]);
   return { results, searching };
 }
 
@@ -360,7 +316,8 @@ function MembersModal({ groupId, members, canManage, options, archived, onChange
   );
 }
 
-function NewGroupModal({ onClose }: { onClose: () => void }) {
+/** Issue #375: an admin makes a group (name and players), then opens it. Issue #419: opened from the staff inbox's list pane. */
+export function NewGroupModal({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [name, setName] = useState(""), [query, setQuery] = useState(""), [picked, setPicked] = useState<PickerPerson[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const { results, searching } = useCandidates(query);

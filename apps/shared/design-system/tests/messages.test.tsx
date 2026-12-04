@@ -106,3 +106,48 @@ test("the member list offers Mute or Unmute and Remove only with their handlers"
   assert.equal((html.match(/>Remove<\/button>/g) ?? []).length, 2);
   assert.doesNotMatch(renderToStaticMarkup(createElement(GroupMemberList, { members })), /<button/);
 });
+
+// Issue #419: the two-pane staff inbox.
+import { ThreadList, TwoPaneEmpty, TwoPaneLayout } from "../src/components/messages";
+import { readFileSync } from "node:fs";
+
+test("the two-pane layout labels the list and the conversation, marks an open conversation and carries the back link", () => {
+  const open = renderToStaticMarkup(createElement(TwoPaneLayout, { list: createElement("p", null, "List"), active: true, back: createElement("a", { href: "/messages" }, "All conversations") }, createElement("p", null, "Chat")));
+  assert.equal(open, '<div class="ds-two-pane" data-active="true"><aside class="ds-two-pane__list" aria-label="Conversations"><p>List</p></aside><section class="ds-two-pane__main" aria-label="Conversation"><div class="ds-two-pane__back"><a href="/messages">All conversations</a></div><p>Chat</p></section></div>');
+  const none = renderToStaticMarkup(createElement(TwoPaneLayout, { list: "L", active: false, listLabel: "Threads", mainLabel: "Thread" }, "C"));
+  assert.equal(none, '<div class="ds-two-pane"><aside class="ds-two-pane__list" aria-label="Threads">L</aside><section class="ds-two-pane__main" aria-label="Thread">C</section></div>', "nothing open, no back link");
+  assert.match(renderToStaticMarkup(createElement(TwoPaneEmpty, { title: "No conversation open" }, "Choose one.")), /^<div class="ds-two-pane__empty"><span class="ds-two-pane__empty-icon"><svg[^>]*aria-hidden="true"[\s\S]*<p class="ds-two-pane__empty-title">No conversation open<\/p><p class="ds-two-pane__empty-text">Choose one.<\/p><\/div>$/);
+});
+
+test("the two panes split one third and two thirds from 1024 px and show one at a time below, with theme tokens only", () => {
+  const css = readFileSync(new URL("../src/styles/messages.css", import.meta.url), "utf8"), part = css.slice(css.indexOf(".ds-two-pane{"));
+  assert.match(part, /\.ds-two-pane\[data-active\] \.ds-two-pane__list,\.ds-two-pane:not\(\[data-active\]\) \.ds-two-pane__main\{display:none\}/);
+  assert.match(part, /@media \(min-width:1024px\)\{\n  \.ds-two-pane\{grid-template-columns:minmax\(0,1fr\) minmax\(0,2fr\);/);
+  assert.match(part, /\.ds-two-pane__back\{display:none\}/, "no back link while the list is in view");
+  assert.doesNotMatch(part, /#[0-9a-f]{3,8}\b/i, "no hex colours: light and dark come from the theme");
+});
+
+test("a thread list row has an avatar (initials, or an icon with its label), the name, the newest message, the time and the unread count", () => {
+  const html = renderToStaticMarkup(createElement(ThreadList, { items: [
+    { key: "a", name: "Mateo Silva", preview: "Got it", time: "11:42", dateTime: "2026-12-04T11:42:00Z", unreadCount: 3, href: "/messages/a", current: true },
+    { key: "g", name: "January intake", preview: "Maya: hi", time: "3 Dec", dateTime: "2026-12-03", unreadCount: 120, href: "/messages/groups/g", icon: "group", iconLabel: "Group" },
+    { key: "o", name: "Old squad", preview: "", time: "1 Dec", dateTime: "2026-12-01", unreadCount: 0, href: "/messages/groups/o", icon: "group", iconLabel: "Group", archived: true, meta: "Archived" },
+  ] }));
+  assert.match(html, /^<ul class="ds-thread-list" aria-label="Conversations"><li data-unread="true"><a href="\/messages\/a" class="ds-thread-list__link" aria-current="page"><span class="ds-avatar ds-avatar--md ds-thread-list__avatar" data-tone="[1-4]" aria-hidden="true">MS<\/span>/);
+  assert.match(html, /<span class="ds-thread-list__name">Mateo Silva<\/span><time class="ds-thread-list__time" dateTime="2026-12-04T11:42:00Z">11:42<\/time>/);
+  assert.match(html, /<span class="ds-thread-list__preview">Got it<\/span><span class="ds-thread-list__count">3<span class="sr-only"> unread<\/span><\/span>/);
+  assert.match(html, /<span class="ds-thread-list__icon"><svg[^>]*aria-label="Group"/);
+  assert.match(html, />99\+<span class="sr-only"> unread<\/span>/, "above 99 shows 99+");
+  assert.match(html, /<li data-archived="true"><a href="\/messages\/groups\/o" class="ds-thread-list__link">/, "no count and no unread mark at 0");
+  assert.match(html, /<span class="ds-thread-list__meta">Archived<\/span>/);
+  assert.equal((html.match(/ds-thread-list__count/g) ?? []).length, 2);
+  const same = (name: string) => renderToStaticMarkup(createElement(ThreadList, { items: [{ key: "x", name, preview: "", time: "", dateTime: "", unreadCount: 0, href: "#" }] })).match(/data-tone="(\d)"/)![1];
+  assert.equal(same("Kofi Mensah"), same("Kofi Mensah"), "a person keeps their avatar tone");
+  assert.equal(renderToStaticMarkup(createElement(ThreadList, { items: [], empty: "No conversation matches." })), '<p class="ds-thread-list__empty">No conversation matches.</p>');
+});
+
+test("the member picker can open one conversation: its result button takes another label and icon; Add stays the default", () => {
+  const html = renderToStaticMarkup(createElement(MemberPicker, { query: "ma", onQuery: () => undefined, onPick: () => undefined, onUnpick: () => undefined, picked: [], results: [{ id: "a", name: "Maya", detail: "maya@example.test" }], pickLabel: "Message", pickIcon: "messages" }));
+  assert.match(html, />Message<\/button>/);
+  assert.doesNotMatch(html, />Add<\/button>/);
+});

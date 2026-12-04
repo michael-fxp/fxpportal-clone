@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "@/lib/router";
-import { Alert, AnnouncementCard, Button, buttonClass, Dropdown, FormField, InboxList, MessageComposer, MessageThread, TextareaField, useToast } from "@fxp/design-system";
-import type { InboxItem, ThreadItem } from "@fxp/design-system";
-import { MESSAGE_MAX, messageTime, staffThreadHref } from "@/lib/messages";
+import { Alert, AnnouncementCard, Button, buttonClass, Dropdown, FormField, MessageComposer, MessageThread, TextareaField, useToast } from "@fxp/design-system";
+import type { ThreadItem } from "@fxp/design-system";
+import { MESSAGE_MAX, messageTime } from "@/lib/messages";
 import { POLL_MS } from "@/lib/notice-alerts";
 import { failureMessage } from "@/lib/http";
 import { useCrumbTitle } from "./crumb-title";
@@ -12,7 +12,7 @@ import { useChatSocket } from "./chat-socket";
 import { windowLabel } from "@/lib/pathway";
 import { stageName } from "@/lib/player-stage";
 import type { StageNumber } from "@/lib/player-stage";
-import type { AnnouncementRow, AudienceOptions, InboxRow, PlayerMessages, StaffThread, ThreadMessage } from "@/server/messages";
+import type { AnnouncementRow, AudienceOptions, PlayerMessages, StaffThread, ThreadMessage } from "@/server/messages";
 
 /**
  * Issue #266: the messaging screens. The player's Messages tab (announcements above the thread, read only; the thread with the FXP team and a reply box), the team's inbox
@@ -204,21 +204,18 @@ export function AnnouncementForm({ options }: { options: AudienceOptions }) {
   );
 }
 
-export function StaffInboxView({ threads, announcements, options }: { threads: InboxRow[]; announcements: AnnouncementRow[]; /** Admins only: the groups to announce to. */ options: AudienceOptions | null }) {
+/** Issue #419: the announcements in the staff inbox's conversation pane (/messages/announcements): the form for admins, then the ones sent, newest first. */
+export function StaffAnnouncementsView({ announcements, options }: { announcements: AnnouncementRow[]; /** Admins only: the groups to announce to. */ options: AudienceOptions | null }) {
   const zone = useZone();
-  const items: InboxItem[] = threads.map(row => ({
-    key: row.accountId, name: row.name, preview: `${row.lastSide === "staff" ? "FXP team: " : ""}${row.preview}`, time: messageTime(row.lastAt, zone), dateTime: row.lastAt, unread: row.unread, href: staffThreadHref(row.accountId),
-  }));
+  useCrumbTitle("Announcements");
   return (
     <div className="admin-grid ds-messages-page">
-      <h1 className="ds-messages-page__title">Messages</h1>
-      <section aria-labelledby="inbox-title" className="ds-messages-page__section">
-        <h2 id="inbox-title" className="ds-messages-page__subtitle">Player conversations</h2>
-        <InboxList items={items} label="Player conversations" empty="No player has written yet. Open a player record to start a conversation."
-          link={(item, content, props) => <Link href={item.href} {...props}>{content}</Link>} />
-      </section>
+      <div className="ds-messages-page__head">
+        <h1 className="ds-messages-page__title">Announcements</h1>
+      </div>
+      <p className="ds-messages-page__hint">One-way messages to a group of players. Players read them in Messages and cannot reply.</p>
       <section aria-labelledby="announce-title" className="ds-messages-page__section">
-        <h2 id="announce-title" className="ds-messages-page__subtitle">Announcements</h2>
+        <h2 id="announce-title" className="ds-messages-page__subtitle">{options ? "Send an announcement" : "Sent announcements"}</h2>
         {options && <AnnouncementForm options={options} />}
         {announcements.length
           ? announcements.map(item => <AnnouncementCard key={item.id} body={item.body} time={messageTime(item.createdAt, zone)} dateTime={item.createdAt}
