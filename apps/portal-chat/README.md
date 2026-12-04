@@ -1,5 +1,7 @@
 # portal-chat
 
+The app `apps/portal-chat` deploys as the Workers **portal-chat-staging** and **portal-chat-production** (named explicitly in `wrangler.jsonc`). The top-level config is the local dev Worker **portal-chat-local**, which is never deployed: there is no bare `portal-chat` Worker.
+
 Private Cloudflare Worker for live messages in the portal (issue #375). One Durable Object (`ChatRoom`) per conversation sends new events to the browsers that have the conversation open. **It stores no messages.** D1 (the portal) is the only record; this Worker only fans out.
 
 ## What it does
@@ -31,7 +33,7 @@ Never commit `.env.keys`, a plain `.env` or `.env.local`. A test in the portal (
 ## Local development
 
 ```sh
-pnpm dev:chat                       # from the repo root: wrangler dev, APP_ENV local, development key
+pnpm dev:chat                       # from the repo root: wrangler dev as portal-chat-local, APP_ENV local, development key
 pnpm --filter @fxp/portal-chat dev --env staging   # staging's settings, opened with DOTENV_PRIVATE_KEY_STAGING from .env.keys
 ```
 
@@ -43,7 +45,7 @@ Deploys run in GitHub Actions (`deploy-portal-chat` in `.github/workflows/deploy
 
 ```sh
 cd apps/portal-chat
-pnpm run deploy --env staging       # portal-chat-staging, with .env.staging embedded (ciphertext only)
+pnpm run deploy --env staging       # the Worker portal-chat-staging, with .env.staging embedded (ciphertext only)
 pnpm secrets:upload --env staging   # once, after the first deploy: DOTENV_PRIVATE_KEY_STAGING from .env.keys as the Worker secret DOTENV_PRIVATE_KEY
 ```
 

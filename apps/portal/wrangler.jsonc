@@ -20,7 +20,7 @@
   // The contact search engine Worker (apps/portal-search-engine, plan 0034), the Welcome PDF Worker (apps/welcome-pdf, plan 0067), the CV redaction Worker (apps/cv-info-redact, plan 0113)
   // and the live chat Worker (apps/portal-chat, issue #375: socket upgrades and publishes). Service bindings are not inherited by the env blocks, so each one repeats them.
   // These Workers have to be deployed before a portal deploy that carries these bindings (the workflows order them). Locally a missing Worker only turns its feature off.
-  "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator" }, { "binding": "CV_REDACT", "service": "cv-info-redact" }, { "binding": "CHAT", "service": "portal-chat" }],
+  "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator" }, { "binding": "CV_REDACT", "service": "cv-info-redact" }, { "binding": "CHAT", "service": "portal-chat-local" }],
   "vars": {
     "APP_URL": "http://localhost:3000",
     "BUSINESS_TIME_ZONE": "Asia/Manila",

@@ -3,7 +3,7 @@ import test from "node:test";
 import { unstable_readConfig } from "wrangler";
 
 /* Issue #375: portal-chat is private in every environment, has the ChatRoom Durable Object on the SQLite backend (Workers Free plan) and says which environment it is. */
-for (const [env, name, appEnv] of [[undefined, "portal-chat", "local"], ["staging", "portal-chat-staging", "staging"], ["production", "portal-chat-production", "production"]] as const) {
+for (const [env, name, appEnv] of [[undefined, "portal-chat-local", "local"], ["staging", "portal-chat-staging", "staging"], ["production", "portal-chat-production", "production"]] as const) {
   test(`the ${env ?? "default"} environment: private, ROOMS bound to ChatRoom, APP_ENV ${appEnv}`, () => {
     const config = unstable_readConfig({ config: "wrangler.jsonc", env });
     assert.equal(config.name, name);
