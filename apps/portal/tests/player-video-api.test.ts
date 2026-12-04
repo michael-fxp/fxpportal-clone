@@ -7,6 +7,8 @@ import { clearLocalPlayerSql, listAdminVideos, listEditingVideos, localPlayerSql
 import { resolveOwnContact } from "../src/server/own-contact";
 import { GET as card, POST as submit } from "../src/app/api/player/video/route";
 import { POST as decide } from "../src/app/api/player/video/decision/route";
+import { POST as watchGuide } from "../src/app/api/player/video/filming-guide/route";
+import { GUIDE_REQUIRED } from "../src/lib/filming-guide";
 import { POST as assign } from "../src/app/api/videos/[id]/assign/route";
 import { POST as check } from "../src/app/api/videos/[id]/check/route";
 import { POST as final } from "../src/app/api/videos/[id]/final/route";
@@ -29,7 +31,7 @@ const CONTEXT = Symbol.for("__cloudflare-context__");
 /** Issue #164: Video Highlights needs an approved CV or a legacy GHL CV link; fixture players have the legacy link unless a test passes `cv: ""`. */
 const LEGACY_CV = "https://example.com/legacy-cv.pdf";
 const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB };
-const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = [{ url: "https://example.com/c1.mp4", title: "Header goal", timestamps: "0:00 - 2:00 Full spell", durationSeconds: null }];
+const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:00 Full spell", durationSeconds: null }];
 const VALID = { photos: PHOTOS, clips: CLIPS, onScreenLabel: "Header goal", clipNote: "Jersey 9, blue" };
 
 const contacts: Record<string, Record<string, unknown>> = {};
@@ -429,7 +431,7 @@ test("issue #138: GET /api/player/video sends the player's own revision requests
     assert.equal((await staff("final", id, carla, { finalUrl: "https://example.com/final-x.mp4", capcutUrl: "https://example.com/capcut-secret" })).status, 200);
     assert.equal((await staff("check", id, admin, { decision: "return", note: "STAFF-SECRET-NOTE" })).status, 200);
     await toPlayerReview(id, admin, carla, 2);
-    const late = { url: "https://example.com/late-goal.mp4", title: "Late goal", timestamps: "", durationSeconds: null }, untitled = { ...late, url: "https://example.com/volley.mp4", title: "Volley" }; // A clip without a title is an upload (unit test in player-revisions.test.ts).
+    const late = { url: "https://youtu.be/lategoal", title: "Late goal", timestamps: "", durationSeconds: null }, untitled = { ...late, url: "https://youtu.be/volley", title: "Volley" }; // A clip without a title is an upload (unit test in player-revisions.test.ts).
     const added = await decision(pia, { decision: "revise", note: "Add my late goal", clips: [late, untitled] });
     assert.equal(added.status, 200, await added.clone().text());
 
@@ -451,7 +453,7 @@ test("issue #138: GET /api/player/video sends the player's own revision requests
 
 /* ---------- Issue #367: the 2-minute minimum and the on-screen label from the CV, through the real routes ---------- */
 
-const linkClip = (timestamps: string) => ({ url: "https://example.com/c1.mp4", title: "Match", timestamps });
+const linkClip = (timestamps: string) => ({ url: "https://youtu.be/clip1", title: "Match", timestamps });
 const cvAnswers = (database: D1Database, contactId: string, answers: Record<string, unknown>) =>
   database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, portal_flow, updated_at) VALUES (?, ?, 1, 1, '2026-12-01T10:00:00.000Z') ON CONFLICT(contact_id) DO UPDATE SET answers = excluded.answers")
     .bind(contactId, JSON.stringify({ name: "", position: "", personal: { dob: "" }, ...answers })).run();
@@ -460,12 +462,12 @@ const label = (id: string, cookie: string, decision: unknown) => labelRoute(requ
 test("issue #367: links count their timestamp ranges: 1:59 is refused with the total named and nothing stored, 2:00 is accepted", async () => {
   await run(async database => {
     const pia = await player(database, "pia");
-    const short = await send(pia, { ...VALID, clips: [linkClip("0:00 - 1:00 first half"), { ...linkClip("1:10-2:09"), url: "https://example.com/c2.mp4" }] });
+    const short = await send(pia, { ...VALID, clips: [linkClip("0:00 - 1:00 first half"), { ...linkClip("1:10-2:09"), url: "https://youtu.be/clip2" }] });
     assert.equal(short.status, 400, "1:59 of link times");
     assert.match(await errorOf(short), /Your clips add up to 1:59\. Send at least 2:00 of footage/);
     assert.equal(await count(database, "player_videos"), 0, "a refusal stores nothing");
     assert.equal((await send(pia, { ...VALID, clips: [linkClip("no times here")] })).status, 400, "a link with no times it can read counts 0:00");
-    const ok = await send(pia, { ...VALID, clips: [linkClip("0:00 - 1:00 first half"), { ...linkClip("1:10-2:10"), url: "https://example.com/c2.mp4" }] });
+    const ok = await send(pia, { ...VALID, clips: [linkClip("0:00 - 1:00 first half"), { ...linkClip("1:10-2:10"), url: "https://youtu.be/clip2" }] });
     assert.equal(ok.status, 200, "2:00 of link times");
     assertOnlyGhlReads();
   });
@@ -542,5 +544,92 @@ test("issue #367: a suggested label waits for the admin doing the footage check:
     assert.ok(rows.every(row => typeof Object.values(row)[1] === "string" && String(Object.values(row)[1]).startsWith("20")), "and when");
     assert.equal((await label("missing-video", admin, "approve")).status, 404);
     assertOnlyGhlReads();
+  });
+});
+
+/* ---------- Issue #228: the filming guide gate through the real routes ---------- */
+
+const GUIDE = "https://media.example.test/filming-guide.mp4";
+const setGuide = (database: D1Database, value: string | null) => value === null
+  ? database.prepare("DELETE FROM portal_settings WHERE key = 'filming_guide_video_url'").run()
+  : database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES ('filming_guide_video_url', ?, '2026-12-01', 'boss') ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(value).run();
+const watched = (cookie: string, body: unknown = { watched: true }, origin = ORIGIN) => watchGuide(request("/api/player/video/filming-guide", { method: "POST", cookie, body, origin }));
+
+test("issue #228: with no guide set the gate is off and the form is as before; with one, a new form is locked until the player watches and ticks, then opens without a reload", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia");
+    assert.deepEqual(await read(pia), { state: "form", cvUrl: LEGACY_CV, label: "Player pia" }, "no setting: no `guide` on the card");
+    assert.equal((await watched(pia)).status, 409, "no guide to watch yet");
+
+    await setGuide(database, GUIDE);
+    assert.deepEqual(await read(pia), { state: "form", cvUrl: LEGACY_CV, label: "Player pia", guide: { videoUrl: GUIDE, watchedAt: null } });
+    const refused = await send(pia);
+    assert.equal(refused.status, 409, "the server holds a first submission until the guide is watched");
+    assert.equal(await errorOf(refused), GUIDE_REQUIRED);
+    assert.equal(await rowOf(database, "c-pia"), null);
+
+    const first = await watched(pia), body = await first.json() as { stored: boolean; watchedAt: string };
+    assert.equal(first.status, 200);
+    assert.equal(body.stored, true);
+    const card = await read(pia);
+    assert.ok(card.state === "form" && card.guide?.watchedAt === body.watchedAt, "the next read (any device) has the time");
+    assert.equal((await send(pia)).status, 200, "the submission goes through once watched");
+    assertOnlyGhlReads();
+  });
+});
+
+test("issue #228: the tick is the session's own account only, same origin, idempotent, and refuses any other body", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia"), ola = await player(database, "ola"), { admin } = await staffSide(database);
+    await setGuide(database, GUIDE);
+    assert.equal((await watched("")).status, 401, "signed out");
+    assert.equal((await watched(pia, { watched: true }, "https://evil.test")).status, 403, "cross-origin");
+    assert.equal((await watched(admin)).status, 403, "staff have no guide to tick");
+    for (const body of [{}, { watched: false }, { watched: true, accountId: "ola" }, { watched: "yes" }]) assert.equal((await watched(pia, body)).status, 400, JSON.stringify(body));
+    assert.equal(await count(database, "player_filming_guide"), 0, "nothing stored by a refused tick");
+
+    const one = await (await watched(pia)).json() as { stored: boolean; watchedAt: string };
+    const two = await (await watched(pia)).json() as { stored: boolean; watchedAt: string };
+    assert.deepEqual([one.stored, two.stored, two.watchedAt], [true, false, one.watchedAt], "a second tick keeps the first time");
+    assert.deepEqual((await database.prepare("SELECT account_id, video_url FROM player_filming_guide").all()).results, [{ account_id: "pia", video_url: GUIDE }], "pia's own account only");
+    assert.equal(await count(database, "plan_events WHERE kind = 'filming_guide_watched' AND submission_id = 's-pia' AND actor_user_id = 'pia'"), 1, "one evidence row on pia's registration");
+    const olaCard = await read(ola);
+    assert.ok(olaCard.state === "form" && olaCard.guide?.watchedAt === null, "another player is still locked");
+  });
+});
+
+test("issue #228: never gated: a video in the workflow (any status), a GHL video, a files-missing resubmission and a revision request", async () => {
+  await run(async database => {
+    const { admin } = await staffSide(database), pia = await player(database, "pia"), old = await player(database, "old", { video: "https://example.com/old.mp4" });
+    assert.equal((await send(pia)).status, 200, "sent before the gate was switched on");
+    await setGuide(database, GUIDE);
+    const sent = await read(pia);
+    assert.ok(sent.state === "video" && !("guide" in sent), "a video record: no gate on the card");
+    assert.ok(!("guide" in await read(old)), "a GHL video: complete, no gate");
+
+    const row = (await rowOf(database, "c-pia"))!;
+    assert.equal((await staff("review", row.id, admin, { decision: "missing", note: "Clip 1 is private" })).status, 200);
+    assert.equal((await send(pia)).status, 200, "a files-missing resubmission is not gated");
+    assert.equal(await count(database, "player_filming_guide"), 0, "and nothing was ticked");
+
+    await database.exec(seedVideoSql({ statuses: ["player_review"], contactId: "c-ola", suffix: "r" }).replaceAll("\n", " "));
+    const ola = await player(database, "ola");
+    assert.equal((await decision(ola, { decision: "revise", note: "Use the second goal", clips: [{ url: "https://youtu.be/second-goal", title: "Second goal" }] })).status, 200, "a revision request is not gated");
+  });
+});
+
+test("issue #228: clip links are YouTube only on the server; photo links keep any https link; a revision's added clips follow the same rule", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia");
+    const refused = await send(pia, { ...VALID, clips: [{ ...CLIPS[0], url: "https://drive.google.com/file/d/abc/view" }] });
+    assert.equal(refused.status, 400);
+    assert.match(await errorOf(refused), /YouTube link/);
+    assert.equal(await rowOf(database, "c-pia"), null);
+    assert.equal((await send(pia, { ...VALID, photos: ["https://drive.google.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ ...CLIPS[0], url: "https://www.youtube.com/shorts/abc123" }] })).status, 200);
+    await database.exec(seedVideoSql({ statuses: ["player_review"], contactId: "c-ola", suffix: "y" }).replaceAll("\n", " "));
+    const ola = await player(database, "ola");
+    const revision = await decision(ola, { decision: "revise", note: "Add this", clips: [{ url: "https://vimeo.com/123", title: "Goal" }] });
+    assert.equal(revision.status, 400);
+    assert.match(await errorOf(revision), /YouTube link/);
   });
 });

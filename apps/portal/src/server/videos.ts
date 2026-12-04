@@ -1,4 +1,5 @@
 import { cvReviewFile } from "@/lib/cv";
+import { filmingGuideByContact } from "./filming-guide";
 import { cvVersionSql } from "./cv";
 import { editKey, footageIdOf } from "@/lib/video-files";
 import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus } from "@/lib/video";
@@ -92,7 +93,9 @@ export async function listAdminVideos(database: D1Database): Promise<AdminVideo[
     database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${notHeldSql("v.ghl_contact_id")} ${NEWEST_FIRST}`).all<VideoRow>(),
     database.prepare(`SELECT video_id, ${FILE_COLUMNS} FROM player_video_files ORDER BY created_at, rowid`).all<FileRow>(),
   ]);
-  return toCards(rows.results, files.results);
+  // Issue #228: the filming guide line on the admin card, for every player on the board in one read.
+  const guides = await filmingGuideByContact(database, [...new Set(rows.results.map(row => row.ghl_contact_id))]);
+  return toCards(rows.results, files.results).map(card => ({ ...card, filmingGuide: guides[card.contactId] }));
 }
 
 /** The editor board: an editor's own assigned videos; for an admin every assigned video. The contact ID and the admin's note to the player are left out here, on the server. */

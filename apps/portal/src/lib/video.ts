@@ -8,6 +8,8 @@ import { eventDate } from "./player-detail";
 import { safeUrl } from "./players";
 import { normalizePositions } from "./field-lists";
 import type { Player } from "./players";
+import { YOUTUBE_CLIP_ERROR, isYoutubeClipLink } from "./filming-guide";
+import type { FilmingGuideGate, FilmingGuideStatus } from "./filming-guide";
 
 /**
  * The Video Highlights rules (plan 0076), pure so every move can be tested. `nextStatus` holds every move and the limit of 3, including the player's moves.
@@ -84,9 +86,11 @@ export type AdminVideo = {
   photos: string[]; clips: VideoClip[]; finalUrl: string; capcutUrl: string;
   /** Issue #366: the player's first funds are not confirmed yet: Send to editor reads "Waiting for funds" and the server refuses it. */
   waitingForFunds?: boolean;
+  /** Issue #228: when the player watched the filming guide, or that they did not, or that the gate is off. Admin only. */
+  filmingGuide?: FilmingGuideStatus;
 };
 /** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. A CV carries contact details, so its link stays out too. */
-export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds" | "labelSuggestion">;
+export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds" | "labelSuggestion" | "filmingGuide">;
 export type VideoEditor = { id: string; name: string };
 /** The Assets tab's read-only line for staff. */
 export type VideoSummary = { status: VideoStatus; finalUrl: string };
@@ -144,7 +148,8 @@ export type PlayerVideoCardData =
   | { state: "not_ready" }
   /** Issue #367: `label` is the on-screen label the CV gives now, shown read only in the footage form. */
   /** Issue #334 (decision 6): `applicationVideo`, the Application's video link when it passes the clip link rule, clip 1 of a new footage form. */
-  | { state: "form"; cvUrl: string; label?: string; applicationVideo?: string }
+  /** Issue #228: `guide` while the filming guide setting has a value: the guide video and when this player finished it (null: clips and Send stay locked). Absent: the gate is off. */
+  | { state: "form"; cvUrl: string; label?: string; applicationVideo?: string; guide?: FilmingGuideGate }
   | { state: "complete"; cvUrl: string; videoUrl: string }
   /** Issue #297: `youtube` once the video is done and `shortlist_v1` is on: the player's YouTube link ("" until they add it). */
   | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; youtube?: { url: string }; label?: string };
@@ -254,16 +259,20 @@ export const PHOTOS_MIN = 2, PHOTOS_MAX = 3, CLIPS_MAX = 10, LABEL_MAX = 120, CL
 export const FOOTAGE_LINK_MAX = 2000;
 /**
  * Whether the server takes a photo or clip value: the portal link of a file of that kind, or a full http(s) link, at most `FOOTAGE_LINK_MAX` characters.
+ * Issue #228: a clip link must be a YouTube link (`youtube`: a full link on another site); a photo link keeps the old rule. Uploads are unchanged.
  * Shared by the schema below and the form, so the form's checklist never passes a link the server refuses, or blocks one it takes. "" when it is fine.
  */
-export function footageLinkProblem(value: string, kind: "photo" | "clip"): "" | "long" | "link" {
+export function footageLinkProblem(value: string, kind: "photo" | "clip"): "" | "long" | "link" | "youtube" {
   // Counted after trimming, as the request is: spaces around a link never make it too long.
   const trimmed = value.trim(), id = footageIdOf(trimmed);
   if (trimmed.length > FOOTAGE_LINK_MAX) return "long";
-  return (id ? kindOfId(id) === kind : !!safeUrl(trimmed)) ? "" : "link";
+  if (id) return kindOfId(id) === kind ? "" : "link";
+  if (!safeUrl(trimmed)) return "link";
+  return kind === "clip" && !isYoutubeClipLink(trimmed) ? "youtube" : "";
 }
 const footage = (name: string, kind: "photo" | "clip") => z.string().trim().max(FOOTAGE_LINK_MAX, `${name} is too long.`)
   .refine(value => footageLinkProblem(value, kind) !== "link", `${name} ${LINK_PROBLEM}.`)
+  .refine(value => footageLinkProblem(value, kind) !== "youtube", YOUTUBE_CLIP_ERROR)
   .transform(value => (footageIdOf(value) ? value : safeUrl(value)));
 const clipObject = z.strictObject({
   url: footage("Each clip link", "clip"),

@@ -12,6 +12,8 @@ import { parsedBody, videoAnswer } from "@/server/videos-route";
 import { withdrawPlayerVideo } from "@/server/withdrawals";
 import { WITHDRAW_MESSAGES } from "@/lib/withdrawals";
 import { contactYoutube, shortlistEnabled } from "@/server/shortlist";
+import { filmingGuideGate, guideBlocks } from "@/server/filming-guide";
+import { GUIDE_REQUIRED } from "@/lib/filming-guide";
 
 const SUBMIT_RATE_LIMIT = 30, WITHDRAW_RATE_LIMIT = 10;
 
@@ -31,7 +33,9 @@ export async function GET(request: Request) {
     if (own.player.videoUrl) return videoAnswer({ state: "complete", cvUrl, videoUrl: own.player.videoUrl } satisfies PlayerVideoCardData);
     // Issue #334 (decision 6): the Application's video link from the contact already read (no extra GHL call), only when it is a good clip link.
     const applicationVideo = contactApplicationVideo(own.contact, own.fields);
-    return videoAnswer({ state: "form", cvUrl, label, ...(applicationVideo && footageLinkProblem(applicationVideo, "clip") === "" ? { applicationVideo } : {}) } satisfies PlayerVideoCardData);
+    // Issue #228: the filming guide gate, only for a new form (no video record and no GHL video) and only while the setting has a value.
+    const guide = await filmingGuideGate(database, actor.id);
+    return videoAnswer({ state: "form", cvUrl, label, ...(applicationVideo && footageLinkProblem(applicationVideo, "clip") === "" ? { applicationVideo } : {}), ...(guide ? { guide } : {}) } satisfies PlayerVideoCardData);
   });
 }
 
@@ -43,6 +47,9 @@ export async function POST(request: Request) {
   return withOwnVideo(request, async (own, actor, database) => {
     const input = await parsedBody(request, submissionSchema);
     if (own.status !== "ready") return videoAnswer({ error: SETTING_UP }, 409);
+    // Issue #228: a first submission waits for the filming guide while the gate is on. A resend (files missing) is never gated; `submitPlayerVideo` refuses any other existing video.
+    const first = !(await database.prepare("SELECT 1 AS found FROM player_videos WHERE ghl_contact_id = ? LIMIT 1").bind(own.contactId).first()) && !own.player.videoUrl;
+    if (first && await guideBlocks(database, actor.id)) return videoAnswer({ error: GUIDE_REQUIRED }, 409);
     // `cv_url` stays a copy of GHL's link; the admin board reads an approved CV from `player_cvs` itself.
     // Uploaded files are looked up in the player's own folder only, so another player's file ID is refused as missing.
     const stored = { ...input, ...await resolveFootage(await cvFiles(), own.contactId, input, database) };

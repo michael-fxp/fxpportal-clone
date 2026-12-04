@@ -15,6 +15,7 @@ import { failureMessage } from "@/lib/http";
 import { ACTIVITY_TYPES, ACTIVITY_TYPE_LABEL, activityTime } from "@/lib/activity-log";
 import { manilaTime } from "@/lib/player-sync";
 import { VIDEO_STATUS_LABEL } from "@/lib/video";
+import { GUIDE_STAFF_LABEL, filmingGuideText } from "@/lib/filming-guide";
 import { useCrumbTitle } from "./crumb-title";
 import { CvAdminSummary, CvCard } from "./cv-card";
 import { PaymentsCard } from "./payments-card";
@@ -288,7 +289,7 @@ function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, 
     </> },
   ] : tab === "ghl" ? [ghlSection(detail.intake ?? [])]
     : tab === "assets" ? [
-      { value: "assets", title: "Assets", description: "The CV, highlight video and Transfermarkt links, and where the CV is in its workflow.", body: <Assets detail={detail} /> },
+      { value: "assets", title: "Assets", description: "The CV, highlight video and Transfermarkt links, and where the CV is in its workflow.", body: <Assets detail={detail} zone={zone} /> },
       ...(detail.video ? [{ value: "video", title: "Video workflow", summary: VIDEO_STATUS_LABEL[detail.video.status], description: "The highlight video in the portal: its status and final link.", body: <VideoWorkflow video={detail.video} /> }] : []),
     ] : tab === "opportunities" ? [
       { value: "partners", title: "Partner access", summary: detail.player.partners.length ? `${detail.player.partners.length} partner${detail.player.partners.length === 1 ? "" : "s"}` : "No partners", description: "The partners recorded for this player.",
@@ -322,10 +323,13 @@ function assetLinks(detail: Detail, withCv: boolean): [string, string, string][]
 }
 
 /** The admin's Assets tab: the link rows and the CV workflow, in the Assets section card (issue #394). The player's own Home has CV Upload and Video Highlights instead (plan 0091). */
-function Assets({ detail }: { detail: Detail }) {
+function Assets({ detail, zone }: { detail: Detail; zone?: string }) {
   return (
     <div className="player-assets">
-      <dl className="player-info">{assetLinks(detail, true).map(([label, url, open]) => <div key={label}><dt>{label}</dt><dd>{linkOrMissing(url, open)}</dd></div>)}</dl>
+      <dl className="player-info">{assetLinks(detail, true).map(([label, url, open]) => <div key={label}><dt>{label}</dt><dd>{linkOrMissing(url, open)}</dd></div>)}
+        {/* Issue #228: when the player watched the filming guide (staff only; the player's own view never carries it). */}
+        {detail.filmingGuide && <div><dt>{GUIDE_STAFF_LABEL}</dt><dd>{filmingGuideText(detail.filmingGuide, zone)}</dd></div>}
+      </dl>
       <CvAdminSummary cv={detail.cv} />
     </div>
   );

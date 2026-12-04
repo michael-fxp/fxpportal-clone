@@ -9,6 +9,7 @@ export * from "./money-input";
 export * from "./date-picker";
 export * from "./upload-dropzone";
 export * from "./footage-form";
+export * from "./guide-video-gate";
 export * from "./file-thumbnail";
 export * from "./media-thumbnail";
 export * from "./embedded-frame";

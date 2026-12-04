@@ -8,7 +8,7 @@ import type { PaymentSettings } from "@/server/payment-flow";
 const blank = (): BankDetails => ({ accountName: "", bankName: "", accountNumber: "", routing: "", address: "" });
 
 /**
- * Payment settings for funds reviewers (plan 0108, items 12, 13 and 17): the new-flow switch, the welcome video link (issue #179), the first week video link (issue #227), the bank details per currency (the currencies FXP
+ * Payment settings for funds reviewers (plan 0108, items 12, 13 and 17): the new-flow switch, the welcome video link (issue #179), the first week video link (issue #227), the filming guide video (issue #228), the bank details per currency (the currencies FXP
  * can receive; an empty currency is not shown to players) and the Revolut tag on the payment screen. Issue #175: there are no manual rates here; each offer locks the Airwallex rates
  * when it is made or reopened. Values are never logged. Saved with PUT /api/settings/payment.
  * Issue #344: Tolerance and Auto convert foreign payments, saved on their own; only the funds approver (`approver`) can edit them (the server refuses anyone else with 403).
@@ -30,7 +30,7 @@ export function PaymentSettingsCard({ initial, approver = false }: { initial: Pa
   const [flow, setFlow] = useState(initial.flow);
   const [banks, setBanks] = useState<Record<string, BankDetails>>(() => Object.fromEntries(BANK_CURRENCIES.map(currency => [currency, { ...blank(), ...initial.banks[currency] }])));
   const [revolutTag, setRevolutTag] = useState(initial.revolutTag);
-  const [video, setVideo] = useState(initial.welcomeVideoUrl), [firstWeek, setFirstWeek] = useState(initial.firstWeekVideoUrl);
+  const [video, setVideo] = useState(initial.welcomeVideoUrl), [firstWeek, setFirstWeek] = useState(initial.firstWeekVideoUrl), [guide, setGuide] = useState(initial.filmingGuideVideoUrl);
   async function save() {
     setBusy(true); setMessage(null);
     const filled = (details: BankDetails) => Object.values(details).some(value => value.trim());
@@ -40,6 +40,7 @@ export function PaymentSettingsCard({ initial, approver = false }: { initial: Pa
       revolutTag: revolutTag.trim() || null,
       welcomeVideoUrl: video.trim() || null,
       firstWeekVideoUrl: firstWeek.trim() || null,
+      filmingGuideVideoUrl: guide.trim() || null,
     };
     try {
       const response = await fetch("/api/settings/payment", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -74,6 +75,9 @@ export function PaymentSettingsCard({ initial, approver = false }: { initial: Pa
       </FormField>
       <FormField label="First week video link" help="The embed link of the 'Your first week, from Jay' video (https). Paid players see it on Home; until it is set they see a placeholder.">
         <Input name="firstWeekVideoUrl" type="url" value={firstWeek} maxLength={500} placeholder="https://player.vimeo.com/video/…" autoComplete="off" onChange={event => setFirstWeek(event.target.value)} />
+      </FormField>
+      <FormField label="Filming guide video" help="The link of the filming guide video file (MP4 or WebM): https, or a path on the portal. With it, new players must watch the guide to the end and tick a box before they can add clips. Empty: clips stay open.">
+        <Input name="filmingGuideVideoUrl" inputMode="url" value={guide} maxLength={500} placeholder="https://…/filming-guide.mp4" autoComplete="off" onChange={event => setGuide(event.target.value)} />
       </FormField>
       <FormField label="Revolut tag" help="Shown on the payment screen's Revolut card, with a copy button. Empty: @futxperform.">
         <Input name="revolutTag" value={revolutTag} maxLength={41} autoComplete="off" placeholder="@futxperform" onChange={event => setRevolutTag(event.target.value)} />

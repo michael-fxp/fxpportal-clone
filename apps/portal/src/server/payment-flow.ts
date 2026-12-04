@@ -1,4 +1,5 @@
 import { FIRST_WEEK_VIDEO_SETTING, WELCOME_VIDEO_SETTING, welcomeVideoUrl } from "@/lib/player-tasks";
+import { FILMING_GUIDE_SETTING, FILMING_GUIDE_URL_ERROR, FILMING_GUIDE_URL_MAX, filmingGuideUrl } from "@/lib/filming-guide";
 import { playerDate } from "@/lib/dates";
 import { applicantName } from "@/lib/player-approvals";
 import { fundsReceivedCvNotice } from "./cv-answers";
@@ -144,7 +145,8 @@ export async function newFlowEnabled(database: D1Database, envFlag: string | und
  * Issue #344: `toleranceMinor` is how far (EUR minor units) a payment may be over or under the amount due and still count as paid in full (`fx_tolerance_minor`, €15 when unset);
  * `autoConvert` is "Auto convert foreign payments" (`airwallex_auto_convert`, off when unset; stored only until PR B). Only the funds approver changes either.
  */
-export type PaymentSettings = { flow: boolean; banks: Partial<Record<BankCurrency, BankDetails>>; rates: Partial<Record<string, string>>; welcomeVideoUrl: string; firstWeekVideoUrl: string; revolutTag: string;
+/** Issue #228: `filmingGuideVideoUrl` is the filming guide video file's link (https, or a path on the portal), or "" while it is not set (the footage gate is off). */
+export type PaymentSettings = { flow: boolean; banks: Partial<Record<BankCurrency, BankDetails>>; rates: Partial<Record<string, string>>; welcomeVideoUrl: string; firstWeekVideoUrl: string; filmingGuideVideoUrl: string; revolutTag: string;
   toleranceMinor: number; autoConvert: boolean };
 export const TOLERANCE_SETTING = "fx_tolerance_minor", AUTO_CONVERT_SETTING = "airwallex_auto_convert";
 /** Issue #344: €15 when the setting is unset or unreadable; the funds approver may set €0 to €100. */
@@ -166,15 +168,16 @@ export const effectiveTolerance = (toleranceMinor: number, dueMinor: number) => 
 /** Whether `receivedMinor` counts as paying `dueMinor` in full under the effective tolerance. */
 export const toleranceAccepts = (receivedMinor: number, dueMinor: number, toleranceMinor: number) => receivedMinor > 0 && receivedMinor >= dueMinor - effectiveTolerance(toleranceMinor, dueMinor);
 export async function readPaymentSettings(database: D1Database): Promise<PaymentSettings> {
-  const { results } = await database.prepare("SELECT key, value FROM portal_settings WHERE key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key LIKE 'bank:%' OR key LIKE 'fx:%'")
-    .bind(FLOW_SETTING, WELCOME_VIDEO_SETTING, FIRST_WEEK_VIDEO_SETTING, REVOLUT_TAG_SETTING, TOLERANCE_SETTING, AUTO_CONVERT_SETTING).all<{ key: string; value: string }>();
-  const settings: PaymentSettings = { flow: false, banks: {}, rates: {}, welcomeVideoUrl: "", firstWeekVideoUrl: "", revolutTag: DEFAULT_REVOLUT_TAG, toleranceMinor: DEFAULT_TOLERANCE_MINOR, autoConvert: false };
+  const { results } = await database.prepare("SELECT key, value FROM portal_settings WHERE key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key LIKE 'bank:%' OR key LIKE 'fx:%'")
+    .bind(FLOW_SETTING, WELCOME_VIDEO_SETTING, FIRST_WEEK_VIDEO_SETTING, FILMING_GUIDE_SETTING, REVOLUT_TAG_SETTING, TOLERANCE_SETTING, AUTO_CONVERT_SETTING).all<{ key: string; value: string }>();
+  const settings: PaymentSettings = { flow: false, banks: {}, rates: {}, welcomeVideoUrl: "", firstWeekVideoUrl: "", filmingGuideVideoUrl: "", revolutTag: DEFAULT_REVOLUT_TAG, toleranceMinor: DEFAULT_TOLERANCE_MINOR, autoConvert: false };
   for (const row of results) {
     if (row.key === FLOW_SETTING) settings.flow = row.value === "on";
     else if (row.key === TOLERANCE_SETTING) settings.toleranceMinor = toleranceOf(row.value);
     else if (row.key === AUTO_CONVERT_SETTING) settings.autoConvert = row.value === "on";
     else if (row.key === WELCOME_VIDEO_SETTING) settings.welcomeVideoUrl = welcomeVideoUrl(row.value) ?? "";
     else if (row.key === FIRST_WEEK_VIDEO_SETTING) settings.firstWeekVideoUrl = welcomeVideoUrl(row.value) ?? "";
+    else if (row.key === FILMING_GUIDE_SETTING) settings.filmingGuideVideoUrl = filmingGuideUrl(row.value) ?? "";
     else if (row.key === REVOLUT_TAG_SETTING) { if (revolutTagOk(row.value)) settings.revolutTag = row.value; }
     else if (row.key.startsWith("bank:")) { const currency = row.key.slice(5) as BankCurrency; if (BANK_CURRENCIES.includes(currency)) try { settings.banks[currency] = JSON.parse(row.value) as BankDetails; } catch { log("payment_bank_setting_invalid"); } }
     else if (row.key.startsWith("fx:") && rateOk(row.value)) settings.rates[row.key.slice(3)] = row.value;
@@ -2716,7 +2719,7 @@ export async function paymentSettingsRoute(request: Request, deps: FlowDeps, use
     const denial = await reviewerGate(request, deps, user);
     if (denial) return denial;
     if (request.method === "GET") return json({ settings: await readPaymentSettings(deps.database) });
-    const body = await request.json().catch(() => null) as { flow?: unknown; banks?: Record<string, unknown>; rates?: Record<string, unknown>; welcomeVideoUrl?: unknown; firstWeekVideoUrl?: unknown; revolutTag?: unknown;
+    const body = await request.json().catch(() => null) as { flow?: unknown; banks?: Record<string, unknown>; rates?: Record<string, unknown>; welcomeVideoUrl?: unknown; firstWeekVideoUrl?: unknown; filmingGuideVideoUrl?: unknown; revolutTag?: unknown;
       tolerance?: unknown; autoConvert?: unknown } | null;
     if (!body || typeof body !== "object") return json({ error: "Invalid request." }, 400);
     const at = iso((deps.now ?? Date.now)()), statements: D1PreparedStatement[] = [];
@@ -2762,6 +2765,12 @@ export async function paymentSettingsRoute(request: Request, deps: FlowDeps, use
       const text = typeof body.firstWeekVideoUrl === "string" ? body.firstWeekVideoUrl.trim() : body.firstWeekVideoUrl === null ? "" : undefined;
       if (text === undefined || text.length > 500 || (text && !welcomeVideoUrl(text))) return json({ error: "Enter the first week video's embed link, starting with https://." }, 400);
       statements.push(settingStatement(deps.database, FIRST_WEEK_VIDEO_SETTING, text || null, at, user!.id));
+    }
+    // Issue #228: the filming guide video file; empty or null clears it, which turns the footage gate off.
+    if (body.filmingGuideVideoUrl !== undefined) {
+      const text = typeof body.filmingGuideVideoUrl === "string" ? body.filmingGuideVideoUrl.trim() : body.filmingGuideVideoUrl === null ? "" : undefined;
+      if (text === undefined || text.length > FILMING_GUIDE_URL_MAX || (text && !filmingGuideUrl(text))) return json({ error: FILMING_GUIDE_URL_ERROR }, 400);
+      statements.push(settingStatement(deps.database, FILMING_GUIDE_SETTING, text || null, at, user!.id));
     }
     if (statements.length) await deps.database.batch(statements);
     // The values are not logged: only that settings changed. Issue #344: a tolerance or auto convert change goes to the audit log with its new value (not a secret).
