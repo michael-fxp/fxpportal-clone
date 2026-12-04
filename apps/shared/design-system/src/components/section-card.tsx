@@ -25,6 +25,8 @@ export function SectionCards({ value, defaultValue, onValueChange, variant = "ca
 /**
  * One section card: the header button holds the title and, on the right, a short status summary and the caret; the one-line description sits under it and stays shown when the card is closed.
  * The heading is an h2 by default (`headingLevel` for a page whose sections sit deeper). The description describes the button (`aria-describedby`).
+ * The heading and the description sit in one `.ds-section-card__header` (issue #412): hover and keyboard focus highlight the whole header, the button's hit area stretches over it
+ * (so a click on the description toggles too), and the caret is centred on it.
  */
 export function SectionCard({ value, title, summary, description, headingLevel = 2, className, children }: {
   value: string; title: ReactNode;
@@ -44,8 +46,10 @@ export function SectionCard({ value, title, summary, description, headingLevel =
   );
   return (
     <Primitive.AccordionItem value={value} className={cx("ds-section-card", className)}>
-      <Primitive.AccordionHeader asChild>{createElement(`h${headingLevel}`, { className: "ds-section-card__heading" }, trigger)}</Primitive.AccordionHeader>
-      {description && <p id={descriptionId} className="ds-section-card__description">{description}</p>}
+      <div className="ds-section-card__header">
+        <Primitive.AccordionHeader asChild>{createElement(`h${headingLevel}`, { className: "ds-section-card__heading" }, trigger)}</Primitive.AccordionHeader>
+        {description && <p id={descriptionId} className="ds-section-card__description">{description}</p>}
+      </div>
       <Primitive.AccordionContent className="ds-section-card__content"><div className="ds-section-card__body">{children}</div></Primitive.AccordionContent>
     </Primitive.AccordionItem>
   );

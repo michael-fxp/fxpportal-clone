@@ -13,6 +13,7 @@ import { needs, rowMenuTrigger } from "./support/page";
  * Issue #153 PR C: selection across pages, "Select all N matching", Export (a download) and Copy (the clipboard), and a saved view. The saved view is the e2e admin's own
  * row in player_views, deleted at the end; Export and Copy only read players.
  * Issue #394: the Stitch layout (section cards and the Next Action card on every tab), GHL Details (was Intake) and an old ?tab=intake link. Only reads; the cards are opened and closed.
+ * Issue #414: the Next Action is a full-width banner under the header on every tab; Message and Edit are icon-only buttons with tooltips; Player Information is a 4, 2 or 1 column grid.
  * Plan 0084: Player Detail's "Copied from GHL" line and Sync with GHL (named Refresh from GHL before). Sync rewrites the player's D1 copy (never the status, never a GHL write), so that test
  * runs against a local portal only (loopback address, the GHL read stub); its failure case answers the request in the browser and writes nothing.
  */
@@ -106,7 +107,7 @@ test("the player name opens the detail page: six tabs that change ?tab=, a reloa
   const tabs = page.getByRole("tablist", { name: "Player sections" }).getByRole("tab");
   await expect(tabs).toHaveText(["Overview", "GHL Details", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
   await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
-  // Issue #394: the Overview's section cards (h2 headers) and the Next Action card. Stitch mockup (portal 0.118.0): Player Information (h3) sits inside Profile & Status.
+  // Issue #394: the Overview's section cards (h2 headers) and the Next Action (issue #414: the banner above the tabs). Stitch mockup (portal 0.118.0): Player Information (h3) sits inside Profile & Status.
   for (const heading of ["Profile & Status", "Market & Opportunities", "Management & Operations", "Recent Activity", "Next Action"]) await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
   await expect(page.getByRole("heading", { level: 3, name: "Player Information" })).toBeVisible();
   // Plan 0086: the field map tab (GHL Details since issue #394), a field sheet with one switcher tab per collection of the field map.
@@ -169,18 +170,63 @@ test("issue #394: a section card toggles with Enter and Space, shows its focus r
   await expect(page.getByRole("button", { name: /^Payments/ })).toHaveAttribute("aria-expanded", "true");
 });
 
-test("Stitch mockup: at 375px Next Action follows Player Information or the sections and nothing scrolls sideways; wide, Next Action is on the right", async ({ page }) => {
+test("issue #414: the Next Action banner sits under the header on every tab, full width with its action on the right; below 768px it stacks; at 375px nothing scrolls sideways", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openDetail(page);
-  const next = page.getByRole("region", { name: "Next Action" }), info = page.getByRole("heading", { level: 3, name: "Player Information" });
-  const [wideNext, wideInfo] = [await next.boundingBox(), await info.boundingBox()];
-  expect(wideNext!.x, "Next Action on the right of Player Information").toBeGreaterThan(wideInfo!.x + wideInfo!.width - 1);
+  const header = page.locator("header.ds-detail-header"), next = page.getByRole("region", { name: "Next Action" }), tabs = page.getByRole("tablist", { name: "Player sections" });
+  await expect(next).toHaveCount(1);
+  const [head, banner, strip] = [await header.boundingBox(), await next.boundingBox(), await tabs.boundingBox()];
+  expect(banner!.y, "the banner under the header").toBeGreaterThanOrEqual(head!.y + head!.height - 1);
+  expect(strip!.y, "the tabs under the banner").toBeGreaterThanOrEqual(banner!.y + banner!.height - 1);
+  expect(Math.abs(banner!.width - head!.width), "as wide as the header").toBeLessThan(2);
+  const title = next.locator(".ds-next-action__title"), action = next.locator(".ds-next-action__action");
+  if (await action.count()) expect((await action.boundingBox())!.x, "the action on the right").toBeGreaterThan((await title.boundingBox())!.x + 200);
+  for (const tab of ["GHL Details", "Assets", "Opportunities", "Activity", "Social Media", "Payments", "Overview"]) {
+    await page.getByRole("tab", { name: tab, exact: true }).click();
+    await expect(next, `${tab}: the Next Action shows once`).toHaveCount(1);
+    expect((await next.boundingBox())!.y, `${tab}: above the tabs`).toBeLessThan((await tabs.boundingBox())!.y);
+  }
   await page.setViewportSize({ width: 375, height: 812 });
   for (const tab of ["Overview", "GHL Details", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]) {
     await page.getByRole("tab", { name: tab, exact: true }).click();
-    const [narrowNext, before] = [await next.boundingBox(), await (tab === "Overview" ? info : page.locator(".ds-section-card").first()).boundingBox()];
-    expect(narrowNext!.y, `${tab}: Next Action after`).toBeGreaterThanOrEqual(before!.y);
+    expect((await next.boundingBox())!.y, `${tab}: the banner above the tabs`).toBeLessThan((await tabs.boundingBox())!.y);
+    if (await action.count()) expect((await action.boundingBox())!.y, `${tab}: the action under the text`).toBeGreaterThan((await title.boundingBox())!.y);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${tab}: no sideways scroll`).toBe(true);
+  }
+});
+
+test("issue #414: Player Information is a label-over-value grid of 4 columns from 1024px, 2 from 640px and 1 below; every row stays", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openDetail(page);
+  const grid = page.locator(".player-info--grid");
+  const columns = () => grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(" ").length);
+  for (const label of ["Date of Birth", "Position", "Passport", "Current Location", "Pathway", "Payment Status", "Assigned Staff", "Target Markets", "Guardian"]) await expect(grid.getByText(label, { exact: true })).toBeVisible();
+  expect(await columns(), "1440px").toBe(4);
+  await page.setViewportSize({ width: 800, height: 900 });
+  expect(await columns(), "800px").toBe(2);
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await columns(), "375px").toBe(1);
+});
+
+test("issue #414: Message and Edit are icon-only buttons named for screen readers with a tooltip; Sync with GHL keeps its words; Edit opens the Edit player modal", async ({ page }) => {
+  await openDetail(page);
+  const actions = page.getByRole("group", { name: "Player actions" });
+  const message = actions.getByRole("button", { name: "Message", exact: true }), edit = actions.getByRole("button", { name: "Edit", exact: true });
+  await expect(message).toBeVisible();
+  await expect(edit).toBeVisible();
+  await expect(message).toHaveText("");
+  await expect(edit).toHaveText("");
+  await expect(actions.getByRole("button", { name: "Sync with GHL" })).toBeVisible();
+  await edit.hover();
+  // Radix also keeps a visually hidden copy with the tooltip role; the first is the pill.
+  await expect(page.getByRole("tooltip").first()).toContainText("Edit");
+  if (await message.isDisabled()) {
+    await message.hover();
+    await expect(page.getByRole("tooltip").first(), "why Message is off").toContainText("The player has no portal account yet");
+  }
+  if (await edit.isEnabled()) {
+    await edit.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
   }
 });
 

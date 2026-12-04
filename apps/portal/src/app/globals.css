@@ -180,28 +180,27 @@
 .player-info dd{margin:0;color:var(--ink);font-size:14px;font-weight:500;overflow-wrap:anywhere}
 .player-info__empty{color:var(--muted);font-weight:400;font-style:italic}
 .player-info__person{display:inline-flex;align-items:center;gap:8px}
-.player-next__button.btn{width:100%}
 /* Issue #394 (Stitch layout, staff): the tabs, then the section cards on the left and the Next Action card on the right; below 768px one column with Next Action first (it comes first in the markup). */
 .player-detail__body--sections{display:grid;gap:var(--space-4);min-width:0}
 /* Player Detail Stitch mockup (portal 0.118.0): the folder tabs sit on the joined section card (no gap, no top-left corner under the tab); the header's actions are separate
-   outlined buttons; Profile & Status puts Player Information (two columns, label over value) beside the plain Next Action card. Below 768px the columns stack, Next Action after. */
+   outlined buttons (issue #414: Message and Edit icon only). The Next Action is a banner above the tabs (issue #414). */
 .player-detail__body--sections{gap:0}
 .player-detail__body--sections .ds-section-cards--joined{border-top-left-radius:0}
+/* Issue #412 (portal 0.119.0): the first section's full-width header highlight keeps the square corner under the tab too. */
+.player-detail__body--sections .ds-section-cards--joined>.ds-section-card:first-child>.ds-section-card__header{border-top-left-radius:0}
 .player-detail__actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+/* Issue #414 (the mockup): the Next Action is a full-width banner under the header, so Profile & Status gives Player Information the full width: a label-over-value grid
+   of one column below 640px, two from 640px and four from 1024px. */
 .player-profile{display:grid;gap:var(--space-5);min-width:0}
-.player-profile__info,.player-profile__next{min-width:0}
+.player-profile__info{min-width:0}
 .player-profile+.player-section__card,.player-profile+.player-section__empty{padding-top:var(--space-5);border-top:1px solid var(--line)}
 .player-profile__title{margin:0 0 var(--space-4);color:var(--ink);font-size:17px;font-weight:600}
-.player-info.player-info--grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4) var(--space-5)}
+.player-info.player-info--grid{grid-template-columns:minmax(0,1fr);gap:var(--space-4) var(--space-5)}
 .player-info.player-info--grid>div{grid-template-columns:minmax(0,1fr);gap:var(--space-1);align-items:start}
 .player-info.player-info--grid dt{color:var(--text-secondary);font-size:13px;font-weight:500}
 .player-info.player-info--grid dd{font-weight:400}
-@media(min-width:1024px){.player-profile{grid-template-columns:minmax(0,1fr) minmax(280px,0.8fr);align-items:start}}
-@media(max-width:560px){.player-info.player-info--grid{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:767px){.player-detail__body--sections .player-layout__aside{order:2}}
-.player-layout{display:grid;gap:var(--space-4);min-width:0}
-.player-layout__main,.player-layout__aside{min-width:0}
-@media(min-width:768px){.player-layout{grid-template-columns:minmax(0,1fr) minmax(240px,320px);align-items:start;gap:var(--space-5)}.player-layout__aside{grid-column:2;grid-row:1;position:sticky;top:var(--space-4)}.player-layout__main{grid-column:1;grid-row:1}}
+@media(min-width:640px){.player-info.player-info--grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1024px){.player-info.player-info--grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 /* The admin cards inside a section card lose their own card frame; a hairline splits two of them. */
 .player-section__card{min-width:0}
 .player-section__card>.form-card{padding:0;border:0;border-radius:0;box-shadow:none;background:transparent}

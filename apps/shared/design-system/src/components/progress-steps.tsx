@@ -27,8 +27,8 @@ export const PROGRESS_STATE_TEXT: Record<ProgressStepState, string> = { complete
  * button, so the player can go back to a finished part. `states` overrides the states worked out from `current` (a part left behind can be complete, in error
  * or not started). `size="compact"` is the form's own bar: smaller markers, no descriptions, and it stays in one row on a phone.
  * Per-stop `href`/`onSelect` (see `ProgressStep`) make that stop a link or button; it then carries `aria-current` itself. `orientation="vertical"` keeps
- * the narrow-screen vertical list at every width. `size="inline"` (the Player Detail header, Stitch mockup) puts each title beside its marker, titles only, with a line
- * between the stops that takes the free width; it stays one row and scrolls sideways when it does not fit (a list in a narrow card, such as the player's journey and sub-step disclosures).
+ * the narrow-screen vertical list at every width (a list in a narrow card, such as the player's journey and sub-step disclosures). The admin Player Detail header uses
+ * `ProgressStepsPopover` (issue #413) in place of the old `size="inline"` row.
  */
 export function ProgressSteps({ steps, current, error = false, label = "Progress", className, states: given, onSelect, canSelect, size = "default", orientation = "auto" }: {
   steps: readonly ProgressStep[];
@@ -43,13 +43,13 @@ export function ProgressSteps({ steps, current, error = false, label = "Progress
   /** Makes the stops `canSelect` allows into buttons that call this with the stop's index. */
   onSelect?: (index: number) => void;
   canSelect?: (index: number) => boolean;
-  size?: "default" | "compact" | "inline";
+  size?: "default" | "compact";
   /** `auto`: a row, a vertical list below 760px. `vertical`: a vertical list at every width. */
   orientation?: "auto" | "vertical";
 }) {
   const states = given ?? progressStepStates(steps.length, current, error);
   return (
-    <ol className={cx("progress-steps", size === "compact" && "progress-steps--compact", size === "inline" && "progress-steps--inline", orientation === "vertical" && "progress-steps--vertical", className)} role="list" aria-label={label}>
+    <ol className={cx("progress-steps", size === "compact" && "progress-steps--compact", orientation === "vertical" && "progress-steps--vertical", className)} role="list" aria-label={label}>
       {steps.map((step, index) => {
         const state = states[index];
         const body = <>

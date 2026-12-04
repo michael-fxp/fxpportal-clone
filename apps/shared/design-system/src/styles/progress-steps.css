@@ -96,25 +96,38 @@
 .ds-check-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
 .ds-check-chips__chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:4px;font-size:13px;line-height:1.3;color:var(--ink)}
 .ds-check-chips__chip>svg{flex:none;color:var(--success)}
-/* `size="inline"` (Player Detail header, Stitch mockup): marker and title side by side, titles only, a line between the stops that takes the free width.
-   One row at every width; it scrolls sideways when it does not fit. Complete: a green ring with a check. Current: a gold disc with its number. */
-.progress-steps.progress-steps--inline{--ps-marker:24px;display:flex;align-items:center;gap:var(--space-3);padding:2px 2px;overflow-x:auto;scrollbar-width:none}
-.progress-steps--inline::-webkit-scrollbar{display:none}
-.progress-steps--inline .progress-step{flex-direction:row;align-items:center;gap:var(--space-2);flex:1 0 auto;padding:0;text-align:left}
-.progress-steps--inline .progress-step:first-child{flex:0 0 auto}
-.progress-steps--inline .progress-step+.progress-step::before{content:"";position:static;order:-1;flex:1 1 16px;min-width:16px;margin-right:var(--space-1);border-top:1px solid var(--line)}
-.progress-steps--inline .progress-step+.progress-step--after-complete::before{border-top-style:solid;border-top-color:var(--line)}
-.progress-steps--inline .progress-step:not(:last-child)::after{content:none}
-.progress-steps--inline .progress-step__marker{order:0;border-width:1px;font-size:11px}
-.progress-steps--inline .progress-step__text{order:1;padding:0}
-.progress-steps--inline .progress-step__title{font-size:13px;font-weight:500;white-space:nowrap}
-.progress-steps--inline .progress-step--complete .progress-step__marker{border-color:var(--success);background:transparent;color:var(--success)}
-.progress-steps--inline .progress-step--current .progress-step__marker{border-color:var(--accent);background:var(--accent);color:var(--on-accent,#1a1300);box-shadow:none}
-.progress-steps--inline .progress-step--current .progress-step__title{color:var(--ink);font-weight:600}
-@media(max-width:760px){
-  .progress-steps.progress-steps--inline{display:flex;grid-auto-flow:unset;gap:var(--space-3)}
-  .progress-steps--inline .progress-step{flex-direction:row;align-items:center;gap:var(--space-2)}
-  .progress-steps--inline .progress-step+.progress-step::before{content:"";flex:0 0 16px}
-  .progress-steps--inline .progress-step:not(:last-child)::after{content:none}
-  .progress-steps--inline .progress-step__text{padding:0}
-}
+/* ProgressStepsPopover (issue #413, the admin Player Detail header): a chip with one segment per stop, the current title and "2/6"; its popover lists every stop.
+   The popover is portalled (Radix), so no scrolling or clipped parent cuts it off. Tokens only, so light and dark both follow the theme. */
+.ds-steps-chip{display:inline-flex;align-items:center;gap:var(--space-2);max-width:100%;min-height:28px;box-sizing:border-box;padding:var(--space-1) var(--space-2);border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle);color:var(--ink);font:500 13px/1.2 var(--font);white-space:nowrap;cursor:pointer}
+.ds-steps-chip:hover,.ds-steps-chip[data-state=open]{background:var(--canvas);border-color:var(--muted)}
+.ds-steps-chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-steps-chip__bar{display:inline-flex;flex:none;gap:2px}
+.ds-steps-chip__segment{width:10px;height:4px;border-radius:2px;background:var(--control-line,var(--line))}
+.ds-steps-chip__segment[data-state=complete]{background:var(--success)}
+.ds-steps-chip__segment[data-state=current]{background:var(--accent)}
+.ds-steps-chip__segment[data-state=error]{background:var(--error)}
+.ds-steps-chip__title{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ds-steps-chip__count{flex:none;color:var(--muted);font-size:12px}
+.ds-steps-chip__count::before{content:"\00b7";margin-right:var(--space-2);color:var(--muted)}
+.ds-steps-popover{z-index:60;box-sizing:border-box;width:min(288px,calc(100vw - 24px));padding:var(--space-3);border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-family:var(--font);box-shadow:0 12px 32px rgb(0 0 0 / .14)}
+.ds-steps-popover:focus{outline:none}
+.ds-steps-popover:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-steps-popover__head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);margin:0 0 var(--space-2);padding:0 var(--space-1) var(--space-2);border-bottom:1px solid var(--line)}
+.ds-steps-popover__heading{font-size:13px;font-weight:600;color:var(--ink)}
+.ds-steps-popover__count{font-size:12px;color:var(--muted)}
+.ds-steps-popover__list{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.ds-steps-popover__step{display:flex;align-items:flex-start;gap:var(--space-3);padding:var(--space-2) var(--space-1);border-radius:8px}
+.ds-steps-popover__step[aria-current=step]{background:var(--surface-subtle)}
+.ds-steps-popover__marker{display:inline-flex;flex:none;align-items:center;justify-content:center;width:22px;height:22px;box-sizing:border-box;border:1px solid var(--control-line,var(--line));border-radius:50%;color:var(--muted);font-size:11px;font-weight:600}
+.ds-steps-popover__step--complete .ds-steps-popover__marker{border-color:var(--success);color:var(--success)}
+.ds-steps-popover__step--current .ds-steps-popover__marker{border-color:var(--accent);background:var(--gold-surface);color:var(--gold-text)}
+.ds-steps-popover__step--error .ds-steps-popover__marker{border-color:var(--error);color:var(--error)}
+.ds-steps-popover__dot{width:6px;height:6px;border-radius:50%;background:var(--control-line,var(--line))}
+.ds-steps-popover__text{display:grid;gap:2px;min-width:0;flex:1}
+.ds-steps-popover__row{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-2)}
+.ds-steps-popover__title{font-size:13px;font-weight:600;color:var(--ink)}
+.ds-steps-popover__state{flex:none;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.ds-steps-popover__step--complete .ds-steps-popover__state{color:var(--success)}
+.ds-steps-popover__step--current .ds-steps-popover__state{color:var(--gold-text)}
+.ds-steps-popover__step--error .ds-steps-popover__state{color:var(--error)}
+.ds-steps-popover__description{font-size:12px;line-height:1.4;color:var(--text-secondary)}
