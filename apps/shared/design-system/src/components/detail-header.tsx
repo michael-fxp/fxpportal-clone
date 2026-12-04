@@ -11,10 +11,13 @@ import { cx } from "./utils";
  * badges and an actions slot. It stays dark in both themes; the content below it sits on the normal light (or dark) surface.
  * Each `meta` entry is one line; give it plain text or a few `DetailHeaderMeta` parts. No state, so it also works in server components.
  * `variant="card"` (the Player Detail Stitch mockup) is a surface card instead of the dark band: a smaller ringed avatar, the badges beside the title, and `footer`
- * (such as the progress steps) under a hairline at the bottom of the card.
+ * (such as the progress steps) under a hairline at the bottom of the card. `titleAside` (the `card` variant, issue #413) sits right after the title in its row, such as the
+ * progress chip (`ProgressStepsPopover`).
  */
-export function DetailHeader({ title, titleAs: Title = "h1", avatar, meta = [], badges, actions, actionsNote, actionsEnd = false, back, variant = "band", footer, className }: {
+export function DetailHeader({ title, titleAs: Title = "h1", titleAside, avatar, meta = [], badges, actions, actionsNote, actionsEnd = false, back, variant = "band", footer, className }: {
   title: string;
+  /** Beside the title in the `card` variant's title row, before the badges (issue #413: the progress chip). */
+  titleAside?: ReactNode;
   /** The title's heading level, for a page that already has an h1 (plan 0080). */
   titleAs?: "h1" | "h2";
   avatar?: Person; meta?: readonly ReactNode[]; badges?: ReactNode; actions?: ReactNode;
@@ -38,7 +41,7 @@ export function DetailHeader({ title, titleAs: Title = "h1", avatar, meta = [], 
         <Avatar name={avatar?.name ?? title} tone={avatar?.tone ?? 1} src={avatar?.src} seed={avatar?.seed} art={avatar?.art} size="lg" className="ds-detail-header__avatar" />
         <div className="ds-detail-header__identity">
           {card
-            ? <div className="ds-detail-header__title-row"><Title id={titleId} className="ds-detail-header__title">{title}</Title>{badges && <div className="ds-detail-header__badges">{badges}</div>}</div>
+            ? <div className="ds-detail-header__title-row"><Title id={titleId} className="ds-detail-header__title">{title}</Title>{titleAside && <div className="ds-detail-header__aside">{titleAside}</div>}{badges && <div className="ds-detail-header__badges">{badges}</div>}</div>
             : <Title id={titleId} className="ds-detail-header__title">{title}</Title>}
           {meta.map((line, index) => <p key={index} className="ds-detail-header__meta">{line}</p>)}
           {!card && badges && <div className="ds-detail-header__badges">{badges}</div>}

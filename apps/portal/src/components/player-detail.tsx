@@ -4,12 +4,11 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Alert, Avatar, Button, ClubCard, buttonClass, Card, DetailHeader, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, NextActionCard, Pagination, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Alert, Avatar, Button, ClubCard, buttonClass, Card, DetailHeader, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, NextActionCard, Pagination, ProgressStepsPopover, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
 import { journeyProgress } from "@/lib/onboarding-progress";
-import { OnboardingSteps } from "./onboarding-steps";
 import { NEXT_ACTION_LOCKED, NOT_RECORDED, birthLabel, cardPosition, detailTab, detailTabs, eligibleCountries, eventDate, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
@@ -84,6 +83,7 @@ function Soon({ label, icon, why = "Coming soon" }: { label: string; icon: "pape
  * The Player Detail Stitch mockup (portal 0.118.0): the header is a surface card with the list chip beside the name, three separate outlined actions and the progress steps in a row
  * at its foot; the tabs are a folder tab on one card whose rows are the sections. On the Overview, Profile & Status holds Player Information (two columns) with the Next Action
  * card beside it; the other tabs keep the Next Action beside their sections.
+ * Issue #413: the progress steps are a chip beside the name (`ProgressStepsPopover`) whose popover lists every stop, in place of the row at the card's foot.
  */
 export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true, messagesHref, zone, playerId, slots = {}, summaries = {}, locked = false, closedAtStart = OVERVIEW_CLOSED }: { detail: Detail; now: number; tab: DetailTab; /** Issue #297: "00350", null (pending) or missing (the Shortlist is off: nothing shown). */ playerId?: string | null; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #266: the player's thread for the team; null or missing: no portal account. */ messagesHref?: string | null; /** Issue #232: false on Me, where the club card above leads; true shows the card's face (#384). The age, pathway and list line stays. */ identity?: boolean; /** BUSINESS_TIME_ZONE, for the Activity tab's times (issue #275). */ zone?: string; /** Issue #394: the admin cards for the section cards, built on the server. */ slots?: PlayerSlots; summaries?: PlayerSummaries; /** Issue #394: the Next Action's locked note. */ locked?: boolean; /** The section cards closed at first (the Stitch container card: the Overview's cards after Profile & Status). */ closedAtStart?: readonly string[] }) {
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
@@ -119,6 +119,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         </header>
       ) : <DetailHeader
         title={player.name}
+        titleAside={<JourneyChip detail={detail} />}
         avatar={avatarSeed ? { name: player.name, seed: avatarSeed, art: "player" } : undefined}
         meta={[<DetailHeaderMeta key="meta">{metaLine}</DetailHeaderMeta>]}
         badges={badge ? <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge> : undefined}
@@ -130,7 +131,6 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
           <Button type="button" variant="secondary" size="small" icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</Button>
         </div> : undefined}
         actionsNote={admin && !detail.portalOnly ? <GhlCopied copiedAt={detail.copiedAt ?? null} /> : undefined}
-        footer={<OnboardingSteps bare progress={journeyProgress({ status: detail.registration?.status ?? null, link: detail.registration?.linkState ?? null, cv: detail.cv?.status ?? null, video: detail.video?.status ?? null, ghlVideo: !!player.videoUrl })} />}
       />}
       {/* Alerts go below the button that caused them: the sync and save results sit right under the header band. */}
       {admin && notice && <div className="player-detail__notice"><Alert tone={notice.tone}>{notice.text}</Alert></div>}
@@ -172,6 +172,12 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
 }
 
 type Notice = { tone: "success" | "error"; text: string } | null;
+
+/** Issue #413: the player journey as a chip beside the name; hover, focus or a click opens the list of every stop. Staff only; the player's own views keep their steps. */
+function JourneyChip({ detail }: { detail: Detail }) {
+  const progress = journeyProgress({ status: detail.registration?.status ?? null, link: detail.registration?.linkState ?? null, cv: detail.cv?.status ?? null, video: detail.video?.status ?? null, ghlVideo: !!detail.player.videoUrl });
+  return <ProgressStepsPopover steps={progress.steps} current={progress.current} states={progress.states} label="Onboarding progress" heading="Pathway" />;
+}
 
 /** Admin only (plan 0084): when the profile was copied from GHL into the portal. Before the first sync it is read from GHL live, which the line says. */
 function GhlCopied({ copiedAt }: { copiedAt: string | null }) {

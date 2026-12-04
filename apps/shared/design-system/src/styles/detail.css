@@ -87,7 +87,7 @@
 
 /* DetailHeader `variant="card"` (Player Detail Stitch mockup): a surface card, not the dark band. Ringed 48px avatar, the badges beside the title,
    separate outlined actions that wrap (never stretched on a phone), and the footer (the progress steps) under a hairline. */
-.ds-detail-header--card{gap:0;padding:var(--space-5) var(--space-5) 0;border-color:var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
+.ds-detail-header--card{gap:0;padding:var(--space-5);border-color:var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
 .ds-detail-header--card .ds-detail-header__body{gap:var(--space-3)}
 .ds-detail-header--card .ds-detail-header__avatar.ds-avatar{width:48px;height:48px;font-size:16px;box-shadow:0 0 0 2px var(--accent)}
 .ds-detail-header--card .ds-detail-header__identity{gap:2px}
@@ -100,9 +100,10 @@
 .ds-detail-header--card .ds-detail-header__actions .btn-secondary{border-color:var(--line);background:transparent;color:var(--ink)}
 .ds-detail-header--card .ds-detail-header__actions .btn-secondary:hover:not(:disabled){background:var(--surface-subtle)}
 .ds-detail-header--card .ds-detail-header__note{color:var(--muted)}
-.ds-detail-header__footer{min-width:0;margin:var(--space-5) calc(-1 * var(--space-5)) 0;padding:var(--space-4) var(--space-5);border-top:1px solid var(--line)}
+.ds-detail-header__aside{display:flex;min-width:0;max-width:100%}
+.ds-detail-header__footer{min-width:0;margin:var(--space-5) calc(-1 * var(--space-5)) calc(-1 * var(--space-5));padding:var(--space-4) var(--space-5);border-top:1px solid var(--line)}
 @media(max-width:760px){
-  .ds-detail-header--card{padding:var(--space-4) var(--space-4) 0}
+  .ds-detail-header--card{padding:var(--space-4)}
   .ds-detail-header--card .ds-detail-header__body{flex-direction:row;flex-wrap:wrap;align-items:flex-start}
   .ds-detail-header--card .ds-detail-header__identity{flex:1 1 calc(100% - 64px)}
   .ds-detail-header--card .ds-detail-header__avatar.ds-avatar{width:48px;height:48px;font-size:16px}
@@ -111,7 +112,7 @@
   .ds-detail-header--card .ds-detail-header__actions{flex-wrap:wrap;justify-content:flex-start}
   .ds-detail-header--card .ds-detail-header__actions>*{flex:0 1 auto;min-width:0}
   .ds-detail-header--card .ds-detail-header__actions .ds-tooltip-wrap>.btn{width:auto}
-  .ds-detail-header__footer{margin:var(--space-4) calc(-1 * var(--space-4)) 0;padding:var(--space-3) var(--space-4)}
+  .ds-detail-header__footer{margin:var(--space-4) calc(-1 * var(--space-4)) calc(-1 * var(--space-4));padding:var(--space-3) var(--space-4)}
 }
 
 /* Tabs `variant="folder"` (Player Detail Stitch mockup): pill tabs in a tab-shaped box that sits on the card under it. The box covers that card's top edge

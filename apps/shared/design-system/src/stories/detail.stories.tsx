@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, EmbeddedFrame, Icon, Item, NextActionCard, ReceiptSlip, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, EmbeddedFrame, Icon, Item, NextActionCard, ProgressStepsPopover, ReceiptSlip, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import { detailActivity } from "./fixtures";
 
 /** Plan 0068: the pieces of a detail page. Sample data only (invented names); the portal page shows real data. */
@@ -29,6 +29,27 @@ export const Header: Story = {
       badges={<StatusBadge tone="success">Active</StatusBadge>}
       actions={<>{soon("Send Message", "paper-plane")}{soon("Edit", "edit", true)}</>}
     />
+  ),
+};
+
+const pathway = [
+  { title: "Onboarding", description: "Registered" }, { title: "Payment", description: "Waiting for receipt" }, { title: "CV Upload", description: "Locked until payment" },
+  { title: "Video Highlights", description: "Locked until payment" }, { title: "Shortlist", description: "Coming soon" }, { title: "Opportunities", description: "Coming soon" },
+];
+
+/** Issue #413: the progress chip beside the name in the card header; hover, focus or click opens the list of every step. Escape or a click outside closes it. */
+export const ProgressStepsPopoverStory: Story = {
+  name: "ProgressStepsPopover",
+  render: () => (
+    <div className="story-stack">
+      <DetailHeader variant="card" actionsEnd title="James T." titleAside={<ProgressStepsPopover steps={pathway} current={1} />}
+        meta={[<DetailHeaderMeta key="meta">1-Window Pathway · GHL contact</DetailHeaderMeta>]} badges={<StatusBadge tone="success">Active</StatusBadge>} />
+      <div className="story-row">
+        <ProgressStepsPopover steps={pathway} current={0} label="Just started" />
+        <ProgressStepsPopover steps={pathway.map((step, index) => index === 1 ? { ...step, description: "Link expired: resend" } : step)} current={1} error label="Needs attention" />
+        <ProgressStepsPopover steps={pathway} current={6} label="Complete" />
+      </div>
+    </div>
   ),
 };
 

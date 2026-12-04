@@ -43,8 +43,9 @@ const titles = (markup: string) => [...markup.matchAll(/<span class="ds-section-
 
 test("header (plan 0088; issue #394): no back link, initials, the name as the only h1, one meta line (pathway, where the record comes from, Player ID), the list chip, Message, Edit and Sync with GHL", () => {
   const markup = html(full);
-  // The header card comes first; the breadcrumb is the way back. Stitch mockup (portal 0.118.0): the stepper in one row at the header card's foot, then the folder tabs.
-  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--card ds-detail-header--actions-end".*?<div class="ds-detail-header__footer"><ol class="progress-steps progress-steps--inline" role="list" aria-label="Player progress">.*?<\/ol><\/div><\/header><div class="player-detail__body player-detail__body--sections"><div class="tabs tabs--folder"/, "the staff page shows the player progress stepper in the header card, before the tabs");
+  // The header card comes first; the breadcrumb is the way back. Then the folder tabs. Issue #413: no stepper row at the card's foot; the progress chip sits beside the name.
+  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--card ds-detail-header--actions-end".*?<\/header><div class="player-detail__body player-detail__body--sections"><div class="tabs tabs--folder"/, "the staff page shows the header card, then the tabs");
+  assert.doesNotMatch(markup, /ds-detail-header__footer|progress-steps|aria-label="Player progress"/, "issue #413: the old stepper row is gone");
   assert.doesNotMatch(markup, /player-detail__source|Refresh from GHL/);
   assert.doesNotMatch(markup, /Back to Players|back-link|page-title|ds-detail-header__back|<h1 class="sr-only"/);
   assert.equal(markup.match(/<h1/g)?.length, 1);
@@ -53,7 +54,7 @@ test("header (plan 0088; issue #394): no back link, initials, the name as the on
   // Issue #394: one meta line under the name, as in the Stitch reference, then the list chip (the existing programBadge chip). Position, age and passport are in Player Information.
   // Stitch mockup: the list chip sits beside the name.
   const identity = markup.match(/<div class="ds-detail-header__identity">.*?<\/p><\/div>/)?.[0] ?? "";
-  assert.match(identity, /<div class="ds-detail-header__title-row"><h1 [^>]*>James T\.<\/h1><div class="ds-detail-header__badges"><span class="fxp-status fxp-status--success">Active<\/span><\/div><\/div><p class="ds-detail-header__meta"><span class="ds-detail-header__part">1-Window Pathway · GHL contact<\/span><\/p>/);
+  assert.match(identity, /<div class="ds-detail-header__title-row"><h1 [^>]*>James T\.<\/h1><div class="ds-detail-header__aside"><button type="button" class="ds-steps-chip" [^>]*>.*?<\/button><\/div><div class="ds-detail-header__badges"><span class="fxp-status fxp-status--success">Active<\/span><\/div><\/div><p class="ds-detail-header__meta"><span class="ds-detail-header__part">1-Window Pathway · GHL contact<\/span><\/p>/);
   assert.equal(identity.match(/class="ds-detail-header__meta"/g)?.length, 1, "one meta line");
   assert.match(html({ ...full, player: { ...full.player, window: "Double" } }), />2-Window Pathway · GHL contact</);
   const portal = html({ ...full, portalOnly: true });
@@ -72,6 +73,21 @@ test("header (plan 0088; issue #394): no back link, initials, the name as the on
   assert.match(copied, /<button class="btn btn-secondary btn-sm" type="button"><svg[^>]*>.*?<\/svg>Edit<\/button>/);
   // A player's own Home has none of it.
   assert.doesNotMatch(html(full, "overview", "player"), /ds-detail-header__side|Sync with GHL|Edit player|Copied from GHL|GHL contact/);
+});
+
+test("issue #413: the journey chip beside the name, fed by journeyProgress (segments, current title, N/6, named in words); the player's own view has none", () => {
+  const chip = (detail: PlayerDetail) => html(detail).match(/<div class="ds-detail-header__aside">(.*?)<\/div><div class="ds-detail-header__badges">/)?.[1] ?? "";
+  // No registration (onboarded before the portal): Onboarding and Payment done, CV Upload next.
+  const before = chip(full);
+  assert.match(before, /^<button type="button" class="ds-steps-chip" aria-label="Onboarding progress: Step 3 of 6, CV Upload" aria-haspopup="dialog" aria-expanded="false" data-state="closed">/);
+  assert.deepEqual([...before.matchAll(/class="ds-steps-chip__segment" data-state="(\w+)"/g)].map(match => match[1]), ["complete", "complete", "upcoming", "upcoming", "upcoming", "upcoming"]);
+  assert.match(before, /<span class="ds-steps-chip__title">CV Upload<\/span><span class="ds-steps-chip__count"><span class="fxp-figure">3\/6<\/span><\/span><\/button>$/);
+  // A registration waiting for its payment link: Payment is the current step; an expired link needs attention.
+  const waiting = chip({ ...full, registration: { status: "awaiting_payment", linkState: "sent" } } as PlayerDetail);
+  assert.match(waiting, /aria-label="Onboarding progress: Step 2 of 6, Payment"/);
+  assert.match(waiting, /<span class="fxp-figure">2\/6<\/span>/);
+  assert.match(chip({ ...full, registration: { status: "awaiting_payment", linkState: "expired" } } as PlayerDetail), /aria-label="Onboarding progress: Step 2 of 6, Payment, needs attention"/);
+  assert.doesNotMatch(html(full, "overview", "player"), /ds-steps-chip/, "the player's own view keeps its own steps");
 });
 
 test("seven tabs in order (GHL Details after Overview: plan 0086's Intake, renamed by issue #394), folder style (Stitch mockup), Overview selected and the panel labelled by it", () => {
@@ -291,7 +307,8 @@ test("issue #394: the Overview's section cards in the Stitch order, each with it
   assert.equal(markup.match(/aria-expanded="true"/g)?.length, 4, "every section card open when asked");
   // The default (Stitch container card): only Profile & Status starts open on the Overview; the closed cards keep their header and description.
   const start = renderToStaticMarkup(createElement(PlayerDetailView, { detail: full, now: NOW, tab: "overview", onTabChange: () => undefined, slots, summaries }));
-  assert.deepEqual([...start.matchAll(/aria-expanded="(true|false)"/g)].map(match => match[1]), ["true", "false", "false", "false"]);
+  // After the header, whose progress chip (issue #413) has an aria-expanded of its own.
+  assert.deepEqual([...start.slice(start.indexOf("</header>")).matchAll(/aria-expanded="(true|false)"/g)].map(match => match[1]), ["true", "false", "false", "false"]);
   assert.doesNotMatch(start, /slot-market|slot-checkins|ds-timeline__item/, "a closed card renders no body");
   assert.match(start, /Latest portal, WhatsApp, and onboarding events\./);
   // No slots (no portal account, or a card the user may not see): the sections say so instead of standing empty.
