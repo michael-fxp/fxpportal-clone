@@ -220,8 +220,8 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
           footer={gone ? <Alert tone="info">You are no longer in this group.</Alert>
             : group.archived ? <Alert tone="info">This group is archived, so it is read only.</Alert>
               : <>
-                  <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
-                    label={`Message to ${group.name}`} placeholder="Write to the group as the FXP team" />
+                  <MessageComposer variant="chat" value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
+                    label={`Message to ${group.name}`} placeholder="Type message" />
                   <p className="ds-chat-pane__note">Players see your messages as from the FXP team.</p>
                 </>}>
           <MessageThread variant="chat" items={staffGroupChatItems(thread.messages, zone, now)} label={`Messages in ${group.name}`} empty="No messages yet. Say hello below." onDelete={onDelete} />

@@ -205,3 +205,46 @@ test("issue #420: the day line, the chat header and the pane", () => {
   assert.equal(pane, '<div class="ds-chat-pane"><header>H</header><div class="ds-chat-pane__body" role="region" aria-label="Messages with Ada" tabindex="0">Thread</div><div class="ds-chat-pane__footer">F</div></div>');
   assert.doesNotMatch(renderToStaticMarkup(createElement(ChatPane, { header: null }, "x")), /ds-chat-pane__footer/);
 });
+
+/* ---------- Messages restyle: unified container, compact header, flush rows, inline composer ---------- */
+
+test("two-pane layout pins listHeader and listFooter around a scrolling list when given", () => {
+  const html = renderToStaticMarkup(createElement(TwoPaneLayout, {
+    listHeader: createElement("div", null, "Search"),
+    listFooter: createElement("a", { href: "/messages?archived=1" }, "Archived"),
+    list: createElement("ul", null, "Rows"),
+    active: false,
+  }, "Empty"));
+  assert.equal(
+    html,
+    '<div class="ds-two-pane"><aside class="ds-two-pane__list" aria-label="Conversations"><div class="ds-two-pane__header"><div>Search</div></div><div class="ds-two-pane__scroll"><ul>Rows</ul></div><div class="ds-two-pane__footer"><a href="/messages?archived=1">Archived</a></div></aside><section class="ds-two-pane__main" aria-label="Conversation">Empty</section></div>',
+  );
+});
+
+test("unified two-pane container has zero gap, one vertical hairline divider, and flush thread rows without a left accent bar", () => {
+  const css = readFileSync(new URL("../src/styles/messages.css", import.meta.url), "utf8"), part = css.slice(css.indexOf(".ds-two-pane{"));
+  assert.match(part, /\.ds-two-pane\{[^}]*gap:0;[^}]*border:1px solid var\(--line\);[^}]*overflow:hidden\}/);
+  assert.match(part, /\.ds-two-pane__list\{border-right:1px solid var\(--line\)\}/);
+  assert.match(part, /\.ds-thread-list>li\{border-bottom:1px solid var\(--line\)\}/);
+  assert.match(part, /\.ds-thread-list__link\{[^}]*border-radius:0;/);
+  assert.doesNotMatch(part, /inset 3px 0 0/, "no left gold accent bar on active thread row");
+});
+
+test("inline chat composer renders a single-row textarea and icon send button, hiding the counter until near the limit", () => {
+  const blank = renderToStaticMarkup(createElement(MessageComposer, { variant: "chat", value: " ", onChange: () => undefined, onSend: () => undefined, label: "Reply to Ada", placeholder: "Type message" }));
+  assert.match(blank, /^<form class="ds-message-composer ds-message-composer--chat">/);
+  assert.match(blank, /<textarea class="ds-message-composer__input" aria-label="Reply to Ada" placeholder="Type message" maxLength="2000" rows="1"/);
+  assert.match(blank, /<button type="submit" class="ds-message-composer__send" aria-label="Send" disabled=""><svg/);
+  assert.doesNotMatch(blank, /ds-message-composer__counter/, "counter stays hidden while well below the limit");
+
+  const typed = renderToStaticMarkup(createElement(MessageComposer, { variant: "chat", value: "Hello", onChange: () => undefined, onSend: () => undefined }));
+  assert.doesNotMatch(typed, /disabled=""/);
+  assert.doesNotMatch(typed, /ds-message-composer__counter/);
+
+  const nearLimit = renderToStaticMarkup(createElement(MessageComposer, { variant: "chat", value: "x".repeat(1850), onChange: () => undefined, onSend: () => undefined, maxLength: 2000 }));
+  assert.match(nearLimit, /<span class="ds-message-composer__counter">1850\/2000<\/span>/);
+
+  const errored = renderToStaticMarkup(createElement(MessageComposer, { variant: "chat", value: "Hi", onChange: () => undefined, onSend: () => undefined, error: "Could not send." }));
+  assert.match(errored, /class="ds-message-composer__bar" data-invalid="true"/);
+  assert.match(errored, /<p class="ds-message-composer__error" role="alert">Could not send.<\/p>/);
+});

@@ -1,10 +1,10 @@
-import type { FormEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Button } from "./button";
-import { TextareaField } from "./field";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { Avatar } from "./people";
 import { cx } from "./utils";
+export { MessageComposer } from "./message-composer";
 
 /**
  * Messaging (portal issue #266): direct messages between a player and the FXP team, and one-way announcements. Mobile first; works in the player shell and the staff shell.
@@ -125,23 +125,6 @@ export function ChatPane({ header, children, footer, label = "Messages", classNa
       <div className="ds-chat-pane__body" role="region" aria-label={label} tabIndex={0}>{children}</div>
       {footer && <div className="ds-chat-pane__footer">{footer}</div>}
     </div>
-  );
-}
-
-export function MessageComposer({ value, onChange, onSend, maxLength = 2000, sending = false, disabled = false, error, label = "Message", placeholder = "Write a message", sendLabel = "Send", className }: {
-  value: string; onChange: (value: string) => void; onSend: () => void; maxLength?: number; sending?: boolean; disabled?: boolean; error?: ReactNode; label?: string; placeholder?: string; sendLabel?: string; className?: string;
-}) {
-  const blank = !value.trim();
-  function submit(event: FormEvent) { event.preventDefault(); if (!blank && !sending && !disabled) onSend(); }
-  return (
-    <form className={cx("ds-message-composer", className)} onSubmit={submit}>
-      <TextareaField bare aria-label={label} placeholder={placeholder} value={value} maxLength={maxLength} rows={3} disabled={disabled} invalid={!!error}
-        onChange={event => onChange(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit(event); }} />
-      {error && <p className="ds-message-composer__error" role="alert">{error}</p>}
-      <div className="ds-message-composer__actions">
-        <Button type="submit" icon="paper-plane" loading={sending} disabled={blank || disabled}>{sendLabel}</Button>
-      </div>
-    </form>
   );
 }
 
@@ -294,16 +277,28 @@ export function GroupMemberList({ members, onMute, onRemove, busy, empty = "No p
 /* ---------- Issue #419: the two-pane staff inbox ---------- */
 
 /**
- * The list beside the open conversation. From 1024 px wide: the list takes one third and the conversation two thirds. Below: one pane at a time; the list while nothing is
- * `active`, else the conversation with the `back` link above it (hidden from 1024 px, where the list is in view). The list pane stays in view while the page scrolls.
+ * The list beside the open conversation inside one unified bordered container. From 1024 px wide: the list takes one third and the conversation two thirds, split by a
+ * single 1 px vertical hairline divider. Below: one pane at a time; the list while nothing is `active`, else the conversation with the `back` link above it (hidden from
+ * 1024 px, where the list is in view). Pass `listHeader` / `listFooter` to pin compact chrome above / below a scrolling list.
  */
-export function TwoPaneLayout({ list, children, active, back, listLabel = "Conversations", mainLabel = "Conversation", className }: {
-  list: ReactNode; children: ReactNode; /** A conversation is open (below 1024 px it replaces the list). */ active: boolean; /** The way back to the list below 1024 px, for example a link. */ back?: ReactNode;
+export function TwoPaneLayout({ list, listHeader, listFooter, children, active, back, listLabel = "Conversations", mainLabel = "Conversation", className }: {
+  list: ReactNode; /** Pinned top bar inside the list pane (for example search and New message), separated by a 1 px bottom divider. */ listHeader?: ReactNode;
+  /** Pinned bottom bar inside the list pane (for example an Archived groups link), separated by a 1 px top divider. */ listFooter?: ReactNode;
+  children: ReactNode; /** A conversation is open (below 1024 px it replaces the list). */ active: boolean; /** The way back to the list below 1024 px, for example a link. */ back?: ReactNode;
   listLabel?: string; mainLabel?: string; className?: string;
 }) {
+  const framedList = listHeader !== undefined || listFooter !== undefined;
   return (
     <div className={cx("ds-two-pane", className)} data-active={active || undefined}>
-      <aside className="ds-two-pane__list" aria-label={listLabel}>{list}</aside>
+      <aside className="ds-two-pane__list" aria-label={listLabel}>
+        {framedList ? (
+          <>
+            {listHeader && <div className="ds-two-pane__header">{listHeader}</div>}
+            <div className="ds-two-pane__scroll">{list}</div>
+            {listFooter && <div className="ds-two-pane__footer">{listFooter}</div>}
+          </>
+        ) : list}
+      </aside>
       <section className="ds-two-pane__main" aria-label={mainLabel}>
         {back && <div className="ds-two-pane__back">{back}</div>}
         {children}
