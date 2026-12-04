@@ -374,7 +374,7 @@
 .pay-wizard__nav{padding-top:var(--space-5);border-top:var(--ds-rule)}
 @media(min-width:641px){.pay-wizard__card{padding:var(--space-6)}}
 @media(min-width:1024px){.pay-wizard__card{padding:var(--space-8)}}
-/* Issue #180: the currency switch, "Having trouble paying?" and the Revolut card under the bank details. Quiet panels; the reference slip stays the one accent. */
+/* Issue #180: the currency switch and "Having trouble paying?" under the bank details (issue #428: no Revolut card). Quiet panels; the reference slip stays the one accent. */
 .pay-switch{display:grid;gap:var(--space-2)}.pay-switch>p{margin:0}
 .pay-switch__open,.pay-trouble__toggle{display:inline-flex;align-items:center;gap:var(--space-2);justify-self:start;min-height:44px;padding:0;border:0;background:none;font:inherit;font-size:14px;cursor:pointer}
 .pay-trouble{display:grid;gap:var(--space-3)}
@@ -382,7 +382,7 @@
 .pay-help__title{display:flex;align-items:center;gap:var(--space-2);margin:0;font-size:16px}
 .pay-help__rows{display:grid;gap:var(--space-2);margin:0}.pay-help__rows>div{display:grid;grid-template-columns:110px minmax(0,1fr);align-items:center;gap:var(--space-3);font-size:14px}
 .pay-help__rows dt{color:var(--muted)}.pay-help__rows dd{margin:0;min-width:0}
-.pay-help--revolut>.btn{justify-self:start}
+.pay-trouble__line{display:flex;align-items:center;gap:var(--space-2);margin:0;color:var(--ink);font-size:14px;font-weight:600}
 .pay-help__note{margin:0;color:var(--muted);font-size:13px}
 .pay-trouble__list{display:grid;gap:var(--space-3);margin:0;padding:0;list-style:none}.pay-trouble__list>li{display:grid;gap:var(--space-1);justify-items:start}
 /* Terms of Service: one clear hierarchy (owner, 19 Nov): the title is the biggest text, then the section headings, then the body. */

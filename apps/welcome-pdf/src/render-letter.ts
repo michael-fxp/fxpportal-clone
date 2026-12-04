@@ -54,7 +54,12 @@ export const WELCOME = "Welcome to FUTXPERFORM.";
 export const WORDMARK = "FUTXPERFORM";
 export const TERMS_LINE = "Paying confirms you accept the FUTXPERFORM Terms of Service";
 /** The bank detail rows in the portal's order (BANK_FIELDS there); empty optional rows are left out. */
-export const BANK_ROWS = [["accountName", "Account name"], ["bankName", "Bank"], ["accountNumber", "IBAN or account number"], ["routing", "BIC, SWIFT or routing"], ["address", "Bank address"]] as const;
+export const BANK_ROWS = [["accountName", "Account name"], ["bankName", "Bank"], ["accountNumber", "IBAN or account number"], ["routing", "BIC, SWIFT or routing"], ["address", "Bank address"],
+  ["intermediaryBank", "Intermediary bank"], ["intermediaryBic", "Intermediary BIC/SWIFT"]] as const;
+/** Issue #428: the bank detail keys printed in bold (the numbers a player types). */
+const BOLD_BANK = new Set<string>(["accountNumber", "routing", "intermediaryBic"]);
+/** Issue #428: the bank rows of `pay` with a value, in BANK_ROWS order. */
+const payBankRows = (pay: LetterPay) => BANK_ROWS.filter(([key]) => pay.bank[key]).map(([key, label]) => ({ label, value: [{ text: pay.bank[key]!, font: BOLD_BANK.has(key) ? "bold" as const : "regular" as const }] as Seg[] }));
 
 type Fonts = { regular: PDFFont; bold: PDFFont; italic: PDFFont; mono: PDFFont; monoBold: PDFFont; monoItalic: PDFFont };
 type TextFont = "regular" | "bold" | "italic";
@@ -497,7 +502,7 @@ const rowsHeight = (count: number) => count * (13.5 + 10);
 /** The bank detail rows of `pay`, then the payment reference. */
 const bankRows = (pay: LetterPay | null, reference: string): { label: string; value: Seg[] }[] => [
   ...(pay
-    ? BANK_ROWS.filter(([key]) => pay.bank[key]).map(([key, label]) => ({ label, value: [{ text: pay.bank[key], font: key === "accountNumber" || key === "routing" ? "bold" as const : "regular" as const }] as Seg[] }))
+    ? payBankRows(pay)
     : [{ label: "Account details", value: [{ text: "See your payment details in the portal", font: "regular" as const }] as Seg[] }]),
   { label: "Payment reference", value: [{ text: reference, font: "bold" }, { text: " please use this so we can match your payment", font: "regular", color: C.muted }] },
 ];
@@ -515,6 +520,8 @@ function paymentSection(w: Writer, v: LetterValues, payment: NonNullable<LetterV
   const currency = v.pay?.currency ?? "EUR";
   subheading(w, `${w.sections}.1 Bank details for your payment in ${currency}`, rowsHeight(2));
   rows(w, bankRows(v.pay, v.reference));
+  // Issue #428: with a second account (EUR by SEPA and by SWIFT) the letter prints the player's default only, then this line.
+  if (v.pay?.note) { w.y -= 8; w.text([{ text: v.pay.note, font: "bold" }], { size: 10 }); }
   w.y -= 10;
   w.text([{ text: PAY_LINE[0], font: "regular" }, { text: ONBOARDING_EMAIL, font: "bold" }, { text: PAY_LINE[1], font: "regular" }], { size: 10.5 });
   w.y -= 4;
@@ -683,11 +690,12 @@ export async function composeLetter(v: LetterValues) {
   const amount = v.pay?.amount ?? v.plan.lines[0].amount;
   table(w, [
     ...(v.pay
-      ? BANK_ROWS.filter(([key]) => v.pay!.bank[key]).map(([key, label]) => ({ label, value: [{ text: v.pay!.bank[key], font: key === "accountNumber" || key === "routing" ? "bold" as const : "regular" as const }] }))
+      ? payBankRows(v.pay)
       : [{ label: "Account details", value: [{ text: "See your payment details in the portal", font: "regular" as const }] }]),
     { label: "Amount", value: [{ text: amount, font: "bold" }, ...(amountNote(v.plan) ? [{ text: amountNote(v.plan), font: "regular" as const }] : [])] },
     { label: "Payment reference", value: [{ text: v.reference, font: "bold" }, { text: "  use exactly this", font: "regular", color: C.muted }] },
   ]);
+  if (v.pay?.note) { w.y -= 8; w.text([{ text: v.pay.note, font: "bold" }], { size: 10 }); }
   w.y -= 8;
   w.text([{ text: "Your place is held until ", font: "bold" }, { text: v.heldUntil, font: "bold", color: C.goldText }, { text: ".", font: "bold" }], { size: 10.5 });
   w.y -= 4;

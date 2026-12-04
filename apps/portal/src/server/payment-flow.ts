@@ -8,11 +8,11 @@ import { checkReceiptFile, MAX_UPLOAD_BYTES, RECEIPT_MESSAGES, RECEIPT_TYPES } f
 import type { Mail } from "@/lib/approval-notice";
 import type { AppEnvironment } from "@/lib/version";
 import {
-  BANK_CURRENCIES, DEFAULT_REVOLUT_TAG, PAYMENT_ONLY, PLAN_STATUSES, REVOLUT_TAG_SETTING, TERMS_PATH, bankDetailsSchema, cardLinkPriceMinor, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
+  BANK_CURRENCIES, EUR_SWIFT, PAYMENT_ONLY, PLAN_STATUSES, TERMS_PATH, isBankKey, bankDetailsSchema, cardLinkPriceMinor, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
   fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, longDate, methodLabel, moneyMinor, receivedInLabel, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
-  publicCode, quoteMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, revolutTagOk, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays,
+  publicCode, quoteMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays,
 } from "@/lib/payment-plan";
-import type { BankBlock, BankCurrency, BankDetails, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
+import type { BankBlock, BankCurrency, BankDetails, BankKey, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { PARENT_PACK_LINE, SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
 import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
 import { cardDeclineSentence } from "@/lib/card-decline";
@@ -139,14 +139,17 @@ export async function newFlowEnabled(database: D1Database, envFlag: string | und
   try { return (await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(FLOW_SETTING).first<{ value: string }>())?.value === "on"; }
   catch { log("payment_flow_setting_failed"); return false; }
 }
-/** Issue #179: `welcomeVideoUrl` is the welcome video's embed link (https), or "" while it is not set. Issue #180: `revolutTag` is the Revolut tag on the payment screen (`revolut:tag`, "@futxperform" when unset). */
+/**
+ * Issue #179: `welcomeVideoUrl` is the welcome video's embed link (https), or "" while it is not set. Issue #428: `banks` holds `bank:<CUR>` by currency and the optional EUR SWIFT
+ * account (`bank:EUR:swift`) under `EUR:swift`; the Revolut tag (issue #180) is no longer read (its `revolut:tag` row stays, unused).
+ */
 /** Issue #227: `firstWeekVideoUrl` is the "Your first week, from Jay" video's embed link (https), or "" while it is not set. */
 /**
  * Issue #344: `toleranceMinor` is how far (EUR minor units) a payment may be over or under the amount due and still count as paid in full (`fx_tolerance_minor`, €15 when unset);
  * `autoConvert` is "Auto convert foreign payments" (`airwallex_auto_convert`, off when unset; stored only until PR B). Only the funds approver changes either.
  */
 /** Issue #228: `filmingGuideVideoUrl` is the filming guide video file's link (https, or a path on the portal), or "" while it is not set (the footage gate is off). */
-export type PaymentSettings = { flow: boolean; banks: Partial<Record<BankCurrency, BankDetails>>; rates: Partial<Record<string, string>>; welcomeVideoUrl: string; firstWeekVideoUrl: string; filmingGuideVideoUrl: string; revolutTag: string;
+export type PaymentSettings = { flow: boolean; banks: Partial<Record<BankKey, BankDetails>>; rates: Partial<Record<string, string>>; welcomeVideoUrl: string; firstWeekVideoUrl: string; filmingGuideVideoUrl: string;
   toleranceMinor: number; autoConvert: boolean };
 export const TOLERANCE_SETTING = "fx_tolerance_minor", AUTO_CONVERT_SETTING = "airwallex_auto_convert";
 /** Issue #344: €15 when the setting is unset or unreadable; the funds approver may set €0 to €100. */
@@ -168,9 +171,9 @@ export const effectiveTolerance = (toleranceMinor: number, dueMinor: number) => 
 /** Whether `receivedMinor` counts as paying `dueMinor` in full under the effective tolerance. */
 export const toleranceAccepts = (receivedMinor: number, dueMinor: number, toleranceMinor: number) => receivedMinor > 0 && receivedMinor >= dueMinor - effectiveTolerance(toleranceMinor, dueMinor);
 export async function readPaymentSettings(database: D1Database): Promise<PaymentSettings> {
-  const { results } = await database.prepare("SELECT key, value FROM portal_settings WHERE key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key LIKE 'bank:%' OR key LIKE 'fx:%'")
-    .bind(FLOW_SETTING, WELCOME_VIDEO_SETTING, FIRST_WEEK_VIDEO_SETTING, FILMING_GUIDE_SETTING, REVOLUT_TAG_SETTING, TOLERANCE_SETTING, AUTO_CONVERT_SETTING).all<{ key: string; value: string }>();
-  const settings: PaymentSettings = { flow: false, banks: {}, rates: {}, welcomeVideoUrl: "", firstWeekVideoUrl: "", filmingGuideVideoUrl: "", revolutTag: DEFAULT_REVOLUT_TAG, toleranceMinor: DEFAULT_TOLERANCE_MINOR, autoConvert: false };
+  const { results } = await database.prepare("SELECT key, value FROM portal_settings WHERE key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key LIKE 'bank:%' OR key LIKE 'fx:%'")
+    .bind(FLOW_SETTING, WELCOME_VIDEO_SETTING, FIRST_WEEK_VIDEO_SETTING, FILMING_GUIDE_SETTING, TOLERANCE_SETTING, AUTO_CONVERT_SETTING).all<{ key: string; value: string }>();
+  const settings: PaymentSettings = { flow: false, banks: {}, rates: {}, welcomeVideoUrl: "", firstWeekVideoUrl: "", filmingGuideVideoUrl: "", toleranceMinor: DEFAULT_TOLERANCE_MINOR, autoConvert: false };
   for (const row of results) {
     if (row.key === FLOW_SETTING) settings.flow = row.value === "on";
     else if (row.key === TOLERANCE_SETTING) settings.toleranceMinor = toleranceOf(row.value);
@@ -178,8 +181,7 @@ export async function readPaymentSettings(database: D1Database): Promise<Payment
     else if (row.key === WELCOME_VIDEO_SETTING) settings.welcomeVideoUrl = welcomeVideoUrl(row.value) ?? "";
     else if (row.key === FIRST_WEEK_VIDEO_SETTING) settings.firstWeekVideoUrl = welcomeVideoUrl(row.value) ?? "";
     else if (row.key === FILMING_GUIDE_SETTING) settings.filmingGuideVideoUrl = filmingGuideUrl(row.value) ?? "";
-    else if (row.key === REVOLUT_TAG_SETTING) { if (revolutTagOk(row.value)) settings.revolutTag = row.value; }
-    else if (row.key.startsWith("bank:")) { const currency = row.key.slice(5) as BankCurrency; if (BANK_CURRENCIES.includes(currency)) try { settings.banks[currency] = JSON.parse(row.value) as BankDetails; } catch { log("payment_bank_setting_invalid"); } }
+    else if (row.key.startsWith("bank:")) { const currency = row.key.slice(5); if (isBankKey(currency)) try { settings.banks[currency] = JSON.parse(row.value) as BankDetails; } catch { log("payment_bank_setting_invalid"); } }
     else if (row.key.startsWith("fx:") && rateOk(row.value)) settings.rates[row.key.slice(3)] = row.value;
   }
   return settings;
@@ -839,7 +841,8 @@ export const LETTER_FILE = "FUTXPERFORM-Acceptance-Letter.pdf";
  * unsent a changed snapshot replaces it.
  */
 async function letterAttachment(deps: FlowDeps, submissionId: string, snapshot: LetterSnapshot, input: LetterInput, audience: "player" | "copy") {
-  const values = snapshot.personalised && deps.letterPdf ? valuesFor(snapshot, audience, (await readPaymentSettings(deps.database)).banks) : null;
+  const country = snapshot.personalised && deps.letterPdf ? (await deps.database.prepare("SELECT country FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ country: string | null }>())?.country ?? "" : "";
+  const values = snapshot.personalised && deps.letterPdf ? valuesFor(snapshot, audience, (await readPaymentSettings(deps.database)).banks, country) : null;
   if (values === "missing_bank") {
     log("letter_bank_details_missing");
     if (deps.environment === "production") return undefined;
@@ -867,7 +870,7 @@ export async function versionLetter(deps: FlowDeps, plan: PlanRow, version: numb
   const letter = personalised(plan) ? await letterSources(deps, plan, issuedOn, nowMs) : undefined, number = letter?.letterRef ?? plan.reference;
   if (letter) letter.letterRef = versionedLetterName(letter.letterRef, version);
   const snapshot = buildSnapshot(plan, { firstName: firstNameOf(plan), issuedOn, businessZone: deps.zone, priceLine: priceLine(letterPlan(plan)), baseUrl: deps.baseUrl, ...(await snapshotSources(database, plan)), ...(letter ? { letter } : {}) });
-  const values = snapshot.personalised && deps.letterPdf ? valuesFor(snapshot, "player", (await readPaymentSettings(database)).banks) : null;
+  const values = snapshot.personalised && deps.letterPdf ? valuesFor(snapshot, "player", (await readPaymentSettings(database)).banks, plan.country) : null;
   let bytes: Uint8Array | undefined;
   if (values && values !== "missing_bank" && deps.letterPdf) bytes = await deps.letterPdf(values);
   else if (values === "missing_bank") log("letter_bank_details_missing");
@@ -1082,9 +1085,8 @@ export type PaymentScreen = {
    * price of an older request); `declined` is the reason of the last declined request (Awaiting payment). Players cannot ask for card any more.
    */
   card: { split: boolean; invoiceUrl: string | null; declined: string | null; returned: boolean; price: string; /** UI refresh: the latest request's reason and date, for the Card requested receipt. */ reasonLabel: string; requestedText: string | null };
-  /** Issue #180: the Terms of Service page the final tick links to and the Revolut tag. Issue #364: no WhatsApp link for player screens. */
+  /** Issue #180: the Terms of Service page the final tick links to. Issue #364: no WhatsApp link for player screens. Issue #428: no Revolut tag. */
   termsPath: string;
-  help: { revolutTag: string };
   /** Phase 3: the second split payment at Funds received (upload from this screen), null otherwise. */
   second: { amount: string; dueText: string; banks: BankBlock[]; canUpload: boolean; uploaded: boolean; recorded: boolean; rejection: string | null; stillDue: string | null;
     /** Issue #174: "Second payment", or "Instalment 3 of 4" in a Custom plan. */ title: string;
@@ -1212,7 +1214,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     expiredOn: plan.offer_deadline_at && plan.offer_zone ? playerDate(iso(Date.parse(plan.offer_deadline_at) - 60_000), plan.offer_zone) : playerDate(plan.offer_expires_on),
     packageLabel: packageLabel(plan.package), windows: plan.windows,
     price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor), priceLine: priceLine(letterPlan(plan)),
-    split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: amounts, fixed }), reference: plan.reference,
+    split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: amounts, fixed, country: plan.country }), reference: plan.reference,
     // Review round 4, item 4: a short first payment in Proof uploaded takes another proof (the rest) once no proof waits; the bank block shows the remaining balance.
     canUpload: (status === "awaiting_payment" && !expired && !firstPending) || (status === "proof_uploaded" && firstShort(payments.results, due)),
     // Issue #178: on a 2-payment split the first proof may be sent against the full-price quote ("I paid in full"); issue #180: quoted in every currency the player can pay in.
@@ -1234,10 +1236,9 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
       returned: status === "awaiting_payment" && lastCard?.action === "returned",
     },
     termsPath: TERMS_PATH,
-    help: { revolutTag: settings.revolutTag },
     second: second ? {
       amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate),
-      banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)], fixed }),
+      banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)], fixed, country: plan.country }),
       canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
       balance: second.seq === second.of && second.canUpload ? euro(Math.max(second.amountMinor - second.recordedMinor, 0)) : null,
       stillDue: second.recordedMinor > 0 && !second.recordedAt && requested.has(`${second.seq}:${second.recordedMinor}`) ? euro(second.amountMinor - second.recordedMinor) : null, title: instalmentTitle(second),
@@ -2711,15 +2712,20 @@ export async function evidenceExport(request: Request, deps: FlowDeps, user: Par
 /* ---------- Settings route (item 12) ---------- */
 
 /**
- * GET|PUT /api/settings/payment for a funds reviewer: the switch, the bank details per currency, the FX rates and the Revolut tag (issue #180). A PUT body:
- * `{ flow?, banks?: { EUR: {...} | null }, rates?: { USD: "1.08" | null }, revolutTag?: "@futxperform" | null }`. New offers lock the rates set here when they are made.
+ * GET|PUT /api/settings/payment for a funds reviewer: the switch, the bank details per currency and the FX rates. A PUT body:
+ * `{ flow?, banks?: { EUR: {...} | null, "EUR:swift": {...} | null }, rates?: { USD: "1.08" | null } }`. New offers lock the rates set here when they are made.
+ * Issue #428: `EUR:swift` is the optional EUR SWIFT account (`bank:EUR:swift`, with the intermediary bank fields); it is refused without a EUR (SEPA) account. A `revolutTag`
+ * from an older page is ignored (the Revolut card is gone).
  */
+/** Issue #428: the settings' name of a bank key ("EUR (SWIFT)" for the second EUR account). */
+const bankKeyLabel = (key: BankKey) => key === EUR_SWIFT ? "EUR (SWIFT)" : key;
+export const SWIFT_NEEDS_SEPA = "Enter the EUR (SEPA) account too: the SWIFT account is the second EUR account.";
 export async function paymentSettingsRoute(request: Request, deps: FlowDeps, user: Parameters<typeof reviewerGate>[2]): Promise<Response> {
   try {
     const denial = await reviewerGate(request, deps, user);
     if (denial) return denial;
     if (request.method === "GET") return json({ settings: await readPaymentSettings(deps.database) });
-    const body = await request.json().catch(() => null) as { flow?: unknown; banks?: Record<string, unknown>; rates?: Record<string, unknown>; welcomeVideoUrl?: unknown; firstWeekVideoUrl?: unknown; filmingGuideVideoUrl?: unknown; revolutTag?: unknown;
+    const body = await request.json().catch(() => null) as { flow?: unknown; banks?: Record<string, unknown>; rates?: Record<string, unknown>; welcomeVideoUrl?: unknown; firstWeekVideoUrl?: unknown; filmingGuideVideoUrl?: unknown;
       tolerance?: unknown; autoConvert?: unknown } | null;
     if (!body || typeof body !== "object") return json({ error: "Invalid request." }, 400);
     const at = iso((deps.now ?? Date.now)()), statements: D1PreparedStatement[] = [];
@@ -2737,22 +2743,25 @@ export async function paymentSettingsRoute(request: Request, deps: FlowDeps, use
       }
     }
     if (body.flow !== undefined) { if (typeof body.flow !== "boolean") return json({ error: "Invalid request." }, 400); statements.push(settingStatement(deps.database, FLOW_SETTING, body.flow ? "on" : "off", at, user!.id)); }
-    for (const [currency, value] of Object.entries(body.banks ?? {})) {
-      if (!BANK_CURRENCIES.includes(currency as BankCurrency)) return json({ error: "Unknown currency." }, 400);
+    const banks = body.banks ?? {};
+    for (const [currency, value] of Object.entries(banks)) {
+      if (!isBankKey(currency)) return json({ error: "Unknown currency." }, 400);
       if (value === null) { statements.push(settingStatement(deps.database, `bank:${currency}`, null, at, user!.id)); continue; }
       const parsed = bankDetailsSchema.safeParse(value);
-      if (!parsed.success) return json({ error: `Check the ${currency} bank details: account name, bank and account number are required.` }, 400);
+      if (!parsed.success) return json({ error: `Check the ${bankKeyLabel(currency)} bank details: account name, bank and account number are required.` }, 400);
       statements.push(settingStatement(deps.database, `bank:${currency}`, JSON.stringify(parsed.data), at, user!.id));
+    }
+    // Issue #428: a SWIFT account needs the SEPA one next to it (`bank:EUR` stays the EUR account players see first).
+    if (EUR_SWIFT in banks || "EUR" in banks) {
+      const current = (EUR_SWIFT in banks && "EUR" in banks) ? null : (await readPaymentSettings(deps.database)).banks;
+      const sepa = "EUR" in banks ? banks.EUR !== null : !!current?.EUR, swift = EUR_SWIFT in banks ? banks[EUR_SWIFT] !== null : !!current?.[EUR_SWIFT];
+      if (swift && !sepa) return json({ error: SWIFT_NEEDS_SEPA }, 400);
     }
     for (const [currency, value] of Object.entries(body.rates ?? {})) {
       if (!BANK_CURRENCIES.includes(currency as BankCurrency) || currency === "EUR") return json({ error: "Unknown currency." }, 400);
       if (value === null) { statements.push(settingStatement(deps.database, `fx:${currency}`, null, at, user!.id)); continue; }
       if (typeof value !== "string" || !rateOk(value.trim())) return json({ error: `Enter the ${currency} rate as units per 1 EUR, for example 1.08.` }, 400);
       statements.push(settingStatement(deps.database, `fx:${currency}`, value.trim(), at, user!.id));
-    }
-    if (body.revolutTag !== undefined) {
-      if (body.revolutTag !== null && (typeof body.revolutTag !== "string" || !revolutTagOk(body.revolutTag.trim()))) return json({ error: "Enter the Revolut tag with its @, for example @futxperform." }, 400);
-      statements.push(settingStatement(deps.database, REVOLUT_TAG_SETTING, typeof body.revolutTag === "string" ? body.revolutTag.trim() : null, at, user!.id));
     }
     // Issue #179: the welcome video's embed link, https only; empty or null clears it (the player sees the placeholder).
     if (body.welcomeVideoUrl !== undefined) {

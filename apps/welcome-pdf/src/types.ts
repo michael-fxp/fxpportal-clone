@@ -27,9 +27,12 @@ export type LetterPlanLine = { amount: string; when: string };
  */
 export type LetterPlan = { kind: "full" | "split" | "custom"; lines: LetterPlanLine[]; payInFull?: { amount: string; save?: string } };
 /** One currency's bank details, as the funds reviewers keep them in the portal settings. Read at render time, never frozen in the snapshot. */
-export type LetterBank = { accountName: string; bankName: string; accountNumber: string; routing: string; address: string };
-/** How to pay (issue #178): the offer currency's bank details, the amount to transfer now. The reference is `reference`. */
-export type LetterPay = { currency: string; amount: string; bank: LetterBank };
+export type LetterBank = { accountName: string; bankName: string; accountNumber: string; routing: string; address: string; intermediaryBank?: string; intermediaryBic?: string };
+/**
+ * How to pay (issue #178): the offer currency's bank details, the amount to transfer now. The reference is `reference`. Issue #428 (0.8.0): the bank's optional intermediary
+ * bank fields (the EUR SWIFT account), and `note`, one line under the bank details ("Paying from elsewhere? See your portal for other bank details.") when FXP has a second account.
+ */
+export type LetterPay = { currency: string; amount: string; bank: LetterBank; note?: string };
 
 /** Issue #224, letter section 2: one struggle row, "What we found" and "What we do about it", word for word from the Line library. */
 export type LetterStruggleRow = { found: string; fix: string };

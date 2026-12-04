@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CARD_REASONS, REVOLUT_SAFETY_LINE, REVOLUT_TITLE, TROUBLE_LABEL, sentTickLabel } from "../src/lib/payment-plan";
+import { CARD_REASONS, TROUBLE_LABEL, WISE_OR_REVOLUT, sentTickLabel } from "../src/lib/payment-plan";
 import { CLOSER_CARD_LINE, PAYMENT_CLAUSE, PLAYER_STATUS_TEXT, TERMS_OF_SERVICE, wordingProblems } from "../src/lib/payment-plan";
 import { SETUP_INVITE_INTRO, WELCOME_PACK_SUBJECT, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterLines, letterMail, proofRejectedMail, reviewerAlertMail, welcomePackMail, youreInMail } from "../src/lib/payment-flow-mail";
 import { CARD_DECLINE_REASONS } from "../src/lib/card-decline";
@@ -29,7 +29,7 @@ const texts = () => [
   ...(() => { const mail = proofRejectedMail({ to: "p@example.test", playerName: "Test", reason: "Amount not found", baseUrl: "https://portal.test" }); return [mail.subject, mail.text]; })(),
   ...(["proof", "split"] as const).map(kind => reviewerAlertMail({ to: "a@example.test", kind, playerName: "Test", reviewUrl: "https://portal.test/approvals/x" }).text),
   ...Object.entries(PLAYER_STATUS_TEXT).filter(([status]) => !status.startsWith("card_")).map(([, text]) => text), ...TERMS_OF_SERVICE.filter(section => section.body !== PAYMENT_CLAUSE).flatMap(section => [section.title, section.body]), SETUP_INVITE_INTRO,
-  sentTickLabel("€2,500.00", "FXP-7K2Q9M"), TROUBLE_LABEL, REVOLUT_TITLE, REVOLUT_SAFETY_LINE,
+  sentTickLabel("€2,500.00", "FXP-7K2Q9M"), TROUBLE_LABEL, WISE_OR_REVOLUT,
 ];
 
 test("AC6: no new text says extra or 5% more, and none mentions card outside the allowed places", () => {
@@ -55,7 +55,7 @@ const screen = (patch: Partial<PaymentScreen> = {}): PaymentScreen => ({
   banks: [{ currency: "EUR", primary: true, amounts: ["€1,250.00", "€1,250.00"], details: { accountName: "FXP", bankName: "Bank", accountNumber: "DE00", routing: "", address: "" } },
     { currency: "GBP", primary: false, amounts: ["£1,063.00", "£1,063.00"], details: { accountName: "FXP", bankName: "UK Bank", accountNumber: "12345678", routing: "", address: "" } }],
   reference: "FXP-7K2Q9M", canUpload: true, amountStillDue: null, sent: { amount: "€2,500.00", onText: "November 18, 2026" }, rejection: null,
-  card: { split: true, invoiceUrl: null, declined: null, returned: false, price: "€2,630.00", reasonLabel: "", requestedText: null }, termsPath: "/terms", help: { revolutTag: "@futxperform" }, second: null, ...patch,
+  card: { split: true, invoiceUrl: null, declined: null, returned: false, price: "€2,630.00", reasonLabel: "", requestedText: null }, termsPath: "/terms", second: null, ...patch,
 });
 const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
@@ -74,13 +74,15 @@ test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the ti
   assert.match(markup, /class="ds-price"/); assert.match(markup, /class="ds-bank"/);
 });
 
-test("issue #180: the offer currency's details, amount and reference with copy buttons; the switch, Having trouble paying?, the Revolut card and the required tick with the Terms link", () => {
+test("issue #180: the offer currency's details, amount and reference with copy buttons; the switch, Having trouble paying? and the required tick with the Terms link; issue #428: no Revolut card", () => {
   const markup = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" })), text = visibleText(markup);
   // The offer currency only: its account number and amount, not the other currency's (the switch shows those, from the page, without a request).
   assert.ok(text.includes("DE00") && !text.includes("12345678"), "only the offer currency's details");
   for (const label of ["Copy Payment reference", "Copy amount", "Copy IBAN or account number"]) assert.ok(markup.includes(`aria-label="${label}"`), label);
-  for (const part of ["Pay in another currency", TROUBLE_LABEL, REVOLUT_TITLE, REVOLUT_SAFETY_LINE, "Open Revolut", "@futxperform"]) assert.ok(text.includes(part), part);
-  assert.ok(markup.includes('aria-label="Copy Revolut tag"')); assert.match(markup, /href="revolut:\/\/"/); assert.doesNotMatch(markup, /revolut\.me|checkout/i, "no Revolut payment link or checkout");
+  for (const part of ["Pay in another currency", TROUBLE_LABEL]) assert.ok(text.includes(part), part);
+  // Issue #428: the Revolut card ("Have Revolut? Pay instantly.", the tag, "Open Revolut") is gone; no Revolut link of any kind.
+  for (const part of ["Have Revolut", "Pay instantly", "Open Revolut", "Revolut tag", "@futxperform", "Revolut"]) assert.ok(!text.includes(part), part);
+  assert.ok(!markup.includes('id="pay-revolut"') && !markup.includes("pay-help--revolut")); assert.doesNotMatch(markup, /revolut:\/\/|revolut\.com|revolut\.me|checkout/i, "no Revolut link or checkout");
   assert.ok(text.includes("I sent €1,250.00 with reference FXP-7K2Q9M and agree to the Terms of Service"), "the tick, verbatim, with the amount in the offer currency");
   assert.match(markup, /<a href="\/terms" target="_blank" rel="noopener noreferrer">Terms of Service<\/a>/, "the Terms as a link");
   assert.doesNotMatch(markup, /wa\.me|whatsapp/i, "issue #364: no WhatsApp on the payment screen");

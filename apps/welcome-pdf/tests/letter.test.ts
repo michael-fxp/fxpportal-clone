@@ -343,3 +343,31 @@ test("issue #334: countries already tried prints one line under the player table
   assert.throws(() => parseLetterValues({ ...PACK, callAnswer: "two\nlines" }), ValidationError);
   assert.throws(() => parseLetterValues({ ...PACK, callQuestion: "Never sent" }), ValidationError, "the player's question is never part of the letter");
 });
+
+/* Issue #428 (0.8.0): the EUR SWIFT account's intermediary bank rows and the "Paying from elsewhere?" line; a payload without them draws and validates as before. */
+const FAKE_SWIFT = { accountName: "Example Payee Ltd", bankName: "Example Receiving Bank", accountNumber: "XX00 TEST 1111 2222 3333 44", routing: "TESTXXSW", address: "", intermediaryBank: "Example Intermediary SA", intermediaryBic: "TESTXXIM" };
+const ELSEWHERE = "Paying from elsewhere? See your portal for other bank details.";
+
+test("issue #428: the intermediary bank rows and the elsewhere line print under the one account, in section 7 and in the #178 How to pay", async () => {
+  const swift = { currency: "EUR", amount: "€1,250.00", bank: FAKE_SWIFT, note: ELSEWHERE };
+  const parsed = parseLetterValues(JSON.parse(JSON.stringify({ ...PACK, pay: swift })));
+  assert.deepEqual(parsed.pay, swift);
+  const flat = (values: LetterValues) => textOf(values).then(text => text.replace(/\s+/g, " "));
+  const pack = await flat(parsed);
+  ["7.1 Bank details for your payment in EUR", "Example Receiving Bank", "Intermediary bank Example Intermediary SA", "Intermediary BIC/SWIFT TESTXXIM", "Payment reference FXP-0427", ELSEWHERE, "upload your proof of payment"]
+    .reduce((at, part) => { const next = pack.indexOf(part, at); assert.ok(next >= at, part); return next; }, 0);
+  const old = await flat(parseLetterValues(JSON.parse(JSON.stringify({ ...SAMPLE, pay: swift }))));
+  assert.ok(/intermediary bank example intermediary sa/i.test(old) && /intermediary bic\/swift testxxim/i.test(old) && old.includes(ELSEWHERE), old.slice(old.indexOf("HOW TO PAY"), old.indexOf("HOW TO PAY") + 600));
+});
+
+test("issue #428: without a second account or intermediary bank the payload and the letter are as before; bad values are refused", async () => {
+  const plain = parseLetterValues(JSON.parse(JSON.stringify(SAMPLE)));
+  assert.deepEqual(plain.pay, SAMPLE.pay, "no new keys added");
+  const empty = parseLetterValues(JSON.parse(JSON.stringify({ ...SAMPLE, pay: { ...SAMPLE.pay, bank: { ...FAKE_EUR, intermediaryBank: "", intermediaryBic: "" }, note: "" } })));
+  assert.deepEqual(empty.pay, SAMPLE.pay, "empty intermediary fields and note are left out");
+  const text = await textOf(plain);
+  assert.ok(!text.includes("Intermediary") && !text.includes("Paying from elsewhere"));
+  assert.throws(() => parseLetterValues({ ...SAMPLE, pay: { ...SAMPLE.pay, note: "a\nb" } }), ValidationError);
+  assert.throws(() => parseLetterValues({ ...SAMPLE, pay: { ...SAMPLE.pay, note: "x".repeat(201) } }), ValidationError);
+  assert.throws(() => parseLetterValues({ ...SAMPLE, pay: { ...SAMPLE.pay, bank: { ...FAKE_EUR, intermediaryIban: "x" } } }), ValidationError);
+});

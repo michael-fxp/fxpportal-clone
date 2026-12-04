@@ -1,4 +1,4 @@
-import { TERMS_PATH, TERMS_VERSION, addDays, euro, fullPriceMinor, secondDueText } from "./payment-plan";
+import { TERMS_PATH, TERMS_VERSION, addDays, eurAccountFor, euro, fullPriceMinor, secondDueText } from "./payment-plan";
 import type { BankDetails } from "./payment-plan";
 import { dateOk } from "./onboarding";
 import { playerDate } from "./dates";
@@ -297,8 +297,14 @@ export type LetterPlanLine = { amount: string; when: string };
  * `custom`: each approved amount and date of the Price Book schedule (issue #174, `schedule_json`), no pay-in-full line.
  */
 export type LetterPlanShape = { kind: "full" | "split" | "custom"; lines: LetterPlanLine[]; payInFull?: { amount: string; save?: string } };
-/** How to pay: the offer currency's bank details (read from the settings at render time), the amount to transfer now. */
-export type LetterPay = { currency: string; amount: string; bank: BankDetails };
+/**
+ * How to pay: the offer currency's bank details (read from the settings at render time), the amount to transfer now. Issue #428 (welcome-pdf 0.8.0): `bank` carries the
+ * intermediary bank fields only when they are set, and `note` is the "Paying from elsewhere?" line, only when FXP has a second EUR account; a letter without either is the payload
+ * an older Worker accepts.
+ */
+export type LetterPay = { currency: string; amount: string; bank: BankDetails; note?: string };
+/** Issue #428 (decision 3), word for word: under the one EUR account the letter prints when FXP has two. */
+export const PAY_ELSEWHERE_LINE = "Paying from elsewhere? See your portal for other bank details.";
 /** What the Worker draws: the same shape as `LetterValues` in apps/welcome-pdf/src/types.ts. */
 export type LetterValues = {
   issuedOn: string; reference: string; headlineName: string; strategyCallOn: string; packageLabel: string; windows: string;
@@ -508,7 +514,11 @@ const DATE_ONLY_PREFIX = "the end of ";
  * Issue #225: a snapshot with section 7 is the same letter for every reader (section 8 names the day only, never "your time"), so the player's PDF can be stored and attached to
  * the copies. A currency whose bank details are gone falls back to the EUR account with the EUR amounts frozen in the snapshot (`eurFallback`).
  */
-export function valuesFor(snapshot: LetterSnapshot, audience: "player" | "copy", banks: Partial<Record<string, BankDetails>>): LetterValues | null | "missing_bank" {
+/**
+ * Issue #428: EUR prints one account only, the player's default by `country` (`eurAccountFor`: SEPA, or SWIFT outside the SEPA zone when FXP has a SWIFT account), with the
+ * "Paying from elsewhere?" line when a second account exists. Read now, so a letter made after the switch shows the new account.
+ */
+export function valuesFor(snapshot: LetterSnapshot, audience: "player" | "copy", banks: Partial<Record<string, BankDetails>>, country = ""): LetterValues | null | "missing_bank" {
   const values = snapshot.personalised;
   if (!values) return null;
   const heldUntil = audience === "player" || values.payment ? values.heldUntil : snapshot.pdfCopyHeldUntil ?? snapshot.copyHeldUntil;
@@ -516,8 +526,15 @@ export function valuesFor(snapshot: LetterSnapshot, audience: "player" | "copy",
   const { eurFallback, ...rest } = values;
   const fallback = !banks[values.pay.currency] && eurFallback && banks.EUR;
   const sent = fallback ? { ...rest, pay: { currency: "EUR", amount: eurFallback.amount }, payment: eurFallback.payment } : rest;
-  const bank = banks[sent.pay.currency];
+  const eur = sent.pay.currency === "EUR" ? eurAccountFor(banks, country) : null, bank = eur ? eur.details : banks[sent.pay.currency];
   if (!bank) return "missing_bank";
-  const { accountName, bankName, accountNumber, routing, address } = bank;
-  return { ...sent, heldUntil, pay: { ...sent.pay, bank: { accountName, bankName, accountNumber, routing: routing ?? "", address: address ?? "" } } };
+  const { accountName, bankName, accountNumber, routing, address, intermediaryBank, intermediaryBic } = bank;
+  return {
+    ...sent, heldUntil,
+    pay: {
+      ...sent.pay,
+      bank: { accountName, bankName, accountNumber, routing: routing ?? "", address: address ?? "", ...(intermediaryBank?.trim() ? { intermediaryBank: intermediaryBank.trim() } : {}), ...(intermediaryBic?.trim() ? { intermediaryBic: intermediaryBic.trim() } : {}) },
+      ...(eur?.other ? { note: PAY_ELSEWHERE_LINE } : {}),
+    },
+  };
 }

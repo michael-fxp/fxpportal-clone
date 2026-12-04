@@ -40,7 +40,7 @@ const screen = (patch: Partial<PaymentScreen> = {}) => ({
   packageLabel: "One Window", windows: "Winter 2027", price: "€2,500.00", standardPrice: "€2,500.00", saving: "€0.00", priceLine: "", split: null,
   banks: [{ currency: "EUR", primary: true, amounts: ["€2,500.00"], details: { accountName: "FXP", bankName: "Bank", accountNumber: "DE00", routing: "", address: "" } }],
   reference: "FXP-7K2Q9M", canUpload: false, amountStillDue: null, sent: { amount: "€2,500.00", onText: "November 18, 2026" }, rejection: null,
-  card: { split: false, invoiceUrl: null, declined: null, returned: false, price: "€2,625.00", reasonLabel: "", requestedText: null }, termsPath: "/terms", help: { revolutTag: "@futxperform" },
+  card: { split: false, invoiceUrl: null, declined: null, returned: false, price: "€2,625.00", reasonLabel: "", requestedText: null }, termsPath: "/terms",
   second: null, clubOutreachStartedAt: "2026-11-20T09:00:00.000Z", ...patch,
 }) as unknown as PaymentScreen;
 const visible = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
