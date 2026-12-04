@@ -2,25 +2,19 @@ import { CHILD_ID, isPendingStatus, parentDocuments, parentPayment, parentReadin
 import type { ParentChildView, ParentPaymentFacts } from "@/lib/parent-view";
 import { applicantName } from "@/lib/player-approvals";
 import { secondPaymentOverdue } from "@/lib/payment-plan";
-import { readinessScore } from "@/lib/readiness";
-import { cvSummary } from "./cv";
-import { storedProfile } from "./ghl-copy";
-import type { GhlConfig } from "./ghl";
 import { planInvoicePdf, playerInvoices } from "./invoices";
 import { hasStoredLetter, readStoredLetter } from "./letter-store";
 import { partsOf } from "./membership";
-import { ownContactId } from "./own-contact";
-import { LETTER_FILE, instalmentTitle, nameOf, offerToday, playerFlowRecord, playerPlan, secondPayment } from "./payment-flow";
+import { LETTER_FILE, instalmentTitle, nameOf, offerToday, playerPlan, secondPayment } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { readLiveState, readPlayerStage } from "./player-stage";
-import { playerTasks } from "./player-tasks";
-import { videoSummary } from "./videos";
+import { accountReadiness } from "./staff-readiness";
 import { can } from "@/lib/permissions";
 
 /**
  * Issue #270: the parent's read-only view of each linked child, and the parent's own file routes (the Acceptance Letter and the child's issued invoices).
  * Every read starts from `parent_links` for the signed-in parent (never an id the parent chose alone): a child id that is not linked to this parent answers 404, as an unknown one.
- * The child's facts come from the same readers as the player's own pages (the newest new-flow plan, `partsOf`, `secondPayment`, `readinessScore`, the stage store, `playerInvoices`,
+ * The child's facts come from the same readers as the player's own pages (the newest new-flow plan, `partsOf`, `secondPayment`, `readinessScore` through `accountReadiness`, the stage store, `playerInvoices`,
  * the stored letter). Nothing here writes (the player's `requestLock` logs an event; the parent view reads the overdue state without it), reads GHL, or logs more than an event name.
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
@@ -37,13 +31,6 @@ export async function isLinkedChild(database: D1Database, parentId: string, chil
 /** The linked child's newest new-flow plan, or null (not linked, or no new-flow plan). */
 export async function linkedChildPlan(database: D1Database, parentId: string, childId: string): Promise<PlanRow | null> {
   return await isLinkedChild(database, parentId, childId) ? playerPlan(database, childId) : null;
-}
-
-/** The highlight video link of the D1 contact copy (the player's Home counts it as a done video). D1 only: with no stored field list GHL would be asked, so it counts as none. */
-async function storedVideo(database: D1Database, contactId: string): Promise<boolean> {
-  if (!(await database.prepare("SELECT 1 FROM ghl_fields LIMIT 1").first())) return false;
-  const stored = await storedProfile({ token: "", locationId: "", contactType: "", readOnly: true } satisfies GhlConfig, database, contactId);
-  return !!stored?.player.videoUrl;
 }
 
 async function paymentFacts(database: D1Database, plan: PlanRow | null, zone: string, nowMs: number): Promise<ParentPaymentFacts> {
@@ -71,9 +58,8 @@ async function childView(deps: Deps, child: { id: string; accountName: string })
   const liveAt = live?.newFlow ? live.liveAt : null;
   const stage = liveAt ? await guard("parent_view_stage_failed", async () => parentStage(await readPlayerStage(database, child.id, liveAt), zone, nowMs)) : null;
   const readiness = !liveAt && plan ? await guard("parent_view_readiness_failed", async () => {
-    const [record, tasks, contactId] = await Promise.all([playerFlowRecord(database, child.id), playerTasks(database, child.id), ownContactId(database, child.id)]);
-    const [cv, video, ghlVideo] = contactId ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId), storedVideo(database, contactId).catch(() => false)]) : [null, null, false];
-    return parentReadiness(readinessScore({ onboarding: (record?.status ?? null) as Parameters<typeof readinessScore>[0]["onboarding"], cv: cv?.status ?? null, cvPortal: !!cv?.portalFlow, video: video?.status ?? null, ghlVideo, tasks }));
+    // Issue #250: the same reader as the staff pages, so parent, staff and player see one number.
+    return parentReadiness(await accountReadiness(database, child.id));
   }) : null;
   return {
     id: child.id, name: (plan && nameOf(plan)) || child.accountName,

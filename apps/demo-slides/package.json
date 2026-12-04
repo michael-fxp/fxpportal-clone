@@ -1,0 +1,26 @@
+{
+  "name": "@fxp/demo-slides",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx scripts/dev.ts",
+    "build": "tsx scripts/build.ts",
+    "pdf": "tsx scripts/pdf.ts",
+    "capture": "tsx scripts/capture.ts",
+    "lint": "eslint scripts tests --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "reveal.js": "^6.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "eslint": "10.13.0",
+    "playwright-core": "^1.64.1",
+    "tsx": "4.21.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.0"
+  }
+}

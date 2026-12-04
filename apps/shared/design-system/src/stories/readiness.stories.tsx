@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
-import { CompletionScreen, ProgressRing, ReadinessPanel, VideoCard, buttonClass } from "@fxp/design-system";
+import { CompletionScreen, ProgressRing, ReadinessPanel, ReadinessSummary, VideoCard, buttonClass } from "@fxp/design-system";
 
 const meta = {
   title: "Player/Readiness",
@@ -41,5 +41,27 @@ export const Live: Story = {
     <CompletionScreen eyebrow="Onboarding complete" title="You are live to clubs" line="Your CV and highlights are in front of clubs for the January window."
       items={["We match you to live opportunities", "Club feedback lands in your Market tab", "Request any opportunity that fits you"]}
       action={<a className={buttonClass()} href="#home">Enter the portal</a>} />
+  ),
+};
+
+const STAFF_ROWS = [
+  { key: "payment", label: "Agreement and payment", points: 40, state: "done" },
+  { key: "details", label: "Player details", points: 20, state: "done" },
+  { key: "cv", label: "Your CV", points: 20, state: "team" },
+  { key: "video", label: "Highlights video", points: 20, state: "todo" },
+] as const;
+
+/** Issue #250: the staff summary on the admin Player Detail and /approvals/[id], in the staff palette. */
+export const StaffSummary: Story = {
+  name: "ReadinessSummary (staff, 60)",
+  render: () => <div style={{ maxWidth: 720, padding: 24 }}><ReadinessSummary score={60} caption="Window ready" items={STAFF_ROWS} facts={[{ label: "Onboard by", value: "Fri 27 Nov" }, { label: "Live since", value: "" }]} /></div>,
+};
+
+export const StaffSummaryLive: Story = {
+  name: "ReadinessSummary (staff, live at 100)",
+  render: () => (
+    <div style={{ maxWidth: 720, padding: 24 }}>
+      <ReadinessSummary score={100} caption="Window ready" items={STAFF_ROWS.map(row => ({ ...row, state: "done" as const }))} facts={[{ label: "Onboard by", value: "Fri 27 Nov" }, { label: "Live since", value: "02/12/2026 14:05" }]} />
+    </div>
   ),
 };

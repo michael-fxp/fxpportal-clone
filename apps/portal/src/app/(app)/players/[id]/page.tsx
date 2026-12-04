@@ -23,6 +23,7 @@ import { playerManager } from "@/server/player-manager";
 import { isHeld } from "@/server/held-players";
 import { nextActionLocked } from "@/lib/player-detail";
 import { playerAdminSlots } from "@/components/player-admin-slots";
+import { contactReadiness } from "@/server/staff-readiness";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +75,9 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const checkins = stage && can(user, "checkins.manage") ? await adminCheckins({ database: await db(), zone }, contactId).catch(() => { console.error(JSON.stringify({ event: "player_checkins_read_failed" })); return null; }) : null;
   // Issue #356: the Manager control (admins, a player in the list). A failed read hides it.
   const managed = full ? await playerManager(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_manager_read_failed" })); return null; }) : null;
-  const { slots, summaries } = playerAdminSlots({ user, contactId, playerName: detail.player.name, today: todayIn(zone, Date.now()), stage, market, requests, shortlist, checkins, windows, managed });
+  // Issue #250: the player's Window ready score (read only), admins on the full page. Old flow, no portal account or a failed read: no card.
+  const readiness = full ? await contactReadiness(await db(), user, contactId, !!detail.player.videoUrl) : null;
+  const { slots, summaries } = playerAdminSlots({ user, contactId, playerName: detail.player.name, today: todayIn(zone, Date.now()), stage, market, requests, shortlist, checkins, windows, managed, readiness, zone });
   const cards = stage && <div className="admin-grid">{slots.stage}{slots.market}{slots.requests}{slots.shortlist}{slots.checkins}{slots.holds}</div>;
   if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
   // Issue #394: the Next Action's locked note while the player is held (#366) or the registration is not approved yet. A failed read leaves the note out.

@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import { PrimaryAction } from "./player-shell";
 import { ProgressRing } from "./progress-ring";
-import { StatusDot } from "./status-badge";
+import { StatusBadge, StatusDot } from "./status-badge";
+import type { StatusTone } from "./status-badge";
 import { cx } from "./utils";
 
 /** A row's state: `done` (a gold tick, counted), `current` (the next row, gold open circle), `team` (sent, waiting on the team), `todo` (open circle), `locked` (dimmed). */
@@ -39,6 +40,40 @@ export function ReadinessPanel({ score, total = 100, caption, label, meta, metaT
       </ul>}
       {children}
       {action && <PrimaryAction className="ds-readiness__action">{action}</PrimaryAction>}
+    </section>
+  );
+}
+
+/** The staff summary's state chip: the words and the tone for each row state. */
+const SUMMARY_TONE: Record<ReadinessRowState, StatusTone> = { done: "success", current: "warning", team: "info", todo: "neutral", locked: "neutral" };
+
+/**
+ * Issue #250: a readiness score for the staff pages, compact and in the staff palette (light and dark): a small score ring on the left, the rows on the right, each with its
+ * points and its state as a chip ("Done", "With the team", "To do"), then optional facts under them ("Onboard by", "Live since"). Same rows as `ReadinessPanel`, so the
+ * staff see the score the player sees. Below 560px the ring sits above the rows. The ring's label reads "Window ready, 60 of 100".
+ */
+export function ReadinessSummary({ score, total = 100, caption, label, items, facts, stateText, className }: {
+  score: number; total?: number; caption: string; label?: string; items: readonly ReadinessRowItem[];
+  /** Label and value pairs under the rows; a pair with an empty value is left out. */ facts?: readonly { label: string; value: ReactNode }[];
+  /** The words of each state's chip, when the page has its own. */ stateText?: Partial<Record<ReadinessRowState, string>>; className?: string;
+}) {
+  const shown = (facts ?? []).filter(fact => fact.value !== "" && fact.value !== null && fact.value !== undefined);
+  return (
+    <section className={cx("ds-readiness-summary", className)} aria-label={caption}>
+      <ProgressRing className="ds-readiness-summary__ring" done={score} total={total} size={112} caption={caption} label={label ?? `${caption}, ${score} of ${total}`} />
+      <div className="ds-readiness-summary__body">
+        <ul className="ds-readiness-summary__rows">
+          {items.map(item => (
+            <li key={item.key} className="ds-readiness-summary__row" data-state={item.state}>
+              <span className="ds-readiness-summary__mark" aria-hidden="true">{item.state === "done" && <Icon name="check" size={12} weight="bold" />}</span>
+              <span className="ds-readiness-summary__label">{item.label}</span>
+              <span className="ds-readiness-summary__points">+{item.points}<span className="sr-only"> points</span></span>
+              <span className="ds-readiness-summary__state"><StatusBadge tone={SUMMARY_TONE[item.state]}>{stateText?.[item.state] ?? STATE_TEXT[item.state]}</StatusBadge></span>
+            </li>
+          ))}
+        </ul>
+        {shown.length > 0 && <dl className="ds-readiness-summary__facts">{shown.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}
+      </div>
     </section>
   );
 }
