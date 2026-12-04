@@ -1,4 +1,5 @@
 import type { ActivityType } from "./activity-log";
+import type { FilmingGuideStatus } from "./filming-guide";
 import { managerTitle } from "./manager-title";
 import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
@@ -221,6 +222,8 @@ export type PlayerDetail = {
   guardian: GuardianDetails | null;
   /** The player's newest video in the portal (plan 0076), read only, for staff. Not in the player's own view: their card comes with PR B. */
   video?: VideoSummary | null;
+  /** Issue #228: staff only: when the player watched the filming guide, that they did not, or that the gate is off. Never in the player's own view. */
+  filmingGuide?: FilmingGuideStatus;
   /** The final link of a portal video in `done`, from D1 (plan 0076): what the Highlight video row shows when GHL has no link. Never an earlier status, which a player may not open (decision 2). */
   doneVideoUrl?: string;
   /** The CV workflow's record in D1 (plan 0075); null when the player has made no choice yet. */

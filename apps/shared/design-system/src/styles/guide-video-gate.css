@@ -1,0 +1,16 @@
+/* GuideVideoGate (portal issue #228): the filming guide video, its rules and the tick that opens after the video ends. Tokens only, so light and dark follow the theme. */
+.ds-guide{display:grid;gap:14px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface-subtle);min-width:0}
+.ds-guide__head{display:grid;gap:4px}
+.ds-guide__eyebrow{margin:0;color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.ds-guide__title{margin:0;color:var(--ink);font-size:18px;font-weight:600;line-height:1.3}
+.ds-guide__media{display:grid;gap:8px;margin:0;min-width:0}
+.ds-guide__video{display:block;width:100%;aspect-ratio:16/9;border-radius:10px;background:var(--surface);border:1px solid var(--line);object-fit:contain}
+.ds-guide__caption{display:flex;align-items:center;gap:6px;margin:0;color:var(--muted);font-size:13px}
+.ds-guide.is-done .ds-guide__caption{color:var(--success)}
+.ds-guide__rules{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.ds-guide__rule{display:flex;align-items:center;gap:10px;min-width:0;color:var(--ink);font-size:14px}
+.ds-guide__rule-icon{display:grid;flex:none;place-items:center;width:32px;height:32px;border-radius:9px;background:var(--surface);color:var(--accent)}
+.ds-guide__tick{display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.ds-guide__status{display:flex;align-items:center;gap:6px;margin:0;color:var(--muted);font-size:13px}
+.ds-guide__status.is-open{color:var(--success)}
+@media(max-width:640px){.ds-guide{padding:12px}.ds-guide__title{font-size:16px}}

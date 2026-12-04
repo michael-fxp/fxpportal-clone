@@ -2,7 +2,7 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { FormEvent } from "react";
-import { Alert, Button, Icon, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
+import { Alert, Button, Icon, FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, GuideVideoGate, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
 import type { FileSlotState, PrepItem, ReadinessItem, StatusTone } from "@fxp/design-system";
 import { CLIPS_MAX, CLIP_TITLE_MAX, FOOTAGE_MIN_SECONDS, LABEL_MAX, LABEL_STATE_TEXT, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_REVISION_STATE_LABEL, PLAYER_CARD_TITLE, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, clipProblem, footageLinkProblem, footageSeconds, footageTotalText, minutesSeconds, playerBoardColumns, playerBoardStatus, timestampSeconds } from "@/lib/video";
 import { CLIP_ACCEPT, CLIP_TYPE_LABEL, ONE_MINUTE, PHOTO_ACCEPT, PHOTO_TYPE_LABEL, footageIdOf, maxBytesOf } from "@/lib/video-files";
@@ -17,6 +17,9 @@ import { WithdrawButton } from "./withdraw-button";
 import { useJourneyLive } from "./journey-live";
 import { YoutubeLinkField } from "./youtube-link-field";
 import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
+import { FILMING_GUIDE_PATH, GUIDE_CAPTION, GUIDE_LOCKED_NOTE, GUIDE_RULES, GUIDE_TICK, GUIDE_TICK_FAILED, GUIDE_TITLE, YOUTUBE_CLIP_ERROR, filmingGuideState } from "@/lib/filming-guide";
+import type { FilmingGuideGate } from "@/lib/filming-guide";
+import { JOURNEY_STEPS } from "@/lib/journey-tracker";
 
 /**
  * The player's Video Highlights tab (plan 0091, after plan 0076 PR B's card): a read-only board of the player's one video, in the player's own words.
@@ -127,7 +130,7 @@ const going = (row: Row) => row.source === "upload" && !row.url && Boolean(row.u
 const measuring = (row: Row) => going(row) && !row.upload?.measured;
 /** What is wrong with a typed link, by the server's own rule (`footageLinkProblem`); "" for an upload, an empty box or a good link. */
 const linkProblem = (row: Row, kind: FootageKind) => (row.source === "link" && hasFile(row) ? footageLinkProblem(row.url, kind) : "");
-const LINK_MESSAGE = { long: "This link is too long. Paste a shorter one.", link: "Paste a full link that starts with https://" } as const;
+const LINK_MESSAGE = { long: "This link is too long. Paste a shorter one.", link: "Paste a full link that starts with https://", youtube: YOUTUBE_CLIP_ERROR } as const;
 /** A row the server will take: a file that is in, or a good link. */
 const usable = (row: Row, kind: FootageKind) => hasFile(row) && !linkProblem(row, kind);
 
@@ -257,6 +260,8 @@ const failedNotice = (parts: string) => `An upload on ${parts} failed. Go back t
 const UPLOAD_FAILED_NOTICE = "An upload failed. Remove it or upload the file again before sending.";
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+/** A link's problem as the checklist names it. Issue #228: a clip link on another site "needs a YouTube link". */
+const LINK_ITEM = { long: "has a link that is too long", link: "needs a full link", youtube: "needs a YouTube link" } as const;
 /** What the checklist beside Send shows: how many photos and clips are still needed, then each clip or link that needs something, then the uploads. */
 export function footageReadiness(photos: readonly Row[], clips: readonly Row[], photosMin = PHOTOS_MIN, clipsMin = 1): ReadinessItem[] {
   const photoCount = photos.filter(row => usable(row, "photo")).length, clipCount = clips.filter(row => usable(row, "clip")).length, { uploading, failed } = uploadState([...photos, ...clips]);
@@ -265,10 +270,10 @@ export function footageReadiness(photos: readonly Row[], clips: readonly Row[], 
   if (clipsMin) items.push({ id: "clips", done: clipCount >= clipsMin, label: clipCount >= clipsMin ? `${plural(clipCount, "clip")} added` : "At least 1 clip needed" });
   // Issue #367: at least 2:00 of footage in total before Send.
   if (clipsMin) { const total = footageTotal(clips); items.push({ id: "footage-total", done: total >= FOOTAGE_MIN_SECONDS, label: total >= FOOTAGE_MIN_SECONDS ? `${minutesSeconds(total)} of footage` : `${footageTotalText(total)}: add ${minutesSeconds(FOOTAGE_MIN_SECONDS - total)} more` }); }
-  photos.forEach((row, index) => { const link = linkProblem(row, "photo"); if (link) items.push({ id: "photo-link-" + row.key, done: false, label: `Photo ${index + 1} ${link === "long" ? "has a link that is too long" : "needs a full link"}` }); });
+  photos.forEach((row, index) => { const link = linkProblem(row, "photo"); if (link) items.push({ id: "photo-link-" + row.key, done: false, label: `Photo ${index + 1} ${LINK_ITEM[link]}` }); });
   clips.forEach((row, index) => {
-    const errors = rowErrors(row, index, "clip");
-    if (errors.slot) items.push({ id: "clip-link-" + row.key, done: false, label: `Clip ${index + 1} ${linkProblem(row, "clip") === "long" ? "has a link that is too long" : "needs a full link"}` });
+    const errors = rowErrors(row, index, "clip"), link = linkProblem(row, "clip");
+    if (errors.slot) items.push({ id: "clip-link-" + row.key, done: false, label: `Clip ${index + 1} ${link ? LINK_ITEM[link] : "needs a full link"}` });
     if (errors.title) items.push({ id: "clip-title-" + row.key, done: false, label: `Clip ${index + 1} needs a title` });
     if (errors.timestamps) items.push({ id: "clip-times-" + row.key, done: false, label: `Clip ${index + 1} needs timestamps` });
   });
@@ -312,7 +317,7 @@ export function reachablePart(asked: string | null | undefined, ready: Record<Fo
 /** What to have ready, from the same rules and hints the fields use. */
 export const FOOTAGE_PREP: readonly PrepItem[] = [
   { id: "photos", icon: "camera", title: `${PHOTOS_MIN} or ${PHOTOS_MAX} photos`, text: `${fileHint("photo")} each. Clear, well-lit photos of you.` },
-  { id: "clips", icon: "film", title: `1 to ${CLIPS_MAX} clips, at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} in total`, text: `${fileHint("clip")} each, or a link that starts with https:// (YouTube, Google Drive and others). A link counts its start and end times.` },
+  { id: "clips", icon: "film", title: `1 to ${CLIPS_MAX} clips, at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} in total`, text: `${fileHint("clip")} each, or a YouTube link (set to unlisted). A link counts its start and end times.` },
   { id: "rule", icon: "clock", title: "A title or timestamps for each clip", text: <>Title: {CLIP_TITLE_HINT}<br />Timestamps: {CLIP_TIMESTAMPS_HINT}</> },
 ];
 
@@ -322,8 +327,46 @@ export const FILMING_GUIDE: readonly PrepItem[] = [
   { id: "what", icon: "star", title: "What clips work", text: "Real match footage of you, on the ball and off it (runs, defending). Start a few seconds before your action and stop after it. Send your best moments, not full halves without timestamps." },
   { id: "how", icon: "video-camera", title: "How to film", text: "Landscape and held steady (a tripod, or a high spot near halfway). Wide enough to show the play around you, close enough to see you. Good light; no zooming in and out, no filters, music or slow motion." },
   { id: "mark", icon: "t-shirt", title: "Mark yourself", text: "Add your shirt colour and number in Clip note on the Details part. If they change between clips, say so in the clip title." },
-  { id: "files", icon: "upload", title: "Files", text: `${fileHint("clip")} each, or a link that starts with https:// (YouTube, Google Drive and others).` },
+  { id: "files", icon: "upload", title: "Files", text: `${fileHint("clip")} each, or a YouTube link set to unlisted. Links from other sites are not accepted.` },
 ];
+
+/** Issue #228: the guide's eyebrow, from the journey tracker's step that holds the footage (#368), so it follows the tracker's labels. */
+const FOOTAGE_STEP = JOURNEY_STEPS.findIndex(step => step.id === "work");
+export const GUIDE_EYEBROW = `Step ${FOOTAGE_STEP + 1} of ${JOURNEY_STEPS.length} · ${JOURNEY_STEPS[FOOTAGE_STEP].title}`;
+export const GUIDE_UNLOCKED = "Clips unlocked. Add them below.";
+export const GUIDE_CHECKLIST = "Watch the filming guide and tick the box";
+const GUIDE_ICONS = { best: "star", label: "t-shirt", youtube: "youtube-logo" } as const;
+
+/**
+ * Issue #228: the filming guide gate at the top of Clips. `gate` is the card's `guide` (a new form only); the tick is stored on the server and opens the clips without a reload.
+ * The written steps (`FILMING_GUIDE`) stay under the video. Returns the gate's state for the form and the element to show.
+ */
+function useFilmingGuide(gate: FilmingGuideGate | undefined) {
+  const [watchedAt, setWatchedAt] = useState(gate?.watchedAt ?? null), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const state = filmingGuideState(gate ? { videoUrl: gate.videoUrl, watchedAt } : null);
+  async function confirm() {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(FILMING_GUIDE_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ watched: true }) });
+      const body = await response.json().catch(() => ({})) as { watchedAt?: string | null; error?: string };
+      if (response.ok && body.watchedAt) setWatchedAt(body.watchedAt);
+      else setError(body.error || GUIDE_TICK_FAILED);
+    } catch { setError(GUIDE_TICK_FAILED); }
+    finally { setBusy(false); }
+  }
+  return { state, panel: gate ? <FilmingGuidePanel videoUrl={gate.videoUrl} done={state === "open"} busy={busy} error={error} onConfirm={() => void confirm()} /> : null };
+}
+
+/** The gate's markup (pure, for the markup tests): screen 06's eyebrow, title, video, rules and tick, then the written steps. */
+export function FilmingGuidePanel({ videoUrl, done, busy = false, error = "", onConfirm, defaultEnded }: { videoUrl: string; done: boolean; busy?: boolean; error?: string; onConfirm: () => void; defaultEnded?: boolean }) {
+  return (
+    <GuideVideoGate eyebrow={GUIDE_EYEBROW} title={GUIDE_TITLE} src={videoUrl} caption={GUIDE_CAPTION} tickLabel={GUIDE_TICK} lockedNote={GUIDE_LOCKED_NOTE} unlockedNote={GUIDE_UNLOCKED}
+      rules={GUIDE_RULES.map(rule => ({ id: rule.id, icon: GUIDE_ICONS[rule.id], text: rule.text }))} done={done} busy={busy} error={error} onConfirm={onConfirm} defaultEnded={defaultEnded}>
+      <PrepPanel title={FILMING_GUIDE_TITLE} items={FILMING_GUIDE} storageKey={FILMING_KEY} />
+    </GuideVideoGate>
+  );
+}
 
 /**
  * The answers of a footage form not sent yet, kept in this tab's sessionStorage on Home, so a refresh keeps them and `?part=` can open the part the player
@@ -401,7 +444,8 @@ const focusPart = (section: HTMLElement | null) => requestAnimationFrame(() => s
  * mount, so the server's markup and the first client render agree). Footage sent before (files missing) opens on the review, every part done, with Edit on
  * each card. The request is the same as before: photos, clips, on-screen label and clip note.
  */
-function SubmissionForm({ video, label = "", applicationVideo = "", onDone, partInUrl = false }: { video?: PlayerVideo; /** Issue #367: the CV label, read only. */ label?: string; /** Issue #334: the Application's video link, clip 1 of a new form. */ applicationVideo?: string; onDone: () => void; partInUrl?: boolean }) {
+export function SubmissionForm({ video, label = "", applicationVideo = "", guide, onDone, partInUrl = false }: { video?: PlayerVideo; /** Issue #367: the CV label, read only. */ label?: string; /** Issue #334: the Application's video link, clip 1 of a new form. */ applicationVideo?: string;
+  /** Issue #228: the filming guide gate of a new form (the card's `guide`). Ignored for footage sent before: a resubmission is never gated. */ guide?: FilmingGuideGate; onDone: () => void; partInUrl?: boolean }) {
   const [photos, setPhotos] = useState(() => startRows((video?.photos ?? []).map(url => rowOf(url)), PHOTOS_MIN));
   const [clips, setClips] = useState(() => startRows((video?.clips ?? []).map(clip => rowOf(clip.url, clip)), 1));
   // Issue #367: the label comes from the CV; the player may only suggest another. A declined suggestion is not offered again.
@@ -421,7 +465,10 @@ function SubmissionForm({ video, label = "", applicationVideo = "", onDone, part
   const focusNext = useRef<((section: HTMLElement | null) => void) | null>(null);
   const form = useRef<HTMLFormElement>(null), action = useVideoAction(SUBMIT_PATH, () => { if (keepDraft) writeDraft(null); onDone(); });
   const sections: Record<FootagePart, RefObject<HTMLElement | null>> = { photos: useRef(null), clips: useRef(null), details: useRef(null), review: useRef(null) };
-  const { uploading, failed } = uploadState([...photos, ...clips]), readiness = footageReadiness(photos, clips), at = FOOTAGE_PARTS.indexOf(part);
+  // Issue #228: while the guide is not watched and ticked, the clips and Send are locked (a new form only).
+  const filming = useFilmingGuide(video ? undefined : guide), locked = filming.state === "locked";
+  const { uploading, failed } = uploadState([...photos, ...clips]), at = FOOTAGE_PARTS.indexOf(part);
+  const readiness: ReadinessItem[] = [...(locked ? [{ id: "guide", done: false, label: GUIDE_CHECKLIST }] : []), ...footageReadiness(photos, clips)];
   const total = footageTotal(clips), short = total < FOOTAGE_MIN_SECONDS, suggested = suggesting ? suggestion.trim() : "";
   const body = () => ({ photos: filled(photos).map(row => row.url.trim()), clips: clipBody(clips), labelSuggestion: suggested, clipNote });
 
@@ -496,11 +543,14 @@ function SubmissionForm({ video, label = "", applicationVideo = "", onDone, part
   function submit(event: FormEvent) {
     event.preventDefault();
     if (part !== "review") {
+      // Issue #228: Next on a locked Clips part goes to the guide, not to the locked clip boxes.
+      if (part === "clips" && locked && !ready.clips) { focusPart(sections.clips.current); return; }
       if (!ready[part]) { stopAt(part); return; }
       go(FOOTAGE_PARTS[at + 1]);
       return;
     }
     if (uploading || failed || action.busy) return;
+    if (locked) { go("clips"); return; }
     const blocked = FOOTAGE_PARTS.find(item => item !== "review" && !ready[item]);
     if (blocked) { setTried({ photos: true, clips: true }); stopAt(blocked); return; }
     // Only an upload still going or failed is left here, and Send is off for both; the checklist says which, so focus goes to the part's heading above it.
@@ -519,8 +569,8 @@ function SubmissionForm({ video, label = "", applicationVideo = "", onDone, part
         <FootageList kind="photo" title="Photos" intro={photos.some(row => row.upload?.name === CV_PHOTO_NAME && row.url) ? "We added your CV photo as photo 1. Replace or remove it if you like." : undefined} rows={photos} setRows={setPhotos} min={PHOTOS_MIN} max={PHOTOS_MAX} showErrors={tried.photos} disabled={action.busy} />
       </section>
       <section ref={sections.clips} className="footage-wizard__part" hidden={part !== "clips"}>
-        <PrepPanel title={FILMING_GUIDE_TITLE} items={FILMING_GUIDE} storageKey={FILMING_KEY} />
-        <FootageList kind="clip" title="Clips" rows={clips} setRows={setClips} min={1} max={CLIPS_MAX} showErrors={tried.clips} disabled={action.busy} />
+        {filming.panel ?? <PrepPanel title={FILMING_GUIDE_TITLE} items={FILMING_GUIDE} storageKey={FILMING_KEY} />}
+        <FootageList kind="clip" title="Clips" intro={locked ? GUIDE_LOCKED_NOTE : undefined} rows={clips} setRows={setClips} min={1} max={CLIPS_MAX} showErrors={tried.clips && !locked} disabled={action.busy || locked} />
         <FootageTotal seconds={total} />
       </section>
       <section ref={sections.details} className="footage-wizard__part" hidden={part !== "details"}>
@@ -553,7 +603,8 @@ function SubmissionForm({ video, label = "", applicationVideo = "", onDone, part
         <WizardActions showBack={at > 0} onBack={() => go(FOOTAGE_PARTS[at - 1])}
           nextLabel={part === "review" ? (uploading ? "Uploading…" : action.busy ? "Sending…" : "Send for review") : `Next: ${PART_STEPS[at + 1].title}`}
           // Issue #367: Send stays off until the clips add up to 2:00 (the server refuses less too).
-          nextProps={part === "review" ? { disabled: action.busy || uploading > 0 || failed || short, "aria-busy": action.busy || undefined } : undefined} />
+          // Issue #228: and while the filming guide is not watched and ticked.
+          nextProps={part === "review" ? { disabled: action.busy || uploading > 0 || failed || short || locked, "aria-busy": action.busy || undefined } : undefined} />
         <Notice text={failed ? failedNotice([uploadState(photos).failed && "Photos", uploadState(clips).failed && "Clips"].filter(Boolean).join(" and ")) : action.problem} />
       </div>
     </form>
@@ -726,7 +777,7 @@ export function PlayerVideoBoardView({ card, onChanged }: { card: PlayerVideoCar
       <KanbanBoard label="Your video" columns={columns} emptyText="Nothing here." pannable />
       {sending && card.state === "form" && (
         <Modal open size="lg" title="Send your footage" onClose={() => setSending(false)}>
-          <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} onDone={() => { setSending(false); void (async () => { await onChanged(); focusCard(); })(); }} />
+          <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} guide={card.guide} onDone={() => { setSending(false); void (async () => { await onChanged(); focusCard(); })(); }} />
         </Modal>
       )}
       {open && status && <PlayerVideoModal card={card} status={status} onChanged={onChanged} onClose={() => { setOpen(false); focusCard(); }} />}
@@ -757,7 +808,7 @@ export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCard
       {(card.state === "form" || card.state === "video") && (cvUrl
         ? <p>Your CV goes with your footage: <OpenLink href={cvUrl} label="Open CV" /></p>
         : card.state === "form" && <p className="muted">No CV on file yet. You can still send your footage.</p>)}
-      {card.state === "form" && <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} partInUrl onDone={() => void onChanged()} />}
+      {card.state === "form" && <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} guide={card.guide} partInUrl onDone={() => void onChanged()} />}
       {(card.state === "video" || card.state === "complete") && <PlayerVideoDetail key={status ?? "complete"} card={card} partInUrl onDone={() => void onChanged()} />}
     </section>
   );

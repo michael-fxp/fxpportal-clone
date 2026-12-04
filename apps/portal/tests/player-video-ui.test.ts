@@ -87,13 +87,24 @@ test("a GHL video link and no portal video: one card in Done, and its modal open
   assert.ok(!body.includes("Send for review"));
 });
 
+/** Issue #228: a clip link is YouTube only; footage sent with one opens on the review. */
+const YOUTUBE_CLIP = { url: "https://youtu.be/solo-run", title: "Solo run", timestamps: "0:05 - 0:10 Good one-on-one dribbling", durationSeconds: null };
 test("modal, files missing: the admin's note as a warning, and the form filled with the links sent", () => {
-  const body = on("files_missing", { missingFilesNote: "Second photo is blurred" });
+  const body = on("files_missing", { missingFilesNote: "Second photo is blurred", clips: [YOUTUBE_CLIP] });
   assert.ok(body.includes("Second photo is blurred") && body.includes("What is missing"));
   assert.ok(body.includes('value="https://example.com/p2.jpg"') && body.includes("Send for review"), "footage sent before opens on the review, every part filled in");
   assert.ok(body.includes('aria-label="Edit photos"') && body.includes('aria-label="Edit clip 1"'), "each card offers Edit");
   assert.ok(!body.includes("progress-step"), "issue #368: no parts stepper; the journey tracker names the part");
   assert.ok(body.includes("Upload a file instead"), "a sent link stays editable in its slot, with the way back to a file");
+});
+
+test("issue #228: footage sent before with a clip link on another site still shows it, but the form opens on Clips and asks for a YouTube link (or a file) in its place", () => {
+  const body = on("files_missing", { missingFilesNote: "Clip 1 is private" });
+  assert.ok(body.includes('value="https://example.com/c1.mp4"'), "the stored link is still shown in its slot");
+  const parts = [...body.matchAll(/<section class="footage-wizard__part"( hidden="")?/g)].map(match => !match[1]);
+  assert.deepEqual(parts, [false, true, false, false], "Clips is the part on screen, not the review");
+  const items = footageReadiness([], [{ key: "c", source: "link", url: "https://example.com/c1.mp4", title: "Solo run", timestamps: "0:00 - 2:00", durationSeconds: null } as Row], 0);
+  assert.deepEqual(items.filter(item => !item.done).map(item => item.label), ["At least 1 clip needed", "0:00 of 2:00 minimum: add 2:00 more", "Clip 1 needs a YouTube link"]);
 });
 
 test("modal, every status past the form: the player's words, the label, clip note and links, and nothing to do until Ready for your review", () => {
@@ -295,13 +306,13 @@ test("the form checks links by the server's own rule: a portal file link of the 
   assert.equal(footageLinkProblem(portalPhoto, "photo"), "");
   const long = "https://example.com/" + "x".repeat(2000);
   assert.equal(footageLinkProblem(long, "photo"), "long");
-  const items = footageReadiness([link(portalPhoto), link(long)], [link("https://example.com/c.mp4")]);
+  const items = footageReadiness([link(portalPhoto), link(long)], [link("https://youtu.be/clip")]);
   assert.deepEqual(items.filter(item => !item.done).map(item => item.label), ["1 more photo needed", "0:00 of 2:00 minimum: add 2:00 more", "Photo 2 has a link that is too long"]);
   const padded = "  https://example.com/" + "y".repeat(FOOTAGE_LINK_MAX - 20) + "  ";
   assert.equal(footageLinkProblem(padded, "photo"), "", "spaces around a link do not count towards its length");
-  const tooLong = submissionSchema.safeParse({ photos: [long, "https://example.com/p2.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "t", timestamps: "0:00 - 2:00" }] });
+  const tooLong = submissionSchema.safeParse({ photos: [long, "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip", title: "t", timestamps: "0:00 - 2:00" }] });
   assert.deepEqual(tooLong.success ? [] : tooLong.error.issues.map(issue => issue.message), ["Each photo link is too long."], "one message for a link that is too long");
-  for (const [value, ok] of [[portalPhoto, true], [long, false], ["example.com/p.jpg", false], [padded, true]] as const) assert.equal(submissionSchema.safeParse({ photos: [value, "https://example.com/p2.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "t", timestamps: "0:00 - 2:00" }] }).success, ok, value.slice(0, 40));
+  for (const [value, ok] of [[portalPhoto, true], [long, false], ["example.com/p.jpg", false], [padded, true]] as const) assert.equal(submissionSchema.safeParse({ photos: [value, "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip", title: "t", timestamps: "0:00 - 2:00" }] }).success, ok, value.slice(0, 40));
 });
 
 test("clip hints with a file in: a link and an upload whose length could not be read are told different things", () => {

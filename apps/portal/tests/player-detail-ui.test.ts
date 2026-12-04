@@ -7,6 +7,7 @@ import { CvCard } from "../src/components/cv-card";
 import { ACTIVITY_PAGE, ActivityLog, PlayerDetailView, RECENT_ACTIVITY } from "../src/components/player-detail";
 import { publicCvPage } from "../src/lib/cv";
 import type { DetailTab, PlayerDetail } from "../src/lib/player-detail";
+import { toPlayerView } from "../src/lib/player-detail";
 
 /*
  * Plan 0068: the Player Detail page as markup (no browser here): header, tabs, the Overview sections, the other tabs, and the "Not recorded" rule.
@@ -371,4 +372,14 @@ test("issue #394: the word Intake is gone from every tab of the staff page (GHL 
   assert.match(ghl, /<h3 id="player-intake-title" class="sr-only">GHL Details<\/h3>/);
   assert.match(ghl, /aria-label="GHL Details collections"/);
   assert.match(ghl, /GHL fields<\/span><span class="ds-section-card__summary">1 of 3 recorded</);
+});
+
+test("issue #228: the Assets tab names when the player watched the filming guide, that they did not, or that the gate is off; the player's own view never carries it", () => {
+  const assets = (filmingGuide?: PlayerDetail["filmingGuide"]) => html({ ...full, ...(filmingGuide ? { filmingGuide } : {}) }, "assets");
+  assert.equal(row(assets({ state: "watched", at: "2026-12-05T06:30:00.000Z" }), "Filming guide"), "Watched on 05/12/2026 14:30");
+  assert.equal(row(assets({ state: "not_watched" }), "Filming guide"), "Not watched");
+  assert.equal(row(assets({ state: "off" }), "Filming guide"), "Gate off (no guide video set)");
+  assert.ok(!assets().includes("Filming guide"), "no line without the server's answer");
+  const own = toPlayerView({ detail: { ...full, filmingGuide: { state: "watched", at: "2026-12-05T06:30:00.000Z" } }, activityInput: { submissions: [], decisions: [], links: [], payments: [], pauses: [] }, staffName: null });
+  assert.equal("filmingGuide" in own, false);
 });

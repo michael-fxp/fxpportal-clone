@@ -1,4 +1,5 @@
 "use client";
+import { GUIDE_STAFF_LABEL, filmingGuideText } from "@/lib/filming-guide";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityFeed, Alert, Button, Dropdown, FormField, Icon, Input, MediaStrip, MediaThumbnail, Modal, ModalSection, Progress, PropertyList, PropertyRow, StatusBadge, TextareaField, UploadDropzone } from "@fxp/design-system";
 import { UPLOAD_FAILED, uploadInParts } from "@/lib/chunked-upload";
@@ -284,6 +285,7 @@ export function VideoDetail({ view, onDone }: { view: VideoCardView; onDone: () 
           {video.assignedAt && <PropertyRow label="Timeline">{assignmentTimeline(video.assignedAt)}</PropertyRow>}
           {revisions && <PropertyRow label="Revisions">{video.revisionCount} of 3</PropertyRow>}
           {admin && <PropertyRow label="CV">{admin.cvUrl ? <OpenLink href={admin.cvUrl} label="Open CV" /> : NO_CV}</PropertyRow>}
+          {admin?.filmingGuide && <PropertyRow label={GUIDE_STAFF_LABEL}>{filmingGuideText(admin.filmingGuide)}</PropertyRow>}
           {missing && <PropertyRow label="Missing" tone="note">{missing}</PropertyRow>}
           {!missing && video.latestNote && <PropertyRow label="Note" tone="note">{video.latestNote}</PropertyRow>}
         </PropertyList>

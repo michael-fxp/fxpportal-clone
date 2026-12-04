@@ -283,3 +283,11 @@ test("the player's own video board has no refresh button (plan 0100)", () => {
   const source = readFileSync(new URL("../src/components/player-video-board.tsx", import.meta.url), "utf8");
   assert.ok(!source.includes("RefreshCountdown"));
 });
+
+test("issue #228: the admin's card modal names when the player watched the filming guide; the editor's never does", () => {
+  const property = (markup: string) => markup.match(/Filming guide<\/[^>]+>\s*<[^>]+>([^<]*)</)?.[1] ?? "";
+  assert.equal(property(adminDetail(video("admin_review", { filmingGuide: { state: "watched", at: "2026-12-05T06:30:00.000Z" } }))), "Watched on 05/12/2026 14:30");
+  assert.equal(property(adminDetail(video("admin_review", { filmingGuide: { state: "not_watched" } }))), "Not watched");
+  assert.equal(property(adminDetail(video("admin_review", { filmingGuide: { state: "off" } }))), "Gate off (no guide video set)");
+  assert.ok(!editorDetail(video("editing", { filmingGuide: { state: "not_watched" } })).includes("Filming guide"), "the editor's view has no such line");
+});
