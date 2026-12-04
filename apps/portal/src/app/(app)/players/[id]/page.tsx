@@ -75,7 +75,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   // Issue #356: the Manager control (admins, a player in the list). A failed read hides it.
   const managed = full ? await playerManager(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_manager_read_failed" })); return null; }) : null;
   const { slots, summaries } = playerAdminSlots({ user, contactId, playerName: detail.player.name, today: todayIn(zone, Date.now()), stage, market, requests, shortlist, checkins, windows, managed });
-  const cards = stage && <div className="admin-grid">{slots.stage}{slots.market}{slots.requests}{slots.shortlist}{slots.checkins}</div>;
+  const cards = stage && <div className="admin-grid">{slots.stage}{slots.market}{slots.requests}{slots.shortlist}{slots.checkins}{slots.holds}</div>;
   if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
   // Issue #394: the Next Action's locked note while the player is held (#366) or the registration is not approved yet. A failed read leaves the note out.
   const held = await isHeld(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_held_read_failed" })); return false; });

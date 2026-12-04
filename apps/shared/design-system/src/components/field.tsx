@@ -122,3 +122,11 @@ export function FormField({ label, children, help, error, required = false, mark
     </div>
   );
 }
+
+/**
+ * Form fields side by side (the Player Detail Stitch mockup): two or three equal columns from 640px wide, one column under it. Wrap FormFields.
+ * A row of short fields (country and level tier; hold from, hold to and reason) reads as one step.
+ */
+export function FieldGrid({ columns = 2, className, children }: { columns?: 2 | 3; className?: string; children: ReactNode }) {
+  return <div className={cx("ds-field-grid", columns === 3 && "ds-field-grid--3", className)}>{children}</div>;
+}

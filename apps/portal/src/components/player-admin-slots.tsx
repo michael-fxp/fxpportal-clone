@@ -18,7 +18,7 @@ import { ShortlistAdminCard } from "./shortlist-admin-card";
 import { WindowsAdminCard } from "./windows-admin-card";
 
 /** Issue #394: the admin cards the server builds for the player page, each in the section card it belongs to. A missing slot is a card this user may not see, or one with no data. */
-export type PlayerSlots = { stage?: ReactNode; market?: ReactNode; requests?: ReactNode; shortlist?: ReactNode; windows?: ReactNode; checkins?: ReactNode; manager?: ReactNode };
+export type PlayerSlots = { stage?: ReactNode; market?: ReactNode; requests?: ReactNode; shortlist?: ReactNode; windows?: ReactNode; checkins?: ReactNode; manager?: ReactNode; /** The Check-ins card's holds, as their own card (the Stitch mockup's Management & Operations). */ holds?: ReactNode };
 /** The section cards' status summaries, from the same reads: "Stage 1 of 5: Profile live", "Requests open", "No holds". Missing: nothing to say. */
 export type PlayerSummaries = { stage?: string; requests?: string; holds?: string };
 
@@ -46,7 +46,7 @@ export function playerAdminSlots(input: {
     ...(market ? { market: <MarketAdminCard contactId={contactId} market={market} /> } : {}),
     ...(requests ? { requests: <OpportunityRequestsAdminCard contactId={contactId} data={requests} /> } : {}),
     ...(shortlist ? { shortlist: <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} /> } : {}),
-    ...(checkins ? { checkins: <CheckinsAdminCard data={checkins} today={input.today} /> } : {}),
+    ...(checkins ? { checkins: <CheckinsAdminCard data={checkins} today={input.today} part="checkins" />, holds: <CheckinsAdminCard data={checkins} today={input.today} part="holds" /> } : {}),
     ...(windows.length > 0 ? { windows: <WindowsAdminCard contactId={contactId} blocks={[...windows]} /> } : {}),
     ...(managed ? { manager: <PlayerManagerCard contactId={contactId} playerName={input.playerName} manager={managed.manager} /> } : {}),
   };

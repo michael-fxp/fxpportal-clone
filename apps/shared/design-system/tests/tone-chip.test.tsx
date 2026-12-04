@@ -44,8 +44,8 @@ test("the muted text of a tab that is not chosen reaches 4.5:1 on the tab strip,
 });
 
 test("pill tabs are fully round and at least 44px high; the chosen one a surface fill with a hairline; record tables are compact with uppercase headers and a token hover", () => {
-  assert.match(css, /\.tabs:not\(\.tabs--underline\) \.tab\{[^}]*min-height:44px[^}]*border:1px solid transparent;border-radius:999px[^}]*color:var\(--tab-muted\)/);
-  assert.match(css, /\.tabs:not\(\.tabs--underline\) \.tab\[aria-selected=true\]\{background:var\(--tab-current\);border-color:var\(--line\)/);
+  assert.match(css, /\.tabs:not\(\.tabs--underline\):not\(\.tabs--folder\) \.tab\{[^}]*min-height:44px[^}]*border:1px solid transparent;border-radius:999px[^}]*color:var\(--tab-muted\)/);
+  assert.match(css, /\.tabs:not\(\.tabs--underline\):not\(\.tabs--folder\) \.tab\[aria-selected=true\]\{background:var\(--tab-current\);border-color:var\(--line\)/);
   assert.match(css, /\.ds-record-table th,\.ds-record-table td,\.fxp-table th,\.fxp-table td\{padding:10px\}/);
   assert.match(css, /\.ds-record-table th\{[^}]*text-transform:uppercase/);
   assert.match(css, /\.ds-record-table tbody tr:hover td[^{]*\{background:var\(--surface-subtle\)\}/);

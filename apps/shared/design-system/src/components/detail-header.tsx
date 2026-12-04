@@ -10,8 +10,10 @@ import { cx } from "./utils";
  * Header of a detail page (plan 0068): a dark band with an optional back link, the avatar (initials without a photo), the title, meta lines,
  * badges and an actions slot. It stays dark in both themes; the content below it sits on the normal light (or dark) surface.
  * Each `meta` entry is one line; give it plain text or a few `DetailHeaderMeta` parts. No state, so it also works in server components.
+ * `variant="card"` (the Player Detail Stitch mockup) is a surface card instead of the dark band: a smaller ringed avatar, the badges beside the title, and `footer`
+ * (such as the progress steps) under a hairline at the bottom of the card.
  */
-export function DetailHeader({ title, titleAs: Title = "h1", avatar, meta = [], badges, actions, actionsNote, actionsEnd = false, back, className }: {
+export function DetailHeader({ title, titleAs: Title = "h1", avatar, meta = [], badges, actions, actionsNote, actionsEnd = false, back, variant = "band", footer, className }: {
   title: string;
   /** The title's heading level, for a page that already has an h1 (plan 0080). */
   titleAs?: "h1" | "h2";
@@ -21,23 +23,31 @@ export function DetailHeader({ title, titleAs: Title = "h1", avatar, meta = [], 
   /** The actions sit at the band's right edge (and wrap there on narrow widths) instead of right after the title. */
   actionsEnd?: boolean;
   /** Shown above the identity, usually a "Back to …" link. */
-  back?: ReactNode; className?: string;
+  back?: ReactNode;
+  /** `band`: the dark band. `card`: a surface card with the badges beside the title. */
+  variant?: "band" | "card";
+  /** Under the identity row, split off by a hairline (the `card` variant). */
+  footer?: ReactNode; className?: string;
 }) {
+  const card = variant === "card";
   const titleId = useId();
   return (
-    <header className={cx("ds-detail-header", actionsEnd && "ds-detail-header--actions-end", className)} aria-labelledby={titleId}>
+    <header className={cx("ds-detail-header", card && "ds-detail-header--card", actionsEnd && "ds-detail-header--actions-end", className)} aria-labelledby={titleId}>
       {back && <div className="ds-detail-header__back">{back}</div>}
       <div className="ds-detail-header__body">
         <Avatar name={avatar?.name ?? title} tone={avatar?.tone ?? 1} src={avatar?.src} seed={avatar?.seed} art={avatar?.art} size="lg" className="ds-detail-header__avatar" />
         <div className="ds-detail-header__identity">
-          <Title id={titleId} className="ds-detail-header__title">{title}</Title>
+          {card
+            ? <div className="ds-detail-header__title-row"><Title id={titleId} className="ds-detail-header__title">{title}</Title>{badges && <div className="ds-detail-header__badges">{badges}</div>}</div>
+            : <Title id={titleId} className="ds-detail-header__title">{title}</Title>}
           {meta.map((line, index) => <p key={index} className="ds-detail-header__meta">{line}</p>)}
-          {badges && <div className="ds-detail-header__badges">{badges}</div>}
+          {!card && badges && <div className="ds-detail-header__badges">{badges}</div>}
         </div>
         {(actions || actionsNote) && (actionsNote
           ? <div className="ds-detail-header__side">{actions && <div className="ds-detail-header__actions">{actions}</div>}<p className="ds-detail-header__note">{actionsNote}</p></div>
           : <div className="ds-detail-header__actions">{actions}</div>)}
       </div>
+      {footer && <div className="ds-detail-header__footer">{footer}</div>}
     </header>
   );
 }

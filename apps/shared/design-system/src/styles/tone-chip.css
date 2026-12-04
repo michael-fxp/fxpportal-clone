@@ -61,11 +61,11 @@ button.ds-issues-chip:focus-visible{outline:2px solid var(--focus);outline-offse
 .ds-attention-button__count{min-height:20px;padding:0 6px;line-height:18px}
 
 /* Pill tabs (the mockup): fully round pills at least 44px high; the chosen one a surface fill with a hairline, the others no edge and muted text. The player theme keeps its own. */
-.tabs:not(.tabs--underline){align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--tabs-bg)}
-.tabs:not(.tabs--underline) .tab{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--tab-muted);font-size:14px;font-weight:500;box-shadow:none}
-.tabs:not(.tabs--underline) .tab:hover:not([aria-selected=true]):not(:disabled){color:var(--ink)}
-.tabs:not(.tabs--underline) .tab[aria-selected=true]{background:var(--tab-current);border-color:var(--line);color:var(--ink);box-shadow:none}
-.tabs:not(.tabs--underline) .tab:focus-visible{outline:2px solid var(--focus);outline-offset:-3px}
+.tabs:not(.tabs--underline):not(.tabs--folder){align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--tabs-bg)}
+.tabs:not(.tabs--underline):not(.tabs--folder) .tab{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--tab-muted);font-size:14px;font-weight:500;box-shadow:none}
+.tabs:not(.tabs--underline):not(.tabs--folder) .tab:hover:not([aria-selected=true]):not(:disabled){color:var(--ink)}
+.tabs:not(.tabs--underline):not(.tabs--folder) .tab[aria-selected=true]{background:var(--tab-current);border-color:var(--line);color:var(--ink);box-shadow:none}
+.tabs:not(.tabs--underline):not(.tabs--folder) .tab:focus-visible{outline:2px solid var(--focus);outline-offset:-3px}
 .tab__count{font-family:var(--font-mono)}
 .ds-table-toolbar .tabs:not(.tabs--underline){padding:0;background:transparent}
 
