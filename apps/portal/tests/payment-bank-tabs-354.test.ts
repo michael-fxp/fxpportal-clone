@@ -26,7 +26,7 @@ const shows = (html: string, currency: string) => { const tag = section(html, cu
 
 const props = (accounts: BankAccountBlock[]): PaymentWizardProps => ({
   price: "€1,250.00", standardPrice: "€1,312.50", program: "One window · Winter 2027", payment: "Full", reference: "FXP-7K2Q9M", split: false, accounts,
-  canUpload: true, termsPath: "/terms", revolutTag: "@fxp", payInFull: null,
+  canUpload: true, termsPath: "/terms", payInFull: null,
 });
 
 test("issue #354: the pay step's block for each chosen currency is not hidden, with its Send amount and a copy button on every bank row", () => {

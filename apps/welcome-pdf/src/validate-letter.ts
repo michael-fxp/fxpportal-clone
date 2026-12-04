@@ -29,7 +29,12 @@ const MAX_INCLUDED = 12, ITEM_MAX = 200, STORY = { name: 80, text: 300, url: 500
 const MAX_GUARANTEE = 4, GUARANTEE_MAX = 300, MAX_LINES = 12, AMOUNT_MAX = 40, WHEN_MAX = 120, TERMS_URL_MAX = 500;
 const BANK_LIMITS: Record<keyof LetterBank, { max: number; optional: boolean }> = {
   accountName: { max: 200, optional: false }, bankName: { max: 200, optional: false }, accountNumber: { max: 100, optional: false }, routing: { max: 100, optional: true }, address: { max: 300, optional: true },
+  intermediaryBank: { max: 200, optional: true }, intermediaryBic: { max: 100, optional: true },
 };
+/** Issue #428: the optional bank keys left out of the values when empty, so a letter without them draws as before. */
+const DROP_EMPTY = new Set<string>(["intermediaryBank", "intermediaryBic"]);
+/** Issue #428: the "Paying from elsewhere?" line under the bank details. */
+export const PAY_NOTE_MAX = 200;
 /** A money amount at the start of a #152 second payment line ("€1,250.00 due 28 days after..."). */
 const LEADING_MONEY = /^((?:CA\$|A\$|[€£$])\s?\d[\d,]*(?:\.\d+)?)\s*(.*)$/;
 
@@ -77,12 +82,14 @@ function parsePlan(value: unknown): LetterPlan {
 }
 function parsePay(value: unknown): LetterPay | null {
   if (value === null || value === undefined) return null;
-  const body = record(value, "pay", ["currency", "amount", "bank"]);
+  const body = record(value, "pay", ["currency", "amount", "bank", "note"]);
   if (typeof body.currency !== "string" || !/^[A-Z]{3}$/.test(body.currency)) throw new ValidationError("pay.currency must be a currency code");
   const bank = record(body.bank, "pay.bank", Object.keys(BANK_LIMITS));
+  const note = body.note === undefined ? "" : line(body.note, "pay.note", PAY_NOTE_MAX, true);
   return {
     currency: body.currency, amount: line(body.amount, "pay.amount", AMOUNT_MAX),
-    bank: Object.fromEntries(Object.entries(BANK_LIMITS).map(([key, limit]) => [key, line(bank[key] ?? "", `pay.bank.${key}`, limit.max, limit.optional)])) as LetterBank,
+    bank: Object.fromEntries(Object.entries(BANK_LIMITS).map(([key, limit]) => [key, line(bank[key] ?? "", `pay.bank.${key}`, limit.max, limit.optional)]).filter(([key, text]) => text || !DROP_EMPTY.has(key))) as LetterBank,
+    ...(note ? { note } : {}),
   };
 }
 /** Issue #224: the limits of the new sections (each key optional). */

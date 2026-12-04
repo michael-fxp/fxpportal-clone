@@ -13,6 +13,8 @@ import type { PriceRow } from "./price-book";
 import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, presetExpiryDate, vatOk } from "./registration";
 import { passportsText, strictPassports, strictPositions } from "./field-lists";
 import { CARD_DECLINE_NOTE_MAX, CARD_DECLINE_REASON_VALUES } from "./card-decline";
+import { defaultEurAccount } from "./sepa";
+import type { EurAccount } from "./sepa";
 
 /**
  * The new onboarding payment flow (issue #145, plan 0108). Pure: no database, no clock (today and the time zone are passed in), no React. Shared by the setup form, the API,
@@ -163,17 +165,50 @@ export const COUNTRIES = phoneCountries.map(country => ({ value: country.iso.toU
 export const settlementCurrency = (country: string): BankCurrency => COUNTRY_CURRENCY[country.toLowerCase()] ?? "EUR";
 export const countryName = (iso: string) => phoneCountries.find(country => country.iso === iso.toLowerCase())?.name ?? iso;
 
-/** One currency's bank details, as the admin stores them in the settings. All text; never logged. */
-export type BankDetails = { accountName: string; bankName: string; accountNumber: string; routing: string; address: string };
+/**
+ * One currency's bank details, as the admin stores them in the settings. All text; never logged. Issue #428: `intermediaryBank` and `intermediaryBic` are optional (the EUR
+ * SWIFT account's intermediary bank); details saved before have neither and read as before.
+ */
+export type BankDetails = { accountName: string; bankName: string; accountNumber: string; routing: string; address: string; intermediaryBank?: string; intermediaryBic?: string };
+/** The five fields every account has, in display order. */
 export const BANK_FIELDS: readonly { key: keyof BankDetails; label: string; required: boolean }[] = [
   { key: "accountName", label: "Account name", required: true }, { key: "bankName", label: "Bank", required: true },
   { key: "accountNumber", label: "IBAN or account number", required: true }, { key: "routing", label: "BIC, SWIFT, sort code, routing, BSB or transit", required: false },
   { key: "address", label: "Bank address", required: false },
 ];
+/** Issue #428: the intermediary bank fields, entered on the EUR SWIFT account and shown after the five fields when they are set. */
+export const INTERMEDIARY_FIELDS: readonly { key: keyof BankDetails; label: string; required: boolean }[] = [
+  { key: "intermediaryBank", label: "Intermediary bank", required: false }, { key: "intermediaryBic", label: "Intermediary BIC/SWIFT", required: false },
+];
+/** Every field a player can see, in display order: the five, then the intermediary bank when set. */
+export const BANK_DISPLAY_FIELDS = [...BANK_FIELDS, ...INTERMEDIARY_FIELDS] as const;
+/** The label and value rows of an account, in display order; empty values are left out. */
+export const bankRows = (details: BankDetails) => BANK_DISPLAY_FIELDS.map(field => ({ label: field.label, value: (details[field.key] ?? "").trim() })).filter(row => row.value);
 export const bankDetailsSchema = z.strictObject({
   accountName: z.string().trim().min(1).max(200), bankName: z.string().trim().min(1).max(200), accountNumber: z.string().trim().min(1).max(100),
   routing: z.string().trim().max(100), address: z.string().trim().max(300),
-});
+  intermediaryBank: z.string().trim().max(200).optional(), intermediaryBic: z.string().trim().max(100).optional(),
+}).transform(({ intermediaryBank, intermediaryBic, ...rest }) => ({ ...rest, ...(intermediaryBank ? { intermediaryBank } : {}), ...(intermediaryBic ? { intermediaryBic } : {}) }));
+/**
+ * Issue #428: the second EUR account. `bank:EUR` stays the SEPA account; `bank:EUR:swift` (key `EUR:swift` in the settings' `banks`) is the optional SWIFT account for players
+ * paying from outside the SEPA zone. It is set only next to a SEPA account.
+ */
+export const EUR_SWIFT = "EUR:swift";
+export type BankKey = BankCurrency | typeof EUR_SWIFT;
+/** Every settings key, in the Payment settings order: the SWIFT account right after the SEPA one. */
+export const BANK_KEYS: readonly BankKey[] = ["EUR", EUR_SWIFT, ...BANK_CURRENCIES.filter(currency => currency !== "EUR")];
+export const isBankKey = (value: string): value is BankKey => (BANK_KEYS as readonly string[]).includes(value);
+/**
+ * Issue #428: the EUR account a player is shown first, and whether a second one exists. Without a SWIFT account: the SEPA one, as before. With both: the player's default
+ * (`defaultEurAccount`, by country).
+ */
+export function eurAccountFor(banks: Partial<Record<string, BankDetails>>, country: string | null | undefined): { account: EurAccount; details: BankDetails; other: boolean } | null {
+  const sepa = banks.EUR, swift = banks[EUR_SWIFT];
+  if (!sepa) return null;
+  if (!swift) return { account: "sepa", details: sepa, other: false };
+  const account = defaultEurAccount(country);
+  return { account, details: account === "swift" ? swift : sepa, other: true };
+}
 /** Units of a currency per 1 EUR, as the admin sets it: a positive decimal. */
 export const rateOk = (value: string) => /^\d{1,6}(\.\d{1,6})?$/.test(value) && Number(value) > 0;
 /** The rate in millionths (a rate with up to 6 decimals, `rateOk`), exact. */
@@ -261,7 +296,11 @@ export const moneyMinor = (minor: number, currency: string) => currency === "EUR
  * at the locked rate. `primary` is the offer currency: the player's settlement currency when it can be paid, else EUR. All amounts are worked out here, on the server, so a currency
  * switch on the screen needs no request and cannot change the price.
  */
-export type BankBlock = { currency: BankCurrency; details: BankDetails; amounts: string[]; primary: boolean };
+/**
+ * Issue #428: on EUR with both accounts set, `swift` is the SWIFT account (`details` stays SEPA) and `route` the one the player opens on, by country. Without a SWIFT account
+ * neither is set and EUR shows as one account, as before.
+ */
+export type BankBlock = { currency: BankCurrency; details: BankDetails; amounts: string[]; primary: boolean; swift?: BankDetails; route?: EurAccount };
 export function payableCurrencies(stored: Partial<Record<BankCurrency, unknown>>, perEur: Partial<Record<string, string>>): BankCurrency[] {
   return BANK_CURRENCIES.filter(currency => stored[currency] && (currency === "EUR" || !!perEur[currency]));
 }
@@ -269,11 +308,12 @@ export const offerCurrencyOf = (settlement: string, stored: Partial<Record<BankC
   const payable = payableCurrencies(stored, perEur);
   return (payable as string[]).includes(settlement) ? settlement as BankCurrency : "EUR";
 };
-export function bankBlocks(stored: Partial<Record<BankCurrency, BankDetails>>, input: { settlement: string; rates: Partial<Record<string, string>>; amountsMinor: number[]; fixed?: Partial<Record<string, FixedQuotes>> }): BankBlock[] {
-  const primary = offerCurrencyOf(input.settlement, stored, input.rates);
+export function bankBlocks(stored: Partial<Record<BankKey, BankDetails>>, input: { settlement: string; rates: Partial<Record<string, string>>; amountsMinor: number[]; fixed?: Partial<Record<string, FixedQuotes>>; country?: string | null }): BankBlock[] {
+  const primary = offerCurrencyOf(input.settlement, stored, input.rates), swift = stored[EUR_SWIFT];
   return payableCurrencies(stored, input.rates).map(currency => ({
     currency, details: stored[currency]!, primary: currency === primary,
     amounts: input.amountsMinor.map(minor => moneyMinor(quoteMinor(minor, currency, input.rates, input.fixed)!, currency)),
+    ...(currency === "EUR" && swift ? { swift, route: defaultEurAccount(input.country) } : {}),
   }));
 }
 /** The currency whose rate is fixed when the instructions first show: the player's local currency when FXP has details and a rate for it, else none (EUR). */
@@ -620,14 +660,11 @@ export const sentTickLabel = (amount: string, reference: string) => `I sent ${am
 export const CLOSER_CARD_LINE = "We take bank transfer only. Your payment screen shows your currency and others you can switch to. If a transfer is hard for you, tap 'Having trouble paying?' there and we'll help.";
 /** The help link under the bank details (issue #180). */
 export const TROUBLE_LABEL = "Having trouble paying?";
-/** The Revolut card (issue #180): the tag (portal_settings `revolut:tag`, this default), the safety line verbatim, and the app link with its web fallback. No payment link, no checkout. */
-export const REVOLUT_TAG_SETTING = "revolut:tag";
-export const DEFAULT_REVOLUT_TAG = "@futxperform";
-export const revolutTagOk = (value: string) => /^@[A-Za-z0-9_.-]{2,40}$/.test(value);
-export const REVOLUT_TITLE = "Have Revolut? Pay instantly.";
-export const REVOLUT_SAFETY_LINE = "You'll see FUTXPERFORM LTD with our logo. If you don't, stop and message us.";
-export const REVOLUT_APP_URL = "revolut://";
-export const REVOLUT_WEB_URL = "https://www.revolut.com/";
+/**
+ * Issue #428: the Revolut card (issue #180) and its tag setting are gone; FXP's EUR is collected in Airwallex. "Having trouble paying?" keeps this line, the only place a player
+ * reads "Revolut". The `revolut:tag` row stays in portal_settings, unused.
+ */
+export const WISE_OR_REVOLUT = "Pay with Wise or Revolut: send to the bank details above";
 /* ---------- Card request (plan 2, PDF "Card request flow") ---------- */
 
 /** The four reasons, in the PDF order and wording. */

@@ -2,8 +2,8 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { CopyValue } from "./copy-button";
-import { copyKindFor } from "./copy-kind";
 import { Tabs } from "./navigation";
+import { BankAccountRows } from "./payment-blocks";
 import type { BankAccountBlock } from "./payment-blocks";
 
 /** The primary account's currency, or the first account's; "" without accounts. */
@@ -18,7 +18,8 @@ export function shownBankCurrency(accounts: readonly BankAccountBlock[], active:
 
 /**
  * Bank details by currency in tabs (portal UI refresh): the reference once, then one tab per currency. The player's own currency opens first. Each panel shows the amount to send
- * in that currency and the account rows. Every panel is in the page; only the chosen one shows.
+ * in that currency and the account rows. Every panel is in the page; only the chosen one shows. Issue #428: a currency with `routes` (EUR by SEPA and by SWIFT) shows them as a
+ * second row of tabs inside its panel, under the amount.
  */
 export function BankAccountTabs({ accounts, reference, referenceLabel = "Payment reference", referenceHelp, emptyText = "Bank details are not available yet. Contact FXP.", id = "bank-tabs", active: chosen, onActiveChange }: {
   accounts: readonly BankAccountBlock[]; reference: string; referenceLabel?: string; referenceHelp?: ReactNode; emptyText?: string; id?: string;
@@ -41,9 +42,7 @@ export function BankAccountTabs({ accounts, reference, referenceLabel = "Payment
           <section key={account.currency} id={account.currency === active ? `${id}-panel` : undefined} role={accounts.length > 1 ? "tabpanel" : undefined} aria-label={`${account.currency} bank details`}
             hidden={account.currency !== active} className="ds-bank__account ds-bank__account--tab">
             {account.amounts?.[0] && <p className="ds-bank__send"><span>Send</span><CopyValue value={account.amounts[0]} label="amount" kind="amount"><strong>{account.amounts[0]}</strong></CopyValue></p>}
-            <dl className="ds-bank__rows">
-              {account.rows.filter(row => row.value).map(row => <div key={row.label} className="ds-bank__row"><dt>{row.label}</dt><dd><CopyValue value={row.value} label={row.label} kind={copyKindFor(row.label)} /></dd></div>)}
-            </dl>
+            <BankAccountRows account={account} id={`${id}-${account.currency}-route`} />
           </section>
         ))}
       </>}

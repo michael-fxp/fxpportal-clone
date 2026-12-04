@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CopyValue } from "./copy-button";
-import { copyKindFor } from "./copy-kind";
+import { BankRouteTabs, BankRows } from "./bank-route-tabs";
+import type { BankRoute } from "./bank-route-tabs";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { cx } from "./utils";
@@ -41,11 +42,20 @@ export type BankAccountBlock = {
   amounts?: readonly string[];
   /** The player's own currency: shown first-class, with a "Your currency" mark. */
   primary?: boolean;
+  /**
+   * Issue #428: a currency FXP receives two ways (EUR by SEPA and by SWIFT). With two or more, the block shows them in tabs (`BankRouteTabs`) in place of `rows`, opening on `route`.
+   */
+  routes?: readonly BankRoute[]; route?: string;
 };
+/** Issue #428: an account's rows, or its routes in tabs. `id` keeps the tab ids apart when several blocks are on the page. */
+export function BankAccountRows({ account, id }: { account: BankAccountBlock; id: string }) {
+  return account.routes && account.routes.length > 0 ? <BankRouteTabs routes={account.routes} initial={account.route} id={id} /> : <BankRows rows={account.rows} />;
+}
 
 /** Bank details per currency, in the order given, and the payment reference to quote. */
-export function BankDetailsList({ accounts, reference, referenceLabel = "Payment reference", referenceHelp, emptyText = "Bank details are not available yet. Contact FXP." }: {
+export function BankDetailsList({ accounts, reference, referenceLabel = "Payment reference", referenceHelp, emptyText = "Bank details are not available yet. Contact FXP.", id: idPrefix = "bank-list" }: {
   accounts: readonly BankAccountBlock[]; reference: string; referenceLabel?: string; referenceHelp?: ReactNode; emptyText?: string;
+  /** Issue #428: the prefix of the route tabs' ids; give each list on a page its own. */ id?: string;
 }) {
   return (
     <div className="ds-bank">
@@ -63,9 +73,7 @@ export function BankDetailsList({ accounts, reference, referenceLabel = "Payment
             {account.primary && <span className="ds-bank__mark">Your currency</span>}
           </header>
           {account.amounts && account.amounts.length > 0 && <p className="ds-bank__amount">{account.amounts.map((amount, index) => <CopyValue key={`${index}-${amount}`} value={amount} label={account.amounts!.length > 1 ? `amount ${index + 1}` : "amount"} kind="amount" />)}</p>}
-          <dl className="ds-bank__rows">
-            {account.rows.filter(row => row.value).map(row => <div key={row.label} className="ds-bank__row"><dt>{row.label}</dt><dd><CopyValue value={row.value} label={row.label} kind={copyKindFor(row.label)} /></dd></div>)}
-          </dl>
+          <BankAccountRows account={account} id={`${idPrefix}-${account.currency}-route`} />
         </section>
       ))}
     </div>

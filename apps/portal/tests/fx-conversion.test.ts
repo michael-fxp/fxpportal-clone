@@ -216,3 +216,46 @@ test("the rates stay locked while the offer is open; an expired offer that is re
     assert.equal(fresh?.rates.USD, "0.8"); assert.equal(fresh?.takenAt, "2026-12-05T00:00:00.000Z");
   } finally { await w.proxy.dispose(); }
 });
+
+/*
+ * Issue #428 (decision 5): GBP goes live with the Airwallex rollout. A UK offer pays in GBP once the Airwallex GBP rate is available, and the offer locks it as it does USD; without a
+ * GBP rate the UK player pays EUR. A non-SEPA player (US) paying EUR opens on the SWIFT account when FXP has one.
+ */
+test("issue #428: a UK offer (GB) defaults to GBP at the locked Airwallex rate; a later rate change does not move it; without a GBP rate it pays EUR", async () => {
+  const w = await world();
+  try {
+    const saved = await w.onboard("uk-player@example.test", { country: "GB", currency: "GBP", payerPhoneCountry: "gb", payerWhatsappNational: "7700 900123" });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const { id } = await saved.json() as { id: string };
+    const plan = await w.plan(id);
+    assert.equal(plan?.settlement_currency, "GBP"); assert.equal(plan?.country, "GB");
+    const locked = JSON.parse(String(plan?.fx_rates_json)) as LockedRates;
+    assert.equal(locked.rates.GBP, normaliseRate(FAKE_RATES.GBP!), "the GBP rate is locked on the offer, as USD is");
+    assert.ok(locked.perEur.GBP, "units per EUR for the quotes");
+    w.setSource(fakeSource({ ...FAKE_RATES, GBP: "0.5" }));
+    const user = await w.player("uk-player@example.test");
+    const screen = await paymentScreen(w.flow, user);
+    const gbp = screen?.banks.find(block => block.currency === "GBP");
+    assert.equal(gbp?.primary, true, "UK: GBP is the offer currency");
+    assert.equal(screen?.banks.find(block => block.currency === "EUR")?.primary, false);
+    assert.deepEqual(gbp?.amounts, bankBlocks({ EUR: gbp!.details, GBP: gbp!.details }, { settlement: "GBP", rates: { GBP: locked.perEur.GBP! }, amountsMinor: [69900, 80000] }).find(block => block.currency === "GBP")?.amounts,
+      "the amounts use the rate locked on the offer, not the later one");
+    for (const country of ["gg", "je", "im", "GB"]) assert.equal(settlementCurrency(country), "GBP", country);
+    // No GBP rate on the offer: the UK player pays EUR (GBP shows only once the rate is available).
+    assert.deepEqual(bankBlocks({ EUR: gbp!.details, GBP: gbp!.details }, { settlement: "GBP", rates: {}, amountsMinor: [69900] }).map(block => [block.currency, block.primary]), [["EUR", true]]);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("issue #428: a US player paying EUR opens on the SWIFT account when FXP has one; the switch to SEPA is on the page", async () => {
+  const w = await world();
+  try {
+    const swift = { accountName: "FXP Ltd", bankName: "Example Receiving Bank", accountNumber: "XX00TEST0000000000", routing: "TESTXXSW", address: "", intermediaryBank: "Example Intermediary SA", intermediaryBic: "TESTXXIM" };
+    await settingStatement(w.database, "bank:EUR:swift", JSON.stringify(swift), "2026-11-01", "lore").run();
+    const saved = await w.onboard("us-eur@example.test", { currency: "EUR" });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const screen = await paymentScreen(w.flow, await w.player("us-eur@example.test"));
+    const eur = screen?.banks.find(block => block.currency === "EUR");
+    assert.equal(eur?.route, "swift", "US is outside the SEPA zone");
+    assert.deepEqual(eur?.swift, swift); assert.equal(eur?.details.bankName, "EU Bank", "the SEPA account stays the block's details");
+  } finally { await w.proxy.dispose(); }
+});

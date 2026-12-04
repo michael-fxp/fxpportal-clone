@@ -76,3 +76,21 @@ function Pieces() {
 }
 
 export const AllPieces: Story = { name: "All pieces at 390px", render: () => <Pieces /> };
+
+/** Issue #428: EUR paid two ways. The route tabs sit inside the EUR panel under the amount; a player outside the SEPA zone opens on SWIFT. Fictional details only. */
+const SEPA_ROWS = [{ label: "Account name", value: "Example Payee Ltd" }, { label: "Bank", value: "Example SEPA Bank" }, { label: "IBAN or account number", value: "NL00 TEST 0000 0000 00" }, { label: "BIC, SWIFT, sort code, routing, BSB or transit", value: "TESTNL00" }];
+const SWIFT_ROWS = [{ label: "Account name", value: "Example Payee Ltd" }, { label: "Bank", value: "Example Receiving Bank" }, { label: "IBAN or account number", value: "DK00 TEST 0000 0000 00" }, { label: "BIC, SWIFT, sort code, routing, BSB or transit", value: "TESTDK00" },
+  { label: "Intermediary bank", value: "Example Intermediary SA" }, { label: "Intermediary BIC/SWIFT", value: "TESTLU00" }];
+const eurRoutes = (route: string) => [{ currency: "EUR", primary: true, amounts: ["€1,250.00"], rows: SEPA_ROWS, route,
+  routes: [{ value: "sepa", label: "From the EU (SEPA)", rows: SEPA_ROWS }, { value: "swift", label: "From outside the EU (SWIFT)", rows: SWIFT_ROWS }] }, { currency: "GBP", amounts: ["£1,080.00"], rows: [{ label: "Account number", value: "00000000" }, { label: "Sort code", value: "00-00-00" }] }];
+export const EurSepaAndSwift: Story = {
+  name: "EUR SEPA and SWIFT tabs (#428)",
+  render: () => (
+    <PlayerShell name="Alex Player" initials="AP" tabs={tabs}>
+      <Card className="ds-story-stack">
+        <BankAccountTabs id="story-us" reference="FXP-0042" referenceHelp="Opens on SWIFT (a player outside the SEPA zone)." accounts={eurRoutes("swift")} />
+        <BankAccountTabs id="story-ie" reference="FXP-0043" referenceHelp="Opens on SEPA (a player in the SEPA zone)." accounts={eurRoutes("sepa")} />
+      </Card>
+    </PlayerShell>
+  ),
+};

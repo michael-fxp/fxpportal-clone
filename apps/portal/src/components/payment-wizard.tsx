@@ -6,7 +6,7 @@ import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
 import { CurrencyChoice, SENT_TICK_MISSING, SentTick, sendProof } from "./payment-forms";
 import { PAY_HREF } from "./unpaid-home";
-import { RevolutCard, TroublePanel } from "./payment-help";
+import { TroublePanel } from "./payment-help";
 import { PAYMENT_WIZARD_STEPS } from "@/lib/journey-tracker";
 import type { PaymentWizardKey } from "@/lib/journey-tracker";
 import { useJourneyLive } from "./journey-live";
@@ -24,8 +24,8 @@ export type PaymentWizardProps = {
   /** Issue #180: every currency the player can pay in, with its amounts at the locked rate (worked out on the server). `primary` is the offer currency. */
   accounts: readonly BankAccountBlock[];
   canUpload: boolean; notice?: ReactNode;
-  /** Issue #180: the Terms of Service page and the Revolut tag. */
-  termsPath: string; revolutTag: string;
+  /** Issue #180: the Terms of Service page. Issue #428: no Revolut tag (the Revolut card is gone). */
+  termsPath: string;
   /**
    * Issue #178: on a 2-payment split, "I paid in full" against the full-price quote; null when not offered. `amounts`: the full price in each currency the player can pay in, at the
    * locked rate (issue #180), so the tick names the full amount in the chosen currency.
@@ -56,8 +56,8 @@ export function PayBankDetails({ account, reference, split }: { account?: BankAc
 /**
  * "Complete your payment" as a wizard (UI refresh): Your plan, then Pay and upload proof, then Review and send. Nothing is sent before the last step. The step is kept in `?step=`.
  * Issue #180: the pay step shows the offer currency's bank details, the exact amount and the reference, each with a copy button; "Pay in another currency" switches to another
- * currency's details and amount (all worked out on the server at the locked rates, so a switch makes no request); "Having trouble paying?" and the Revolut card sit under the
- * details. The last step's tick ("I sent [amount] with reference [reference] and agree to the Terms of Service") is required and accepts the Terms.
+ * currency's details and amount (all worked out on the server at the locked rates, so a switch makes no request); "Having trouble paying?" sits under the details
+ * (issue #428: no Revolut card). The last step's tick ("I sent [amount] with reference [reference] and agree to the Terms of Service") is required and accepts the Terms.
  */
 export function PaymentWizard(props: PaymentWizardProps) {
   const { accounts, canUpload } = props;
@@ -162,7 +162,6 @@ export function PaymentWizard(props: PaymentWizardProps) {
             {dueHelp && <p className="muted">Choose the closest date you can for now. Once we confirm your first payment, you can ask us for a different date from your payment screen.</p>}
           </div>}
           <TroublePanel onOtherCurrency={otherCurrency} canSwitch={accounts.length > 1} />
-          <RevolutCard tag={props.revolutTag} amount={amount} reference={props.reference} />
           <UploadDropzone id="proof" label="Proof of payment *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
             prompt="Drag your proof here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={file ? [file] : []} onChange={files => void choose(files)} error={fileError} />
         </>)}
