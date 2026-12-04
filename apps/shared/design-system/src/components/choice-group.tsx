@@ -11,7 +11,10 @@ export type ChoiceGroupProps = {
   id?: string; name: string; helper?: string; required?: boolean; error?: string;
   value?: string; defaultValue?: string; onChange?: (value: string) => void;
   /** Keep the label for assistive technology but hide it visually. */
-  labelHidden?: boolean; className?: string;
+  labelHidden?: boolean;
+  /** `segmented`: compact segmented pill tray with a gold active highlight. Default keeps standalone rounded pills. */
+  variant?: "default" | "segmented";
+  className?: string;
 };
 
 // Gradient and reference ids inside the icons must be unique per group.
@@ -21,7 +24,7 @@ const scoped = (svg: string, id: string) => svg
   .replace(/href="#([^"]+)"/g, (_, key) => `href="#${id}-${key}"`);
 
 /** Single-choice pill group on the shadcn/Radix RadioGroup (arrow keys move the selection; hidden radios carry the value in a form). Options can carry a provider icon and an external link. */
-export function ChoiceGroup({ label, options, id: idProp, name, helper = "", required = false, error = "", value, defaultValue = "", onChange, labelHidden = false, className }: ChoiceGroupProps) {
+export function ChoiceGroup({ label, options, id: idProp, name, helper = "", required = false, error = "", value, defaultValue = "", onChange, labelHidden = false, variant = "default", className }: ChoiceGroupProps) {
   const generated = useId(), id = idProp || "choice-" + generated.replaceAll(":", "");
   const [inner, setInner] = useState(defaultValue);
   const current = value ?? inner;
@@ -30,7 +33,7 @@ export function ChoiceGroup({ label, options, id: idProp, name, helper = "", req
   // A form reset puts the choice back to its default without calling onChange, as the native radios did.
   const resetting = useFormReset(fieldset, () => { if (value === undefined) setInner(defaultValue); });
   return (
-    <fieldset ref={fieldset} id={id} className={cx("choice-field", !!error && "is-error", className)} aria-describedby={described}
+    <fieldset ref={fieldset} id={id} className={cx("choice-field", variant === "segmented" && "choice-field--segmented", !!error && "is-error", className)} aria-describedby={described}
       // The browser focuses an unanswered required group's first radio, here Radix's hidden one: send focus on to its visible pill,
       // so the focus ring shows and the arrow keys move the real choice.
       onFocus={event => { if (event.target instanceof HTMLInputElement && event.target.type === "radio") event.target.closest(".choice-item")?.querySelector<HTMLElement>("[role=radio]")?.focus(); }}>

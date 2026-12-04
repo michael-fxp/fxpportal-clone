@@ -99,7 +99,7 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
   const storyOptions = useMemo(() => [...(choices ?? []).map(story => ({ value: story.id, label: `${story.name}: ${story.text}${story.match ? "" : " (package default)"}` })), { value: NO_CASE_STUDY, label: "No case study" }], [choices]);
   const suggestion = suggested.current.route && setup.route === suggested.current.route ? "Suggested from the player's country and passport." : undefined;
   return (
-    <FormSection id="letter" {...LETTER_SECTION} number={4} tag={<ToneChip>{"Call notes & route"}</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
+    <FormSection id="letter" {...LETTER_SECTION} tag={<ToneChip>{"Call notes & route"}</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
       <FormGroup title="Strategy call & goals">
       <div className="wizard-grid">
         <FormField label="Strategy call date" required error={err("strategyCallOn")} source={source("strategyCallOn")}>
@@ -109,12 +109,12 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
           <Dropdown name="playingLevel" options={LEVEL_OPTIONS} placeholder="Choose the level" value={setup.playingLevel} onChange={value => onChange({ playingLevel: value })} />
         </FormField>
         {/* Issue #334 (3.2): no maxLength, so the pre-call playing history shows in full; the count shows and the save waits until it is 200 or fewer. */}
-        <FormField label="Level detail" error={err("playingLevelDetail")} source={source("playingLevelDetail")}
+        <FormField label="Level detail" wide error={err("playingLevelDetail")} source={source("playingLevelDetail")}
           help={countHelp(setup.playingLevelDetail, LETTER_LIMITS.playingLevelDetail, "Optional. Shown in brackets, for example US college, NCAA Division II.")}>
           <Input name="playingLevelDetail" value={setup.playingLevelDetail} placeholder="Optional" onChange={event => onChange({ playingLevelDetail: event.target.value })} />
         </FormField>
         {/* Issue #334 (3.3): from the pre-call page; prints on the letter under the player profile when not blank. */}
-        <FormField label="Countries already tried" error={err("countriesTried")} source={source("countriesTried")}
+        <FormField label="Countries already tried" wide error={err("countriesTried")} source={source("countriesTried")}
           help={countHelp(setup.countriesTried, LETTER_ANSWER_LIMITS.countriesTried, "Optional. Prints on the letter as \u201cCountries you've already tried\u201d.")}>
           <Input name="countriesTried" value={setup.countriesTried} placeholder="Optional" onChange={event => onChange({ countriesTried: event.target.value })} />
         </FormField>
@@ -123,8 +123,9 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
       {/* Issue #334 (3.4): the player's question is read only and never stored; only the closer's answer prints, under "Your question from the call". */}
       {callQuestion && <Alert tone="info" title="The player asked">{callQuestion}</Alert>}
       <FormField label="Your answer to the player's question" error={err("callAnswer")} wide
+        labelAside={`${setup.callAnswer.length}/${LETTER_ANSWER_LIMITS.callAnswer}`}
         help={countHelp(setup.callAnswer, LETTER_ANSWER_LIMITS.callAnswer, "Optional. Prints on the letter under \u201cYour question from the call\u201d. Leave it blank to print nothing.")}>
-        <TextareaField bare name="callAnswer" rows={3} value={setup.callAnswer} maxLength={LETTER_ANSWER_LIMITS.callAnswer} placeholder="Optional"
+        <TextareaField bare counter={false} name="callAnswer" rows={3} value={setup.callAnswer} maxLength={LETTER_ANSWER_LIMITS.callAnswer} placeholder="Optional"
           onChange={event => onChange({ callAnswer: event.target.value })} />
       </FormField>
       </FormGroup>
@@ -132,9 +133,10 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
         <GoalFields part="regions" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} />
       </FormGroup>
       <FormGroup title="Route & letter copy">
-      <FormField label="Letter opening" required error={err("letterOpening")}
+      <FormField label="Letter opening" required wide error={err("letterOpening")}
+        labelAside={`${setup.letterOpening.length}/${OPENING_MAX}`}
         help="Written from the goal and the struggles; it opens the letter under Your goal. Read it through and check the grammar of any words typed in the player's words. An edit is kept.">
-        <TextareaField bare name="letterOpening" rows={5} value={setup.letterOpening} maxLength={OPENING_MAX} placeholder="Choose the move and what it's for first" onChange={event => onChange({ letterOpening: event.target.value })} />
+        <TextareaField bare counter={false} name="letterOpening" rows={5} value={setup.letterOpening} maxLength={OPENING_MAX} placeholder="Choose the move and what it's for first" onChange={event => onChange({ letterOpening: event.target.value })} />
       </FormField>
       {openingEdited && opening && (
         <ActionStack notice={<Alert tone="info" title="The fields now give">{opening}</Alert>}>
@@ -148,7 +150,7 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
         <FormField label="Target country" required error={err("targetCountry")} help="Drives the window countdown.">
           <Dropdown name="targetCountry" options={COUNTRIES} placeholder="Choose a country" value={setup.targetCountry} onChange={value => onChange({ targetCountry: value, routeConfirmed: "" })} />
         </FormField>
-        <FormField label="Case study" required error={err("caseStudy")} source={source("caseStudy")} help={!setup.route || !setup.package ? "Choose the package and the route first." : choices && choices.length > 1 && !setup.caseStudy ? "Several stories match. Choose one." : undefined}>
+        <FormField label="Case study" required wide error={err("caseStudy")} source={source("caseStudy")} help={!setup.route || !setup.package ? "Choose the package and the route first." : choices && choices.length > 1 && !setup.caseStudy ? "Several stories match. Choose one." : undefined}>
           <Dropdown name="caseStudy" options={storyOptions} placeholder="Choose a case study" value={setup.caseStudy} disabled={!choices} onChange={value => { closerStory.current = value; onChange({ caseStudy: value }); }} />
         </FormField>
       </div>
@@ -157,8 +159,10 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
           aria-invalid={err("routeConfirmed") ? true : undefined} onChange={event => onChange({ routeConfirmed: event.target.checked ? "yes" : "" })} />
         {err("routeConfirmed") && <p className="field-error" role="alert">{err("routeConfirmed")}</p>}
       </div>
-      <FormField label="Why this pathway" required error={err("pathway")} help="Written from the package and the route. Edit it to fit the player.">
-        <TextareaField bare name="pathway" rows={3} value={setup.pathway} maxLength={LETTER_LIMITS.pathway} placeholder="Why this pathway fits the player's goal" onChange={event => onChange({ pathway: event.target.value })} />
+      <FormField label="Why this pathway" required wide error={err("pathway")}
+        labelAside={`${setup.pathway.length}/${LETTER_LIMITS.pathway}`}
+        help="Written from the package and the route. Edit it to fit the player.">
+        <TextareaField bare counter={false} name="pathway" rows={3} value={setup.pathway} maxLength={LETTER_LIMITS.pathway} placeholder="Why this pathway fits the player's goal" onChange={event => onChange({ pathway: event.target.value })} />
       </FormField>
       </FormGroup>
     </FormSection>
@@ -199,9 +203,9 @@ function GoalFields({ part, setup, errors, onChange, lines, filled }: { part: "g
   );
   return (
     <>
-      <CheckboxGroup label="Target regions" name="targetRegions" required options={TARGET_REGIONS} value={regions}
+      <CheckboxGroup label="Target regions" name="targetRegions" required columns={4} options={TARGET_REGIONS} value={regions}
         help="Tick at least one." error={err("targetRegions")} source={source("targetRegions")} onChange={(value, checked) => onChange({ targetRegions: toggleKey(setup.targetRegions, value, checked) })} />
-      <CheckboxGroup label="Struggles" name="struggles" options={struggleChoices} value={struggles}
+      <CheckboxGroup label="Struggles" name="struggles" columns={3} options={struggleChoices} value={struggles}
         help={`Optional. The letter uses the first ${LETTER_STRUGGLES} in Line library order. For FXP only: the player never sees these labels.`} error={err("struggles")} source={source("struggles")}
         onChange={(value, checked) => onChange({ struggles: toggleKey(setup.struggles, value, checked) })} />
       {struggles.includes(OTHER) && (

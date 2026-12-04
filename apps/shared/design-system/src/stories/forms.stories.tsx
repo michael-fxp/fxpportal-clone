@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { Alert, Button, Checkbox, EmailLookupField, Field, FormField, FormSection, Input, PhoneField, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { Alert, Button, Checkbox, CheckboxGroup, EmailLookupField, Field, FormField, FormSection, Input, PhoneField, TextareaField, UploadDropzone } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
 
 const meta = {
@@ -62,12 +62,33 @@ export const TextareaSingleBox: Story = {
   render: () => (
     <div style={{ display: "grid", gap: 20, maxWidth: 480 }}>
       <FormField label="Additional notes" wide><TextareaField bare rows={3} maxLength={1000} placeholder="Anything the team should know." /></FormField>
+      <FormField label="Letter opening" required wide labelAside="0/1200"><TextareaField bare counter={false} rows={3} maxLength={1200} placeholder="Right-aligned counter in the label row." /></FormField>
       <FormField label="Filled to the limit" wide><TextareaField bare rows={3} maxLength={40} defaultValue="Receipt 4471 from the club office, paid." /></FormField>
       <FormField label="Invalid" error="Keep the note under 1000 characters." wide><TextareaField bare rows={3} maxLength={1000} invalid defaultValue="Too long" /></FormField>
       <FormField label="Disabled" wide><TextareaField bare rows={3} maxLength={1000} disabled defaultValue="Locked while saving" /></FormField>
       <TextareaField bare aria-label="Without a counter" rows={3} placeholder="No maxLength, no counter" />
     </div>
   ),
+};
+
+export const CheckboxGroupColumns: Story = {
+  name: "CheckboxGroup (multi-column grids)",
+  render: () => {
+    function Demo() {
+      const [regions, setRegions] = useState<string[]>(["scandinavia"]);
+      const [struggles, setStruggles] = useState<string[]>([]);
+      const toggle = (list: string[], value: string, checked: boolean) => checked ? [...list, value] : list.filter(item => item !== value);
+      return (
+        <div className="story-stack">
+          <CheckboxGroup label="Target regions" required columns={4} value={regions} onChange={(value, checked) => setRegions(current => toggle(current, value, checked))}
+            options={[{ value: "scandinavia", label: "Scandinavia" }, { value: "central", label: "Central Europe" }, { value: "eastern", label: "Eastern Europe" }, { value: "western", label: "Western Europe" }, { value: "uk", label: "UK and Ireland" }, { value: "na", label: "North America" }, { value: "asia", label: "Asia" }, { value: "oceania", label: "Oceania" }]} />
+          <CheckboxGroup label="Struggles" columns={3} value={struggles} onChange={(value, checked) => setStruggles(current => toggle(current, value, checked))}
+            options={[{ value: "minutes", label: "No men's minutes" }, { value: "video", label: "Weak or no video" }, { value: "network", label: "No network" }, { value: "passport", label: "Passport limits" }, { value: "level", label: "Unsure of level" }, { value: "past", label: "Bad past experience" }]} />
+        </div>
+      );
+    }
+    return <Demo />;
+  },
 };
 
 function TypeDemo() {

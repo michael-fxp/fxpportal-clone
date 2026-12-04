@@ -28,6 +28,8 @@ export type CheckboxGroupProps = {
   disabledValues?: readonly string[];
   /** Issue #334: where the value came from ("from application"), shown as a small tag after the legend. */
   source?: string;
+  /** Fixed desktop column count (`2`, `3`, `4`, collapsing to 2 columns on small screens); default `"auto"` keeps the auto-fill grid. */
+  columns?: "auto" | 2 | 3 | 4;
   className?: string;
 };
 
@@ -35,10 +37,10 @@ export type CheckboxGroupProps = {
  * Tick boxes for several choices, in a fieldset with a legend, the help and the error (issue #198: the target regions). `onChange` gets the option ticked or unticked; the caller
  * owns the rule between options (such as one option that clears the others).
  */
-export function CheckboxGroup({ label, options, value, onChange, name, required = false, help = "", error = "", disabledValues = [], source, className }: CheckboxGroupProps) {
+export function CheckboxGroup({ label, options, value, onChange, name, required = false, help = "", error = "", disabledValues = [], source, columns = "auto", className }: CheckboxGroupProps) {
   const generated = useId(), id = "checkboxes-" + generated.replaceAll(":", "");
   return (
-    <fieldset id={id} className={cx("choice-field fxp-checkbox-group", !!error && "is-error", className)} aria-describedby={`${id}-help ${id}-error`}>
+    <fieldset id={id} className={cx("choice-field fxp-checkbox-group", columns !== "auto" && `fxp-checkbox-group--cols-${columns}`, !!error && "is-error", className)} aria-describedby={`${id}-help ${id}-error`}>
       <legend>{label}{required ? " (required)" : ""}{source && <SourceTag>{source}</SourceTag>}</legend>
       <div className="fxp-checkbox-group__options">
         {options.map(option => (

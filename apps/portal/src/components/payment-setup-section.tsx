@@ -27,11 +27,11 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
   const ends = setup.offerExpiresOn && zone ? `Ends ${weekdayDate(setup.offerExpiresOn)} at ${OFFER_END_TIME} in the player's time zone (${zone.replaceAll("_", " ")}).`
     : "Every offer ends at 23:59 in the player's country. Choose the country first.";
   return (
-    <FormSection id="setup" {...SETUP_SECTION} number={2} tag={<ToneChip tone="warning">Required</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
+    <FormSection id="setup" {...SETUP_SECTION} tag={<ToneChip tone="warning">Required</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
       <FormGroup title="Program & pricing">
       <PriceFields setup={setup} errors={errors} onChange={onChange} book={book} />
       <div className="wizard-grid">
-        <FormField label="Currency" required error={err("currency")} help="Starts from the player's country. Change it if the player asked.">
+        <FormField label="Currency" required wide error={err("currency")} help="Starts from the player's country. Change it if the player asked.">
           <Dropdown name="currency" options={OFFER_CURRENCIES} placeholder="Choose a currency" value={setup.currency} onChange={value => onChange({ currency: value })} />
         </FormField>
       </div>
@@ -39,9 +39,9 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
       <FormGroup title="Deadline & billing">
       {/* Issue #371: Onboard by and the VAT question side by side, as in the mockup. */}
       <div className="wizard-grid">
-      <ChoiceGroup label="Onboard by" name="expiryPreset" required options={EXPIRY_PRESETS} value={setup.expiryPreset} error={err("expiryPreset") || (setup.expiryPreset !== "custom" ? err("offerExpiresOn") : "")}
+      <ChoiceGroup variant="segmented" label="Onboard by" name="expiryPreset" required options={EXPIRY_PRESETS} value={setup.expiryPreset} error={err("expiryPreset") || (setup.expiryPreset !== "custom" ? err("offerExpiresOn") : "")}
         helper={ends} onChange={value => onChange({ expiryPreset: value })} />
-      <ChoiceGroup label={VAT_QUESTION} name="euHome" required options={VAT_OPTIONS} value={setup.euHome} error={err("euHome")} helper="Stored for the VAT on the invoice." onChange={value => onChange({ euHome: value })} />
+      <ChoiceGroup variant="segmented" label={VAT_QUESTION} name="euHome" required options={VAT_OPTIONS} value={setup.euHome} error={err("euHome")} helper="Stored for the VAT on the invoice." onChange={value => onChange({ euHome: value })} />
       </div>
       {setup.expiryPreset === "custom" && (
         <div className="wizard-grid">

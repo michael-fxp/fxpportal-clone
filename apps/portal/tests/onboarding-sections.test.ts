@@ -5,7 +5,9 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OnboardingForm } from "../src/components/onboarding-form";
+import { OnboardingSteps } from "../src/components/onboarding-steps";
 import { PathwaySetupSection } from "../src/components/pathway-setup-section";
+import { journeyProgress } from "../src/lib/onboarding-progress";
 import { DEFAULT_OPEN, SECTION_KEYS, allOpen, openForErrors, pathwayTag, sectionOf, setAll } from "../src/lib/onboarding-sections";
 import { emptyAnswers } from "../src/lib/onboarding";
 import { emptySetup } from "../src/lib/payment-plan";
@@ -27,13 +29,14 @@ test("the page header: Onboard Player, the subtitle and Expand all sections, the
   assert.ok(at.every((value, index) => value >= 0 && (index === 0 || value > at[index - 1])), JSON.stringify(at));
 });
 
-test("default open states: Player and Payment setup open, Pathway and Acceptance Letter closed; numbered 1 to 4 with their tags; Consent always shown", () => {
+test("default open states: Player and Payment setup open, Pathway and Acceptance Letter closed; no section numbers shown; tags and Consent intact", () => {
   const html = form();
   assert.deepEqual(["contact", "setup", "pathway", "letter"].map(id => state(html, id)), [
     { expanded: true, hidden: false }, { expanded: true, hidden: false }, { expanded: false, hidden: true }, { expanded: false, hidden: true },
   ]);
-  for (const [number, title] of [[1, "Player"], [2, "Payment setup"], [3, "Pathway"], [4, "Acceptance Letter"]] as const)
-    assert.match(html, new RegExp(`<span class="form-section__number" aria-hidden="true">${number}</span>[^]*?class="form-section__toggle"[^>]*>${title}</button>`));
+  assert.doesNotMatch(html, /form-section__number/);
+  for (const title of ["Player", "Payment setup", "Pathway", "Acceptance Letter"] as const)
+    assert.match(html, new RegExp(`class="form-section__toggle"[^>]*>${title}</button>`));
   assert.equal(html.match(/<span class="ds-tone-chip ds-tone-chip--warning">Required<\/span>/g)?.length, 2);
   assert.match(html, /ds-tone-chip--gold">Letter: Full<\/span>/);
   assert.match(html, /ds-tone-chip--neutral">Call notes &amp; route<\/span>/);
@@ -80,4 +83,29 @@ test("the Pathway tag follows the letter version live: Committed Two Window or a
   assert.equal(tag({ commitment: "committed_two" }), "Letter: Two Window only");
   assert.equal(tag({ commitment: "undecided", provenSpender: "yes" }), "Letter: Two Window only");
   assert.equal(pathwayTag("full"), "Letter: Full");
+});
+
+test("restyle layout: full-width wide controls, segmented pill trays, multi-column checkbox grids, label-row counters, horizontal stepper and split Consent footer", () => {
+  const html = form();
+  // Segmented pill trays on Onboard by, EU home VAT question and Verbal commitment.
+  assert.equal(html.match(/class="choice-field choice-field--segmented"/g)?.length, 3);
+  // Multi-column CheckboxGroups: Target regions (4 cols) and Struggles (3 cols).
+  assert.match(html, /fxp-checkbox-group fxp-checkbox-group--cols-4[^]*?Target regions/);
+  assert.match(html, /fxp-checkbox-group fxp-checkbox-group--cols-3[^]*?Struggles/);
+  // Right-aligned label counters for Letter opening (0/1200) and Why this pathway (0/400).
+  assert.match(html, /<div class="wizard-field__head"><label[^>]*>Letter opening \*<\/label><span class="wizard-field__aside">0\/1200<\/span><\/div>/);
+  assert.match(html, /<div class="wizard-field__head"><label[^>]*>Why this pathway \*<\/label><span class="wizard-field__aside">0\/400<\/span><\/div>/);
+  // Wide controls: Find the lead, Positions, Currency, Why window 1, Why window 2, Level detail, Case study, Letter opening, Why this pathway.
+  for (const label of ["Find the lead", "Currency \\*", "Why window 1 \\*", "Why window 2 \\*", "Level detail", "Case study \\*", "Letter opening \\*", "Why this pathway \\*"]) {
+    assert.match(html, new RegExp(`<div class="wizard-field wide">(?:<div class="wizard-field__head">)?<label[^>]*>${label}</label>`), `expected wide on ${label}`);
+  }
+  assert.match(html, /class="ds-list-picker wide"[^]*?Positions/);
+  // Section 5 footer: divided split FormActions with Save registration left, DraftStatus + Clear form right.
+  assert.match(html, /class="form-actions form-actions--start form-actions--divided form-actions--split"/);
+  assert.match(html, /class="form-actions__primary"[^]*?>Save registration<\/button>/);
+  assert.match(html, /class="form-actions__aside"[^]*?class="draft-status"[^]*?>Clear form<\/button>/);
+  // Horizontal 6-step OnboardingSteps card.
+  const stepsHtml = renderToStaticMarkup(createElement(OnboardingSteps, { horizontal: true, progress: journeyProgress({ status: "draft", link: null, cv: null, video: null }) }));
+  assert.match(stepsHtml, /class="form-card onboarding-steps"/);
+  assert.match(stepsHtml, /class="progress-steps progress-steps--horizontal"/);
 });

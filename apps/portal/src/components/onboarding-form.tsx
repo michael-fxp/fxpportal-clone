@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Button, Checkbox, DashboardHeader, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
+import { Button, Checkbox, ConfirmModal, DashboardHeader, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
 import type { EmailMatch } from "@fxp/design-system";
 import { CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
@@ -54,6 +54,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   const [formError, setFormError] = useState(""), [formLink, setFormLink] = useState(""), [draftStatus, setDraftStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [restored, setRestored] = useState(false), [focusTick, setFocusTick] = useState(0);
+  const [confirmClear, setConfirmClear] = useState(false), [resetKey, setResetKey] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   // Issue #371: which numbered sections are open (new flow only). Player and Payment setup start open; Expand all opens every one.
   const [open, setOpen] = useState<OpenSections>(DEFAULT_OPEN);
@@ -61,6 +62,8 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   const toggle = (key: SectionKey) => ({ open: open[key], onOpenChange: (value: boolean) => setOpen(current => ({ ...current, [key]: value })) });
   // Set once the registration is saved and the page is leaving: no draft is written again and the button stays busy until the next page loads.
   const saved = useRef(false);
+  // Skip the next autosave right after Clear form so clearing does not immediately rewrite an empty draft to localStorage.
+  const skipNextSave = useRef(false);
   // Issue #334: one lead pick at a time (stale answers change nothing), the closer's edits while it loads, the fields it filled ("from application") and the pre-call answers
   // shown to the closer only (the call question) or used for the case study (the player's story).
   const [lead] = useState(() => new LeadSession());
@@ -83,6 +86,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   // Autosave a moment after each change. Only answers are kept, and never the consent tick (parseDraft drops it).
   useEffect(() => {
     if (!restored || replaces) return;
+    if (skipNextSave.current) { skipNextSave.current = false; return; }
     const timer = window.setTimeout(() => {
       if (saved.current) return;
       try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ version: DRAFT_VERSION, answers })); }
@@ -296,15 +300,35 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     </FormField>
   );
 
+  /** Reset every field on the form and clear any draft saved in localStorage (after user confirmation). */
+  function clearForm() {
+    lead.clear();
+    skipNextSave.current = true;
+    setAnswers(replaces ? emptyAnswers() : { ...emptyAnswers(), currency: DEFAULT_CURRENCY, paymentDate: localIsoDate() });
+    setSetup({ ...emptySetup(), strategyCallOn: businessToday ?? "", payerIsPlayer: "yes", expiryPreset: "48h" });
+    setErrors({});
+    setFormError("");
+    setFormLink("");
+    setDraftStatus("");
+    setFilled(new Set());
+    setLeadExtras({ callQuestion: "", storyPicked: "" });
+    setTyping(null);
+    setResetKey(value => value + 1);
+    if (!replaces) {
+      try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+    }
+    setConfirmClear(false);
+  }
+
   return (
     <div ref={root} className="admin-grid onboarding-page">
       <DashboardHeader title="Onboard Player" subtitle="Register a new player, configure payment terms, and prepare their acceptance letter."
-        aside={newFlow && <Button type="button" variant="secondary" size="small" icon={expanded ? "collapse-all" : "expand-all"} aria-controls="contact setup pathway letter"
+        aside={newFlow && <Button type="button" variant="secondary" icon={expanded ? "collapse-all" : "expand-all"} aria-controls="contact setup pathway letter"
           onClick={() => setOpen(setAll(!expanded))}>{expanded ? "Collapse all sections" : "Expand all sections"}</Button>} />
       {journey}
       {replaces && <h2>Correct Player Onboarding</h2>}
       <form className="form-sections" noValidate onSubmit={submit} aria-label="Player Onboarding">
-        {newFlow && <RegistrationPlayerSection {...toggle("player")} answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} onDerived={deriveSetup} today={today}
+        {newFlow && <RegistrationPlayerSection key={`player-${resetKey}`} {...toggle("player")} answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} onDerived={deriveSetup} today={today}
           filled={filled} onPickLead={pickLead} onClearLead={clearLead} />}
         {!newFlow && <FormSection id="contact" card {...FORM_SECTION}>
           <div className="wizard-grid">
@@ -321,7 +345,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
         </FormSection>}
         {newFlow && <PaymentSetupSection {...toggle("payment")} setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
         {newFlow && <PathwaySetupSection {...toggle("pathway")} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} />}
-        {newFlow && <LetterSetupSection {...toggle("letter")} setup={setup} errors={errors} onChange={changeSetup} onDerived={deriveSetup} today={today} lines={lines} filled={filled}
+        {newFlow && <LetterSetupSection key={`letter-${resetKey}`} {...toggle("letter")} setup={setup} errors={errors} onChange={changeSetup} onDerived={deriveSetup} today={today} lines={lines} filled={filled}
           callQuestion={leadExtras.callQuestion} storyPicked={leadExtras.storyPicked} />}
         <FormSection id="payment" card {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">
@@ -343,13 +367,18 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
               checked={answers.consent} aria-invalid={err("consent") ? true : undefined} onChange={event => update({ consent: event.target.checked })} />
             {err("consent") && <p className="field-error" role="alert">{err("consent")}</p>}
             {/* Issue #279: the tick's policy. */}
-            <p className="field-help"><a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
+            <p className="field-help onboarding-consent__link"><a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
           </div>
+          <FormActions align="start" divided submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored}
+            aside={<><DraftStatus>{draftStatus}</DraftStatus><Button type="button" variant="clear" size="small" disabled={busy} onClick={() => setConfirmClear(true)}>Clear form</Button></>} />
           {formError && <p className="notice" role="alert">{formError}{formLink && <> <a className="link" href={formLink}>Open it in Approvals</a></>}</p>}
-          <FormActions align="start" submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored} />
-          <DraftStatus>{draftStatus}</DraftStatus>
         </FormSection>
       </form>
+      {confirmClear && (
+        <ConfirmModal open tone="danger" title="Clear form?" confirmLabel="Clear form"
+          description={replaces ? "This resets every field on this page." : "This resets every field on this page and removes any draft saved on this device."}
+          onConfirm={clearForm} onClose={() => setConfirmClear(false)} />
+      )}
     </div>
   );
 }

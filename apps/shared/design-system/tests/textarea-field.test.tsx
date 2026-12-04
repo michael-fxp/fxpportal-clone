@@ -49,3 +49,11 @@ test("softMax (issue #365): counts the trimmed text as \"n / max\", never blocks
   assert.match(over, /<span class="counter is-over">401 \/ 400<\/span>/);
   assert.match(over, /maxLength="3000"/);
 });
+
+test("FormField labelAside aligns right-hand metadata (such as a character counter) on the label row without wrapping when omitted", () => {
+  const withAside = renderToStaticMarkup(createElement(FormField, { label: "Letter opening", required: true, labelAside: "0/1200" }, createElement(TextareaField, { bare: true, counter: false, maxLength: 1200 })));
+  assert.match(withAside, /<div class="wizard-field__head"><label[^>]*>Letter opening \*<\/label><span class="wizard-field__aside">0\/1200<\/span><\/div>/);
+  assert.doesNotMatch(withAside, /class="counter"/);
+  const plain = renderToStaticMarkup(createElement(FormField, { label: "Note" }, createElement(TextareaField, { bare: true, maxLength: 10 })));
+  assert.doesNotMatch(plain, /wizard-field__head|wizard-field__aside/);
+});

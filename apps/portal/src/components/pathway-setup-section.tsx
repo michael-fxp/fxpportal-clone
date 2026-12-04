@@ -33,9 +33,9 @@ export function PathwaySetupSection({ setup, errors, onChange, today, book = [],
   // A change of timing clears a why line that no longer matches it.
   const changeTiming = (months: string) => onChange(window2WhyOptions(months).some(item => item.value === setup.window2Why) ? { window2Months: months } : { window2Months: months, window2Why: "" });
   return (
-    <FormSection id="pathway" {...PATHWAY_SECTION} number={3} tag={<ToneChip tone="gold">{pathwayTag(version)}</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
+    <FormSection id="pathway" {...PATHWAY_SECTION} tag={<ToneChip tone="gold">{pathwayTag(version)}</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
       <FormGroup title="Commitment">
-      <ChoiceGroup label="Verbal commitment" name="commitment" required options={COMMITMENTS} value={setup.commitment} error={err("commitment")} onChange={value => onChange({ commitment: value })} />
+      <ChoiceGroup variant="segmented" label="Verbal commitment" name="commitment" required options={COMMITMENTS} value={setup.commitment} error={err("commitment")} onChange={value => onChange({ commitment: value })} />
       <Checkbox name="provenSpender" label="Proven spender" description="Sends the Two Window only letter, whatever the verbal answer." checked={setup.provenSpender === "yes"}
         onChange={event => onChange({ provenSpender: event.target.checked ? "yes" : "" })} />
       </FormGroup>
@@ -47,7 +47,7 @@ export function PathwaySetupSection({ setup, errors, onChange, today, book = [],
         <FormField label="Window 1 level" required error={err("window1Level")}>
           <Dropdown name="window1Level" options={WINDOW_LEVEL_OPTIONS} placeholder="Choose the level" value={setup.window1Level} onChange={value => onChange({ window1Level: value })} />
         </FormField>
-        <FormField label="Why window 1" required error={err("window1Why")}>
+        <FormField label="Why window 1" required wide error={err("window1Why")}>
           <Dropdown name="window1Why" options={WINDOW1_WHY} placeholder="Choose the line" value={setup.window1Why} onChange={value => onChange({ window1Why: value })} />
         </FormField>
       </div>
@@ -58,7 +58,7 @@ export function PathwaySetupSection({ setup, errors, onChange, today, book = [],
         <FormField label="Window 2 level" required error={err("window2Level") || (levelClash ? WINDOW2_LEVEL_ERROR : "")} help="Must be higher than window 1.">
           <Dropdown name="window2Level" options={WINDOW_LEVEL_OPTIONS} placeholder="Choose the level" value={setup.window2Level} onChange={value => onChange({ window2Level: value })} />
         </FormField>
-        <FormField label="Why window 2" required error={err("window2Why")} help={setup.window2Months ? undefined : "Choose the timing first."}>
+        <FormField label="Why window 2" required wide error={err("window2Why")} help={setup.window2Months ? undefined : "Choose the timing first."}>
           <Dropdown name="window2Why" options={whyOptions} placeholder="Choose the line" value={setup.window2Why} disabled={!setup.window2Months} onChange={value => onChange({ window2Why: value })} />
         </FormField>
       </div>

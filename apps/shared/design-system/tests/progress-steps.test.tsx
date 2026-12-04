@@ -48,3 +48,10 @@ test("per-stop href or onSelect make that stop a link or button (the current one
   assert.match(html, /<li class="progress-step progress-step--upcoming progress-step--locked"><span class="progress-step__marker" aria-hidden="true">3<\/span>.*?Video<span class="sr-only">, Locked<\/span>/);
   assert.equal(html.match(/progress-step__button/g)?.length, 2);
 });
+
+test("orientation horizontal adds the horizontal strip modifier while keeping descriptions and aria-current", () => {
+  const html = renderToStaticMarkup(createElement(ProgressSteps, { label: "Player progress", steps, current: 0, orientation: "horizontal" }));
+  assert.match(html, /^<ol class="progress-steps progress-steps--horizontal" role="list" aria-label="Player progress">/);
+  assert.match(html, /<span class="progress-step__description">Name and email<\/span>/);
+  assert.equal(html.match(/aria-current="step"/g)?.length, 1);
+});

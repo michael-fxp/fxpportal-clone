@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FormDisclosure, FormGroup, FormSection } from "../src/components/form-section";
+import { CheckboxGroup } from "../src/components/checkbox";
+import { ChoiceGroup } from "../src/components/choice-group";
+import { FormActions, FormDisclosure, FormGroup, FormSection } from "../src/components/form-section";
 
 const field = h("input", { name: "first" });
 const render = (props: Record<string, unknown>) => renderToStaticMarkup(h(FormSection, { id: "player", title: "Player", description: "Who is joining.", ...props } as never, field));
@@ -49,6 +51,12 @@ test("a tag without collapsible shows beside a plain h2", () => {
   assert.match(html, /<h2 id="player-title">Player<\/h2><span class="form-section__tag">Letter: Full<\/span>/);
 });
 
+test("collapsible without number omits form-section__number while keeping heading, toggle, tag and description", () => {
+  const html = render({ collapsible: true, tag: h("span", { className: "chip" }, "Required") });
+  assert.doesNotMatch(html, /form-section__number/);
+  assert.match(html, /<h2 id="player-title"><button type="button" class="form-section__toggle" aria-expanded="true" aria-controls="player-panel" aria-describedby="player-description">Player<\/button><\/h2><span class="form-section__tag"><span class="chip">Required<\/span><\/span>/);
+});
+
 test("FormGroup: a group named by its h3, with the aside at the end of the head; without a title it is a plain panel", () => {
   const html = renderToStaticMarkup(h(FormGroup, { title: "Lead lookup", aside: "Optional auto-fill" }, field));
   const id = html.match(/aria-labelledby="([^"]+)"/)?.[1];
@@ -64,4 +72,30 @@ test("FormDisclosure: a closed details panel with its summary and a chevron", ()
   assert.ok(!html.includes(" open"));
   assert.match(html, /<div class="form-disclosure__body"><p>Bank transfer only.<\/p><\/div><\/details>$/);
   assert.match(renderToStaticMarkup(h(FormDisclosure, { summary: "More", defaultOpen: true }, null)), /<details class="form-disclosure" open="">/);
+});
+
+test("ChoiceGroup variant=segmented adds the compact segmented pill tray class", () => {
+  const segmented = renderToStaticMarkup(h(ChoiceGroup, {
+    label: "Onboard by", name: "expiryPreset", required: true, variant: "segmented", value: "48h",
+    options: [{ value: "48h", label: "48 hours" }, { value: "72h", label: "72 hours" }],
+  }));
+  assert.match(segmented, /class="choice-field choice-field--segmented"/);
+  const plain = renderToStaticMarkup(h(ChoiceGroup, {
+    label: "Onboard by", name: "expiryPreset", options: [{ value: "48h", label: "48 hours" }],
+  }));
+  assert.doesNotMatch(plain, /choice-field--segmented/);
+});
+
+test("CheckboxGroup columns adds fixed multi-column classes (2, 3, 4) and omits them by default", () => {
+  const four = renderToStaticMarkup(h(CheckboxGroup, { label: "Target regions", columns: 4, value: [], onChange: () => undefined, options: [{ value: "eu", label: "Europe" }] }));
+  assert.match(four, /fxp-checkbox-group fxp-checkbox-group--cols-4/);
+  const three = renderToStaticMarkup(h(CheckboxGroup, { label: "Struggles", columns: 3, value: [], onChange: () => undefined, options: [{ value: "a", label: "No video" }] }));
+  assert.match(three, /fxp-checkbox-group fxp-checkbox-group--cols-3/);
+  const auto = renderToStaticMarkup(h(CheckboxGroup, { label: "Regions", value: [], onChange: () => undefined, options: [{ value: "eu", label: "Europe" }] }));
+  assert.doesNotMatch(auto, /fxp-checkbox-group--cols-/);
+});
+
+test("FormActions divided and aside render a top-bordered split footer row", () => {
+  const html = renderToStaticMarkup(h(FormActions, { align: "start", divided: true, submitLabel: "Save registration", aside: h("span", null, "Clear form") }));
+  assert.match(html, /^<div class="form-actions form-actions--start form-actions--divided form-actions--split"><div class="form-actions__primary"><button[^>]*type="submit"[^>]*>Save registration<\/button><\/div><div class="form-actions__aside"><span>Clear form<\/span><\/div><\/div>$/);
 });

@@ -75,9 +75,11 @@ export const Buttons: Story = {
   render: () => {
     function Demo() {
       const [choice, setChoice] = useState("monthly");
+      const [preset, setPreset] = useState("48h");
       return (
         <div className="story-stack">
           <ChoiceGroup name="billing" label="Billing" options={[{ value: "monthly", label: "Monthly" }, { value: "yearly", label: "Yearly" }, { value: "custom", label: "Custom", disabled: true }]} value={choice} onChange={setChoice} />
+          <ChoiceGroup name="onboard-by" label="Onboard by" required variant="segmented" options={[{ value: "48h", label: "48 hours" }, { value: "72h", label: "72 hours" }, { value: "7d", label: "7 days" }, { value: "custom", label: "Custom date" }]} value={preset} onChange={setPreset} helper="Compact segmented pill tray." />
           <RadioGroup name="plan" options={[{ value: "basic", label: "Basic" }, { value: "pro", label: "Pro" }]} value={choice === "monthly" ? "basic" : "pro"} onChange={() => undefined} />
         </div>
       );
