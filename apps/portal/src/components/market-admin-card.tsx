@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, Card, FormField, Item, Select, StatusBadge, TextareaField } from "@fxp/design-system";
+import { Alert, Button, Card, FieldGrid, FormField, Item, Select, StatusBadge, TextareaField } from "@fxp/design-system";
 import { FEEDBACK_ACTIONS, FEEDBACK_ACTION_LABEL, FEEDBACK_KINDS, FEEDBACK_KIND_LABEL, FEEDBACK_MAX } from "@/lib/market";
 import type { FeedbackRow, MarketChange, MarketRow } from "@/lib/market";
 import { COUNTRIES } from "@/lib/payment-plan";
@@ -34,11 +34,12 @@ function useChange(contactId: string) {
 
 const countryOptions = [{ value: "", label: "Choose a country" }, ...COUNTRIES];
 function MarketFields({ country, tier, setCountry, setTier, disabled }: { country: string; tier: string; setCountry: (value: string) => void; setTier: (value: string) => void; disabled: boolean }) {
+  // Player Detail Stitch mockup (portal 0.118.0): country and level tier side by side.
   return (
-    <>
+    <FieldGrid>
       <FormField label="Country"><Select value={country} disabled={disabled} onChange={event => setCountry(event.target.value)}>{countryOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></FormField>
       <FormField label="Level tier"><Select value={tier} disabled={disabled} onChange={event => setTier(event.target.value)}><option value="">Choose the level tier</option>{LEVEL_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></FormField>
-    </>
+    </FieldGrid>
   );
 }
 
@@ -82,7 +83,7 @@ export function MarketAdminCard({ contactId, market }: { contactId: string; mark
         onClick={async () => { if (await change.send("add-market", { op: "add_market", country, levelTier: tier as never }, "Market added.")) { setCountry(""); setTier(""); } }}>Add market</Button></div>
       {change.noticeAt("add-market")}
 
-      <h3>Club feedback</h3>
+      <h3 className="admin-subgroup">Club feedback</h3>
       {market.feedback.length ? market.feedback.map(row => (
         <div key={row.id} className="fxp-stack">
           <Item variant="outline" icon="messages" title={row.body}
@@ -96,13 +97,15 @@ export function MarketAdminCard({ contactId, market }: { contactId: string; mark
         </div>
       )) : <p>No club feedback yet.</p>}
       <FormField label="Feedback" help="Curated words only: no club name, contact or salary."><TextareaField value={body} maxLength={FEEDBACK_MAX} rows={3} disabled={!!change.busy} onChange={event => setBody(event.target.value)} /></FormField>
-      <FormField label="Topic"><Select value={kind} disabled={!!change.busy} onChange={event => setKind(event.target.value)}><option value="">Choose a topic</option>{FEEDBACK_KINDS.map(item => <option key={item} value={item}>{FEEDBACK_KIND_LABEL[item]}</option>)}</Select></FormField>
-      <FormField label="Action for the player"><Select value={action} disabled={!!change.busy} onChange={event => setAction(event.target.value)}><option value="">No action</option>{FEEDBACK_ACTIONS.map(item => <option key={item} value={item}>{FEEDBACK_ACTION_LABEL[item]}</option>)}</Select></FormField>
+      <FieldGrid>
+        <FormField label="Topic"><Select value={kind} disabled={!!change.busy} onChange={event => setKind(event.target.value)}><option value="">Choose a topic</option>{FEEDBACK_KINDS.map(item => <option key={item} value={item}>{FEEDBACK_KIND_LABEL[item]}</option>)}</Select></FormField>
+        <FormField label="Action for the player"><Select value={action} disabled={!!change.busy} onChange={event => setAction(event.target.value)}><option value="">No action</option>{FEEDBACK_ACTIONS.map(item => <option key={item} value={item}>{FEEDBACK_ACTION_LABEL[item]}</option>)}</Select></FormField>
+      </FieldGrid>
       <div><Button type="button" loading={change.busy === "add-feedback"} disabled={!!change.busy || !body.trim() || !kind}
         onClick={async () => { if (await change.send("add-feedback", { op: "add_feedback", body, kind: kind as never, action: (action || null) as never }, "Feedback added. The player is notified.")) { setBody(""); setKind(""); setAction(""); } }}>Add feedback</Button></div>
       {change.noticeAt("add-feedback")}
 
-      <h3>Extra clips</h3>
+      <h3 className="admin-subgroup">Extra clips</h3>
       {market.clips.length ? market.clips.map(clip => (
         <div key={clip.id} className="fxp-stack">
           <Item variant="outline" icon="video-camera" title={<a href={clip.url} target="_blank" rel="noreferrer">{clip.title || "Extra clip"}</a>} description={`${clip.timestamps ? `${clip.timestamps} · ` : ""}Sent ${playerDate(clip.createdAt)}`}

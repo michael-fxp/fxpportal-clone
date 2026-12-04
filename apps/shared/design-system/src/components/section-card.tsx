@@ -10,13 +10,16 @@ import { cx } from "./utils";
  * Radix gives the keyboard (Enter and Space toggle, the arrow keys move between the headers), `aria-expanded`, `aria-controls` and the panel's `role="region"` labelled by its header.
  * Several cards can be open at once. Pass `value` and `onValueChange` to hold the open cards above the component (so they stay open or closed while the page around them changes),
  * or `defaultValue` to let the group hold them. A closed card's body is not rendered, so nothing in it can take focus.
+ * `variant="joined"` (the Player Detail Stitch mockup) draws the sections as rows of one card, split by hairlines, with a larger title and the summary chip right after it.
  */
-export function SectionCards({ value, defaultValue, onValueChange, className, children }: {
+export function SectionCards({ value, defaultValue, onValueChange, variant = "cards", className, children }: {
   /** The open cards' `value`s, when the parent holds them. */
-  value?: string[]; defaultValue?: string[]; onValueChange?: (value: string[]) => void; className?: string; children: ReactNode;
+  value?: string[]; defaultValue?: string[]; onValueChange?: (value: string[]) => void;
+  /** `cards`: one card per section. `joined`: the sections are rows of one card. */
+  variant?: "cards" | "joined"; className?: string; children: ReactNode;
 }) {
   const controlled = value !== undefined ? { value, onValueChange } : { defaultValue, onValueChange };
-  return <Primitive.Accordion type="multiple" className={cx("ds-section-cards", className)} {...controlled}>{children}</Primitive.Accordion>;
+  return <Primitive.Accordion type="multiple" className={cx("ds-section-cards", variant === "joined" && "ds-section-cards--joined", className)} {...controlled}>{children}</Primitive.Accordion>;
 }
 
 /**

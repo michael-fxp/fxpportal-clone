@@ -19,14 +19,15 @@ type Tab = { label: string; value: string; disabled?: boolean; hint?: string;
 
 /**
  * Pill tabs with roving tabindex and arrow, Home and End key navigation. `variant="underline"` is the flat strip of a detail page (plan 0068):
- * the chosen tab is underlined in gold and the strip scrolls sideways when the tabs do not fit.
+ * the chosen tab is underlined in gold and the strip scrolls sideways when the tabs do not fit. `variant="folder"` (the Player Detail Stitch mockup) is a pill strip in a tab-shaped box
+ * that joins the card under it (give that card no top-left corner); it also scrolls sideways when the tabs do not fit.
  */
-export function Tabs({ tabs, active, onChange, children, id = "fxp-tabs", panelId, label = "Sections", variant = "pill" }: { tabs?: Tab[]; active?: string; onChange?: (value: string) => void; children?: ReactNode; id?: string; panelId?: string; label?: string; variant?: "pill" | "underline" }) {
+export function Tabs({ tabs, active, onChange, children, id = "fxp-tabs", panelId, label = "Sections", variant = "pill" }: { tabs?: Tab[]; active?: string; onChange?: (value: string) => void; children?: ReactNode; id?: string; panelId?: string; label?: string; variant?: "pill" | "underline" | "folder" }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   if (!tabs) return <nav className="fxp-row" aria-label={label}>{children}</nav>;
   const selected = Math.max(0, tabs.findIndex(tab => tab.value === active));
   return (
-    <div className={variant === "underline" ? "tabs tabs--underline" : "tabs"} role="tablist" aria-label={label}>
+    <div className={variant === "underline" ? "tabs tabs--underline" : variant === "folder" ? "tabs tabs--folder" : "tabs"} role="tablist" aria-label={label}>
       {tabs.map((tab, index) => (
         <button key={tab.value} ref={element => { buttons.current[index] = element; }} className="tab" type="button" id={`${id}-tab-${tab.value}`} role="tab"
           tabIndex={index === selected ? 0 : -1} aria-selected={index === selected} aria-controls={panelId} disabled={tab.disabled} title={tab.disabled ? tab.hint : undefined}

@@ -84,3 +84,42 @@
 /* EmbeddedFrame (plan 0075): another site's page inside ours. Tall enough for a form; the page scrolls inside it. */
 .ds-embedded-frame{display:block;width:100%;height:min(80vh,960px);min-height:min(520px,70vh);border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .ds-panel-tabs{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6);min-width:0}.ds-panel-tabs__panel{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6);min-width:0}.ds-panel-tabs__panel[hidden]{display:none}
+
+/* DetailHeader `variant="card"` (Player Detail Stitch mockup): a surface card, not the dark band. Ringed 48px avatar, the badges beside the title,
+   separate outlined actions that wrap (never stretched on a phone), and the footer (the progress steps) under a hairline. */
+.ds-detail-header--card{gap:0;padding:var(--space-5) var(--space-5) 0;border-color:var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
+.ds-detail-header--card .ds-detail-header__body{gap:var(--space-3)}
+.ds-detail-header--card .ds-detail-header__avatar.ds-avatar{width:48px;height:48px;font-size:16px;box-shadow:0 0 0 2px var(--accent)}
+.ds-detail-header--card .ds-detail-header__identity{gap:2px}
+.ds-detail-header__title-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-2);min-width:0}
+.ds-detail-header--card .ds-detail-header__title{margin:0;color:var(--ink);font-size:24px;letter-spacing:-.3px}
+.ds-detail-header--card .ds-detail-header__badges{margin:0}
+.ds-detail-header--card .ds-detail-header__meta{color:var(--muted)}
+.ds-detail-header--card .ds-detail-header__part+.ds-detail-header__part::before{background:var(--line)}
+.ds-detail-header--card .ds-detail-header__actions{gap:var(--space-2)}
+.ds-detail-header--card .ds-detail-header__actions .btn-secondary{border-color:var(--line);background:transparent;color:var(--ink)}
+.ds-detail-header--card .ds-detail-header__actions .btn-secondary:hover:not(:disabled){background:var(--surface-subtle)}
+.ds-detail-header--card .ds-detail-header__note{color:var(--muted)}
+.ds-detail-header__footer{min-width:0;margin:var(--space-5) calc(-1 * var(--space-5)) 0;padding:var(--space-4) var(--space-5);border-top:1px solid var(--line)}
+@media(max-width:760px){
+  .ds-detail-header--card{padding:var(--space-4) var(--space-4) 0}
+  .ds-detail-header--card .ds-detail-header__body{flex-direction:row;flex-wrap:wrap;align-items:flex-start}
+  .ds-detail-header--card .ds-detail-header__identity{flex:1 1 calc(100% - 64px)}
+  .ds-detail-header--card .ds-detail-header__avatar.ds-avatar{width:48px;height:48px;font-size:16px}
+  .ds-detail-header--card .ds-detail-header__title{font-size:22px}
+  .ds-detail-header--card .ds-detail-header__side{box-sizing:border-box;max-width:100%;padding-left:60px}
+  .ds-detail-header--card .ds-detail-header__actions{flex-wrap:wrap;justify-content:flex-start}
+  .ds-detail-header--card .ds-detail-header__actions>*{flex:0 1 auto;min-width:0}
+  .ds-detail-header--card .ds-detail-header__actions .ds-tooltip-wrap>.btn{width:auto}
+  .ds-detail-header__footer{margin:var(--space-4) calc(-1 * var(--space-4)) 0;padding:var(--space-3) var(--space-4)}
+}
+
+/* Tabs `variant="folder"` (Player Detail Stitch mockup): pill tabs in a tab-shaped box that sits on the card under it. The box covers that card's top edge
+   under itself (one pixel overlap), so the two read as one shape. It scrolls sideways when the tabs do not fit. */
+.tabs.tabs--folder{position:relative;z-index:1;display:flex;flex-wrap:nowrap;gap:2px;width:fit-content;max-width:100%;margin-bottom:-1px;padding:6px 6px 7px;overflow-x:auto;border:1px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0;background:var(--surface);box-shadow:none;scrollbar-width:none}
+.tabs.tabs--folder::-webkit-scrollbar{display:none}
+.tabs.tabs--folder .tab{flex:none;min-height:36px;padding:0 14px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap;box-shadow:none}
+.tabs.tabs--folder .tab[aria-selected=true]{border-color:var(--line);background:var(--surface-subtle);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgb(0 0 0 / .18)}
+.tabs.tabs--folder .tab:hover:not([aria-selected=true]):not(:disabled){color:var(--ink)}
+.tabs.tabs--folder .tab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+[data-theme=dark] .tabs.tabs--folder{background:var(--surface);border-color:var(--line)}

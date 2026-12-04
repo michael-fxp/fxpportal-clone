@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, Card, DataTable, DatePicker, EmptyState, FormField, Input, StatusBadge } from "@fxp/design-system";
+import { Alert, Button, Card, DataTable, DatePicker, EmptyState, FieldGrid, FormField, Input, StatusBadge } from "@fxp/design-system";
 import { playerDate, playerDateTime } from "@/lib/dates";
 import { failureMessage } from "@/lib/http";
 import { CHECKIN_QUESTIONS, HOLD_REASON_MAX, OUTCOME_LABEL, STATE_LABEL, STATE_TONE } from "@/lib/checkins";
@@ -25,8 +25,10 @@ export function answersText(cycle: Pick<AdminCycle, "answers">): string {
 /**
  * Issue #265: the Check-ins card on /players/<contact id> (`checkins.manage`): the state and misses in a row, past cycles with their answers, holds (add one, end one early)
  * and the final notices sent. Each notice sits under the button that triggered it.
+ * Player Detail Stitch mockup (portal 0.118.0): `part="checkins"` is the state, cycles and final notices; `part="holds"` is the holds and the Add hold form, as its own card
+ * under Check-ins and Manager. The default shows both, as before.
  */
-export function CheckinsAdminCard({ data, today }: { data: AdminCheckins; today: string }) {
+export function CheckinsAdminCard({ data, today, part = "all" }: { data: AdminCheckins; today: string; part?: "all" | "checkins" | "holds" }) {
   const router = useRouter();
   const [form, setForm] = useState({ startsOn: today, endsOn: "", reason: "" }), [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<{ at: string; tone: "error" | "success"; text: string } | null>(null);
@@ -43,8 +45,10 @@ export function CheckinsAdminCard({ data, today }: { data: AdminCheckins; today:
   }
   const noticeAt = (at: string) => (notice?.at === at ? <Alert tone={notice.tone}>{notice.text}</Alert> : null);
   const row = data.row;
+  const checkins = part !== "holds", holds = part !== "checkins";
   return (
     <Card>
+      {checkins && <>
       <h2 className="section-title">Check-ins</h2>
       {row
         ? <p><StatusBadge tone={STATE_TONE[row.state]}>{STATE_LABEL[row.state]}</StatusBadge> <span className="muted">Misses in a row: {row.misses}. Last answer: {row.lastAnsweredAt ? playerDate(row.lastAnsweredAt) : "never"}.</span></p>
@@ -63,7 +67,9 @@ export function CheckinsAdminCard({ data, today }: { data: AdminCheckins; today:
           </tbody>
         </DataTable>
       )}
-      <h3 className="section-title">Holds</h3>
+      </>}
+      {holds && <>
+      {part === "holds" ? <h2 className="section-title">Holds</h2> : <h3 className="section-title">Holds</h3>}
       {data.holds.length === 0 ? <p className="muted">No holds.</p> : (
         <div className="fxp-stack">
           {data.holds.map(hold => (
@@ -76,13 +82,16 @@ export function CheckinsAdminCard({ data, today }: { data: AdminCheckins; today:
         </div>
       )}
       <div className="fxp-stack">
-        <FormField label="Hold from" required><DatePicker value={form.startsOn} onChange={value => setForm(current => ({ ...current, startsOn: value }))} /></FormField>
-        <FormField label="Hold to" required><DatePicker value={form.endsOn} min={form.startsOn || today} onChange={value => setForm(current => ({ ...current, endsOn: value }))} /></FormField>
-        <FormField label="Reason" required><Input value={form.reason} maxLength={HOLD_REASON_MAX} onChange={event => setForm(current => ({ ...current, reason: event.target.value }))} /></FormField>
-        <Button type="button" size="small" icon="pause" loading={busy === "add"} disabled={!!busy || !form.startsOn || !form.endsOn || !form.reason.trim()} onClick={() => void send("add", "POST", form, "Hold added.")}>Add hold</Button>
+        <FieldGrid columns={3}>
+          <FormField label="Hold from" required><DatePicker value={form.startsOn} onChange={value => setForm(current => ({ ...current, startsOn: value }))} /></FormField>
+          <FormField label="Hold to" required><DatePicker value={form.endsOn} min={form.startsOn || today} onChange={value => setForm(current => ({ ...current, endsOn: value }))} /></FormField>
+          <FormField label="Reason" required><Input value={form.reason} maxLength={HOLD_REASON_MAX} onChange={event => setForm(current => ({ ...current, reason: event.target.value }))} /></FormField>
+        </FieldGrid>
+        <div><Button type="button" size="small" icon="pause" loading={busy === "add"} disabled={!!busy || !form.startsOn || !form.endsOn || !form.reason.trim()} onClick={() => void send("add", "POST", form, "Hold added.")}>Add hold</Button></div>
         {noticeAt("add")}
       </div>
-      {data.finalNotices.length > 0 && (
+      </>}
+      {checkins && data.finalNotices.length > 0 && (
         <>
           <h3 className="section-title">Final notices</h3>
           <ul>{data.finalNotices.map(item => <li key={item.sentAt}>{playerDateTime(item.sentAt)}{item.by ? ` by ${item.by}` : ""} · email {item.emailStatus}</li>)}</ul>

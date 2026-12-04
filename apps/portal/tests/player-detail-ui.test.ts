@@ -35,23 +35,25 @@ const prePortal: PlayerDetail = {
   submission: null, closer: null, payment: null, activity: [],
   nextAction: { kind: "none", title: "No pending action", description: "Nothing needs your attention for this player." },
 };
-const html = (detail: PlayerDetail, tab: DetailTab = "overview", audience: "admin" | "player" = "admin") => renderToStaticMarkup(createElement(PlayerDetailView, { detail, now: NOW, tab, onTabChange: () => undefined, audience }));
+// Every section card open (`closedAtStart: []`), so the bodies are in the markup; the default (only Profile & Status open on the Overview) has its own test.
+const html = (detail: PlayerDetail, tab: DetailTab = "overview", audience: "admin" | "player" = "admin") => renderToStaticMarkup(createElement(PlayerDetailView, { detail, now: NOW, tab, onTabChange: () => undefined, audience, closedAtStart: [] }));
 const row = (markup: string, label: string) => markup.match(new RegExp(`<dt>${label}</dt><dd>(.*?)</dd>`))?.[1] ?? "";
 /** Issue #394: the section cards' titles, in order. */
 const titles = (markup: string) => [...markup.matchAll(/<span class="ds-section-card__title">([^<]+)<\/span>/g)].map(match => match[1].replace(/&amp;/g, "&"));
 
 test("header (plan 0088; issue #394): no back link, initials, the name as the only h1, one meta line (pathway, where the record comes from, Player ID), the list chip, Message, Edit and Sync with GHL", () => {
   const markup = html(full);
-  // The header band comes first; the breadcrumb is the way back. Issue #394: the stepper, then the tabs with no outer card (each section is a card).
-  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--actions-end".*?<\/header><section class="form-card"><ol class="progress-steps" role="list" aria-label="Player progress">.*?<\/ol><\/section><div class="player-detail__body player-detail__body--sections"><div class="tabs tabs--underline"/, "the staff page shows the player progress stepper between the header and the tabs");
+  // The header card comes first; the breadcrumb is the way back. Stitch mockup (portal 0.118.0): the stepper in one row at the header card's foot, then the folder tabs.
+  assert.match(markup, /^<div class="player-detail"><header class="ds-detail-header ds-detail-header--card ds-detail-header--actions-end".*?<div class="ds-detail-header__footer"><ol class="progress-steps progress-steps--inline" role="list" aria-label="Player progress">.*?<\/ol><\/div><\/header><div class="player-detail__body player-detail__body--sections"><div class="tabs tabs--folder"/, "the staff page shows the player progress stepper in the header card, before the tabs");
   assert.doesNotMatch(markup, /player-detail__source|Refresh from GHL/);
   assert.doesNotMatch(markup, /Back to Players|back-link|page-title|ds-detail-header__back|<h1 class="sr-only"/);
   assert.equal(markup.match(/<h1/g)?.length, 1);
   assert.match(markup, /aria-label="James T\.">JT<\/span>/);
   assert.match(markup, /<h1 [^>]*class="ds-detail-header__title">James T\.<\/h1>/);
   // Issue #394: one meta line under the name, as in the Stitch reference, then the list chip (the existing programBadge chip). Position, age and passport are in Player Information.
-  const identity = markup.match(/<div class="ds-detail-header__identity">.*?<\/div><\/div>/)?.[0] ?? "";
-  assert.match(identity, /<\/h1><p class="ds-detail-header__meta"><span class="ds-detail-header__part">1-Window Pathway · GHL contact<\/span><\/p><div class="ds-detail-header__badges"><span class="fxp-status fxp-status--success">Active<\/span><\/div>/);
+  // Stitch mockup: the list chip sits beside the name.
+  const identity = markup.match(/<div class="ds-detail-header__identity">.*?<\/p><\/div>/)?.[0] ?? "";
+  assert.match(identity, /<div class="ds-detail-header__title-row"><h1 [^>]*>James T\.<\/h1><div class="ds-detail-header__badges"><span class="fxp-status fxp-status--success">Active<\/span><\/div><\/div><p class="ds-detail-header__meta"><span class="ds-detail-header__part">1-Window Pathway · GHL contact<\/span><\/p>/);
   assert.equal(identity.match(/class="ds-detail-header__meta"/g)?.length, 1, "one meta line");
   assert.match(html({ ...full, player: { ...full.player, window: "Double" } }), />2-Window Pathway · GHL contact</);
   const portal = html({ ...full, portalOnly: true });
@@ -61,24 +63,24 @@ test("header (plan 0088; issue #394): no back link, initials, the name as the on
   assert.match(withId("00350"), />1-Window Pathway · GHL contact · Player ID 00350</);
   assert.match(withId(null), />1-Window Pathway · GHL contact · Player ID pending</, "a pending Player ID still shows on the line");
   assert.match(html(prePortal), /fxp-status--neutral">Not in a list</, "the chip shows for a player in no list");
-  // Right edge of the band: one ButtonGroup (plan 0105) with Message (coming soon), Edit, Sync with GHL, then the copy line under them.
+  // Right edge of the card (Stitch mockup): three separate outlined buttons in one labelled group, Message (coming soon), Edit, Sync with GHL, then the copy line under them.
   const side = markup.match(/<div class="ds-detail-header__side">.*?<\/p><\/div>/)?.[0] ?? "";
-  assert.match(side, /^<div class="ds-detail-header__side"><div class="ds-detail-header__actions"><div role="group" aria-label="Player actions" data-orientation="horizontal" class="ds-button-group ds-button-group--md ds-button-group--default ds-button-group--stack"><span class="ds-tooltip-wrap"><button type="button" class="ds-button-group__item" disabled=""><svg[^>]*>.*?<\/svg>Message<\/button><\/span><button type="button" class="ds-button-group__item" disabled=""><svg[^>]*>.*?<\/svg>Edit<\/button><button type="button" class="ds-button-group__item"><svg[^>]*>.*?<\/svg>Sync with GHL<\/button><\/div><\/div><p class="ds-detail-header__note">Read live from GHL<\/p><\/div>$/);
+  assert.match(side, /^<div class="ds-detail-header__side"><div class="ds-detail-header__actions"><div role="group" aria-label="Player actions" class="player-detail__actions"><span class="ds-tooltip-wrap"><button class="btn btn-secondary btn-sm" disabled="" type="button"><svg[^>]*>.*?<\/svg>Message<\/button><\/span><button class="btn btn-secondary btn-sm" disabled="" type="button"><svg[^>]*>.*?<\/svg>Edit<\/button><button class="btn btn-secondary btn-sm" type="button"><svg[^>]*>.*?<\/svg>Sync with GHL<\/button><\/div><\/div><p class="ds-detail-header__note">Read live from GHL<\/p><\/div>$/);
   // With a copy, the time; with an edit form, the pencil is enabled.
   const copied = html({ ...full, copiedAt: "2026-09-13T02:30:00.000Z", edit: { fields: [] } });
   assert.match(copied, /<p class="ds-detail-header__note">Copied from GHL <time dateTime="2026-09-13T02:30:00.000Z">[^<]+<\/time><\/p>/);
-  assert.match(copied, /<button type="button" class="ds-button-group__item"><svg[^>]*>.*?<\/svg>Edit<\/button>/);
+  assert.match(copied, /<button class="btn btn-secondary btn-sm" type="button"><svg[^>]*>.*?<\/svg>Edit<\/button>/);
   // A player's own Home has none of it.
   assert.doesNotMatch(html(full, "overview", "player"), /ds-detail-header__side|Sync with GHL|Edit player|Copied from GHL|GHL contact/);
 });
 
-test("seven tabs in order (GHL Details after Overview: plan 0086's Intake, renamed by issue #394), underline style, Overview selected and the panel labelled by it", () => {
+test("seven tabs in order (GHL Details after Overview: plan 0086's Intake, renamed by issue #394), folder style (Stitch mockup), Overview selected and the panel labelled by it", () => {
   const markup = html(full);
   const tabs = [...markup.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]);
   assert.deepEqual(tabs, ["Overview", "GHL Details", "Assets", "Opportunities", "Activity", "Social Media", "Payments"]);
   assert.match(markup, /id="player-tabs-tab-ghl" role="tab"/);
   assert.match(html(full, "intake" as DetailTab), /id="player-panel" role="tabpanel" aria-labelledby="player-tabs-tab-ghl"/, "issue #394: an old ?tab=intake opens GHL Details");
-  assert.match(markup, /class="tabs tabs--underline" role="tablist" aria-label="Player sections"/);
+  assert.match(markup, /class="tabs tabs--folder" role="tablist" aria-label="Player sections"/);
   assert.match(markup, /id="player-tabs-tab-overview" role="tab" tabindex="0" aria-selected="true"/);
   assert.match(markup, /id="player-panel" role="tabpanel" aria-labelledby="player-tabs-tab-overview"/);
 });
@@ -101,11 +103,12 @@ test("Overview > Player Information: the rows with real values; Current Location
 
 test("Overview > Next Action has its title and a button; Recent Activity shows the latest few with dates and relative times", () => {
   const markup = html(full);
-  assert.match(markup, /<section class="ds-next-action player-next" aria-label="Next Action"><h2 class="ds-next-action__heading">Next Action<\/h2>.*Balance outstanding.*<div class="ds-next-action__action"><button class="btn btn-primary player-next__button" type="button">View payments/);
+  // Stitch mockup: on the Overview the Next Action is the plain card inside Profile & Status.
+  assert.match(markup, /<section class="ds-next-action ds-next-action--plain player-next" aria-label="Next Action"><h2 class="ds-next-action__heading">Next Action<\/h2>.*Balance outstanding.*<div class="ds-next-action__action"><button class="btn btn-primary player-next__button" type="button">View payments/);
   assert.match(html({ ...full, nextAction: { kind: "approval", title: "Registration awaiting approval", description: "Review the registration and the payment receipt.", action: { label: "Review in Approvals", href: "/approvals/s1" } } }), /<a class="btn btn-primary player-next__button" href="\/approvals\/s1">Review in Approvals/, "a link action");
   assert.equal(markup.split("ds-timeline__item ").length - 1, RECENT_ACTIVITY);
   assert.match(markup, /<time class="ds-timeline__date" dateTime="2026-09-12T12:00:00.000Z">Sep 12, 2026<\/time><span class="ds-timeline__title">Event 1<\/span><span class="ds-timeline__time">2 days ago<\/span>/);
-  assert.match(markup, />View all<\/button>/, "more events than fit: a way to the Activity tab");
+  assert.match(markup, /<div class="player-recent__bar"><span class="player-recent__label">Latest events<\/span><button [^>]*>View all <svg/, "Latest events, with a way to the Activity tab (Stitch container card)");
   assert.equal(html(full, "activity").split("ds-timeline__item ").length - 1, 7, "the Activity tab shows all");
 });
 
@@ -118,7 +121,7 @@ test("a pre-portal player: every missing value says Not recorded (never blank or
   assert.match(markup, />1-Window Pathway · GHL contact</); assert.match(markup, />Not in a list</);
   assert.doesNotMatch(markup, /undefined|null|NaN/);
   assert.doesNotMatch(markup, /player-next__button|ds-next-action__locked/, "nothing to do, no button and no locked note");
-  assert.match(markup, /class="ds-next-action is-done player-next"/, "the grey done card");
+  assert.match(markup, /class="ds-next-action ds-next-action--plain is-done player-next"/, "the grey done card");
 });
 
 test("the other tabs: Assets links or Not recorded, Opportunities partners, Social Media coming soon, Documents gone, Payments read only or no record", () => {
@@ -265,12 +268,12 @@ test("staff Activity tab (issue #275): time as DD/MM/YYYY HH:mm in the business 
   assert.ok(!html(full, "activity", "player").includes("player-activity__head"), "a player's own Activity tab keeps the plain timeline");
 });
 
-test("issue #394: the Overview's section cards in the Stitch order, each with its summary and description; the admin cards in their sections; Next Action comes first in the markup (it stacks on top below 768px)", () => {
+test("issue #394: the Overview's section cards in the Stitch order, each with its summary and description; the admin cards in their sections; Profile & Status holds Player Information with the Next Action after it (Stitch mockup)", () => {
   const slot = (name: string) => createElement("p", { className: `slot-${name}` }, name);
-  const slots = { stage: slot("stage"), market: slot("market"), requests: slot("requests"), shortlist: slot("shortlist"), windows: slot("windows"), checkins: slot("checkins"), manager: slot("manager") };
+  const slots = { stage: slot("stage"), market: slot("market"), requests: slot("requests"), shortlist: slot("shortlist"), windows: slot("windows"), checkins: slot("checkins"), manager: slot("manager"), holds: slot("holds") };
   const summaries = { stage: "Stage 1 of 5: Profile not live", requests: "Requests open", holds: "No holds" };
-  const markup = renderToStaticMarkup(createElement(PlayerDetailView, { detail: full, now: NOW, tab: "overview", onTabChange: () => undefined, slots, summaries }));
-  assert.deepEqual(titles(markup), ["Profile & Status", "Player Information", "Market & Opportunities", "Management & Operations", "Recent Activity"]);
+  const markup = renderToStaticMarkup(createElement(PlayerDetailView, { detail: full, now: NOW, tab: "overview", onTabChange: () => undefined, slots, summaries, closedAtStart: [] }));
+  assert.deepEqual(titles(markup), ["Profile & Status", "Market & Opportunities", "Management & Operations", "Recent Activity"]);
   const summary = (title: string) => markup.match(new RegExp(`${title.replace("&", "&amp;")}</span><span class="ds-section-card__summary">([^<]+)<`))?.[1];
   assert.equal(summary("Profile & Status"), "Stage 1 of 5: Profile not live");
   assert.equal(summary("Market & Opportunities"), "Requests open");
@@ -279,12 +282,18 @@ test("issue #394: the Overview's section cards in the Stitch order, each with it
   assert.match(markup, /Check-ins, profile holds, and assigned player manager\./); assert.match(markup, /Latest portal, WhatsApp, and onboarding events\./);
   // Each slot sits in its own section, in the reference's order.
   const section = (title: string) => markup.split(`<span class="ds-section-card__title">${title.replace("&", "&amp;")}</span>`)[1]?.split('class="ds-section-card"')[0] ?? "";
-  assert.match(section("Profile & Status"), /slot-stage/);
+  assert.match(section("Profile & Status"), /<h3 id="player-info-title" class="player-profile__title">Player Information<\/h3><dl class="player-info player-info--grid">.*<div class="player-profile__next"><section class="ds-next-action ds-next-action--plain.*slot-stage/);
   assert.match(section("Market & Opportunities"), /slot-market.*slot-requests.*slot-shortlist.*slot-windows/);
-  assert.match(section("Management & Operations"), /slot-checkins.*slot-manager/);
-  assert.doesNotMatch(section("Player Information"), /slot-/);
-  assert.ok(markup.indexOf("ds-next-action") < markup.indexOf("ds-section-cards"), "Next Action first, so it is on top when the columns stack");
-  assert.equal(markup.match(/aria-expanded="true"/g)?.length, 5, "every section card starts open");
+  // Stitch container card: Check-ins and Manager side by side, Holds under them.
+  assert.match(section("Management & Operations"), /<div class="player-ops"><div class="player-section__card"><p class="slot-checkins">.*slot-manager.*<\/div><\/div><div class="player-section__card"><p class="slot-holds">/);
+  assert.match(markup, /class="ds-section-cards ds-section-cards--joined"/, "the sections are rows of one card");
+  assert.doesNotMatch(markup, /player-layout__aside/, "no Next Action column beside the Overview's sections");
+  assert.equal(markup.match(/aria-expanded="true"/g)?.length, 4, "every section card open when asked");
+  // The default (Stitch container card): only Profile & Status starts open on the Overview; the closed cards keep their header and description.
+  const start = renderToStaticMarkup(createElement(PlayerDetailView, { detail: full, now: NOW, tab: "overview", onTabChange: () => undefined, slots, summaries }));
+  assert.deepEqual([...start.matchAll(/aria-expanded="(true|false)"/g)].map(match => match[1]), ["true", "false", "false", "false"]);
+  assert.doesNotMatch(start, /slot-market|slot-checkins|ds-timeline__item/, "a closed card renders no body");
+  assert.match(start, /Latest portal, WhatsApp, and onboarding events\./);
   // No slots (no portal account, or a card the user may not see): the sections say so instead of standing empty.
   const bare = html(prePortal);
   assert.match(bare, /This player has no portal account yet, so there is no stage\./);
@@ -303,7 +312,7 @@ test("issue #394: every other tab is section cards beside the same Next Action c
   assert.match(html(full, "activity"), /player-activity__head--filter/, "the type filter, with the section card as the title");
   assert.deepEqual(sections("social"), ["Social Media"]);
   assert.deepEqual(sections("payments"), ["Payments", "Player Information"]);
-  for (const tab of ["overview", "ghl", "assets", "opportunities", "activity", "social", "payments"] as const) {
+  for (const tab of ["ghl", "assets", "opportunities", "activity", "social", "payments"] as const) {
     const markup = html(full, tab);
     assert.equal(markup.match(/class="ds-next-action[ "]/g)?.length, 1, `${tab}: the Next Action card`);
     assert.match(markup, /class="player-detail__panel player-layout"><div class="player-layout__aside"><section class="ds-next-action/, tab);

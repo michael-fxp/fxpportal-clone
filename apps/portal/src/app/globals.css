@@ -183,6 +183,22 @@
 .player-next__button.btn{width:100%}
 /* Issue #394 (Stitch layout, staff): the tabs, then the section cards on the left and the Next Action card on the right; below 768px one column with Next Action first (it comes first in the markup). */
 .player-detail__body--sections{display:grid;gap:var(--space-4);min-width:0}
+/* Player Detail Stitch mockup (portal 0.118.0): the folder tabs sit on the joined section card (no gap, no top-left corner under the tab); the header's actions are separate
+   outlined buttons; Profile & Status puts Player Information (two columns, label over value) beside the plain Next Action card. Below 768px the columns stack, Next Action after. */
+.player-detail__body--sections{gap:0}
+.player-detail__body--sections .ds-section-cards--joined{border-top-left-radius:0}
+.player-detail__actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.player-profile{display:grid;gap:var(--space-5);min-width:0}
+.player-profile__info,.player-profile__next{min-width:0}
+.player-profile+.player-section__card,.player-profile+.player-section__empty{padding-top:var(--space-5);border-top:1px solid var(--line)}
+.player-profile__title{margin:0 0 var(--space-4);color:var(--ink);font-size:17px;font-weight:600}
+.player-info.player-info--grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4) var(--space-5)}
+.player-info.player-info--grid>div{grid-template-columns:minmax(0,1fr);gap:var(--space-1);align-items:start}
+.player-info.player-info--grid dt{color:var(--text-secondary);font-size:13px;font-weight:500}
+.player-info.player-info--grid dd{font-weight:400}
+@media(min-width:1024px){.player-profile{grid-template-columns:minmax(0,1fr) minmax(280px,0.8fr);align-items:start}}
+@media(max-width:560px){.player-info.player-info--grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:767px){.player-detail__body--sections .player-layout__aside{order:2}}
 .player-layout{display:grid;gap:var(--space-4);min-width:0}
 .player-layout__main,.player-layout__aside{min-width:0}
 @media(min-width:768px){.player-layout{grid-template-columns:minmax(0,1fr) minmax(240px,320px);align-items:start;gap:var(--space-5)}.player-layout__aside{grid-column:2;grid-row:1;position:sticky;top:var(--space-4)}.player-layout__main{grid-column:1;grid-row:1}}
@@ -192,6 +208,14 @@
 .player-section__card+.player-section__card{padding-top:var(--space-4);border-top:1px solid var(--line)}
 .player-section__card .section-title{font-size:15px}
 .player-section__empty{margin:0}
+/* Stitch container card (portal 0.118.0): Check-ins and Manager side by side from 768px with Holds under a hairline; the Market card's sub-groups split by hairlines;
+   Recent Activity's "Latest events" line with View all on the right. */
+.player-ops{display:grid;gap:var(--space-5);min-width:0}
+@media(min-width:768px){.player-ops{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.player-ops>.player-section__card+.player-section__card{padding-top:0;border-top:0}}
+.player-ops+.player-section__card{padding-top:var(--space-5);border-top:1px solid var(--line)}
+.player-section__card .admin-subgroup{margin-top:var(--space-2);padding-top:var(--space-5);border-top:1px solid var(--line)}
+.player-recent__bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:36px}
+.player-recent__label{color:var(--text-secondary);font-size:13px;font-weight:500}
 .player-activity__head--filter{justify-content:flex-end}
 .player-flag{font-size:16px;line-height:1}
 .player-link{display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-weight:600;text-decoration:none}.player-link:hover{text-decoration:underline}

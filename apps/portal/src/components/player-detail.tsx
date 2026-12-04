@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Alert, Avatar, Button, ButtonGroup, ClubCard, ButtonGroupItem, buttonClass, Card, DetailHeader, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, NextActionCard, Pagination, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { Alert, Avatar, Button, ClubCard, buttonClass, Card, DetailHeader, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, NextActionCard, Pagination, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
@@ -66,7 +66,7 @@ export function ActivityLog({ events, now, zone = "Asia/Manila", contactId, titl
 
 /** A disabled header button with a tooltip saying why (plans 0068 and 0088; issue #266: Message needs the player's portal account). */
 function Soon({ label, icon, why = "Coming soon" }: { label: string; icon: "paper-plane"; why?: string }) {
-  return <Tooltip content={why}><ButtonGroupItem disabled icon={icon}>{label}</ButtonGroupItem></Tooltip>;
+  return <Tooltip content={why}><Button type="button" variant="secondary" size="small" disabled icon={icon}>{label}</Button></Tooltip>;
 }
 
 /**
@@ -81,12 +81,15 @@ function Soon({ label, icon, why = "Coming soon" }: { label: string; icon: "pape
  * Issue #394 (the Stitch layout, admins): one meta line under the name (pathway, where the record comes from, the Player ID) with the list chip under it; then on every tab the section cards
  * on the left and the Next Action card on the right (stacked below 768px, Next Action first). The open or closed cards are held here, above the tab panel, so they stay as they were
  * across tab changes. `slots` are the admin cards the server built (each only when its `can()` passes); `summaries` their section cards' status; `locked` adds the Next Action's locked note.
+ * The Player Detail Stitch mockup (portal 0.118.0): the header is a surface card with the list chip beside the name, three separate outlined actions and the progress steps in a row
+ * at its foot; the tabs are a folder tab on one card whose rows are the sections. On the Overview, Profile & Status holds Player Information (two columns) with the Next Action
+ * card beside it; the other tabs keep the Next Action beside their sections.
  */
-export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true, messagesHref, zone, playerId, slots = {}, summaries = {}, locked = false }: { detail: Detail; now: number; tab: DetailTab; /** Issue #297: "00350", null (pending) or missing (the Shortlist is off: nothing shown). */ playerId?: string | null; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #266: the player's thread for the team; null or missing: no portal account. */ messagesHref?: string | null; /** Issue #232: false on Me, where the club card above leads; true shows the card's face (#384). The age, pathway and list line stays. */ identity?: boolean; /** BUSINESS_TIME_ZONE, for the Activity tab's times (issue #275). */ zone?: string; /** Issue #394: the admin cards for the section cards, built on the server. */ slots?: PlayerSlots; summaries?: PlayerSummaries; /** Issue #394: the Next Action's locked note. */ locked?: boolean }) {
+export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true, messagesHref, zone, playerId, slots = {}, summaries = {}, locked = false, closedAtStart = OVERVIEW_CLOSED }: { detail: Detail; now: number; tab: DetailTab; /** Issue #297: "00350", null (pending) or missing (the Shortlist is off: nothing shown). */ playerId?: string | null; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #266: the player's thread for the team; null or missing: no portal account. */ messagesHref?: string | null; /** Issue #232: false on Me, where the club card above leads; true shows the card's face (#384). The age, pathway and list line stays. */ identity?: boolean; /** BUSINESS_TIME_ZONE, for the Activity tab's times (issue #275). */ zone?: string; /** Issue #394: the admin cards for the section cards, built on the server. */ slots?: PlayerSlots; summaries?: PlayerSummaries; /** Issue #394: the Next Action's locked note. */ locked?: boolean; /** The section cards closed at first (the Stitch container card: the Overview's cards after Profile & Status). */ closedAtStart?: readonly string[] }) {
   const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
   const [editing, setEditing] = useState(editingAtStart), [notice, setNotice] = useState<Notice>(null), [syncing, setSyncing] = useState(false);
-  // Issue #394: the section cards a user closed, on any tab (every card starts open).
-  const [closed, setClosed] = useState<readonly string[]>([]);
+  // Issue #394: the section cards a user closed, on any tab. Stitch container card (portal 0.118.0): on the Overview only Profile & Status starts open; every other card starts open.
+  const [closed, setClosed] = useState<readonly string[]>(closedAtStart);
   async function sync() {
     setSyncing(true); setNotice(null);
     try {
@@ -119,13 +122,15 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         avatar={avatarSeed ? { name: player.name, seed: avatarSeed, art: "player" } : undefined}
         meta={[<DetailHeaderMeta key="meta">{metaLine}</DetailHeaderMeta>]}
         badges={badge ? <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge> : undefined}
+        variant="card"
         actionsEnd={admin}
-        actions={admin ? <ButtonGroup label="Player actions" stack>
-          {messagesHref ? <ButtonGroupItem icon="paper-plane" onClick={() => window.location.assign(messagesHref)}>Message</ButtonGroupItem> : <Soon label="Message" icon="paper-plane" why="The player has no portal account yet" />}
-          <ButtonGroupItem icon="edit" disabled={!detail.edit} onClick={() => setEditing(true)}>Edit</ButtonGroupItem>
-          <ButtonGroupItem icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</ButtonGroupItem>
-        </ButtonGroup> : undefined}
+        actions={admin ? <div role="group" aria-label="Player actions" className="player-detail__actions">
+          {messagesHref ? <Button type="button" variant="secondary" size="small" icon="paper-plane" onClick={() => window.location.assign(messagesHref)}>Message</Button> : <Soon label="Message" icon="paper-plane" why="The player has no portal account yet" />}
+          <Button type="button" variant="secondary" size="small" icon="edit" disabled={!detail.edit} onClick={() => setEditing(true)}>Edit</Button>
+          <Button type="button" variant="secondary" size="small" icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</Button>
+        </div> : undefined}
         actionsNote={admin && !detail.portalOnly ? <GhlCopied copiedAt={detail.copiedAt ?? null} /> : undefined}
+        footer={<OnboardingSteps bare progress={journeyProgress({ status: detail.registration?.status ?? null, link: detail.registration?.linkState ?? null, cv: detail.cv?.status ?? null, video: detail.video?.status ?? null, ghlVideo: !!player.videoUrl })} />}
       />}
       {/* Alerts go below the button that caused them: the sync and save results sit right under the header band. */}
       {admin && notice && <div className="player-detail__notice"><Alert tone={notice.tone}>{notice.text}</Alert></div>}
@@ -133,17 +138,22 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         <PlayerEditModal playerName={player.name} contactId={player.id} form={detail.edit} guardian={detail.guardian} onClose={() => setEditing(false)}
           onSaved={fields => { setEditing(false); setNotice({ tone: "success", text: `Saved: ${fields.join(", ")}.` }); onRefreshed?.(); }} />
       )}
-      {admin && <OnboardingSteps progress={journeyProgress({ status: detail.registration?.status ?? null, link: detail.registration?.linkState ?? null, cv: detail.cv?.status ?? null, video: detail.video?.status ?? null, ghlVideo: !!player.videoUrl })} />}
       {admin ? (
         // Issue #394: no outer card; each section is a card of its own.
         <div className="player-detail__body player-detail__body--sections">
-          <Tabs variant="underline" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value, audience))} id="player-tabs" panelId="player-panel" label="Player sections" />
-          <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel player-layout">
-            <div className="player-layout__aside"><NextAction detail={detail} locked={locked} onTabChange={onTabChange} /></div>
-            <div className="player-layout__main">
-              <AdminSections tab={tab} detail={detail} now={now} zone={zone} slots={slots} summaries={summaries} onTabChange={onTabChange} onRefreshed={onRefreshed} closed={closed} onClosedChange={setClosed} />
+          <Tabs variant="folder" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value, audience))} id="player-tabs" panelId="player-panel" label="Player sections" />
+          {tab === "overview" ? (
+            <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
+              <AdminSections tab={tab} detail={detail} now={now} zone={zone} slots={slots} summaries={summaries} onTabChange={onTabChange} onRefreshed={onRefreshed} closed={closed} onClosedChange={setClosed} next={<NextAction detail={detail} locked={locked} onTabChange={onTabChange} plain />} />
             </div>
-          </div>
+          ) : (
+            <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel player-layout">
+              <div className="player-layout__aside"><NextAction detail={detail} locked={locked} onTabChange={onTabChange} /></div>
+              <div className="player-layout__main">
+                <AdminSections tab={tab} detail={detail} now={now} zone={zone} slots={slots} summaries={summaries} onTabChange={onTabChange} onRefreshed={onRefreshed} closed={closed} onClosedChange={setClosed} />
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <Card className="player-detail__body">
@@ -169,7 +179,7 @@ function GhlCopied({ copiedAt }: { copiedAt: string | null }) {
 }
 
 /** The player's details, on the Overview and beside the receipt on Payments. Issue #394: `titled={false}` inside a section card, whose header is the title. */
-function PlayerInformation({ detail, audience, titled = true }: { detail: Detail; audience: DetailAudience; titled?: boolean }) {
+function PlayerInformation({ detail, audience, titled = true, grid = false }: { detail: Detail; audience: DetailAudience; titled?: boolean; /** The Stitch mockup's two columns, label over value, in Profile & Status. */ grid?: boolean }) {
   const { player, closer, payment, guardian } = detail;
   const rows: [string, ReactNode][] = [
     ["Date of Birth", orMissing(birthLabel(player.dateOfBirth, player.age, audience === "player"))],
@@ -186,7 +196,7 @@ function PlayerInformation({ detail, audience, titled = true }: { detail: Detail
     // Plan 0091: the player has no Assets tab, so its two link rows end the player's own Player Information.
     ...(audience === "player" ? assetLinks(detail, false).map(([label, url, open]) => [label, linkOrMissing(url, open)] as [string, ReactNode]) : []),
   ];
-  const list = <dl className="player-info">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+  const list = <dl className={grid ? "player-info player-info--grid" : "player-info"}>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
   if (!titled) return list;
   return (
     <section className="player-overview__info" aria-labelledby="player-info-title">
@@ -213,13 +223,15 @@ function Overview({ detail, now, onTabChange }: { detail: Detail; now: number; o
 }
 
 /** Issue #394: the staff Next Action card, on every tab: `nextActionFor`'s task with its link or tab button, and the locked note while the player's work is not open yet. */
-function NextAction({ detail, locked, onTabChange }: { detail: Detail; locked: boolean; onTabChange: (tab: DetailTab) => void }) {
+function NextAction({ detail, locked, onTabChange, plain = false }: { detail: Detail; locked: boolean; onTabChange: (tab: DetailTab) => void; /** Inside Profile & Status on the Overview (the Stitch mockup): the neutral card. */ plain?: boolean }) {
   const { nextAction } = detail, action = nextAction.action;
   const button = action?.href ? <Link className={buttonClass({ className: "player-next__button" })} href={action.href}>{action.label} <Icon name="arrow-right" size={18} /></Link>
     : action?.tab ? <Button type="button" className="player-next__button" onClick={() => onTabChange(action.tab!)}>{action.label} <Icon name="arrow-right" size={18} /></Button> : undefined;
-  return <NextActionCard className="player-next" done={nextAction.kind === "none"} title={nextAction.title} description={nextAction.description} action={button} locked={locked ? NEXT_ACTION_LOCKED : undefined} />;
+  return <NextActionCard className="player-next" variant={plain ? "plain" : "gold"} done={nextAction.kind === "none"} title={nextAction.title} description={nextAction.description} action={button} locked={locked ? NEXT_ACTION_LOCKED : undefined} />;
 }
 
+/** The Overview cards that start closed (the Stitch container card): Market & Opportunities, Management & Operations and Recent Activity. */
+const OVERVIEW_CLOSED: readonly string[] = ["market", "management", "recent"];
 type Section = { value: string; title: string; summary?: string; description: string; body: ReactNode };
 const entries = (count: number) => (count === 1 ? "1 entry" : `${count} entries`);
 const none = (text: string) => <p className="muted player-section__empty">{text}</p>;
@@ -230,21 +242,40 @@ const cardsOr = (cards: ReactNode[], empty: string) => (cards.some(Boolean) ? <>
  * Issue #394: the section cards of one staff tab, with the same data and actions the tab had before. Each card's `value` is its key in `closed`, so a card that shows on two tabs
  * (Player Information on Overview and Payments) is open or closed on both.
  */
-function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, onRefreshed, closed, onClosedChange }: {
+function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, onRefreshed, closed, onClosedChange, next }: {
   tab: DetailTab; detail: Detail; now: number; zone?: string; slots: PlayerSlots; summaries: PlayerSummaries; onTabChange: (tab: DetailTab) => void; onRefreshed?: () => void;
   closed: readonly string[]; onClosedChange: (closed: readonly string[]) => void;
+  /** The Overview's Next Action card, placed in Profile & Status beside Player Information (the Stitch mockup). */
+  next?: ReactNode;
 }) {
   const info: Section = { value: "info", title: "Player Information", description: "Details from GHL and the portal registration.", body: <PlayerInformation detail={detail} audience="admin" titled={false} /> };
   const sections: Section[] = tab === "overview" ? [
-    { value: "profile", title: "Profile & Status", summary: summaries.stage, description: "The player's stage, which the player sees on their Home.", body: slots.stage ? <div className="player-section__card">{slots.stage}</div> : none(summaries.stage ?? "This player has no portal account yet, so there is no stage.") },
-    info,
+    // The Stitch mockup: Player Information (two columns) and the Next Action side by side, then the stage card the admin sets.
+    { value: "profile", title: "Profile & Status", summary: summaries.stage, description: "The player's details and stage, which the player sees on their Home.", body: <>
+      <div className="player-profile">
+        <section className="player-profile__info" aria-labelledby="player-info-title">
+          <h3 id="player-info-title" className="player-profile__title">Player Information</h3>
+          <PlayerInformation detail={detail} audience="admin" titled={false} grid />
+        </section>
+        {next && <div className="player-profile__next">{next}</div>}
+      </div>
+      {slots.stage ? <div className="player-section__card">{slots.stage}</div> : none(summaries.stage ?? "This player has no portal account yet, so there is no stage.")}
+    </> },
     { value: "market", title: "Market & Opportunities", summary: summaries.requests, description: "What the player sees on their Market tab, their opportunity requests, Shortlist and windows.",
       body: cardsOr([slots.market, slots.requests, slots.shortlist, slots.windows].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>), "Nothing here yet: the player has no portal account.") },
     { value: "management", title: "Management & Operations", summary: summaries.holds, description: "Check-ins, profile holds, and assigned player manager.",
-      body: cardsOr([slots.checkins, slots.manager].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>), "Nothing here yet: the player has no portal account.") },
+      // The Stitch container card: Check-ins and Manager side by side, Holds under them.
+      body: slots.checkins || slots.manager || slots.holds ? <>
+        {(slots.checkins || slots.manager) && <div className="player-ops">{[slots.checkins, slots.manager].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>)}</div>}
+        {slots.holds && <div className="player-section__card">{slots.holds}</div>}
+      </> : none("Nothing here yet: the player has no portal account.") },
+    // The Stitch container card: a "Latest events" line with View all (the Activity tab) above the compact feed.
     { value: "recent", title: "Recent Activity", summary: entries(detail.activity.length), description: "Latest portal, WhatsApp, and onboarding events.", body: <>
+      <div className="player-recent__bar">
+        <span className="player-recent__label">Latest events</span>
+        {detail.activity.length > 0 && <Button type="button" variant="clear" size="small" onClick={() => onTabChange("activity")}>View all <Icon name="arrow-right" size={16} /></Button>}
+      </div>
       <Timeline items={timeline(detail.activity.slice(0, RECENT_ACTIVITY), now)} label="Recent activity" />
-      {detail.activity.length > RECENT_ACTIVITY && <div><Button type="button" variant="clear" size="small" onClick={() => onTabChange("activity")}>View all</Button></div>}
     </> },
   ] : tab === "ghl" ? [ghlSection(detail.intake ?? [])]
     : tab === "assets" ? [
@@ -264,7 +295,7 @@ function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, 
     ] : [];
   const keys = sections.map(section => section.value);
   return (
-    <SectionCards value={keys.filter(key => !closed.includes(key))} onValueChange={open => onClosedChange([...closed.filter(key => !keys.includes(key)), ...keys.filter(key => !open.includes(key))])}>
+    <SectionCards variant="joined" value={keys.filter(key => !closed.includes(key))} onValueChange={open => onClosedChange([...closed.filter(key => !keys.includes(key)), ...keys.filter(key => !open.includes(key))])}>
       {sections.map(section => <SectionCard key={section.value} value={section.value} title={section.title} summary={section.summary} description={section.description}>{section.body}</SectionCard>)}
     </SectionCards>
   );

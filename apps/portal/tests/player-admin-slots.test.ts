@@ -33,16 +33,16 @@ const admin: PermissionUser = { role: "admin" }, recruitment: PermissionUser = {
 
 test("an admin gets every card, each the same component the page rendered before, with the same props", () => {
   const { slots } = playerAdminSlots({ user: admin, ...data });
-  assert.deepEqual(kinds(slots), ["stage", "market", "requests", "shortlist", "checkins", "windows", "manager"]);
+  assert.deepEqual(kinds(slots), ["stage", "market", "requests", "shortlist", "checkins", "holds", "windows", "manager"]);
   const type = (node: unknown) => (node as ReactElement).type;
   assert.equal(type(slots.stage), PlayerStageCard); assert.equal(type(slots.market), MarketAdminCard); assert.equal(type(slots.requests), OpportunityRequestsAdminCard);
-  assert.equal(type(slots.shortlist), ShortlistAdminCard); assert.equal(type(slots.windows), WindowsAdminCard); assert.equal(type(slots.checkins), CheckinsAdminCard); assert.equal(type(slots.manager), PlayerManagerCard);
+  assert.equal(type(slots.shortlist), ShortlistAdminCard); assert.equal(type(slots.windows), WindowsAdminCard); assert.equal(type(slots.checkins), CheckinsAdminCard); assert.equal(type(slots.holds), CheckinsAdminCard); assert.equal(type(slots.manager), PlayerManagerCard);
   assert.equal((slots.shortlist as ReactElement<{ manage: boolean }>).props.manage, true, "admins manage the Shortlist");
 });
 
 test("staff with only players.detail get their hubs' cards only, as before: Recruitment the stage, requests, Shortlist and check-ins; Creatives the Market and Shortlist; never Windows or the Manager", () => {
   const forRecruitment = playerAdminSlots({ user: recruitment, ...data }).slots;
-  assert.deepEqual(kinds(forRecruitment), ["stage", "requests", "shortlist", "checkins"]);
+  assert.deepEqual(kinds(forRecruitment), ["stage", "requests", "shortlist", "checkins", "holds"]);
   assert.equal((forRecruitment.shortlist as ReactElement<{ manage: boolean }>).props.manage, false, "staff do not manage the Shortlist");
   assert.deepEqual(kinds(playerAdminSlots({ user: creatives, ...data }).slots), ["market", "shortlist"]);
   assert.deepEqual(kinds(playerAdminSlots({ user: { role: "closer" }, ...data }).slots), ["shortlist"], "the page refuses a closer first (players.detail); the slots add no card even so");
@@ -69,7 +69,7 @@ test("the section summaries: the stage of five (Profile not live while blocked),
 test("the page builds the cards through the slots, keeps the reduced view for players.detail, and passes the slots, summaries and locked note to PlayerDetail", () => {
   const page = readFileSync("src/app/(app)/players/[id]/page.tsx", "utf8");
   assert.match(page, /const \{ slots, summaries \} = playerAdminSlots\(\{ user, contactId,/);
-  assert.match(page, /const cards = stage && <div className="admin-grid">\{slots\.stage\}\{slots\.market\}\{slots\.requests\}\{slots\.shortlist\}\{slots\.checkins\}<\/div>;/);
+  assert.match(page, /const cards = stage && <div className="admin-grid">\{slots\.stage\}\{slots\.market\}\{slots\.requests\}\{slots\.shortlist\}\{slots\.checkins\}\{slots\.holds\}<\/div>;/);
   assert.match(page, /<PlayerDetail [^>]*slots=\{slots\} summaries=\{summaries\} locked=\{nextActionLocked\(\{ held, registration: detail\.registration\?\.status \}\)\} \/>/);
   assert.doesNotMatch(page, /<(PlayerStageCard|MarketAdminCard|OpportunityRequestsAdminCard|ShortlistAdminCard|CheckinsAdminCard|WindowsAdminCard|PlayerManagerCard)\b/, "no card is rendered outside the slots any more");
 });
