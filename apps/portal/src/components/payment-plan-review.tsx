@@ -19,6 +19,10 @@ import { emptySetup } from "@/lib/payment-plan";
 import { PlanChangeCard } from "./plan-change-card";
 import type { PlanChangeStart } from "./plan-change-card";
 import type { PriceRow } from "@/lib/price-book";
+
+/** Issue #442: the payment plan total reads "Amount due now" until the first funds are received; then it names what was paid, never a sum still owed. */
+export const amountLabel = (review: Pick<PlanReview, "fundsReceivedAt" | "clubOutreachStartedAt">) =>
+  review.clubOutreachStartedAt ? "Paid in full" : review.fundsReceivedAt ? "First payment received" : "Amount due now";
 import type { PlanChangeApprovalView, PlanVersionView } from "@/server/plan-change";
 import { recipientLabel } from "@/lib/email-alerts";
 import { STAFF_NO_INVOICE_OFF, STAFF_NO_INVOICE_ON, parentInviteLine } from "@/lib/invoice";
@@ -176,7 +180,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness }:
       {review.onboardingOverdue && <Alert tone="error" title={ONBOARDING_OVERDUE}>{STAFF_ONBOARDING_BODY}</Alert>}
       {/* Issue #250: the player's Window ready score under the onboarding steps (new flow, admins and the closer who onboarded the player). */}
       {readiness}
-      <ReceiptSlip title="Payment plan" layout="columns" details={setup} total={{ label: "Amount due now", value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} />
+      <ReceiptSlip title="Payment plan" layout="columns" details={setup} total={{ label: amountLabel(review), value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} />
       {/* Issue #225: the Acceptance Letter as first made and sent (stored PDF). */}
       {review.letterStored && <div className="fxp-row"><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(review.id)}/letter`} target="_blank" rel="noopener">Open the Acceptance Letter{review.letterRef ? ` ${review.letterRef}` : ""} (PDF)</a></div>}
         {/* Issue #198: the goal, target regions and struggles confirmed on the call. Staff only: the player never sees the struggles. */}
