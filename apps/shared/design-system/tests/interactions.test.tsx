@@ -741,15 +741,17 @@ test("styles: a filled board has a fixed height with columns that scroll, the sh
   assert.ok(app.includes(".app-shell:has(.ds-kanban--fill) .app-content>:has(>.ds-kanban--fill){display:flex;flex-direction:column;flex:1 1 0;min-height:0}"));
 });
 
-test("issue #390: Navbar title: the page name in bold before the breadcrumbs; a one-crumb trail that only repeats it is left out; no title keeps the bar as before", async () => {
+test("Navbar: breadcrumbs only, no page title; the current page is the last crumb; the Dashboard keeps its one crumb", async () => {
   const { Navbar } = await import("../src/components/navbar");
-  const players = renderToStaticMarkup(createElement(Navbar, { title: "Players", breadcrumbs: [{ label: "Dashboard", href: "/" }, { label: "Players" }] }));
-  assert.match(players, /^<div class="navbar"><div class="navbar__start"><p class="navbar__title">Players<\/p><nav class="navbar__crumbs" aria-label="Breadcrumb"><ol><li><a href="\/">Dashboard<\/a><\/li><li><span aria-current="page">Players<\/span><\/li><\/ol><\/nav><\/div>/);
-  const home = renderToStaticMarkup(createElement(Navbar, { title: "Dashboard", breadcrumbs: [{ label: "Dashboard" }] }));
-  assert.ok(home.includes('<p class="navbar__title">Dashboard</p>') && !home.includes("navbar__crumbs"), "the Dashboard shows its title once");
+  const players = renderToStaticMarkup(createElement(Navbar, { breadcrumbs: [{ label: "Dashboard", href: "/" }, { label: "Players", href: "/players" }, { label: "James T." }] }));
+  assert.ok(!players.includes("navbar__title"), "no bold page title before the breadcrumbs");
+  assert.match(players, /^<div class="navbar"><div class="navbar__start"><nav class="navbar__crumbs" aria-label="Breadcrumb"><ol><li><a href="\/">Dashboard<\/a><\/li><li><a href="\/players">Players<\/a><\/li><li><span aria-current="page">James T\.<\/span><\/li><\/ol><\/nav><\/div>/);
   assert.equal(renderToStaticMarkup(createElement(Navbar, { breadcrumbs: [{ label: "Dashboard" }] })),
-    '<div class="navbar"><div class="navbar__start"><nav class="navbar__crumbs" aria-label="Breadcrumb"><ol><li><span aria-current="page">Dashboard</span></li></ol></nav></div><div class="navbar__end"></div></div>', "the default is unchanged");
-  const css = readFileSync(new URL("../src/styles/staff-dashboard.css", import.meta.url), "utf8");
-  assert.match(css, /\.navbar__title\{[^}]*color:var\(--ink\)[^}]*text-overflow:ellipsis/);
-  assert.match(css, /@media\(max-width:700px\)\{\.navbar__title\+\.navbar__crumbs\{display:none\}\}/, "phones keep only the title");
+    '<div class="navbar"><div class="navbar__start"><nav class="navbar__crumbs" aria-label="Breadcrumb"><ol><li><span aria-current="page">Dashboard</span></li></ol></nav></div><div class="navbar__end"></div></div>', "the Dashboard shows its single crumb");
+  const dashboard = readFileSync(new URL("../src/styles/staff-dashboard.css", import.meta.url), "utf8"), app = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8");
+  assert.ok(!dashboard.includes(".navbar__title") && !app.includes(".navbar__title"), "no title styles are left");
+  assert.ok(app.includes(".navbar__crumbs{min-width:0}"), "the trail may shrink inside the bar");
+  assert.ok(app.includes(".navbar__crumbs li:not(:last-child){flex-shrink:1000000;min-width:3em}"), "earlier crumbs shrink first");
+  assert.ok(app.includes(".navbar__crumbs a{min-width:0;overflow:hidden;text-overflow:ellipsis}"), "earlier crumbs end in an ellipsis");
+  assert.ok(!app.includes(".navbar__crumbs li:not(:last-child){display:none}"), "phones keep the whole trail");
 });

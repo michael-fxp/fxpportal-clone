@@ -59,9 +59,9 @@ export const BreadcrumbsAndNavbar: Story = {
         search={<SearchField value="" onChange={fn()} placeholder="Search players" label="Search players" />}
         actions={<Button variant="secondary" size="small">Export</Button>}
       />
-      <Navbar title="Players" breadcrumbs={[{ label: "Dashboard", href: "#" }, { label: "Players" }]}
+      <Navbar breadcrumbs={[{ label: "Dashboard", href: "#" }, { label: "Players" }, { label: "Jordan Ellis" }]}
         search={<SearchField value="" onChange={fn()} placeholder="Go to page" label="Go to page" />} />
-      <Navbar title="Dashboard" breadcrumbs={[{ label: "Dashboard" }]} />
+      <Navbar breadcrumbs={[{ label: "Dashboard" }]} />
     </div>
   ),
 };

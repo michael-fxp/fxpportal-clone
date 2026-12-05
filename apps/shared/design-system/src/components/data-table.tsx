@@ -179,7 +179,7 @@ export function TablePagination({ label, page = 1, pages = 1, total = 0, shown, 
         )}
         <div className="ds-table-size">
           <span>Rows</span>
-          <Dropdown size="sm" aria-label={`${label} rows per page`} value={String(pageSize)} disabled={loading} options={sizeOptions} onChange={value => onPageSizeChange(Number(value))} />
+          <Dropdown size="sm" aria-label={`${label} rows per page`} value={String(pageSize)} disabled={loading} menuClassName="ds-table-size__menu" options={sizeOptions} onChange={value => onPageSizeChange(Number(value))} />
         </div>
       </div>
     );
@@ -203,7 +203,7 @@ export function TablePagination({ label, page = 1, pages = 1, total = 0, shown, 
             {split && <p className="ds-table-page" aria-live="polite">Page {page} of {pages}</p>}
             {sizeChoice && <div className="ds-table-size">
               <span>Rows per page</span>
-              <Dropdown aria-label={`${label} rows per page`} value={String(pageSize)} disabled={loading}
+              <Dropdown aria-label={`${label} rows per page`} value={String(pageSize)} disabled={loading} menuClassName="ds-table-size__menu"
                 options={sizeOptions}
                 onChange={value => onPageSizeChange(Number(value))} />
             </div>}
