@@ -1,0 +1,26 @@
+{
+	# The rate limit runs before the proxy, so a client over the limit never reaches the Worker.
+	order rate_limit before reverse_proxy
+}
+
+${proxy_domain} {
+	# Per client IP, sliding window, in memory (resets on restart). Over the limit: 429 with Retry-After.
+	rate_limit {
+		zone per_ip {
+			key {http.request.remote.host}
+			events ${rate_limit_per_minute}
+			window 1m
+		}
+	}
+
+	reverse_proxy https://${upstream_host} {
+		# Workers route on the Host header, so it must be the upstream host, not proxy_domain.
+		header_up Host ${upstream_host}
+		header_up X-Forwarded-Host {host}
+		# The client IP as Caddy sees it (replaces any X-Forwarded-For the client sent).
+		header_up X-Forwarded-For {remote_host}
+		transport http {
+			tls_server_name ${upstream_host}
+		}
+	}
+}

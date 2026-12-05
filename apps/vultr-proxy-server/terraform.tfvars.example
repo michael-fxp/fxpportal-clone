@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (gitignored) and fill in. Placeholders only: never commit the real file.
+ssh_public_key = "ssh-ed25519 AAAA...replace-with-your-public-key you@example.com"
+admin_cidrs    = ["203.0.113.7/32"] # replace with your public IPv4 + /32 (203.0.113.0/24 is a documentation range)
+
+# Defaults, change only if needed:
+# region                = "tlv"   # fra = Frankfurt fallback
+# proxy_domain          = "portal.futxperform.dev"
+# upstream_host         = "portal-production.futxperform1.workers.dev"
+# rate_limit_per_minute = 256
+# caddy_version         = "v2.11.9"

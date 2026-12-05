@@ -1,0 +1,140 @@
+#!/bin/sh
+# First-boot script for Alpine Linux (plan 0070). Passed as Vultr user_data, so cloud-init (if the image has it) runs it as root.
+# Idempotent: safe to run again by hand, as root: tofu output -raw bootstrap_script | ssh root@<ip> sh
+# Alpine: busybox ash, apk, OpenRC. No bash, no systemd, no ufw (the Vultr firewall group is the firewall).
+set -u
+
+LOG=/var/log/caddy-install.log
+CADDY=/usr/local/bin/caddy
+TMP=/usr/local/bin/caddy.new
+WANT_VERSION="${caddy_version}"
+# The download API builds the latest Caddy release with the plugin. It ignores a version parameter,
+# so the script checks the version it got against WANT_VERSION (see README, "Caddy version").
+URL="https://caddyserver.com/api/download?os=linux&arch=amd64&p=github.com/mholt/caddy-ratelimit"
+
+log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*" >> "$LOG"; }
+
+# Prints the version of the binary in $1 (for example v2.11.9), or nothing.
+caddy_version_of() { "$1" version 2> /dev/null | cut -d ' ' -f 1; }
+
+# True when the binary in $1 runs and has the rate-limit module.
+has_rate_limit() { "$1" list-modules 2>> "$LOG" | grep -q 'http\.handlers\.rate_limit'; }
+
+mkdir -p /usr/local/bin
+log "bootstrap start"
+apk update >> "$LOG" 2>&1
+apk add --no-cache curl ca-certificates >> "$LOG" 2>&1
+
+# Caddy runs as an unprivileged user and binds 80/443: allow low ports for non-root (single-purpose VM).
+echo "net.ipv4.ip_unprivileged_port_start=0" > /etc/sysctl.d/90-caddy.conf
+sysctl -p /etc/sysctl.d/90-caddy.conf >> "$LOG" 2>&1
+rc-update add sysctl boot >> "$LOG" 2>&1
+
+id caddy > /dev/null 2>&1 || {
+  addgroup -S caddy
+  adduser -S -D -G caddy -h /var/lib/caddy -s /sbin/nologin caddy
+}
+mkdir -p /etc/caddy /var/lib/caddy
+chown -R caddy:caddy /var/lib/caddy
+touch /var/log/caddy.log
+chown caddy:caddy /var/log/caddy.log
+
+cat > /etc/caddy/Caddyfile <<'CADDYFILE_EOF'
+${caddyfile}
+CADDYFILE_EOF
+
+cat > /etc/init.d/caddy <<'OPENRC_EOF'
+#!/sbin/openrc-run
+name="caddy"
+description="Caddy reverse proxy"
+command="/usr/local/bin/caddy"
+command_args="run --environ --config /etc/caddy/Caddyfile"
+command_user="caddy:caddy"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=0
+output_log="/var/log/caddy.log"
+error_log="/var/log/caddy.log"
+rc_ulimit="-n 65536"
+export HOME=/var/lib/caddy
+
+depend() {
+  need net
+  after firewall
+}
+
+reload() {
+  ebegin "Reloading $name"
+  /usr/local/bin/caddy reload --config /etc/caddy/Caddyfile --force
+  eend $?
+}
+OPENRC_EOF
+chmod 0755 /etc/init.d/caddy
+
+# Caddy with the rate-limit plugin. A re-run keeps a working binary of the wanted version.
+installed=0
+if [ -x "$CADDY" ] && has_rate_limit "$CADDY" && [ "$(caddy_version_of "$CADDY")" = "$WANT_VERSION" ]; then
+  installed=1
+  log "caddy $WANT_VERSION with rate_limit already installed, download skipped"
+else
+  # Prebuilt download (an xcaddy build is too heavy for 1 GB): 5 tries, backoff 15 s, 30 s, 45 s, 60 s.
+  for i in 1 2 3 4 5; do
+    log "try $i: $URL"
+    if curl -fsSL --max-time 300 -o "$TMP" "$URL" >> "$LOG" 2>&1 \
+      && chmod 0755 "$TMP" \
+      && has_rate_limit "$TMP"; then
+      got=$(caddy_version_of "$TMP")
+      if [ "$got" != "$WANT_VERSION" ]; then
+        log "WARNING: wanted caddy $WANT_VERSION, the download API gave $got; installing $got (set caddy_version to match after checking the release)"
+      fi
+      mv "$TMP" "$CADDY"
+      installed=1
+      log "caddy $got installed"
+      break
+    fi
+    log "try $i failed"
+    rm -f "$TMP"
+    [ "$i" -lt 5 ] && sleep $((i * 15))
+  done
+  rm -f "$TMP"
+fi
+
+# Daily package upgrades through busybox crond (kernel updates still need a reboot).
+cat > /etc/periodic/daily/apk-upgrade <<'APK_EOF'
+#!/bin/sh
+apk upgrade --no-cache >> /var/log/apk-upgrade.log 2>&1
+APK_EOF
+chmod 0755 /etc/periodic/daily/apk-upgrade
+rc-update add crond default >> "$LOG" 2>&1
+rc-service crond start >> "$LOG" 2>&1
+
+# Key-only SSH, but only when a key was injected (otherwise this would lock the owner out).
+# The settings go first because sshd uses the first value it reads. A marker keeps re-runs from adding them twice.
+SSHD=/etc/ssh/sshd_config
+MARK="# fxp-portal-proxy: key-only SSH"
+if [ ! -s /root/.ssh/authorized_keys ]; then
+  log "WARNING: no /root/.ssh/authorized_keys, SSH password login left on"
+elif [ ! -f "$SSHD" ]; then
+  log "WARNING: no $SSHD, key-only SSH not set"
+elif grep -qF "$MARK" "$SSHD"; then
+  log "key-only SSH already set"
+else
+  cp "$SSHD" "$SSHD.bak"
+  printf '%s\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n\n' "$MARK" | cat - "$SSHD.bak" > "$SSHD"
+  if /usr/sbin/sshd -t >> "$LOG" 2>&1; then
+    rc-service sshd restart >> "$LOG" 2>&1
+    log "key-only SSH set"
+  else
+    cp "$SSHD.bak" "$SSHD"
+    log "WARNING: sshd rejected the key-only settings, old config restored"
+  fi
+fi
+
+if [ "$installed" = 1 ]; then
+  rc-update add caddy default >> "$LOG" 2>&1
+  rc-service caddy restart >> "$LOG" 2>&1
+  log "bootstrap done"
+else
+  log "FAILED: caddy download after 5 tries; caddy service not started"
+  exit 1
+fi
