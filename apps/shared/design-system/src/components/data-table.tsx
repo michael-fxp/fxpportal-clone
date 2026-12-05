@@ -151,11 +151,39 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
 /**
  * The pager and the "Showing 1–20 of 149" footer with the rows-per-page choice, as under `RecordDataTable`. Exported for lists that are not a table, such as the
  * Players cards (issue #153), so both share one pager. `shown` is the number of rows on this page.
+ * `variant="compact"` renders one horizontal bar with the monospace summary, page buttons (even on one page) and the Rows dropdown.
  */
-export function TablePagination({ label, page = 1, pages = 1, total = 0, shown, onPageChange, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], loading = false }: {
+export function TablePagination({ label, page = 1, pages = 1, total = 0, shown, onPageChange, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], loading = false, variant = "default" }: {
   label: string; page?: number; pages?: number; total?: number; shown: number; onPageChange?: (page: number) => void;
   pageSize: number; pageSizeOptions?: readonly number[]; onPageSizeChange: (size: number) => void; recordNoun?: [string, string]; loading?: boolean;
+  variant?: "default" | "compact";
 }) {
+  const noun = total === 1 ? recordNoun[0] : recordNoun[1];
+  const sizeOptions = [...new Set([...pageSizeOptions, pageSize])].sort((a, b) => a - b).map(size => ({ value: String(size), label: String(size) }));
+  if (variant === "compact") {
+    const safePages = Math.max(1, pages);
+    const summary = pageSize && total > 0 && shown > 0
+      ? `Showing ${(page - 1) * pageSize + 1}–${(page - 1) * pageSize + shown} of ${total} ${noun}`
+      : `Showing 0 of 0 ${recordNoun[1]}`;
+    return (
+      <div className="ds-table-footer ds-table-footer--compact">
+        <p className="ds-table-count fxp-figure" role="status">{summary}</p>
+        {onPageChange && (
+          <nav className="ds-table-compact__pages" aria-label={`${label} pagination`}>
+            {safePages > 1 && <button type="button" className="ds-table-compact__page" aria-label="Previous page" disabled={loading || page <= 1} onClick={() => onPageChange(page - 1)}><Glyph type="left" /></button>}
+            {tablePageNumbers(page, safePages).map((value, index) => value === "gap"
+              ? <span className="ds-table-gap" key={`gap-${index}`}>…</span>
+              : <button type="button" key={value} className="ds-table-compact__page fxp-figure" aria-label={`Page ${value}`} aria-current={value === page ? "page" : undefined} disabled={loading} onClick={() => onPageChange(value)}>{value}</button>)}
+            {safePages > 1 && <button type="button" className="ds-table-compact__page" aria-label="Next page" disabled={loading || page >= safePages} onClick={() => onPageChange(page + 1)}><Glyph type="right" /></button>}
+          </nav>
+        )}
+        <div className="ds-table-size">
+          <span>Rows</span>
+          <Dropdown size="sm" aria-label={`${label} rows per page`} value={String(pageSize)} disabled={loading} options={sizeOptions} onChange={value => onPageSizeChange(Number(value))} />
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       {/* One page needs no pager: the footer already says "Page 1 of 1". */}
@@ -165,7 +193,6 @@ export function TablePagination({ label, page = 1, pages = 1, total = 0, shown, 
         <button type="button" aria-label="Next page" disabled={loading || page >= pages} onClick={() => onPageChange(page + 1)}><Glyph type="right" /></button>
       </nav>}
       {(() => {
-        const noun = total === 1 ? recordNoun[0] : recordNoun[1];
         // One page (plan 0087, 4b): no "Page 1 of 1", and no rows-per-page choice while every record already fits in the smallest page size.
         const single = pages <= 1, sizeChoice = loading || !single || total > Math.min(...pageSizeOptions, pageSize);
         const split = !!(pageSize && onPageChange) && !single;
@@ -177,7 +204,7 @@ export function TablePagination({ label, page = 1, pages = 1, total = 0, shown, 
             {sizeChoice && <div className="ds-table-size">
               <span>Rows per page</span>
               <Dropdown aria-label={`${label} rows per page`} value={String(pageSize)} disabled={loading}
-                options={[...new Set([...pageSizeOptions, pageSize])].sort((a, b) => a - b).map(size => ({ value: String(size), label: String(size) }))}
+                options={sizeOptions}
                 onChange={value => onPageSizeChange(Number(value))} />
             </div>}
           </div>

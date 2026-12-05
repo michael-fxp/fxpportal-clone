@@ -99,3 +99,18 @@ test("FormActions divided and aside render a top-bordered split footer row", () 
   const html = renderToStaticMarkup(h(FormActions, { align: "start", divided: true, submitLabel: "Save registration", aside: h("span", null, "Clear form") }));
   assert.match(html, /^<div class="form-actions form-actions--start form-actions--divided form-actions--split"><div class="form-actions__primary"><button[^>]*type="submit"[^>]*>Save registration<\/button><\/div><div class="form-actions__aside"><span>Clear form<\/span><\/div><\/div>$/);
 });
+
+test("CheckboxGroup cards variant renders bordered tiles, legend aside and per-option descriptions", () => {
+  const html = renderToStaticMarkup(h(CheckboxGroup, {
+    label: "Assigned closers", aside: "One list per closer", variant: "cards", columns: 3, value: ["c1"], onChange: () => undefined,
+    options: [
+      { value: "c1", label: "Declan", description: "On this list" },
+      { value: "c2", label: "Kaz", description: "Moves from Kaz" },
+    ],
+  }));
+  assert.match(html, /fxp-checkbox-group fxp-checkbox-group--cols-3 fxp-checkbox-group--cards/);
+  assert.match(html, /<span class="fxp-checkbox-group__legend-row"><span>Assigned closers<\/span><span class="fxp-checkbox-group__aside">One list per closer<\/span><\/span>/);
+  assert.match(html, /fxp-checkbox__description">On this list<\/span>/);
+  assert.match(html, /fxp-checkbox__description">Moves from Kaz<\/span>/);
+  assert.doesNotMatch(html, /fxp-checkbox--compact/, "cards variant uses tile spacing rather than compact inline padding");
+});

@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { createElement } from "react";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { RecordDataTable } from "../src/components/data-table";
+import { RecordDataTable, TablePagination } from "../src/components/data-table";
+import { DataTable } from "../src/components/feedback";
 
 type Row = { id: string };
 const render = (extra: Partial<ComponentProps<typeof RecordDataTable<Row>>> = {}) => renderToStaticMarkup(createElement(RecordDataTable<Row>, {
@@ -44,4 +45,36 @@ test("one page (plan 0087 final QA): no Page 1 of 1 and no rows-per-page choice 
   assert.match(render({ pages: 1, total: 1, loading: true }), /Rows per page/, "kept while loading");
   const two = render({ pages: 2, total: 12 });
   assert.match(two, /Page 1 of 2/); assert.match(two, /Rows per page/);
+});
+
+test("DataTable bordered adds fxp-table-wrap--bordered; plain DataTable omits it", () => {
+  const plain = renderToStaticMarkup(createElement(DataTable, null, createElement("tbody")));
+  assert.match(plain, /^<div class="fxp-table-wrap"><table class="fxp-table">/);
+  const bordered = renderToStaticMarkup(createElement(DataTable, { bordered: true, className: "custom-table" }, createElement("tbody")));
+  assert.match(bordered, /^<div class="fxp-table-wrap fxp-table-wrap--bordered custom-table"><table class="fxp-table">/);
+});
+
+test("TablePagination compact variant always renders the summary, page button and Rows selector in one bar", () => {
+  const single = renderToStaticMarkup(createElement(TablePagination, {
+    variant: "compact", label: "Price lists", page: 1, pages: 1, total: 6, shown: 6, pageSize: 10, pageSizeOptions: [10, 20, 50],
+    recordNoun: ["row", "rows"], onPageChange: () => undefined, onPageSizeChange: () => undefined,
+  }));
+  assert.match(single, /ds-table-footer ds-table-footer--compact/);
+  assert.match(single, /Showing 1–6 of 6 rows/);
+  assert.match(single, /aria-label="Price lists pagination"/);
+  assert.match(single, /aria-label="Page 1" aria-current="page"/);
+  assert.doesNotMatch(single, /Previous page|Next page/);
+  assert.match(single, /<span>Rows<\/span>/);
+  const multi = renderToStaticMarkup(createElement(TablePagination, {
+    variant: "compact", label: "Price lists", page: 2, pages: 3, total: 24, shown: 10, pageSize: 10, pageSizeOptions: [10, 20, 50],
+    recordNoun: ["row", "rows"], onPageChange: () => undefined, onPageSizeChange: () => undefined,
+  }));
+  assert.match(multi, /Showing 11–20 of 24 rows/);
+  assert.match(multi, /Previous page/); assert.match(multi, /Next page/);
+  assert.match(multi, /aria-label="Page 2" aria-current="page"/);
+  const empty = renderToStaticMarkup(createElement(TablePagination, {
+    variant: "compact", label: "Price lists", page: 1, pages: 1, total: 0, shown: 0, pageSize: 10, pageSizeOptions: [10, 20, 50],
+    recordNoun: ["row", "rows"], onPageChange: () => undefined, onPageSizeChange: () => undefined,
+  }));
+  assert.match(empty, /Showing 0 of 0 rows/);
 });

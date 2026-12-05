@@ -445,3 +445,42 @@
 .onboarding-consent__link{padding-left:26px}
 /* Issue #419 / messages restyle: archived groups toggle in the list footer and read-only hint. */
 .staff-inbox__filter{display:inline-flex;align-items:center;gap:var(--space-1);min-height:32px;color:var(--text-secondary);font-size:13px;font-weight:500;text-decoration:none}.staff-inbox__filter:hover{color:var(--ink)}.staff-inbox__filter:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}.staff-inbox__hint{margin:0;padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
+/* Price Book restyle: full-width workspace layout, section toolbars, tabular amounts and modal grids. Theme tokens only. */
+.price-book-page{width:100%;gap:var(--space-6);min-width:0}
+.price-book-page>.dash-header{margin:0}
+.price-book__toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3)}
+.price-book__toolbar--end{justify-content:flex-end}
+.price-book__filters{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-width:0}
+.price-book__search{width:240px;max-width:100%;height:34px;border-radius:8px}
+.price-book__search input{font-size:13px!important}
+.price-book__actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin-left:auto}
+.price-book__list-cell{display:grid;gap:2px;min-width:0}
+.price-book__list-name{font-weight:600;color:var(--ink);white-space:nowrap}
+.price-book__list-closers{font-size:12px;color:var(--muted);white-space:nowrap}
+.price-book__table .ds-segmented{width:max-content;max-width:none}
+.price-book__table .ds-segmented>button{white-space:nowrap}
+.price-book__amount{white-space:nowrap;color:var(--text-secondary)}
+.price-book__amount--strong{font-weight:600;color:var(--ink)}
+.price-book__currency{font-weight:600;color:var(--ink);white-space:nowrap}
+.price-book__changed{color:var(--muted);font-size:13px;white-space:nowrap}
+.price-book__table th.price-book__col-right,.price-book__table td.price-book__col-right{text-align:right;white-space:nowrap}
+.price-book__empty{padding:var(--space-6) var(--space-4)!important;text-align:center!important;color:var(--muted)}
+.price-book__empty>span{margin-right:var(--space-2)}
+.price-book__summary{margin:0;color:var(--muted);font-size:13px;line-height:1.45}
+.price-book-modal__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4)}
+.price-book-modal__wide{grid-column:1/-1}
+.price-book-modal__footer{margin-top:0;padding-top:var(--space-4);border-top:1px solid var(--line)}
+.price-book-modal-form .wizard-field>label,.price-book-modal-form .fxp-checkbox-group>legend{color:var(--text-secondary);font-size:12px;font-weight:500}
+.price-book-modal-form .wizard-field input:not([type=checkbox]):not(.ds-money__input),
+.price-book-modal-form .wizard-field .ds-money__control,
+.price-book-modal-form .fxp-dropdown>.fxp-dropdown__trigger{min-height:44px;border-radius:8px;background:var(--surface-subtle);border-color:var(--line)}
+@media(max-width:640px){
+  .price-book__filters{width:100%}
+  .price-book__search{flex:1 1 100%;width:100%}
+  .price-book__filters .ds-segmented{width:100%}
+  .price-book__filters .ds-segmented>button{padding:5px 8px;font-size:12px;white-space:nowrap}
+  .price-book__actions{width:100%;margin-left:0}
+  .price-book__actions .btn{width:100%}
+  .price-book-modal__grid{grid-template-columns:minmax(0,1fr)}
+  .price-book-modal__wide{grid-column:auto}
+}

@@ -91,6 +91,26 @@ export const CheckboxGroupColumns: Story = {
   },
 };
 
+export const CheckboxGroupCards: Story = {
+  name: "CheckboxGroup (cards variant with aside and descriptions)",
+  render: () => {
+    function Demo() {
+      const [selected, setSelected] = useState<string[]>(["declan"]);
+      const toggle = (value: string, checked: boolean) => setSelected(current => checked ? [...current, value] : current.filter(item => item !== value));
+      return (
+        <CheckboxGroup label="Assigned closers" aside="One list per closer" variant="cards" columns={3} value={selected} onChange={toggle}
+          help="Checking a closer on another list moves them on save."
+          options={[
+            { value: "declan", label: "Declan", description: "On this list" },
+            { value: "kaz", label: "Kaz", description: selected.includes("kaz") ? "Moves from Kaz" : "On Kaz" },
+            { value: "alex", label: "Alex", description: "No list" },
+          ]} />
+      );
+    }
+    return <Demo />;
+  },
+};
+
 function TypeDemo() {
   const [value, setValue] = useState("");
   return (

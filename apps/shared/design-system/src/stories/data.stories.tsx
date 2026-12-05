@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { ActivityTable, ColumnPicker, DataTable, Icon, IconButton, PositionChips, RecordDataTable, SelectableCardList, StatusBadge } from "@fxp/design-system";
+import { ActivityTable, ColumnPicker, DataTable, Icon, IconButton, PositionChips, RecordDataTable, SelectableCardList, StatusBadge, TablePagination } from "@fxp/design-system";
 import type { DataTableColumn, TableSort } from "@fxp/design-system";
 
 type Row = { id: string; name: string; position: string; status: "Active" | "Paused" | "Pending"; joined: number };
@@ -162,6 +162,32 @@ export const PlainTable: Story = {
       </tbody>
     </DataTable>
   ),
+};
+
+export const BorderedTableWithCompactPagination: Story = {
+  name: "Bordered DataTable with compact TablePagination",
+  render: () => {
+    function Demo() {
+      const [page, setPage] = useState(1);
+      const [pageSize, setPageSize] = useState(10);
+      const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+      const slice = rows.slice((page - 1) * pageSize, page * pageSize);
+      return (
+        <div className="story-stack">
+          <DataTable bordered>
+            <thead><tr><th>Player</th><th>Position</th><th>Status</th></tr></thead>
+            <tbody>
+              {slice.map(row => <tr key={row.id}><td>{row.name}</td><td>{row.position}</td><td>{row.status}</td></tr>)}
+            </tbody>
+          </DataTable>
+          <TablePagination variant="compact" label="Players" page={page} pages={pages} total={rows.length} shown={slice.length}
+            pageSize={pageSize} pageSizeOptions={[10, 20, 50]} recordNoun={["row", "rows"]}
+            onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
+        </div>
+      );
+    }
+    return <Demo />;
+  },
 };
 
 export const Activity: Story = {

@@ -107,6 +107,22 @@
 .fxp-checkbox-group:is(.fxp-checkbox-group--cols-2,.fxp-checkbox-group--cols-3,.fxp-checkbox-group--cols-4) .fxp-checkbox--compact{min-height:32px;padding:var(--space-1) 0;gap:var(--space-2);font-size:14px}
 .fxp-checkbox-group:is(.fxp-checkbox-group--cols-2,.fxp-checkbox-group--cols-3,.fxp-checkbox-group--cols-4) .fxp-checkbox--compact>input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;margin-top:0;border-radius:4px}
 
+/* CheckboxGroup aside & cards variant (bordered selectable tiles for modals and section cards). */
+.fxp-checkbox-group>legend:has(.fxp-checkbox-group__legend-row){width:100%}
+.fxp-checkbox-group__legend-row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--space-1) var(--space-3);width:100%}
+.fxp-checkbox-group__aside{color:var(--muted);font-size:12px;font-weight:400;line-height:1.4}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox-group__options{gap:var(--space-2)}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox{min-height:44px;margin:0;padding:var(--space-2) var(--space-3);border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle);color:var(--ink);align-items:flex-start;gap:var(--space-2);transition:background .15s,border-color .15s}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox:hover:not(:has(>input:disabled)){border-color:var(--muted)}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox:has(>input:checked){background:var(--gold-surface);border-color:var(--accent)}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox:has(>input:checked) .fxp-checkbox__label{color:var(--gold-text)}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox:has(>input:checked) .fxp-checkbox__description{color:var(--text-secondary)}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox>input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;margin-top:2px;border-radius:4px}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox>input[type=checkbox]:not(:checked){background-color:var(--surface);border-color:var(--line)}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox__copy{display:grid;gap:2px;min-width:0;padding-top:0}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox__label{font-size:14px;font-weight:500;line-height:1.35;color:var(--ink);overflow-wrap:anywhere}
+.fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox__description{font-size:12px;line-height:1.35;color:var(--muted);overflow-wrap:anywhere}
+
 /* Divided / split FormActions footer row. */
 .form-actions--divided{margin-top:0;padding-top:var(--space-4);border-top:1px solid var(--line)}
 .form-actions--split{justify-content:space-between;align-items:center;gap:var(--space-3) var(--space-4)}
@@ -132,4 +148,5 @@
   .form-actions__primary{width:100%}
   .form-actions__aside{margin-left:0;justify-content:space-between}
   .form-actions__aside .btn{width:auto}
+  .fxp-checkbox-group.fxp-checkbox-group--cards .fxp-checkbox-group__options{grid-template-columns:minmax(0,1fr)}
 }

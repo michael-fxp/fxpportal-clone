@@ -21,13 +21,19 @@ export function Checkbox({ label, description, compact = false, wrapperClassName
   );
 }
 
+export type CheckboxOption = { value: string; label: string; description?: string };
+
 export type CheckboxGroupProps = {
-  label: string; options: readonly { value: string; label: string }[]; value: readonly string[]; onChange: (value: string, checked: boolean) => void;
+  label: string; options: readonly CheckboxOption[]; value: readonly string[]; onChange: (value: string, checked: boolean) => void;
   name?: string; required?: boolean; help?: string; error?: string;
   /** Options that cannot be ticked right now (for example the other choices while an exclusive one is ticked). */
   disabledValues?: readonly string[];
   /** Issue #334: where the value came from ("from application"), shown as a small tag after the legend. */
   source?: string;
+  /** Optional note aligned to the right of the legend row (for example "One list per closer"). */
+  aside?: ReactNode;
+  /** `cards` frames each option in a bordered tile that highlights when checked. */
+  variant?: "default" | "cards";
   /** Fixed desktop column count (`2`, `3`, `4`, collapsing to 2 columns on small screens); default `"auto"` keeps the auto-fill grid. */
   columns?: "auto" | 2 | 3 | 4;
   className?: string;
@@ -37,14 +43,21 @@ export type CheckboxGroupProps = {
  * Tick boxes for several choices, in a fieldset with a legend, the help and the error (issue #198: the target regions). `onChange` gets the option ticked or unticked; the caller
  * owns the rule between options (such as one option that clears the others).
  */
-export function CheckboxGroup({ label, options, value, onChange, name, required = false, help = "", error = "", disabledValues = [], source, columns = "auto", className }: CheckboxGroupProps) {
+export function CheckboxGroup({ label, options, value, onChange, name, required = false, help = "", error = "", disabledValues = [], source, aside, variant = "default", columns = "auto", className }: CheckboxGroupProps) {
   const generated = useId(), id = "checkboxes-" + generated.replaceAll(":", "");
   return (
-    <fieldset id={id} className={cx("choice-field fxp-checkbox-group", columns !== "auto" && `fxp-checkbox-group--cols-${columns}`, !!error && "is-error", className)} aria-describedby={`${id}-help ${id}-error`}>
-      <legend>{label}{required ? " (required)" : ""}{source && <SourceTag>{source}</SourceTag>}</legend>
+    <fieldset id={id} className={cx("choice-field fxp-checkbox-group", columns !== "auto" && `fxp-checkbox-group--cols-${columns}`, variant === "cards" && "fxp-checkbox-group--cards", !!error && "is-error", className)} aria-describedby={`${id}-help ${id}-error`}>
+      <legend>
+        {aside ? (
+          <span className="fxp-checkbox-group__legend-row">
+            <span>{label}{required ? " (required)" : ""}{source && <SourceTag>{source}</SourceTag>}</span>
+            <span className="fxp-checkbox-group__aside">{aside}</span>
+          </span>
+        ) : <>{label}{required ? " (required)" : ""}{source && <SourceTag>{source}</SourceTag>}</>}
+      </legend>
       <div className="fxp-checkbox-group__options">
         {options.map(option => (
-          <Checkbox key={option.value} compact name={name} value={option.value} label={option.label} checked={value.includes(option.value)} disabled={disabledValues.includes(option.value)}
+          <Checkbox key={option.value} compact={variant !== "cards"} name={name} value={option.value} label={option.label} description={option.description} checked={value.includes(option.value)} disabled={disabledValues.includes(option.value)}
             aria-invalid={error ? true : undefined} onChange={event => onChange(option.value, event.target.checked)} />
         ))}
       </div>

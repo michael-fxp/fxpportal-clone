@@ -11,10 +11,5 @@ export const dynamic = "force-dynamic";
 export default async function PriceBookPage() {
   const current = await session();
   if (!current || !can(current.user, "priceBook.manage")) redirect("/forbidden");
-  return (
-    <>
-      <h1 className="sr-only">Price Book</h1>
-      <PriceBookEditor initial={await readPriceBook(await db())} />
-    </>
-  );
+  return <PriceBookEditor initial={await readPriceBook(await db())} />;
 }

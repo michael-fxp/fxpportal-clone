@@ -32,7 +32,9 @@ export function ActionStack({ children, notice }: { children: ReactNode; notice?
   return <div className="fxp-action-stack">{children}{notice}</div>;
 }
 export function Badge({ children, muted = false }: { children: ReactNode; muted?: boolean }) { return <span className={cx("fxp-badge", muted && "fxp-badge--muted")}>{children}</span>; }
-export function DataTable({ children }: { children: ReactNode }) { return <div className="fxp-table-wrap"><table className="fxp-table">{children}</table></div>; }
+export function DataTable({ children, bordered = false, className }: { children: ReactNode; /** Frame the table in a crisp 1px bordered container with a tinted header band and row hover. */ bordered?: boolean; className?: string }) {
+  return <div className={cx("fxp-table-wrap", bordered && "fxp-table-wrap--bordered", className)}><table className="fxp-table">{children}</table></div>;
+}
 export function Pagination({ page, pages, onPageChange }: { page: number; pages: number; onPageChange?: (page: number) => void }) {
   return (
     <nav className="fxp-row" aria-label="Pagination">

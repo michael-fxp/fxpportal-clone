@@ -158,9 +158,9 @@ test("admins only: switching to fixed is refused while an active row lacks a fix
     assert.equal((await w.admin({ action: "save_fixed", fixed: { rowId: added.id, currency: "GBP", full: "1300", first: "700", second: "700" } })).status, 200);
     assert.equal((await w.admin({ action: "save_row", row: { ...row, id: added.id, archived: false } })).status, 200);
 
-    // The editor shows the modes and the fixed prices.
+    // The editor shows the currency pricing section, the fixed prices table, amounts and audit attribution.
     const markup = renderToStaticMarkup(createElement(PriceBookEditor, { initial: await readPriceBook(w.database) }));
-    assert.match(markup, /Currency pricing/); assert.match(markup, /Fixed prices/); assert.match(markup, /GBP 1,200/); assert.match(markup, /Lore, 19 Nov 2026/);
+    assert.match(markup, /Currency &amp; Fixed Pricing/); assert.match(markup, /Fixed prices/); assert.match(markup, /GBP 1,200/); assert.match(markup, /Lore, 19 Nov 2026/);
   } finally { await w.proxy.dispose(); }
 });
 
