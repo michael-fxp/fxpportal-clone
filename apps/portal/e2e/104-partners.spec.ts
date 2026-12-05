@@ -142,7 +142,8 @@ test.describe("partner portal (local partner sign-in, issue #398)", () => {
       await openMenu();
       await nav.getByRole("link", { name: label, exact: true }).click();
       await expect(page).toHaveURL(url => url.pathname === path);
-      await expect(page.locator(".navbar__title, .navbar h1, .navbar [data-slot=title]").first()).toContainText(label);
+      await expect(page.locator(".navbar__title")).toHaveCount(0);
+      await expect(page.locator(".navbar__crumbs [aria-current=page]")).toHaveText(label);
       await noSidewaysScroll(page);
     }
     await page.goto("/partner/settings");

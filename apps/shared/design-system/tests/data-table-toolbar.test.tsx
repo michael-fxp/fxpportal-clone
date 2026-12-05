@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import type { ComponentProps } from "react";
@@ -77,4 +78,14 @@ test("TablePagination compact variant always renders the summary, page button an
     recordNoun: ["row", "rows"], onPageChange: () => undefined, onPageSizeChange: () => undefined,
   }));
   assert.match(empty, /Showing 0 of 0 rows/);
+});
+
+test("the rows-per-page menu fits its numbers on one line beside the checkmark (10, 20, 25, 50, 100 never wrap mid-digit)", () => {
+  const source = readFileSync(new URL("../src/components/data-table.tsx", import.meta.url), "utf8");
+  assert.equal(source.match(/aria-label=\{`\$\{label\} rows per page`\}[^\n]*menuClassName="ds-table-size__menu"/g)?.length, 2, "both the compact and the full footer pass the menu class");
+  const css = readFileSync(new URL("../src/styles/admin.css", import.meta.url), "utf8");
+  const menu = css.match(/\.fxp-dropdown__menu\.ds-table-size__menu\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(menu, /width:auto/); assert.match(menu, /min-width:var\(--radix-select-trigger-width\)/);
+  const option = css.match(/\.ds-table-size__menu \.fxp-dropdown__option\{([^}]*)\}/)?.[1] ?? "";
+  for (const rule of ["white-space:nowrap", "overflow-wrap:normal", "font-variant-numeric:tabular-nums", "min-height:36px", "padding:6px 12px", "font-size:13px"]) assert.ok(option.includes(rule), rule);
 });

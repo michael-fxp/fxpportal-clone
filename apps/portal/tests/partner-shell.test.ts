@@ -12,7 +12,7 @@ import { ThemeProvider } from "@fxp/design-system";
 import { PartnerShell } from "../src/components/partner-shell";
 import { PartnerSettings } from "../src/components/partner-settings";
 import { PartnersPage } from "../src/components/partners-page";
-import { breadcrumbsFor, buildNav, findDestination, pageTitleFor, partnerNav, searchPages } from "../src/lib/nav";
+import { breadcrumbsFor, buildNav, findDestination, partnerNav, searchPages } from "../src/lib/nav";
 import { filterPartners, partnerRowStatus } from "../src/lib/partners";
 import type { Partner } from "../src/lib/partners";
 import { STAFF_HUB_KEYS } from "../src/lib/hubs";
@@ -65,13 +65,13 @@ test("the partner layout renders the staff shell with only the partner pages: no
   assert.match(html, /aria-current="page"[^>]*>[\s\S]{0,300}Opportunities|href="\/partner\/opportunities"[^>]*aria-current="page"/, "the current page is lit");
 });
 
-test("a partner's breadcrumbs, page titles and Go to page list only the three partner pages", () => {
+test("a partner's breadcrumbs and Go to page list only the three partner pages", () => {
   assert.deepEqual(breadcrumbsFor("/partner", "partner"), [{ label: "My players" }]);
   assert.deepEqual(breadcrumbsFor("/partner/opportunities", "partner"), [{ label: "My players", href: "/partner" }, { label: "Opportunities" }]);
   assert.deepEqual(breadcrumbsFor("/partner/settings/", "partner"), [{ label: "My players", href: "/partner" }, { label: "Settings" }]);
   assert.deepEqual(breadcrumbsFor("/partner/players/abc", "partner", "Ana Striker"), [{ label: "My players", href: "/partner" }, { label: "Ana Striker" }]);
   assert.deepEqual(breadcrumbsFor("/players", "partner"), [{ label: "My players" }], "never a staff crumb");
-  assert.equal(pageTitleFor("/partner/settings", "partner"), "Settings");
+  assert.equal(breadcrumbsFor("/partner/settings", "partner").at(-1)?.label, "Settings", "the current page is the last crumb");
   assert.deepEqual(breadcrumbsFor("/settings", "admin"), [{ label: "Dashboard", href: "/" }, { label: "Settings" }], "staff crumbs are unchanged");
   const groups = partnerNav();
   assert.deepEqual(searchPages(groups, "").map(item => item.id).sort(), [...PARTNER_HREFS].sort());

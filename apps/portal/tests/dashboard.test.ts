@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { initials, isActivePath } from "@fxp/design-system";
 import { firstName, formatLongDate, greeting, hourIn } from "../src/lib/dashboard";
-import { breadcrumbsFor, buildNav, findDestination, pageTitleFor, searchPages } from "../src/lib/nav";
+import { breadcrumbsFor, buildNav, findDestination, searchPages } from "../src/lib/nav";
 
 test("greeting follows the hour of day", () => {
   assert.equal(greeting(0), "Good morning"); assert.equal(greeting(11), "Good morning");
@@ -174,13 +174,21 @@ test("issue #390: the sidebar per role is unchanged: the reference's order, Soon
   assert.deepEqual(items.filter(item => item.hint === "Soon").map(item => [item.label, item.disabled]), [["Assets", true], ["Requests", true]]);
 });
 
-test("issue #390: the top bar's page title is the current page of the trail", () => {
-  assert.equal(pageTitleFor("/"), "Dashboard");
-  assert.equal(pageTitleFor("/players"), "Players");
-  assert.equal(pageTitleFor("/players/c1", "admin", "James T."), "James T.", "a detail page takes its name once known");
-  assert.equal(pageTitleFor("/players/c1", "admin"), "Player");
-  assert.equal(pageTitleFor("/payment-tasks"), "Payment tasks");
-  assert.equal(pageTitleFor("/onboarding", "admin"), "Onboard Player");
-  assert.match(readFileSync("src/components/portal-shell.tsx", "utf8"), /<Navbar start=\{<SidebarToggle \/>\} title=\{pageTitleFor\(pathname, user\.key, crumbTitle\)\} breadcrumbs=\{breadcrumbsFor\(pathname, user\.key, crumbTitle\)\}/,
-    "the shell passes the title and keeps the breadcrumbs");
+test("the top bar names the page with the breadcrumbs only: the current page is the trail's last crumb", () => {
+  const current = (path: string, role?: string, title?: string) => breadcrumbsFor(path, role, title).at(-1)?.label;
+  assert.deepEqual(breadcrumbsFor("/"), [{ label: "Dashboard" }], "the Dashboard keeps its one crumb");
+  assert.equal(current("/players"), "Players");
+  assert.equal(current("/players/c1", "admin", "James T."), "James T.", "a detail page takes its name once known");
+  assert.equal(current("/players/c1", "admin"), "Player");
+  assert.equal(current("/payment-tasks"), "Payment tasks");
+  assert.equal(current("/onboarding", "admin"), "Onboard Player");
+  const shell = readFileSync("src/components/portal-shell.tsx", "utf8");
+  assert.match(shell, /<Navbar start=\{<SidebarToggle \/>\} breadcrumbs=\{breadcrumbsFor\(pathname, user\.key, crumbTitle\)\}/, "the shell passes the breadcrumbs");
+  assert.ok(!/<Navbar[^>]*\btitle=/.test(shell) && !shell.includes("pageTitleFor"), "and no page title");
+});
+
+test("Settings spans the full content width like other pages", () => {
+  const rule = readFileSync("src/app/globals.css", "utf8").match(/\.settings-page\{[^}]*\}/)?.[0] ?? "";
+  assert.ok(rule.includes("gap:var(--space-6)") && rule.includes("width:100%"), rule);
+  assert.ok(!rule.includes("max-width") && !rule.includes("margin-inline"), "no centred max width");
 });

@@ -90,8 +90,12 @@
 .navbar__crumbs li+li::before{content:"/";color:#c4c8d2}
 .navbar__crumbs a{color:#5f6572;text-decoration:none}.navbar__crumbs a:hover{color:var(--ink)}
 .navbar__crumbs [aria-current=page]{color:var(--ink);font-weight:500;overflow:hidden;text-overflow:ellipsis}
+/* A long trail never pushes the page sideways: the earlier crumbs shrink first, down to a few letters and an ellipsis, so the current page keeps its name. The current crumb only shrinks (with an ellipsis) once the others are at their minimum: the huge factor on the earlier crumbs keeps it from giving up even a fraction of a pixel before then. */
+.navbar__crumbs{min-width:0}
+.navbar__crumbs li:not(:last-child){flex-shrink:1000000;min-width:3em}
+.navbar__crumbs a{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .navbar__search{width:240px;flex:none}
-@media(max-width:700px){.navbar__search{width:160px}.navbar__search[data-collapsible]:not([data-open]){width:auto}.navbar__search[data-collapsible][data-open]{position:absolute;z-index:30;left:12px;right:12px;top:12px;width:auto}.navbar__search kbd{display:none}.navbar__crumbs li:not(:last-child){display:none}.navbar__crumbs li+li::before{display:none}}
+@media(max-width:700px){.navbar__search{width:160px}.navbar__search[data-collapsible]:not([data-open]){width:auto}.navbar__search[data-collapsible][data-open]{position:absolute;z-index:30;left:12px;right:12px;top:12px;width:auto}.navbar__search kbd{display:none}}
 
 /* Dashboard widgets. */
 .dash-stat.is-soon,.dash-panel.is-soon{position:relative;overflow:hidden}

@@ -485,8 +485,8 @@
   .price-book-modal__wide{grid-column:auto}
 }
 
-/* Settings restyle: centred single-column stack (max 896px, 24px gap), unified Preferences card, collapsible SectionCards, attached bank tabs and compact About card. Theme tokens only. */
-.settings-page{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6);width:100%;max-width:896px;margin-inline:auto;min-width:0}
+/* Settings restyle: single-column stack across the full content width like other pages (24px gap), unified Preferences card, collapsible SectionCards, attached bank tabs and compact About card. Theme tokens only. */
+.settings-page{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6);width:100%;min-width:0}
 .settings-page>.dash-header{margin:0}
 .settings-page>.form-card{border:1px solid var(--line);border-radius:16px;box-shadow:none;min-width:0}
 .settings-page>.settings-preferences-card.form-card{padding:0;overflow:hidden}

@@ -1,9 +1,4 @@
-/* Issue #390: the staff Dashboard pieces (top-bar title, locked card, breakdown card, pathway strip, metric rows, count badge). Colours come from the theme tokens, so both themes follow. */
-
-/* Top bar: the page title in bold, then the breadcrumbs after a hairline. Phones keep only the title. */
-.navbar__title{margin:0;min-width:0;overflow:hidden;color:var(--ink);font-size:15px;font-weight:700;white-space:nowrap;text-overflow:ellipsis}
-.navbar__title+.navbar__crumbs{min-width:0;margin-left:4px;padding-left:12px;border-left:1px solid var(--line)}
-@media(max-width:700px){.navbar__title+.navbar__crumbs{display:none}}
+/* Issue #390: the staff Dashboard pieces (locked card, breakdown card, pathway strip, metric rows, count badge). Colours come from the theme tokens, so both themes follow. */
 
 /* Two rows of cards (the stat row, then the breakdown cards) keep the grid's gap between them. */
 .dash-stats+.dash-stats{margin-top:16px}
