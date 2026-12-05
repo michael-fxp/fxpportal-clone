@@ -31,8 +31,8 @@ test("awaiting payment (the gate): Payment is current with the wizard's parts; t
   assert.deepEqual(subs(gate), ["Your plan:  (current)", "Pay and upload proof:  (upcoming)", "Review and send:  (upcoming)"]);
   assert.deepEqual(subs(withLive(gate, { paymentAt: 1 })), ["Your plan:  (done)", "Pay and upload proof:  (current)", "Review and send:  (upcoming)"]);
   const invoice = frameJourney("invoice", undefined, false)!;
-  assert.deepEqual(subs(invoice), ["Proof sent:  (done)", "Invoice details:  (current)"]);
-  assert.deepEqual(subs(withLive(invoice, { paymentAt: 2 })), ["Proof sent:  (done)", "Invoice details:  (current)"], "a wizard step never changes the invoice parts");
+  assert.deepEqual(subs(invoice), ["Payment sent:  (done)", "Invoice details:  (current)"]);
+  assert.deepEqual(subs(withLive(invoice, { paymentAt: 2 })), ["Payment sent:  (done)", "Invoice details:  (current)"], "a wizard step never changes the invoice parts");
   assert.equal(frameJourney(null, undefined, false), null, "no statuses: no tracker");
 });
 

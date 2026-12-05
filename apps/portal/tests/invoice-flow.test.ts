@@ -14,7 +14,8 @@ import { ownContactId } from "../src/server/own-contact";
 import { chooseCvForm } from "../src/server/cv";
 import { clearZohoTokens, zohoBaseOk, zohoBooksEnabled, zohoClient, zohoProvider } from "../src/server/zoho-books";
 import type { InvoiceContact, InvoiceLine, InvoiceProvider } from "../src/server/zoho-books";
-import { INVOICE_CONFIRM_TEXT, INVOICE_SCREEN_TITLE, WORK_LOCKED_MESSAGE, vatState } from "../src/lib/invoice";
+import { INVOICE_CONFIRM_TEXT, INVOICE_SCREEN_TITLE, INVOICE_TERMS_REQUIRED, WORK_LOCKED_MESSAGE, vatState } from "../src/lib/invoice";
+import { TERMS_VERSION } from "../src/lib/payment-plan";
 import { invoiceSubject } from "../src/lib/payment-flow-mail";
 import { wizardSteps } from "../src/lib/player-wizard";
 import { InvoiceDetailsScreen } from "../src/components/invoice-details-screen";
@@ -403,4 +404,54 @@ test("switch on without credentials: the invoice waits, unclaimed, with zoho_ena
     assert.ok(events(run.logged).filter(event => event === "zoho_enabled_unconfigured").length >= 3, "a clear error on every run");
     assert.deepEqual((await invoices("proof_uploaded")).map(row => [row.status, row.attempts]), [["ready", 0]], "no retry loop: nothing is claimed or tried");
   } finally { await proxy.dispose(); }
+});
+
+test("issue #442: a payment matched before any proof (terms never ticked) asks for the Terms of Service on the invoice screen, then records them once", async () => {
+  const { proxy, database, details } = await setup(["proof_uploaded"]);
+  try {
+    const me = player("proof_uploaded"), id = sub("proof_uploaded");
+    // As an Airwallex deposit matched by its reference leaves it: the funds are in, no proof was sent, so no terms tick.
+    await database.prepare("UPDATE payment_plans SET terms_accepted_at = NULL, terms_version = NULL WHERE submission_id = ?").bind(id).run();
+    await database.prepare("DELETE FROM plan_events WHERE submission_id = ? AND kind = 'terms_accepted'").bind(id).run();
+    assert.equal((await invoicePrefill(database, me.id))?.termsNeeded, true, "the screen asks for the terms");
+    const html = renderToStaticMarkup(createElement(InvoiceDetailsScreen, { prefill: { legalName: "Pat Payer", email: "pat@example.test", country: "US", termsNeeded: true }, invoicing: false }));
+    assert.match(html, /name="terms"/, "the Terms of Service tick is shown");
+    assert.ok(html.includes('href="/terms"'), "with a link to the Terms of Service");
+    assert.doesNotMatch(html, /name="terms"[^>]*checked/, "never prefilled");
+
+    const missing = await details("proof_uploaded");
+    assert.equal(missing.status, 400, "no tick, no save");
+    assert.equal((await missing.json() as { fields: Record<string, string> }).fields.terms, INVOICE_TERMS_REQUIRED);
+    assert.equal((await details("proof_uploaded", { ...DETAILS, terms: "terms-of-service-0.1" })).status, 400, "only the current version");
+    assert.equal(await database.prepare("SELECT 1 FROM invoice_details WHERE submission_id = ?").bind(id).first(), null, "nothing stored");
+
+    assert.equal((await details("proof_uploaded", { ...DETAILS, terms: TERMS_VERSION })).status, 200);
+    const plan = await database.prepare("SELECT terms_accepted_at, terms_version FROM payment_plans WHERE submission_id = ?").bind(id).first<{ terms_accepted_at: string | null; terms_version: string | null }>();
+    assert.ok(plan?.terms_accepted_at, "the acceptance time is stored");
+    assert.equal(plan?.terms_version, TERMS_VERSION);
+    const events = (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'terms_accepted'").bind(id).all<{ detail_json: string }>()).results;
+    assert.deepEqual(events.map(row => JSON.parse(row.detail_json)), [{ version: TERMS_VERSION, via: "invoice_tick" }], "logged once, from this screen");
+    assert.equal(await workOpenFor(database, me.id), true, "the player moves on");
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #442: terms already accepted with the proof are not asked again, and a terms value sent anyway changes nothing", async () => {
+  const { proxy, database, details } = await setup(["proof_uploaded"]);
+  try {
+    const me = player("proof_uploaded"), id = sub("proof_uploaded");
+    const before = await database.prepare("SELECT terms_accepted_at, terms_version FROM payment_plans WHERE submission_id = ?").bind(id).first<{ terms_accepted_at: string | null; terms_version: string | null }>();
+    assert.ok(before?.terms_accepted_at, "the seed accepted them with the proof");
+    assert.equal((await invoicePrefill(database, me.id))?.termsNeeded, undefined);
+    assert.doesNotMatch(renderToStaticMarkup(createElement(InvoiceDetailsScreen, { prefill: { legalName: "Pat", email: "pat@example.test", country: "US" }, invoicing: false })), /name="terms"/);
+    assert.equal((await details("proof_uploaded", { ...DETAILS, terms: TERMS_VERSION })).status, 200);
+    const after = await database.prepare("SELECT terms_accepted_at, terms_version FROM payment_plans WHERE submission_id = ?").bind(id).first();
+    assert.deepEqual(after, before, "the first acceptance is kept");
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #442: the staff payment plan total names what was paid once the funds are in, never an amount still owed", async () => {
+  const { amountLabel } = await import("../src/components/payment-plan-review");
+  assert.equal(amountLabel({ fundsReceivedAt: null, clubOutreachStartedAt: null }), "Amount due now");
+  assert.equal(amountLabel({ fundsReceivedAt: "2026-12-05T12:12:00Z", clubOutreachStartedAt: null }), "First payment received");
+  assert.equal(amountLabel({ fundsReceivedAt: "2026-12-05T12:12:00Z", clubOutreachStartedAt: "2026-12-05T12:12:00Z" }), "Paid in full");
 });
