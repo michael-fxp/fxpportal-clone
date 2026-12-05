@@ -1,18 +1,9 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
+import { launchBrowser } from "./browser";
 import { buildDeck, PKG_ROOT } from "./build";
 import { startStaticServer } from "./server-util";
-
-async function launchBrowser() {
-  const args = ["--disable-gpu-sandbox", "--font-render-hinting=none"];
-  try {
-    return await chromium.launch({ headless: true, args });
-  } catch {
-    return await chromium.launch({ channel: "chrome", headless: true, args });
-  }
-}
 
 export async function exportPdf(rootDir = PKG_ROOT): Promise<{ pdfPath: string; slideCount: number }> {
   const distDir = buildDeck(rootDir);

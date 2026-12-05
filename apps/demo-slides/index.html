@@ -237,14 +237,14 @@
               <span>Closer view · Main price list</span>
             </div>
             <div class="shot-frame__viewport">
-              <img src="shots/02-closer-setup.png" alt="Closer Payment setup section showing Price Book dropdowns, Onboard by deadline, VAT, and payer controls" />
+              <img src="shots/02-closer-setup.png" alt="Closer Payment setup section showing Program, Price, Payment option, Currency, Onboard by deadline, EU home address question, and Player is paying controls" />
             </div>
           </div>
 
           <div class="step-meta">
             <div class="meta-card">
               <p class="meta-label">Trigger</p>
-              <p class="meta-value">Closer configures offer terms from their assigned <strong>Price Book</strong>, sets payer/VAT/expiry, builds the <strong>Pathway</strong> and <strong>Acceptance Letter</strong> fields, ticks consent, and clicks <strong>Save registration</strong>.</p>
+              <p class="meta-value">Closer configures offer terms from their assigned <strong>Price Book</strong>, sets payer, EU home address (for VAT) and <em>Onboard by</em> deadline, builds the <strong>Pathway</strong> and <strong>Acceptance Letter</strong> fields, ticks consent, and clicks <strong>Save registration</strong>.</p>
             </div>
             <div class="meta-card meta-card--highlight">
               <p class="meta-label">Next state</p>
@@ -253,7 +253,7 @@
             <div class="meta-card">
               <p class="meta-label">Four collapsible form sections</p>
               <ul class="meta-list">
-                <li><strong>Payment setup:</strong> Closer's Price Book row (Full, Split, or Custom), offer currency, <em>Onboard by</em> preset (48h / 72h / 7d / custom 23:59 local), EU VAT, and payer.</li>
+                <li><strong>Payment setup:</strong> Program and Price from the closer's Price Book, Payment option (Full or Split), optional Custom amount (needs approval), currency from the player's country, <em>Onboard by</em> preset (48h / 72h / 7d / custom date, 23:59 local), EU home address question (VAT), and <em>Player is paying</em> or a separate payer.</li>
                 <li><strong>Pathway:</strong> Verbal commitment + <em>Proven spender</em> pick Full vs Two Window Only letter and the 2-window staircase.</li>
                 <li><strong>Acceptance Letter:</strong> Goals, regions, <strong>Line library</strong> struggles, live opening, route, and case study.</li>
               </ul>
@@ -611,7 +611,7 @@
             </div>
             <div class="meta-card meta-card--highlight">
               <p class="meta-label">Next state</p>
-              <p class="meta-value">Saving invoice details lifts the gate: Payment shows <strong>Verifying</strong>, and <strong>Welcome</strong>, <strong>Your details</strong>, <strong>CV</strong>, and <strong>Footage</strong> open right away (R2, #366).</p>
+              <p class="meta-value">Saving invoice details lifts the gate: Payment shows <strong>Verifying</strong>, and <strong>Welcome</strong>, <strong>Your details</strong>, and <strong>CV and footage</strong> open right away (R2, #366).</p>
             </div>
             <div class="meta-card">
               <p class="meta-label">Compulsory gate &amp; R2 rule</p>
@@ -691,7 +691,7 @@
               <p class="meta-label">Who can act &amp; what they check</p>
               <ul class="meta-list">
                 <li>Requires Admin with the <strong>Funds reviewer</strong> setting (<code>funds.review</code>); overrides require <strong>Funds approver</strong> (<code>funds.approve</code>).</li>
-                <li>Reviewer checks proof, chooses <strong>Airwallex</strong> or <strong>Revolut</strong>, enters received currency, amount, and date, records payment, then clicks <strong>Funds received</strong>.</li>
+                <li>Reviewer checks proof, chooses <strong>Airwallex</strong> or <strong>Revolut</strong>, enters received currency, amount, and date, records payment, then clicks <strong>Funds received</strong> and confirms the prompt (the player gets "You're in" and the Welcome Pack).</li>
                 <li>Earns 40/100 on the player's Window ready score and sets Split 2nd-payment due date.</li>
               </ul>
             </div>
@@ -758,12 +758,12 @@
             </div>
             <div class="meta-card meta-card--highlight">
               <p class="meta-label">Next state</p>
-              <p class="meta-value">Payment ticks done in the Journey Tracker; player moves through <strong>Welcome</strong>, <strong>Your details</strong>, <strong>CV</strong>, and <strong>Footage</strong> toward 100/100 Window ready.</p>
+              <p class="meta-value">Payment ticks done in the Journey Tracker; player moves through <strong>Welcome</strong>, <strong>Your details</strong>, <strong>CV and footage</strong>, and <strong>Highlight video</strong> toward 100/100 Window ready.</p>
             </div>
             <div class="meta-card">
               <p class="meta-label">What unlocks on Home</p>
               <ul class="meta-list">
-                <li>Celebration card with program, amount paid, reference, and the 3-step <strong>Your next 2 business days</strong> checklist.</li>
+                <li>Celebration card with program, amount paid, reference, and the 3-step <strong>Your next 2 business days</strong> checklist; Split plans also show the <strong>Second payment</strong> card with its own proof upload.</li>
                 <li>Plain <code>/player/home</code> shows the <strong>Window ready</strong> score ring (40/100 for payment, 20 Details, 20 CV, 20 Highlight video) and <em>Onboard by</em> countdown.</li>
                 <li>Contacts card switches from closer to portal Messages &amp; onboarding support.</li>
               </ul>
