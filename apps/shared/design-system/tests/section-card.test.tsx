@@ -100,3 +100,14 @@ test("issue #412: the heading and the description sit in one header, so hover an
   assert.match(css, /\.ds-section-cards--joined>\.ds-section-card:first-child>\.ds-section-card__header\{border-radius:15px 15px 0 0\}/, "joined: the first row keeps its top radius");
   assert.match(css, /\.ds-section-cards--joined \.ds-section-card__header:hover\{background:color-mix\(in srgb,var\(--surface-subtle\) 50%,transparent\)\}/);
 });
+
+test("SectionCard badge slot renders inline beside the title and supports optional id", () => {
+  const html = renderToStaticMarkup(h(SectionCards, { value: ["pack"] },
+    h(SectionCard, { id: "section-pack", value: "pack", title: "Welcome Pack", badge: h("span", { className: "ds-tone-chip" }, "Not uploaded"), description: "PDF attachment." }, "Pack body"),
+  ));
+  assert.match(html, /id="section-pack"/);
+  assert.match(html, /<span class="ds-section-card__title-group"><span class="ds-section-card__title">Welcome Pack<\/span><span class="ds-section-card__badge"><span class="ds-tone-chip">Not uploaded<\/span><\/span><\/span>/);
+  assert.doesNotMatch(html, /ds-section-card__summary/);
+  const noBadge = renderToStaticMarkup(h(SectionCards, { value: [] }, h(SectionCard, { value: "a", title: "Plain", badge: "" })));
+  assert.doesNotMatch(noBadge, /ds-section-card__badge|ds-section-card__title-group/);
+});

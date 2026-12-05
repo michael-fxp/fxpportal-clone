@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderAction, DetailHeaderContact, DetailHeaderDot, DetailHeaderMeta, EmbeddedFrame, Icon, Item, NextActionCard, ProgressStepsPopover, ReceiptSlip, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, Tooltip } from "@fxp/design-system";
+import { AttachedTabPanel, Avatar, Button, buttonClass, Card, DetailColumns, DetailHeader, DetailHeaderAction, DetailHeaderContact, DetailHeaderDot, DetailHeaderMeta, EmbeddedFrame, Icon, Item, NextActionCard, ProgressStepsPopover, ReceiptSlip, SectionCard, SectionCards, StatusBadge, Tabs, Timeline, ToneChip, Tooltip } from "@fxp/design-system";
 import { detailActivity } from "./fixtures";
 
 /** Plan 0068: the pieces of a detail page. Sample data only (invented names); the portal page shows real data. */
@@ -219,4 +219,47 @@ export const NextActionCardStory: Story = {
       <NextActionCard variant="banner" done title="No pending action" description="Nothing needs your attention for this player." />
     </div>
   ),
+};
+
+export const SectionCardBadgesStory: Story = {
+  name: "SectionCard with header badges",
+  render: () => (
+    <SectionCards defaultValue={["welcome-pack"]}>
+      <SectionCard value="welcome-pack" title="Welcome Pack" badge={<ToneChip tone="gold">Not uploaded</ToneChip>} description="PDF attached to welcome emails after Funds received.">
+        <p className="muted">Upload a PDF version here.</p>
+      </SectionCard>
+      <SectionCard value="ghl-sync" title="GHL sync" badge={<StatusBadge tone="neutral">OFF</StatusBadge>} description="Staging only. Auto-disables after 60 min.">
+        <p className="muted">Sync toggle controls go here.</p>
+      </SectionCard>
+      <SectionCard value="sessions" title="Sign in Sessions" badge={<ToneChip tone="neutral" mono>0 attempts</ToneChip>} description="Recent portal sign-in attempts and IP logs.">
+        <p className="muted">Session table goes here.</p>
+      </SectionCard>
+    </SectionCards>
+  ),
+};
+
+export const AttachedTabPanelStory: Story = {
+  name: "AttachedTabPanel",
+  render: () => {
+    function Demo() {
+      const [active, setActive] = useState("EUR");
+      const configured = new Set(["EUR", "USD"]);
+      const tabs = ["EUR (SEPA)", "EUR (SWIFT)", "GBP", "USD", "CAD", "AUD"].map((label, index) => {
+        const value = index === 0 ? "EUR" : index === 1 ? "EUR:swift" : label;
+        return { value, label, indicated: configured.has(value), indicatorLabel: configured.has(value) ? "configured" : undefined };
+      });
+      return (
+        <Card>
+          <AttachedTabPanel tabs={tabs} active={active} onChange={setActive} label="Bank account currency" mono>
+            <div className="story-row" style={{ justifyContent: "space-between" }}>
+              <strong>Bank account details ({active})</strong>
+              <ToneChip tone={configured.has(active) ? "success" : "neutral"}>{configured.has(active) ? "Configured" : "Not configured"}</ToneChip>
+            </div>
+            <p className="muted">Editing receiving account fields for {active}.</p>
+          </AttachedTabPanel>
+        </Card>
+      );
+    }
+    return <Demo />;
+  },
 };

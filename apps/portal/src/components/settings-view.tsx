@@ -1,0 +1,128 @@
+"use client";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { Button, Card, DashboardHeader, SectionCard, SectionCards, ThemeSelector } from "@fxp/design-system";
+import type { GhlSyncState } from "@/lib/ghl-write-gate";
+import type { WelcomePackVersion } from "@/lib/welcome-pack";
+import type { PaymentSettings } from "@/server/payment-flow";
+import { GhlSyncCard } from "./ghl-sync-card";
+import { NotificationSettingsCard } from "./notification-settings-card";
+import { PaymentSettingsCard } from "./payment-settings-card";
+import { SettingsPasswordForm } from "./settings-password-form";
+import { SignInSessions } from "./sign-in-sessions";
+import { WelcomePackCard } from "./welcome-pack-card";
+
+export type SettingsSectionFlags = { payment: boolean; packs: boolean; ghlSync: boolean };
+
+/** Ordered collapsible section keys visible on Settings for the current viewer's role and environment. */
+export function settingsSectionIds(flags: SettingsSectionFlags): string[] {
+  return [
+    "password",
+    ...(flags.payment ? ["payment"] : []),
+    ...(flags.packs ? ["welcome-pack"] : []),
+    ...(flags.ghlSync ? ["ghl-sync"] : []),
+    "sessions",
+  ];
+}
+
+/** Default open collapsible sections: Payment settings when visible, otherwise all collapsed. */
+export function defaultOpenSections(flags: Pick<SettingsSectionFlags, "payment">): string[] {
+  return flags.payment ? ["payment"] : [];
+}
+
+/** Computes the next open section list when pressing "Expand all" / "Collapse all". */
+export function nextToggleAllSections(current: readonly string[], all: readonly string[]): string[] {
+  const allExpanded = all.length > 0 && all.every(id => current.includes(id));
+  return allExpanded ? [] : [...all];
+}
+
+const DOM_IDS: Record<string, string> = {
+  password: "settings-password",
+  payment: "settings-payment",
+  "welcome-pack": "settings-welcome-pack",
+  "ghl-sync": "settings-ghl-sync",
+  sessions: "settings-sessions",
+};
+
+/**
+ * Settings layout: visible header with Expand/Collapse all, unified Preferences card (Appearance + Notification sounds),
+ * role-conditional collapsible SectionCards (Payment settings open by default), and player-only cards in the same centred stack.
+ */
+export function SettingsView({
+  sound,
+  payment,
+  approver,
+  packs,
+  ghlSync,
+  guardian,
+  privacy,
+  initialOpen,
+}: {
+  sound: boolean | null;
+  payment: PaymentSettings | null;
+  approver: boolean;
+  packs: WelcomePackVersion[] | null;
+  ghlSync: GhlSyncState | null;
+  guardian?: ReactNode;
+  privacy?: ReactNode;
+  /** Optional override for initial open sections (used in tests). */
+  initialOpen?: string[];
+}) {
+  const flags: SettingsSectionFlags = { payment: payment !== null, packs: packs !== null, ghlSync: ghlSync !== null };
+  const sectionIds = settingsSectionIds(flags);
+  const [open, setOpen] = useState<string[]>(() => initialOpen ?? defaultOpenSections(flags));
+  const allExpanded = sectionIds.length > 0 && sectionIds.every(id => open.includes(id));
+  const subtitle = payment || packs || ghlSync
+    ? "Appearance, security, payments, assets, and staging sync."
+    : "Appearance, security, and account preferences.";
+
+  return (
+    <>
+      <DashboardHeader
+        title="Settings"
+        subtitle={subtitle}
+        aside={
+          <Button
+            type="button"
+            variant="secondary"
+            icon={allExpanded ? "collapse-all" : "expand-all"}
+            aria-controls={sectionIds.map(id => DOM_IDS[id]).join(" ")}
+            onClick={() => setOpen(current => nextToggleAllSections(current, sectionIds))}
+          >
+            {allExpanded ? "Collapse all" : "Expand all"}
+          </Button>
+        }
+      />
+
+      <Card className="settings-preferences-card">
+        <div className="settings-pref-row">
+          <div className="settings-pref-row__main">
+            <h2 id="heading-appearance" className="settings-pref-row__title">Appearance</h2>
+            <ThemeSelector variant="segmented" labelledBy="heading-appearance" />
+          </div>
+        </div>
+        {sound !== null && <NotificationSettingsCard initialSound={sound} embedded />}
+      </Card>
+
+      {guardian}
+
+      <SectionCards className="settings-sections" value={open} onValueChange={setOpen}>
+        <SectionCard
+          id="settings-password"
+          value="password"
+          className="settings-password-card"
+          title={<span id="change-password-title">Change password</span>}
+          description="8–256 characters. Signs out other sessions."
+        >
+          <SettingsPasswordForm />
+        </SectionCard>
+        {payment && <PaymentSettingsCard initial={payment} approver={approver} sectionValue="payment" />}
+        {packs && <WelcomePackCard initial={packs} sectionValue="welcome-pack" />}
+        {ghlSync && <GhlSyncCard initial={ghlSync} sectionValue="ghl-sync" />}
+        <SignInSessions sectionValue="sessions" />
+      </SectionCards>
+
+      {privacy}
+    </>
+  );
+}

@@ -28,3 +28,10 @@
 .ds-chip-toggle:disabled{opacity:.6;cursor:not-allowed}
 @media (prefers-reduced-motion:reduce){.ds-chip-toggle{transition:none}}
 @media (forced-colors:active){.ds-chip-toggle[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}}
+/* Segmented ThemeSelector radiogroup: Light | Dark | System pill track using theme tokens. */
+.ds-theme-radio{display:inline-flex;align-items:center;padding:var(--space-1);border:1px solid var(--line);border-radius:999px;background:var(--surface-subtle)}
+.ds-theme-radio__option{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 var(--space-3);border:1px solid transparent;border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;transition:background .12s ease-out,color .12s ease-out,border-color .12s ease-out}
+.ds-theme-radio__option:hover:not([aria-checked=true]){color:var(--ink)}
+.ds-theme-radio__option[aria-checked=true]{border-color:var(--line);background:var(--surface);color:var(--ink);font-weight:600}
+.ds-theme-radio__option:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.ds-theme-radio__option{transition:none}}

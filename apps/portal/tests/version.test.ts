@@ -84,9 +84,11 @@ test("the About card shows the portal name, the version and the environment, and
   const html = renderToStaticMarkup(createElement(AboutCard, { version: APP_VERSION, environment: "staging" }) as never);
   assert.match(html, /<h2>About<\/h2>/);
   assert.match(html, /FUTXPERFORM Portal/);
-  assert.ok(text(html).includes(`Version ${pkg.version}`));
-  assert.ok(text(html).includes("Environment staging"));
+  assert.ok(text(html).includes(`v${pkg.version}`));
+  assert.match(html, /class="[^"]*fxp-figure[^"]*"/);
+  assert.match(html, /ds-tone-chip[^>]*>staging<\/span>/);
   assert.doesNotMatch(html, /engine|search/i);
-  assert.ok(text(renderToStaticMarkup(createElement(AboutCard, { version: "9.8.7", environment: "production" }) as never)).includes("Version 9.8.7"));
-  assert.ok(text(renderToStaticMarkup(createElement(AboutCard, { version: "9.8.7", environment: "production" }) as never)).includes("Environment production"));
+  const prod = renderToStaticMarkup(createElement(AboutCard, { version: "9.8.7", environment: "production" }) as never);
+  assert.ok(text(prod).includes("v9.8.7"));
+  assert.match(prod, /ds-tone-chip[^>]*>production<\/span>/);
 });

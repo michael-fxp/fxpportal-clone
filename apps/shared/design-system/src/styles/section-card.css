@@ -13,6 +13,9 @@
 .ds-section-card__trigger{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:48px;padding:var(--space-4) calc(var(--space-5) + 18px + var(--space-3)) var(--space-4) var(--space-5);border:0;background:none;color:var(--ink);font:inherit;font-size:16px;font-weight:700;text-align:left;cursor:pointer}
 .ds-section-card__trigger::after{content:"";position:absolute;inset:0}
 .ds-section-card__title{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.ds-section-card__title-group{display:flex;flex:1 1 auto;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-width:0}
+.ds-section-card__title-group>.ds-section-card__title{flex:0 1 auto}
+.ds-section-card__badge{display:inline-flex;align-items:center;flex:0 0 auto}
 .ds-section-card__summary{flex:0 1 auto;min-width:0;padding:2px 10px;border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font-size:12px;font-weight:600;line-height:20px;overflow-wrap:anywhere}
 .ds-section-card__caret{position:absolute;top:50%;right:var(--space-5);color:var(--muted);transform:translateY(-50%);transition:transform .15s ease;pointer-events:none}
 .ds-section-card__trigger[data-state=open] .ds-section-card__caret{transform:translateY(-50%) rotate(180deg)}
@@ -49,6 +52,7 @@
 .ds-section-cards--joined .ds-section-card__header:has(.ds-section-card__trigger:focus-visible){outline-offset:-2px}
 .ds-section-cards--joined .ds-section-card__trigger{min-height:56px;padding:var(--space-5) calc(var(--space-5) + 18px + var(--space-3)) var(--space-1) var(--space-5);font-size:22px;font-weight:600;letter-spacing:-.2px;line-height:1.25}
 .ds-section-cards--joined .ds-section-card__title{flex:0 1 auto}
+.ds-section-cards--joined .ds-section-card__title-group{flex:0 1 auto}
 .ds-section-cards--joined .ds-section-card__summary{padding:1px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px;font-weight:500;letter-spacing:0}
 .ds-section-cards--joined .ds-section-card__description{margin:0;padding:0 calc(var(--space-5) + 18px + var(--space-3)) var(--space-5) var(--space-5);font-size:14px}
 .ds-section-cards--joined .ds-section-card__heading:not(:has(+.ds-section-card__description)) .ds-section-card__trigger{padding-bottom:var(--space-5)}

@@ -12,9 +12,10 @@ export const ThemeControls: Story = {
   name: "Theme controls",
   render: () => (
     <div className="story-stack">
-      <p>Use the toolbar's Theme control to change every story. Here are the two in-page controls.</p>
+      <p>Use the toolbar&apos;s Theme control to change every story. Here are the in-page controls (dropdown, segmented radiogroup, and toggle).</p>
       <div className="story-row">
         <ThemeSelector />
+        <ThemeSelector variant="segmented" />
         <ThemeToggle />
       </div>
     </div>

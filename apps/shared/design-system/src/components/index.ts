@@ -30,6 +30,7 @@ export * from "./wizard-layout";
 export * from "./form-section";
 export * from "./surfaces";
 export * from "./navigation";
+export * from "./attached-tab-panel";
 export * from "./feedback";
 export * from "./status-badge";
 export * from "./review-sections";

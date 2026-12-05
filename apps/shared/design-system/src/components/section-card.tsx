@@ -28,8 +28,11 @@ export function SectionCards({ value, defaultValue, onValueChange, variant = "ca
  * The heading and the description sit in one `.ds-section-card__header` (issue #412): hover and keyboard focus highlight the whole header, the button's hit area stretches over it
  * (so a click on the description toggles too), and the caret is centred on it.
  */
-export function SectionCard({ value, title, summary, description, headingLevel = 2, className, children }: {
+export function SectionCard({ id, value, title, badge, summary, description, headingLevel = 2, className, children }: {
+  id?: string;
   value: string; title: ReactNode;
+  /** Optional inline chip or status badge shown right after the title. */
+  badge?: ReactNode;
   /** The status on the right, such as "Requests open" or "5 entries". Short words, never the only place a fact is shown. */
   summary?: ReactNode;
   /** One line under the title saying what the section holds. */
@@ -37,15 +40,23 @@ export function SectionCard({ value, title, summary, description, headingLevel =
   headingLevel?: 2 | 3 | 4; className?: string; children?: ReactNode;
 }) {
   const descriptionId = useId();
+  const hasBadge = badge !== undefined && badge !== null && badge !== "";
   const trigger = (
     <Primitive.AccordionTrigger className="ds-section-card__trigger" aria-describedby={description ? descriptionId : undefined}>
-      <span className="ds-section-card__title">{title}</span>
+      {hasBadge ? (
+        <span className="ds-section-card__title-group">
+          <span className="ds-section-card__title">{title}</span>
+          <span className="ds-section-card__badge">{badge}</span>
+        </span>
+      ) : (
+        <span className="ds-section-card__title">{title}</span>
+      )}
       {summary !== undefined && summary !== null && summary !== "" && <span className="ds-section-card__summary">{summary}</span>}
       <Icon name="chevron" size={18} className="ds-section-card__caret" />
     </Primitive.AccordionTrigger>
   );
   return (
-    <Primitive.AccordionItem value={value} className={cx("ds-section-card", className)}>
+    <Primitive.AccordionItem id={id} value={value} className={cx("ds-section-card", className)}>
       <div className="ds-section-card__header">
         <Primitive.AccordionHeader asChild>{createElement(`h${headingLevel}`, { className: "ds-section-card__heading" }, trigger)}</Primitive.AccordionHeader>
         {description && <p id={descriptionId} className="ds-section-card__description">{description}</p>}
