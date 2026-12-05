@@ -29,5 +29,6 @@ Skills live in `.agent/skills/<name>/SKILL.md` so every agent can use them (Clau
 - `/fxp-qa <what to check>` checks a change with Playwright against the local server: a `qa-screenshot` subagent takes Playwright screenshots (fewer than 8 pages), a `qa-video` subagent records a silent Playwright demo video (8 pages or more), and posts the report and the evidence on the PR.
 - `/fxp-to-prd <idea>` interviews a business owner with one question at a time (4 options, the recommended one first, plus a typed answer), then writes one PRD HTML file in `docs/prd/` with Mermaid diagrams that also show when saved as PDF.
 - `fxp-council` (say "fxp-council") reviews work with Opus 5.5 High until it scores 9/10 or higher, then GPT Sol High as a final check, until both score 9/10 or higher on the same commit.
+- `fxp-recall` (say "fxp-recall", "catch me up" or "where did I leave off") rebuilds recent FutXPerform context from agent chat history (all FutXPerform worktrees), T3 threads, memory, GitHub, releases and plans, then gives a short brief: capsule, thread status tags, problems and the next move.
 
 - `asd-ste100` clarifies technical English. Use STE-flavored mode for READMEs. Preserve meaning, commands, conditions and warnings. See `.agent/skills/asd-ste100/SKILL.md`.
