@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Alert, Button, PasswordField, PasswordForm } from "@fxp/design-system";
+import { Alert, Button, FieldGrid, PasswordField, PasswordForm } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 
 export function SettingsPasswordForm() {
@@ -20,12 +20,14 @@ export function SettingsPasswordForm() {
     finally { setBusy(false); }
   }
   return (
-    <PasswordForm className="fxp-stack" aria-labelledby="change-password-title" aria-busy={busy} onSubmit={submit} onChange={() => { setError(""); setSuccess(false); }}>
-      <PasswordField label="New password" name="newPassword" autoComplete="new-password" required minLength={8} maxLength={256} disabled={busy} />
-      <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" required minLength={8} maxLength={256} disabled={busy} />
+    <PasswordForm className="fxp-stack settings-password-form" aria-labelledby="change-password-title" aria-busy={busy} onSubmit={submit} onChange={() => { setError(""); setSuccess(false); }}>
+      <FieldGrid>
+        <PasswordField label="New password" name="newPassword" placeholder="Enter new password" autoComplete="new-password" required minLength={8} maxLength={256} disabled={busy} />
+        <PasswordField label="Confirm password" name="confirmPassword" placeholder="Re-enter new password" autoComplete="new-password" required minLength={8} maxLength={256} disabled={busy} />
+      </FieldGrid>
+      <div><Button type="submit" variant="secondary" disabled={busy}>{busy ? "Saving…" : "Change password"}</Button></div>
       {error && <Alert tone="error">{error}</Alert>}
       {success && <Alert tone="success" title="Password changed">Your other sessions were signed out.</Alert>}
-      <div><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Change password"}</Button></div>
     </PasswordForm>
   );
 }

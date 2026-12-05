@@ -251,7 +251,7 @@ test.describe("issue #139, an admin (local, stubbed)", () => {
     await page.route("**/api/notifications/settings", async route => { saved.push(route.request().postDataJSON()); await route.fulfill({ json: { sound: false } }); });
     await page.goto("/settings");
     const card = page.locator(".settings-notifications-card");
-    await expect(card.getByRole("heading", { name: "Notifications" })).toBeVisible();
+    await expect(card.getByRole("heading", { name: "Notification sounds" })).toBeVisible();
     const toggle = card.getByRole("switch", { name: "Play a sound" });
     await expect(toggle).toBeChecked();
     await expect.poll(() => state.gets).toBeGreaterThan(0);

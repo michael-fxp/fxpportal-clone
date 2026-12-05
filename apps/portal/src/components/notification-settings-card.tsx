@@ -9,8 +9,9 @@ const SAVE_PROBLEM = "The setting could not be saved. Try again.";
 /**
  * Issue #139: "Play a sound" for new notifications, per account (D1), on by default. One save at a time: the switch is off while saving; a failure returns it to the
  * last saved value with an error under it. On success the bell hears `fxp:notification-sound` and uses the new value at once.
+ * When `embedded` is true, renders as a row inside the Settings Preferences card.
  */
-export function NotificationSettingsCard({ initialSound }: { initialSound: boolean }) {
+export function NotificationSettingsCard({ initialSound, embedded = false }: { initialSound: boolean; embedded?: boolean }) {
   const [sound, setSound] = useState(initialSound), [saved, setSaved] = useState(initialSound), [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
   async function change(next: boolean) {
     setSound(next); setBusy(true); setProblem("");
@@ -24,9 +25,20 @@ export function NotificationSettingsCard({ initialSound }: { initialSound: boole
       setSound(saved); setProblem(error instanceof Error && error.message ? error.message : SAVE_PROBLEM);
     } finally { setBusy(false); }
   }
+  if (embedded) {
+    return (
+      <div className="settings-pref-row settings-notifications-card">
+        <div className="settings-pref-row__main">
+          <h2 id="heading-notifications" className="settings-pref-row__title">Notification sounds</h2>
+          <Switch checked={sound} onChange={next => void change(next)} label="Play a sound" disabled={busy} status={busy ? "Saving…" : ""} />
+        </div>
+        {problem && <Alert tone="error">{problem}</Alert>}
+      </div>
+    );
+  }
   return (
     <Card className="settings-notifications-card">
-      <h2>Notifications</h2>
+      <h2>Notification sounds</h2>
       <div className="approver-setting">
         <div><strong>Play a sound</strong><p className="muted">A short chime when a new notification arrives. The message still shows when this is off.</p></div>
         <Switch checked={sound} onChange={next => void change(next)} label="Play a sound" disabled={busy} status={busy ? "Saving…" : ""} />

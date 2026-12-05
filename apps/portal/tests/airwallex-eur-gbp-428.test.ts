@@ -205,17 +205,21 @@ test("Payment settings: a SWIFT account without the SEPA one is refused; a Revol
   } finally { await w.proxy.dispose(); }
 });
 
-test("Payment settings card: a EUR (SWIFT, international) block with the intermediary fields after EUR (SEPA); no Revolut tag field", () => {
+test("Payment settings card: a EUR (SWIFT, international) tab with the intermediary fields after EUR (SEPA); no Revolut tag field", () => {
   const initial: PaymentSettings = { flow: true, banks: { EUR: SEPA, [EUR_SWIFT]: SWIFT }, rates: {}, welcomeVideoUrl: "", firstWeekVideoUrl: "", filmingGuideVideoUrl: "", toleranceMinor: 1500, autoConvert: false };
-  const markup = renderToStaticMarkup(createElement(PaymentSettingsCard, { initial }));
-  const sepa = markup.indexOf("<strong>EUR (SEPA)</strong>"), swift = markup.indexOf("<strong>EUR (SWIFT, international)</strong>"), gbp = markup.indexOf("<strong>GBP</strong>");
+  const sepaMarkup = renderToStaticMarkup(createElement(PaymentSettingsCard, { initial }));
+  const sepa = sepaMarkup.indexOf(">EUR (SEPA)<"), swift = sepaMarkup.indexOf(">EUR (SWIFT)<"), gbp = sepaMarkup.indexOf(">GBP<");
   assert.ok(sepa >= 0 && swift > sepa && gbp > swift, "SEPA, then SWIFT, then the other currencies");
-  for (const name of ["EUR:swift-intermediaryBank", "EUR:swift-intermediaryBic", "EUR:swift-bankName", "EUR:swift-address"]) assert.ok(markup.includes(`name="${name}"`), name);
-  assert.ok(markup.includes('value="Example Intermediary SA"'));
-  assert.ok(!markup.includes('name="EUR-intermediaryBank"') && !markup.includes('name="GBP-intermediaryBank"'), "the intermediary fields are on the SWIFT block only");
-  assert.ok(!/revolut/i.test(markup), "no Revolut tag field");
-  const empty = renderToStaticMarkup(createElement(PaymentSettingsCard, { initial: { ...initial, banks: {} } }));
-  assert.ok(empty.includes('name="EUR:swift-accountName"'), "the SWIFT block is there to fill when it is empty");
+  assert.ok(!sepaMarkup.includes('name="EUR-intermediaryBank"'), "the intermediary fields are not on the SEPA tab");
+  const swiftMarkup = renderToStaticMarkup(createElement(PaymentSettingsCard, { initial, initialBank: EUR_SWIFT }));
+  assert.ok(swiftMarkup.includes("EUR (SWIFT, international)"), "the SWIFT tab keeps its full heading and help copy");
+  for (const name of ["EUR:swift-intermediaryBank", "EUR:swift-intermediaryBic", "EUR:swift-bankName", "EUR:swift-address"]) assert.ok(swiftMarkup.includes(`name="${name}"`), name);
+  assert.ok(swiftMarkup.includes('value="Example Intermediary SA"'));
+  const gbpMarkup = renderToStaticMarkup(createElement(PaymentSettingsCard, { initial, initialBank: "GBP" }));
+  assert.ok(!gbpMarkup.includes('name="GBP-intermediaryBank"'), "the intermediary fields are on the SWIFT tab only");
+  for (const markup of [sepaMarkup, swiftMarkup, gbpMarkup]) assert.ok(!/revolut/i.test(markup), "no Revolut tag field");
+  const empty = renderToStaticMarkup(createElement(PaymentSettingsCard, { initial: { ...initial, banks: {} }, initialBank: EUR_SWIFT }));
+  assert.ok(empty.includes('name="EUR:swift-accountName"'), "the SWIFT tab is there to fill when it is empty");
 });
 
 /* ---------- Copy check: no Revolut for players except the trouble-panel line ---------- */

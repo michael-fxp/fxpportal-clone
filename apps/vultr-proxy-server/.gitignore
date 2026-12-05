@@ -1,0 +1,17 @@
+# OpenTofu: local state (keep it on your machine, never commit), provider cache, saved plans, crash logs.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+
+# Real variable files and the API key. The *.example files are committed.
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+.env
+.env.*
+!.env.example
+
+# Committed on purpose: .terraform.lock.hcl (provider versions and hashes).

@@ -1,0 +1,14 @@
+/* Attached tab strip joined seamlessly to a single bordered panel (Finder / folder-tab pattern). Theme tokens only. */
+.ds-attached-tabs{display:flex;flex-direction:column;min-width:0}
+.ds-attached-tabs__list{position:relative;z-index:1;display:inline-flex;flex-wrap:nowrap;align-items:center;gap:var(--space-1);width:fit-content;max-width:100%;margin-bottom:-1px;padding:6px;overflow-x:auto;border:1px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0;background:var(--surface-subtle);scrollbar-width:thin}
+.ds-attached-tabs__tab{display:inline-flex;flex:none;align-items:center;gap:6px;min-height:32px;padding:4px var(--space-3);border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;transition:background .12s ease-out,color .12s ease-out,border-color .12s ease-out}
+.ds-attached-tabs__tab--mono{font-family:var(--font-mono);font-size:12px}
+.ds-attached-tabs__tab:hover:not([aria-selected=true]):not(:disabled){color:var(--ink)}
+.ds-attached-tabs__tab[aria-selected=true]{border-color:var(--line);background:var(--surface);color:var(--ink);font-weight:600}
+.ds-attached-tabs__tab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ds-attached-tabs__tab:disabled{opacity:.5;cursor:not-allowed}
+.ds-attached-tabs__dot{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.ds-attached-tabs__panel{display:grid;gap:var(--space-4);min-width:0;padding:var(--space-5);border:1px solid var(--line);border-radius:0 10px 10px 10px;background:var(--surface-subtle)}
+[data-theme=dark] .ds-attached-tabs__tab[aria-selected=true]{background:var(--menu-surface);border-color:var(--line);color:var(--ink)}
+@media(prefers-reduced-motion:reduce){.ds-attached-tabs__tab{transition:none}}
+@media(max-width:480px){.ds-attached-tabs__panel{padding:var(--space-4)}}
