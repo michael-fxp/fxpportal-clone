@@ -102,7 +102,7 @@ function cvReviewSub(input: JourneyInput): TrackerSub | null {
 }
 function paymentSubs(parts: JourneyInput["paymentParts"]): TrackerSub[] {
   if (!parts) return [];
-  if (parts.stage === "invoice") return [{ key: "proof", title: "Proof sent", state: "done" }, { key: "invoice", title: INVOICE_SUB_TITLE, state: "current" }];
+  if (parts.stage === "invoice") return [{ key: "proof", title: "Payment sent", state: "done" }, { key: "invoice", title: INVOICE_SUB_TITLE, state: "current" }];
   const at = Math.max(0, Math.min(parts.wizardAt ?? 0, PAYMENT_WIZARD_STEPS.length - 1));
   return PAYMENT_WIZARD_STEPS.map((step, index) => ({ key: step.key, title: step.title, state: index < at ? "done" : index === at ? "current" : "upcoming" }));
 }

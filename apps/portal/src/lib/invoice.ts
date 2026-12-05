@@ -73,11 +73,16 @@ export const invoiceDetailsSchema = z.strictObject({
   country: z.string({ message: "Choose your country." }).trim().transform(value => value.toUpperCase()).refine(value => COUNTRIES.some(country => country.value === value), "Choose your country."),
   email: z.string({ message: "Enter the email for your invoice." }).trim().toLowerCase().refine(emailOk, "Enter a valid email for your invoice."),
   confirm: z.literal(true, { message: "Tick the box to confirm your details." }),
+  /** Issue #442: the Terms of Service version ticked on this screen. Sent only when the terms are not accepted yet (a payment matched before any proof was sent). */
+  terms: z.string().max(100).optional(),
 });
 export type InvoiceDetailsInput = z.input<typeof invoiceDetailsSchema>;
 export type InvoiceDetails = z.output<typeof invoiceDetailsSchema>;
 /** What the screen shows first: the legal name and email from the registration and payer data (Q14), the offer's country. The tick is never prefilled. */
-export type InvoicePrefill = { legalName: string; email: string; country: string };
+export type InvoicePrefill = { legalName: string; email: string; country: string; termsNeeded?: boolean };
+/** Issue #442: the extra tick when the payment arrived before any proof (an Airwallex deposit matched by its reference), so the Terms of Service were never accepted. */
+export const INVOICE_TERMS_TEXT = "I agree to the Terms of Service.";
+export const INVOICE_TERMS_REQUIRED = "Tick the box to agree to the Terms of Service.";
 
 /**
  * The gate after the payment (issue #176): a new-flow registration at Proof uploaded or Funds received without invoice details sees only the invoice screen.
