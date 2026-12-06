@@ -12,6 +12,8 @@ import { parsedBody, videoAnswer } from "@/server/videos-route";
 import { withdrawPlayerVideo } from "@/server/withdrawals";
 import { WITHDRAW_MESSAGES } from "@/lib/withdrawals";
 import { contactYoutube, shortlistEnabled } from "@/server/shortlist";
+import { youtubePrefill } from "@/lib/shortlist";
+import { prefillLogLines, slotText } from "@/lib/prefill-sources";
 import { filmingGuideGate, guideBlocks } from "@/server/filming-guide";
 import { GUIDE_REQUIRED } from "@/lib/filming-guide";
 
@@ -27,7 +29,10 @@ export async function GET(request: Request) {
     if (video) {
       const support = video.revisionsLeft === 0 && video.status === "player_review" ? await envValue("SUPPORT_CONTACT").catch(() => undefined) : undefined;
       // Issue #297: the YouTube field, once the video is approved and the Shortlist is on. A failed read hides it.
-      const youtube = video.status === "done" && await shortlistEnabled(database) ? await contactYoutube(database, own.contactId).then(url => ({ url }), () => undefined) : undefined;
+      // Issue #455 PR 4: with no saved link, the application's Youtube Link from the contact already read (no extra GHL call), only when it passes the YouTube rule.
+      const youtube = video.status === "done" && await shortlistEnabled(database)
+        ? await contactYoutube(database, own.contactId).then(url => youtubePrefill(url, url ? "" : slotText(own.contact, own.fields, "youtubeLink")), () => undefined) : undefined;
+      if (youtube?.invalid) for (const line of prefillLogLines("footage", [], ["youtubeLink"])) console.warn(line);
       return videoAnswer({ state: "video", cvUrl, video, label, ...(support ? { support } : {}), ...(youtube ? { youtube } : {}) } satisfies PlayerVideoCardData);
     }
     if (own.player.videoUrl) return videoAnswer({ state: "complete", cvUrl, videoUrl: own.player.videoUrl } satisfies PlayerVideoCardData);

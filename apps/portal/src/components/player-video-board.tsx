@@ -706,7 +706,7 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
         </dl>
       )}
       {/* Issue #297: once the video is approved, the player may add the YouTube link of their own upload. Optional. */}
-      {card.youtube && <YoutubeLinkField url={card.youtube.url} />}
+      {card.youtube && <YoutubeLinkField url={card.youtube.url} prefill={card.youtube.prefill} invalid={card.youtube.invalid} />}
       {video.missingFilesNote && <Alert tone="warning" title="What is missing">{video.missingFilesNote}</Alert>}
       {editable
         ? <SubmissionForm video={video} label={card.label ?? video.onScreenLabel} onDone={onDone} partInUrl={partInUrl} />

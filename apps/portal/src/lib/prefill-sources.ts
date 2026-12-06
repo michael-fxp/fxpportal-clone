@@ -1,5 +1,5 @@
-import { PLAYING_LEVEL_FIELD_ID, matchLabels } from "./players";
-import type { GhlField } from "./players";
+import { PLAYING_LEVEL_FIELD_ID, customValue, matchLabels } from "./players";
+import type { GhlContact, GhlField } from "./players";
 
 /**
  * Issue #455 (PR 1): the one table of where each onboarding form field prefills from in GHL. Read only: nothing here writes to GHL.
@@ -17,10 +17,13 @@ export const ORIGIN_RANK: Readonly<Record<PrefillOrigin, number>> = { precall: 0
 /** A GHL custom field: its name and key as the field list has them; `id` when the code reads it by its confirmed GHL ID first (#334). */
 export type GhlSource = { origin: "precall" | "application"; name: string; key: string; id?: string };
 /** A standard contact field (not a custom field). */
-export type StandardSource = { origin: "standard"; field: "firstName" | "lastName" | "email" | "phone" | "country" | "dateOfBirth" };
+export type StandardSource = { origin: "standard"; field: "firstName" | "lastName" | "email" | "phone" | "country" | "dateOfBirth" | "address1" | "city" | "postalCode" };
 export type PrefillSource = GhlSource | StandardSource;
-/** `legacy`: the old closer form, opened only to correct a sent-back registration (#455 decision 13: Parent Name and Parent Email Address only). */
-export type PrefillForm = "closer" | "cv" | "footage" | "legacy";
+/**
+ * `legacy`: the old closer form, opened only to correct a sent-back registration (#455 decision 13: Parent Name and Parent Email Address only).
+ * `invoice`: the player's invoice details screen; `guardian`: the guardian card in Settings (#455 PR 4). `footage` also covers the YouTube link of an approved video.
+ */
+export type PrefillForm = "closer" | "cv" | "footage" | "legacy" | "invoice" | "guardian";
 export type PrefillEntry = { forms: readonly PrefillForm[]; sources: readonly PrefillSource[]; transform: string; note?: string };
 
 /** Issue #334: the GHL fields read by ID before any name (the Application's passport countries and country of residence). */
@@ -77,7 +80,7 @@ export const PREFILL_SOURCES = {
   /** Issue #455 PR 2 (decision 8): a parent payer fills only from these, never from the player's own fields. The legacy correction form reads the name and email only. */
   parentName: { forms: ["closer", "legacy"], sources: [application("Parent Name", "parent_name")], transform: "registration.parentPrefill (trim, max 240)" },
   parentEmail: { forms: ["closer", "legacy"], sources: [application("Parent Email", "parent_email")], transform: "registration.parentPrefill (trim, lower case, onboarding.emailOk)" },
-  parentPhone: { forms: ["closer"], sources: [application("Parent Phone Number", "parent_phone_number")], transform: "registration.parentPrefill (splitPhone, a dialling code required)" },
+  parentPhone: { forms: ["closer", "guardian"], sources: [application("Parent Phone Number", "parent_phone_number")], transform: "registration.parentPrefill (splitPhone, a dialling code required); guardian.guardianPhonePrefill (E.164, the card's phone rule)" },
   /** Issue #455 PR 3 (decision 12): one club history row from these three, only on a fresh CV (no saved answers). */
   previousClub: { forms: ["cv"], sources: [application("Previous Club Name", "previous_club_name")], transform: "cv-prefill.cvClubRow (club, within 120)" },
   previousCountryClub: { forms: ["cv"], sources: [application("Previous Country Club", "previous_country_club")], transform: "cv-prefill.cvClubRow (country or division, within 100)" },
@@ -89,6 +92,13 @@ export const PREFILL_SOURCES = {
   strongestQuality: { forms: ["cv"], sources: [application("Strongest Quality", "what_are_your_strongest_football_qualities")], transform: "cv-prefill.applicationNotes" },
   rolePlayed: { forms: ["cv"], sources: [application("Role Played", "what_role_do_you_normally_perform_for_your_team")], transform: "cv-prefill.applicationNotes" },
   applicationVideo: { forms: ["footage"], sources: [application("Application Video Link", "application_video_link")], transform: "video.footageLinkProblem" },
+  // Issue #455 PR 4: the invoice details screen. The address is the player's own (standard fields), so it fills only when the player pays; a parent payer gets the country only.
+  invoiceStreet: { forms: ["invoice"], sources: [standard("address1")], transform: "invoice.invoiceGhlFill (player payer only, one line, within 300)" },
+  invoiceCity: { forms: ["invoice"], sources: [standard("city")], transform: "invoice.invoiceGhlFill (player payer only, one line, within 120)" },
+  invoicePostcode: { forms: ["invoice"], sources: [standard("postalCode")], transform: "invoice.invoiceGhlFill (player payer only, one line, within 30)" },
+  parentCountry: { forms: ["invoice"], sources: [application("Parent Country of Residence", "parent_country_of_residence")], transform: "invoice.invoiceGhlFill (parent payer only, field-lists.countryCode)" },
+  // Issue #455 PR 4: the YouTube link of an approved video (behind the Shortlist switch); never over a saved link.
+  youtubeLink: { forms: ["footage"], sources: [application("Youtube Link", "youtube_link")], transform: "shortlist.youtubePrefill (normalizeYoutubeUrl)" },
 } as const satisfies Record<string, PrefillEntry>;
 export type PrefillSlot = keyof typeof PREFILL_SOURCES;
 
@@ -123,6 +133,11 @@ export function slotFields(slot: PrefillSlot, matched: readonly GhlField[]): Ghl
 export function fieldsFor<S extends PrefillSlot>(fields: readonly GhlField[], slots: readonly S[]): Record<S, GhlField[]> {
   const matched = matchLabels(fields, labelsOf(slots));
   return Object.fromEntries(slots.map(slot => [slot, slotFields(slot, matched[slot])])) as Record<S, GhlField[]>;
+}
+/** A slot's first non-empty custom value as one trimmed text (a list joined with ", "; an object is ""). */
+export function slotText(contact: GhlContact, fields: readonly GhlField[], slot: PrefillSlot): string {
+  const value = customValue(contact, fieldsFor(fields, [slot])[slot]);
+  return (Array.isArray(value) ? value.map(String).join(", ") : value !== null && typeof value === "object" ? "" : String(value ?? "")).trim();
 }
 /** The slots of a form, in the table's order. */
 export const slotsOf = (form: PrefillForm): PrefillSlot[] => (Object.keys(PREFILL_SOURCES) as PrefillSlot[]).filter(slot => (PREFILL_SOURCES[slot].forms as readonly PrefillForm[]).includes(form));

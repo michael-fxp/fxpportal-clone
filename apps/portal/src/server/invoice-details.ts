@@ -1,5 +1,12 @@
-import { type EuHome, INVOICE_CONFIRM_TEXT, INVOICE_GATE_STATUSES, INVOICE_TERMS_REQUIRED, invoiceDetailsSchema, vatState, workOpen } from "@/lib/invoice";
-import type { InvoicePrefill } from "@/lib/invoice";
+import { type EuHome, INVOICE_CONFIRM_TEXT, INVOICE_GATE_STATUSES, INVOICE_TERMS_REQUIRED, invoiceDetailsSchema, invoiceGhlFill, vatState, workOpen } from "@/lib/invoice";
+import type { InvoiceGhlValues, InvoicePrefill } from "@/lib/invoice";
+import { fieldOfRow, fromCopy, parseCopy } from "@/lib/ghl-contact";
+import type { GhlFieldRow } from "@/lib/ghl-contact";
+import type { GhlContact, GhlField } from "@/lib/players";
+import { missingSources, prefillLogLines, slotText } from "@/lib/prefill-sources";
+import { getLeadContact } from "./ghl";
+import type { GhlConfig } from "./ghl";
+import { CONTACT_ID, isPortalOnly } from "./own-contact";
 import { applicantName } from "@/lib/player-approvals";
 import { processInvoices } from "./invoices";
 import type { FlowDeps, PlayerSession } from "./payment-flow";
@@ -15,9 +22,11 @@ import { TERMS_VERSION } from "@/lib/payment-plan";
 const log = (event: string) => console.error(JSON.stringify({ event }));
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
-type Newest = { id: string; flow_version: number; status: string; answers_json: string; player_email: string; terms_accepted_at: string | null; payer_name: string | null; payer_email: string | null; country: string | null; eu_home: EuHome | null; details: number };
+type Newest = { id: string; flow_version: number; status: string; answers_json: string; player_email: string; terms_accepted_at: string | null; payer_name: string | null; payer_email: string | null; country: string | null; eu_home: EuHome | null; details: number;
+  payer_kind: string | null; contact_id: string | null };
 /** The account's newest registration, its plan and whether invoice details are in. */
 const newest = (database: D1Database, accountId: string) => database.prepare(`SELECT s.id, s.flow_version, s.status, s.answers_json, s.player_email, p.terms_accepted_at, p.payer_name, p.payer_email, p.country, p.eu_home,
+    p.payer_kind, COALESCE(s.ghl_contact_id, p.lead_contact_id) AS contact_id,
     EXISTS (SELECT 1 FROM invoice_details d WHERE d.submission_id = s.id) AS details
   FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_account_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(accountId).first<Newest>();
 
@@ -29,15 +38,64 @@ export async function workOpenFor(database: D1Database, accountId: string): Prom
   } catch { log("work_gate_failed"); return false; }
 }
 
-/** What the screen shows first (decision Q14): the payer's name and email (the player's when the payer is the player), the offer's country. Null when the gate does not apply. */
-export async function invoicePrefill(database: D1Database, accountId: string): Promise<InvoicePrefill | null> {
+/** The contact as the D1 copy has it (`player_contacts.contact_json`, with `ghl_fields`), or undefined without a copy. D1 only. */
+async function storedContact(database: D1Database, contactId: string): Promise<{ contact: GhlContact; fields: GhlField[] } | undefined> {
+  const row = await database.prepare("SELECT contact_json, contact_copied_at FROM player_contacts WHERE contact_id = ?").bind(contactId).first<{ contact_json: string; contact_copied_at: string | null }>();
+  const copy = row?.contact_copied_at ? parseCopy(row.contact_json) : null;
+  if (!copy) return undefined;
+  const fields = (await database.prepare("SELECT id, field_key, name, data_type FROM ghl_fields ORDER BY id").all<GhlFieldRow>()).results.map(fieldOfRow);
+  return { contact: fromCopy(copy, fields), fields };
+}
+
+/**
+ * Issue #455 PR 4: the registration's GHL contact, read live (read only); when GHL fails or has no such contact, the D1 copy. Undefined when neither has it.
+ * Logs an event name only when it falls back.
+ */
+async function invoiceContact(database: D1Database, contactId: string, getConfig: () => Promise<GhlConfig>): Promise<{ contact: GhlContact; fields: GhlField[] } | undefined> {
+  try {
+    const live = await getLeadContact(await getConfig(), contactId);
+    if (live) return live;
+  } catch { log("invoice_prefill_ghl_unavailable"); }
+  return storedContact(database, contactId);
+}
+
+/** The values the invoice screen can take from a contact: the standard address and Parent Country of Residence (trimmed text). */
+export function invoiceGhlValues(contact: GhlContact, fields: readonly GhlField[]): InvoiceGhlValues {
+  const standard = contact as GhlContact & { address1?: unknown; city?: unknown; postalCode?: unknown };
+  const textOf = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
+  return { street: textOf(standard.address1), city: textOf(standard.city), postcode: textOf(standard.postalCode), parentCountry: slotText(contact, fields, "parentCountry") };
+}
+
+/**
+ * What the screen shows first (decision Q14): the payer's name and email (the player's when the payer is the player), the offer's country. Null when the gate does not apply.
+ * Issue #455 PR 4: with `getConfig`, the address (player payer) or the country (parent payer) from GHL, only into empty fields; nothing is written to GHL. A GHL or copy
+ * failure leaves the D1 prefill as it was.
+ */
+export async function invoicePrefill(database: D1Database, accountId: string, getConfig?: () => Promise<GhlConfig>): Promise<InvoicePrefill | null> {
   const row = await newest(database, accountId);
   if (!row || row.flow_version !== 2 || !INVOICE_GATE_STATUSES.includes(row.status) || row.details === 1) return null;
   let player = "";
   try { player = applicantName(JSON.parse(row.answers_json) as { firstName: string; lastName: string }); } catch { /* left empty */ }
   const prefill: InvoicePrefill = { legalName: row.payer_name?.trim() || player, email: (row.payer_email || row.player_email).trim().toLowerCase(), country: (row.country ?? "").toUpperCase() };
+  const filled = getConfig ? await withGhl(database, row, prefill, getConfig) : prefill;
   // Issue #442: a payment that arrived before any proof (an Airwallex deposit matched by its reference) left the Terms of Service unaccepted; the screen asks for them.
-  return row.terms_accepted_at ? prefill : { ...prefill, termsNeeded: true };
+  return row.terms_accepted_at ? filled : { ...filled, termsNeeded: true };
+}
+
+/** The payer as the plan has it: `payer_kind`, or the player when an older plan has no kind and no separate payer. */
+const payerOf = (row: Newest) => row.payer_kind ?? (row.payer_name ? null : "player");
+
+async function withGhl(database: D1Database, row: Newest, prefill: InvoicePrefill, getConfig: () => Promise<GhlConfig>): Promise<InvoicePrefill> {
+  const payer = payerOf(row), contactId = row.contact_id;
+  if ((payer !== "player" && payer !== "parent") || !contactId || !CONTACT_ID.test(contactId) || isPortalOnly(contactId)) return prefill;
+  try {
+    const found = await invoiceContact(database, contactId, getConfig);
+    if (!found) return prefill;
+    const { prefill: next, invalid } = invoiceGhlFill(prefill, payer, invoiceGhlValues(found.contact, found.fields));
+    const missing = found.fields.length && payer === "parent" ? missingSources(found.fields, "invoice") : [];
+    for (const line of prefillLogLines("invoice", missing, invalid)) console.warn(line);
+    return next;
+  } catch { log("invoice_prefill_failed"); return prefill; }
 }
 
 /**

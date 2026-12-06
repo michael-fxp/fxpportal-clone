@@ -24,6 +24,7 @@ import { portalPreviewBodies } from "@/components/portal-preview";
 import { PREVIEW_PAY_HREF, portalPreviews } from "@/lib/portal-preview";
 import { InvoiceDetailsScreen } from "@/components/invoice-details-screen";
 import { invoicePrefill } from "@/server/invoice-details";
+import { ghlConfig } from "@/server/ghl";
 import { INVOICE_DETAILS_GATE } from "@/lib/invoice";
 import { ownContacts } from "@/server/own-contacts";
 import { invoicingOn } from "@/server/zoho-books";
@@ -57,7 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Issue #179: before the payment, Home shows what the journey unlocks (issue #234: the spot held to the offer deadline of this `screen`, the video, four locked tiles, the market line and days to the window; the payment as the main button); the payment wizard opens at ?step=onboarding.
   const home = deps && screen ? await unpaidHome(deps, current.user, await ownPlayerProfile(), screen).catch(() => null) : null;
   // Issue #176: after the payment, the compulsory invoice details screen, in place of any page, until it is sent (no skip, no close).
-  const invoice = gate === INVOICE_DETAILS_GATE ? await invoicePrefill(await db(), current.user.id) : null;
+  const invoice = gate === INVOICE_DETAILS_GATE ? await invoicePrefill(await db(), current.user.id, ghlConfig) : null;
   // Issue #285: its copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
   const invoicing = invoice ? await invoicingOn() : false;
   const locked = !!screen || !!invoice;

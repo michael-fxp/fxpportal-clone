@@ -60,6 +60,18 @@ export const YOUTUBE_ERROR = "Use the link of your highlights video on YouTube";
 export const YOUTUBE_HINT = "Upload the video to your own YouTube account first";
 export const YOUTUBE_NOT_DONE = "Add the YouTube link once your video is approved.";
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+/** The note under the YouTube link when the application's Youtube Link is not a link to a YouTube video. */
+export const YOUTUBE_PREFILL_HINT = "The YouTube link from your application is not a link to a YouTube video. Paste the link of your highlights video.";
+/**
+ * Issue #455 PR 4, pure: the field's value with the application's Youtube Link. A saved link always wins (nothing changes); else a link that passes `normalizeYoutubeUrl` fills
+ * the box in its stored form (`prefill`, saved only when the player presses Save), and any other non-blank value sets `invalid` (the box stays empty).
+ */
+export function youtubePrefill(saved: string, raw: string): { url: string; prefill?: string; invalid?: true } {
+  if (saved || !raw.trim()) return { url: saved };
+  const normalized = normalizeYoutubeUrl(raw.trim());
+  return normalized ? { url: saved, prefill: normalized } : { url: saved, invalid: true };
+}
+
 /**
  * The #162 rule: https only; youtube.com, www.youtube.com, m.youtube.com or youtu.be; `/watch?v=ID`, `/shorts/ID`, `/embed/ID` or `youtu.be/ID` with an 11-character ID.
  * Returns the stored form `https://www.youtube.com/watch?v=ID`, or null for any other link.
