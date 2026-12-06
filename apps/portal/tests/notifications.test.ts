@@ -26,8 +26,8 @@ async function run(body: (database: D1Database) => Promise<void>) {
   global[CONTEXT] = { env: { APP_URL: LOCAL, DB: database, PORTAL_FILES: files }, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
   try {
     const account = (id: string, role: string, status = "active") => database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password) VALUES (?,?,?,?,?,1,0,0)").bind(id, `Name ${id}`, `${id}@example.test`, role, status).run();
-    for (const [id, role, status] of [["a1", "admin"], ["a2", "admin"], ["a3", "admin", "disabled"], ["ed", "staff"], ["pl", "player"], ["other", "player"], ["closer", "closer"]] as const) await account(id, role, status);
-    await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES ('ed','highlight_editors')").run();
+    for (const [id, role, status] of [["a1", "admin"], ["a2", "admin"], ["a3", "admin", "disabled"], ["ed", "staff"], ["pl", "player"], ["other", "player"], ["closer", "closer"], ["closer2", "closer"], ["cr", "staff"]] as const) await account(id, role, status);
+    await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES ('ed','highlight_editors'),('cr','creatives')").run();
     await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id) VALUES ('s','2026-09-01','2026-09-01','2026-09-01','pl@example.test','c1','{}','[]','approved','pl')").run();
     await database.exec(seedVideoSql({ statuses: ["admin_review"], contactId: "c1", suffix: "n", playerName: "Pia" }).replaceAll("\n", " "));
     await body(database);
@@ -57,7 +57,7 @@ test("each video move tells the right accounts and never the actor", () => run(a
   const editorNotice = (await listNotifications(database, "ed")).items[0];
   assert.equal(editorNotice.title, "Pia (admin_review) asked for changes");
   assert.match(editorNotice.href ?? "", /^\/video\/editing\?video=[^&]+$/, "issue #139: the editor's link opens that video's modal");
-  for (const nobody of ["a3", "other", "closer"]) assert.deepEqual(await kinds(database, nobody), [], `${nobody} is told nothing`);
+  for (const nobody of ["a3", "other", "closer", "closer2"]) assert.deepEqual(await kinds(database, nobody), [], `${nobody} is told nothing`);
   const first = (await listNotifications(database, "a1")).items.at(-1)!;
   assert.equal(first.title, "New footage from Pia (admin_review)", "the seed names the player with its status");
   assert.equal(first.href, `/video?video=${VIDEO}`, "issue #139: the admin's link opens that video's modal");
@@ -101,12 +101,13 @@ test("lists and counts are own only, and marking read changes only own rows", ()
 
 test("the routes read the session's own rows, check the origin and refuse other roles", () => run(async database => {
   await markFilesMissing(database, VIDEO, admin("a1"), "Blurred photo", at(1));
-  const pl = await sessionCookieFor(database, "pl"), a1 = await sessionCookieFor(database, "a1"), closer = await sessionCookieFor(database, "closer");
+  const pl = await sessionCookieFor(database, "pl"), a1 = await sessionCookieFor(database, "a1"), creative = await sessionCookieFor(database, "cr");
   const get = (cookie?: string) => list(new Request(`${LOCAL}/api/notifications`, { headers: cookie ? { cookie } : {} }));
   const post = (cookie: string, body: unknown, origin = LOCAL) => read(new Request(`${LOCAL}/api/notifications/read`, { method: "POST", headers: { cookie, origin, "content-type": "application/json" }, body: JSON.stringify(body) }));
 
   assert.equal((await get()).status, 401);
-  assert.equal((await get(closer)).status, 403);
+  assert.equal((await get(creative)).status, 403, "Creatives staff still have no notifications (issue #466 widens closers only)");
+  assert.equal((await post(creative, { all: true })).status, 403);
   const mine = await (await get(pl)).json() as { unread: number; items: { id: string; kind: string }[] };
   assert.equal(mine.unread, 1);
   assert.deepEqual(mine.items.map(item => item.kind), ["video_files_missing"]);
@@ -121,12 +122,12 @@ test("the routes read the session's own rows, check the origin and refuse other 
 }));
 
 test("issue #139: the sound setting route is strict, same origin, own account only, and GET returns the saved value", () => run(async database => {
-  const pl = await sessionCookieFor(database, "pl"), a1 = await sessionCookieFor(database, "a1"), closer = await sessionCookieFor(database, "closer");
+  const pl = await sessionCookieFor(database, "pl"), a1 = await sessionCookieFor(database, "a1"), creative = await sessionCookieFor(database, "cr");
   const get = async (cookie: string) => (await (await list(new Request(`${LOCAL}/api/notifications`, { headers: { cookie } }))).json() as { sound: boolean }).sound;
   const post = (cookie: string | undefined, body: unknown, origin = LOCAL) => saveSettings(new Request(`${LOCAL}/api/notifications/settings`, { method: "POST", headers: { ...(cookie ? { cookie } : {}), origin, "content-type": "application/json" }, body: JSON.stringify(body) }));
   assert.equal(await get(pl), true, "on by default");
   assert.equal((await post(undefined, { sound: false })).status, 401);
-  assert.equal((await post(closer, { sound: false })).status, 403);
+  assert.equal((await post(creative, { sound: false })).status, 403);
   assert.equal((await post(pl, { sound: false }, "https://evil.test")).status, 403);
   for (const bad of [{ sound: "no" }, { sound: 0 }, {}, { sound: false, extra: 1 }]) assert.equal((await post(pl, bad)).status, 400, JSON.stringify(bad));
   const saved = await post(pl, { sound: false });
@@ -136,6 +137,36 @@ test("issue #139: the sound setting route is strict, same origin, own account on
   assert.equal(await get(a1), true, "another account keeps its own");
   assert.deepEqual(await (await post(pl, { sound: true })).json(), { sound: true });
   assert.equal(await get(pl), true);
+}));
+
+test("issue #466: a closer reads, counts and marks only the offer flags addressed to them, never another user's", () => run(async database => {
+  const notice = (id: string, account: string, kind: string, title: string, minute: number) =>
+    database.prepare("INSERT INTO notifications(id,account_id,kind,title,body,href,created_at) VALUES (?,?,?,?,?,?,?)").bind(id, account, kind, title, "Body", `/approvals/s-${id}`, at(minute)).run();
+  await notice("c-24h", "closer", "payment_flag_closer", "Offer ends in 24 hours: Pia", 1);
+  await notice("c-2nd", "closer", "payment_flag_second_expiry", "Offer ended a second time: Pia", 2);
+  await notice("o-24h", "closer2", "payment_flag_closer", "Offer ends in 24 hours: Otto", 3);
+  await notice("o-2nd", "closer2", "payment_flag_second_expiry", "Offer ended a second time: Otto", 4);
+  await notice("a-2nd", "a1", "payment_flag_second_expiry", "Offer ended a second time: Otto", 5);
+  const closer = await sessionCookieFor(database, "closer"), closer2 = await sessionCookieFor(database, "closer2");
+  const get = async (cookie: string) => {
+    const answer = await list(new Request(`${LOCAL}/api/notifications`, { headers: { cookie } }));
+    assert.equal(answer.status, 200);
+    return await answer.json() as { unread: number; items: { id: string; title: string }[] };
+  };
+  const post = async (cookie: string, body: unknown) => (await read(new Request(`${LOCAL}/api/notifications/read`, { method: "POST", headers: { cookie, origin: LOCAL, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
+
+  const mine = await get(closer);
+  assert.equal(mine.unread, 2, "the bell count is the closer's own two");
+  assert.deepEqual(mine.items.map(item => item.title), ["Offer ended a second time: Pia", "Offer ends in 24 hours: Pia"]);
+  assert.deepEqual((await get(closer2)).items.map(item => item.id), ["o-2nd", "o-24h"], "the other closer sees only theirs");
+
+  assert.deepEqual(await post(closer, { ids: ["o-24h", "o-2nd", "a-2nd"] }), { ok: true, marked: 0 }, "another user's notice IDs change nothing");
+  assert.equal((await get(closer2)).unread, 2);
+  assert.equal((await listNotifications(database, "a1")).unread, 1);
+  assert.deepEqual(await post(closer, { all: true }), { ok: true, marked: 2 }, "Mark all as read touches only the closer's rows");
+  assert.equal((await get(closer)).unread, 0);
+  assert.equal((await get(closer2)).unread, 2, "the other closer's notices stay unread");
+  assert.equal((await listNotifications(database, "a1")).unread, 1, "the admin's notice stays unread");
 }));
 
 const NOW = new Date(2026, 10, 12, 12, 0);

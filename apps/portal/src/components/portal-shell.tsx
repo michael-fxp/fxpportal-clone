@@ -18,7 +18,7 @@ import { activityTime } from "@/lib/activity-log";
 export const SHELL_BRAND = "FUTXPERFORM";
 
 /**
- * Sidebar frame for every signed-in page. The server layout supplies the user and navigation, and whether the account has notifications (players and admins, issue #89).
+ * Sidebar frame for every signed-in page. The server layout supplies the user and navigation, and whether the account has notifications (`notifications.view`: issue #89, closers since issue #466).
  * `steps`: a player's wizard steps, shown at the top of the sidebar above the navigation (issue #143).
  * `ghlSyncUntil`: staging with GHL sync on (issue #329): a tag in the top bar, on every page, until that moment.
  * The top bar names the page with the breadcrumbs only; the bold page title of issue #390 is removed.
