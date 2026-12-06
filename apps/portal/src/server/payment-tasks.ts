@@ -3,7 +3,7 @@ import { euro, moneyMinor } from "@/lib/payment-plan";
 import type { PlanActionBody } from "@/lib/payment-plan";
 import { amountOk, normalizeAmount } from "@/lib/onboarding";
 import { paymentRecordedMails, requestBalanceMails } from "./event-mails";
-import { APPROVER_ONLY, effectiveTolerance, isFundsApprover, loadPlan, nameOf, paidInFullStatements, planReview, readTolerance, reviewerGate, runPlanAction, toleranceAccepts } from "./payment-flow";
+import { APPROVER_ONLY, dueOf, effectiveTolerance, isFundsApprover, loadPlan, nameOf, paidInFullStatements, planReview, readTolerance, reviewerGate, runPlanAction, toleranceAccepts, toleranceCheck } from "./payment-flow";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import { canWithSettings } from "./permissions";
 import { depositRecordedByHand, matchByHand } from "./airwallex-deposits";
@@ -79,8 +79,9 @@ function todoOf(row: TaskRow, tolerance: number): string {
   if (row.kind === "check_deposit") return `${money} could not be finished automatically. Check it in Airwallex, then record it with the EUR amount, or mark it handled.`;
   if (row.kind === "short_payment") return `${euro(Math.max(due - eur, 0))} short on ${instalment(row.seq)}, more than the ${euro(effectiveTolerance(tolerance, due))} tolerance. Request the balance, or the funds approver overrides it.`;
   if (row.kind === "over_payment") return `${euro(Math.max(eur - due, 0))} over on ${instalment(row.seq)}. The player is paid in full. The funds approver records a refund or keeps it as credit.`;
-  // Issue #363: a convert task with no deposit is money staff recorded as landed in Revolut: it is already recorded (at the locked rate), so the EUR amount is kept on the record only.
-  if (row.kind === "convert" && !row.deposit_id) return `${money} landed in Revolut and is recorded${row.eur_minor !== null ? ` as ${euro(row.eur_minor)} at the locked rate` : ""}. Convert it in Revolut, then enter the EUR amount you got. This records no second payment.`;
+  // Issue #363: a convert task with no deposit is money staff recorded as landed in Revolut (counted at the locked rate for now). Issue #452: the EUR amount entered replaces that
+  // estimate and the tolerance check runs on it; until then Funds received (or the instalment advance) waits.
+  if (row.kind === "convert" && !row.deposit_id) return `${money} landed in Revolut and is recorded${row.eur_minor !== null ? ` as ${euro(row.eur_minor)} at the locked rate for now` : ""}. Convert it in Revolut, then enter the EUR amount you got: the payment counts it and the tolerance check runs on it. This records no second payment.`;
   if (row.kind === "convert") return `${row.amount_minor !== null && row.currency ? moneyMinor(row.amount_minor, row.currency) : "The deposit"} is not converted to EUR. Convert it in Airwallex, then enter the EUR amount.`;
   return "Check this payment.";
 }
@@ -311,20 +312,68 @@ async function convert(deps: FlowDeps, actor: string, plan: PlanRow, task: TaskR
 }
 
 /**
- * Issue #363 (R2 §5.1): the EUR amount Revolut gave for money staff already recorded (a convert task with no deposit). The payment is not recorded again: the task closes with the
- * amount, and the evidence log keeps it next to the EUR value counted at the locked rate. Nothing goes to Zoho ([Accounting treatment to confirm]).
+ * Issue #363 (R2 §5.1): the EUR amount Revolut gave for money staff already recorded (a convert task with no deposit). The payment is not recorded again: the evidence log keeps the
+ * amount next to the EUR value counted at the locked rate. Nothing goes to Zoho (#450).
+ *
+ * Issue #452 (R2 §5.1, "Entering the EUR amount completes the task and runs the tolerance check"): the Revolut parts of this task now count the entered amount (shared over the
+ * parts by what each received), and the tolerance check of a payment recorded by hand runs on the instalment's new total (`toleranceCheck`): within it, accepted with the
+ * variance logged (`fx_variance`) and, on the first payment, Funds received ticked as for an Airwallex conversion; more than it short, a short payment task for the funds
+ * reviewers; more than it over, an over payment task for the funds approver. A task opened before #452 whose payment already moved on (Funds received ticked, or a later instalment
+ * no longer payable) keeps the old behaviour: the amount is logged only.
  */
 async function revolutConverted(deps: FlowDeps, actor: string, plan: PlanRow, task: TaskRow, eurMinor: number, answer: Answer): Promise<Response> {
-  const database = deps.database, at = iso((deps.now ?? Date.now)()), eventId = crypto.randomUUID(), counted = task.eur_minor;
-  const received = task.amount_minor !== null && task.currency ? moneyMinor(task.amount_minor, task.currency) : null, difference = counted === null ? null : eurMinor - counted;
-  const line = `${received ?? "Revolut money"} converted in Revolut to ${euro(eurMinor)}${counted !== null ? ` (${euro(counted)} counted at the locked rate${difference ? `, ${difference > 0 ? "+" : "-"}${euro(Math.abs(difference))}` : ""})` : ""}. No second payment recorded.`;
+  const database = deps.database, at = iso((deps.now ?? Date.now)()), eventId = crypto.randomUUID(), seq = task.seq ?? 1, id = plan.submission_id;
+  const received = task.amount_minor !== null && task.currency ? moneyMinor(task.amount_minor, task.currency) : null;
+  const summary = (counted: number | null, tail: string) => {
+    const difference = counted === null ? null : eurMinor - counted;
+    return `${received ?? "Revolut money"} converted in Revolut to ${euro(eurMinor)}${counted !== null ? ` (${euro(counted)} counted at the locked rate${difference ? `, ${difference > 0 ? "+" : "-"}${euro(Math.abs(difference))}` : ""})` : ""}. ${tail}`;
+  };
+  const live = seq === 1 ? plan.status === "proof_uploaded" && !plan.funds_received_at : plan.status === "funds_received" && plan.next_seq === seq;
+  if (!live) {
+    const counted = task.eur_minor, difference = counted === null ? null : eurMinor - counted;
+    const results = await database.batch([
+      claimEvent(database, { eventId, submissionId: id, at, kind: "convert_entered", actor, detail: { taskId: task.id, seq, receivedIn: "revolut", received, eur: euro(eurMinor),
+        ...(counted !== null ? { counted: euro(counted) } : {}), ...(difference ? { differenceMinor: difference } : {}), summary: summary(counted, "No second payment recorded.") } }, openTask, [task.id]),
+      closeTask(database, { taskId: task.id, outcome: "converted", eurMinor, actor, at }, eventId),
+    ]);
+    if (results[0].meta.changes !== 1) return json({ error: TASK_DONE }, 409);
+    return answer(`${euro(eurMinor)} entered. The payment had already moved on, so nothing else changes.`);
+  }
+  // The Revolut parts of this task: recorded in its currency since it opened (a later task of the same currency opens only after this one is done).
+  const { results: parts } = await database.prepare(`SELECT id, amount_minor, received_minor FROM plan_payments WHERE submission_id = ? AND seq = ? AND received_in = 'revolut' AND currency = ?
+    AND rejected_at IS NULL AND recorded_at IS NOT NULL AND recorded_at >= ? ORDER BY recorded_at, created_at, rowid`).bind(id, seq, task.currency, task.created_at).all<{ id: string; amount_minor: number | null; received_minor: number | null }>();
+  if (!parts.length) return json({ error: "The Revolut payment of this task is no longer recorded (it was voided). Record it again, or mark the task handled." }, 409);
+  const share = parts.reduce((sum, part) => sum + (part.received_minor ?? 0), 0);
+  const amounts = parts.map(part => share > 0 ? Math.floor(eurMinor * (part.received_minor ?? 0) / share) : 0);
+  amounts[amounts.length - 1] = eurMinor - amounts.slice(0, -1).reduce((sum, amount) => sum + amount, 0);
+  if (amounts.some(amount => amount <= 0)) return json({ error: "Enter the EUR amount Revolut gave for all of this money.", fields: { eurAmount: "Enter the EUR amount received after the conversion." } }, 400);
+  const counted = parts.reduce((sum, part) => sum + (part.amount_minor ?? 0), 0);
+  const before = (await database.prepare(`SELECT ${recordedSql(seq)} AS n`).bind(id).first<{ n: number }>())?.n ?? 0, total = before - counted + eurMinor;
+  const due = seq === 1 ? dueOf(plan, 1) : plan.next_due_minor ?? plan.split_second_minor ?? 0;
+  const check = await toleranceCheck(database, plan, { seq, due, total, method: "bank_transfer", currency: task.currency ?? "EUR", amountMinor: task.amount_minor ?? 0, paymentId: task.payment_id,
+    depositId: null, at, actor, cardOnly: false }, eventId);
+  const outcome = check.accepted ? (check.task === "over_payment" ? "over" : "accepted") : "short";
+  const tail = `No second payment recorded. Tolerance check on ${euro(total)} of ${euro(due)}: ${outcome === "short" ? "short by more than it, short payment task open." : outcome === "over" ? "over by more than it, over payment task open." : "within it, accepted."}`;
+  const state = seq === 1 ? "EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'proof_uploaded' AND flow_version = 2)" : "EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND next_seq = ?)";
   const results = await database.batch([
-    claimEvent(database, { eventId, submissionId: plan.submission_id, at, kind: "convert_entered", actor, detail: { taskId: task.id, seq: task.seq ?? 1, receivedIn: "revolut", received, eur: euro(eurMinor),
-      ...(counted !== null ? { counted: euro(counted) } : {}), ...(difference ? { differenceMinor: difference } : {}), summary: line } }, openTask, [task.id]),
+    claimEvent(database, { eventId, submissionId: id, at, kind: "convert_entered", actor, detail: { taskId: task.id, seq, receivedIn: "revolut", received, eur: euro(eurMinor), counted: euro(counted),
+      ...(eurMinor !== counted ? { differenceMinor: eurMinor - counted } : {}), due: euro(due), total: euro(total), checked: outcome, summary: summary(counted, tail) } },
+      `${openTask} AND ${recordedSql(seq)} = ? AND ${state}`, [task.id, id, before, id, ...(seq === 1 ? [] : [seq])]),
+    ...parts.map((part, index) => database.prepare(`UPDATE plan_payments SET amount_minor = ? WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL AND ${claimed}`).bind(amounts[index], part.id, eventId)),
     closeTask(database, { taskId: task.id, outcome: "converted", eurMinor, actor, at }, eventId),
+    ...check.statements,
   ]);
-  if (results[0].meta.changes !== 1) return json({ error: TASK_DONE }, 409);
-  return answer(`${euro(eurMinor)} entered. The payment was already recorded, so nothing else changes.`);
+  if (results[0].meta.changes !== 1) return json({ error: TASK_STALE }, 409);
+  await later(deps, paymentRecordedMails(deps, plan, { seq, accepted: check.accepted }));
+  if (seq === 1 && check.accepted) {
+    const fresh = await loadPlan(database, id);
+    const funds = fresh ? await runPlanAction(deps, actor, fresh, { action: "funds_received" }) : null;
+    const over = check.task === "over_payment" ? " It is over by more than the tolerance, so an over payment task is open for the funds approver." : "";
+    if (funds?.ok) return answer(`${euro(eurMinor)} entered and accepted as paid in full. Funds received: the player is in.${over}`, { accepted: true, ...(check.task ? { task: check.task } : {}) });
+    return answer(`${euro(eurMinor)} entered and within the tolerance. Funds received could not be ticked; open the player and tick it.${over}`, { accepted: true, ...(check.task ? { task: check.task } : {}) });
+  }
+  if (!check.accepted) return answer(`${euro(eurMinor)} entered. It is short by more than the tolerance, so a short payment task is open.`, { accepted: false, task: "short_payment" });
+  return answer(`${euro(eurMinor)} entered and accepted as paid in full.${check.task === "over_payment" ? " It is over by more than the tolerance, so an over payment task is open for the funds approver." : ""}`, { accepted: true, ...(check.task ? { task: check.task } : {}) });
 }
 
 /** Whether this viewer is the funds approver (for pages that show approver-only buttons). */

@@ -8,8 +8,8 @@ import type { PlanReview } from "@/server/payment-flow";
 import { BALANCE_LINK_TEXT, airwallexBalanceUrl } from "@/lib/airwallex-links";
 import type { AirwallexWeb } from "@/lib/airwallex-links";
 
-/** Issue #363: a convert task with no deposit is Revolut money staff already recorded: the euros are kept on the record only. */
-export const REVOLUT_CONVERT_HELP = "The euros Revolut gave after you converted it. The payment is already recorded, so this records no second payment.";
+/** Issue #363: a convert task with no deposit is Revolut money staff already recorded. Issue #452: the euros entered replace the locked-rate estimate and the tolerance check runs on them. */
+export const REVOLUT_CONVERT_HELP = "The euros Revolut gave after you converted it. The payment counts this amount and the tolerance check runs on it. No second payment is recorded.";
 
 const KIND_ICON: Record<PaymentTaskView["kind"], IconName> = {
   short_payment: "warning-circle", over_payment: "arrows-left-right", convert: "currency-eur", unmatched: "flag", expired_offer: "clock", card_link: "link", not_due: "calendar", check_deposit: "warning-circle", plan_change_request: "edit",

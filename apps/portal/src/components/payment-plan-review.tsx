@@ -36,7 +36,7 @@ const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_up
 type Spot = "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 /** Issue #363: the save message names the convert task when Revolut money in another currency was recorded. */
-const revolutNote = (done: string, revolut: boolean, currency: string) => revolut && currency !== "EUR" ? `${done} A convert task is open: convert it in Revolut, then enter the EUR amount.` : done;
+const revolutNote = (done: string, revolut: boolean, currency: string) => revolut && currency !== "EUR" ? `${done} A convert task is open: convert it in Revolut, then enter the EUR amount. The tolerance check runs on it.` : done;
 
 /**
  * A new-flow registration at /approvals/[id] (plan 0108): the setup, the split approval, the proofs (Proof checked, Reject proof), Record payment and Funds received, the evidence log
@@ -421,8 +421,10 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             <div className="fxp-stack plan-review__section">
               <h3>Funds received</h3>
               {/* Issue #344: within the tolerance either way the payment counts as paid in full ("Accept as paid in full", logged as FX variance); more than it short stays blocked and a task is open. */}
+              {/* Issue #452: Revolut money in another currency waits for its EUR amount; the convert task runs the tolerance check (and ticks Funds received when accepted). */}
+              {review.revolutPending && <Alert tone="info" title="Waiting for the EUR amount">Revolut money in another currency is recorded at the locked rate for now. Enter the EUR amount on its convert task below: the tolerance check runs on it, and Funds received waits for it.</Alert>}
               {review.acceptAsPaid && <Alert tone="info" title="Within the tolerance">{review.amountStillDue ? `${review.amountStillDue} short` : "A little over"}, within the {review.tolerance} tolerance. Accept it as paid in full; the difference is logged as FX variance.</Alert>}
-              {review.amountStillDue && !review.acceptAsPaid && <Alert tone="warning" title="Short transfer">{review.amountStillDue} is still due, more than the {review.tolerance} tolerance. Funds received stays blocked: request the balance from the payment task below{review.approver ? ", or override it" : ", or ask the funds approver to override it"}.</Alert>}
+              {review.amountStillDue && !review.acceptAsPaid && !review.revolutPending && <Alert tone="warning" title="Short transfer">{review.amountStillDue} is still due, more than the {review.tolerance} tolerance. Funds received stays blocked: request the balance from the payment task below{review.approver ? ", or override it" : ", or ask the funds approver to override it"}.</Alert>}
               <ActionStack notice={notice("funds")}><Button disabled={busy || !review.canFundsReceived} onClick={() => { if (window.confirm(`${review.acceptAsPaid ? "Accept as paid in full and tick Funds received" : "Tick Funds received"}? The player gets "You're in" and the Welcome Pack.`)) void act({ action: "funds_received" }, review.acceptAsPaid ? "Accepted as paid in full. Funds received: the player is in." : "Funds received. The player is in.", "funds"); }}>{review.acceptAsPaid ? "Accept as paid in full" : "Funds received"}</Button></ActionStack>
             </div>
           )}
