@@ -5,12 +5,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
-import { paymentScreen, requestReopen, settingStatement } from "../src/server/payment-flow";
+import { evidenceRows, paymentScreen, requestReopen, setOfferExpiry, settingStatement } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
 import { FAKE_RATES, fakeSource } from "../src/server/fx-rates";
 import type { LockedRates } from "../src/lib/fx";
 import { reopenDeadline } from "../src/lib/letter-fields";
+import { FLAG_BODY, FLAG_TITLE, staffFlagMail } from "../src/lib/payment-flow-mail";
 import { countryZone } from "../src/lib/registration";
 import { PaymentScreenView, REOPEN_PENDING_TEXT, REOPEN_TERMS, SPEAK_TO_TEAM, speakToTeamHref } from "../src/components/payment-screen";
 import { openPortalDb } from "./portal-db";
@@ -49,7 +50,8 @@ async function world() {
     settingStatement(database, "bank:EUR", bank("EU Bank"), "2026-11-01", "lore"), settingStatement(database, "bank:USD", bank("US Bank"), "2026-11-01", "lore"),
   ]);
   const fx = { ratesNow: () => source.ratesNow() };
-  const flow: FlowDeps = { database, files, mailer: async () => undefined, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => clock, fx };
+  const sent: { to: string; subject: string }[] = [];
+  const flow: FlowDeps = { database, files, mailer: async mail => { sent.push({ to: mail.to, subject: mail.subject }); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => clock, fx };
   const deps = { database, session: async () => KAZ, newFlow: true, flowDeps: async () => flow, zone: "UTC", now: () => clock, fx };
   const quiet = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error; console.log = () => undefined; console.error = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; } };
   const form = new FormData();
@@ -67,7 +69,9 @@ async function world() {
   const ask = () => quiet(() => requestReopen(new Request(`${ORIGIN}/api/player/payment/reopen`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test" } }), flow, player));
   const markup = async () => renderToStaticMarkup(createElement(PaymentScreenView, { screen: (await paymentScreen(flow, player))!, embedded: true }));
   const events = async (kind: string) => (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = ?").bind(id, kind).all<{ detail_json: string }>()).results;
-  return { proxy, database, flow, id, player, plan, ask, markup, events, jobs: () => quiet(() => runPaymentJobs(flow)), setClock: (ms: number) => { clock = ms; }, setSource: (next: typeof source) => { source = next; } };
+  const setExpiry = (offerExpiresOn: string, offerExpiresTime?: string, offerZone?: string) => quiet(() => setOfferExpiry(new Request(`${ORIGIN}/api/approvals/${id}/expiry`, { method: "POST",
+    body: JSON.stringify({ offerExpiresOn, offerExpiresTime, offerZone }), headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" } }), flow, KAZ, id));
+  return { proxy, database, flow, id, player, plan, ask, markup, events, sent, setExpiry, jobs: () => quiet(() => runPaymentJobs(flow)), setClock: (ms: number) => { clock = ms; }, setSource: (next: typeof source) => { source = next; } };
 }
 
 test("a request reopens the offer on the first job run 25 minutes later, not before, once, at the same price with fresh rates; a second request is blocked on the screen and in the API", async () => {
@@ -129,4 +133,87 @@ test("a request reopens the offer on the first job run 25 minutes later, not bef
     assert.equal(refused.status, 409); assert.match(((await refused.json()) as { error: string }).error, /Speak with your closer/);
     assert.equal((await w.events("offer_reopen_requested")).length, 1);
   } finally { await w.proxy.dispose(); }
+});
+
+/*
+ * Issue #447 (R2 section 12): the reopened offer ends unpaid: one notice and one email to the closer and each active funds approver, once per deadline, never on the first expiry
+ * and never after a proof. The "Your offer is open again" notice reads "New York time" and DD/MM/YYYY (R2 section 4).
+ */
+const SECOND_TITLE = "Offer ended a second time: Test Player";
+async function reopened(w: Awaited<ReturnType<typeof world>>) {
+  assert.equal((await w.jobs()).secondExpiryFlags, 0, "a run before the first deadline (the flag's launch)");
+  const expired = Date.parse("2026-11-27T12:00:00Z");
+  w.setClock(expired);
+  assert.equal((await w.jobs()).secondExpiryFlags, 0, "the first expiry: the reopen is still available, no staff notice");
+  assert.equal((await w.ask()).status, 200);
+  w.setClock(expired + 25 * MINUTE);
+  assert.equal((await w.jobs()).reopens, 1);
+  assert.equal((await w.events("flag_raised")).filter(row => row.detail_json.includes("second_expiry")).length, 0, "no flag on the first expiry or the reopen");
+}
+const flagNotices = (w: Awaited<ReturnType<typeof world>>) => w.database.prepare("SELECT account_id, title, body, href FROM notifications WHERE kind = 'payment_flag_second_expiry' ORDER BY account_id")
+  .all<{ account_id: string; title: string; body: string; href: string }>().then(result => result.results);
+
+test("issue #447: the reopened offer ends unpaid: one notice and one email to the closer and the funds approver, once; a new date then a later expiry flags again", async () => {
+  const w = await world();
+  try {
+    await reopened(w);
+    const notice = await w.database.prepare("SELECT body FROM notifications WHERE account_id = ? AND title = 'Your offer is open again'").bind(w.player.id).first<{ body: string }>();
+    assert.equal(notice?.body, "Your offer is now open until 28/11/2026, 23:59 New York time.", "zone label and DD/MM/YYYY");
+    assert.doesNotMatch(notice!.body, /America\/New_York|November/);
+
+    w.setClock(Date.parse("2026-11-29T04:58:00Z"));
+    assert.equal((await w.jobs()).secondExpiryFlags, 0, "not before the second deadline");
+    w.sent.length = 0;
+    w.setClock(Date.parse("2026-11-29T05:00:00Z"));
+    assert.equal((await w.jobs()).secondExpiryFlags, 1);
+    w.setClock(Date.parse("2026-11-29T06:00:00Z"));
+    assert.equal((await w.jobs()).secondExpiryFlags, 0, "once per deadline");
+    const notices = await flagNotices(w);
+    assert.deepEqual(notices.map(row => row.account_id), ["closer-kaz", "lore"], "the closer and the funds approver");
+    for (const row of notices) {
+      assert.equal(row.title, SECOND_TITLE);
+      assert.equal(row.body, FLAG_BODY.second_expiry);
+      assert.equal(row.href, `/approvals/${w.id}`);
+    }
+    const flagged = w.sent.filter(mail => mail.subject.includes("Offer ended a second time"));
+    assert.deepEqual(flagged.map(mail => mail.to).sort(), ["kaz@example.test", "lore@example.test"], "one email each");
+    const raised = (await w.events("flag_raised")).map(row => JSON.parse(row.detail_json) as Record<string, unknown>).filter(row => row.kind === "second_expiry");
+    assert.equal(raised.length, 1);
+    assert.equal(raised[0].kind, "second_expiry"); assert.equal(raised[0].audience, "closer_and_funds_reviewers"); assert.equal(raised[0].recipients, 2);
+    assert.equal(raised[0].summary, "Offer ended a second time. Notice and email to kaz@example.test (closer), lore@example.test (funds approver).");
+    const evidence = (await evidenceRows(w.database, w.id))!.filter(row => row.kind === "flag_raised" && row.detail.includes("second_expiry"));
+    assert.equal(evidence.length, 1); assert.match(evidence[0].detail, /kaz@example\.test \(closer\)/); assert.match(evidence[0].detail, /lore@example\.test \(funds approver\)/);
+
+    // Staff set a new expiry date; the later expiry gets its own flag (keyed by the deadline).
+    const set = await w.setExpiry("2026-12-02", "18:00", "America/New_York");
+    assert.equal(set.status, 200, await set.clone().text());
+    w.setClock(Date.parse("2026-12-02T22:00:00Z"));
+    assert.equal((await w.jobs()).secondExpiryFlags, 0, "the new deadline is still open");
+    w.setClock(Date.parse("2026-12-02T23:01:00Z"));
+    assert.equal((await w.jobs()).secondExpiryFlags, 1, "a new deadline, its own flag");
+    assert.equal((await w.jobs()).secondExpiryFlags, 0);
+    assert.equal((await flagNotices(w)).length, 4);
+    assert.equal((await w.events("flag_raised")).filter(row => row.detail_json.includes("second_expiry")).length, 2);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("issue #447: a proof uploaded before the second deadline: no second-expiry flag", async () => {
+  const w = await world();
+  try {
+    await reopened(w);
+    await w.database.prepare("INSERT INTO plan_payments(id, submission_id, seq, uploaded_at, created_at) VALUES ('proof-1', ?, 1, ?, ?)").bind(w.id, "2026-11-28T10:00:00.000Z", "2026-11-28T10:00:00.000Z").run();
+    w.setClock(Date.parse("2026-11-29T05:00:00Z"));
+    assert.equal((await w.jobs()).secondExpiryFlags, 0);
+    assert.equal((await flagNotices(w)).length, 0);
+    assert.equal((await w.events("flag_raised")).filter(row => row.detail_json.includes("second_expiry")).length, 0);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("issue #447: the second-expiry flag text and email", () => {
+  assert.equal(FLAG_TITLE.second_expiry("Test Player"), SECOND_TITLE);
+  assert.equal(FLAG_BODY.second_expiry, "The reopened offer ended with no payment. The player cannot reopen it again. Contact the player, or set a new expiry date on the registration.");
+  const mail = staffFlagMail({ to: "kaz@example.test", kind: "second_expiry", playerName: "Test Player", reviewUrl: `${ORIGIN}/approvals/sub-1` });
+  assert.equal(mail.subject, SECOND_TITLE);
+  assert.ok(mail.html.includes(FLAG_BODY.second_expiry)); assert.ok(mail.text.includes(FLAG_BODY.second_expiry));
+  assert.ok(mail.html.includes(`${ORIGIN}/approvals/sub-1`)); assert.match(mail.text, /Open the registration/);
 });

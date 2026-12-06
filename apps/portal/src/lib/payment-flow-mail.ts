@@ -459,7 +459,7 @@ export function fullyPaidMail(input: { to: string; playerName: string; payer: bo
   return { to: input.to, subject: subjectFor(input.playerName, "you're fully paid"), ...renderEmail({ preheader: "Your program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: "You're fully paid.", blocks }) };
 }
 
-export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice";
+export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice" | "second_expiry";
 export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string> = {
   check: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq} proof` : seq === 2 ? "Second payment proof" : "Proof"} not checked in 24 hours: ${name}`,
   funds: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq}` : seq === 2 ? "Second payment" : "Funds"} not received 3 days after the proof: ${name}`,
@@ -467,6 +467,7 @@ export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string
   closer: name => `Offer ends in 24 hours with no payment: ${name}`,
   overdue: name => `Second payment 4 days overdue: ${name}`,
   expired_invoice: name => `Offer expired with an open card link: ${name}`,
+  second_expiry: name => `Offer ended a second time: ${name}`,
 };
 export const FLAG_BODY: Record<FlagKind, string> = {
   check: "Open the proof and select Proof checked, or reject it with a reason.",
@@ -475,6 +476,7 @@ export const FLAG_BODY: Record<FlagKind, string> = {
   closer: "The offer ends within 24 hours. Contact the player, or set a new expiry date on the registration.",
   overdue: "The player is flagged as payment overdue. The flag clears when the second payment is recorded.",
   expired_invoice: "Cancel the unpaid Shopify invoice, then record Invoice cancelled. The portal removes the link.",
+  second_expiry: "The reopened offer ended with no payment. The player cannot reopen it again. Contact the player, or set a new expiry date on the registration.",
 };
 /** The flag body; the closer flag names the expiry date, or "today" (review round 6, item 2); a timed offer its exact time and zone (issue #152). */
 export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string; deadline?: string }) => kind === "closer" && expiry
