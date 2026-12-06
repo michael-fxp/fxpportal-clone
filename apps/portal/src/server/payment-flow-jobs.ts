@@ -39,7 +39,7 @@ import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardR
  *   Issue #307: a try that only waited for an unreadable Welcome Pack is not counted, for up to 60 minutes after Funds received; then the emails go without it.
  * - Issue #185: a player's reopen request at least 25 minutes old reopens the offer (`reopenOnRequest`); with this job every 15 minutes the real wait is 25 to 40 minutes.
  */
-export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number; reminderCopies: number; offerEnded: number };
+export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondExpiryFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number; reminderCopies: number; offerEnded: number };
 export const ACTIVATION_MAX_ATTEMPTS = 5;
 export const WELCOME_MAX_ATTEMPTS = 5;
 /**
@@ -122,18 +122,26 @@ async function noContactSince(database: D1Database, id: string, templates: reado
 /** Active funds reviewers (else Player Approvers, as the proof alert does). */
 const reviewers = fundsReviewers;
 
-/** In-app notice and email to the audience of a flag, and the `flag_raised` event. */
+/**
+ * In-app notice and email to the audience of a flag, and the `flag_raised` event. Issue #447: the second expiry goes to the plan's closer and the active funds reviewers (deduped);
+ * its event names each recipient and role in a `summary` line, so the evidence log shows who was told.
+ */
 async function raiseFlag(deps: FlowDeps, plan: PlanRow, kind: FlagKind, at: string, extra: { seq?: number; paymentId?: string } = {}, expiry?: { date: string; today: string; deadline?: string }) {
   const database = deps.database;
-  const audience = kind === "closer"
-    ? (await database.prepare("SELECT id, email FROM account WHERE id = ? AND status = 'active'").bind(plan.submitted_by_user_id ?? "").all<{ id: string; email: string }>()).results
-    : await reviewers(database);
+  const closers = kind === "closer" || kind === "second_expiry"
+    ? (await database.prepare("SELECT id, email FROM account WHERE id = ? AND status = 'active'").bind(plan.submitted_by_user_id ?? "").all<{ id: string; email: string }>()).results : [];
+  const funds = kind === "closer" ? [] : (await reviewers(database)).filter(row => !closers.some(closer => closer.id === row.id));
+  const audience = [...closers.map(row => ({ ...row, as: "closer" as const })), ...funds.map(row => ({ ...row, as: "admin" as const }))];
   const name = nameOf(plan) || "A player", href = `/approvals/${plan.submission_id}`, reviewUrl = new URL(href, deps.baseUrl).href;
   if (audience.length) await database.batch(audience.map(row => database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(), row.id, `payment_flag_${kind}`, FLAG_TITLE[kind](name, extra.seq), flagBody(kind, expiry), href, at)));
   else log("payment_flag_no_recipient");
-  for (const row of audience) await sendLogged(deps, plan.submission_id, kind === "closer" ? "closer" : "admin", staffFlagMail({ to: row.email, kind, playerName: name, reviewUrl, seq: extra.seq, expiry }), `flag_${kind}`);
-  await record(deps, plan.submission_id, "flag_raised", { kind, audience: kind === "closer" ? "closer" : "funds_reviewers", recipients: audience.length, ...extra });
+  for (const row of audience) await sendLogged(deps, plan.submission_id, row.as, staffFlagMail({ to: row.email, kind, playerName: name, reviewUrl, seq: extra.seq, expiry }), `flag_${kind}`);
+  const label = kind === "closer" ? "closer" : kind === "second_expiry" ? "closer_and_funds_reviewers" : "funds_reviewers";
+  const summary = kind === "second_expiry"
+    ? `Offer ended a second time. ${audience.length ? `Notice and email to ${audience.map(row => `${row.email} (${row.as === "closer" ? "closer" : "funds approver"})`).join(", ")}.` : "No active closer or funds approver to tell."}`
+    : undefined;
+  await record(deps, plan.submission_id, "flag_raised", { kind, audience: label, recipients: audience.length, ...(summary ? { summary } : {}), ...extra });
 }
 
 const REMINDER_TEMPLATE: Record<ReminderKind, WhatsappTemplate> = {
@@ -280,7 +288,7 @@ async function welcomeFailed(deps: FlowDeps, submissionId: string, at: string, a
 /** Every job once. Each job is independent: one failing does not stop the others. */
 export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), today = todayIn(deps.zone, nowMs);
-  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0 };
+  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0 };
   // Round 8: loaded fresh for each row, after the row and its state were read (a plan cached by an earlier job could be older than the state its claim checks).
   const planOf = (id: string) => loadPlan(database, id);
   const job = async (name: string, work: () => Promise<void>) => { try { await work(); } catch { log(`payment_job_${name}_failed`); } };
@@ -294,7 +302,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.flow_version = 2 AND s.status IN ${UNPAID} AND (p.activated_at IS NOT NULL OR p.invite_sent_at IS NOT NULL) AND p.funds_received_at IS NULL
       AND ${depositWaitingSql("s")}`).all<UnpaidRow>();
     // Issue #337 (PR B, decision 6): written on the first run of this job after the release, before any row is looked at; read on every later run.
-    const offerEndedSince = Date.parse(await launchedAt(database, "25", at));
+    const offerEndedSince = Date.parse(await launchedAt(database, "25", at)), secondExpirySince = Date.parse(await launchedAt(database, "flag-second-expiry", at));
     for (const row of results) {
       const plan = await planOf(row.id);
       if (!plan) continue;
@@ -313,6 +321,10 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         // Issue #337 (PR B), email 25: once per deadline and recipient, only for a deadline at or after the first run of this sender (decision 6, no backfill). The claim
         // re-checks that the offer is still unpaid, with no proof, in this deadline.
         if (deadlineMs >= offerEndedSince) counts.offerEnded += await offerEndedMails(deps, plan, { event: `${row.id}:${epoch}`, at });
+        // Issue #447 (R2 section 12): the reopened offer ended (its one reopen is used), unpaid and with no proof: one notice and email to the closer and the funds approvers,
+        // once per deadline (a new date set by staff, then a later expiry, gets its own). Only for a deadline at or after this flag's first run (no backfill).
+        if (plan.reopened_at && deadlineMs >= secondExpirySince && await once(deps, `flag:second-expiry:${row.id}:${epoch}`, at, null, () => raiseFlag(deps, plan, "second_expiry", at),
+          both(unpaidGuard(row.id, row.offer_expires_on, row.offer_deadline_at), sameState(row.id, row.state)))) counts.secondExpiryFlags++;
         continue;
       }
       const guard = both(unpaidGuard(row.id, row.offer_expires_on, row.offer_deadline_at), sameState(row.id, row.state));

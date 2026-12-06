@@ -26,7 +26,9 @@ export const amountLabel = (review: Pick<PlanReview, "fundsReceivedAt" | "clubOu
 import type { PlanChangeApprovalView, PlanVersionView } from "@/server/plan-change";
 import { recipientLabel } from "@/lib/email-alerts";
 import { STAFF_NO_INVOICE_OFF, STAFF_NO_INVOICE_ON, parentInviteLine } from "@/lib/invoice";
-import { PaymentTaskList } from "./payment-task-list";
+import { AirwallexLink, PaymentTaskList } from "./payment-task-list";
+import { CONVERSION_LINK_TEXT, airwallexConversionUrl } from "@/lib/airwallex-links";
+import type { AirwallexWeb } from "@/lib/airwallex-links";
 import { AdjustDueCard } from "./adjust-due-card";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
@@ -34,7 +36,7 @@ const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_up
 type Spot = "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 /** Issue #363: the save message names the convert task when Revolut money in another currency was recorded. */
-const revolutNote = (done: string, revolut: boolean, currency: string) => revolut && currency !== "EUR" ? `${done} A convert task is open: convert it in Revolut, then enter the EUR amount.` : done;
+const revolutNote = (done: string, revolut: boolean, currency: string) => revolut && currency !== "EUR" ? `${done} A convert task is open: convert it in Revolut, then enter the EUR amount. The tolerance check runs on it.` : done;
 
 /**
  * A new-flow registration at /approvals/[id] (plan 0108): the setup, the split approval, the proofs (Proof checked, Reject proof), Record payment and Funds received, the evidence log
@@ -42,7 +44,7 @@ const revolutNote = (done: string, revolut: boolean, currency: string) => revolu
  */
 /** Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server; off, the Invoices card says "Invoicing is off". */
 /** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
-export function PaymentPlanReview({ initial, invoicing, planChange, readiness }: { initial: PlanReview; invoicing: boolean; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null }; /** Issue #250: the Window readiness card, built on the server for the viewers allowed to see it. */ readiness?: ReactNode }) {
+export function PaymentPlanReview({ initial, invoicing, planChange, readiness, airwallex = null }: { initial: PlanReview; invoicing: boolean; /** Issue #448: the Airwallex web app for the staff links (funds reviewers only; the page passes null to anyone else). */ airwallex?: AirwallexWeb | null; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null }; /** Issue #250: the Window readiness card, built on the server for the viewers allowed to see it. */ readiness?: ReactNode }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState<CardDeclineReason | "">(""), [cardNote, setCardNote] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
@@ -419,8 +421,10 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness }:
             <div className="fxp-stack plan-review__section">
               <h3>Funds received</h3>
               {/* Issue #344: within the tolerance either way the payment counts as paid in full ("Accept as paid in full", logged as FX variance); more than it short stays blocked and a task is open. */}
+              {/* Issue #452: Revolut money in another currency waits for its EUR amount; the convert task runs the tolerance check (and ticks Funds received when accepted). */}
+              {review.revolutPending && <Alert tone="info" title="Waiting for the EUR amount">Revolut money in another currency is recorded at the locked rate for now. Enter the EUR amount on its convert task below: the tolerance check runs on it, and Funds received waits for it.</Alert>}
               {review.acceptAsPaid && <Alert tone="info" title="Within the tolerance">{review.amountStillDue ? `${review.amountStillDue} short` : "A little over"}, within the {review.tolerance} tolerance. Accept it as paid in full; the difference is logged as FX variance.</Alert>}
-              {review.amountStillDue && !review.acceptAsPaid && <Alert tone="warning" title="Short transfer">{review.amountStillDue} is still due, more than the {review.tolerance} tolerance. Funds received stays blocked: request the balance from the payment task below{review.approver ? ", or override it" : ", or ask the funds approver to override it"}.</Alert>}
+              {review.amountStillDue && !review.acceptAsPaid && !review.revolutPending && <Alert tone="warning" title="Short transfer">{review.amountStillDue} is still due, more than the {review.tolerance} tolerance. Funds received stays blocked: request the balance from the payment task below{review.approver ? ", or override it" : ", or ask the funds approver to override it"}.</Alert>}
               <ActionStack notice={notice("funds")}><Button disabled={busy || !review.canFundsReceived} onClick={() => { if (window.confirm(`${review.acceptAsPaid ? "Accept as paid in full and tick Funds received" : "Tick Funds received"}? The player gets "You're in" and the Welcome Pack.`)) void act({ action: "funds_received" }, review.acceptAsPaid ? "Accepted as paid in full. Funds received: the player is in." : "Funds received. The player is in.", "funds"); }}>{review.acceptAsPaid ? "Accept as paid in full" : "Funds received"}</Button></ActionStack>
             </div>
           )}
@@ -507,7 +511,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness }:
         {reviewer && review.tasks.length > 0 && (
           <Card>
             <h2>Payment tasks</h2>
-            <PaymentTaskList tasks={review.tasks} approver={review.approver} showPlayer={false} onAnswer={answer => { if (answer.review) setReview(answer.review); }} />
+            <PaymentTaskList tasks={review.tasks} approver={review.approver} showPlayer={false} airwallex={airwallex} onAnswer={answer => { if (answer.review) setReview(answer.review); }} />
           </Card>
         )}
         {/* Issue #344: the funds approver changes the amount due by up to the tolerance before payment (a new letter version and email 27). */}
@@ -526,7 +530,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness }:
             </form>
           </Card>
         )}
-        <EvidenceLog id={review.id} events={review.events} reviewer={reviewer} />
+        <EvidenceLog id={review.id} events={review.events} reviewer={reviewer} airwallex={reviewer ? airwallex : null} />
     </div>
   );
 }
@@ -555,7 +559,16 @@ const eventLabel = (kind: string) => { const text = kind.replaceAll("_", " "); r
 const eventSummary = (event: PlanEvent) => typeof event.detail?.summary === "string" ? event.detail.summary : null;
 
 /** The evidence log (UI refresh): newest last as recorded, with search, an event filter and paging like the Players table. The export buttons stay for funds reviewers. */
-function EvidenceLog({ id, events, reviewer }: { id: string; events: readonly PlanEvent[]; reviewer: boolean }) {
+/**
+ * One evidence line: its label and its summary. Issue #448 (R2 §5.1a step 8): an automatic Airwallex payment with a conversion links to that conversion in Airwallex; a line with
+ * no conversion (an EUR deposit, EUR entered by hand) has no link.
+ */
+export function EvidenceEvent({ event, airwallex = null }: { event: PlanEvent; airwallex?: AirwallexWeb | null }) {
+  const summary = eventSummary(event), conversion = event.kind === "airwallex_payment" ? airwallexConversionUrl(airwallex, event.detail?.conversionId) : null;
+  return <>{<strong>{eventLabel(event.kind)}</strong>}{summary && <p className="muted">{summary}</p>}{conversion && <p><AirwallexLink href={conversion}>{CONVERSION_LINK_TEXT}</AirwallexLink></p>}</>;
+}
+
+function EvidenceLog({ id, events, reviewer, airwallex }: { id: string; events: readonly PlanEvent[]; reviewer: boolean; airwallex: AirwallexWeb | null }) {
   const text = useCallback((event: PlanEvent) => `${eventLabel(event.kind)} ${when(event.at)} ${eventSummary(event) ?? ""}`, []);
   const matches = useCallback((event: PlanEvent, filter: string) => event.kind === filter, []);
   const table = useLocalTable(events, { text, matches });
@@ -566,7 +579,7 @@ function EvidenceLog({ id, events, reviewer }: { id: string; events: readonly Pl
         {reviewer && <div className="fxp-row"><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(id)}/evidence?format=csv`}>Export CSV</a><a className={buttonClass({ variant: "clear", size: "small" })} href={`/api/approvals/${encodeURIComponent(id)}/evidence?format=json`}>Export JSON</a></div>}
       </div>
       <RecordDataTable label="Evidence log" columns={[
-        { key: "event", header: "Event", render: (event: PlanEvent) => { const summary = eventSummary(event); return <>{<strong>{eventLabel(event.kind)}</strong>}{summary && <p className="muted">{summary}</p>}</>; } },
+        { key: "event", header: "Event", render: (event: PlanEvent) => <EvidenceEvent event={event} airwallex={airwallex} /> },
         { key: "at", header: "When", render: (event: PlanEvent) => when(event.at) },
       ]} rows={table.rows} rowKey={event => `${event.kind}-${event.at}-${events.indexOf(event)}`}
         search={table.search} onSearchChange={table.onSearchChange} searchPlaceholder="Search events"

@@ -108,7 +108,8 @@ test("order and freeze: the payer's copy waits for the player letter, then rende
     assert.equal((await w.database.prepare("SELECT offer_deadline_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ offer_deadline_at: string }>())?.offer_deadline_at, "2026-12-05T12:00:00.000Z");
     assert.equal((await w.database.prepare("SELECT letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_snapshot_json: string }>())!.letter_snapshot_json, frozen);
     const notice = await w.database.prepare("SELECT body FROM notifications WHERE kind = 'payment_offer'").first<{ body: string }>();
-    assert.match(notice?.body ?? "", /Saturday, December 5, 2026, 12:00 Europe\/London/);
+    // Issue #447 (R2 section 4): the zone label and DD/MM/YYYY, never the IANA name.
+    assert.equal(notice?.body, "Your offer is now open until 05/12/2026, 12:00 London time.");
   } finally { await w.proxy.dispose(); }
 });
 

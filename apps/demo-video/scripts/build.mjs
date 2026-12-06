@@ -3,13 +3,13 @@
  *
  * - Each contiguous device segment (`assets/seg-<n>.mp4`) is mounted at its native resolution inside its matching
  *   reusable HyperFrames frame component:
- *     - Desktop (closer, admin, email): `compositions/macos-browser-frame.html` (traffic lights, tab title, neutral/masked URL)
+ *     - Desktop (closer, admin, email): `compositions/macos-browser-frame.html` (traffic lights, tab title, address bar URL as captured)
  *     - Phone (player): `compositions/iphone11-frame.html` (414x896 @2x = 828x1792 screen, notch, bezel, side buttons)
  * - Brand palette: dark #091418 canvas with warm gold #C9A050 accents.
  * - Speed map: clicks and hovers at 1x, moves faster, typing and waits faster; each voiceover span slows smoothly (to 0.25x min)
  *   so no spoken sentence is ever cut.
  * - Overlays: the info card (sized to its content, centred at the very top), the step stepper directly under it, burned-in captions (bottom-centre,
- *   below the frames), and bank-number redaction boxes over full IBAN/account/routing numbers on the payment screen.
+ *   below the frames). Screen text shows as captured, with no masks.
  * - Brisk markers (the closer form and the CV form, `brisk: true` in marks.json) get a shorter 1x window, so those forms move quickly.
  *
  * Run: node scripts/build.mjs   (then: npx hyperframes check)
@@ -161,7 +161,7 @@ const toOut = t => {
   return s.outA + (Math.min(Math.max(t, s.a), s.b) - s.a) / s.rate;
 };
 
-// ---------- Overlays (info cards, bank masks, voiceovers, captions) ----------
+// ---------- Overlays (info cards, voiceovers, captions) ----------
 const cards = [];
 for (const s of steps) {
   const roles = roleMarks(s.n), id = k => roles.length ? `info-${s.n}${"abcdefgh"[k]}` : `info-${s.n}`;
@@ -211,37 +211,16 @@ for (const vc of videoClips) {
     for (let k = 0; k < cuts.length; k++) {
       const a = cuts[k].tOut, b = k + 1 < cuts.length ? cuts[k + 1].tOut : vc.outEnd;
       if (b - a < 0.05) continue;
-      // Double-check safety: never allow any invite token query string in the address bar.
-      const safeUrl = cuts[k].url.replace(/token=[^&\s]+/gi, "token=••••");
       frameClips.push({
         kind: "desktop",
         id: `macos-frame-${++macIdx}`,
         src: "compositions/macos-browser-frame.html",
         a,
         b,
-        vars: { url: safeUrl, title: cuts[k].title, theme: cuts[k].theme, role: roleAt(a) },
+        vars: { url: cuts[k].url, title: cuts[k].title, theme: cuts[k].theme, role: roleAt(a) },
       });
     }
   }
-}
-
-const masks = [];
-for (let i = 0; i < marks.masks.length; i++) {
-  const m = marks.masks[i], next = marks.masks[i + 1];
-  if (!m.rects.length) continue;
-  const a = toOut(sec(m.t) - 0.18), b = toOut(sec(next ? next.t : m.t + 1000) + 0.18);
-  const isPhone = m.device === "phone";
-  const ox = isPhone ? IP.screenX : MAC.screenX;
-  const oy = isPhone ? IP.screenY : MAC.screenY;
-  const sc = isPhone ? IP.scale : MAC.screenW / marks.size.w;
-  m.rects.forEach((r, k) => masks.push({
-    id: `mask-${i}-${k}`,
-    a, b,
-    x: ox + (r[0] - 4) * sc,
-    y: oy + (r[1] - 2) * sc,
-    w: (r[2] + 8) * sc,
-    h: (r[3] + 4) * sc,
-  }));
 }
 
 const voices = steps.flatMap(s => s.spans.filter(span => span.vo).map((span, k) => ({
@@ -335,25 +314,6 @@ const css = `
     height: ${IP.h}px;
     z-index: 4;
     pointer-events: none;
-  }
-  /* Bank-number redaction boxes (z-index 3, over video, beneath phone bezel) */
-  .mask {
-    position: absolute;
-    z-index: 3;
-    border-radius: 6px;
-    background: #14272d;
-    box-shadow: inset 0 0 0 1px rgba(201, 160, 80, 0.35);
-  }
-  .mask span {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    padding-right: 8px;
-    color: rgba(247, 244, 236, 0.72);
-    font: 600 12px/1 var(--font);
-    letter-spacing: 0.16em;
   }
   /* Step stepper, directly under the info card */
   #stepper {
@@ -492,7 +452,6 @@ const html = `<!doctype html>
 ${videoClips.map(vc => `      <div class="${vc.device === "phone" ? "screen-phone-wrap" : "screen-desktop-wrap"}">
         <video id="seg-${vc.id}" class="screen-video clip" src="${vc.file}" muted data-start="${r2(vc.outStart)}" data-duration="${r2(vc.outDur)}" data-media-start="0" data-track-index="0" data-automation='${JSON.stringify({ version: 1, lanes: [{ target: "rate", points: vc.points }] })}'></video>
       </div>`).join("\n")}
-${masks.map(m => `      <div id="${m.id}" class="mask clip" data-start="${r2(m.a)}" data-duration="${r2(m.b - m.a)}" data-track-index="3" style="left:${r2(m.x)}px;top:${r2(m.y)}px;width:${r2(m.w)}px;height:${r2(m.h)}px"><span>••••</span></div>`).join("\n")}
 ${frameClips.map(fc => `      <div id="${fc.id}" class="${fc.kind === "phone" ? "frame-phone" : "frame-desktop"} clip" data-composition-id="${fc.id}" data-composition-src="${fc.src}" data-variable-values='${escAttr(JSON.stringify(fc.vars))}' data-start="${r2(fc.a)}" data-duration="${r2(fc.b - fc.a)}" data-track-index="4" data-track-kind="graphics"></div>`).join("\n")}
       <div id="stepper" class="clip" data-start="${TITLE}" data-duration="${r2(FOOT_END - TITLE)}" data-track-index="10" data-track-kind="graphics">
 ${LABELS.map((l, i) => `        <div class="st" id="st-${i + 1}"><b>${i + 1}</b>${esc(l)}</div>`).join("\n")}
@@ -549,6 +508,5 @@ console.log(JSON.stringify({
   frameClips: frameClips.length,
   maxLanePoints: Math.max(...videoClips.map(v => v.points.length)),
   minPiece,
-  masks: masks.length,
   steps: steps.map(s => ({ n: s.n, label: s.label, at: fmtTime(s.outStart), start: r2(s.outStart), out: r2(s.outEnd - s.outStart), vo: s.vo?.seconds })),
 }, null, 2));

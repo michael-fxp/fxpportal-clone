@@ -149,11 +149,29 @@ export function updatedPaymentText(plan: Pick<LetterPlan, "paymentOption" | "btP
   if (plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor) return `Split, ${euro(plan.splitFirstMinor)} now and ${euro(plan.splitSecondMinor)} later`;
   return "In full";
 }
+/** A plan version's total as `fullToSplitTotals` reads it (the stored `plan_versions.values_json`). */
+export type VersionTotal = { paymentOption?: unknown; btPriceMinor?: unknown; schedule?: readonly unknown[] | null };
+/**
+ * Issue #449 (R2 §5.2, "Full to split"): the old and the new total of a change from paying in full to a split, each in the agreed currency (`money`, EUR by default), from the two
+ * stored plan versions: "€2,500.00 in full" and "€2,600.00 in 2 payments" (a Custom plan counts its instalments). Null for any other change, or when a total is missing or not a
+ * whole positive amount, so no "NaN" or "undefined" reaches the player.
+ */
+export function fullToSplitTotals(before: VersionTotal | null | undefined, after: VersionTotal | null | undefined, money: (eurMinor: number) => string = euro): { before: string; now: string } | null {
+  if (!before || !after || before.paymentOption !== "full" || after.paymentOption !== "split") return null;
+  const from = before.btPriceMinor, to = after.btPriceMinor;
+  if (typeof from !== "number" || typeof to !== "number" || !amountMinorOk(from) || !amountMinorOk(to)) return null;
+  const parts = Array.isArray(after.schedule) && after.schedule.length > 1 ? after.schedule.length : 2;
+  return { before: `${money(from)} in full`, now: `${money(to)} in ${parts} payments` };
+}
+/** Issue #449: the payment screen's note after a full-to-split change, until the first payment is sent. */
+export const planChangedNote = (totals: { before: string; now: string }) => `Your plan changed from ${totals.before} to ${totals.now}.`;
+
 /**
  * Email 27 (PRD section 8, design 27): a closer or an admin changed the plan before payment; the new letter PDF is attached by the caller. The summary shows the program, the payment,
- * the investment and the place-held date, which does not change. `copy`: the payer's or the parent's version, which names the player.
+ * the investment and the place-held date, which does not change. `copy`: the payer's or the parent's version, which names the player. Issue #449: `totals`, on a change from
+ * paying in full to a split, adds "Before" and "Now" rows with the old and the new total (`fullToSplitTotals`); without it, the summary is as before.
  */
-export function updatedLetterMail(input: { to: string; playerName: string; copy: boolean; program: string; payment: string; investment: string; heldUntilOn: string; baseUrl: string }): Mail {
+export function updatedLetterMail(input: { to: string; playerName: string; copy: boolean; program: string; payment: string; investment: string; heldUntilOn: string; baseUrl: string; totals?: { before: string; now: string } | null }): Mail {
   const signIn = new URL("/login", input.baseUrl).href, first = firstWord(input.playerName);
   const blocks = input.copy ? [
     emailParagraph(`${capital(possessive(input.playerName))} plan has changed, so the updated Acceptance Letter is attached. It replaces the earlier version, which no longer applies. The offer deadline stays the same.`),
@@ -162,7 +180,8 @@ export function updatedLetterMail(input: { to: string; playerName: string; copy:
     emailParagraph("Your plan has changed, so your updated Acceptance Letter is attached. It replaces the earlier version, which no longer applies. Your offer deadline stays the same."),
     emailButton(signIn, OPEN_PORTAL_BUTTON),
   ];
-  blocks.push(emailRows([["Program", input.program], ["Payment", input.payment], ["Investment", input.investment], ["Place held until", playerDate(input.heldUntilOn), true]]));
+  const totals: EmailRow[] = input.totals ? [["Before", input.totals.before], ["Now", input.totals.now]] : [];
+  blocks.push(emailRows([...totals, ["Program", input.program], ["Payment", input.payment], ["Investment", input.investment], ["Place held until", playerDate(input.heldUntilOn), true]]));
   const headline = input.copy ? `${capital(possessive(input.playerName))} updated Acceptance Letter.` : first ? `${first}, your updated Acceptance Letter.` : "Your updated Acceptance Letter.";
   return { to: input.to, subject: updatedLetterSubject(input.playerName, input.copy), ...renderEmail({ preheader: "Your plan has changed. The new letter is attached.", logoUrl: emailLogoUrl(signIn), label: "Updated letter", headline, blocks }) };
 }
@@ -459,7 +478,7 @@ export function fullyPaidMail(input: { to: string; playerName: string; payer: bo
   return { to: input.to, subject: subjectFor(input.playerName, "you're fully paid"), ...renderEmail({ preheader: "Your program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: "You're fully paid.", blocks }) };
 }
 
-export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice";
+export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice" | "second_expiry";
 export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string> = {
   check: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq} proof` : seq === 2 ? "Second payment proof" : "Proof"} not checked in 24 hours: ${name}`,
   funds: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq}` : seq === 2 ? "Second payment" : "Funds"} not received 3 days after the proof: ${name}`,
@@ -467,6 +486,7 @@ export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string
   closer: name => `Offer ends in 24 hours with no payment: ${name}`,
   overdue: name => `Second payment 4 days overdue: ${name}`,
   expired_invoice: name => `Offer expired with an open card link: ${name}`,
+  second_expiry: name => `Offer ended a second time: ${name}`,
 };
 export const FLAG_BODY: Record<FlagKind, string> = {
   check: "Open the proof and select Proof checked, or reject it with a reason.",
@@ -475,6 +495,7 @@ export const FLAG_BODY: Record<FlagKind, string> = {
   closer: "The offer ends within 24 hours. Contact the player, or set a new expiry date on the registration.",
   overdue: "The player is flagged as payment overdue. The flag clears when the second payment is recorded.",
   expired_invoice: "Cancel the unpaid Shopify invoice, then record Invoice cancelled. The portal removes the link.",
+  second_expiry: "The reopened offer ended with no payment. The player cannot reopen it again. Contact the player, or set a new expiry date on the registration.",
 };
 /** The flag body; the closer flag names the expiry date, or "today" (review round 6, item 2); a timed offer its exact time and zone (issue #152). */
 export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string; deadline?: string }) => kind === "closer" && expiry

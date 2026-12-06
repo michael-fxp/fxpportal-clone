@@ -49,6 +49,14 @@ test("criterion 17: positions through the one rule set (at most 3), passports as
   assert.deepEqual(ghl.unmapped, { positions: ["Wizard"], passports: ["Atlantis"] });
   const many = buildCvPrefill({ record: record(null, { positions: ["ST", "CAM", "CM", "CDM"], passports: ["Bosnia and Herzegovina", "Trinidad and Tobago", "Saint Vincent and the Grenadines", "Central African Republic", "Papua New Guinea", "Italy"] }), contact: contact({}), fields: FIELDS }).answers;
   assert.equal(many.position.split(", ").length, 3);
+  // Issue #453 (R2 §6.3): the cut is by slots, not codes. LW and RW together use one slot.
+  const wings = (positions: string[]) => buildCvPrefill({ record: record(null, { positions }), contact: contact({}), fields: FIELDS }).answers.position;
+  assert.equal(wings(["ST", "LW", "RW", "CAM"]), "ST, LW, RW, CAM", "primary ST plus LW and RW plus CAM: 4 codes in 3 slots, all kept");
+  assert.equal(wings(["ST", "LW", "RW", "CAM", "CM"]), "ST, LW, RW, CAM", "more than 3 slots: the first 3 slots are kept");
+  assert.equal(wings(["ST", "CAM", "LW", "RW"]), "ST, CAM, LW, RW", "the wing pair fills the third slot together");
+  const ghlWings = buildCvPrefill({ record: null, contact: contact({ pp: "ST", sp: ["LF", "RF", "CAM", "CM"] }), fields: FIELDS });
+  assert.equal(ghlWings.answers.position, "ST, LW, RW, CAM", "GHL: LF and RF read as LW and RW, cut by slots");
+  assert.deepEqual(ghlWings.unmapped.positions, []);
   assert.ok(many.personal.passport.length <= 120 && !many.personal.passport.endsWith(","), many.personal.passport);
   assert.equal(many.personal.passport.split(", ").length <= 5, true);
   assert.equal(cvPassportText(["IT", "BR"]), "Italy, Brazil");

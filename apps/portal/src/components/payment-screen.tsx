@@ -163,7 +163,9 @@ export function PaymentScreenView({ screen, playerName, embedded = false }: { sc
           reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} payInFull={screen.payInFull}
           termsPath={screen.termsPath}
           planChange={<PlanChangeRequestButton request={screen.planChangeRequest} />}
-          notice={(screen.rejection || screen.card.declined) ? <>
+          notice={(screen.rejection || screen.card.declined || screen.planChanged) ? <>
+            {/* Issue #449 (R2 §5.2): the old and the new total after a change from paying in full to a split, until the first payment is sent. */}
+            {screen.planChanged && <Alert tone="info" title="Your plan changed">{screen.planChanged}</Alert>}
             {screen.rejection && <Alert tone="error" title="We could not confirm your payment">{screen.rejection}</Alert>}
             {screen.card.declined && <Alert tone="warning" title="Pay by bank transfer">{screen.card.declined}</Alert>}
           </> : undefined} />

@@ -26,6 +26,8 @@ export function makePlayer(seed) {
     dob: `200${faker.number.int({ min: 3, max: 6 })}-0${faker.number.int({ min: 1, max: 9 })}-1${faker.number.int({ min: 0, max: 9 })}`,
     height: `${faker.number.int({ min: 176, max: 190 })} cm`,
     club: faker.helpers.arrayElement(["Austin Lions FC", "Rocky Mountain United", "Carolina Rapids SC"]),
+    // The CV's About me needs 200 characters or more.
+    aboutMe: "A quick striker who presses from the front, attacks the near post and finishes early. I lead the line, hold the ball up under pressure and bring others into play. I want senior minutes abroad and to keep improving every season.",
     clipTitle: faker.helpers.arrayElement(["Near-post finish from a cross", "Header goal from a corner", "Run in behind and finish"]),
   };
 }

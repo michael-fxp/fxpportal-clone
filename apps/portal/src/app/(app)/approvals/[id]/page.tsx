@@ -5,7 +5,7 @@ import { canViewApprovals } from "@/lib/player-approvals";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { planReview } from "@/server/payment-flow";
-import { flowDeps } from "@/server/payment-flow-runtime";
+import { airwallexWebLinks, flowDeps } from "@/server/payment-flow-runtime";
 import { invoicingOn } from "@/server/zoho-books";
 import { ContactLog } from "@/components/contact-log";
 import { canSeeContactLog, contactLogEntries } from "@/server/contact-log";
@@ -39,7 +39,9 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
     ? { book: await bookFor(database, user), start: startOf(review), versions: await planVersions(database, id), approval: await openPlanChangeApproval(database, id) } : undefined;
   // Issue #250: the player's Window ready score (read only) for the same viewers as the review (admins, the closer who onboarded the player). Old flow or a failed read: nothing.
   const readiness = review ? await submissionReadiness(database, user, id) : null;
-  if (review) return <><PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} readiness={readiness ? <StaffReadinessCard view={readiness} zone={zone} /> : undefined} />{log}</>;
+  // Issue #448: the Airwallex links (convert task balance, conversion on the evidence log) for funds reviewers only, who see the payment tasks.
+  const airwallex = review && reviewer ? await airwallexWebLinks() : null;
+  if (review) return <><PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} airwallex={airwallex} readiness={readiness ? <StaffReadinessCard view={readiness} zone={zone} /> : undefined} />{log}</>;
   return <><PlayerApprovalDetail id={id} />{log}</>;
 }
 

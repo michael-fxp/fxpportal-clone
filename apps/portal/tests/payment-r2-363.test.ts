@@ -7,7 +7,7 @@ import type { Mail } from "../src/lib/approval-notice";
 import { PaymentScreenView, PAY_BALANCE_TITLE, VERIFYING_LINE, balanceDueTitle } from "../src/components/payment-screen";
 import { PlanChangeCard } from "../src/components/plan-change-card";
 import { PaymentTaskList, REVOLUT_CONVERT_HELP } from "../src/components/payment-task-list";
-import { paymentScreen, planAction } from "../src/server/payment-flow";
+import { paymentScreen, planAction, planReview } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { listPaymentTasks, openTaskCount, paymentTaskAction } from "../src/server/payment-tasks";
 import { PLAN_CHANGE_APPROVAL_GONE, PLAN_CHANGE_APPROVAL_OPEN, PLAN_CHANGE_CLOSED, adjustAmountDue, changePlan, decidePlanChangeApproval, openPlanChangeApproval, planVersions } from "../src/server/plan-change";
@@ -254,12 +254,12 @@ test("Revolut: a USD payment opens one convert task (counted on the dashboard); 
     assert.notEqual(twice.status, 200);
     assert.equal((await listPaymentTasks(w.database, "open")).filter(task => task.kind === "convert").length, 1);
 
-    // Entering the EUR amount closes the task and records no second payment.
+    // Entering the EUR amount closes the task and records no second payment. Issue #452: the payment counts the entered amount now.
     const payments = async () => (await w.database.prepare("SELECT COUNT(*) AS n, SUM(amount_minor) AS total FROM plan_payments WHERE submission_id = ? AND recorded_at IS NOT NULL").bind(w.id).first<{ n: number; total: number }>())!;
     const beforeConvert = await payments();
     const converted = await w.task(open[0].id, { action: "convert", eurAmount: "1597.50" });
     assert.equal(converted.status, 200, JSON.stringify(converted.body));
-    assert.deepEqual(await payments(), beforeConvert, "no second payment");
+    assert.deepEqual(await payments(), { n: beforeConvert.n, total: 159750 }, "no second payment; the entered amount counts");
     assert.equal(await openTaskCount(w.database), 0);
     const event = (await w.events("convert_entered"))[0];
     assert.equal(event.receivedIn, "revolut"); assert.equal(event.eur, "€1,597.50");
@@ -275,4 +275,117 @@ test("Revolut: a USD payment opens one convert task (counted on the dashboard); 
     assert.equal(airwallex.status, 200, JSON.stringify(airwallex.body));
     assert.equal((await listPaymentTasks(eur.database, "open")).filter(task => task.kind === "convert").length, 0, "Airwallex converts by itself: no task from a staff recording");
   } finally { await eur.proxy.dispose(); }
+});
+
+/* ---------- Issue #452 (R2 §5.1): entering the EUR amount on a Revolut convert task runs the tolerance check ---------- */
+
+/** Records $1,728.00 that landed in Revolut, counted as `eur` at the locked rate for now, on the first payment (€1,600.00 due; the €15 tolerance). */
+async function revolutFirst(w: Awaited<ReturnType<typeof world>>, eur = "1600.00") {
+  const recorded = await w.act({ action: "record_payment", seq: 1, method: "bank_transfer", amount: eur, currency: "USD", receivedAmount: "1728.00", receivedOn: "2026-11-18", receivedIn: "revolut" });
+  assert.equal(recorded.status, 200, JSON.stringify(recorded.body));
+  assert.equal(recorded.body.accepted, false, "the check waits for the EUR amount");
+  const convert = (await listPaymentTasks(w.database, "open")).find(task => task.kind === "convert" && !task.depositId);
+  assert.ok(convert, "a Revolut convert task is open");
+  return convert!;
+}
+const tasksOf = async (w: Awaited<ReturnType<typeof world>>, kind: string, status = "open") =>
+  (await w.database.prepare("SELECT * FROM payment_tasks WHERE submission_id = ? AND kind = ? AND status = ?").bind(w.id, kind, status).all<Record<string, string | number | null>>()).results;
+const statusOf = async (w: Awaited<ReturnType<typeof world>>) => (await w.database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(w.id).first<{ status: string }>())?.status;
+const revolutPart = async (w: Awaited<ReturnType<typeof world>>) => (await w.database.prepare("SELECT amount_minor, received_minor FROM plan_payments WHERE submission_id = ? AND received_in = 'revolut' AND rejected_at IS NULL").bind(w.id).first<{ amount_minor: number; received_minor: number }>())!;
+
+test("#452 Revolut USD within the tolerance: the check waits (no task, Funds received blocked), then the EUR amount entered is accepted with fx_variance and Funds received", async () => {
+  const w = await world("proof_uploaded");
+  try {
+    // The locked-rate estimate is €100 short: before #452 that opened a short payment task at once; now the check waits for the EUR amount.
+    const convert = await revolutFirst(w, "1500.00");
+    assert.equal((await tasksOf(w, "short_payment")).length, 0, "no short payment task on the estimate");
+    assert.equal((await w.events("fx_variance")).length, 0);
+    const review = (await planReview(w.database, w.id, { id: "jaden", reviewer: true, approver: true }))!;
+    assert.equal(review.revolutPending, true); assert.equal(review.canFundsReceived, false); assert.equal(review.acceptAsPaid, false);
+    const blocked = await w.act({ action: "funds_received" }, "jaden");
+    assert.equal(blocked.status, 409); assert.match(String(blocked.body.error), /waiting for its EUR amount/);
+
+    const entered = await w.task(convert.id, { action: "convert", eurAmount: "1590.00" });
+    assert.equal(entered.status, 200, JSON.stringify(entered.body));
+    assert.equal(entered.body.accepted, true);
+    assert.match(String(entered.body.message), /accepted as paid in full\. Funds received/);
+    assert.deepEqual(await revolutPart(w), { amount_minor: 159000, received_minor: 172800 }, "the payment keeps the entered EUR amount");
+    assert.equal(await statusOf(w), "funds_received");
+    const variance = (await w.events("fx_variance"))[0];
+    assert.equal(variance?.variance, "-€10.00", "the variance is on the evidence log"); assert.equal(variance?.varianceMinor, -1000);
+    assert.equal((await w.events("convert_entered"))[0]?.checked, "accepted");
+    assert.equal((await tasksOf(w, "short_payment")).length + (await tasksOf(w, "over_payment")).length, 0, "no reviewer or approver task");
+    assert.equal((await w.task(convert.id, { action: "convert", eurAmount: "1590.00" })).status, 409, "a second click changes nothing");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("#452 Revolut USD short beyond the tolerance after entering the EUR amount: a short payment task for the funds reviewers, as for a hand-recorded payment", async () => {
+  const w = await world("proof_uploaded");
+  try {
+    const convert = await revolutFirst(w);
+    const entered = await w.task(convert.id, { action: "convert", eurAmount: "1500.00" });
+    assert.equal(entered.status, 200, JSON.stringify(entered.body));
+    assert.equal(entered.body.accepted, false); assert.equal(entered.body.task, "short_payment");
+    assert.equal((await revolutPart(w)).amount_minor, 150000);
+    assert.equal(await statusOf(w), "proof_uploaded", "Funds received is not ticked");
+    const [short] = await tasksOf(w, "short_payment");
+    assert.ok(short, "a short payment task is open");
+    assert.deepEqual([short.eur_minor, short.due_minor, short.currency, short.amount_minor], [150000, 160000, "USD", 172800]);
+    assert.equal((await w.events("payment_task_opened")).filter(event => event.task === "short_payment")[0]?.short, "€100.00");
+    assert.equal((await w.events("fx_variance")).length, 0);
+    assert.equal((await w.events("convert_entered"))[0]?.checked, "short");
+    const review = (await planReview(w.database, w.id, { id: "lore", reviewer: true }))!;
+    assert.equal(review.revolutPending, false); assert.equal(review.canFundsReceived, false); assert.equal(review.amountStillDue, "€100.00");
+    assert.equal((await w.act({ action: "funds_received" }, "jaden")).status, 409, "blocked: more than the tolerance short");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("#452 Revolut USD over beyond the tolerance after entering the EUR amount: accepted (Funds received) and an over payment task for the funds approver", async () => {
+  const w = await world("proof_uploaded");
+  try {
+    const convert = await revolutFirst(w);
+    const entered = await w.task(convert.id, { action: "convert", eurAmount: "1700.00" });
+    assert.equal(entered.status, 200, JSON.stringify(entered.body));
+    assert.equal(entered.body.accepted, true); assert.equal(entered.body.task, "over_payment");
+    assert.match(String(entered.body.message), /over payment task is open for the funds approver/);
+    assert.equal((await revolutPart(w)).amount_minor, 170000);
+    assert.equal(await statusOf(w), "funds_received");
+    const [over] = await tasksOf(w, "over_payment");
+    assert.ok(over, "an over payment task is open");
+    assert.deepEqual([over.eur_minor, over.due_minor], [170000, 160000]);
+    assert.equal((await w.events("convert_entered"))[0]?.checked, "over");
+    // The funds approver's Keep as credit closes it, as for a hand-recorded over payment.
+    assert.equal((await w.task(String(over.id), { action: "credit", reason: "Kept for the next season" }, "lore")).status, 403, "the funds approver only");
+    assert.equal((await w.task(String(over.id), { action: "credit", reason: "Kept for the next season" }, "jaden")).status, 200);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("#452 Revolut USD on a later instalment: the instalment advance waits, then the EUR amount within the tolerance pays it in full with fx_variance", async () => {
+  const w = await world("funds_received_split");
+  try {
+    const before = (await w.plan())!, second = Number(before.next_due_minor ?? before.split_second_minor), euros = (minor: number) => (minor / 100).toFixed(2);
+    const recorded = await w.act({ action: "record_payment", seq: 2, method: "bank_transfer", amount: euros(second), currency: "USD", receivedAmount: "1100.00", receivedOn: "2026-11-18", receivedIn: "revolut" });
+    assert.equal(recorded.status, 200, JSON.stringify(recorded.body));
+    assert.equal(recorded.body.accepted, false);
+    assert.equal((await w.events("club_outreach_started")).length, 0, "not fully paid on the estimate");
+    const convert = (await listPaymentTasks(w.database, "open")).find(task => task.kind === "convert" && !task.depositId)!;
+    assert.equal(convert.seq, 2);
+    const entered = await w.task(convert.id, { action: "convert", eurAmount: euros(second - 1000) });
+    assert.equal(entered.status, 200, JSON.stringify(entered.body));
+    assert.equal(entered.body.accepted, true);
+    assert.equal((await w.plan())!.next_due_allowance_minor, 1000, "the shortfall is the allowance");
+    assert.equal((await w.events("fx_variance"))[0]?.variance, "-€10.00");
+    assert.equal((await w.events("club_outreach_started")).length, 1, "the plan is fully paid");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("#452 Airwallex convert tasks are unchanged: a staff recording of USD landed in Airwallex runs the check at once and opens no convert task", async () => {
+  const w = await world("proof_uploaded");
+  try {
+    const recorded = await w.act({ action: "record_payment", seq: 1, method: "bank_transfer", amount: "1500.00", currency: "USD", receivedAmount: "1620.00", receivedOn: "2026-11-18", receivedIn: "airwallex" });
+    assert.equal(recorded.status, 200, JSON.stringify(recorded.body));
+    assert.equal(recorded.body.accepted, false); assert.equal(recorded.body.task, "short_payment");
+    assert.equal((await tasksOf(w, "convert")).length, 0);
+    assert.equal((await tasksOf(w, "short_payment")).length, 1);
+  } finally { await w.proxy.dispose(); }
 });

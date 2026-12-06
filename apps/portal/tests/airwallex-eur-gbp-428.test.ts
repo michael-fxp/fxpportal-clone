@@ -254,7 +254,8 @@ const STAFF_OR_ALLOWED: Record<string, RegExp> = {
   "src/lib/payment-plan.ts": /WISE_OR_REVOLUT = "Pay with Wise or Revolut|RECEIVED_IN = \[.*"revolut"|RECEIVED_IN_VALUES = \[.*"revolut"/,
   "src/components/payment-help.tsx": /WISE_OR_REVOLUT/,
   "src/components/payment-plan-review.tsx": /.*/, "src/components/payment-task-list.tsx": /.*/, "src/server/payment-tasks.ts": /.*/,
-  "src/server/payment-flow.ts": /revolutConvert|receivedIn === "revolut"|receivedIn: "revolut"|landed in Revolut/,
+  // Issue #452: `revolutPending` (the staff review's "Waiting for the EUR amount") and `REVOLUT_PENDING` (the funds reviewer's 409 on Funds received) are staff surfaces too.
+  "src/server/payment-flow.ts": /revolutConvert|receivedIn === "revolut"|receivedIn: "revolut"|landed in Revolut|revolutPending|REVOLUT_PENDING/,
 };
 const strip = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, match => match.replace(/[^\n]/g, "")).replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1").replace(/\{\s*\}/g, "");
 const sources = (dir: string): string[] => readdirSync(dir).flatMap(name => {

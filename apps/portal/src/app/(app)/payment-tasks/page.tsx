@@ -6,6 +6,7 @@ import { canWithSettings } from "@/server/permissions";
 import { listPaymentTasks } from "@/server/payment-tasks";
 import { readTolerance } from "@/server/payment-flow";
 import { euro } from "@/lib/payment-plan";
+import { airwallexWebLinks } from "@/server/payment-flow-runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,6 @@ export const dynamic = "force-dynamic";
 export default async function PaymentTasksPage() {
   const user = (await session())?.user, database = await db();
   if (!user || user.status !== "active" || !(await canWithSettings(database, user, "funds.review"))) redirect("/forbidden");
-  const [open, done, approver, tolerance] = await Promise.all([listPaymentTasks(database, "open"), listPaymentTasks(database, "done", 30), canWithSettings(database, user, "funds.approve"), readTolerance(database)]);
-  return <PaymentTasksBoard initial={{ open, done }} approver={approver} tolerance={euro(tolerance)} />;
+  const [open, done, approver, tolerance, airwallex] = await Promise.all([listPaymentTasks(database, "open"), listPaymentTasks(database, "done", 30), canWithSettings(database, user, "funds.approve"), readTolerance(database), airwallexWebLinks()]);
+  return <PaymentTasksBoard initial={{ open, done }} approver={approver} tolerance={euro(tolerance)} airwallex={airwallex} />;
 }

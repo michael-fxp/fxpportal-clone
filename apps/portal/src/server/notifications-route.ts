@@ -5,7 +5,7 @@ import { requireSameOrigin } from "./security";
 
 export const noticeAnswer = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
-/** The gate of the notification routes (issue #89): same origin on writes (403), a session (401), a player or an admin (403). The account always comes from the session. */
+/** The gate of the notification routes (issue #89): same origin on writes (403), a session (401), a role with `notifications.view` (403: admins, players, closers since issue #466, staff with the editor or recruitment hub). The account always comes from the session. */
 export async function withOwnNotifications(request: Request, run: (accountId: string, database: D1Database) => Promise<Response>): Promise<Response> {
   try {
     if (request.method !== "GET") requireSameOrigin(request);

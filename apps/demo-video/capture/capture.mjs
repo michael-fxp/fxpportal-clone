@@ -45,7 +45,7 @@ fs.rmSync(FRAMES, { recursive: true, force: true }); fs.mkdirSync(FRAMES, { recu
 fs.mkdirSync(path.join(ROOT, "assets"), { recursive: true });
 for (const old of fs.readdirSync(path.join(ROOT, "assets")).filter(f => /^(seg-\d+|raw)\.mp4$/.test(f))) fs.rmSync(path.join(ROOT, "assets", old));
 
-const steps = [], markers = [], waits = [], typing = [], masks = [], chrome = [], segments = [];
+const steps = [], markers = [], waits = [], typing = [], chrome = [], segments = [];
 const now = () => Date.now();
 // Owner change 2: `tempo` below 1 shortens every hold (the closer form and the CV form move briskly); the build gives those markers a shorter 1x window too.
 let tempo = 1;
@@ -107,6 +107,8 @@ const TOUCH_CURSOR = PAGE_HELPERS + `(() => { if (window.__cur || window !== win
 // ---------- Browser launch (Playwright Chromium, else system Chrome) ----------
 async function launchBrowser() {
   const args = ["--disable-gpu-sandbox", "--font-render-hinting=none"];
+  // CHROME_PATH: a Chromium build to use first (for example Helium), launched headless over a pipe (no debugging port).
+  if (process.env.CHROME_PATH) return await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args });
   try { return await chromium.launch({ headless: true, args }); }
   catch { return await chromium.launch({ channel: "chrome", headless: true, args }); }
 }
@@ -331,24 +333,6 @@ async function showMail(key, attach, chromeInfo = { url: "mail.example.test/inbo
   await showPage(`${key}.html`, m.subject, 420, chromeInfo);
 }
 
-// Mask boxes (phase B redacts them): full bank numbers on the player's payment screen & review (sampled in 414x896 logical coords).
-let maskTimer = null;
-const MASK_JS = `[...document.querySelectorAll('.ds-bank__row, .pay-review__rows > div')].filter(r => {
-  const dt = (r.querySelector('dt')?.textContent || '').trim();
-  return !/account\\s*name|bank\\s*name|beneficiary|holder|address|method|currency|program|payment/i.test(dt)
-    && /iban|account|number|swift|bic|sort|routing|bsb|transit|clabe/i.test(dt);
-}).map(r => (r.querySelector('.ds-copy-value__text') || r.querySelector('dd'))?.getBoundingClientRect()).filter(b => b && b.width > 0 && b.bottom > 0 && b.top < innerHeight).map(b => [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)])`;
-function startMasks(p) {
-  let last = "";
-  maskTimer = setInterval(async () => {
-    const rects = await p.evaluate(MASK_JS).catch(() => null);
-    if (!rects) return;
-    const key = JSON.stringify(rects);
-    if (key !== last) { last = key; masks.push({ t: rel(), device: "phone", rects }); }
-  }, 80);
-}
-function stopMasks() { clearInterval(maskTimer); masks.push({ t: rel(), device: "phone", rects: [] }); }
-
 const fails = []; let id = "";
 async function run(name, fn) {
   try { await fn(); }
@@ -384,6 +368,19 @@ async function pickMulti(p, fieldLabel, options, label) {
   }
   await p.keyboard.press("Escape"); await pause(250);
 }
+// The design system's date picker: open it, pick the year and month from its menus, then the day.
+async function pickDate(p, trigger, ymd, label) {
+  const [y, m, d] = ymd.split("-").map(Number);
+  await click(p, trigger, label); await pause(400);
+  await p.locator("[role=dialog] select.rdp-years_dropdown").selectOption(String(y)); await pause(250);
+  await p.locator("[role=dialog] select.rdp-months_dropdown").selectOption(String(m - 1)); await pause(250);
+  await click(p, p.locator("[role=dialog] [role=gridcell]:not([data-outside]) button").filter({ hasText: new RegExp(`^${d}$`) }).first(), "Birth day");
+}
+// The closer form's sections can start collapsed: open one by its header before filling it.
+async function openSection(p, title, label = title) {
+  const head = p.locator('[aria-expanded="false"]').filter({ hasText: new RegExp(`^\\s*${title}`) }).first();
+  if (await head.count()) { await click(p, head, label); await pause(500); }
+}
 const radio = (p, name, value, label) => click(p, p.locator(`input[name=${name}][value="${value}"]`).locator("xpath=.."), label);
 
 try {
@@ -405,6 +402,10 @@ try {
     await hover(p, p.locator("input[name=playerEmail]"), "Prefilled email", 700);
     await type(p, p.locator("input[name=whatsapp_national]"), PHONE_NUM, "WhatsApp");
     await choose(p, "country", "United States", "Country", true);
+    // The closer form needs the date of birth when the lead has none: the calendar's year and month menus, then the day.
+    if (!(await p.locator("input[name=dateOfBirth]").inputValue())) {
+      await pickDate(p, p.locator("button.ds-date-picker").filter({ hasText: "Full date of birth" }).first(), P.dob, "Date of birth");
+    }
     await choose(p, "package", "Two Window", "Program");
     await choose(p, "priceRowId", "€2,500 in full, or €1,600 + €1,000", "Price Book price");
     await hover(p, p.getByText("Price list: Main").first(), "Price list", 600);
@@ -415,6 +416,7 @@ try {
     await radio(p, "euHome", "no", "VAT question");
     await hover(p, p.getByText("Player is paying").first(), "Payer", 600);
     // Pathway section (issue #223): verbal commitment and the two windows replace the free-text Windows field.
+    await openSection(p, "Pathway");
     await radio(p, "commitment", "committed_two", "Commitment");
     await choose(p, "window1", "Summer 2027", "Window 1");
     await choose(p, "window1Level", "Semi pro", "Window 1 level");
@@ -426,6 +428,7 @@ try {
     await p.waitForFunction(() => !document.querySelector("select[name=window2Why]")?.disabled && document.querySelector("select[name=window2Why]")?.options.length > 1);
     await click(p, p.locator(`[id="${await p.locator("select[name=window2Why]").getAttribute("id")}-trigger"]`), "Why window 2"); await pause(300);
     await click(p, p.getByRole("option").nth(0), "Window 2 line");
+    await openSection(p, "Acceptance Letter");
     await hover(p, p.locator("button").filter({ hasText: /\d{4}$/ }).filter({ hasText: /[A-Z][a-z]+ \d{1,2}, \d{4}/ }).first(), "Strategy call date", 500).catch(() => {});
     await choose(p, "playingLevel", "College or academy", "Letter fields");
     await type(p, p.locator("input[name=playingLevelDetail]"), P.levelDetail, "Level detail");
@@ -466,7 +469,7 @@ try {
   await run("letter", async () => {
     const plan = sql(`SELECT reference FROM payment_plans WHERE submission_id = '${id}'`)[0];
     fs.mkdirSync(MAIL_DIR, { recursive: true });
-    execSync(`npx tsx scripts/.demo-mails.tmp.ts ${JSON.stringify(id)} ${JSON.stringify(NAME)} ${JSON.stringify(EMAIL)} ${JSON.stringify(B)}`, { cwd: PORTAL, stdio: "inherit" });
+    execSync(`pnpm exec tsx scripts/.demo-mails.tmp.ts ${JSON.stringify(id)} ${JSON.stringify(NAME)} ${JSON.stringify(EMAIL)} ${JSON.stringify(B)}`, { cwd: PORTAL, stdio: "inherit" });
     try { execFileSync("pdftoppm", ["-png", "-r", "160", "-f", "1", "-l", "1", "-singlefile", `${MAIL_DIR}/letter.pdf`, `${MAIL_DIR}/letter`], { stdio: "ignore" }); }
     catch { execSync(`sips -s format png ${MAIL_DIR}/letter.pdf --out ${MAIL_DIR}/letter.png`, { stdio: "ignore" }); }
     mails = JSON.parse(fs.readFileSync(`${MAIL_DIR}/mails.json`, "utf8"));
@@ -519,7 +522,7 @@ try {
   const INVOICE_TITLE = /^(Generate your Confirmed Payment Invoice|Your invoice details)$/;
   const cur = p => p.locator(".pay-wizard__step:not([hidden])"), cont = p => p.locator(".pay-wizard__step:not([hidden]), .pay-wizard__nav").getByRole("button", { name: "Continue" }).first();
   await run("wizard", async () => {
-    const p = player; startMasks(p);
+    const p = player;
     step(6, "Player", "Payment: plan, bank details with copy buttons, proof, review");
     await hover(p, cur(p).getByText("€2,500.00").first(), "Price", 1300);
     await hover(p, cur(p).getByText("In full").first(), "Plan rows", 900);
@@ -539,7 +542,6 @@ try {
     await tick(p, p.locator("input[name=sentTick]"), "I sent and agree"); await pause(900);
     await click(p, p.getByRole("button", { name: "Send proof" }), "Send proof");
     await wait("send proof", async () => { await p.getByRole("heading", { name: INVOICE_TITLE }).first().waitFor({ timeout: 30000 }); await settle(p, 800); });
-    stopMasks();
   });
 
   await run("invoice", async () => {
@@ -594,8 +596,8 @@ try {
     await toTop(p);
     await click(p, p.locator(".ds-contacts-card .ds-progress-disclosure__toggle").first(), "Contacts card");
     await pause(450);
-    await hover(p, p.locator(".ds-contacts-card__list").getByText("Your closer").first(), "Your closer", 1000);
-    await hover(p, p.locator(".ds-contacts-card__list").getByText("FXP Support", { exact: true }).first(), "FXP Support", 1000);
+    // Issue #364: after funds are confirmed the card holds one line (questions go to the onboarding email), no contact rows.
+    await hover(p, p.locator(".ds-contacts-card").getByText(/Questions or problems/).first(), "Contacts message", 1600);
     await toTop(p);
   });
 
@@ -613,13 +615,16 @@ try {
     await hover(p, p.getByText("WhatsApp", { exact: true }).first(), "Details", 900).catch(() => {});
     await click(p, p.getByRole("button", { name: "My details are correct" }), "My details are correct");
     await wait("details saved", () => p.getByRole("button", { name: "Continue" }).first().waitFor());
-    await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue");
-    await wait("rules", async () => { await p.waitForURL(u => u.search.includes("step=rules")); await settle(p, 800); });
-    tempo = 0.5;
-    for (const box of await p.locator("input[name^=rule-]").all()) await tick(p, box, "Rule");
-    await click(p, p.getByRole("button", { name: "I accept the rules" }), "Accept the rules");
-    await wait("rules saved", () => p.getByRole("button", { name: "Continue" }).first().waitFor());
-    await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue");
+    { const from = p.url(); await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue"); await wait("next step", () => p.waitForURL(u => u.href !== from)); }
+    // The rules step shows only when the portal still has it; on main the CV step follows the details.
+    if (p.url().includes("step=rules")) {
+      await settle(p, 800);
+      tempo = 0.5;
+      for (const box of await p.locator("input[name^=rule-]").all()) await tick(p, box, "Rule");
+      await click(p, p.getByRole("button", { name: "I accept the rules" }), "Accept the rules");
+      await wait("rules saved", () => p.getByRole("button", { name: "Continue" }).first().waitFor());
+      await click(p, p.getByRole("button", { name: "Continue" }).first(), "Continue");
+    }
     await wait("cv step", async () => { await p.waitForURL(u => u.search.includes("step=cv")); await p.locator("input[name=name]").or(p.getByRole("button", { name: /^Start blank/ })).first().waitFor(); await settle(p, 800); });
     tempo = 1;
     await hover(p, p.getByText(/Fill in your details on the FUTXPERFORM CV/).first(), "CV form", 1400).catch(() => hover(p, p.locator("input[name=name]"), "CV form", 1400));
@@ -631,7 +636,7 @@ try {
     await hover(p, p.getByText(/Drag your image here/).first(), "Photo", 500);
     await p.locator("input[name=cv-photo]").setInputFiles(SAMPLES.photos[0]);
     await wait("photo", () => p.getByRole("button", { name: /Remove photo/ }).first().waitFor({ timeout: 30000 }));
-    await click(p, p.locator('[name="personal.dob"]'), "Date of birth"); await p.locator('[name="personal.dob"]').fill(P.dob); await pause(300);
+    if (!(await p.locator('[name="personal.dob"]').inputValue())) await pickDate(p, p.locator('[name="personal.dob"]').locator("xpath=preceding-sibling::button[1]"), P.dob, "Date of birth");
     await type(p, p.locator('[name="personal.pob"]'), P.birthPlace, "Place of birth");
     { // Issue #277: passports are a searchable country list.
       const btn = p.locator(".fxp-selection").filter({ has: p.locator(".fxp-selection__label", { hasText: "Passports" }) }).locator(".fxp-selection__trigger").first();
@@ -646,7 +651,8 @@ try {
     await type(p, p.locator('[name="clubs.0.country"]'), "USA, USL League Two", "Division");
     await type(p, p.locator('[name="clubs.0.years"]'), "2022 to 2025", "Years");
     await type(p, p.locator('[name="languages.0.name"]'), "English", "Language");
-    await choose(p, "languages.0.level", "Level 5", "Language level");
+    await choose(p, "languages.0.level", "Native", "Language level");
+    await type(p, p.locator("textarea[name=aboutMe]"), P.aboutMe, "About me");
     tempo = 1;
     await click(p, p.getByRole("button", { name: "Send to team" }), "Send to team");
     await wait("cv sent", async () => { await p.getByText(/has been generated/).first().waitFor({ timeout: 60000 }); await settle(p, 800); });
@@ -677,8 +683,8 @@ try {
 
     await focus(p, "phone");
     marker("role", "Player", "CV approved");
-    await wait("cv approved", async () => { await p.goto(`${B}/player/home?step=cv`); await settle(p, 1000); await p.getByText(/Approved/).first().waitFor(); });
-    await hover(p, p.getByText(/Approved/).first(), "CV approved", 2000);
+    await wait("cv approved", async () => { await p.goto(`${B}/player/home?step=cv`); await settle(p, 1000); await p.getByRole("button", { name: /Open CV/ }).or(p.getByRole("link", { name: /Open CV/ })).first().waitFor(); });
+    await hover(p, p.getByRole("button", { name: /Open CV/ }).or(p.getByRole("link", { name: /Open CV/ })).first(), "CV approved", 2000);
   });
 
   await run("video", async () => {
@@ -690,6 +696,8 @@ try {
     await wait("footage step", async () => { await p.waitForURL(u => u.search.includes("step=video")); await p.locator(".footage-wizard").waitFor(); await settle(p, 1000); });
     await hover(p, p.getByText("Before you start").first(), "Before you start", 1300);
     for (const [i, file] of SAMPLES.photos.entries()) {
+      // The CV photo may already fill photo 1: add photos only while an empty slot is left.
+      if (!(await part().locator(".ds-file-slot:not(.ds-file-slot--filled)").count())) break;
       const slot = part().locator(".ds-file-slot:not(.ds-file-slot--filled)").first();
       await hover(p, slot, `Photo ${i + 1}`, 700);
       await slot.locator("input[type=file]").setInputFiles(file); await quiet(`photo ${i + 1}`); await pause(500);
@@ -701,9 +709,13 @@ try {
     await hover(p, clipSlot, "Clip 1", 500);
     await clipSlot.locator("input[type=file]").setInputFiles(SAMPLES.clip); await quiet("clip"); await pause(600);
     await type(p, part().getByPlaceholder("e.g. Header goal from a corner").first(), CLIP_TITLE, "Clip title");
+    // A clip of a minute or more needs the moments the editor should use.
+    const stamps = part().getByPlaceholder(/^e\.g\. 0:05/).first();
+    if (await stamps.count()) await type(p, stamps, "0:12 - 0:20 Near-post finish, 1:05 - 1:14 Run in behind", "Timestamps");
     await click(p, next("Next: Details"), "Next: Details"); await pause(800);
     await type(p, part().getByPlaceholder("e.g. White shirt, number 9"), "White shirt, number 9", "Clip note");
-    await type(p, part().getByPlaceholder("e.g. Alex Cruz, striker, 2026"), ON_SCREEN, "On-screen label");
+    // The on-screen label is built from the CV now (read only).
+    await hover(p, part().getByPlaceholder("Fill in your CV to build your label"), "On-screen label", 1200);
     await click(p, next("Next: Review & send"), "Next: Review & send"); await pause(1000);
     for (const card of (await part().locator(".review-card").all()).slice(0, 4)) await hover(p, card, "Review card", 900);
     await click(p, next("Send for review"), "Send for review");
@@ -744,7 +756,6 @@ try {
     waits,
     typing,
     markers,
-    masks,
     player: { name: NAME, email: EMAIL, whatsapp: `+1${PHONE_NUM}` },
     fails,
   }, null, 2) + "\n");
