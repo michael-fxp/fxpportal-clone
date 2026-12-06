@@ -13,8 +13,8 @@ import {
   publicCode, quoteMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, BankKey, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
-import { PARENT_PACK_LINE, SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterMail, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
-import type { LetterInput, Recipient } from "@/lib/payment-flow-mail";
+import { PARENT_PACK_LINE, SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
+import type { LetterInput, Recipient, VersionTotal } from "@/lib/payment-flow-mail";
 import { cardDeclineSentence } from "@/lib/card-decline";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
@@ -620,12 +620,28 @@ export async function activatePlan(deps: FlowDeps, submissionId: string, options
  * Issue #359: the letter email's amounts in the agreed currency, the same as the payment screen's first bank block: the offer currency (`offerCurrencyOf`) at the plan's locked rate
  * or fixed price; euros when the plan pays in EUR or has no quote for that currency.
  */
-async function letterMoney(database: D1Database, plan: PlanRow): Promise<(eurMinor: number) => string> {
+export async function letterMoney(database: D1Database, plan: PlanRow): Promise<(eurMinor: number) => string> {
   const banks = (await readPaymentSettings(database)).banks, rates = lockedRatesOf(plan), fixed = fixedQuotesOf(plan), currency = offerCurrencyOf(plan.settlement_currency, banks, rates);
   return minor => {
     const local = currency === "EUR" ? undefined : quoteMinor(minor, currency, rates, fixed);
     return local === undefined ? euro(minor) : moneyMinor(local, currency);
   };
+}
+/**
+ * Issue #449 (R2 §5.2): the old and the new total when plan version `version` (else the newest) moved the plan from paying in full to a split, read from that version and the one
+ * before it in `plan_versions` (no price is worked out again), in the agreed currency (`letterMoney`). Null for any other change, with no versions, or on a read error.
+ */
+export async function fullToSplitChange(database: D1Database, plan: PlanRow, version?: number): Promise<{ before: string; now: string } | null> {
+  try {
+    const { results } = await database.prepare("SELECT version, values_json FROM plan_versions WHERE submission_id = ? AND version <= ? ORDER BY version DESC LIMIT 2")
+      .bind(plan.submission_id, version ?? Number.MAX_SAFE_INTEGER).all<{ version: number; values_json: string }>();
+    const [after, before] = results;
+    if (!after || !before || before.version !== after.version - 1 || (version !== undefined && after.version !== version)) return null;
+    const parse = (json: string) => { try { return JSON.parse(json) as VersionTotal; } catch { return null; } };
+    const from = parse(before.values_json), to = parse(after.values_json);
+    if (!fullToSplitTotals(from, to)) return null;
+    return fullToSplitTotals(from, to, await letterMoney(database, plan));
+  } catch { log("full_to_split_totals_failed"); return null; }
 }
 /**
  * Issue #359: the letter is held because an amount is missing. One conditional batch stops the activation retries (`activation_failed_at`, as a give-up does) and logs
@@ -1112,6 +1128,11 @@ export type PaymentScreen = {
    * the player cannot change their own plan.
    */
   planChangeRequest: PlanChangeRequestView | null;
+  /**
+   * Issue #449 (R2 §5.2): after a change from paying in full to a split, "Your plan changed from €2,500.00 in full to €2,600.00 in 2 payments." in the agreed currency, until a
+   * proof is sent or funds are received. Null otherwise (other changes, no change).
+   */
+  planChanged: string | null;
 };
 /** Issue #186: a "Need a different date?" request as the player and the reviewer see it. */
 export type DueDateRequestView = { id: string; requestedOn: string; currentOn: string | null; reason: string; status: "open" | "approved" | "declined"; requestedAt: string; actedAt: string | null; declineReason: string | null };
@@ -1252,6 +1273,8 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     })() : null,
     clubOutreachStartedAt: plan.club_outreach_started_at,
     planChangeRequest: await openPlanChangeRequest(database, plan.submission_id),
+    planChanged: status === "awaiting_payment" && !plan.funds_received_at && !payments.results.some(row => !row.rejected_at)
+      ? await fullToSplitChange(database, plan).then(totals => totals ? planChangedNote(totals) : null) : null,
   };
 }
 

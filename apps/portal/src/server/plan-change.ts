@@ -12,7 +12,7 @@ import { offerTargets } from "./event-mails";
 import { lockWithFixedPrices } from "./fixed-prices";
 import { sendOnce } from "./mail-once";
 import type { MailGuard } from "./mail-once";
-import { APPROVER_ONLY, agreedFirstDue, dueOf, effectiveTolerance, letterSender, loadPlan, nameOf, planReview, readTolerance, scheduleOf, sendLogged, signedEuro, versionLetter } from "./payment-flow";
+import { APPROVER_ONLY, agreedFirstDue, dueOf, effectiveTolerance, fullToSplitChange, letterSender, loadPlan, nameOf, planReview, readTolerance, scheduleOf, sendLogged, signedEuro, versionLetter } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { bookFor } from "./price-book";
 import { canWithSettings } from "./permissions";
@@ -129,11 +129,13 @@ export async function updatedLetterMails(deps: FlowDeps, submissionId: string, v
     const plan = await loadPlan(deps.database, submissionId);
     if (!plan) return 0;
     const at = iso((deps.now ?? Date.now)()), values = summary(valuesOfPlan(plan)), heldUntilOn = offerDeadlineDay(letter.snapshot);
+    // Issue #449: a change from paying in full to a split shows the old and the new total (from the stored versions, in the agreed currency).
+    const totals = await fullToSplitChange(deps.database, plan, version);
     const attachment = { filename: `FUTXPERFORM-Acceptance-Letter-V${version}.pdf`, content: pdfBase64(letter.bytes) };
     return await sendOnce(deps.database, {
       email: "27", event: `${submissionId}:v${version}`, targets: await offerTargets(deps.database, plan), at, guard: updatedLetterGuard(submissionId, version),
       deliver: target => sendLogged(deps, submissionId, target.audience, {
-        ...updatedLetterMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", program: values.program, payment: values.payment, investment: values.investment, heldUntilOn, baseUrl: deps.baseUrl }),
+        ...updatedLetterMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", program: values.program, payment: values.payment, investment: values.investment, heldUntilOn, baseUrl: deps.baseUrl, totals }),
         attachments: [attachment], ...letterSender(deps),
       }, target.audience === "player" ? "updated_letter" : "updated_letter_copy"),
     });

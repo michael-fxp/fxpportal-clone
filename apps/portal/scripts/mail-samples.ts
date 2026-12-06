@@ -81,6 +81,8 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "27-updated-letter.html", design: "27", to: "player", mail: updatedLetterMail({ ...updated, to: "ana@example.test", copy: false }) },
   { file: "27-updated-letter-payer.html", design: "27", to: "payer", mail: updatedLetterMail({ ...updated, to: "payer@example.test", copy: true }) },
   { file: "27-updated-letter-parent.html", design: "27", to: "parent", mail: updatedLetterMail({ ...updated, to: "pat@example.test", copy: true }) },
+  // Issue #449 (R2 §5.2): an approved change from paying in full (€2,500.00) to a split (€2,600.00 in 2 payments) shows the old total next to the new one.
+  { file: "27-updated-letter-full-to-split.html", design: "27", to: "player", mail: updatedLetterMail({ ...updated, investment: "€2,600.00", to: "ana@example.test", copy: false, totals: { before: "€2,500.00 in full", now: "€2,600.00 in 2 payments" } }) },
   { file: "28-small-balance.html", design: "28", to: "player", mail: smallBalanceMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, due: "€2,500.00", received: "€2,470.00", balance: "€30.00", reference: "FXP-TRGYT4", converted: true, later: false, baseUrl: BASE }) },
   { file: "28-small-balance-later-payer.html", design: "28", to: "payer", mail: smallBalanceMail({ to: "payer@example.test", playerName: "Ana Silva", payer: true, due: "€1,000.00", received: "€950.00", balance: "€50.00", reference: "FXP-TRGYT4", converted: false, later: true, baseUrl: BASE }) },
   { file: "30-fully-paid.html", design: "30", to: "player", mail: fullyPaidMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, final: false, paid: "€2,600.00", program: "Two Window", reference: "FXP-TRGYT4", baseUrl: BASE }) },
