@@ -19,7 +19,8 @@ export type GhlSource = { origin: "precall" | "application"; name: string; key: 
 /** A standard contact field (not a custom field). */
 export type StandardSource = { origin: "standard"; field: "firstName" | "lastName" | "email" | "phone" | "country" | "dateOfBirth" };
 export type PrefillSource = GhlSource | StandardSource;
-export type PrefillForm = "closer" | "cv" | "footage";
+/** `legacy`: the old closer form, opened only to correct a sent-back registration (#455 decision 13: Parent Name and Parent Email Address only). */
+export type PrefillForm = "closer" | "cv" | "footage" | "legacy";
 export type PrefillEntry = { forms: readonly PrefillForm[]; sources: readonly PrefillSource[]; transform: string; note?: string };
 
 /** Issue #334: the GHL fields read by ID before any name (the Application's passport countries and country of residence). */
@@ -71,6 +72,12 @@ export const PREFILL_SOURCES = {
   foot: { forms: ["cv"], sources: [application("Preferred Foot", "preferred_foot")], transform: "cv-import.readFoot" },
   /** Read by key first, then by name (`cv-prefill.keyed`). */
   intakeCv: { forms: ["cv"], sources: [precall("Intake CV Upload", "intake_cv_upload")], transform: "cv-prefill.intakeCvFile" },
+  /** Issue #455 PR 2: Preferred Region names add to the regions of Countries Preferred and Country Preferences, before them. */
+  preferredRegion: { forms: ["closer"], sources: [application("Preferred Region", "preferred_region")], transform: "player-goals.regionNames" },
+  /** Issue #455 PR 2 (decision 8): a parent payer fills only from these, never from the player's own fields. The legacy correction form reads the name and email only. */
+  parentName: { forms: ["closer", "legacy"], sources: [application("Parent Name", "parent_name")], transform: "registration.parentPrefill (trim, max 240)" },
+  parentEmail: { forms: ["closer", "legacy"], sources: [application("Parent Email", "parent_email")], transform: "registration.parentPrefill (trim, lower case, onboarding.emailOk)" },
+  parentPhone: { forms: ["closer"], sources: [application("Parent Phone Number", "parent_phone_number")], transform: "registration.parentPrefill (splitPhone, a dialling code required)" },
   applicationVideo: { forms: ["footage"], sources: [application("Application Video Link", "application_video_link")], transform: "video.footageLinkProblem" },
 } as const satisfies Record<string, PrefillEntry>;
 export type PrefillSlot = keyof typeof PREFILL_SOURCES;
@@ -84,7 +91,7 @@ export const REMOVED_READS: Readonly<Record<string, string>> = {
   Citizenship: "No citizenship field (same as Nationality).",
   "Goal Move": "No move field; Application Motivation still fills the move as Other with the player's words.",
   "Goal Purpose": "Mapped to Next Move Purpose, which now fills what it's for (list options only).",
-  "Target Regions": "No target regions field; Countries Preferred still fills them, Preferred Region follows in #455 PR 2.",
+  "Target Regions": "No target regions field; Preferred Region, Countries Preferred and Country Preferences fill them (#455 PR 2).",
   Struggles: "No struggles field; Career Bottleneck and Main Barrier wait for the owner review table.",
 };
 
@@ -126,5 +133,6 @@ export function prefillLogLines(form: PrefillForm, missing: readonly PrefillSlot
   return lines;
 }
 /** The slots whose GHL values did not map to the form's lists (the `unmapped` of the closer and CV prefills; `purposes`: the closer's Next Move Purpose). */
-export const invalidSlots = (unmapped: { positions: readonly string[]; passports: readonly string[]; purposes?: readonly string[] }): PrefillSlot[] =>
-  [...(unmapped.positions.length ? ["positions" as const] : []), ...(unmapped.passports.length ? ["passports" as const] : []), ...(unmapped.purposes?.length ? ["nextMovePurpose" as const] : [])];
+export const invalidSlots = (unmapped: { positions?: readonly string[]; passports?: readonly string[]; purposes?: readonly string[]; regions?: readonly string[]; parentEmail?: readonly string[]; parentPhone?: readonly string[] }): PrefillSlot[] =>
+  ([["positions", unmapped.positions], ["passports", unmapped.passports], ["nextMovePurpose", unmapped.purposes], ["preferredRegion", unmapped.regions],
+    ["parentEmail", unmapped.parentEmail], ["parentPhone", unmapped.parentPhone]] as const).filter(([, list]) => list?.length).map(([slot]) => slot);

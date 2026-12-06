@@ -46,6 +46,7 @@ test("every GHL name and key in prefill-sources.ts is in the refreshed field lis
   assert.deepEqual(missingSources(FIELDS, "closer"), []);
   assert.deepEqual(missingSources(FIELDS, "cv"), []);
   assert.deepEqual(missingSources(FIELDS, "footage"), []);
+  assert.deepEqual(missingSources(FIELDS, "legacy"), []);
 });
 
 test("the check fails when a mapped field disappears from the list", () => {

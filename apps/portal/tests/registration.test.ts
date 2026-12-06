@@ -89,7 +89,9 @@ test("lead prefill: names, email, WhatsApp, country, nationality, passports, up 
     passports: "US, IT", positions: "ST, CAM", level: "Semi pro", levelDetail: "", dateOfBirth: "2004-05-06",
     // Issue #198: Application Motivation only fills the move as "Other" with its words (no "Goal Move" field on this location). Issue #455: no Nationality field either.
     goals: { goalMove: "other", goalMoveOther: "Play abroad in Europe", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "" },
-    unmapped: { positions: ["Winger", "Full back"], passports: [], purposes: [] },
+    unmapped: { positions: ["Winger", "Full back"], passports: [], purposes: [], regions: [], parentEmail: [], parentPhone: [] },
+    // Issue #455 PR 2: no Parent fields on this location, so the parent payer is empty.
+    parent: { payerName: "", payerEmail: "", payerPhoneCountry: "", payerWhatsappNational: "" },
     // Issue #334: the pre-call answers, empty on a location without those fields.
     strategyCallOn: "", countriesTried: "", callQuestion: "", storyPicked: "",
   });

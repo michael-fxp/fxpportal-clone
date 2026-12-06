@@ -173,7 +173,7 @@ test("GHL prefill maps known values into the pickers and returns the rest as unm
   const lead = leadPrefill({ id: "lead-9", customFields: [{ id: "f-pass", value: "Brazilian, Narnia, Portugal" }, { id: "f-p1", value: ["CB (3/4)"] }, { id: "f-p2", value: "Sweeper, LB, RB, CDM" }] }, fields);
   assert.equal(lead.positions, "CB, LB, RB", "at most 3 slots, in GHL order");
   assert.equal(lead.passports, "BR, PT");
-  assert.deepEqual(lead.unmapped, { positions: ["Sweeper"], passports: ["Narnia"], purposes: [] });
+  assert.deepEqual(lead.unmapped, { positions: ["Sweeper"], passports: ["Narnia"], purposes: [], regions: [], parentEmail: [], parentPhone: [] });
   assert.deepEqual([prefillPatches(lead).setup.positions, prefillPatches(lead).setup.passports], ["CB, LB, RB", "BR, PT"]);
   const validated = validateSetup(setup({ positions: lead.positions, passports: lead.passports }), TODAY, NOW_MS);
   assert.ok(validated.ok, "what the prefill fills always passes the server check");

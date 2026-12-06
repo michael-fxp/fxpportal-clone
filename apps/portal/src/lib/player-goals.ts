@@ -203,7 +203,23 @@ export function unmatchedPurpose(value: unknown): string[] {
   const raw = normalized(Array.isArray(value) ? value.map(String).join(", ") : value !== null && typeof value === "object" ? "" : String(value ?? "")).slice(0, OTHER_MAX);
   return raw && !matchOptions(value, GOAL_PURPOSES).keys.length ? [raw] : [];
 }
-export function goalPrefill(values: { goalMove?: unknown; goalPurpose?: unknown; targetRegions?: unknown; struggles?: unknown; legacyGoal: unknown; nextMovePurpose?: unknown; countriesPreferred?: unknown },
+/**
+ * Issue #455 PR 2: the Preferred Region answers as target region keys, item by item: a region name (the pack's or Addendum A's, mapped), else a country through the same mapping
+ * as Countries Preferred. `unknown` holds the items that name neither, as GHL has them (a hint for the closer; never filled or saved).
+ */
+export function regionNames(value: unknown, mapping: RegionMapping = regionOf): { regions: Region[]; unknown: string[] } {
+  const regions: Region[] = [], unknown: string[] = [];
+  for (const item of toItems(value)) {
+    const named = mapLegacyRegions(matchOptions(item, [...TARGET_REGIONS, ...LEGACY_REGION_LABELS]).keys);
+    const found = named.length ? named : preferredRegions(item, mapping);
+    if (found.length) regions.push(...found); else unknown.push(item.slice(0, OTHER_MAX));
+  }
+  return { regions: [...new Set(regions)], unknown: [...new Set(unknown)] };
+}
+/** A multiple options value (an array) or a text with commas, semicolons, bars or new lines, as trimmed items. */
+const toItems = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : value !== null && typeof value === "object" ? [] : String(value ?? "").split(/[,;|\n]+/))
+  .map(normalized).filter(Boolean);
+export function goalPrefill(values: { goalMove?: unknown; goalPurpose?: unknown; targetRegions?: unknown; struggles?: unknown; legacyGoal: unknown; nextMovePurpose?: unknown; countriesPreferred?: unknown; preferredRegion?: unknown },
   activeStruggles?: readonly string[], mapping?: RegionMapping): GoalPrefill {
   const out = emptyGoalAnswers();
   const move = matchOptions(values.goalMove, GOAL_MOVES), legacy = normalized(Array.isArray(values.legacyGoal) ? values.legacyGoal.map(String).join(", ") : String(values.legacyGoal ?? "")).slice(0, OTHER_MAX);
@@ -222,7 +238,8 @@ export function goalPrefill(values: { goalMove?: unknown; goalPurpose?: unknown;
   const struggles = mapLegacyStruggles(matchOptions(values.struggles, [...STRUGGLES, ...LEGACY_STRUGGLES]).keys);
   out.struggles = joinKeys(struggles.filter(key => !activeStruggles || activeStruggles.includes(key)));
   out.targetRegions = joinKeys(mapLegacyRegions(matchOptions(values.targetRegions, [...TARGET_REGIONS, ...LEGACY_REGION_LABELS]).keys));
-  // Issue #334: "Countries Preferred" fills the target regions only when "Target Regions" names none.
-  if (!out.targetRegions) out.targetRegions = joinKeys(preferredRegions(values.countriesPreferred, mapping));
+  // Issue #334: "Countries Preferred" fills the target regions only when "Target Regions" names none. Issue #455 PR 2: Preferred Region's regions come first, then the
+  // countries' regions, each once, within the 8 regions.
+  if (!out.targetRegions) out.targetRegions = joinKeys([...new Set([...regionNames(values.preferredRegion, mapping).regions, ...preferredRegions(values.countriesPreferred, mapping)])].slice(0, TARGET_REGIONS.length));
   return out;
 }

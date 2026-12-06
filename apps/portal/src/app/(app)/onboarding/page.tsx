@@ -13,6 +13,8 @@ import { todayIn } from "@/lib/payment-plan";
 import { bookFor } from "@/server/price-book";
 import { listLines } from "@/server/line-library";
 import { can } from "@/lib/permissions";
+import { ghlConfig } from "@/server/ghl";
+import { correctionPrefill } from "@/server/correction-prefill";
 
 export const dynamic = "force-dynamic";
 
@@ -24,12 +26,14 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   const current = await session();
   if (!current?.user || !canOnboard(current.user.role)) redirect("/forbidden");
   const { from } = await searchParams;
-  let initial: OnboardingAnswers | undefined;
+  let initial: OnboardingAnswers | undefined, prefilled: string[] = [];
   if (from && /^[A-Za-z0-9-]{1,64}$/.test(from)) {
-    const row = await (await db()).prepare("SELECT answers_json FROM onboarding_submissions s WHERE s.id = ? AND s.submitted_by_user_id = ? AND s.status = 'changes_requested' AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)")
-      .bind(from, current.user.id).first<{ answers_json: string }>();
+    const row = await (await db()).prepare("SELECT answers_json, ghl_contact_id FROM onboarding_submissions s WHERE s.id = ? AND s.submitted_by_user_id = ? AND s.status = 'changes_requested' AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)")
+      .bind(from, current.user.id).first<{ answers_json: string; ghl_contact_id: string | null }>();
     // The consent tick is not carried over: the person sending the correction confirms it again.
     if (row) initial = { ...withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>), consent: false };
+    // Issue #455 PR 2 (decision 13): Parent Name and Parent Email Address fill from the contact's parent fields where the sent-back answers are empty. GHL is only read.
+    if (row && initial) ({ answers: initial, filled: prefilled } = await correctionPrefill(initial, row.ghl_contact_id, ghlConfig));
   }
   const correcting = initial !== undefined;
   // Plan 0108 (item 13): with the switch on, a new registration is the closer setup of the new payment flow. A correction of an old registration keeps the old form.
@@ -42,7 +46,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   const businessToday = todayIn((await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila", Date.now());
   // Issue #371: the form draws the page header (title, subtitle, Expand all) above the journey tracker.
   return (
-    <OnboardingForm initial={initial} detailBase={can(current.user, "registrations.all") ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} newFlow={newFlow} businessToday={businessToday} book={book} lines={lines}
+    <OnboardingForm initial={initial} detailBase={can(current.user, "registrations.all") ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} prefilled={prefilled} newFlow={newFlow} businessToday={businessToday} book={book} lines={lines}
       journey={<OnboardingSteps horizontal progress={journeyProgress({ status: correcting ? "changes_requested" : "draft", link: null, cv: null, video: null })} />} />
   );
 }

@@ -8,7 +8,8 @@ import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
 import { settlementCurrency } from "./payment-plan";
 import { RECEIVABLE_CURRENCIES } from "./fx";
-import { goalPrefill, unmatchedPurpose } from "./player-goals";
+import { goalPrefill, regionNames, unmatchedPurpose } from "./player-goals";
+import { PARENT_NAME_MAX, emailOk } from "./onboarding";
 import { PASSPORT_COUNTRIES_FIELD_ID, RESIDENCE_FIELD_ID, fieldsFor, slotsOf } from "./prefill-sources";
 import type { GoalPrefill } from "./player-goals";
 import type { RegionMapping } from "./regions";
@@ -136,7 +137,12 @@ export type LeadPrefill = {
    * Issue #277: `positions` holds the position codes ("ST, RW") and `passports` the ISO codes ("IT, US") the lead's GHL answers map to; the answers that do not map are
    * listed here, as GHL has them, for the closer to fix with the player (shown as a warning under the picker).
    */
-  unmapped: { positions: string[]; passports: string[]; purposes?: string[] };
+  unmapped: { positions: string[]; passports: string[]; purposes?: string[]; regions?: string[]; parentEmail?: string[]; parentPhone?: string[] };
+  /**
+   * Issue #455 PR 2 (decision 8): the parent payer's details from Parent Name, Parent Email and Parent Phone Number only, never the player's own fields. They fill the payer
+   * fields only when a parent pays, and only fields that are empty and never edited (`parentPayerFill` in lib/lead-prefill.ts). Empty strings where GHL has nothing valid.
+   */
+  parent?: ParentPrefill;
   /**
    * Issue #334 (PRD section 3): the pre-call answers. `strategyCallOn` is the call day when it is a real date, today or earlier (else ""); `countriesTried` fills the letter field;
    * `callQuestion` is shown to the closer only (never stored, never on the letter); `storyPicked` preselects the case study of that name. Optional, so an older response still reads.
@@ -167,6 +173,23 @@ export function leadWhatsapp(whatsappNumber: string, standardPhone: string): { p
   if (fromWhatsapp.phoneCountry) return fromWhatsapp;
   if (fromPhone.whatsappNational) return fromPhone;
   return fromWhatsapp;
+}
+/** Issue #455 PR 2: the parent payer's fields as the closer form holds them. */
+export type ParentPrefill = { payerName: string; payerEmail: string; payerPhoneCountry: string; payerWhatsappNational: string };
+/**
+ * Issue #455 PR 2 (decision 8): the parent payer from Parent Name (trimmed, within 240), Parent Email (trimmed, lower case, a valid address) and Parent Phone Number (E.164 split
+ * into country and national number; a number without a known dialling code is not used). A value that fails its rule is left empty and comes back in `invalid` as GHL has it,
+ * for the hint (never filled, never saved, never logged). `defs` are the location's fields per slot (`fieldsFor`).
+ */
+export function parentPrefill(contact: GhlContact, defs: { parentName: readonly GhlField[]; parentEmail: readonly GhlField[]; parentPhone?: readonly GhlField[] }): { values: ParentPrefill; invalid: { email: string[]; phone: string[] } } {
+  const name = text(customValue(contact, defs.parentName)).replace(/\s+/g, " ").slice(0, PARENT_NAME_MAX);
+  const rawEmail = text(customValue(contact, defs.parentEmail)), email = rawEmail.toLowerCase();
+  const rawPhone = defs.parentPhone ? text(customValue(contact, defs.parentPhone)) : "", phone = splitPhone(rawPhone);
+  const phoneOk = !!phone.phoneCountry && phone.whatsappNational.length >= 4;
+  return {
+    values: { payerName: name, payerEmail: emailOk(email) ? email : "", payerPhoneCountry: phoneOk ? phone.phoneCountry : "", payerWhatsappNational: phoneOk ? phone.whatsappNational : "" },
+    invalid: { email: rawEmail && !emailOk(email) ? [rawEmail.slice(0, 254)] : [], phone: rawPhone && !phoneOk ? [rawPhone.slice(0, 40)] : [] },
+  };
 }
 /** A GHL date of birth (ISO text or epoch ms) as YYYY-MM-DD, else "". */
 export function birthDate(value: unknown): string {
@@ -220,7 +243,8 @@ export function leadPrefill(contact: GhlContact & { country?: string }, fields: 
   const level = text(customValue(contact, defs.level)).slice(0, 200);
   // Issue #455: Goal Move, Goal Purpose, Target Regions and Struggles are not GHL fields (`REMOVED_READS`); the move, purposes and regions come from their real sources.
   const goals = goalPrefill({ legacyGoal: customValue(contact, defs.legacyGoal), nextMovePurpose: customValue(contact, defs.nextMovePurpose),
-    countriesPreferred: customValues(contact, defs.preferredCountries) }, activeStruggles, options.regions);
+    countriesPreferred: customValues(contact, defs.preferredCountries), preferredRegion: customValue(contact, defs.preferredRegion) }, activeStruggles, options.regions);
+  const parent = parentPrefill(contact, defs);
   const tier = tierOf(level), phone = leadWhatsapp(text(customValue(contact, defs.whatsapp)), contact.phone ?? "");
   // Issue #334 (3.2, decision 2): the pre-call playing history fills the level detail in full; the closer shortens it to 200 before sending.
   const history = oneLine(customValue(contact, defs.playingInfo), PREFILL_TEXT_MAX);
@@ -233,7 +257,9 @@ export function leadPrefill(contact: GhlContact & { country?: string }, fields: 
     passports: passports.codes.slice(0, MAX_PASSPORTS).join(", "), positions: fitPositions(mapped.codes).join(", "),
     level: tier, levelDetail: history || (tier || !level ? "" : level), dateOfBirth: birthDate(contact.dateOfBirth), goals,
     // Issue #455: a Next Move Purpose that names no option fills nothing; its raw text comes back only as a hint (never in a patch, never saved).
-    unmapped: { positions: mapped.unknown, passports: passports.unknown, purposes: unmatchedPurpose(customValue(contact, defs.nextMovePurpose)) },
+    unmapped: { positions: mapped.unknown, passports: passports.unknown, purposes: unmatchedPurpose(customValue(contact, defs.nextMovePurpose)),
+      regions: regionNames(customValue(contact, defs.preferredRegion), options.regions).unknown, parentEmail: parent.invalid.email, parentPhone: parent.invalid.phone },
+    parent: parent.values,
     strategyCallOn: options.today ? callDayDate(customValue(contact, defs.callDay), options.today) : "",
     countriesTried: oneLine(customValue(contact, defs.countriesTried), PREFILL_TEXT_MAX),
     callQuestion: oneLine(customValue(contact, defs.callQuestion), CALL_QUESTION_MAX), storyPicked: oneLine(customValue(contact, defs.storyPicked), 200),
