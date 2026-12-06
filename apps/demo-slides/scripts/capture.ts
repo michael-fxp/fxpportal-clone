@@ -17,7 +17,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import type { Browser, BrowserContext, Page } from "playwright-core";
+import { launchBrowser } from "./browser";
 import { DOM_CLEANUP_SCRIPT, maskSensitiveText } from "./mask";
 import { startStaticServer } from "./server-util";
 
@@ -135,7 +136,7 @@ async function seedLocalDatabase(): Promise<void> {
     dateOfBirth: "2004-06-14",
     nationality: "Spain",
     passports: "ES, IT",
-    positions: "ST, RW",
+    positions: ["ST", "RW"],
     country: "ES",
   });
 
@@ -267,6 +268,8 @@ async function seedLocalDatabase(): Promise<void> {
     `DELETE FROM opportunities WHERE id LIKE 'slide-opp-%';`,
     `DELETE FROM results WHERE id LIKE 'slide-res-%';`,
     `DELETE FROM window_dates WHERE id LIKE 'slide-wd-%';`,
+    // Local D1 only: reset the sign-in throttle buckets so repeated capture runs do not hit the portal's 15-minute 429.
+    `DELETE FROM auth_rate_limits;`,
 
     // Settings (new payment flow on, placeholder banks, shortlist on)
     setting("payment_flow_v2", "on"),
@@ -424,13 +427,19 @@ async function seedLocalDatabase(): Promise<void> {
   runD1Sql(statements.join("\n"));
 }
 
-async function launchBrowser(): Promise<Browser> {
-  const args = ["--disable-gpu-sandbox", "--font-render-hinting=none"];
-  try {
-    return await chromium.launch({ headless: true, args });
-  } catch {
-    return await chromium.launch({ channel: "chrome", headless: true, args });
-  }
+type Issue = { kind: "console" | "pageerror" | "http" | "requestfailed"; url: string; text: string };
+const issues: Issue[] = [];
+
+/** Records console errors, page errors, HTTP 4xx/5xx and failed requests (not the ones this script blocks on purpose) for the QA summary. */
+function watch(page: Page): void {
+  page.on("console", msg => { if (msg.type() === "error") issues.push({ kind: "console", url: page.url(), text: maskSensitiveText(msg.text()).slice(0, 300) }); });
+  page.on("pageerror", err => issues.push({ kind: "pageerror", url: page.url(), text: maskSensitiveText(err.message).slice(0, 300) }));
+  page.on("response", res => { if (res.status() >= 400) issues.push({ kind: "http", url: maskSensitiveText(res.url()), text: `${res.request().method()} ${res.status()}` }); });
+  page.on("requestfailed", req => {
+    const reason = req.failure()?.errorText ?? "failed";
+    if (/BLOCKED_BY_CLIENT|blockedbyclient|ERR_ABORTED/i.test(reason)) return;
+    issues.push({ kind: "requestfailed", url: maskSensitiveText(req.url()), text: `${req.method()} ${reason}` });
+  });
 }
 
 async function createSafeContext(
@@ -439,6 +448,7 @@ async function createSafeContext(
 ): Promise<BrowserContext> {
   const context = await browser.newContext({ viewport, colorScheme: "dark", deviceScaleFactor: 2 });
   await context.addInitScript(DOM_CLEANUP_SCRIPT);
+  context.on("page", watch);
   await context.route("**/*", async route => {
     const req = route.request();
     const url = req.url();
@@ -851,6 +861,12 @@ async function main(): Promise<void> {
   }
 
   console.log("Captured all 12 onboarding screenshots to apps/demo-slides/shots/.");
+  if (issues.length) {
+    console.log(`QA: ${issues.length} console error(s), page error(s) or failed request(s):`);
+    for (const issue of issues) console.log(`  [${issue.kind}] ${issue.text} (${issue.url})`);
+  } else {
+    console.log("QA: no console errors, page errors or failed requests.");
+  }
 }
 
 main().catch(err => {

@@ -46,10 +46,23 @@ export type GuardianDetails = z.output<typeof guardianSchema>;
 /** The message for a refused body: the first field's own message; a body that is not the expected shape (extra fields, not an object) gets the plain one. */
 export const guardianProblem = (error: z.ZodError) => (error.issues[0]?.path.length ? error.issues[0].message : "Invalid request.");
 
-/** What the card needs: the access, the saved values, what a guardian's registration prefills, and an error for this card only. */
+/**
+ * What the card needs: the access, the saved values, what a guardian's registration prefills, and an error for this card only.
+ * Issue #455 PR 4: `prefill.phone` is Parent Phone Number from GHL in E.164 when it passes the card's phone rule; `phoneHint` when GHL had a number that does not.
+ */
 export type GuardianCardState = {
   access: GuardianAccess | "unavailable";
   saved: GuardianDetails | null;
-  prefill: { name: string; email: string } | null;
+  prefill: { name: string; email: string; phone?: string; phoneHint?: boolean } | null;
   error?: string;
 };
+
+/** The note under the phone when Parent Phone Number could not be used. */
+export const GUARDIAN_PHONE_HINT = "The parent phone number on file is not a valid number with its country code. Enter it here.";
+
+/** Issue #455 PR 4, pure: Parent Phone Number as the card stores it (E.164, the card's own phone rule), `invalid` when GHL had a number that fails it, or nothing for a blank. */
+export function guardianPhonePrefill(raw: string): { phone: string } | { invalid: true } | Record<string, never> {
+  if (!raw.trim()) return {};
+  const parsed = guardianSchema.shape.phone.safeParse(raw.trim());
+  return parsed.success ? { phone: parsed.data } : { invalid: true };
+}

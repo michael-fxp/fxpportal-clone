@@ -2,16 +2,20 @@
 import { useState } from "react";
 import { Alert, Button, Card, Checkbox, Dropdown, FormField, Input, PhoneField } from "@fxp/design-system";
 import { phoneCountries } from "@fxp/design-system/phone";
-import { GUARDIAN_MESSAGES, GUARDIAN_RELATIONSHIPS, guardianProblem, guardianSchema, splitPhone } from "@/lib/guardian";
+import { GUARDIAN_MESSAGES, GUARDIAN_PHONE_HINT, GUARDIAN_RELATIONSHIPS, guardianProblem, guardianSchema, splitPhone } from "@/lib/guardian";
 import type { GuardianCardState } from "@/lib/guardian";
 import { failureMessage } from "@/lib/http";
 import { PRIVACY_COPY, PRIVACY_PATH } from "@/lib/privacy";
 
 const DEFAULT_COUNTRY = "ph";
 
-/** Settings, players only (plan 0073): one guardian to add or edit up to the age cutoff. Older players and players with no date of birth see the fields disabled, with the reason. */
+/**
+ * Settings, players only (plan 0073): one guardian to add or edit up to the age cutoff. Older players and players with no date of birth see the fields disabled, with the reason.
+ * Issue #455 PR 4: with nothing saved, the phone can come from GHL's Parent Phone Number ("from application" until edited); a number GHL has that fails the rule leaves a note.
+ */
 export function GuardianCard({ state }: { state: GuardianCardState }) {
-  const start = splitPhone(state.saved?.phone ?? "");
+  const start = splitPhone(state.saved?.phone ?? state.prefill?.phone ?? "");
+  const [phoneFromGhl, setPhoneFromGhl] = useState(!state.saved && !!state.prefill?.phone && !!start);
   const [name, setName] = useState(state.saved?.name ?? state.prefill?.name ?? ""), [email, setEmail] = useState(state.saved?.email ?? state.prefill?.email ?? "");
   const [country, setCountry] = useState(start?.country ?? DEFAULT_COUNTRY), [national, setNational] = useState(start?.national ?? "");
   const [relationship, setRelationship] = useState(state.saved?.relationship ?? "");
@@ -46,7 +50,9 @@ export function GuardianCard({ state }: { state: GuardianCardState }) {
         <FormField label="Guardian name" required><Input name="guardianName" autoComplete="off" disabled={disabled} value={name} onChange={event => { setName(event.target.value); touch(); }} /></FormField>
         <FormField label="Guardian email" required><Input name="guardianEmail" type="email" autoComplete="off" disabled={disabled} value={email} onChange={event => { setEmail(event.target.value); touch(); }} /></FormField>
         <PhoneField id="guardian-phone" label="Guardian phone" required disabled={disabled} help="Select the country, then enter the number without the country code." country={country} value={national}
-          onCountryChange={iso => { setCountry(iso); touch(); }} onChange={next => { setNational(next.national); touch(); }} />
+          source={phoneFromGhl ? "from application" : undefined}
+          onCountryChange={iso => { setCountry(iso); setPhoneFromGhl(false); touch(); }} onChange={next => { setNational(next.national); setPhoneFromGhl(false); touch(); }} />
+        {editable && !state.saved && state.prefill?.phoneHint && <Alert tone="warning" title="Unrecognised: enter the number">{GUARDIAN_PHONE_HINT}</Alert>}
         <FormField label="Relationship" required><Dropdown name="guardianRelationship" options={GUARDIAN_RELATIONSHIPS} placeholder="Select a relationship" disabled={disabled} value={relationship} onChange={value => { setRelationship(value); touch(); }} /></FormField>
         {editable && <div>
           <Checkbox name="guardianPrivacyConsent" label={PRIVACY_COPY.guardianTick} disabled={busy} checked={agreed} onChange={event => { setAgreed(event.target.checked); touch(); }} />

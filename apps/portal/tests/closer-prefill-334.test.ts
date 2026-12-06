@@ -36,7 +36,7 @@ const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, 
 const contactOf = (values: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ id: "lead-1", customFields: Object.entries(values).map(([id, value]) => ({ id, value })), ...extra });
 
 const FIELDS = [
-  { id: "f-legacy-level", fieldKey: "contact.current_level", name: "Current Level", dataType: "TEXT" },
+  { id: "f-legacy-level", fieldKey: "contact.current_level", name: "What level are you currently playing?", dataType: "TEXT" },
   { id: PLAYING_LEVEL_FIELD_ID, fieldKey: "contact.application_playing_level", name: "What level are you currently playing?", dataType: "SINGLE_OPTIONS" },
   { id: "f-legacy-pass", fieldKey: "contact.passport", name: "Passport Country", dataType: "TEXT" },
   { id: PASSPORT_COUNTRIES_FIELD_ID, fieldKey: "contact.passport_countries", name: "Passport Countries", dataType: "TEXT" },
@@ -54,7 +54,7 @@ const FIELDS = [
 
 /* ---------- 1 to 7: the lead lookup ---------- */
 
-test("1. GHL fields by ID first: a legacy \"Current Level\" of Professional never outranks the Application's Semi pro; the passport countries field by ID wins too", () => {
+test("1. GHL fields by ID first: a legacy field of the same name with Professional never outranks the Application's Semi pro; the passport countries field by ID wins too", () => {
   const lead = leadPrefill(contactOf({ "f-legacy-level": "Professional", [PLAYING_LEVEL_FIELD_ID]: "Semi pro", "f-legacy-pass": "Narnia", [PASSPORT_COUNTRIES_FIELD_ID]: "Italy" }), FIELDS);
   assert.equal(lead.level, "Semi pro");
   assert.equal(lead.passports, "IT");
@@ -86,21 +86,24 @@ test("4. one country parser: qualified passport answers read; hyphenated, accent
   for (const text of ["EU", "EU passport", "", "Narnia"]) { assert.equal(countryCode(text), "", text); assert.equal(normalizePassport(text), null, text); assert.equal(upperCode(text), "", text); }
 });
 
-test("5. Next Move Purpose fills what it's for only when Goal Purpose names none; an answer off the list stays blank, never Other", () => {
+test("5. Next Move Purpose fills what it's for; an answer off the list stays blank, never Other; Goal Purpose is not read (#455: no such field)", () => {
   const goals = (values: Record<string, unknown>) => leadPrefill(contactOf(values), FIELDS).goals;
   assert.equal(goals({ "f-next": "Earn a living from football" }).goalPurposes, "earn_living");
   assert.deepEqual([goals({ "f-next": "Become famous" }).goalPurposes, goals({ "f-next": "Become famous" }).goalPurposeOther], ["", ""], "decision 9");
-  assert.equal(goals({ "f-purpose": "Get regular men's minutes", "f-next": "Earn a living from football" }).goalPurposes, "regular_minutes", "Goal Purpose wins");
-  assert.deepEqual([goals({ "f-purpose": "Play with my brother" }).goalPurposes, goals({ "f-purpose": "Play with my brother" }).goalPurposeOther], ["other", "Play with my brother"], "Goal Purpose free text still reads");
+  assert.equal(goals({ "f-purpose": "Get regular men's minutes", "f-next": "Earn a living from football" }).goalPurposes, "earn_living", "Goal Purpose is not read");
+  assert.deepEqual([goals({ "f-purpose": "Play with my brother" }).goalPurposes, goals({ "f-purpose": "Play with my brother" }).goalPurposeOther], ["", ""]);
+  // The transform still takes a Goal Purpose value first, for a later source.
+  assert.equal(goalPrefill({ goalPurpose: "Get regular men's minutes", nextMovePurpose: "Earn a living from football", legacyGoal: "" }).goalPurposes, "regular_minutes");
 });
 
-test("6. Countries Preferred fills the target regions only when Target Regions names none: region names, countries through the admin overrides, then the code map; others dropped", () => {
+test("6. Countries Preferred fills the target regions (Target Regions is not read, #455): region names, countries through the admin overrides, then the code map; others dropped", () => {
   const overrides = regionMapping(new Map<string, Region | null>([["DE", "western_europe"], ["SE", null]]));
   assert.deepEqual(preferredRegions("Spain, Germany; Asia, Sweden, Brazil", overrides), ["asia", "western_europe"], "DE and ES by override and map; SE set to no region; Brazil outside the 8");
   assert.deepEqual(preferredRegions(["Japan", "UK"]), ["asia", "uk_ireland"]);
   const lead = leadPrefill(contactOf({ "f-pref": "Norway, Australia" }), FIELDS, undefined, { regions: overrides });
   assert.equal(lead.goals.targetRegions, "scandinavia,oceania");
-  assert.equal(leadPrefill(contactOf({ "f-regions": "Asia", "f-pref": "Norway" }), FIELDS).goals.targetRegions, "asia", "Target Regions wins");
+  assert.equal(leadPrefill(contactOf({ "f-regions": "Asia", "f-pref": "Norway" }), FIELDS).goals.targetRegions, "scandinavia", "Target Regions is not read");
+  assert.equal(goalPrefill({ targetRegions: "Asia", countriesPreferred: "Norway", legacyGoal: "" }).targetRegions, "asia", "the transform still puts Target Regions first");
   assert.equal(goalPrefill({ goalMove: "", goalPurpose: "", targetRegions: "", struggles: "", legacyGoal: "", countriesPreferred: "Mars" }).targetRegions, "");
 });
 

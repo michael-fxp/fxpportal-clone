@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, DatePicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, DatePicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, PropertyList, PropertyRow, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_PROMPT, CV_TYPE_LABEL, checkCvFile } from "@/lib/cv";
 import { ABOUT_ME_COPY, ABOUT_ME_MAX, ABOUT_ME_STORED_MAX, CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS, cvHasAnswers, cvSectionOf, cvSectionsDone, hasProfilePrefill } from "@/lib/cv-answers";
 import type { CvLanguageLevel } from "@/lib/cv-answers";
 import type { CvAnswers } from "@/lib/cv-answers";
+import type { CvNote } from "@/lib/cv-prefill";
 import { CV_IMPORT_LABEL, applyCvFacts, cvStillNeeded, intakeAnswerCurrent, intakeAttemptKey, restoreFields, snapshotFields } from "@/lib/cv-import";
 import type { CvFacts, CvImportField, CvImportPrevious } from "@/lib/cv-import";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
@@ -17,8 +18,12 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 /** Autosave waits this long after the last keystroke. */
 export const AUTOSAVE_MS = 800;
 /** Issue #334: `unmapped` (GHL values not on the lists) and `intakeCv` (the pre-call CV PDF) come only with a fresh prefill of an open form. */
-type Loaded = { answers: CvAnswers; revision: number; editable: boolean; unmapped?: Unmapped; intakeCv?: { fileName: string; key: string } };
-type Unmapped = { positions: string[]; passports: string[] };
+type Loaded = { answers: CvAnswers; revision: number; editable: boolean; unmapped?: Unmapped; intakeCv?: { fileName: string; key: string }; filled?: string[]; notes?: CvNote[] };
+/** Issue #455 PR 3: also the club, languages and achievements text as GHL has it when it had to be cut or did not split cleanly (a hint until that list is edited). */
+type Unmapped = { positions: string[]; passports: string[]; previousClub?: string[]; languagesSpoken?: string[]; achievements?: string[] };
+/** Issue #455 PR 3: the list each prefill hint belongs to. */
+const LIST_HINT = { clubs: "previousClub", languages: "languagesSpoken", achievements: "achievements" } as const;
+const FROM_APPLICATION = "from application";
 const NO_UNMAPPED: Unmapped = { positions: [], passports: [] };
 /** Issue #334: reads the pre-call CV PDF on the player's contact; the server takes the link from the contact, never from here. */
 export const INTAKE_PATH = "/api/player/cv/import-intake";
@@ -66,6 +71,8 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   const [imported, setImported] = useState<Imported | null>(null), [refused, setRefused] = useState(""), holding = useRef(false);
   // Issue #334: GHL values not on the lists (shown in the pickers until that field is edited), the pre-call CV import's status, and its notice when it filled fields mid-edit.
   const [unmapped, setUnmapped] = useState<Unmapped>(NO_UNMAPPED), [intakeStatus, setIntakeStatus] = useState(""), [filledNote, setFilledNote] = useState("");
+  // Issue #455 PR 3: the answer paths filled from GHL, labelled "from application" until that field is edited (or its list changes).
+  const [prefilled, setPrefilled] = useState<ReadonlySet<string>>(() => new Set());
   // Each load has a number: an import answer for an older load (a 409 reload) is stale. `modeNow`, `sendingNow` and `mounted` are read by that late answer.
   const loadGen = useRef(0), initialized = useRef(false), attempted = useRef(false), importAbort = useRef<AbortController | null>(null);
   const modeNow = useRef<Mode>(startChoice ? "choose" : "form"), sendingNow = useRef(false), mounted = useRef(false);
@@ -82,7 +89,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       const data = await response.json() as Loaded;
       if (gen !== loadGen.current) return;
       answers.current = data.answers; revision.current = data.revision; dirty.current = false; holding.current = false;
-      setLoaded(data); setImported(null); setUnmapped(data.unmapped ?? NO_UNMAPPED); setFilledNote(""); setIntakeStatus("");
+      setLoaded(data); setImported(null); setUnmapped(data.unmapped ?? NO_UNMAPPED); setFilledNote(""); setIntakeStatus(""); setPrefilled(new Set(data.filled ?? []));
       // Only the first load decides the start screen and reads the pre-call CV; a later reload (a 409) never moves the player.
       if (!initialized.current) {
         initialized.current = true;
@@ -131,6 +138,12 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     if (path) setErrors(current => { if (!(path in current)) return current; const rest = { ...current }; delete rest[path]; return rest; });
     if (path === "position") setUnmapped(current => (current.positions.length ? { ...current, positions: [] } : current));
     if (path === "personal.passport") setUnmapped(current => (current.passports.length ? { ...current, passports: [] } : current));
+    // Issue #455 PR 3: an edit drops the field's "from application" label; any change to a list drops that list's prefill hint.
+    if (path) {
+      setPrefilled(current => (current.has(path) ? new Set([...current].filter(item => item !== path)) : current));
+      const hint = LIST_HINT[path.split(".")[0] as keyof typeof LIST_HINT];
+      if (hint) setUnmapped(current => (current[hint]?.length ? { ...current, [hint]: [] } : current));
+    }
     clearTimeout(timer.current);
     // Issue #334: an edit (or a photo) while filled details wait releases the hold: the banner closes and autosave saves everything, the filled details too.
     if (holding.current) { holding.current = false; setImported(null); }
@@ -290,14 +303,23 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   if (!loaded) return problem ? <Alert tone="error" title="Your CV form could not be loaded">{problem} <Button type="button" variant="secondary" size="small" onClick={() => void load()}>Try again</Button></Alert> : <p className="muted" role="status">Loading your CV form…</p>;
   const value = loaded.answers, locked = !loaded.editable || sending, err = (path: string) => errors[path];
   const text = (label: string, path: string, current: string, onChange: (next: string) => void, options: { required?: boolean; max: number; type?: string; help?: string; placeholder?: string; autoComplete?: string }) => (
-    <FormField label={label} required={options.required} markOptional={!options.required} error={err(path)} help={options.help}>
+    <FormField label={label} required={options.required} markOptional={!options.required} error={err(path)} help={options.help} source={prefilled.has(path) ? FROM_APPLICATION : undefined}>
       <Input name={path} type={options.type ?? "text"} value={current} maxLength={options.max} disabled={locked} placeholder={options.placeholder} autoComplete={options.autoComplete ?? "off"} onChange={event => onChange(event.target.value)} />
     </FormField>
   );
   const listError = (list: string) => err(list) && <p className="field-error" role="alert">{err(list)}</p>;
   const remove = (list: "clubs" | "languages" | "references" | "achievements", index: number, label: string) => (
-    <Button type="button" variant="secondary" size="small" icon="trash" disabled={locked} onClick={() => change(current => ({ ...current, [list]: (current[list] as unknown[]).filter((_, at) => at !== index) }))}>{label}</Button>
+    <Button type="button" variant="secondary" size="small" icon="trash" disabled={locked} onClick={() => {
+      // Issue #455 PR 3: rows move up, so the list's labels go.
+      setPrefilled(current => new Set([...current].filter(item => !item.startsWith(`${list}.`))));
+      change(current => ({ ...current, [list]: (current[list] as unknown[]).filter((_, at) => at !== index) }), list);
+    }}>{label}</Button>
   );
+  /** Issue #455 PR 3: the application's text when it had to be cut or did not split cleanly. Shown until the list is changed; never saved. */
+  const prefillHint = (list: keyof typeof LIST_HINT, what: string) => {
+    const raw = unmapped[LIST_HINT[list]] ?? [];
+    return raw.length > 0 && <Alert tone="warning" title={`Check your ${what}`}>Your application said: {raw.join(" ")}. We shortened it to fit the form.</Alert>;
+  };
   const section = (title: typeof CV_SECTIONS[number], children: React.ReactNode, meta?: string) => (
     <AccordionItem value={title}>
       <AccordionTrigger meta={meta}>{title}</AccordionTrigger>
@@ -399,6 +421,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
         {section("Club history", <>
           <p className="muted">Newest club first. Add up to {CV_LIMITS.clubs}.</p>
           {listError("clubs")}
+          {prefillHint("clubs", "club")}
           {value.clubs.map((club, index) => (
             <fieldset key={index} className="cv-form__row">
               <legend className="sr-only">Club {index + 1}</legend>
@@ -415,6 +438,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
         {section("Languages", <>
           <p className="muted">Basic, Conversational, Fluent or Native. Add up to {CV_LIMITS.languages}.</p>
           {listError("languages")}
+          {prefillHint("languages", "languages")}
           {value.languages.map((language, index) => (
             <fieldset key={index} className="cv-form__row">
               <legend className="sr-only">Language {index + 1}</legend>
@@ -431,9 +455,10 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
         </>, `${value.languages.length} of ${CV_LIMITS.languages}`)}
         {section("Achievements", <>
           {text("Heading", "achievementTitle", value.achievementTitle, next => set("achievementTitle", next), { max: 120, placeholder: "For example Honours" })}
+          {prefillHint("achievements", "achievements")}
           {value.achievements.map((item, index) => (
             <div key={index} className="cv-form__row">
-              {text(`Achievement ${index + 1}`, `achievements.${index}`, item, next => change(current => ({ ...current, achievements: current.achievements.map((old, at) => (at === index ? next : old)) })), { max: 200 })}
+              {text(`Achievement ${index + 1}`, `achievements.${index}`, item, next => change(current => ({ ...current, achievements: current.achievements.map((old, at) => (at === index ? next : old)) }), `achievements.${index}`), { max: 200 })}
               {remove("achievements", index, "Remove achievement")}
             </div>
           ))}
@@ -461,6 +486,14 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
             <FormField label="About me" required error={err("aboutMe")} help={`${ABOUT_ME_COPY.hint} 200 to ${ABOUT_ME_MAX} characters. The team writes your CV profile from this.`}>
               <TextareaField name="aboutMe" value={value.aboutMe} softMax={ABOUT_ME_MAX} maxLength={ABOUT_ME_STORED_MAX} rows={5} disabled={locked} placeholder={ABOUT_ME_COPY.placeholder} onChange={event => set("aboutMe", event.target.value)} />
             </FormField>
+            {/* Issue #455 PR 3 (decision 10): About me stays blank; the application's answers show here to help, read only. They are not part of the answers, so never saved. */}
+            {loaded.notes && loaded.notes.length > 0 && (
+              <Alert tone="info" title="Your application said…">
+                <PropertyList aria-label="Your application answers">
+                  {loaded.notes.map(note => <PropertyRow key={note.label} label={note.label} tone="note">{note.text}</PropertyRow>)}
+                </PropertyList>
+              </Alert>
+            )}
           </>
         ))}
       </Accordion>

@@ -1,7 +1,7 @@
 import type { OnboardingAnswers } from "./onboarding";
 import type { SetupAnswers } from "./payment-plan";
 import { LEAD_RESET_PATCH, countryZone, defaultCurrency, isMinor, prefillPatches, presetExpiryDate } from "./registration";
-import type { LeadPrefill } from "./registration";
+import type { LeadPrefill, ParentPrefill } from "./registration";
 
 /**
  * Issue #334 (PRD section 1, "Lead-switching, draft reset and race safety"): the closer form's lead pick as pure steps, so the form and the tests share them. No React, no fetch.
@@ -89,4 +89,39 @@ export const leadAnswers = (answers: OnboardingAnswers, lead: Partial<LeadPrefil
 export function leadSetup(setup: SetupAnswers, lead: Partial<LeadPrefill> & { id: string }, session: Keeper, context: { nowMs: number; today: string }): SetupAnswers {
   const next = nextSetup(setup, { ...leadPatches(lead, session).setup, leadContactId: lead.id }, { ...context, protect: session.edited });
   return isMinor(next.dateOfBirth, context.today) ? { ...next, payerIsPlayer: "no", payerKind: "parent" } : next;
+}
+
+/** Issue #455 PR 2: the payer fields a parent payer fills from the lead. A closer edit of any of them (`typed`) keeps that field from being filled again. */
+export const PARENT_PAYER_KEYS = ["payerName", "payerEmail", "payerPhoneCountry", "payerWhatsappNational"] as const;
+/**
+ * Issue #455 PR 2 (decisions 5 and 8): what the lead's parent fills in the payer fields, only while a parent pays (forced under 18, or chosen in Who pays), and only into fields
+ * that are empty and were never edited since the lead pick. The country and the number fill together. Never the player's own fields; switching back to the player clears nothing.
+ */
+export function parentPayerFill(setup: SetupAnswers, parent: ParentPrefill | undefined, typed: ReadonlySet<string>): Partial<SetupAnswers> {
+  if (!parent || setup.payerIsPlayer === "yes" || setup.payerKind !== "parent") return {};
+  const free = (key: "payerName" | "payerEmail" | "payerWhatsappNational") => !setup[key].trim() && !typed.has(key);
+  const patch: Partial<SetupAnswers> = {};
+  if (parent.payerName && free("payerName")) patch.payerName = parent.payerName;
+  if (parent.payerEmail && free("payerEmail")) patch.payerEmail = parent.payerEmail;
+  if (parent.payerWhatsappNational && free("payerWhatsappNational") && !typed.has("payerPhoneCountry")) {
+    patch.payerPhoneCountry = parent.payerPhoneCountry; patch.payerWhatsappNational = parent.payerWhatsappNational;
+  }
+  return patch;
+}
+/** The setup with the parent payer filled (`parentPayerFill`). */
+export const withParentPayer = (setup: SetupAnswers, parent: ParentPrefill | undefined, typed: ReadonlySet<string>): SetupAnswers => ({ ...setup, ...parentPayerFill(setup, parent, typed) });
+/** Issue #455 PR 2: a payer field shows "from application" while it holds the parent's value and the closer has not edited it. */
+export const parentPayerTagged = (setup: SetupAnswers, parent: ParentPrefill | undefined, typed: ReadonlySet<string>, key: (typeof PARENT_PAYER_KEYS)[number]): boolean =>
+  !!parent && !typed.has(key) && setup.payerIsPlayer !== "yes" && setup.payerKind === "parent" && !!setup[key] && setup[key] === parent[key];
+
+/**
+ * Issue #455 PR 2 (decision 13): the legacy correction form fills Parent Name and Parent Email Address only, from the contact's Parent Name and Parent Email, for a guardian
+ * respondent, and only where the sent-back answers are empty (a saved value always wins). The keys it fills get the "from application" label.
+ */
+export function correctionParentFill(answers: OnboardingAnswers, parent: Pick<ParentPrefill, "payerName" | "payerEmail"> | undefined): Partial<OnboardingAnswers> {
+  if (!parent || answers.respondentRole !== "guardian") return {};
+  const patch: Partial<OnboardingAnswers> = {};
+  if (parent.payerName && !answers.parentName.trim()) patch.parentName = parent.payerName;
+  if (parent.payerEmail && !answers.guardianEmail.trim()) patch.guardianEmail = parent.payerEmail;
+  return patch;
 }

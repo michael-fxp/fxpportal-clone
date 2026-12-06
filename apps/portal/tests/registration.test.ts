@@ -75,7 +75,7 @@ test("lead prefill: names, email, WhatsApp, country, nationality, passports, up 
   const fields = [
     { id: "f-nat", fieldKey: "contact.nationality", name: "Nationality", dataType: "TEXT" }, { id: "f-pass", fieldKey: "contact.passport", name: "Passport Countries", dataType: "TEXT" },
     { id: "f-p1", fieldKey: "contact.primary", name: "Primary Position", dataType: "TEXT" }, { id: "f-p2", fieldKey: "contact.secondary", name: "Secondary Position", dataType: "TEXT" },
-    { id: "f-lvl", fieldKey: "contact.level", name: "Application Playing Level", dataType: "TEXT" }, { id: "f-goal", fieldKey: "contact.goal", name: "Goal", dataType: "TEXT" },
+    { id: "f-lvl", fieldKey: "contact.level", name: "Application Playing Level", dataType: "TEXT" }, { id: "f-goal", fieldKey: "contact.application_motivation", name: "Application Motivation", dataType: "SINGLE_OPTIONS" },
   ];
   const lead = leadPrefill({
     id: "lead-1", firstName: " Paul ", lastName: "Player", email: "Paul@Example.test", phone: "+12025550147", country: "US", dateOfBirth: "2004-05-06T00:00:00.000Z",
@@ -83,13 +83,15 @@ test("lead prefill: names, email, WhatsApp, country, nationality, passports, up 
       { id: "f-lvl", value: "Semi-pro (lower league)" }, { id: "f-goal", value: "Play abroad in Europe" }],
   }, fields);
   assert.deepEqual(lead, {
-    id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "2025550147", country: "US", nationality: "American",
+    id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "2025550147", country: "US", nationality: "",
     // Issue #277: known answers become list codes (passports ISO, positions in GHL order); "Winger" (left or right?) and "Full back" do not map to one position, so they are
     // returned for the closer to fix, never typed into the form.
     passports: "US, IT", positions: "ST, CAM", level: "Semi pro", levelDetail: "", dateOfBirth: "2004-05-06",
-    // Issue #198: the old "Goal" field only fills the move as "Other" with its words (no "Goal Move" field on this location).
+    // Issue #198: Application Motivation only fills the move as "Other" with its words (no "Goal Move" field on this location). Issue #455: no Nationality field either.
     goals: { goalMove: "other", goalMoveOther: "Play abroad in Europe", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "" },
-    unmapped: { positions: ["Winger", "Full back"], passports: [] },
+    unmapped: { positions: ["Winger", "Full back"], passports: [], purposes: [], regions: [], parentEmail: [], parentPhone: [] },
+    // Issue #455 PR 2: no Parent fields on this location, so the parent payer is empty.
+    parent: { payerName: "", payerEmail: "", payerPhoneCountry: "", payerWhatsappNational: "" },
     // Issue #334: the pre-call answers, empty on a location without those fields.
     strategyCallOn: "", countriesTried: "", callQuestion: "", storyPicked: "",
   });

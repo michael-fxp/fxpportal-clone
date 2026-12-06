@@ -2,8 +2,8 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { ActionStack, Alert, Card, Checkbox, Dropdown, FormActions, FormField, Icon, Input } from "@fxp/design-system";
-import { INVOICE_CONFIRM_TEXT, INVOICE_TERMS_REQUIRED, INVOICE_TERMS_TEXT, invoiceScreenCopy } from "@/lib/invoice";
-import type { InvoicePrefill } from "@/lib/invoice";
+import { INVOICE_CONFIRM_TEXT, INVOICE_COUNTRY_HINT, INVOICE_TERMS_REQUIRED, INVOICE_TERMS_TEXT, invoiceScreenCopy } from "@/lib/invoice";
+import type { InvoiceGhlField, InvoicePrefill } from "@/lib/invoice";
 import { COUNTRIES, TERMS_PATH, TERMS_VERSION } from "@/lib/payment-plan";
 
 type Fields = { legalName: string; street: string; city: string; postcode: string; country: string; email: string };
@@ -13,13 +13,19 @@ type Fields = { legalName: string; street: string; city: string; postcode: strin
  * The name and email come prefilled (decision Q14); the tick is always the player's own. After the save the page reloads into the work steps.
  * Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server. Off, the screen still collects the details but says FXP will send the invoice (no "Generate").
  * Issue #442: `prefill.termsNeeded` (the payment matched before any proof, so the Terms of Service were never ticked) adds a required Terms of Service tick, never prefilled.
+ * Issue #455 PR 4: the address (player payer) or the country (parent payer) can come from GHL; each such field shows "from application" until it is edited, and an unreadable
+ * Parent Country of Residence leaves a note under Country.
  */
 export function InvoiceDetailsScreen({ prefill, invoicing }: { prefill: InvoicePrefill; invoicing: boolean }) {
   const copy = invoiceScreenCopy(invoicing);
-  const [fields, setFields] = useState<Fields>({ legalName: prefill.legalName, street: "", city: "", postcode: "", country: prefill.country, email: prefill.email });
+  const [fields, setFields] = useState<Fields>({ legalName: prefill.legalName, street: prefill.street ?? "", city: prefill.city ?? "", postcode: prefill.postcode ?? "", country: prefill.country, email: prefill.email });
+  const [fromGhl, setFromGhl] = useState<readonly InvoiceGhlField[]>(prefill.filled ?? []);
+  const source = (name: keyof Fields) => ((fromGhl as readonly string[]).includes(name) ? "from application" : undefined);
   const termsNeeded = prefill.termsNeeded === true, [terms, setTerms] = useState(false);
   const [confirm, setConfirm] = useState(false), [errors, setErrors] = useState<Record<string, string>>({}), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const set = (name: keyof Fields) => (value: string) => { setFields(current => ({ ...current, [name]: value })); setErrors(current => ({ ...current, [name]: "" })); };
+  const set = (name: keyof Fields) => (value: string) => {
+    setFields(current => ({ ...current, [name]: value })); setErrors(current => ({ ...current, [name]: "" })); setFromGhl(current => current.filter(field => field !== name));
+  };
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -35,7 +41,7 @@ export function InvoiceDetailsScreen({ prefill, invoicing }: { prefill: InvoiceP
     finally { setBusy(false); }
   }
   const text = (name: keyof Fields, label: string, autoComplete: string, type = "text") => (
-    <FormField label={label} required error={errors[name] || undefined}>
+    <FormField label={label} required error={errors[name] || undefined} source={source(name)}>
       <Input name={name} type={type} autoComplete={autoComplete} value={fields[name]} aria-invalid={errors[name] ? true : undefined} onChange={event => set(name)(event.target.value)} />
     </FormField>
   );
@@ -48,9 +54,10 @@ export function InvoiceDetailsScreen({ prefill, invoicing }: { prefill: InvoiceP
         {text("street", "Street address", "street-address")}
         {text("city", "City", "address-level2")}
         {text("postcode", "Postcode", "postal-code")}
-        <FormField label="Country" required error={errors.country || undefined}>
+        <FormField label="Country" required error={errors.country || undefined} source={source("country")}>
           <Dropdown name="country" options={COUNTRIES} value={fields.country} onChange={set("country")} placeholder="Choose a country" aria-invalid={errors.country ? true : undefined} />
         </FormField>
+        {prefill.countryHint && <Alert tone="warning" title={INVOICE_COUNTRY_HINT}>The parent&apos;s country of residence on file is not a country on the list. Check the country above.</Alert>}
         {text("email", "Invoice email", "email", "email")}
         <Checkbox name="confirm" label={INVOICE_CONFIRM_TEXT} checked={confirm} aria-invalid={errors.confirm ? true : undefined}
           onChange={event => { setConfirm(event.target.checked); setErrors(current => ({ ...current, confirm: "" })); }} />

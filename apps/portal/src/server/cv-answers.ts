@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CV_PHOTO_ID, compactCvAnswers, cvDraftSchema, cvPhotoKey, cvSubmitErrors, readCvAnswers } from "@/lib/cv-answers";
-import type { CvUnmapped } from "@/lib/cv-prefill";
+import { applicationNotes } from "@/lib/cv-prefill";
+import type { CvNote, CvUnmapped } from "@/lib/cv-prefill";
 import type { CvAnswers } from "@/lib/cv-answers";
 import type { CvStatus } from "@/lib/cv";
 import { footageType, headMatches } from "@/lib/video-files";
@@ -43,6 +44,10 @@ export type OwnAnswers = {
   unmapped?: CvUnmapped;
   /** Issue #334: the pre-call CV PDF on the contact (its name and a short key, never its link), only with a fresh prefill of an open form. */
   intakeCv?: { fileName: string; key: string };
+  /** Issue #455 PR 3: the answer paths a fresh prefill filled from GHL (club row, languages, achievements), labelled "from application" until edited. */
+  filled?: string[];
+  /** Issue #455 PR 3 (decision 10): "Your application said…" notes under About me, while the form is open. Read only: never in the answers, never saved, never on the PDF. */
+  notes?: CvNote[];
 };
 
 /**
@@ -52,11 +57,12 @@ export type OwnAnswers = {
 export async function loadOwnAnswers(config: GhlConfig, database: D1Database, account: OwnAccount): Promise<OwnAnswers> {
   const own = await ownContactOf(config, database, account), [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
   const editable = isOpen(cv?.status, row?.portal_flow === 1);
-  if (row && (row.revision > 0 || !editable)) return { answers: readCvAnswers(row.answers), revision: row.revision, editable };
+  const notes = editable ? applicationNotes(own.contact, own.fields) : [], withNotes = notes.length ? { notes } : {};
+  if (row && (row.revision > 0 || !editable)) return { answers: readCvAnswers(row.answers), revision: row.revision, editable, ...withNotes };
   const prefill = await cvPrefillFor(database, own, account);
   if (!editable) return { answers: prefill.answers, revision: row?.revision ?? 0, editable };
-  const unmapped = prefill.unmapped.positions.length || prefill.unmapped.passports.length ? { unmapped: prefill.unmapped } : {};
-  return { answers: prefill.answers, revision: row?.revision ?? 0, editable, ...unmapped, ...(prefill.intakeCv ? { intakeCv: { fileName: prefill.intakeCv.fileName, key: prefill.intakeCv.key } } : {}) };
+  const unmapped = Object.values(prefill.unmapped).some(list => list?.length) ? { unmapped: prefill.unmapped } : {};
+  return { answers: prefill.answers, revision: row?.revision ?? 0, editable, ...unmapped, ...(prefill.filled.length ? { filled: prefill.filled } : {}), ...withNotes, ...(prefill.intakeCv ? { intakeCv: { fileName: prefill.intakeCv.fileName, key: prefill.intakeCv.key } } : {}) };
 }
 
 /** True when the photo is the player's own upload and is still in the bucket. Any other id (another player's, or made up) is false. */

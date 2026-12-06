@@ -16,8 +16,8 @@ import { PathwaySetupSection } from "./pathway-setup-section";
 import type { StruggleLine } from "@/lib/line-library";
 import { RegistrationPlayerSection } from "./registration-player-section";
 import { LEAD_RESET_PATCH, isMinor, payerContactPatch } from "@/lib/registration";
-import type { LeadPrefill } from "@/lib/registration";
-import { LeadSession, leadAnswers, leadFilled, leadSetup, nextSetup, resetLeadAnswers, resetLeadSetup } from "@/lib/lead-prefill";
+import type { LeadPrefill, ParentPrefill } from "@/lib/registration";
+import { LeadSession, PARENT_PAYER_KEYS, leadAnswers, leadFilled, leadSetup, nextSetup, parentPayerTagged, resetLeadAnswers, resetLeadSetup, withParentPayer } from "@/lib/lead-prefill";
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
@@ -30,15 +30,20 @@ const QUICK_ADD = [100, 500, 1000] as const;
 /** The currency a new registration starts in. */
 const DEFAULT_CURRENCY = "USD";
 
+/** Issue #334 and #455: what a lead pick gives besides the fields: the call question and story, the hints for answers off the lists, and the parent payer (#455 PR 2). */
+type LeadExtras = { callQuestion: string; storyPicked: string; purposes: string[]; regions: string[]; parent?: ParentPrefill; parentHints: { email: string[]; phone: string[] } };
+const NO_EXTRAS: LeadExtras = { callQuestion: "", storyPicked: "", purposes: [], regions: [], parentHints: { email: [], phone: [] } };
+
 /**
  * The onboarding form (Onboard Player): contact details, the optional payment details and consent, validated on submit and sent as one multipart request (the answers, and `from` for a
  * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. A saved registration goes straight to its detail page, where the payment link is sent (plan 0079). Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
-export function OnboardingForm({ initial, replaces, detailBase = "/closers", newFlow = false, businessToday, book = [], lines, journey }: {
+export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/closers", newFlow = false, businessToday, book = [], lines, journey }: {
   initial?: OnboardingAnswers;
   /** Issue #371: the journey tracker, shown under the page header and above the form. */ journey?: ReactNode;
   /** The id of the sent-back submission this one corrects (plan 0031). The player uploads a new receipt from a new payment link. */ replaces?: string;
+  /** Issue #455 PR 2: the correction's answer keys filled from the contact's parent fields (Parent Name, Parent Email Address), labelled until edited. */ prefilled?: readonly string[];
   /** Where the saved registration is opened to send its payment link: `/approvals` for an admin, `/closers` for a closer (plan 0067). */ detailBase?: "/approvals" | "/closers";
   /** Plan 0108: the new payment flow is on. The payment section is the closer setup (package, price, split, expiry, payer) and is sent as `setup`. */ newFlow?: boolean;
   /** Issue #152: today in the business time zone (the strategy call date's default and latest day). */ businessToday?: string;
@@ -67,8 +72,10 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   // Issue #334: one lead pick at a time (stale answers change nothing), the closer's edits while it loads, the fields it filled ("from application") and the pre-call answers
   // shown to the closer only (the call question) or used for the case study (the player's story).
   const [lead] = useState(() => new LeadSession());
-  const [filled, setFilled] = useState<ReadonlySet<string>>(() => new Set());
-  const [leadExtras, setLeadExtras] = useState<{ callQuestion: string; storyPicked: string }>({ callQuestion: "", storyPicked: "" });
+  const [filled, setFilled] = useState<ReadonlySet<string>>(() => new Set(prefilled ?? []));
+  const [leadExtras, setLeadExtras] = useState<LeadExtras>(NO_EXTRAS);
+  // Issue #455 PR 2: the payer fields the closer edited since the lead pick; a parent payer never fills them again.
+  const [payerTyped, setPayerTyped] = useState<ReadonlySet<string>>(() => new Set());
   const today = businessToday ?? localIsoDate();
 
   // Restore a saved draft once, after the first render so server and browser markup match.
@@ -144,7 +151,10 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   function changeSetup(patch: Partial<SetupAnswers>) {
     // Issue #334: the closer's own edit, kept from a lead that is still loading; it drops the field's "from application" tag.
     lead.userEdit(Object.keys(patch)); unfill(Object.keys(patch));
-    setSetup(current => nextSetup(current, patch, { nowMs: Date.now(), today }));
+    // Issue #455 PR 2: a payer field the closer edits is theirs; a switch to a parent payer (chosen, or a minor date of birth) fills only the empty, never edited fields.
+    const edited = PARENT_PAYER_KEYS.filter(key => key in patch), typed = edited.length ? new Set([...payerTyped, ...edited]) : payerTyped;
+    if (edited.length) setPayerTyped(typed);
+    setSetup(current => withParentPayer(nextSetup(current, patch, { nowMs: Date.now(), today }), leadExtras.parent, typed));
     // The answers' program follows the package, so the shared answer rules still hold (plan 0108).
     if (patch.package) update({ program: PACKAGE_PROGRAM[patch.package] ?? "" }); else setErrors(current => { const next = { ...current }; for (const key of Object.keys(patch)) delete next[key]; return next; });
   }
@@ -183,9 +193,12 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     const source = prefill ?? { id: contact.id, firstName: contact.firstName, lastName: contact.lastName, email: contact.email };
     const keys = leadFilled(source, lead), nowMs = Date.now();
     setAnswers(current => leadAnswers(current, source, lead));
-    setSetup(current => leadSetup(current, source, lead, { nowMs, today }));
+    setSetup(current => withParentPayer(leadSetup(current, source, lead, { nowMs, today }), prefill?.parent, lead.edited));
     setFilled(new Set(keys));
-    setLeadExtras({ callQuestion: prefill?.callQuestion ?? "", storyPicked: prefill?.storyPicked ?? "" });
+    setLeadExtras({ callQuestion: prefill?.callQuestion ?? "", storyPicked: prefill?.storyPicked ?? "", purposes: prefill?.unmapped?.purposes ?? [], regions: prefill?.unmapped?.regions ?? [],
+      parent: prefill?.parent, parentHints: { email: prefill?.unmapped?.parentEmail ?? [], phone: prefill?.unmapped?.parentPhone ?? [] } });
+    // The payer fields edited while the lead loaded stay the closer's.
+    setPayerTyped(new Set(PARENT_PAYER_KEYS.filter(key => lead.edited.has(key))));
     lead.finish(turn);
     return { filled: !!prefill, unmapped: { positions: prefill?.unmapped?.positions ?? [], passports: prefill?.unmapped?.passports ?? [] } };
   }
@@ -194,7 +207,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   function resetLead(leadContactId: string) {
     setAnswers(resetLeadAnswers);
     setSetup(current => resetLeadSetup(current, today, leadContactId));
-    setFilled(new Set()); setLeadExtras({ callQuestion: "", storyPicked: "" });
+    setFilled(new Set()); setLeadExtras(NO_EXTRAS); setPayerTyped(new Set());
     clearErrors([...Object.keys(LEAD_RESET_PATCH.answers), ...Object.keys(LEAD_RESET_PATCH.setup), "strategyCallOn", "leadContactId"]);
   }
 
@@ -263,7 +276,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
 
   type TextName = "parentName";
   const text = (name: TextName, label: string, options: { type?: string; placeholder?: string; maxLength?: number; autoComplete?: string; wide?: boolean; required?: boolean; inputMode?: "decimal"; max?: string }) => (
-    <FormField label={label} required={options.required ?? true} wide={options.wide} error={err(name)}>
+    <FormField label={label} required={options.required ?? true} wide={options.wide} error={err(name)} source={filled.has(name) ? "from application" : undefined}>
       <Input name={name} type={options.type ?? "text"} value={answers[name]} placeholder={options.placeholder} maxLength={options.maxLength} autoComplete={options.autoComplete} inputMode={options.inputMode} max={options.max}
         onChange={event => update({ [name]: event.target.value })} />
     </FormField>
@@ -280,7 +293,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   const emailField = (name: "playerEmail" | "guardianEmail", label: string, placeholder: string, wide: boolean) => {
     const value = answers[name];
     return (
-      <FormField label={label} required error={err(name)} wide={wide}>
+      <FormField label={label} required error={err(name)} wide={wide} source={filled.has(name) ? "from application" : undefined}>
         {fields.includes(name)
           ? <EmailLookupField name={name} placeholder={placeholder} maxLength={254} value={value} onChange={next => type(name, next)} onSelectMatch={pick} {...suggestFor(name)} />
           : <Input name={name} type="email" autoComplete="email" placeholder={placeholder} maxLength={254} value={value} onChange={event => update({ [name]: event.target.value })} />}
@@ -311,7 +324,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     setFormLink("");
     setDraftStatus("");
     setFilled(new Set());
-    setLeadExtras({ callQuestion: "", storyPicked: "" });
+    setLeadExtras(NO_EXTRAS); setPayerTyped(new Set());
     setTyping(null);
     setResetKey(value => value + 1);
     if (!replaces) {
@@ -343,10 +356,11 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
             {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name" })}
           </div>
         </FormSection>}
-        {newFlow && <PaymentSetupSection {...toggle("payment")} setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
+        {newFlow && <PaymentSetupSection {...toggle("payment")} setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())}
+          payerSource={key => (parentPayerTagged(setup, leadExtras.parent, payerTyped, key) ? "from application" : undefined)} parentHints={leadExtras.parentHints} />}
         {newFlow && <PathwaySetupSection {...toggle("pathway")} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} />}
         {newFlow && <LetterSetupSection key={`letter-${resetKey}`} {...toggle("letter")} setup={setup} errors={errors} onChange={changeSetup} onDerived={deriveSetup} today={today} lines={lines} filled={filled}
-          callQuestion={leadExtras.callQuestion} storyPicked={leadExtras.storyPicked} />}
+          callQuestion={leadExtras.callQuestion} storyPicked={leadExtras.storyPicked} unrecognisedPurposes={leadExtras.purposes} unrecognisedRegions={leadExtras.regions} />}
         <FormSection id="payment" card {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}

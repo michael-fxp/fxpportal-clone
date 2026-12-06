@@ -1,4 +1,6 @@
-import { GUARDIAN_MESSAGES, guardianAccess } from "@/lib/guardian";
+import { GUARDIAN_MESSAGES, guardianAccess, guardianPhonePrefill } from "@/lib/guardian";
+import type { GhlContact, GhlField } from "@/lib/players";
+import { missingSources, prefillLogLines, slotText } from "@/lib/prefill-sources";
 import type { GuardianCardState, GuardianDetails } from "@/lib/guardian";
 import { GhlError } from "./ghl";
 import type { GhlConfig } from "./ghl";
@@ -25,6 +27,17 @@ async function guardianPrefill(database: D1Database, accountId: string): Promise
   return { name: String(answers.parentName ?? ""), email: String(answers.guardianEmail ?? "") };
 }
 
+/**
+ * Issue #455 PR 4: Parent Phone Number from the contact already read (the D1 copy, else GHL live; no extra call), in E.164 when it passes the card's phone rule. A number that fails
+ * it is left out with the hint. Logs slot names only, never the number. Nothing is written to GHL.
+ */
+export function withGhlPhone(prefill: GuardianCardState["prefill"], contact: GhlContact, fields: readonly GhlField[]): GuardianCardState["prefill"] {
+  const phone = guardianPhonePrefill(slotText(contact, fields, "parentPhone"));
+  for (const line of prefillLogLines("guardian", fields.length ? missingSources(fields, "guardian") : [], "invalid" in phone ? ["parentPhone"] : [])) console.warn(line);
+  if (!("phone" in phone) && !("invalid" in phone)) return prefill;
+  return { name: prefill?.name ?? "", email: prefill?.email ?? "", ...("phone" in phone ? { phone: phone.phone } : { phoneHint: true }) };
+}
+
 /** The Settings card. A failure stays inside the card: the rest of Settings still works. */
 export async function guardianCardState(database: D1Database, account: OwnAccount, getConfig: () => Promise<GhlConfig>): Promise<GuardianCardState> {
   let saved: GuardianDetails | null = null;
@@ -33,7 +46,7 @@ export async function guardianCardState(database: D1Database, account: OwnAccoun
     const own = await resolveOwnContact(await getConfig(), database, account);
     if (own.status !== "ready") return { access: "unavailable", saved, prefill: null, error: GUARDIAN_MESSAGES.not_ready };
     const access = guardianAccess(own.player.age);
-    return { access, saved, prefill: access === "eligible" && !saved ? await guardianPrefill(database, account.id) : null };
+    return { access, saved, prefill: access === "eligible" && !saved ? withGhlPhone(await guardianPrefill(database, account.id), own.contact, own.fields) : null };
   } catch (error) {
     if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "guardian_card_failed" }));
     return { access: "unavailable", saved, prefill: null, error: error instanceof GhlError ? error.message : "Guardian details could not be loaded. Try again." };

@@ -20,7 +20,11 @@ const minor = (text: string) => amountOk(text) ? Math.round(Number(normalizeAmou
  * is the "Onboard by" date agreed on the call (the presets stay as quick picks), and the windows come from the Pathway section.
  * The server resolves the row against the signed-in closer's list and recalculates every amount and the deadline.
  */
-export function PaymentSetupSection({ setup, errors, onChange, minor: underEighteen = false, book = [], open, onOpenChange }: SectionToggle & { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; minor?: boolean; book?: readonly PriceRow[] }) {
+export function PaymentSetupSection({ setup, errors, onChange, minor: underEighteen = false, book = [], payerSource, parentHints, open, onOpenChange }: SectionToggle & {
+  setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; minor?: boolean; book?: readonly PriceRow[];
+  /** Issue #455 PR 2: the source label of a payer field filled from the lead's parent ("from application"), gone once the closer edits it. */ payerSource?: (key: "payerName" | "payerEmail" | "payerWhatsappNational") => string | undefined;
+  /** Issue #455 PR 2: the lead's Parent Email or Parent Phone Number as GHL has it when it failed the rules: shown to the closer, never filled or saved. */ parentHints?: { email: readonly string[]; phone: readonly string[] };
+}) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
   const zone = setup.country ? countryZone(setup.country) : "";
   const playerPays = setup.payerIsPlayer === "yes";
@@ -61,16 +65,23 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
           <FormField label="Who pays" required error={err("payerKind")}>
             <Dropdown name="payerKind" options={underEighteen ? PAYER_KINDS.filter(kind => kind.value === "parent") : PAYER_KINDS} value={setup.payerKind} placeholder="Parent or someone else" onChange={value => onChange({ payerKind: value })} />
           </FormField>
-          <FormField label={setup.payerKind === "parent" ? "Parent's name" : "Payer's name"} required error={err("payerName")}>
+          <FormField label={setup.payerKind === "parent" ? "Parent's name" : "Payer's name"} required error={err("payerName")} source={payerSource?.("payerName")}>
             <Input name="payerName" value={setup.payerName} maxLength={240} autoComplete="off" placeholder="Full name" onChange={event => onChange({ payerName: event.target.value })} />
           </FormField>
-          <FormField label={setup.payerKind === "parent" ? "Parent's email" : "Payer's email"} required error={err("payerEmail")}>
+          <FormField label={setup.payerKind === "parent" ? "Parent's email" : "Payer's email"} required error={err("payerEmail")} source={payerSource?.("payerEmail")}>
             <Input name="payerEmail" type="email" value={setup.payerEmail} maxLength={254} autoComplete="off" placeholder="payer@example.com" onChange={event => onChange({ payerEmail: event.target.value })} />
           </FormField>
           <PhoneField id="payerWhatsapp" name="payerWhatsapp" label={setup.payerKind === "parent" ? "Parent's WhatsApp number" : "Payer's WhatsApp number"} required country={setup.payerPhoneCountry}
-            value={setup.payerWhatsappNational} error={err("payerWhatsappNational")} onChange={({ country, national }) => onChange({ payerPhoneCountry: country, payerWhatsappNational: national })} />
+            value={setup.payerWhatsappNational} error={err("payerWhatsappNational")} source={payerSource?.("payerWhatsappNational")}
+            onChange={({ country, national }) => onChange({ payerPhoneCountry: country, payerWhatsappNational: national })} />
         </div>
       )}
+      {!playerPays && setup.payerKind === "parent" && parentHints?.email.length && !setup.payerEmail ? (
+        <Alert tone="warning" title="Unrecognised: check the parent's email">The application said: {parentHints.email.join(", ")}. It is not a valid email address, so it was not filled.</Alert>
+      ) : null}
+      {!playerPays && setup.payerKind === "parent" && parentHints?.phone.length && !setup.payerWhatsappNational ? (
+        <Alert tone="warning" title="Unrecognised: check the parent's WhatsApp">The application said: {parentHints.phone.join(", ")}. It has no country code, so it was not filled.</Alert>
+      ) : null}
       {/* Issue #371: the mockup's Revolut and split bank transfer switches wait on a decision (open question 1); until then the panel holds the closer line. */}
       <FormDisclosure summary="Alternative payment methods (if the player asks for another way to pay)"><p>{CLOSER_CARD_LINE}</p></FormDisclosure>
       </FormGroup>

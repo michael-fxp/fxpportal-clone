@@ -36,6 +36,9 @@ const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 
 const PNG_AS_JPEG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
 
 const contacts: Record<string, Record<string, unknown>> = {};
+/** The location's field list the stub serves; issue #455 PR 3's test adds the CV prefill fields. */
+const BASE_FIELDS = [{ id: "cvf", name: "Approved CV Link" }];
+let locationFields: Record<string, unknown>[] = BASE_FIELDS;
 const realFetch = globalThis.fetch, requests: { method: string; url: string }[] = [], mails: { to: string[]; subject: string }[] = [];
 test.before(() => {
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
@@ -44,7 +47,7 @@ test.before(() => {
     if (url === "https://api.resend.com/emails") { mails.push(JSON.parse(String(init?.body)) as typeof mails[number]); return Response.json({ id: "m1" }); }
     if (!url.startsWith(STUB)) throw new Error("Network is off in tests.");
     const path = url.slice(STUB.length);
-    if (path.startsWith("/locations/")) return Response.json({ customFields: [{ id: "cvf", name: "Approved CV Link" }] });
+    if (path.startsWith("/locations/")) return Response.json({ customFields: locationFields });
     const contact = contacts[decodeURIComponent(path.replace("/contacts/", ""))];
     return contact ? Response.json({ contact }) : new Response("missing", { status: 400 });
   }) as typeof fetch;
@@ -374,4 +377,38 @@ test("issue #360: a CV with no flag approves without the tick, as before", async
     const event = await database.prepare("SELECT height_check FROM player_cv_events WHERE contact_id = 'c-eve' AND to_status = 'approved'").first<{ height_check: string | null }>();
     assert.equal(event?.height_check, null);
   });
+});
+
+test("issue #455 PR 3: a fresh CV fills one club row, the languages (no level) and the achievements, labelled; About me stays blank with read-only notes; saved answers are never overwritten", async () => {
+  const keyed = (key: string, name: string) => ({ id: `f-${key}`, name, fieldKey: `contact.${key}`, dataType: "TEXT" });
+  locationFields = [...BASE_FIELDS, keyed("previous_club_name", "Previous Club Name"), keyed("previous_country_club", "Previous Country Club"), keyed("inclusive_years", "Inclusive Years"),
+    keyed("languages_spoken", "Languages Spoken"), keyed("achievements", "Top 3 Football Achievements"), keyed("how_would_you_describe_your_playing_style", "Playing Style"),
+    keyed("what_are_your_strongest_football_qualities", "Strongest Quality"), keyed("what_role_do_you_normally_perform_for_your_team", "Role Played")];
+  try {
+    await withPortal(async ({ database }) => {
+      const ann = await player(database, "ann455");
+      contacts["c-ann455"].customFields = Object.entries({ previous_club_name: "FC Stub", previous_country_club: "Spain, Tercera", inclusive_years: "2021 to 2023", languages_spoken: "English, Spanish and Tagalog",
+        achievements: "1. League winner 2023\n2. Top scorer\n3. Captain", how_would_you_describe_your_playing_style: "Press high, quick passes", what_are_your_strongest_football_qualities: "Pace",
+        what_role_do_you_normally_perform_for_your_team: "Ball-winning midfielder" }).map(([key, value]) => ({ id: `f-${key}`, value }));
+      type Answer = { answers: CvAnswers; revision: number; filled?: string[]; notes?: { label: string; text: string }[] };
+      const first = await (await loadAnswers(get("/api/player/cv/answers", ann))).json() as Answer;
+      assert.deepEqual(first.answers.clubs, [{ name: "FC Stub", country: "Spain, Tercera", years: "2021 to 2023" }]);
+      assert.deepEqual(first.answers.languages, [{ name: "English", level: null }, { name: "Spanish", level: null }, { name: "Tagalog", level: null }], "the player picks each level");
+      assert.deepEqual(first.answers.achievements, ["League winner 2023", "Top scorer", "Captain"]);
+      assert.equal(first.answers.aboutMe, "", "About me stays blank (decision 10)");
+      assert.deepEqual(first.filled, ["clubs.0.name", "clubs.0.country", "clubs.0.years", "languages.0.name", "languages.1.name", "languages.2.name", "achievements.0", "achievements.1", "achievements.2"]);
+      assert.deepEqual(first.notes, [{ label: "Playing style", text: "Press high, quick passes" }, { label: "Strongest quality", text: "Pace" }, { label: "Role played", text: "Ball-winning midfielder" }]);
+      // The notes are never part of the answers, so a save never stores them.
+      assert.equal((await saveAnswers(json("PUT", "/api/player/cv/answers", ann, { answers: { ...first.answers, clubs: [{ name: "My Own FC", country: "Philippines", years: "2024" }] }, revision: 0 }))).status, 200);
+      const stored = (await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = 'c-ann455'").first<{ answers: string }>())!.answers;
+      assert.ok(!stored.includes("Press high") && !stored.includes("Ball-winning"), "notes never saved");
+      // Saved answers win: GHL changes, the saved draft comes back as saved, with no "from application" labels.
+      contacts["c-ann455"].customFields = [{ id: "f-previous_club_name", value: "Other FC" }, { id: "f-languages_spoken", value: "French" }];
+      const again = await (await loadAnswers(get("/api/player/cv/answers", ann))).json() as Answer;
+      assert.equal(again.revision, 1);
+      assert.deepEqual(again.answers.clubs, [{ name: "My Own FC", country: "Philippines", years: "2024" }]);
+      assert.deepEqual(again.answers.languages.map(language => language.name), ["English", "Spanish", "Tagalog"]);
+      assert.equal(again.filled, undefined);
+    });
+  } finally { locationFields = BASE_FIELDS; }
 });

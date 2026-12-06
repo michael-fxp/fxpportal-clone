@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { STRUGGLES, goalsOfRow, savedRegions, toggleKey, validateGoals } from "../src/lib/player-goals";
+import { STRUGGLES, goalPrefill, goalsOfRow, savedRegions, toggleKey, validateGoals } from "../src/lib/player-goals";
 import { LEGACY_STRUGGLES, mapLegacyStruggles } from "../src/lib/struggles";
 import { LEGACY_REGION_TICKS, REGIONS, mapLegacyOverride, mapLegacyRegions, regionMapping, regionOf } from "../src/lib/regions";
 import type { GoalAnswers } from "../src/lib/player-goals";
@@ -138,13 +138,9 @@ test("migration 0059 maps saved records the same way, keeps every old value in t
   } finally { await proxy.dispose(); }
 });
 
-test("prefill with partial GHL data: each field from its own GHL field by name; a missing field stays empty; an unmatched value goes to Other (regions: dropped)", () => {
-  const fields = [
-    { id: "f-move", fieldKey: "contact.goal_move", name: "Goal Move", dataType: "TEXT" }, { id: "f-why", fieldKey: "contact.goal_purpose", name: "Goal Purpose", dataType: "TEXT" },
-    { id: "f-reg", fieldKey: "contact.target_regions", name: "Target Regions", dataType: "CHECKBOX" }, { id: "f-str", fieldKey: "contact.struggles", name: "Struggles", dataType: "TEXT" },
-    { id: "f-old", fieldKey: "contact.goal", name: "Goal", dataType: "TEXT" },
-  ];
-  const lead = (values: Record<string, unknown>) => leadPrefill({ id: "lead-1", customFields: Object.entries(values).map(([id, value]) => ({ id, value })) }, fields).goals;
+test("goal prefill transform with partial data: each value on its own; a missing one stays empty; an unmatched value goes to Other (regions: dropped)", () => {
+  // Issue #455: the location has no Goal Move, Goal Purpose, Target Regions or Struggles field, so the lead prefill passes none; the transform still reads them.
+  const lead = (values: Record<string, unknown>) => goalPrefill({ goalMove: values["f-move"], goalPurpose: values["f-why"], targetRegions: values["f-reg"], struggles: values["f-str"], legacyGoal: values["f-old"] });
   // Move by label (case and spaces ignored), one purpose matched plus one in the player's words, an unknown region dropped, an old region label mapped (#243), no struggles
   // field filled, the old Goal ignored.
   assert.deepEqual(lead({ "f-move": "  step UP a   level ", "f-why": "Earn a living from football; play with my brother", "f-reg": ["Asia", "Mars", "Scandinavia and the Baltics", "UK and Ireland"], "f-old": "Old words" }), {
