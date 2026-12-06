@@ -11,6 +11,8 @@ import { airwallexApi } from "./airwallex";
 import type { AirwallexApi } from "./airwallex";
 import type { FxSource } from "./fx-rates";
 import { appEnvironment } from "./environment";
+import { airwallexWeb } from "@/lib/airwallex-links";
+import type { AirwallexWeb } from "@/lib/airwallex-links";
 
 /**
  * The Worker's settings for the new payment flow (plan 0108). The mailer is the one every email goes through, so the mail guard applies (outside production only the Resend test inbox).
@@ -58,6 +60,13 @@ export async function airwallexClient(): Promise<AirwallexApi | undefined> {
   const read = (key: string) => envValue(key).catch(() => undefined);
   const [clientId, apiKey, baseUrl] = await Promise.all([read("AIRWALLEX_CLIENT_ID"), read("AIRWALLEX_API_KEY"), read("AIRWALLEX_BASE_URL")]);
   return airwallexApi({ clientId, apiKey, baseUrl });
+}
+
+/** Issue #448: the Airwallex web app for staff links (live in production, the sandbox elsewhere; AIRWALLEX_WEB_URL and the two path settings override it). Never throws. */
+export async function airwallexWebLinks(): Promise<AirwallexWeb> {
+  const read = (key: string) => envValue(key).catch(() => undefined);
+  const [environment, base, balancePath, conversionPath] = await Promise.all([appEnvironment(), read("AIRWALLEX_WEB_URL"), read("AIRWALLEX_WEB_BALANCE_PATH"), read("AIRWALLEX_WEB_CONVERSION_PATH")]);
+  return airwallexWeb({ environment, base, balancePath, conversionPath });
 }
 
 /** The switch (item 13): the D1 setting or PAYMENT_FLOW_V2=on. */

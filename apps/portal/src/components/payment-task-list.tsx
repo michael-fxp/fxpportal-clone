@@ -5,6 +5,8 @@ import type { IconName, StatusTone } from "@fxp/design-system";
 import { longDateTime } from "@/lib/dates";
 import type { PaymentTaskView } from "@/server/payment-tasks";
 import type { PlanReview } from "@/server/payment-flow";
+import { BALANCE_LINK_TEXT, airwallexBalanceUrl } from "@/lib/airwallex-links";
+import type { AirwallexWeb } from "@/lib/airwallex-links";
 
 /** Issue #363: a convert task with no deposit is Revolut money staff already recorded: the euros are kept on the record only. */
 export const REVOLUT_CONVERT_HELP = "The euros Revolut gave after you converted it. The payment is already recorded, so this records no second payment.";
@@ -19,6 +21,11 @@ const KIND_TONE: Record<PaymentTaskView["kind"], StatusTone> = {
 const DEPOSIT_KINDS: readonly PaymentTaskView["kind"][] = ["unmatched", "convert", "expired_offer", "card_link", "not_due", "check_deposit"];
 const RECORD_KINDS: readonly PaymentTaskView["kind"][] = ["convert", "expired_offer", "card_link", "not_due", "check_deposit"];
 const eurText = (minor: number | null) => minor !== null && minor > 0 ? `${Math.trunc(minor / 100)}.${String(minor % 100).padStart(2, "0")}` : "";
+/** Issue #448: a link into the Airwallex web app, in a new tab, with no opener and no referrer. */
+export function AirwallexLink({ href, children }: { href: string; children: string }) {
+  return <a className="link fxp-row" href={href} target="_blank" rel="noopener noreferrer">{children}<Icon name="external-link" /></a>;
+}
+
 /** What the server answers after an action: the open tasks and, for a task on a plan, its updated review. */
 export type TaskAnswer = { tasks?: PaymentTaskView[]; review?: PlanReview | null; message?: string; error?: string };
 
@@ -27,14 +34,16 @@ export type TaskAnswer = { tasks?: PaymentTaskView[]; review?: PlanReview | null
  * and currency, what to do and the buttons. Request balance and the EUR amount of a convert task for funds reviewers; Override, Refund and Keep as credit (each with a reason)
  * for the funds approver only (`approver`; the server refuses anyone else). Each result shows under the buttons that caused it. A done task shows what was done, by whom and when.
  */
-export function PaymentTaskList({ tasks, approver, onAnswer, showPlayer = true, empty = "No open payment tasks." }: {
+export function PaymentTaskList({ tasks, approver, onAnswer, showPlayer = true, empty = "No open payment tasks.", airwallex = null }: {
   tasks: readonly PaymentTaskView[]; approver: boolean; onAnswer: (answer: TaskAnswer) => void; showPlayer?: boolean; empty?: string;
+  /** Issue #448: the Airwallex web app, for the balance link of an Airwallex convert task. */
+  airwallex?: AirwallexWeb | null;
 }) {
   if (!tasks.length) return <EmptyState>{empty}</EmptyState>;
-  return <ul className="fxp-stack payment-tasks" aria-label="Payment tasks">{tasks.map(task => <li key={task.id}><TaskCard task={task} approver={approver} onAnswer={onAnswer} showPlayer={showPlayer} /></li>)}</ul>;
+  return <ul className="fxp-stack payment-tasks" aria-label="Payment tasks">{tasks.map(task => <li key={task.id}><TaskCard task={task} approver={approver} onAnswer={onAnswer} showPlayer={showPlayer} airwallex={airwallex} /></li>)}</ul>;
 }
 
-function TaskCard({ task, approver, onAnswer, showPlayer }: { task: PaymentTaskView; approver: boolean; onAnswer: (answer: TaskAnswer) => void; showPlayer: boolean }) {
+function TaskCard({ task, approver, onAnswer, showPlayer, airwallex }: { task: PaymentTaskView; approver: boolean; onAnswer: (answer: TaskAnswer) => void; showPlayer: boolean; airwallex: AirwallexWeb | null }) {
   // An EUR deposit's amount is known: the form starts with it.
   const known = task.kind !== "convert" && task.currency === "EUR" ? eurText(task.eurMinor) : "";
   const [reason, setReason] = useState(""), [eur, setEur] = useState(known), [reference, setReference] = useState(""), [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "success" | "error"; text: string; action: string } | null>(null);
@@ -57,6 +66,8 @@ function TaskCard({ task, approver, onAnswer, showPlayer }: { task: PaymentTaskV
   const instalment = !task.seq || task.seq === 1 ? "First payment" : `Instalment ${task.seq}`, deposit = DEPOSIT_KINDS.includes(task.kind);
   // Issue #359: the player's plan change request is about the plan, not a payment: no instalment, the player's words, and Mark as handled.
   const planRequest = task.kind === "plan_change_request";
+  // Issue #448 (R2 §5.1): an Airwallex convert task (it has a deposit), open or done, links to the Airwallex balance of its currency. A Revolut convert task (no deposit) has none.
+  const balance = task.kind === "convert" && task.depositId !== null ? airwallexBalanceUrl(airwallex, task.currency) : null;
   return (
     <Card className="payment-task">
       <div className="plan-review__head">
@@ -72,6 +83,7 @@ function TaskCard({ task, approver, onAnswer, showPlayer }: { task: PaymentTaskV
         {deposit && task.payerName && <PropertyRow label="Payer">{task.payerName}</PropertyRow>}
         {deposit && task.note && <PropertyRow label="Why">{task.note}</PropertyRow>}
         {task.received && <PropertyRow label="Received">{task.received}{task.currency && task.currency !== "EUR" && task.eurRecorded && task.kind !== "convert" ? ` (${task.eurRecorded} recorded in total)` : ""}</PropertyRow>}
+        {balance && <PropertyRow label="Airwallex"><AirwallexLink href={balance}>{BALANCE_LINK_TEXT}</AirwallexLink></PropertyRow>}
         {!deposit && task.eurRecorded && <PropertyRow label="EUR recorded">{task.eurRecorded}{task.difference ? ` (${task.difference})` : ""}</PropertyRow>}
         {task.due && <PropertyRow label="Amount due">{task.due}</PropertyRow>}
         <PropertyRow label="Opened">{longDateTime(task.createdAt)}</PropertyRow>

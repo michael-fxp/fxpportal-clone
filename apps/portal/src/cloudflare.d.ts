@@ -38,6 +38,10 @@ interface CloudflareEnv {
   AIRWALLEX_CLIENT_ID?: string;
   AIRWALLEX_API_KEY?: string;
   AIRWALLEX_BASE_URL?: string;
+  /** Issue #448: the Airwallex web app base and page paths of the staff links (plain settings, no secret). Unset: live in production, the sandbox elsewhere. */
+  AIRWALLEX_WEB_URL?: string;
+  AIRWALLEX_WEB_BALANCE_PATH?: string;
+  AIRWALLEX_WEB_CONVERSION_PATH?: string;
   /** "on": fixed test rates instead of Airwallex (local and staging only; ignored in production). */
   FX_FAKE_RATES?: string;
 }
