@@ -33,12 +33,15 @@ test("position normalisation: codes, full names, GHL's \"CB (3/4)\", spelling va
   for (const [text, code] of [["ST", "ST"], ["st", "ST"], ["Striker", "ST"], ["CB (3/4)", "CB"], ["GK (1)", "GK"], ["Centre-back", "CB"], ["center back", "CB"], ["Goalkeeper", "GK"],
     ["Defensive Midfielder", "CDM"], ["Attacking midfielder", "CAM"], ["CF", "ST"], ["Left wing", "LW"],
     // Issue #360: older answers for the wing backs map to them.
-    ["LWB", "LWB"], ["left wing back", "LWB"], ["Left wing-back", "LWB"], ["RWB", "RWB"], ["right wing back", "RWB"], ["Right wingback", "RWB"]] as const) assert.equal(normalizePosition(text), code, text);
+    ["LWB", "LWB"], ["left wing back", "LWB"], ["Left wing-back", "LWB"], ["RWB", "RWB"], ["right wing back", "RWB"], ["Right wingback", "RWB"],
+    // Issue #453 (R2 §6.3): LF and RF are merged into LW and RW.
+    ["LF", "LW"], ["lf", "LW"], ["Left forward", "LW"], ["RF", "RW"], ["rf", "RW"], ["Right Forward", "RW"]] as const) assert.equal(normalizePosition(text), code, text);
   for (const text of ["Winger", "Full back", "Forward", "Midfielder", "Defender", "", "  "]) assert.equal(normalizePosition(text), null, text);
   assert.equal(positionCode("Central Midfielder"), "CM", "player-detail reads through the same list");
   assert.deepEqual(normalizePositions("Striker, Winger; CB/LB | st"), { codes: ["ST", "CB", "LB"], unknown: ["Winger"] }, "order kept, repeats once, the rest unknown");
   assert.deepEqual(normalizePositions(["CB (3/4)", "ST (9)"]), { codes: ["CB", "ST"], unknown: [] }, "a GHL list, the (3/4) note never splits on its slash");
   assert.deepEqual(normalizePositions(""), { codes: [], unknown: [] });
+  assert.deepEqual(normalizePositions("CF, LF, RF"), { codes: ["ST", "LW", "RW"], unknown: [] }, "issue #453: an older answer with CF, LF and RF");
 });
 
 /** Every pair of the R2 §2.3 table, both orders: the blocked ones with their reason, the allowed ones. */

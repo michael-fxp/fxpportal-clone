@@ -3,7 +3,7 @@ import type { CvAnswers } from "./cv-answers";
 import { cvPassportText, readFoot, readHeight } from "./cv-import";
 import { customValue, customValues, isFreeAgent, matchLabels, toList } from "./players";
 import type { GhlContact, GhlField } from "./players";
-import { MAX_POSITIONS, fitPositions, normalizePassports, normalizePositions } from "./field-lists";
+import { fitPositions, normalizePassports, normalizePositions } from "./field-lists";
 import { whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
 import { fieldsFor, ghlSources } from "./prefill-sources";
@@ -80,12 +80,12 @@ export function buildCvPrefill({ record, contact, fields }: CvPrefillSource): Cv
   const recordDob = (profile?.dateOfBirth ?? "").trim();
   answers.personal.dob = isRealDate(recordDob) ? recordDob : ghlBirthDate(contact.dateOfBirth);
 
-  // Positions: the one rule set (issue #360), at most 3. The record's valid codes win; else GHL, with what does not map returned for the picker.
+  // Positions: the one rule set (issue #360), at most 3 slots (LW and RW together use one, #453). The record's valid codes win; else GHL, with what does not map returned for the picker.
   const fromRecord = normalizePositions([...(profile?.positions ?? [])]);
-  if (fromRecord.codes.length) answers.position = fitPositions(fromRecord.codes).slice(0, MAX_POSITIONS).join(", ");
+  if (fromRecord.codes.length) answers.position = fitPositions(fromRecord.codes).join(", ");
   else {
     const ghl = normalizePositions([...customValues(contact, defs.primaryPosition).map(cleanPosition), ...customValues(contact, defs.secondaryPosition).map(cleanPosition), ...customValues(contact, defs.positions)]);
-    answers.position = fitPositions(ghl.codes).slice(0, MAX_POSITIONS).join(", ");
+    answers.position = fitPositions(ghl.codes).join(", ");
     unmapped.positions = ghl.unknown;
   }
   const passportsFromRecord = normalizePassports([...(profile?.passports ?? [])]);

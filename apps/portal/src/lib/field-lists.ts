@@ -49,6 +49,8 @@ const POSITION_ALIASES: Readonly<Record<string, PositionCode>> = {
   "central defender": "CB", "centre defender": "CB", "left back": "LB", "left fullback": "LB", "left full back": "LB", dm: "CDM", "defensive midfield": "CDM", "holding midfielder": "CDM",
   "center midfielder": "CM", "centre midfielder": "CM", "central midfield": "CM", am: "CAM", "attacking midfield": "CAM", "number 10": "CAM", "right wing": "RW", "left wing": "LW",
   cf: "ST", "centre forward": "ST", "center forward": "ST",
+  // Issue #453 (R2 §6.3): LF and RF are merged into LW and RW, as CF is into ST.
+  lf: "LW", "left forward": "LW", rf: "RW", "right forward": "RW",
   // Issue #360: the wing backs, as older answers spell them.
   "right wing back": "RWB", "right wingback": "RWB", "left wing back": "LWB", "left wingback": "LWB",
 };
