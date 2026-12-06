@@ -78,6 +78,16 @@ export const PREFILL_SOURCES = {
   parentName: { forms: ["closer", "legacy"], sources: [application("Parent Name", "parent_name")], transform: "registration.parentPrefill (trim, max 240)" },
   parentEmail: { forms: ["closer", "legacy"], sources: [application("Parent Email", "parent_email")], transform: "registration.parentPrefill (trim, lower case, onboarding.emailOk)" },
   parentPhone: { forms: ["closer"], sources: [application("Parent Phone Number", "parent_phone_number")], transform: "registration.parentPrefill (splitPhone, a dialling code required)" },
+  /** Issue #455 PR 3 (decision 12): one club history row from these three, only on a fresh CV (no saved answers). */
+  previousClub: { forms: ["cv"], sources: [application("Previous Club Name", "previous_club_name")], transform: "cv-prefill.cvClubRow (club, within 120)" },
+  previousCountryClub: { forms: ["cv"], sources: [application("Previous Country Club", "previous_country_club")], transform: "cv-prefill.cvClubRow (country or division, within 100)" },
+  inclusiveYears: { forms: ["cv"], sources: [application("Inclusive Years", "inclusive_years")], transform: "cv-prefill.cvClubRow (years, within 30)" },
+  languagesSpoken: { forms: ["cv"], sources: [application("Languages Spoken", "languages_spoken")], transform: "cv-prefill.splitLanguages (up to 3, within 24, level left empty)" },
+  achievements: { forms: ["cv"], sources: [application("Top 3 Football Achievements", "achievements")], transform: "cv-prefill.splitAchievements (up to 3, within 200)" },
+  /** Issue #455 PR 3 (decision 10): About me stays blank; these show under it as read-only "Your application said…" notes, never saved, never on the CV PDF. */
+  playingStyle: { forms: ["cv"], sources: [application("Playing Style", "how_would_you_describe_your_playing_style")], transform: "cv-prefill.applicationNotes" },
+  strongestQuality: { forms: ["cv"], sources: [application("Strongest Quality", "what_are_your_strongest_football_qualities")], transform: "cv-prefill.applicationNotes" },
+  rolePlayed: { forms: ["cv"], sources: [application("Role Played", "what_role_do_you_normally_perform_for_your_team")], transform: "cv-prefill.applicationNotes" },
   applicationVideo: { forms: ["footage"], sources: [application("Application Video Link", "application_video_link")], transform: "video.footageLinkProblem" },
 } as const satisfies Record<string, PrefillEntry>;
 export type PrefillSlot = keyof typeof PREFILL_SOURCES;
@@ -133,6 +143,8 @@ export function prefillLogLines(form: PrefillForm, missing: readonly PrefillSlot
   return lines;
 }
 /** The slots whose GHL values did not map to the form's lists (the `unmapped` of the closer and CV prefills; `purposes`: the closer's Next Move Purpose). */
-export const invalidSlots = (unmapped: { positions?: readonly string[]; passports?: readonly string[]; purposes?: readonly string[]; regions?: readonly string[]; parentEmail?: readonly string[]; parentPhone?: readonly string[] }): PrefillSlot[] =>
+export const invalidSlots = (unmapped: { positions?: readonly string[]; passports?: readonly string[]; purposes?: readonly string[]; regions?: readonly string[]; parentEmail?: readonly string[]; parentPhone?: readonly string[];
+  previousClub?: readonly string[]; languagesSpoken?: readonly string[]; achievements?: readonly string[] }): PrefillSlot[] =>
   ([["positions", unmapped.positions], ["passports", unmapped.passports], ["nextMovePurpose", unmapped.purposes], ["preferredRegion", unmapped.regions],
-    ["parentEmail", unmapped.parentEmail], ["parentPhone", unmapped.parentPhone]] as const).filter(([, list]) => list?.length).map(([slot]) => slot);
+    ["parentEmail", unmapped.parentEmail], ["parentPhone", unmapped.parentPhone], ["previousClub", unmapped.previousClub], ["languagesSpoken", unmapped.languagesSpoken],
+    ["achievements", unmapped.achievements]] as const).filter(([, list]) => list?.length).map(([slot]) => slot);
