@@ -2,6 +2,7 @@ import { emailOk } from "@/lib/onboarding";
 import { canOnboard } from "@/lib/hubs";
 import { GhlError, getLeadContact, getPlayerContact, searchContactsByEmail, searchContactsByPhone, searchPlayersByEmail } from "./ghl";
 import { LEAD_ID, leadPrefill, phoneQuery } from "@/lib/registration";
+import { invalidSlots, missingSources, prefillLogLines } from "@/lib/prefill-sources";
 import { playingLevelOf } from "@/lib/intake-fields";
 import { choicesFor } from "./case-studies";
 import { activeKeys } from "@/lib/line-library";
@@ -157,6 +158,10 @@ export async function handleLeadPrefill(request: Request, deps: ContactLookupDep
     // Issue #334: the contact, the Line library and the admin's country regions load together.
     const [found, lines, regions] = await Promise.all([deps.ghl().then(config => getLeadContact(config, id)), listLines(deps.database), countryRegions(deps.database)]);
     // Issue #199: a struggle whose Line library row is inactive is not prefilled. Issue #334: the call day counts in the business day; preferred countries map through the regions.
-    return found ? json({ lead: leadPrefill(found.contact, found.fields, activeKeys(lines), { today: todayIn(deps.zone || "Asia/Manila", now()), regions }) }, 200) : denied(404, "That lead is no longer in GHL.");
+    if (!found) return denied(404, "That lead is no longer in GHL.");
+    const lead = leadPrefill(found.contact, found.fields, activeKeys(lines), { today: todayIn(deps.zone || "Asia/Manila", now()), regions });
+    // Issue #455: event names and slot names only, never a value.
+    for (const line of prefillLogLines("closer", missingSources(found.fields, "closer"), invalidSlots(lead.unmapped))) console.log(line);
+    return json({ lead }, 200);
   } catch (error) { fail(error instanceof GhlError ? "ghl_lead" : "lead", 502); return denied(502, failure); }
 }

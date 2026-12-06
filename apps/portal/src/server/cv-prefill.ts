@@ -1,6 +1,7 @@
 import { buildCvPrefill, contactIntakeCv } from "@/lib/cv-prefill";
 import type { CvPrefill, CvPrefillRecord, IntakeCvFile } from "@/lib/cv-prefill";
 import type { OnboardingAnswers } from "@/lib/onboarding";
+import { invalidSlots, missingSources, prefillLogLines } from "@/lib/prefill-sources";
 import type { OwnAccount, OwnContact } from "./own-contact";
 import { planProfile } from "./unpaid-home";
 
@@ -51,6 +52,8 @@ export type CvPrefillResult = CvPrefill & { intakeCv: (IntakeCvFile & { key: str
 export async function cvPrefillFor(database: D1Database, own: ReadyContact, account: OwnAccount): Promise<CvPrefillResult> {
   const record = await onboardingRecordOf(database, account);
   const prefill = buildCvPrefill({ record, contact: own.contact, fields: own.fields });
+  // Issue #455: event names and slot names only, never a value.
+  for (const line of prefillLogLines("cv", missingSources(own.fields, "cv"), invalidSlots(prefill.unmapped))) console.log(line);
   const file = contactIntakeCv(own.contact, own.fields);
   return { ...prefill, intakeCv: file ? { ...file, key: await intakeKeyOf(own.contactId, file.url) } : null };
 }

@@ -1,0 +1,1147 @@
+[
+ {
+  "key": "contact.achievements",
+  "name": "Top 3 Football Achievements",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.additional_comments",
+  "name": "Additional Comments",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.age_group",
+  "name": "Age Group",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.age_range",
+  "name": "Age Range",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.alternative_whats_app_number",
+  "name": "Alternative WhatsApp Number",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.applicant_type",
+  "name": "Applicant Type",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.application_age_band",
+  "name": "Application Age Band",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.application_form_date_submitted",
+  "name": "Application Form Date Submitted",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.application_funding",
+  "name": "Pathway Investment",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.application_gate_id",
+  "name": "Application Gate ID",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.application_motivation",
+  "name": "Application Motivation",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.application_past_investment",
+  "name": "Application Past Investment",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.application_pathway_investment",
+  "name": "Application Pathway Investment",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.application_playing_level",
+  "name": "What level are you currently playing?",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.application_recent_investment",
+  "name": "Application Recent Investment",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.application_referral_name",
+  "name": "Application Referral Name",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.application_status",
+  "name": "Application Status",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.application_tags",
+  "name": "Application Tags",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.application_video_link",
+  "name": "Application Video Link",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.appointment_setters_note",
+  "name": "Appointment Setters Note",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.appointment_start_time",
+  "name": "Appointment start time",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.approved_cv_link",
+  "name": "Approved CV Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.assigned_closer",
+  "name": "Assigned Closer",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.assigned_editor",
+  "name": "Assigned Editor",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.available_date",
+  "name": "Available Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.book_once_ready_condition",
+  "name": "Book once ready condition",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.book_once_ready_day",
+  "name": "Book once ready day",
+  "type": "DATE_TIME"
+ },
+ {
+  "key": "contact.browser_timezone",
+  "name": "Browser Timezone",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.budget_currency_group",
+  "name": "Budget Currency Group",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.call_closer_first_name",
+  "name": "Call Closer First Name",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.call_day",
+  "name": "Call Day",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.call_question",
+  "name": "Call Question",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.call_time",
+  "name": "Call Time",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.career_bottleneck",
+  "name": "Career Bottleneck",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.career_investment_band",
+  "name": "Career Investment Band",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.closer_booking_link",
+  "name": "Closer booking link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.closer_brief",
+  "name": "Closer Brief",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.closer_meeting_notes",
+  "name": "Closer Meeting Notes",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.closers_booking_link",
+  "name": "Closers Booking Link",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.college_cost_per_year",
+  "name": "College Cost Per Year",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.college_country",
+  "name": "College Country",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.communication_and_responsiveness",
+  "name": "Communication and Responsiveness",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.completed_video_link",
+  "name": "Completed Video Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.contact_consent",
+  "name": "Contact Consent",
+  "type": "CHECKBOX"
+ },
+ {
+  "key": "contact.contract_expiry_date",
+  "name": "Contract Expiry Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.countries_already_tried",
+  "name": "Countries Already Tried",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.countries_preferred",
+  "name": "Countries Preferred",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.country_based",
+  "name": "Country Based",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.country_preferences",
+  "name": "Country Preferences",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.current_club",
+  "name": "Current Club",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.current_country_of_residence",
+  "name": "Current Country of Residence",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.current_residence",
+  "name": "Current Residence",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.cv_ai_profile_summary",
+  "name": "CV AI Profile Summary",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.cv_brief",
+  "name": "CV Brief",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.cv_editor_url",
+  "name": "CV Editor URL",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.cv_image_upload",
+  "name": "CV Image Upload",
+  "type": "FILE_UPLOAD"
+ },
+ {
+  "key": "contact.cv_link",
+  "name": "CV Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.cv_processing_status",
+  "name": "CV Processing Status",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.cv_status",
+  "name": "CV Status",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.date_editor_started",
+  "name": "Date Editor Started",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.date_editor_submitted",
+  "name": "Date Editor Submitted",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.date_enrolled_to_webinar",
+  "name": "Date Enrolled to Webinar",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.discord_username",
+  "name": "Discord Username",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.editing_quality",
+  "name": "Editing Quality",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.education",
+  "name": "Education",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.eu_passport_eligibility",
+  "name": "EU Passport Eligibility",
+  "type": "CHECKBOX"
+ },
+ {
+  "key": "contact.fathom_link",
+  "name": "Fathom Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.first_payment_date",
+  "name": "First Payment Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.footage",
+  "name": "Footage",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.full_match_link",
+  "name": "Full Match Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.futxperform_attribution",
+  "name": "FUTXPERFORM Attribution",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.fxp_last_payment_amount",
+  "name": "FXP Last Payment Amount",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.fxp_last_payment_currency",
+  "name": "FXP Last Payment Currency",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.fxp_last_payment_date",
+  "name": "FXP Last Payment Date",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.fxp_payment_intent_id",
+  "name": "FXP Payment Intent ID",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.fxp_payment_note",
+  "name": "FXP Payment Note",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.fxp_payment_option",
+  "name": "FXP Payment Option",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.fxp_payment_type",
+  "name": "FXP Payment Type",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.fxp_total_amount_paid",
+  "name": "FXP Total Amount Paid",
+  "type": "NUMERICAL"
+ },
+ {
+  "key": "contact.geo_track_investment_source",
+  "name": "Geo Track Investment Source",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.height_cm",
+  "name": "Height (cm)",
+  "type": "NUMERICAL"
+ },
+ {
+  "key": "contact.highlight_video_or_match_footage_link_optional",
+  "name": "Highlight Video or Match Footage Link (Optional)",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.highlights_video_status",
+  "name": "Highlights Video Status",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.how_soon",
+  "name": "How soon are you realistically ready to travel for opportunity?",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.how_would_a_coach_or_teammate_describe_you",
+  "name": "Coach and Team Description",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.how_would_you_describe_your_playing_style",
+  "name": "Playing Style",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.inclusive_years",
+  "name": "Inclusive Years",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.income",
+  "name": "Income",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.instagram_handle",
+  "name": "Instagram Handle",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.intake_cv_upload",
+  "name": "Intake CV Upload",
+  "type": "FILE_UPLOAD"
+ },
+ {
+  "key": "contact.investment_readiness",
+  "name": "Investment Readiness",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.investment_source",
+  "name": "Investment Source",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.ip_based_country",
+  "name": "IP Based Country",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.is_there_anything_else_that_should_be_highlighted",
+  "name": "Possible Highlights",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.languages_spoken",
+  "name": "Languages Spoken",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.last_checkin_date",
+  "name": "Last Check-in Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.last_contacted_date",
+  "name": "last contacted date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.latest_opportunity_club",
+  "name": "Latest Opportunity Club",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.latest_opportunity_country",
+  "name": "Latest Opportunity Country",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.latest_opportunity_date",
+  "name": "Latest Opportunity Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.latest_opportunity_type",
+  "name": "Latest Opportunity Type",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.level",
+  "name": "Level",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.list_of_passports",
+  "name": "List of Passports",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.main_barrier",
+  "name": "Main Barrier",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.main_currency",
+  "name": "Main Currency",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.match",
+  "name": "Match",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.meeting_attendance",
+  "name": "Meeting Attendance",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.meeting_location",
+  "name": "Meeting location",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.next_checkin_date",
+  "name": "Next Check-in Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.next_move_purpose",
+  "name": "Next Move Purpose",
+  "type": "RADIO"
+ },
+ {
+  "key": "contact.next_steps",
+  "name": "Next Steps",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.opportunity_count",
+  "name": "Opportunity Count",
+  "type": "NUMERICAL"
+ },
+ {
+  "key": "contact.opportunity_log",
+  "name": "Opportunity Log",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.original_entered_phone",
+  "name": "Original Entered Phone",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.original_player_email",
+  "name": "original player email",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.overall_satisfaction",
+  "name": "Overall satisfaction",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.parent_country_of_residence",
+  "name": "Parent Country of Residence",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.parent_email",
+  "name": "Parent Email",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.parent_fxp_info",
+  "name": "Parent FXP info",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.parent_involvement",
+  "name": "Parent Involvement",
+  "type": "CHECKBOX"
+ },
+ {
+  "key": "contact.parent_name",
+  "name": "Parent Name",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.parent_phone_number",
+  "name": "Parent Phone Number",
+  "type": "PHONE"
+ },
+ {
+  "key": "contact.partner_access",
+  "name": "Partner Access",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.partner_brief",
+  "name": "Partner Brief",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.passport",
+  "name": "Passport",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.passport_countries",
+  "name": "Passport Countries",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.passport_region",
+  "name": "Passport Region",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.passports_held",
+  "name": "Passports Held",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.pathway_result",
+  "name": "Pathway Result",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.payment_plan",
+  "name": "Payment Plan",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.payment_sent",
+  "name": "Payment Amount Sent",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.payment_status",
+  "name": "Payment Status",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.payment_track_date",
+  "name": "Payment Track Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.place_of_birth",
+  "name": "Place of Birth",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.player_age",
+  "name": "Player Age",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.player_availability",
+  "name": "Player Availability",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.player_temp_fname",
+  "name": "player temp fname",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.player_temp_lname",
+  "name": "player temp lname",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.player_temp_phone",
+  "name": "player temp phone",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.playing_level_information",
+  "name": "Playing Level Information",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.playing_style_notes",
+  "name": "Playing Style Notes",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.portal_access_enabled",
+  "name": "Portal Access Enabled",
+  "type": "CHECKBOX"
+ },
+ {
+  "key": "contact.portal_role",
+  "name": "Portal Role",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.positions",
+  "name": "Position/s",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.pre_call_code_word",
+  "name": "Pre Call Code Word",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.precall_question",
+  "name": "Precall Question",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.preferred_foot",
+  "name": "Preferred Foot",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.preferred_region",
+  "name": "Preferred Region",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.previous_club_name",
+  "name": "Previous Club Name",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.previous_country_club",
+  "name": "Previous Country Club",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.primary_position",
+  "name": "Primary Position",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.product_name",
+  "name": "Product Name",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.proficiency",
+  "name": "Proficiency",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.program_access",
+  "name": "Program Access",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.program_end_date",
+  "name": "Program End Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.program_extension_end_date",
+  "name": "Program Extension End Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.program_start_date",
+  "name": "Program Start Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.program_status",
+  "name": "Program Status",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.purchase_date",
+  "name": "Purchase Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.reference",
+  "name": "Reference",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.relationship",
+  "name": "Relationship",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.review_contact_id",
+  "name": "Review Contact ID",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.reviewer_decision",
+  "name": "Reviewer Decision",
+  "type": "RADIO"
+ },
+ {
+  "key": "contact.revision_completed_link",
+  "name": "Revision Completed Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.revision_notes",
+  "name": "Revision Notes",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.revisions_resource_link",
+  "name": "Revisions Resource Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.revisions_review_link",
+  "name": "Revisions Review Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.route_destination",
+  "name": "Route Destination",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.second_payment_date",
+  "name": "Second Payment Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.secondary_position",
+  "name": "Secondary Position",
+  "type": "MULTIPLE_OPTIONS"
+ },
+ {
+  "key": "contact.selected_webinar_schedule",
+  "name": "Selected Webinar Schedule",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.setter_call_attempts",
+  "name": "Setter call attempts",
+  "type": "NUMERICAL"
+ },
+ {
+  "key": "contact.setter_outcome_reason",
+  "name": "Setter outcome reason",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.shortlist_status",
+  "name": "Shortlist Status",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.social_media_handles",
+  "name": "Social Media Handles",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.split_payment_commitment",
+  "name": "Split Payment Commitment",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.split_payment_promisory_date",
+  "name": "Split Payment Promissory Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.sponsor_contact",
+  "name": "Sponsor Contact",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.sponsor_name",
+  "name": "Sponsor Name",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.story_picked",
+  "name": "Story Picked",
+  "type": "RADIO"
+ },
+ {
+  "key": "contact.student_payment_source",
+  "name": "Student Payment Source",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.submission_status",
+  "name": "Submission Status",
+  "type": "RADIO"
+ },
+ {
+  "key": "contact.target",
+  "name": "Target",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.target_level",
+  "name": "Target Level",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.third_payment_date",
+  "name": "Third Payment Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.time_submitted",
+  "name": "Time Submitted",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.timeline",
+  "name": "Timeline",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.timeline_sort_reason",
+  "name": "Timeline Sort Reason",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.timezone_webinar",
+  "name": "Timezone Picked",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.timing_track_answer",
+  "name": "Timing Track Answer",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.timing_track_date",
+  "name": "Timing Track Date",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.total_amount_paid",
+  "name": "Total Amount Paid",
+  "type": "MONETORY"
+ },
+ {
+  "key": "contact.total_football_investment",
+  "name": "Total Football Investment",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.transfer_available",
+  "name": "Transfer Available",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.transfer_delay_reason",
+  "name": "Transfer Delay Reason",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.transfer_timeline",
+  "name": "Transfer Timeline",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.transfermarkt_link",
+  "name": "Transfermarkt Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.turnaround_time",
+  "name": "Turnaround Time",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.typed_commitment_confirmation",
+  "name": "Typed Commitment Confirmation",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.utm_campaign",
+  "name": "UTM Campaign",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.utm_content",
+  "name": "UTM Content",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.utm_date_added",
+  "name": "UTM Date Added",
+  "type": "DATE"
+ },
+ {
+  "key": "contact.utm_medium",
+  "name": "UTM Medium",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.utm_source",
+  "name": "UTM Source",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.utm_term",
+  "name": "UTM Term",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.value_for_price",
+  "name": "Value for Price",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.video_highlight",
+  "name": "Video Highlight",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.video_link",
+  "name": "Video Link",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.video_resource_link",
+  "name": "Video Resource Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.video_review_link",
+  "name": "Video Review Link",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.video_status",
+  "name": "Video Status",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.visa_status",
+  "name": "Visa Status",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.visas_held",
+  "name": "Visas Held",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.webinar_attendance",
+  "name": "Webinar Attendance",
+  "type": "CHECKBOX"
+ },
+ {
+  "key": "contact.webinar_budget",
+  "name": "Webinar Budget",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.webinar_comment",
+  "name": "Webinar Comment",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.webinar_evaluation",
+  "name": "Webinar Evaluation",
+  "type": "CHECKBOX"
+ },
+ {
+  "key": "contact.webinar_investment_band",
+  "name": "Webinar Investment Band",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.webinar_meeting_link",
+  "name": "Webinar Meeting Link",
+  "type": "LARGE_TEXT"
+ },
+ {
+  "key": "contact.webinar_requirements",
+  "name": "Webinar Requirements",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.weight_kg",
+  "name": "Weight (kg)",
+  "type": "NUMERICAL"
+ },
+ {
+  "key": "contact.what_are_your_strongest_football_qualities",
+  "name": "Strongest Quality",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.what_role_do_you_normally_perform_for_your_team",
+  "name": "Role Played",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.whats_app_24_hour_commitment",
+  "name": "WhatsApp 24-Hour Commitment",
+  "type": "CHECKBOX"
+ },
+ {
+  "key": "contact.whats_app_confirmation",
+  "name": "WhatsApp Confirmation",
+  "type": "SINGLE_OPTIONS"
+ },
+ {
+  "key": "contact.whatsapp_country_code_base",
+  "name": "WhatsApp Country Code Base",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.whatsapp_gate_status",
+  "name": "whatsapp_gate_status",
+  "type": "TEXT"
+ },
+ {
+  "key": "contact.whatsapp_number",
+  "name": "WhatsApp Number",
+  "type": "PHONE"
+ },
+ {
+  "key": "contact.youtube_link",
+  "name": "Youtube Link",
+  "type": "TEXT"
+ }
+]

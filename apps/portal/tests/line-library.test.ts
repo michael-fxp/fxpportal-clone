@@ -3,8 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { activeKeys, letterLines, orderedLines, struggleOptions } from "../src/lib/line-library";
-import { goalsOfRow } from "../src/lib/player-goals";
-import { leadPrefill } from "../src/lib/registration";
+import { goalPrefill, goalsOfRow } from "../src/lib/player-goals";
 import { STRUGGLES } from "../src/lib/struggles";
 import { lineLibraryRoute, lineRoute, listLines } from "../src/server/line-library";
 import { openPortalDb } from "./portal-db";
@@ -94,9 +93,8 @@ test("inactive rows hidden from the form: not offered or prefilled; a saved reco
     assert.ok(!activeKeys(lines).includes("passport_limits") && !activeKeys(lines).includes("age"));
     assert.deepEqual(struggleOptions(lines, ["other"]).map(option => option.value).at(-1), "other", "Other listed only for an old plan that has it");
 
-    // GHL prefill: the inactive label is recognised but not filled.
-    const fields = [{ id: "f-str", fieldKey: "contact.struggles", name: "Struggles", dataType: "TEXT" }];
-    assert.equal(leadPrefill({ id: "lead-1", customFields: [{ id: "f-str", value: "Passport limits; No network" }] }, fields, activeKeys(lines)).goals.struggles, "no_network");
+    // GHL prefill: the inactive label is recognised but not filled (the transform; #455: the location has no Struggles field, so the lead prefill passes none).
+    assert.equal(goalPrefill({ struggles: "Passport limits; No network", legacyGoal: "" }, activeKeys(lines)).struggles, "no_network");
 
     // A saved record with the now-inactive struggle: read back, shown, and still listed (ticked) when the plan's form is reopened.
     const saved = goalsOfRow({ move_key: "step_up", move_other: null, purposes_json: '["get_seen"]', purpose_other: null, regions_json: '["central_europe"]', struggles_json: '["passport_limits","bad_experience"]', struggle_other: null });

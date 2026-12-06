@@ -132,19 +132,11 @@ export function goalsView(goals: PlayerGoals): GoalsView {
 
 /* ---------- GHL prefill (read only; no GHL writes) ---------- */
 
-/**
- * The GHL contact fields each value prefills from, matched by field name (best first). REYNOLD (16.1) names the final fields: change the names here. The old goal fields only
- * fill the move as "Other" with their words, when the lead has no "Goal Move".
+/*
+ * Issue #455: the GHL names the goals prefill from live in `prefill-sources.ts` (Application Motivation, Next Move Purpose, Countries Preferred and Country Preferences).
+ * Goal Move, Goal Purpose, Target Regions and Struggles are not fields of the location (`REMOVED_READS`), so the lead prefill no longer passes them; `goalPrefill` still takes
+ * them, so a later source can feed them.
  */
-export const GOAL_GHL_FIELDS = {
-  goalMove: ["Goal Move", "Player Goal Move", "Goal Part 1", "Goal (the move)"],
-  goalPurpose: ["Goal Purpose", "Player Goal Purpose", "Goal Part 2", "Goal (what it's for)"],
-  targetRegions: ["Target Regions", "Player Target Regions", "Target Region"],
-  struggles: ["Struggles", "Player Struggles", "Struggle"],
-  legacyGoal: ["Goal", "Player Goal", "Application Motivation", "Main Goal"],
-  /** Issue #334: the pre-call form's "Next Move Purpose" (`contact.next_move_purpose`), read only when "Goal Purpose" names none. */
-  nextMovePurpose: ["Next Move Purpose"],
-} as const;
 
 const normalized = (text: string) => text.replace(/\s+/g, " ").trim();
 const letter = (char: string | undefined) => !!char && /[a-z0-9]/i.test(char);
@@ -203,7 +195,15 @@ export function preferredRegions(value: unknown, mapping: RegionMapping = region
   const countries = normalizePassports(value).codes.map(code => mapping(code)).filter((region): region is Region => !!region);
   return [...new Set([...named, ...countries])];
 }
-export function goalPrefill(values: { goalMove: unknown; goalPurpose: unknown; targetRegions: unknown; struggles: unknown; legacyGoal: unknown; nextMovePurpose?: unknown; countriesPreferred?: unknown },
+/**
+ * Issue #455: the Next Move Purpose answer as GHL has it (whitespace collapsed, within 200 characters) when it names no "What it's for" option, else nothing. The form shows it
+ * as a hint to pick from the list; it is never filled or saved.
+ */
+export function unmatchedPurpose(value: unknown): string[] {
+  const raw = normalized(Array.isArray(value) ? value.map(String).join(", ") : value !== null && typeof value === "object" ? "" : String(value ?? "")).slice(0, OTHER_MAX);
+  return raw && !matchOptions(value, GOAL_PURPOSES).keys.length ? [raw] : [];
+}
+export function goalPrefill(values: { goalMove?: unknown; goalPurpose?: unknown; targetRegions?: unknown; struggles?: unknown; legacyGoal: unknown; nextMovePurpose?: unknown; countriesPreferred?: unknown },
   activeStruggles?: readonly string[], mapping?: RegionMapping): GoalPrefill {
   const out = emptyGoalAnswers();
   const move = matchOptions(values.goalMove, GOAL_MOVES), legacy = normalized(Array.isArray(values.legacyGoal) ? values.legacyGoal.map(String).join(", ") : String(values.legacyGoal ?? "")).slice(0, OTHER_MAX);

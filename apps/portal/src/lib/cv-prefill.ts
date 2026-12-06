@@ -1,12 +1,13 @@
 import { emptyCvAnswers, isRealDate } from "./cv-answers";
 import type { CvAnswers } from "./cv-answers";
 import { cvPassportText, readFoot, readHeight } from "./cv-import";
-import { FIELD_LABELS, customValue, customValues, isFreeAgent, matchLabels, toList } from "./players";
+import { customValue, customValues, isFreeAgent, matchLabels, toList } from "./players";
 import type { GhlContact, GhlField } from "./players";
 import { MAX_POSITIONS, fitPositions, normalizePassports, normalizePositions } from "./field-lists";
 import { whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
-import { PASSPORT_COUNTRIES_FIELD_ID } from "./registration";
+import { fieldsFor, ghlSources } from "./prefill-sources";
+import type { PrefillSlot } from "./prefill-sources";
 
 /**
  * Issue #334 (PR B, PRD section 2 and R2 §6.3): the CV form's prefill, as one pure builder. The server reads the sources (no extra GHL call: the contact `resolveOwnContact`
@@ -23,15 +24,13 @@ export type CvUnmapped = { positions: string[]; passports: string[] };
 export type IntakeCvFile = { fileName: string; url: string };
 export type CvPrefill = { answers: CvAnswers; unmapped: CvUnmapped };
 
-/** The GHL fields the CV reads by name (the location's own labels; `matchLabels` also reads the field key, so `contact.current_club` matches "Current Club"). */
-const CV_LABELS = {
-  primary: FIELD_LABELS.primaryPosition, secondary: FIELD_LABELS.secondaryPosition, positions: ["Positions", "Playing Positions", "Position"],
-  passports: ["Passport", ...FIELD_LABELS.passportCountry], currentClub: FIELD_LABELS.currentClub,
-  height: ["Height (cm)", "Height"], weight: ["Weight (kg)", "Weight"], foot: ["Preferred Foot", "Strong Foot"],
-} as const;
+/** Issue #455: the GHL fields the CV reads, from the one table (`prefill-sources.ts`): passports in the same order as the closer form. */
+const CV_SLOTS = ["primaryPosition", "secondaryPosition", "positions", "passports", "currentClub", "height", "weight", "foot"] as const satisfies readonly PrefillSlot[];
+/** A slot read by field key first, then by name (the pre-call page's CV upload and the Application's video link). */
+const keySpec = (slot: "intakeCv" | "applicationVideo") => ({ key: ghlSources(slot)[0].key, label: ghlSources(slot)[0].name });
 /** The pre-call page's CV upload and the Application's video link, by field key first, then by label. */
-export const INTAKE_CV_FIELD = { key: "contact.intake_cv_upload", label: "Intake CV Upload" } as const;
-export const APPLICATION_VIDEO_FIELD = { key: "contact.application_video_link", label: "Application Video Link" } as const;
+export const INTAKE_CV_FIELD = keySpec("intakeCv");
+export const APPLICATION_VIDEO_FIELD = keySpec("applicationVideo");
 
 const text = (value: unknown) => (Array.isArray(value) ? value.map(String).join(", ") : value !== null && typeof value === "object" ? "" : String(value ?? "")).trim();
 /** A field by its key, else the fields of that label (`matchLabels`). */
@@ -39,8 +38,6 @@ function keyed(fields: readonly GhlField[], spec: { key: string; label: string }
   const exact = fields.filter(field => field.fieldKey === spec.key);
   return exact.length ? exact : matchLabels(fields, { wanted: [spec.label] }).wanted;
 }
-/** A field by its confirmed GHL ID first, then the fields its labels match (each once). */
-const idFirst = (id: string, defs: readonly GhlField[]): GhlField[] => [{ id }, ...defs.filter(def => def.id !== id)];
 
 /** Weight as "<kg> kg" for a bare number from 40 to 130; any other answer as typed, trimmed, within 20 characters. */
 export function cvWeight(value: unknown): string {
@@ -59,14 +56,14 @@ function ghlBirthDate(value: GhlContact["dateOfBirth"]): string {
 /** "Free agent", "N/A" or "None" typed as the club: an answer, so an older PDF's club never replaces it (`isFreeAgent` is also true for a blank). */
 export const isExplicitFreeAgent = (club: string) => Boolean(club.trim()) && isFreeAgent(club);
 /** The contact's Current Club answer as typed ("" when blank). */
-export const ghlCurrentClub = (contact: GhlContact, fields: readonly GhlField[]) => text(customValue(contact, matchLabels(fields, { club: CV_LABELS.currentClub }).club));
+export const ghlCurrentClub = (contact: GhlContact, fields: readonly GhlField[]) => text(customValue(contact, fieldsFor(fields, ["currentClub"]).currentClub));
 
 /**
  * The prefilled answers and the GHL values that did not map. Name, email and phone come from the registration answers only (never the payer); date of birth, positions and
  * passports from the plan's lead profile; each falls back to the GHL contact when the record gives nothing valid. Positions and passports from the record skip GHL entirely.
  */
 export function buildCvPrefill({ record, contact, fields }: CvPrefillSource): CvPrefill {
-  const answers = emptyCvAnswers(), unmapped: CvUnmapped = { positions: [], passports: [] }, defs = matchLabels(fields, CV_LABELS);
+  const answers = emptyCvAnswers(), unmapped: CvUnmapped = { positions: [], passports: [] }, defs = fieldsFor(fields, CV_SLOTS);
   const registration = record?.answers ? withDefaults(record.answers) : null, profile = record?.profile ?? null;
   const recordName = registration ? `${registration.firstName ?? ""} ${registration.lastName ?? ""}`.trim() : "";
   answers.name = (recordName || `${contact.firstName ?? ""} ${contact.lastName ?? ""}`.trim() || (contact.contactName ?? "").trim()).slice(0, 120);
@@ -79,14 +76,14 @@ export function buildCvPrefill({ record, contact, fields }: CvPrefillSource): Cv
   const fromRecord = normalizePositions([...(profile?.positions ?? [])]);
   if (fromRecord.codes.length) answers.position = fitPositions(fromRecord.codes).slice(0, MAX_POSITIONS).join(", ");
   else {
-    const ghl = normalizePositions([...customValues(contact, defs.primary).map(cleanPosition), ...customValues(contact, defs.secondary).map(cleanPosition), ...customValues(contact, defs.positions)]);
+    const ghl = normalizePositions([...customValues(contact, defs.primaryPosition).map(cleanPosition), ...customValues(contact, defs.secondaryPosition).map(cleanPosition), ...customValues(contact, defs.positions)]);
     answers.position = fitPositions(ghl.codes).slice(0, MAX_POSITIONS).join(", ");
     unmapped.positions = ghl.unknown;
   }
   const passportsFromRecord = normalizePassports([...(profile?.passports ?? [])]);
   if (passportsFromRecord.codes.length) answers.personal.passport = cvPassportText(passportsFromRecord.codes);
   else {
-    const ghl = normalizePassports(customValues(contact, idFirst(PASSPORT_COUNTRIES_FIELD_ID, defs.passports)));
+    const ghl = normalizePassports(customValues(contact, defs.passports));
     answers.personal.passport = cvPassportText(ghl.codes);
     unmapped.passports = ghl.unknown;
   }

@@ -1,14 +1,15 @@
 import { phoneCountries } from "@fxp/design-system/phone";
 import { COUNTRY_ZONES } from "./country-zones";
 import { isEuPassportCountry, parsePassportCountries } from "./passport-region";
-import { customValue, customValues, matchLabels, FIELD_LABELS, PLAYING_LEVEL_FIELD_ID } from "./players";
+import { customValue, customValues } from "./players";
 import { LEVEL_TIERS, tierOf } from "./levels";
 import { MAX_PASSPORTS, fitPositions, normalizePassport, normalizePassports, normalizePositions } from "./field-lists";
 import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
 import { settlementCurrency } from "./payment-plan";
 import { RECEIVABLE_CURRENCIES } from "./fx";
-import { GOAL_GHL_FIELDS, goalPrefill } from "./player-goals";
+import { goalPrefill, unmatchedPurpose } from "./player-goals";
+import { PASSPORT_COUNTRIES_FIELD_ID, RESIDENCE_FIELD_ID, fieldsFor, slotsOf } from "./prefill-sources";
 import type { GoalPrefill } from "./player-goals";
 import type { RegionMapping } from "./regions";
 
@@ -135,24 +136,15 @@ export type LeadPrefill = {
    * Issue #277: `positions` holds the position codes ("ST, RW") and `passports` the ISO codes ("IT, US") the lead's GHL answers map to; the answers that do not map are
    * listed here, as GHL has them, for the closer to fix with the player (shown as a warning under the picker).
    */
-  unmapped: { positions: string[]; passports: string[] };
+  unmapped: { positions: string[]; passports: string[]; purposes?: string[] };
   /**
    * Issue #334 (PRD section 3): the pre-call answers. `strategyCallOn` is the call day when it is a real date, today or earlier (else ""); `countriesTried` fills the letter field;
    * `callQuestion` is shown to the closer only (never stored, never on the letter); `storyPicked` preselects the case study of that name. Optional, so an older response still reads.
    */
   strategyCallOn?: string; countriesTried?: string; callQuestion?: string; storyPicked?: string;
 };
-/** Issue #334: the GHL fields read by ID before any label (the Application's playing level, its passport countries and the country of residence). */
-export const PASSPORT_COUNTRIES_FIELD_ID = "QP5lJfuYXgq35z3dVK4a", RESIDENCE_FIELD_ID = "S9fh7lrzRjSccpj0lcie";
-const LEAD_LABELS = {
-  nationality: ["Nationality", "Citizenship"], passports: FIELD_LABELS.passportCountry, primary: FIELD_LABELS.primaryPosition, secondary: FIELD_LABELS.secondaryPosition,
-  positions: ["Positions", "Playing Positions", "Position"], level: ["Application Playing Level", "Current Level", "Playing Level"], ...GOAL_GHL_FIELDS,
-  // Issue #334: the Application's country of residence and preferred countries, and the pre-call page's answers (PRD section 3).
-  residence: ["Current Country of Residence", "Country of Residence"], preferredCountries: FIELD_LABELS.preferredCountries,
-  callDay: ["Call Day"], playingInfo: ["Playing Level Information"], countriesTried: ["Countries Already Tried", "Countries Tried"], callQuestion: ["Call Question"], storyPicked: ["Story Picked"],
-} as const;
-/** Issue #334: a field by its confirmed GHL ID first, then the fields its labels match (each once), so a legacy field of the same name never outranks it. */
-const idFirst = (id: string, defs: readonly GhlField[]): GhlField[] => [{ id }, ...defs.filter(def => def.id !== id)];
+/** Issue #334: the GHL fields read by ID before any name. Issue #455: they live in `prefill-sources.ts` with every other source; exported here as before. */
+export { PASSPORT_COUNTRIES_FIELD_ID, RESIDENCE_FIELD_ID };
 const text = (value: unknown) => (Array.isArray(value) ? value.map(String).join(", ") : String(value ?? "")).trim();
 /** Issue #334: free text from the pre-call page, whitespace collapsed, within `max` characters (0: in full). */
 const oneLine = (value: unknown, max = 0) => { const line = text(value).replace(/\s+/g, " "); return max ? line.slice(0, max) : line; };
@@ -165,6 +157,16 @@ export function splitPhone(phone: string): { phoneCountry: string; whatsappNatio
   if (!match) return { phoneCountry: "", whatsappNational: e164.slice(1) };
   // A shared dialling code (+1, +44, +7…) reads as its main country; the closer changes it when needed.
   return { phoneCountry: SHARED_CODE_COUNTRY[match.code] ?? match.iso, whatsappNational: e164.slice(match.code.length) };
+}
+/**
+ * Issue #455 (open question 4): the WhatsApp number from WhatsApp Number (a PHONE field) before the standard phone. A WhatsApp Number without a known dialling code gives way to
+ * a standard phone that has one; with nothing else it is still used as typed.
+ */
+export function leadWhatsapp(whatsappNumber: string, standardPhone: string): { phoneCountry: string; whatsappNational: string } {
+  const fromWhatsapp = splitPhone(whatsappNumber), fromPhone = splitPhone(standardPhone);
+  if (fromWhatsapp.phoneCountry) return fromWhatsapp;
+  if (fromPhone.whatsappNational) return fromPhone;
+  return fromWhatsapp;
 }
 /** A GHL date of birth (ISO text or epoch ms) as YYYY-MM-DD, else "". */
 export function birthDate(value: unknown): string {
@@ -210,25 +212,28 @@ export function callDayDate(value: unknown, today: string): string {
  * Issue #334: `options.today` (the business day) checks the call day; `options.regions` maps the preferred countries to regions (the admin's overrides, else `regionOf`).
  */
 export function leadPrefill(contact: GhlContact & { country?: string }, fields: readonly GhlField[], activeStruggles?: readonly string[], options: { today?: string; regions?: RegionMapping } = {}): LeadPrefill {
-  const defs = matchLabels(fields, LEAD_LABELS);
+  // Issue #455: every GHL name comes from the one table (`prefill-sources.ts`), by ID first where #334 confirmed one.
+  const defs = fieldsFor(fields, slotsOf("closer"));
   // Issue #277: known answers become list values; the rest are returned as unmapped, never typed into the form.
-  const mapped = normalizePositions([...customValues(contact, defs.primary), ...customValues(contact, defs.secondary), ...customValues(contact, defs.positions)]);
-  const passports = normalizePassports(customValues(contact, idFirst(PASSPORT_COUNTRIES_FIELD_ID, defs.passports)));
-  const level = text(customValue(contact, idFirst(PLAYING_LEVEL_FIELD_ID, defs.level))).slice(0, 200);
-  const goals = goalPrefill({ goalMove: customValue(contact, defs.goalMove), goalPurpose: customValue(contact, defs.goalPurpose), targetRegions: customValue(contact, defs.targetRegions),
-    struggles: customValue(contact, defs.struggles), legacyGoal: customValue(contact, defs.legacyGoal), nextMovePurpose: customValue(contact, defs.nextMovePurpose),
+  const mapped = normalizePositions([...customValues(contact, defs.primaryPosition), ...customValues(contact, defs.secondaryPosition), ...customValues(contact, defs.positions)]);
+  const passports = normalizePassports(customValues(contact, defs.passports));
+  const level = text(customValue(contact, defs.level)).slice(0, 200);
+  // Issue #455: Goal Move, Goal Purpose, Target Regions and Struggles are not GHL fields (`REMOVED_READS`); the move, purposes and regions come from their real sources.
+  const goals = goalPrefill({ legacyGoal: customValue(contact, defs.legacyGoal), nextMovePurpose: customValue(contact, defs.nextMovePurpose),
     countriesPreferred: customValues(contact, defs.preferredCountries) }, activeStruggles, options.regions);
-  const tier = tierOf(level), phone = splitPhone(contact.phone ?? "");
+  const tier = tierOf(level), phone = leadWhatsapp(text(customValue(contact, defs.whatsapp)), contact.phone ?? "");
   // Issue #334 (3.2, decision 2): the pre-call playing history fills the level detail in full; the closer shortens it to 200 before sending.
   const history = oneLine(customValue(contact, defs.playingInfo), PREFILL_TEXT_MAX);
   return {
     id: contact.id, firstName: (contact.firstName ?? "").trim(), lastName: (contact.lastName ?? "").trim(), email: (contact.email ?? "").trim().toLowerCase(), ...phone,
     // Issue #334: the residence answer when the contact's own country is blank or cannot be read.
-    country: countryCode(contact.country ?? "") || countryCode(text(customValue(contact, idFirst(RESIDENCE_FIELD_ID, defs.residence)))),
-    nationality: text(customValue(contact, defs.nationality)).slice(0, 80),
+    country: countryCode(contact.country ?? "") || countryCode(text(customValue(contact, defs.country))),
+    // Issue #455: the location has no Nationality or Citizenship field, so nothing fills it; the closer types it.
+    nationality: "",
     passports: passports.codes.slice(0, MAX_PASSPORTS).join(", "), positions: fitPositions(mapped.codes).join(", "),
     level: tier, levelDetail: history || (tier || !level ? "" : level), dateOfBirth: birthDate(contact.dateOfBirth), goals,
-    unmapped: { positions: mapped.unknown, passports: passports.unknown },
+    // Issue #455: a Next Move Purpose that names no option fills nothing; its raw text comes back only as a hint (never in a patch, never saved).
+    unmapped: { positions: mapped.unknown, passports: passports.unknown, purposes: unmatchedPurpose(customValue(contact, defs.nextMovePurpose)) },
     strategyCallOn: options.today ? callDayDate(customValue(contact, defs.callDay), options.today) : "",
     countriesTried: oneLine(customValue(contact, defs.countriesTried), PREFILL_TEXT_MAX),
     callQuestion: oneLine(customValue(contact, defs.callQuestion), CALL_QUESTION_MAX), storyPicked: oneLine(customValue(contact, defs.storyPicked), 200),

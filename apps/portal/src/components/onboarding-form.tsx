@@ -68,7 +68,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   // shown to the closer only (the call question) or used for the case study (the player's story).
   const [lead] = useState(() => new LeadSession());
   const [filled, setFilled] = useState<ReadonlySet<string>>(() => new Set());
-  const [leadExtras, setLeadExtras] = useState<{ callQuestion: string; storyPicked: string }>({ callQuestion: "", storyPicked: "" });
+  const [leadExtras, setLeadExtras] = useState<{ callQuestion: string; storyPicked: string; purposes: string[] }>({ callQuestion: "", storyPicked: "", purposes: [] });
   const today = businessToday ?? localIsoDate();
 
   // Restore a saved draft once, after the first render so server and browser markup match.
@@ -185,7 +185,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     setAnswers(current => leadAnswers(current, source, lead));
     setSetup(current => leadSetup(current, source, lead, { nowMs, today }));
     setFilled(new Set(keys));
-    setLeadExtras({ callQuestion: prefill?.callQuestion ?? "", storyPicked: prefill?.storyPicked ?? "" });
+    setLeadExtras({ callQuestion: prefill?.callQuestion ?? "", storyPicked: prefill?.storyPicked ?? "", purposes: prefill?.unmapped?.purposes ?? [] });
     lead.finish(turn);
     return { filled: !!prefill, unmapped: { positions: prefill?.unmapped?.positions ?? [], passports: prefill?.unmapped?.passports ?? [] } };
   }
@@ -194,7 +194,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
   function resetLead(leadContactId: string) {
     setAnswers(resetLeadAnswers);
     setSetup(current => resetLeadSetup(current, today, leadContactId));
-    setFilled(new Set()); setLeadExtras({ callQuestion: "", storyPicked: "" });
+    setFilled(new Set()); setLeadExtras({ callQuestion: "", storyPicked: "", purposes: [] });
     clearErrors([...Object.keys(LEAD_RESET_PATCH.answers), ...Object.keys(LEAD_RESET_PATCH.setup), "strategyCallOn", "leadContactId"]);
   }
 
@@ -311,7 +311,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
     setFormLink("");
     setDraftStatus("");
     setFilled(new Set());
-    setLeadExtras({ callQuestion: "", storyPicked: "" });
+    setLeadExtras({ callQuestion: "", storyPicked: "", purposes: [] });
     setTyping(null);
     setResetKey(value => value + 1);
     if (!replaces) {
@@ -346,7 +346,7 @@ export function OnboardingForm({ initial, replaces, detailBase = "/closers", new
         {newFlow && <PaymentSetupSection {...toggle("payment")} setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())} />}
         {newFlow && <PathwaySetupSection {...toggle("pathway")} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} />}
         {newFlow && <LetterSetupSection key={`letter-${resetKey}`} {...toggle("letter")} setup={setup} errors={errors} onChange={changeSetup} onDerived={deriveSetup} today={today} lines={lines} filled={filled}
-          callQuestion={leadExtras.callQuestion} storyPicked={leadExtras.storyPicked} />}
+          callQuestion={leadExtras.callQuestion} storyPicked={leadExtras.storyPicked} unrecognisedPurposes={leadExtras.purposes} />}
         <FormSection id="payment" card {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActionStack, Alert, Button, Checkbox, CheckboxGroup, DatePicker, Dropdown, FormField, FormGroup, FormSection, Input, SelectionDropdown, TextareaField, ToneChip } from "@fxp/design-system";
+import { ActionStack, Alert, Button, Checkbox, CheckboxGroup, DatePicker, Dropdown, FormField, FormGroup, FormSection, Input, ListPicker, TextareaField, ToneChip } from "@fxp/design-system";
 import type { SectionToggle } from "./registration-player-section";
 import { DEFAULT_PATHWAY, LETTER_ANSWER_LIMITS, LETTER_LIMITS, NO_CASE_STUDY, ROUTES, storyPreselect, zoneOptions } from "@/lib/letter-fields";
 import { COUNTRIES } from "@/lib/payment-plan";
@@ -27,11 +27,12 @@ export function countHelp(value: string, max: number, help = ""): string {
   return [count > max ? `${line} Shorten it to ${max} or fewer before you save.` : help, count > max ? "" : line].filter(Boolean).join(" ");
 }
 
-export function LetterSetupSection({ setup, errors, onChange, onDerived, today, lines, filled, callQuestion = "", storyPicked = "", open, onOpenChange }: SectionToggle & {
+export function LetterSetupSection({ setup, errors, onChange, onDerived, today, lines, filled, callQuestion = "", storyPicked = "", unrecognisedPurposes = [], open, onOpenChange }: SectionToggle & {
   setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; today: string;
   /** Issue #199: the Line library rows (the struggle picker offers the active ones). Without them, every struggle of `lib/struggles.ts`. */ lines?: readonly StruggleLine[];
   /** Issue #334: the form's path for values it works out (route, target country, pathway, letter opening, case study). Defaults to `onChange`. */ onDerived?: DeriveSetup;
   /** Issue #334 (R2 §2.1): the fields filled from the lead, tagged "from application" until the closer changes them. */ filled?: ReadonlySet<string>;
+  /** Issue #455: the lead's Next Move Purpose when it names no option, shown under "What it's for" to pick from the list; never filled or saved. */ unrecognisedPurposes?: readonly string[];
   /** Issue #334 (3.4): the player's pre-call question, shown read only; never stored. */ callQuestion?: string;
   /** Issue #334 (3.5): the player's pre-call story; it preselects the case study of that name. */ storyPicked?: string;
 }) {
@@ -119,7 +120,7 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
           <Input name="countriesTried" value={setup.countriesTried} placeholder="Optional" onChange={event => onChange({ countriesTried: event.target.value })} />
         </FormField>
       </div>
-      <GoalFields part="goal" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} />
+      <GoalFields part="goal" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} unrecognisedPurposes={unrecognisedPurposes} />
       {/* Issue #334 (3.4): the player's question is read only and never stored; only the closer's answer prints, under "Your question from the call". */}
       {callQuestion && <Alert tone="info" title="The player asked">{callQuestion}</Alert>}
       <FormField label="Your answer to the player's question" error={err("callAnswer")} wide
@@ -174,7 +175,7 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
  * words" shows a required line under its field. Issue #243: the pack's 8 regions and 7 struggles, both as tick boxes; "Other" shows only on an old plan that has it.
  * The struggles are for FXP only: the player never sees them.
  */
-function GoalFields({ part, setup, errors, onChange, lines, filled }: { part: "goal" | "regions"; setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; lines?: readonly StruggleLine[]; filled?: ReadonlySet<string> }) {
+function GoalFields({ part, setup, errors, onChange, lines, filled, unrecognisedPurposes = [] }: { part: "goal" | "regions"; setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; lines?: readonly StruggleLine[]; filled?: ReadonlySet<string>; unrecognisedPurposes?: readonly string[] }) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
   const source = (key: string) => (filled?.has(key) ? "from application" : undefined);
   const purposes = keyList(setup.goalPurposes), regions = keyList(setup.targetRegions), struggles = keyList(setup.struggles);
@@ -192,7 +193,8 @@ function GoalFields({ part, setup, errors, onChange, lines, filled }: { part: "g
             <Input name="goalMoveOther" value={setup.goalMoveOther} maxLength={OTHER_MAX} onChange={event => onChange({ goalMoveOther: event.target.value })} />
           </FormField>
         )}
-        <SelectionDropdown label="What it's for" name="goalPurposes" multiple maxSelections={MAX_PURPOSES} required options={GOAL_PURPOSES} value={purposes} placeholder="Choose 1 or 2"
+        {/* Issue #455: a ListPicker, so a Next Move Purpose off the list shows the same "Unrecognised: pick from the list" note as positions and passports. */}
+        <ListPicker label="What it's for" name="goalPurposes" max={MAX_PURPOSES} required options={GOAL_PURPOSES} value={purposes} placeholder="Choose 1 or 2" unrecognised={unrecognisedPurposes}
           help={`Goal, part 2. Choose 1 or ${MAX_PURPOSES}.`} error={err("goalPurposes")} source={source("goalPurposes")} onChange={value => onChange({ goalPurposes: list(value) })} />
         {purposes.includes(OTHER) && (
           <FormField label="What it's for, in their words" required error={err("goalPurposeOther")} source={source("goalPurposeOther")}>
