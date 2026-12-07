@@ -80,6 +80,12 @@
 .ds-table-card dl>div:first-child dt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .ds-table-card dl>div:first-child{grid-template-columns:1fr;font-weight:600;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .ds-table-card__actions{margin-top:8px;display:flex;justify-content:flex-end}
+/* Issue #473: a row's full-width sub-row (RecordDataTable renderSubRow), joined to its row: no rule between them, and no hover band of its own. */
+.ds-record-table tbody tr[data-has-subrow=true] td{border-bottom-color:transparent!important}
+.ds-record-table tbody tr.ds-table-subrow td{height:auto;padding:0 16px 12px;white-space:normal}
+.ds-record-table tbody tr.ds-table-subrow:hover td{background:transparent}
+.ds-table-subrow__body,.ds-table-card__sub{padding:var(--space-2) var(--space-3);border-radius:8px;background:var(--surface-subtle);color:var(--text-secondary);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.ds-table-card__sub{margin-top:8px}
 .ds-table-card--state{text-align:center;color:var(--muted);padding:32px 14px}
 @media(max-width:639px){
   .ds-data-table--stack .ds-table-scroll{display:none}

@@ -151,6 +151,51 @@ test.describe("partner portal (local partner sign-in, issue #398)", () => {
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   });
 
+  test("issue #473: My players is a search and a paged table; Open shows the player in a modal and Escape returns focus to Open", async ({ page }) => {
+    await page.goto("/partner");
+    const search = page.getByRole("searchbox", { name: "Search players" });
+    await expect(search).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".ds-table-footer--compact")).toBeVisible();
+    const open = page.getByRole("button", { name: /^Open / }).filter({ visible: true });
+    test.skip(await open.count() === 0, "no player is assigned to the seeded partner");
+    const first = open.first(), label = (await first.getAttribute("aria-label"))!.replace(/^Open /, "");
+    await first.click();
+    const dialog = page.getByRole("dialog", { name: label });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator(".ds-fact-strip")).toBeVisible();
+    await expect(dialog.getByRole("region", { name: "CV" }).or(dialog.locator("section[aria-label=CV]"))).toBeAttached();
+    expect(await dialog.locator("a[href*='/cv/'], a[href*='/card/']").count()).toBe(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(first).toBeFocused();
+    await search.fill("zz-no-player-has-this-name-zz");
+    await expect(page.getByText("No players match your search.").filter({ visible: true })).toBeVisible();
+    await noSidewaysScroll(page);
+  });
+
+  test("issue #473: New opportunity is a modal; the positions stop at 4; Send posts the form (stubbed) and the notice shows", async ({ page }) => {
+    const posts: unknown[] = [];
+    await page.route("**/api/partner/opportunities", async route => {
+      if (route.request().method() !== "POST") return route.fallback();
+      posts.push(route.request().postDataJSON()); await route.fulfill({ status: 201, json: { id: "e2e-stub" } });
+    });
+    await page.goto("/partner/opportunities");
+    await expect(page.getByRole("searchbox", { name: "Search opportunities" })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "New opportunity" }).click();
+    const dialog = page.getByRole("dialog", { name: "New opportunity" });
+    await expect(dialog).toBeVisible();
+    const chips = dialog.getByRole("group", { name: /^Positions/ }).getByRole("button");
+    for (let index = 0; index < 4; index++) await chips.nth(index).click();
+    await expect(dialog.getByText("4 / 4 selected")).toBeVisible();
+    await expect(chips.nth(4)).toBeDisabled();
+    await expect(chips.nth(0)).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByLabel("Team").fill("E2E Stub FC");
+    await dialog.getByRole("button", { name: "Send" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(posts).toHaveLength(1);
+    await expect(page.getByText("Sent. The FUTXPERFORM team will review it.")).toBeVisible();
+  });
+
   test("a partner never reaches a staff page or API", async ({ page }) => {
     for (const path of ["/players", "/settings", "/users", "/partners", "/approvals"]) {
       await page.goto(path).catch(() => undefined);

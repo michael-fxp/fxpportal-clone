@@ -25,6 +25,12 @@ export const PARTNER_COPY = {
   opportunitiesIntro: "Send us an opportunity at a club you work with, and follow its status.",
   opportunitiesOpen: "Send an opportunity",
   support: "Questions? Contact the FUTXPERFORM team.",
+  // Issue #473: the table, its search and the player modal.
+  search: "Search players",
+  noMatch: "No players match your search.",
+  openPlayer: "Open player",
+  cvEmptyTitle: "CV unavailable",
+  facts: "Player facts",
   signOut: "Sign out",
 } as const;
 
@@ -49,6 +55,14 @@ export const PARTNER_REF = /^[0-9a-f]{32}$/;
 export const partnerPlayerPath = (ref: string) => `/partner/players/${ref}`;
 export const partnerCvPath = (ref: string) => `/api/partner/players/${ref}/cv`;
 export const partnerVideoPath = (ref: string) => `/api/partner/players/${ref}/video`;
+
+/** Issue #473: what the My players search matches: the name, position, passport and level (never the ref). */
+export const partnerPlayerSearchText = (player: Pick<PartnerPlayer, "name" | "position" | "passport" | "level">) =>
+  [player.name, player.position, player.passport, player.level].filter(Boolean).join(" ");
+/** The tone of a passport chip: EU blue, Non-EU amber. */
+export const partnerPassportTone = (passport: PartnerPlayer["passport"]) => passport === "EU" ? "info" : passport === "Non-EU" ? "warning" : "neutral";
+/** The tone of a level chip: Low pro gold, Semi pro green, any other level neutral. */
+export const partnerLevelTone = (level: string) => level === "Low pro" ? "gold" : level === "Semi pro" ? "success" : "neutral";
 
 /** Audit actions of slice B, written at most once per ref and kind every 10 minutes (a video plays through many range requests). */
 export const PARTNER_OPEN_WINDOW_MS = 10 * 60 * 1000;

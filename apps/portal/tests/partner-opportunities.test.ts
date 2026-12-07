@@ -165,8 +165,9 @@ test("a decline records the reason the partner sees; the activity log lists subm
   } finally { await proxy.dispose(); }
 });
 
-test("the partner's home links to the opportunity form instead of the old Coming soon line", () => {
+test("the partner's home has no Coming soon line; issue #473: nor the Opportunities callout (the sidebar's Opportunities link opens the form)", () => {
   const html = renderToStaticMarkup(h(PartnerHome, { name: "Scout", players: [] }));
-  assert.ok(html.includes('href="/partner/opportunities"'));
+  assert.ok(!html.includes('href="/partner/opportunities"'));
   assert.ok(!/Coming soon/.test(html));
+  assert.match(html, /No players are assigned to you yet/);
 });

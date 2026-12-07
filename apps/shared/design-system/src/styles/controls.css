@@ -21,6 +21,9 @@
 @media(prefers-reduced-motion:reduce){.ds-switch,.ds-switch>span{transition:none}}
 /* ChipToggleGroup (issue #153): pill buttons that switch on and off. On = the segmented control's gold fill, with a gold-text border; the pressed state, not only the colour, says which are on. */
 .ds-chip-toggles{display:flex;flex-wrap:wrap;gap:6px}
+.ds-chip-toggles--grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2)}
+.ds-chip-toggles--grid .ds-chip-toggle{width:100%;border-radius:8px;text-align:left;overflow-wrap:anywhere}
+@media(min-width:640px){.ds-chip-toggles--grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .ds-chip-toggle{min-height:32px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text-secondary);font:inherit;font-size:13px;font-weight:600;line-height:20px;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
 .ds-chip-toggle:hover:not(:disabled){background:var(--surface-subtle);color:var(--ink)}
 .ds-chip-toggle[aria-pressed=true],.ds-chip-toggle[aria-pressed=true]:hover:not(:disabled){background:var(--gold-surface);border-color:var(--gold-text);color:var(--gold-text)}

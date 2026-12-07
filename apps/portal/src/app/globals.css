@@ -429,6 +429,35 @@
 /* Issue #268, slice B: the partner pages (player look). */
 .partner-page__back { display: inline-flex; align-items: center; gap: 0.25rem; }
 .partner-page__badges { display: inline-flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.375rem; }
+/* Issue #473: the partner tables (My players, Opportunities), the player modal and the New opportunity modal. Semantic tokens only, so both themes follow. */
+.partner-page{width:100%;min-width:0}
+.partner-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3)}
+.partner-toolbar__search{width:min(100%,280px)}
+.partner-person{display:flex;align-items:center;gap:var(--space-3);min-width:0}
+.partner-person__avatar{display:inline-flex;flex:none;align-items:center;justify-content:center;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:var(--surface-subtle);color:var(--muted)}
+.partner-person__text{display:flex;flex-direction:column;min-width:0}
+.partner-person__text a{color:var(--ink);font-weight:600;text-decoration:none}
+.partner-person__text a:hover{text-decoration:underline}
+.partner-person__text small,.partner-stack small{color:var(--muted);font-size:13px}
+.partner-stack{display:flex;flex-direction:column}
+.partner-cell--strong{font-weight:600}
+.ds-record-table td.partner-cell--wrap{white-space:normal;min-width:160px}
+.ds-record-table :is(th,td).partner-cell--end{text-align:right}
+.partner-player{display:flex;flex-direction:column;gap:var(--space-6)}
+.partner-player__media{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-6);align-items:stretch}
+@media(min-width:1024px){.partner-player__media{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.partner-media{display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.partner-media>.ds-club-highlight{display:flex;flex:1;flex-direction:column;gap:var(--space-2)}
+.partner-media .ds-pdf-viewer{height:min(70vh,720px);min-height:420px}
+.partner-media .ds-club-highlight__video{flex:1;max-height:none;min-height:256px;object-fit:contain}
+.partner-form-row{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4)}
+@media(min-width:640px){.partner-form-row--2{grid-template-columns:repeat(2,minmax(0,1fr))}.partner-form-row--3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.partner-opportunity-form .wizard-field__head{margin-bottom:6px}
+.modal .partner-opportunity-form .wizard-field__head>label{color:var(--ink);font-size:14px;font-weight:500}
+.partner-positions{display:flex;flex-direction:column;gap:var(--space-2)}
+.partner-positions__head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-2)}
+.modal .partner-positions__head .field-label{margin:0}
+.partner-positions__count{color:var(--muted);font-size:13px}
 /* Issue #398: the optional login in the Add partner modal. */
 .partner-login-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
 .partner-login-fields legend { padding: 0; font-weight: 600; color: var(--ink); }
