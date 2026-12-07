@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, LINK_TIMES_NEEDED, CV_PHOTO_NAME, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PART_STEPS, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart, withCvPhoto } from "../src/components/player-video-board";
 import type { Row } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
-import { VideoDetail } from "../src/components/video-card-modal";
+import { EditorTaskView, VideoDetail } from "../src/components/video-card-modal";
 import { FOOTAGE_LINK_MAX, footageLinkProblem, submissionSchema } from "../src/lib/video";
 import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
 
@@ -169,7 +169,7 @@ test("the admin's card modal says No CV, or links the CV; the editor's shows nei
   assert.ok(linked.includes("https://example.com/cv.pdf") && !linked.includes("No CV"));
   const item = { ...adminVideo, status: "editing" as const };
   const editorVideo: EditorVideo = ({ id: item.id, playerName: item.playerName, status: item.status, editorName: item.editorName, assignedAt: item.assignedAt, onScreenLabel: item.onScreenLabel, clipNote: item.clipNote, revisionCount: item.revisionCount, latestNote: item.latestNote, photos: item.photos, clips: item.clips, finalUrl: item.finalUrl, capcutUrl: item.capcutUrl });
-  const editor = renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "editor", video: editorVideo }, onDone: () => undefined }));
+  const editor = renderToStaticMarkup(createElement(EditorTaskView, { video: editorVideo, onDone: () => undefined }));
   assert.ok(!editor.includes("CV<") && !editor.includes("No CV"));
   const board = renderToStaticMarkup(createElement(VideoAdminBoardView, { videos: [{ ...adminVideo, cvUrl: "https://example.com/cv.pdf" }], editors: [], onChanged: () => undefined }));
   const editing = renderToStaticMarkup(createElement(VideoEditorBoardView, { videos: [{ ...adminVideo, status: "editing" }], onChanged: () => undefined }));

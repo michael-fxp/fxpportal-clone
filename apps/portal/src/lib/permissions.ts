@@ -100,3 +100,12 @@ export function can(user: PermissionUser | null | undefined, action: Action): bo
 
 /** Whether a role (with no hubs or settings) may do an action, for code that holds only a role string. */
 export const roleCan = (role: string, action: Action) => can({ role }, action);
+
+/**
+ * Editor Portal (portal 0.147.1): staff whose only hub is Highlight Editors. They get the two-item editor sidebar (Editor's Task Board and Messages) and land on the board.
+ * Admins and staff with any other hub keep the full staff sidebar.
+ */
+export function isEditorOnly(user: PermissionUser | null | undefined): boolean {
+  if (!user || user.role !== "staff" || !user.hubs?.length) return false;
+  return user.hubs.every(hub => hub === "highlight_editors");
+}

@@ -565,3 +565,8 @@
   .settings-page>.settings-about-card.form-card{padding:var(--space-4)}
   .settings-inline-row{flex-wrap:wrap}
 }
+/* Editor Task Modal (portal 0.147.1): the deliverable's legend names the column, so the dropzone's own label is for screen readers only. */
+.video-deliverable{min-width:0;margin:0;padding:0;border:0}
+.video-deliverable>legend{margin-bottom:8px;padding:0}
+.video-deliverable__dropzone .upload-label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.modal--panel .ds-column-grid>.video-deliverable{padding-top:0;border-top:0}

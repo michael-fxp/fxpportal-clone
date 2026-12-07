@@ -167,7 +167,9 @@ test("issue #390: the sidebar per role is unchanged: the reference's order, Soon
   assert.deepEqual(nav({ role: "admin", hubs: [] }), admin, "an admin who is not a funds reviewer: no Payment tasks item (the Dashboard shows the card locked)");
   assert.deepEqual(nav({ role: "staff", hubs: ["creatives"] }), ["Dashboard", "CV Review", "Assets", "Messages (2)", "Workspaces", "Settings"]);
   assert.deepEqual(nav({ role: "staff", hubs: ["recruitment"] }), ["Dashboard", "Messages (2)", "Opportunities log", "Opportunity Bank", "Check-ins", "Workspaces", "Settings"]);
-  assert.deepEqual(nav({ role: "staff", hubs: ["highlight_editors"] }), ["Dashboard", "Editing", "Messages (2)", "Workspaces", "Settings"]);
+  // Editor Portal (portal 0.147.1): editor-only staff get the two-item editor sidebar; an editor with another hub keeps the staff sidebar.
+  assert.deepEqual(nav({ role: "staff", hubs: ["highlight_editors"] }), ["Editor's Task Board", "Messages (2)", "Workspaces", "Settings"]);
+  assert.deepEqual(nav({ role: "staff", hubs: ["highlight_editors", "creatives"] }), ["Dashboard", "CV Review", "Editing", "Assets", "Messages (2)", "Workspaces", "Settings"]);
   assert.deepEqual(nav({ role: "staff", hubs: [], fundsReviewer: true }), ["Dashboard", "Messages (2)", "Workspaces", "Settings"], "the flag on a non-admin grants nothing");
   assert.deepEqual(nav({ role: "closer", hubs: [] }), ["Dashboard", "Onboard Player", "My Players", "Approvals", "Settings"], "closers: their own group, no counts");
   const items = buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items);
@@ -183,7 +185,7 @@ test("the top bar names the page with the breadcrumbs only: the current page is 
   assert.equal(current("/payment-tasks"), "Payment tasks");
   assert.equal(current("/onboarding", "admin"), "Onboard Player");
   const shell = readFileSync("src/components/portal-shell.tsx", "utf8");
-  assert.match(shell, /<Navbar start=\{<SidebarToggle \/>\} breadcrumbs=\{breadcrumbsFor\(pathname, user\.key, crumbTitle\)\}/, "the shell passes the breadcrumbs");
+  assert.match(shell, /<Navbar start=\{<SidebarToggle \/>\} breadcrumbs=\{breadcrumbsFor\(pathname, user\.key, crumbTitle, user\.hubs\)\}/, "the shell passes the breadcrumbs");
   assert.ok(!/<Navbar[^>]*\btitle=/.test(shell) && !shell.includes("pageTitleFor"), "and no page title");
 });
 

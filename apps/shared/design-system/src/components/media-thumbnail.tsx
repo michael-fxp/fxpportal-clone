@@ -49,7 +49,7 @@ export const mediaDuration = (seconds: number) => `${Math.floor(seconds / 60)}:$
 
 const PROVIDER_ICON: Record<MediaProvider, IconName> = { youtube: "youtube-logo", drive: "google-drive-logo", other: "link" };
 
-export function MediaThumbnail({ kind, url, label, title, durationSeconds = null, size = "md", children, className }: {
+export function MediaThumbnail({ kind, url, label, title, durationSeconds = null, size = "md", playable = false, children, className }: {
   kind: MediaKind; url: string;
   /** The tile's accessible name and the preview's title, such as "Photo 1" or "Clip 2". */
   label: string;
@@ -58,6 +58,8 @@ export function MediaThumbnail({ kind, url, label, title, durationSeconds = null
   durationSeconds?: number | null;
   /** `sm` for a form row (photo 80px, clip 128 by 72). */
   size?: "md" | "sm";
+  /** A clip shown as a link (or a clip whose frame failed): the play overlay on the tile too, with the host in a corner (Editor Task Modal, portal 0.147.1). */
+  playable?: boolean;
   /** More facts under the tile, such as a clip's timestamps. */
   children?: ReactNode;
   className?: string;
@@ -65,9 +67,10 @@ export function MediaThumbnail({ kind, url, label, title, durationSeconds = null
   const [open, setOpen] = useState(false), [broken, setBroken] = useState(false);
   const shape = kind === "photo" ? "square" : "wide";
   const chip = kind !== "photo" && durationSeconds !== null && durationSeconds !== undefined ? <span className="ds-media__duration">{mediaDuration(durationSeconds)}</span> : null;
-  const face = <MediaFace kind={kind} url={url} label={label} broken={broken} onError={() => setBroken(true)} />;
+  const ownPlay = kind === "clip" && !!url && !broken;
+  const face = <><MediaFace kind={kind} url={url} label={label} broken={broken} onError={() => setBroken(true)} />{playable && !ownPlay && <span className="ds-media__play"><Icon name="play" size={20} weight="fill" /></span>}</>;
   return (
-    <div className={cx("ds-media", `ds-media--${shape}`, `ds-media--${size}`, className)}>
+    <div className={cx("ds-media", `ds-media--${shape}`, `ds-media--${size}`, playable && "ds-media--playable", className)}>
       {url
         ? <button type="button" className="ds-media__tile" aria-label={title ? `${label}: ${title}` : label} title={kind === "link" ? url : undefined} data-media-kind={kind} onClick={() => setOpen(true)}>{face}{chip}</button>
         : <span className="ds-media__tile" data-media-kind={kind}>{face}{chip}</span>}
@@ -106,7 +109,7 @@ export function MediaPreview({ kind, url, label, onClose }: { kind: MediaKind; u
   return <Modal open size="lg" title={label} onClose={onClose}><MediaPreviewBody kind={kind} url={url} label={label} /></Modal>;
 }
 
-/** Thumbnails in a wrapping row. */
-export function MediaStrip({ label, children, className }: { label?: string; children: ReactNode; className?: string }) {
-  return <div className={cx("ds-media-strip", className)} role="group" aria-label={label}>{children}</div>;
+/** Thumbnails in a wrapping row; with `columns` (Editor Task Modal, portal 0.147.1) an even grid whose tiles fill their column (2 columns under 640px). */
+export function MediaStrip({ label, columns, children, className }: { label?: string; columns?: 2 | 3 | 4; children: ReactNode; className?: string }) {
+  return <div className={cx("ds-media-strip", columns && "ds-media-strip--grid", columns && `ds-media-strip--${columns}`, className)} role="group" aria-label={label}>{children}</div>;
 }

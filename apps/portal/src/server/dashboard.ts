@@ -1,5 +1,6 @@
 import type { Tone } from "@fxp/design-system";
 import { can } from "@/lib/permissions";
+import { editorLanding } from "@/lib/nav";
 import type { Action, PermissionUser } from "@/lib/permissions";
 import { zonedInstant } from "@/lib/letter-fields";
 import { addDays, todayIn } from "@/lib/payment-plan";
@@ -352,12 +353,13 @@ async function attention(deps: Required<DashboardDeps>, viewer: DashboardViewer,
 
 /* ---------- The summary ---------- */
 
-/** Who leaves `/` and where to: closers to the Closer Dashboard, players to Home, partners to their own page (the layout sends partners first). Null: staff, who stay. */
+/** Who leaves `/` and where to: closers to the Closer Dashboard, players to Home, partners to their own page (the layout sends partners first), editor-only staff to their board. Null: other staff, who stay. */
 export function dashboardRedirect(user: PermissionUser): string | null {
   if (can(user, "partner.self")) return "/partner";
   if (can(user, "registrations.own")) return "/closers";
   if (can(user, "player.self")) return "/player/home";
-  return null;
+  // Editor Portal (portal 0.147.1): staff with only the Highlight Editors hub land on the Editor's Task Board.
+  return editorLanding(user);
 }
 
 /** The whole Dashboard for one staff member. Closers, players and partners never reach it (the page and the layout redirect them). */
