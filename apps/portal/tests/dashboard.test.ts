@@ -32,8 +32,8 @@ test("navigation depends on role and hubs", () => {
   const admin = labels(buildNav({ role: "admin", hubs: [] }));
   assert.ok(admin.includes("Users") && admin.includes("Players") && admin.includes("Dashboard"));
   // Issue #179: the Opportunities log and Window Dates, admins only, above Users.
-  assert.deepEqual(admin.slice(0, 17), ["Dashboard", "Players", "Onboard Player", "Approvals", "CV Review", "Videos", "Editing", "Assets", "Requests", "Partners", "Messages", "Opportunities log", "Check-ins", "Results", "Window Dates", "Line library", "Users"], "admins have no Closers group: Players, Onboard Player and Approvals are one section under Dashboard (plan 0065)");
-  for (const role of ["staff", "closer", "player"]) assert.ok(!labels(buildNav({ role, hubs: [] })).some(label => label === "Opportunities log" || label === "Check-ins" || label === "Results" || label === "Window Dates" || label === "Line library"), `${role}: no journey tables`);
+  assert.deepEqual(admin.slice(0, 18), ["Dashboard", "Players", "Onboard Player", "Approvals", "CV Review", "Videos", "Editing", "Assets", "Requests", "Partners", "Messages", "Opportunities log", "Opportunity Bank", "Check-ins", "Results", "Window Dates", "Line library", "Users"], "admins have no Closers group: Players, Onboard Player and Approvals are one section under Dashboard (plan 0065)");
+  for (const role of ["staff", "closer", "player"]) assert.ok(!labels(buildNav({ role, hubs: [] })).some(label => label === "Opportunities log" || label === "Opportunity Bank" || label === "Check-ins" || label === "Results" || label === "Window Dates" || label === "Line library"), `${role}: no journey tables`);
   const adminGroups = buildNav({ role: "admin", hubs: [] });
   for (const role of ["admin", "staff", "closer", "player"]) assert.ok(buildNav({ role, hubs: [] }).every(group => !group.title && !group.collapsible), `${role}: the sidebar has no section headers`);
   assert.deepEqual(adminGroups[1], { pinned: undefined, items: [
@@ -161,12 +161,12 @@ test("CV Review's breadcrumbs (plan 0075)", () => {
 
 test("issue #390: the sidebar per role is unchanged: the reference's order, Soon on Assets and Requests, and Payment tasks with its count for funds reviewers only", () => {
   const nav = (user: Parameters<typeof buildNav>[0]) => buildNav(user, { pendingApprovals: 3, unreadMessages: 2, paymentTasks: 4 }).flatMap(group => group.items.map(item => item.badge ? `${item.label} (${item.badge})` : item.label));
-  const admin = ["Dashboard", "Players", "Onboard Player", "Approvals (3)", "CV Review", "Videos", "Editing", "Assets", "Requests", "Partners", "Messages (2)", "Opportunities log", "Check-ins", "Results",
+  const admin = ["Dashboard", "Players", "Onboard Player", "Approvals (3)", "CV Review", "Videos", "Editing", "Assets", "Requests", "Partners", "Messages (2)", "Opportunities log", "Opportunity Bank", "Check-ins", "Results",
     "Window Dates", "Line library", "Users", "Price Book", "Activity", "Privacy requests", "User Manual", "Workspaces", "Settings"];
   assert.deepEqual(nav({ role: "admin", hubs: [], fundsReviewer: true }), [...admin.slice(0, 4), "Payment tasks (4)", ...admin.slice(4)], "a funds reviewer: the reference's list");
   assert.deepEqual(nav({ role: "admin", hubs: [] }), admin, "an admin who is not a funds reviewer: no Payment tasks item (the Dashboard shows the card locked)");
   assert.deepEqual(nav({ role: "staff", hubs: ["creatives"] }), ["Dashboard", "CV Review", "Assets", "Messages (2)", "Workspaces", "Settings"]);
-  assert.deepEqual(nav({ role: "staff", hubs: ["recruitment"] }), ["Dashboard", "Messages (2)", "Opportunities log", "Check-ins", "Workspaces", "Settings"]);
+  assert.deepEqual(nav({ role: "staff", hubs: ["recruitment"] }), ["Dashboard", "Messages (2)", "Opportunities log", "Opportunity Bank", "Check-ins", "Workspaces", "Settings"]);
   assert.deepEqual(nav({ role: "staff", hubs: ["highlight_editors"] }), ["Dashboard", "Editing", "Messages (2)", "Workspaces", "Settings"]);
   assert.deepEqual(nav({ role: "staff", hubs: [], fundsReviewer: true }), ["Dashboard", "Messages (2)", "Workspaces", "Settings"], "the flag on a non-admin grants nothing");
   assert.deepEqual(nav({ role: "closer", hubs: [] }), ["Dashboard", "Onboard Player", "My Players", "Approvals", "Settings"], "closers: their own group, no counts");

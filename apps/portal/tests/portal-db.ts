@@ -4,10 +4,29 @@ import { serializeSignedCookie } from "better-call";
 import { getPlatformProxy } from "wrangler";
 import { librarySecret } from "../src/server/better-auth";
 
+/**
+ * A migration's statements: `--` comments dropped and the text split at each `;`, both only outside a quoted string, as wrangler does.
+ * Issue #462: seed rows (migration 0097) hold text such as 'Housing; meals'.
+ */
+export function splitSql(sql: string): string[] {
+  const statements: string[] = [];
+  let current = "", quote: string | null = null;
+  for (let index = 0; index < sql.length; index++) {
+    const char = sql[index];
+    if (quote) { current += char; if (char === quote) quote = null; continue; }
+    if (char === "'" || char === '"') { quote = char; current += char; continue; }
+    if (char === "-" && sql[index + 1] === "-") { while (index < sql.length && sql[index] !== "\n") index++; current += "\n"; continue; }
+    if (char === ";") { statements.push(current); current = ""; continue; }
+    current += char;
+  }
+  statements.push(current);
+  return statements.map(statement => statement.trim()).filter(Boolean);
+}
+
 /** Runs one migration file as the D1 migrations would: comments stripped, statements run in one batch. */
 export async function applyMigrationFile(database: D1Database, filename: string) {
   const sql = await readFile(resolve("migrations", filename), "utf8");
-  await database.batch(sql.replace(/--[^\n]*/g, "").split(";").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
+  await database.batch(splitSql(sql).map(statement => database.prepare(statement)));
 }
 
 /**
