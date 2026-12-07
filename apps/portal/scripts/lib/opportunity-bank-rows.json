@@ -1,0 +1,2111 @@
+[
+  {
+    "id": "bank-001",
+    "country": "AL",
+    "league": "1st Division (2nd tier)",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "USD 1500-3000/month",
+    "perks": null,
+    "requirements": "Pro experience",
+    "timing": null
+  },
+  {
+    "id": "bank-002",
+    "country": "AU",
+    "league": "State League 1",
+    "positions": [
+      "ST",
+      "CB"
+    ],
+    "passportRule": "Visa spot",
+    "passportGroup": "open_non_eu",
+    "pay": "Up to AUD 800/match",
+    "perks": "Housing",
+    "requirements": "22-23+, good CV, men's or college exp",
+    "timing": "Next season"
+  },
+  {
+    "id": "bank-003",
+    "country": "AU",
+    "league": "Championship (2nd tier)",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "Up to AUD 1300/week",
+    "perks": "Housing",
+    "requirements": "Proven scorer, good stats",
+    "timing": "Direct signing, possible 2027"
+  },
+  {
+    "id": "bank-004",
+    "country": "AU",
+    "league": "NPL (various clubs)",
+    "positions": [
+      "CB",
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "AUD 400 to 1,000/match",
+    "perks": null,
+    "requirements": "Tall/strong CB, physical quick ST",
+    "timing": "Travel Dec/Jan"
+  },
+  {
+    "id": "bank-005",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "ST",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Australian citizen/PR",
+    "passportGroup": "locals_only",
+    "pay": "AUD 800-1000/match",
+    "perks": null,
+    "requirements": "NPL experience",
+    "timing": null
+  },
+  {
+    "id": "bank-006",
+    "country": "AU",
+    "league": "NPL (strongest state)",
+    "positions": [
+      "CB",
+      "CAM",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Visa (2 open + 1 Asian/OFC)",
+    "passportGroup": "asian_ofc_slot",
+    "pay": "Up to AUD 1000/match",
+    "perks": "Housing",
+    "requirements": "Experienced, left foot CB, strong video",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-007",
+    "country": "AU",
+    "league": "State League",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Visa spot",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 150-300/match",
+    "perks": "Accommodation; job help",
+    "requirements": "Goal scorer",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-008",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "Up to AUD 800/match + bonuses",
+    "perks": "Job support",
+    "requirements": "22-28, semi pro or D1/top D2, highlights + full games",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-009",
+    "country": "AU",
+    "league": "NPL (various)",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Visa spot",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 500-1300/match",
+    "perks": "Housing",
+    "requirements": "21+, semi pro / Step 3 UK / D1 grad",
+    "timing": null
+  },
+  {
+    "id": "bank-010",
+    "country": "AU",
+    "league": "State League",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "Visa spot",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 200-250/week",
+    "perks": "Accommodation; job help",
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-011",
+    "country": "AU",
+    "league": "NPL (various)",
+    "positions": [],
+    "passportRule": "Australian citizen/PR",
+    "passportGroup": "locals_only",
+    "pay": "Up to AUD 1000/match",
+    "perks": null,
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-012",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Visa spot",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 800/match",
+    "perks": "Housing",
+    "requirements": "Pro or top semi pro, versatile",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-013",
+    "country": "AU",
+    "league": "NPL (WA and SA)",
+    "positions": [],
+    "passportRule": "Australian",
+    "passportGroup": "locals_only",
+    "pay": "AUD 300-1000/match",
+    "perks": "Possible housing",
+    "requirements": "NPL or similar exp",
+    "timing": null
+  },
+  {
+    "id": "bank-014",
+    "country": "AU",
+    "league": "NPL (East Coast)",
+    "positions": [
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Local or visa",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 800-1200/week",
+    "perks": "Housing",
+    "requirements": "High NPL or recent pro",
+    "timing": "TM tracked"
+  },
+  {
+    "id": "bank-015",
+    "country": "AU",
+    "league": "State League",
+    "positions": [
+      "ST",
+      "GK"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "AUD 200-300/match",
+    "perks": "Housing",
+    "requirements": "Video",
+    "timing": null
+  },
+  {
+    "id": "bank-016",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "CB",
+      "CM"
+    ],
+    "passportRule": "Ideally EU/CA/US/UK",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 700 to 1,000/match",
+    "perks": "Housing",
+    "requirements": "21-22+, ball playing CB",
+    "timing": null
+  },
+  {
+    "id": "bank-017",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "ST",
+      "RB",
+      "LB"
+    ],
+    "passportRule": "Visa spot",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 500 to 900/match",
+    "perks": "Housing; possible job",
+    "requirements": "Semi pro / low pro / D1-D2, 21-22+",
+    "timing": null
+  },
+  {
+    "id": "bank-018",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Ideally EU/UK/NA",
+    "passportGroup": "open_non_eu",
+    "pay": "Up to AUD 1000/match + bonuses",
+    "perks": null,
+    "requirements": "22-30, scoring record",
+    "timing": null
+  },
+  {
+    "id": "bank-019",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "ST",
+      "CAM"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "AUD 700 to 1,200/match",
+    "perks": null,
+    "requirements": "Good experience",
+    "timing": null
+  },
+  {
+    "id": "bank-020",
+    "country": "AU",
+    "league": "VPL (Victoria NPL)",
+    "positions": [
+      "ST",
+      "RW",
+      "LW",
+      "CAM"
+    ],
+    "passportRule": "1 open + 1 Asian/OFC visa",
+    "passportGroup": "asian_ofc_slot",
+    "pay": "AUD 700-900/match + bonuses",
+    "perks": "Job help; AUD 100 rent; possible flight/visa",
+    "requirements": "22+",
+    "timing": null
+  },
+  {
+    "id": "bank-021",
+    "country": "AU",
+    "league": "State League",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "AUD 200-300/week",
+    "perks": "Accommodation; job help",
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-022",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "RW",
+      "LW",
+      "ST"
+    ],
+    "passportRule": "Visa spot",
+    "passportGroup": "open_non_eu",
+    "pay": "Up to AUD 1500/match",
+    "perks": null,
+    "requirements": "Pro experience",
+    "timing": null
+  },
+  {
+    "id": "bank-023",
+    "country": "AU",
+    "league": "NPL (other squads)",
+    "positions": [
+      "CB",
+      "RW",
+      "LW",
+      "ST"
+    ],
+    "passportRule": "Australian",
+    "passportGroup": "locals_only",
+    "pay": "AUD 300 to 800/match",
+    "perks": null,
+    "requirements": "NPL or equivalent",
+    "timing": null
+  },
+  {
+    "id": "bank-024",
+    "country": "AU",
+    "league": "VPL (Victoria NPL)",
+    "positions": [
+      "ST",
+      "RW",
+      "LW",
+      "CAM",
+      "CM"
+    ],
+    "passportRule": "Local and foreign",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 700 to 900/match",
+    "perks": "Housing",
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-025",
+    "country": "AU",
+    "league": "State League",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "AUD 200-300/match",
+    "perks": "Housing; job help",
+    "requirements": null,
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-026",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "ST",
+      "CM"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "AUD 700 to 1,000/match",
+    "perks": "Housing",
+    "requirements": "Prolific scorer (must), physical 6/8",
+    "timing": null
+  },
+  {
+    "id": "bank-027",
+    "country": "AU",
+    "league": "VPL (Victoria NPL)",
+    "positions": [
+      "CM",
+      "CAM"
+    ],
+    "passportRule": "Australian",
+    "passportGroup": "locals_only",
+    "pay": "AUD 600 to 900/match",
+    "perks": null,
+    "requirements": "First team starter",
+    "timing": null
+  },
+  {
+    "id": "bank-028",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "ST",
+      "CM"
+    ],
+    "passportRule": "Visa spots",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 500 to 900/match",
+    "perks": "Housing; job help",
+    "requirements": "Strong scoring record",
+    "timing": null
+  },
+  {
+    "id": "bank-029",
+    "country": "AU",
+    "league": "NPL (East Coast)",
+    "positions": [
+      "RW",
+      "LW",
+      "RB",
+      "LB"
+    ],
+    "passportRule": "RW foreign, FB Australian",
+    "passportGroup": "locals_only",
+    "pay": "Up to AUD 1200/match",
+    "perks": null,
+    "requirements": "23+, NPL proven",
+    "timing": null
+  },
+  {
+    "id": "bank-030",
+    "country": "AU",
+    "league": "State League",
+    "positions": [
+      "CB"
+    ],
+    "passportRule": "Australian",
+    "passportGroup": "locals_only",
+    "pay": "AUD 200 to 500/match",
+    "perks": "Housing",
+    "requirements": "Left CB",
+    "timing": null
+  },
+  {
+    "id": "bank-031",
+    "country": "AU",
+    "league": "2nd tier",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "AUD 500 to 1,000/match",
+    "perks": "Housing",
+    "requirements": "Step 2-4 UK, strong USL2 or L1 Canada, tall fast",
+    "timing": null
+  },
+  {
+    "id": "bank-032",
+    "country": "AU",
+    "league": "NPL (top region)",
+    "positions": [
+      "CAM"
+    ],
+    "passportRule": "Australian citizen/PR",
+    "passportGroup": "locals_only",
+    "pay": "AUD 1000-1200/match + bonuses",
+    "perks": null,
+    "requirements": "Top profile",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-033",
+    "country": "AU",
+    "league": "3rd tier",
+    "positions": [
+      "CM",
+      "CB"
+    ],
+    "passportRule": "Visa (2 spots)",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 200 to 500/match",
+    "perks": "Possible accommodation; job help",
+    "requirements": "Good video",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-034",
+    "country": "AU",
+    "league": "State League",
+    "positions": [
+      "CB",
+      "CM"
+    ],
+    "passportRule": "Visa slots",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 200 to 500/match",
+    "perks": "Housing",
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-035",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "GK",
+      "RB",
+      "LB",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "GK/FB Australian, W visa",
+    "passportGroup": "open_non_eu",
+    "pay": "Up to AUD 1000/match",
+    "perks": "Housing",
+    "requirements": "Proven in strong league",
+    "timing": "Urgent"
+  },
+  {
+    "id": "bank-036",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "CB"
+    ],
+    "passportRule": "Asian/OFC or Australian",
+    "passportGroup": "asian_ofc_slot",
+    "pay": "AUD 500 to 900/match",
+    "perks": "Housing",
+    "requirements": "Left footed, left sided CB",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-037",
+    "country": "AU",
+    "league": "State League",
+    "positions": [
+      "ST",
+      "CB"
+    ],
+    "passportRule": "Visa spots",
+    "passportGroup": "open_non_eu",
+    "pay": "Up to AUD 650/match",
+    "perks": null,
+    "requirements": "25+",
+    "timing": null
+  },
+  {
+    "id": "bank-038",
+    "country": "AU",
+    "league": "State League",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Preferred UK/EU/NA",
+    "passportGroup": "open_non_eu",
+    "pay": "AUD 300-600/match",
+    "perks": "Housing; job",
+    "requirements": "Physical, hold up play",
+    "timing": "Direct signing, January 2027"
+  },
+  {
+    "id": "bank-039",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "CB",
+      "CM"
+    ],
+    "passportRule": "Asian passport",
+    "passportGroup": "asian_ofc_slot",
+    "pay": "AUD 400 to 800/match",
+    "perks": "Housing",
+    "requirements": "Match footage",
+    "timing": null
+  },
+  {
+    "id": "bank-040",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "AUD 800 to 1,500/match",
+    "perks": "Housing",
+    "requirements": "Top profile, pro status",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-041",
+    "country": "AU",
+    "league": "VPL (Victoria NPL)",
+    "positions": [
+      "CM"
+    ],
+    "passportRule": "Australian",
+    "passportGroup": "locals_only",
+    "pay": "AUD 500 to 900/match",
+    "perks": null,
+    "requirements": null,
+    "timing": "Trial immediately"
+  },
+  {
+    "id": "bank-042",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "RB",
+      "LB",
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "AUD 600 to 1,000/match",
+    "perks": "Housing",
+    "requirements": "Left foot LB, tall ST, strong profiles",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-043",
+    "country": "AU",
+    "league": "3rd tier",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Asian/OFC passport",
+    "passportGroup": "asian_ofc_slot",
+    "pay": "AUD 200 to 500/match",
+    "perks": "Housing",
+    "requirements": null,
+    "timing": "Urgent"
+  },
+  {
+    "id": "bank-044",
+    "country": "AU",
+    "league": "NPL",
+    "positions": [
+      "CB",
+      "RW",
+      "LW",
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "AUD 400 to 800/match + relocation",
+    "perks": "Job; relocation fee",
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-045",
+    "country": "CA",
+    "league": "Canadian Premier League (1st tier)",
+    "positions": [
+      "ST",
+      "CB",
+      "CAM"
+    ],
+    "passportRule": "International slots limited, Canadians preferred",
+    "passportGroup": "open_non_eu",
+    "pay": "CAD 45,000 to 55,000/year (about CAD 3,750 to 4,600/month)",
+    "perks": null,
+    "requirements": "Pro level, strong men's experience, match video",
+    "timing": "2027 season, window opens late January"
+  },
+  {
+    "id": "bank-046",
+    "country": "CY",
+    "league": "3rd Division",
+    "positions": [
+      "ST",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "Up to EUR 700/month",
+    "perks": "Housing",
+    "requirements": "Match video, ready to travel",
+    "timing": null
+  },
+  {
+    "id": "bank-047",
+    "country": "CY",
+    "league": "4th Division",
+    "positions": [
+      "CM"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 800-1200/month",
+    "perks": "Housing",
+    "requirements": "Experience, passing range",
+    "timing": null
+  },
+  {
+    "id": "bank-048",
+    "country": "CY",
+    "league": "4th Division",
+    "positions": [
+      "RW",
+      "LW"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "Up to EUR 500/month",
+    "perks": "Housing; groceries",
+    "requirements": null,
+    "timing": "2 week trial in November"
+  },
+  {
+    "id": "bank-049",
+    "country": "CY",
+    "league": "4th Division",
+    "positions": [
+      "RW",
+      "LW",
+      "CB"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "Up to EUR 500/month",
+    "perks": "Housing; groceries",
+    "requirements": "Winger U23, CB ideally U23",
+    "timing": "Trial in 1-2 weeks, sign 1 Jan"
+  },
+  {
+    "id": "bank-050",
+    "country": "CY",
+    "league": "4th Division",
+    "positions": [
+      "CB"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 500 to 800/month",
+    "perks": null,
+    "requirements": "Left footed, ideally U23",
+    "timing": "Travel in 1-2 weeks"
+  },
+  {
+    "id": "bank-051",
+    "country": "CY",
+    "league": "4th Division",
+    "positions": [
+      "CB",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 500 to 800/month",
+    "perks": null,
+    "requirements": null,
+    "timing": "Travel quickly"
+  },
+  {
+    "id": "bank-052",
+    "country": "CY",
+    "league": "2nd Division",
+    "positions": [
+      "CAM"
+    ],
+    "passportRule": "Non-EU slot",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 1000-2000/month",
+    "perks": "Housing",
+    "requirements": "Good profile",
+    "timing": "TM tracked"
+  },
+  {
+    "id": "bank-053",
+    "country": "CY",
+    "league": "4th Division",
+    "positions": [
+      "RW",
+      "LW"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 500/month",
+    "perks": "Housing",
+    "requirements": "Strong 1v1, direct",
+    "timing": "Trial in 1-2 weeks"
+  },
+  {
+    "id": "bank-054",
+    "country": "CY",
+    "league": "1st Division U19",
+    "positions": [],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 200 to 500/month + housing",
+    "perks": "Housing",
+    "requirements": "U19",
+    "timing": null
+  },
+  {
+    "id": "bank-055",
+    "country": "CZ",
+    "league": "4th Division",
+    "positions": [
+      "ST",
+      "RW",
+      "LW",
+      "CM"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "Up to EUR 1000/month",
+    "perks": null,
+    "requirements": "Ready to go",
+    "timing": "Window closed 8 Sep"
+  },
+  {
+    "id": "bank-056",
+    "country": "CZ",
+    "league": "4th tier",
+    "positions": [
+      "ST",
+      "CM",
+      "CB"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 500-1000/month",
+    "perks": "Housing",
+    "requirements": "Free agent",
+    "timing": null
+  },
+  {
+    "id": "bank-057",
+    "country": "CZ",
+    "league": "3rd to 5th Division",
+    "positions": [
+      "CB",
+      "CM",
+      "CAM",
+      "RW",
+      "LW",
+      "ST"
+    ],
+    "passportRule": "1-2 visa slots per club",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 200-1000/month",
+    "perks": "Housing",
+    "requirements": "Standout for level",
+    "timing": "Shortlist mid Nov for January"
+  },
+  {
+    "id": "bank-058",
+    "country": "CZ",
+    "league": "U19 / 3rd Division",
+    "positions": [],
+    "passportRule": "EU or valid Schengen visa",
+    "passportGroup": "eu_required",
+    "pay": "EUR 150 to 400/month",
+    "perks": "Possible housing",
+    "requirements": "Born 2008-2009",
+    "timing": null
+  },
+  {
+    "id": "bank-059",
+    "country": "CZ",
+    "league": "U19 (club TBC)",
+    "positions": [],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 200 to 500/month + housing",
+    "perks": "Housing",
+    "requirements": "U19",
+    "timing": null
+  },
+  {
+    "id": "bank-060",
+    "country": "DK",
+    "league": "2. division (3rd tier)",
+    "positions": [
+      "ST",
+      "RB",
+      "LB",
+      "GK",
+      "CB"
+    ],
+    "passportRule": "EU only in practice (non-EU needs a full-time pro wage)",
+    "passportGroup": "eu_required",
+    "pay": "EUR 500 to 1,500/month (part-time contract)",
+    "perks": null,
+    "requirements": "Strong men's experience, match video",
+    "timing": "Spring 2027 (season restarts March)"
+  },
+  {
+    "id": "bank-061",
+    "country": "FO",
+    "league": "Betri deildin (top tier)",
+    "positions": [
+      "RB",
+      "LB",
+      "CM"
+    ],
+    "passportRule": "Open (work permit needed, EU too)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 1,700 to 2,500/month + housing",
+    "perks": "Housing",
+    "requirements": "Strong men's experience, match video",
+    "timing": "2027 season from March, recruiting Jan to Feb"
+  },
+  {
+    "id": "bank-062",
+    "country": "FO",
+    "league": "Betri deildin (top tier)",
+    "positions": [
+      "ST",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Open (work permit needed, EU too)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 1,700 to 2,500/month + housing",
+    "perks": "Housing",
+    "requirements": "Strong men's experience, scoring record, match video",
+    "timing": "2027 season from March, recruiting Jan to Feb"
+  },
+  {
+    "id": "bank-063",
+    "country": "FI",
+    "league": "5th Division",
+    "positions": [
+      "ST",
+      "CB",
+      "GK"
+    ],
+    "passportRule": "EU ideal, open (GK EU only)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 800-1100/month",
+    "perks": "Housing",
+    "requirements": "Experienced",
+    "timing": "EOI 2027"
+  },
+  {
+    "id": "bank-064",
+    "country": "FI",
+    "league": "4th tier",
+    "positions": [
+      "ST",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 400 to 800/month",
+    "perks": null,
+    "requirements": "18-23, young talented",
+    "timing": null
+  },
+  {
+    "id": "bank-065",
+    "country": "FI",
+    "league": "1st Division (Ykkonen)",
+    "positions": [],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "EUR 1,600 to 2,500/month",
+    "perks": null,
+    "requirements": "Pro experience",
+    "timing": "January 2027"
+  },
+  {
+    "id": "bank-066",
+    "country": "FI",
+    "league": "5th tier",
+    "positions": [
+      "ST",
+      "CM",
+      "CB"
+    ],
+    "passportRule": "EU ideal, non-EU possible",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 300 to 600/month",
+    "perks": null,
+    "requirements": "TM tracked",
+    "timing": "January 2027"
+  },
+  {
+    "id": "bank-067",
+    "country": "FI",
+    "league": "4th Division",
+    "positions": [
+      "CB",
+      "CM"
+    ],
+    "passportRule": "EU preferred, non-EU if strong",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 400 to 800/month (EU), EUR 1,600+ (non-EU)",
+    "perks": null,
+    "requirements": "Video",
+    "timing": "Possible direct signing"
+  },
+  {
+    "id": "bank-068",
+    "country": "FI",
+    "league": "3rd Division",
+    "positions": [
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 1,600 to 2,000/month",
+    "perks": "Housing",
+    "requirements": "2nd/3rd tier Europe or pro status",
+    "timing": null
+  },
+  {
+    "id": "bank-069",
+    "country": "DE",
+    "league": "Oberliga (5th)",
+    "positions": [
+      "CM"
+    ],
+    "passportRule": "EU ideal, non-EU possible",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 500-1200/month",
+    "perks": "Housing",
+    "requirements": "Experience",
+    "timing": null
+  },
+  {
+    "id": "bank-070",
+    "country": "GI",
+    "league": "1st Division",
+    "positions": [],
+    "passportRule": "EU or UK passport required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 500/month + housing",
+    "perks": "Housing",
+    "requirements": null,
+    "timing": "January 2027"
+  },
+  {
+    "id": "bank-071",
+    "country": "GR",
+    "league": "4th Division",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 700-800/month",
+    "perks": "Housing; food",
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-072",
+    "country": "GR",
+    "league": "3rd Division",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "Around EUR 400/month",
+    "perks": "Accommodation; food; ticket",
+    "requirements": "Born 2004-2007, video",
+    "timing": null
+  },
+  {
+    "id": "bank-073",
+    "country": "GR",
+    "league": "3rd Division",
+    "positions": [
+      "RB",
+      "LB"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 600-1200/month",
+    "perks": "Housing",
+    "requirements": "22+, video a must",
+    "timing": null
+  },
+  {
+    "id": "bank-074",
+    "country": "HK",
+    "league": "Premier League",
+    "positions": [
+      "ST",
+      "CB"
+    ],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "USD 2000-4000/month",
+    "perks": null,
+    "requirements": "Experienced",
+    "timing": "Direct signing possible"
+  },
+  {
+    "id": "bank-075",
+    "country": "HK",
+    "league": "Premier League",
+    "positions": [
+      "ST",
+      "CAM",
+      "CM"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "USD 2500-5000/month",
+    "perks": "Housing",
+    "requirements": "Experienced",
+    "timing": "Ready to go"
+  },
+  {
+    "id": "bank-076",
+    "country": "IS",
+    "league": "1st tier",
+    "positions": [
+      "CB",
+      "RB",
+      "LB",
+      "CAM"
+    ],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 2,500/month + accommodation",
+    "perks": "Accommodation",
+    "requirements": "Proven strong pro",
+    "timing": null
+  },
+  {
+    "id": "bank-077",
+    "country": "LA",
+    "league": "1st Division",
+    "positions": [],
+    "passportRule": "AFC passport required",
+    "passportGroup": "asian_ofc_slot",
+    "pay": "USD 200 to 500/month + housing + transport",
+    "perks": "Housing; transport",
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-078",
+    "country": "LT",
+    "league": "2nd Division",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "EUR 1,200 to 1,800/month",
+    "perks": "Housing; car",
+    "requirements": "Strong track record",
+    "timing": "2027 season"
+  },
+  {
+    "id": "bank-079",
+    "country": "LT",
+    "league": "2nd and 3rd tier",
+    "positions": [
+      "ST",
+      "RW",
+      "LW",
+      "CM",
+      "CAM",
+      "CB",
+      "GK"
+    ],
+    "passportRule": "Open (5 visa 2nd tier, 3 in 3rd)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 200-600 (3rd), 900-1800 (2nd)",
+    "perks": null,
+    "requirements": "Good men's minutes",
+    "timing": "Trial mid Jan to early Feb"
+  },
+  {
+    "id": "bank-080",
+    "country": "LT",
+    "league": "3rd tier",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 150 to 400/month",
+    "perks": "Housing",
+    "requirements": null,
+    "timing": "January 2027"
+  },
+  {
+    "id": "bank-081",
+    "country": "LT",
+    "league": "II Liga (3rd tier)",
+    "positions": [
+      "ST",
+      "CAM",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "EU preferred, max 2 non-EU",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 150 to 400/month",
+    "perks": "Housing",
+    "requirements": "Good video, men's minutes",
+    "timing": "Trial January 2027"
+  },
+  {
+    "id": "bank-082",
+    "country": "LT",
+    "league": "3rd tier",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "EUR 150 to 400/month",
+    "perks": "Housing; meals; coaching job",
+    "requirements": "18-23",
+    "timing": "Pre-season February"
+  },
+  {
+    "id": "bank-083",
+    "country": "LT",
+    "league": "I Lyga (2nd tier)",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "Non-EU welcome (5 visa slots per club)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 1,200 to 1,800/month + housing",
+    "perks": "Housing",
+    "requirements": "Similar level in Europe or strong North America, Aus or UK experience",
+    "timing": "2027 season, trials mid Jan to early Feb"
+  },
+  {
+    "id": "bank-084",
+    "country": "LT",
+    "league": "II Lyga (3rd tier)",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "Non-EU welcome (3 visa slots per club)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 150 to 400/month + housing",
+    "perks": "Housing",
+    "requirements": "Good men's minutes, match video",
+    "timing": "2027 season, trials mid Jan to early Feb"
+  },
+  {
+    "id": "bank-085",
+    "country": "LU",
+    "league": "1st Division",
+    "positions": [],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "EUR 500 to 1,000/month + housing",
+    "perks": "Housing",
+    "requirements": null,
+    "timing": "January 2027"
+  },
+  {
+    "id": "bank-086",
+    "country": "MO",
+    "league": "1st Division",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "Up to EUR 1500/month",
+    "perks": "Housing; flights",
+    "requirements": "Strong track record, hold up",
+    "timing": null
+  },
+  {
+    "id": "bank-087",
+    "country": "MT",
+    "league": "Gozo 1st Division",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "Open (4 non-EU + 2 EU slots per club)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 600 to 1,000/month + housing",
+    "perks": "Housing",
+    "requirements": "Men's experience, match video",
+    "timing": "January 2027 (mid season)"
+  },
+  {
+    "id": "bank-088",
+    "country": "MT",
+    "league": "Gozo 1st Division",
+    "positions": [
+      "CB",
+      "RB",
+      "LB"
+    ],
+    "passportRule": "Open (4 non-EU + 2 EU slots per club)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 600 to 1,000/month + housing",
+    "perks": "Housing",
+    "requirements": "Men's experience, match video",
+    "timing": "January 2027 (mid season)"
+  },
+  {
+    "id": "bank-089",
+    "country": "MT",
+    "league": "Gozo 1st Division",
+    "positions": [
+      "CM",
+      "ST"
+    ],
+    "passportRule": "Open (4 non-EU + 2 EU slots per club)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 600 to 1,000/month + housing",
+    "perks": "Housing",
+    "requirements": "Men's experience, match video",
+    "timing": "January 2027 (mid season)"
+  },
+  {
+    "id": "bank-090",
+    "country": "MT",
+    "league": "Challenge League (2nd tier)",
+    "positions": [
+      "GK",
+      "CB"
+    ],
+    "passportRule": "Open (non-EU needs work permit)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 500 to 1,500/month",
+    "perks": "Housing",
+    "requirements": "Men's experience, match video, Transfermarkt",
+    "timing": "January 2027 (mid season)"
+  },
+  {
+    "id": "bank-091",
+    "country": "MT",
+    "league": "Challenge League (2nd tier)",
+    "positions": [
+      "CM",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Open (non-EU needs work permit)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 500 to 1,500/month",
+    "perks": "Housing",
+    "requirements": "Men's experience, match video, Transfermarkt",
+    "timing": "January 2027 (mid season)"
+  },
+  {
+    "id": "bank-092",
+    "country": "MT",
+    "league": "Gozo 1st Division",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "Non-EU welcome (4 non-EU slots per club)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 600 to 1,000/month + housing",
+    "perks": "Housing",
+    "requirements": "Men's experience, match video",
+    "timing": "January 2027 (mid season)"
+  },
+  {
+    "id": "bank-093",
+    "country": "MT",
+    "league": "Challenge League (2nd tier)",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "Non-EU welcome (work permit needed)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 500 to 1,500/month + housing",
+    "perks": "Housing",
+    "requirements": "Men's experience, match video, Transfermarkt",
+    "timing": "January 2027 (mid season)"
+  },
+  {
+    "id": "bank-094",
+    "country": "NZ",
+    "league": "1st Division",
+    "positions": [
+      "ST",
+      "CAM",
+      "CB"
+    ],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "NZD 250 to 600/match",
+    "perks": null,
+    "requirements": "25+",
+    "timing": "TM tracked"
+  },
+  {
+    "id": "bank-095",
+    "country": "NZ",
+    "league": "2nd Division",
+    "positions": [
+      "RW",
+      "LW",
+      "ST",
+      "CM"
+    ],
+    "passportRule": "Foreign slots",
+    "passportGroup": "open_non_eu",
+    "pay": "NZD 150 to 300/match",
+    "perks": "Housing help; job support",
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-096",
+    "country": "NZ",
+    "league": "1st Division",
+    "positions": [
+      "CB",
+      "CAM",
+      "RW",
+      "LW",
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "NZD 300-600/match + bonuses",
+    "perks": null,
+    "requirements": "High semi pro / Step 3 / low pro / D1",
+    "timing": "TM tracked"
+  },
+  {
+    "id": "bank-097",
+    "country": "NZ",
+    "league": "1st Division",
+    "positions": [
+      "RW",
+      "LW",
+      "ST",
+      "CAM"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "NZD 250 to 600/match",
+    "perks": "Accommodation",
+    "requirements": "22-23+, semi pro or D1/top D2",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-098",
+    "country": "NZ",
+    "league": "1st Division",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Ideally NA/UK/EU",
+    "passportGroup": "open_non_eu",
+    "pay": "NZD 250 to 600/match",
+    "perks": "Housing; job support",
+    "requirements": "Recent goal stats",
+    "timing": null
+  },
+  {
+    "id": "bank-099",
+    "country": "NZ",
+    "league": "1st Division",
+    "positions": [
+      "CM"
+    ],
+    "passportRule": "Visa (ideally US/CA/EU/UK)",
+    "passportGroup": "open_non_eu",
+    "pay": "NZD 250 to 600/match",
+    "perks": "Accommodation; job help",
+    "requirements": "22+, good semi pro or D1/D2",
+    "timing": null
+  },
+  {
+    "id": "bank-100",
+    "country": "NZ",
+    "league": "1st Division",
+    "positions": [
+      "CM"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "NZD 250 to 600/match",
+    "perks": "Housing",
+    "requirements": "High level",
+    "timing": null
+  },
+  {
+    "id": "bank-101",
+    "country": "NZ",
+    "league": "2nd tier",
+    "positions": [
+      "ST",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Visa spots",
+    "passportGroup": "open_non_eu",
+    "pay": "NZD 150 to 300/match",
+    "perks": "Cheap housing; coaching work",
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-102",
+    "country": "NZ",
+    "league": "National League (new top tier)",
+    "positions": [
+      "CAM",
+      "RW",
+      "LW",
+      "ST",
+      "GK"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "NZD 250 to 600/match",
+    "perks": null,
+    "requirements": "Marquee level, high level exp",
+    "timing": "2027 season from March, TM values to 100-150k"
+  },
+  {
+    "id": "bank-103",
+    "country": "NZ",
+    "league": "National League (new top tier)",
+    "positions": [
+      "CB"
+    ],
+    "passportRule": "Ideally US/UK/EU",
+    "passportGroup": "open_non_eu",
+    "pay": "NZD 250 to 600/match",
+    "perks": null,
+    "requirements": "High level",
+    "timing": "2027"
+  },
+  {
+    "id": "bank-104",
+    "country": "NZ",
+    "league": "1st Division",
+    "positions": [
+      "CB",
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "NZD 250 to 600/match",
+    "perks": "Accommodation",
+    "requirements": "22-27, D1 / non-league / high semi pro",
+    "timing": null
+  },
+  {
+    "id": "bank-105",
+    "country": "NZ",
+    "league": "National League (new top tier)",
+    "positions": [
+      "GK",
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "NZD 250 to 600/match",
+    "perks": "Housing",
+    "requirements": "Current pro, ideally UK National League / North / South",
+    "timing": null
+  },
+  {
+    "id": "bank-106",
+    "country": "NZ",
+    "league": "Central League",
+    "positions": [
+      "ST",
+      "CAM",
+      "RW",
+      "LW",
+      "CB"
+    ],
+    "passportRule": "Ideally UK/EU/NA",
+    "passportGroup": "open_non_eu",
+    "pay": "NZD 250 to 600/match",
+    "perks": "Accommodation; coaching job",
+    "requirements": "22-23+",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-107",
+    "country": "PH",
+    "league": "1st Division",
+    "positions": [
+      "ST",
+      "CM"
+    ],
+    "passportRule": "Foreign slots",
+    "passportGroup": "open_non_eu",
+    "pay": "USD 500 to 1,000/month",
+    "perks": "Housing",
+    "requirements": "Men's exp, good film",
+    "timing": "EOI winter window"
+  },
+  {
+    "id": "bank-108",
+    "country": "PH",
+    "league": "1st Division",
+    "positions": [
+      "ST",
+      "RW",
+      "LW",
+      "CB"
+    ],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "USD 500 to 1,000/month",
+    "perks": "Housing; transport",
+    "requirements": "22-29, highlight video, starter level",
+    "timing": "Closed trial first week of Jan"
+  },
+  {
+    "id": "bank-109",
+    "country": "PH",
+    "league": "1st Division",
+    "positions": [
+      "ST",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "USD 500-1000/month",
+    "perks": "Housing",
+    "requirements": "TM tracked with values",
+    "timing": "Trial 1st-2nd week of January"
+  },
+  {
+    "id": "bank-110",
+    "country": "PH",
+    "league": "1st Division",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "Any nationality",
+    "passportGroup": "open_non_eu",
+    "pay": "USD 500 to 1,000/month + housing",
+    "perks": "Housing",
+    "requirements": "Men's experience, highlight video",
+    "timing": "Trials January 2027"
+  },
+  {
+    "id": "bank-111",
+    "country": "PL",
+    "league": "V liga (6th)",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Open (EU ideal)",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 250 to 500/month",
+    "perks": "Accommodation",
+    "requirements": "Fast, tall, video",
+    "timing": "Trial that week"
+  },
+  {
+    "id": "bank-112",
+    "country": "PL",
+    "league": "V liga (6th)",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 300/month",
+    "perks": "Housing",
+    "requirements": "Free agent",
+    "timing": null
+  },
+  {
+    "id": "bank-113",
+    "country": "PL",
+    "league": "IV liga (5th)",
+    "positions": [
+      "CB",
+      "CM",
+      "RW",
+      "LW",
+      "ST"
+    ],
+    "passportRule": "EU favoured, foreign spots",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 300-900/month",
+    "perks": "Accommodation",
+    "requirements": null,
+    "timing": "January"
+  },
+  {
+    "id": "bank-114",
+    "country": "PL",
+    "league": "3. liga (4th, B team)",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 500 to 900/month",
+    "perks": "Housing",
+    "requirements": "18-22, top academy or strong men's",
+    "timing": "January 2027"
+  },
+  {
+    "id": "bank-115",
+    "country": "PL",
+    "league": "IV liga (5th)",
+    "positions": [
+      "CB",
+      "RW",
+      "LW"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "EUR 300 to 600/month",
+    "perks": "Housing",
+    "requirements": "Good video",
+    "timing": "Trial January 2027"
+  },
+  {
+    "id": "bank-116",
+    "country": "PL",
+    "league": "V liga (6th)",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "Up to EUR 500/month",
+    "perks": "Housing",
+    "requirements": "Available now",
+    "timing": null
+  },
+  {
+    "id": "bank-117",
+    "country": "PL",
+    "league": "3. liga (4th)",
+    "positions": [
+      "CB",
+      "CAM",
+      "ST"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 600 to 1,000/month",
+    "perks": null,
+    "requirements": "Pro status, nailed on starter",
+    "timing": null
+  },
+  {
+    "id": "bank-118",
+    "country": "PL",
+    "league": "IV and V liga (5th and 6th)",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "PLN 2500-3000 (EUR 500-700)/month",
+    "perks": "Accommodation",
+    "requirements": "Nailed on starter",
+    "timing": null
+  },
+  {
+    "id": "bank-119",
+    "country": "PL",
+    "league": "V liga (6th)",
+    "positions": [],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "EUR 200-700/month",
+    "perks": "Accommodation",
+    "requirements": null,
+    "timing": "EOI for January 2027"
+  },
+  {
+    "id": "bank-120",
+    "country": "PL",
+    "league": "V liga (6th)",
+    "positions": [
+      "GK",
+      "RB",
+      "LB"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "EUR 200-300/month",
+    "perks": "Housing",
+    "requirements": "Top of table, pushing to promote",
+    "timing": "January 2027"
+  },
+  {
+    "id": "bank-121",
+    "country": "PT",
+    "league": "5th Division",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "Up to EUR 400/month",
+    "perks": "Shared apartment",
+    "requirements": "Free agent, video, played in Europe",
+    "timing": null
+  },
+  {
+    "id": "bank-122",
+    "country": "PT",
+    "league": "4th Division",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "EU/EEA preferred, visa possible",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 900/month",
+    "perks": "Housing; food",
+    "requirements": null,
+    "timing": "Ideally direct signing"
+  },
+  {
+    "id": "bank-123",
+    "country": "PT",
+    "league": "U19 National League",
+    "positions": [],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 200 to 500/month + housing",
+    "perks": "Housing",
+    "requirements": "U19",
+    "timing": null
+  },
+  {
+    "id": "bank-124",
+    "country": "PT",
+    "league": "Liga Revelação (U23)",
+    "positions": [],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "EUR 500 to 1,000/month + housing",
+    "perks": "Housing",
+    "requirements": "U23",
+    "timing": null
+  },
+  {
+    "id": "bank-125",
+    "country": "PR",
+    "league": "1st Division",
+    "positions": [
+      "CB"
+    ],
+    "passportRule": "American only",
+    "passportGroup": "locals_only",
+    "pay": "USD 200 to 500/month",
+    "perks": "Housing",
+    "requirements": "180cm+, USL2/UPSL/good college",
+    "timing": "TM tracked (reposted 12 Oct)"
+  },
+  {
+    "id": "bank-126",
+    "country": "SK",
+    "league": "3rd Division",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Open",
+    "passportGroup": "open_non_eu",
+    "pay": "Up to EUR 1000/month",
+    "perks": "Housing; meals",
+    "requirements": "Experience valued",
+    "timing": null
+  },
+  {
+    "id": "bank-127",
+    "country": "ES",
+    "league": "6th Division",
+    "positions": [
+      "CB"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 300 to 600/month",
+    "perks": "Housing",
+    "requirements": null,
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-128",
+    "country": "SE",
+    "league": "Division 2 and 3",
+    "positions": [],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 300-600/month",
+    "perks": "Housing",
+    "requirements": null,
+    "timing": "EOI 2027"
+  },
+  {
+    "id": "bank-129",
+    "country": "SE",
+    "league": "Division 2",
+    "positions": [],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 300-700/month",
+    "perks": "Housing; bonuses",
+    "requirements": null,
+    "timing": "EOI, some trial end of season"
+  },
+  {
+    "id": "bank-130",
+    "country": "SE",
+    "league": "Division 2",
+    "positions": [
+      "RW",
+      "LW",
+      "ST",
+      "CB"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "Up to EUR 600/month",
+    "perks": "Housing; meals",
+    "requirements": null,
+    "timing": "Trial same/next week"
+  },
+  {
+    "id": "bank-131",
+    "country": "SE",
+    "league": "Division 2",
+    "positions": [
+      "ST",
+      "RW",
+      "LW",
+      "CB"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 400-600/month",
+    "perks": "Housing; 1 meal/day",
+    "requirements": null,
+    "timing": "Trial following week"
+  },
+  {
+    "id": "bank-132",
+    "country": "SE",
+    "league": "Division 3",
+    "positions": [
+      "GK"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 200-400/month",
+    "perks": "Housing; transport",
+    "requirements": null,
+    "timing": null
+  },
+  {
+    "id": "bank-133",
+    "country": "SE",
+    "league": "Division 2",
+    "positions": [],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 400-800/month",
+    "perks": "Housing",
+    "requirements": null,
+    "timing": "January 2027"
+  },
+  {
+    "id": "bank-134",
+    "country": "SE",
+    "league": "Division 2 (4th tier)",
+    "positions": [
+      "ST",
+      "RW",
+      "LW",
+      "CAM",
+      "CB"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 400 to 700/month",
+    "perks": null,
+    "requirements": "Decent men's exp",
+    "timing": "Trial January 2027"
+  },
+  {
+    "id": "bank-135",
+    "country": "SE",
+    "league": "Division 3",
+    "positions": [
+      "CB",
+      "RB",
+      "LB",
+      "ST"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 250 to 500/month",
+    "perks": "Housing",
+    "requirements": null,
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-136",
+    "country": "SE",
+    "league": "Division 3",
+    "positions": [
+      "GK",
+      "CB",
+      "RB",
+      "LB",
+      "ST"
+    ],
+    "passportRule": "EU required",
+    "passportGroup": "eu_required",
+    "pay": "EUR 250 to 500/month",
+    "perks": "Housing; 1 meal/day",
+    "requirements": "Match footage",
+    "timing": "Direct signing preferred"
+  },
+  {
+    "id": "bank-137",
+    "country": "TW",
+    "league": "1st Division",
+    "positions": [
+      "ST"
+    ],
+    "passportRule": "Ideally US/EU",
+    "passportGroup": "open_non_eu",
+    "pay": "Up to USD 2500/month",
+    "perks": "Housing",
+    "requirements": "Trackable stats",
+    "timing": null
+  },
+  {
+    "id": "bank-138",
+    "country": "TH",
+    "league": "2nd tier",
+    "positions": [
+      "CB"
+    ],
+    "passportRule": "Not stated",
+    "passportGroup": "not_stated",
+    "pay": "Up to USD 5000/month",
+    "perks": "Apartment",
+    "requirements": "Strong experience and CV",
+    "timing": "Direct signing"
+  },
+  {
+    "id": "bank-139",
+    "country": "US",
+    "league": "USL League Two",
+    "positions": [
+      "CB",
+      "RB",
+      "LB",
+      "RW",
+      "LW",
+      "ST"
+    ],
+    "passportRule": "Must be US based",
+    "passportGroup": "locals_only",
+    "pay": "Unpaid (amateur)",
+    "perks": null,
+    "requirements": "Left foot RW, mobile 9",
+    "timing": "Urgent"
+  },
+  {
+    "id": "bank-140",
+    "country": "US",
+    "league": "USL League One (3rd tier)",
+    "positions": [],
+    "passportRule": "American players only",
+    "passportGroup": "locals_only",
+    "pay": "USD 2,000 to 2,500/month + relocation",
+    "perks": "Relocation",
+    "requirements": "Pro level",
+    "timing": "2027 season"
+  },
+  {
+    "id": "bank-141",
+    "country": "US",
+    "league": "USL Championship (2nd tier)",
+    "positions": [
+      "ST",
+      "CB"
+    ],
+    "passportRule": "International slots limited",
+    "passportGroup": "open_non_eu",
+    "pay": "USD 3,500 to 5,000/month",
+    "perks": null,
+    "requirements": "Pro level, strong stats, match video",
+    "timing": "2027 season"
+  }
+]

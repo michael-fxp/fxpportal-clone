@@ -1,4 +1,7 @@
 import { setPasswordSql } from "../../src/server/credentials";
+import { bankSeedStatements } from "../../src/lib/opportunity-bank";
+import type { BankSeedRow } from "../../src/lib/opportunity-bank";
+import BANK_ROWS from "./opportunity-bank-rows.json";
 
 /**
  * Staging's made-up data (plan 0081, Stage 5b). Committed and safe to repeat. Every account is @example.test with an invented name, and every contact ID starts with `seed-`. GHL contact data is not part of it: it enters only through the search seed.
@@ -62,5 +65,7 @@ export function seedStatements(options: { passwordHash: string; defaultPasswordH
     out.push(`INSERT OR REPLACE INTO player_videos(id,ghl_contact_id,player_name,status,assigned_editor_id,created_at,updated_at) VALUES (${values(id, `seed-contact-video-${index}`, `Seed Video ${index + 1}`, status, ["editing", "final_review", "revision"].includes(status) ? "seed-editor" : null, at, at)});`);
     if (has("player_video_files")) out.push(`INSERT OR REPLACE INTO player_video_files(id,video_id,kind,url,created_at) VALUES (${values(`${id}-clip`, id, "clip", `https://${SEED_DOMAIN}/${id}.mp4`, at)});`);
   });
+  // Issue #462: the Opportunity Bank's export rows (migration 0097), so a wipe does not leave the bank empty. OR IGNORE keeps a row staff edited.
+  if (has("opportunity_bank")) out.push(...bankSeedStatements(BANK_ROWS as BankSeedRow[], true));
   return out;
 }

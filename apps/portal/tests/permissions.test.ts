@@ -110,7 +110,7 @@ for (const action of Object.keys(EXPECTED) as Action[]) {
 test("issue #274: the sidebar shows an item only when can() allows its page", () => {
   const items = (user: PermissionUser & { hubs: readonly string[] }) => buildNav(user).flatMap(group => group.items);
   const pages: Record<string, Action> = {
-    "/players": "players.list", "/cv-review": "cv.review", "/video": "videos.manage", "/video/editing": "videos.edit", "/opportunities": "opportunities.manage",
+    "/players": "players.list", "/cv-review": "cv.review", "/video": "videos.manage", "/video/editing": "videos.edit", "/opportunities": "opportunities.manage", "/opportunity-bank": "opportunities.manage",
     "/results": "results.manage", "/window-dates": "windowDates.manage", "/line-library": "lineLibrary.manage", "/users": "users.manage", "/price-book": "priceBook.manage",
     "/activity": "activity.view", "/privacy-requests": "privacy.requests", "/manual": "manual.view", "/partners": "partners.manage", "/messages": "messages.inbox",
     "/checkins": "checkins.manage",
