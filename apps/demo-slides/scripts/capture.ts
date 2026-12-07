@@ -1,5 +1,6 @@
 /**
- * Captures all 12 onboarding workflow screenshots for @fxp/demo-slides (issue #418).
+ * Captures the onboarding screen sequence for @fxp/demo-slides (issue #418): every frame in sequence.ts as a full-page screenshot,
+ * Player screens at iPhone 11 size (414 x 896) into shots/mobile, staff and System screens at web size (1440px) into shots/web.
  *
  * Safety:
  * - Targets DEMO_BASE_URL (default http://localhost:3000); refuses any non-localhost URL.
@@ -12,7 +13,8 @@
  * - Masks bank numbers and set-password tokens and hides local mail-guard notices.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,6 +22,8 @@ import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { launchBrowser } from "./browser";
 import { DOM_CLEANUP_SCRIPT, maskSensitiveText } from "./mask";
+import { deviceOf, DEVICES, FRAME_COUNT, SEQUENCE, shotPath, type Device } from "./sequence";
+import { INDEX_PATH, renderSequences } from "./sequence-html";
 import { startStaticServer } from "./server-util";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -427,6 +431,48 @@ async function seedLocalDatabase(): Promise<void> {
   runD1Sql(statements.join("\n"));
 }
 
+/**
+ * A read-only stand-in for GHL on 127.0.0.1:4976 that serves the fictional seed players, so the player pages load.
+ * Start the portal with GHL_API_BASE=http://127.0.0.1:4976 (the portal accepts only a loopback address there). Every write gets 405.
+ */
+const GHL_STUB_PORT = Number(process.env.DEMO_GHL_STUB_PORT ?? 4976);
+const STUB_PLAYERS: Record<string, [string, string, string]> = {
+  "skipped-slide-unpaid": ["Mateo", "Alvarez", "mateo.unpaid@example.test"],
+  "skipped-slide-proof-invoice": ["Mateo", "Alvarez", "mateo.proof@example.test"],
+  "skipped-slide-proof-review": ["Sofia", "Morales", "sofia.morales@example.test"],
+  "skipped-slide-funds": ["Mateo", "Alvarez", "mateo.funds@example.test"],
+  "skipped-slide-cv": ["Mateo", "Alvarez", "mateo.cv@example.test"],
+  "skipped-slide-live": ["Mateo", "Alvarez", "mateo.live@example.test"],
+};
+
+function startGhlStub(): Promise<Server> {
+  const contact = (id: string) => {
+    const [firstName, lastName, email] = STUB_PLAYERS[id];
+    return { id, type: "customer", contactName: `${firstName} ${lastName}`, firstName, lastName, email, dateOfBirth: "2004-06-14", tags: [], customFields: [] };
+  };
+  const server = createServer((req, res) => {
+    const pathOnly = (req.url ?? "/").split("?")[0];
+    const reply = (status: number, body: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    req.resume();
+    req.on("end", () => {
+      const read = req.method === "GET" || req.method === "HEAD" || (req.method === "POST" && pathOnly === "/contacts/search");
+      if (!read) return reply(405, { error: "This stub refuses writes." });
+      if (pathOnly.startsWith("/locations/")) return reply(200, { customFields: [] });
+      if (pathOnly === "/contacts/search") return reply(200, { contacts: [], total: 0 });
+      if (pathOnly === "/contacts/search/duplicate") return reply(200, { contact: null });
+      const id = decodeURIComponent(pathOnly.replace(/^\/contacts\//, ""));
+      return STUB_PLAYERS[id] ? reply(200, { contact: contact(id) }) : reply(400, { error: "Unknown contact." });
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(GHL_STUB_PORT, "127.0.0.1", () => resolve(server));
+  });
+}
+
 type Issue = { kind: "console" | "pageerror" | "http" | "requestfailed"; url: string; text: string };
 const issues: Issue[] = [];
 
@@ -442,11 +488,13 @@ function watch(page: Page): void {
   });
 }
 
-async function createSafeContext(
-  browser: Browser,
-  viewport: { width: number; height: number },
-): Promise<BrowserContext> {
-  const context = await browser.newContext({ viewport, colorScheme: "dark", deviceScaleFactor: 2 });
+function contextOptions(device: Device) {
+  const { viewport, isMobile } = DEVICES[device];
+  return { viewport, isMobile, hasTouch: isMobile, colorScheme: "dark" as const, deviceScaleFactor: 2 };
+}
+
+async function createSafeContext(browser: Browser, device: Device): Promise<BrowserContext> {
+  const context = await browser.newContext(contextOptions(device));
   await context.addInitScript(DOM_CLEANUP_SCRIPT);
   context.on("page", watch);
   await context.route("**/*", async route => {
@@ -467,8 +515,9 @@ async function createSafeContext(
   return context;
 }
 
-async function signIn(page: Page, email: string): Promise<void> {
+async function signIn(page: Page, email: string, attempt = 1): Promise<void> {
   await page.goto(`${BASE_URL}/login`, { waitUntil: "networkidle" });
+  // The dev server can reload a page while it compiles it for the first time; try again.
   const res = await page.evaluate(
     async ({ email: userEmail, password }) => {
       const response = await fetch("/api/auth/sign-in/email", {
@@ -479,25 +528,41 @@ async function signIn(page: Page, email: string): Promise<void> {
       return { ok: response.ok, status: response.status, text: await response.text() };
     },
     { email, password: LOCAL_PASSWORD },
-  );
+  ).catch(async (err: unknown) => {
+    if (attempt >= 3 || !/context was destroyed/i.test(String(err))) throw err;
+    await page.waitForTimeout(2000);
+    return null;
+  });
+  if (res === null) return signIn(page, email, attempt + 1);
   if (!res.ok) {
     throw new Error(`Sign-in failed for ${email}: HTTP ${res.status} ${res.text}`);
   }
 }
 
-async function snap(page: Page, fileName: string): Promise<void> {
+let captured = 0;
+
+/**
+ * Saves frame `index` of `step` as a full-page screenshot (bank numbers and tokens masked), but only in the size its role is shown at
+ * (Player on an iPhone 11, staff and System on the web): at the other size it does nothing.
+ */
+async function snap(page: Page, device: Device, step: number, index: number, opts: { fullPage?: boolean } = {}): Promise<void> {
+  const frame = SEQUENCE[step]?.[index];
+  if (!frame) throw new Error(`No frame ${index} for step ${step} in sequence.ts`);
+  if (deviceOf(frame) !== device) return;
   await page.evaluate(DOM_CLEANUP_SCRIPT);
   await page.evaluate(() => document.fonts?.ready);
   await page.waitForTimeout(300);
-  await page.screenshot({ path: path.join(SHOTS_DIR, fileName), fullPage: false });
-  console.log(`  captured shots/${fileName}`);
+  const rel = shotPath(step, index, frame);
+  await page.screenshot({ path: path.join(PKG_ROOT, rel), fullPage: opts.fullPage ?? true });
+  captured++;
+  console.log(`  captured ${rel}`);
 }
 
 /**
  * Generates Step 3 (Acceptance Letter email + Acceptance Letter PDF preview) completely
  * offline using the portal's real letterMail() template and welcome-pdf's real renderLetterPdf().
  */
-async function captureStep3LetterAndPdf(browser: Browser): Promise<void> {
+async function captureStep3LetterAndPdf(browser: Browser, device: Device): Promise<void> {
   const tempDir = mkdtempSync(path.join(tmpdir(), "fxp-demo-slides-letter-"));
   try {
     const portalTsx = path.join(PORTAL_DIR, "node_modules", ".bin", "tsx");
@@ -633,44 +698,32 @@ async function captureStep3LetterAndPdf(browser: Browser): Promise<void> {
     const fromDesignSystem = createRequire(path.join(REPO_ROOT, "apps", "shared", "design-system", "package.json"));
     const fromReactPdf = createRequire(fromDesignSystem.resolve("react-pdf"));
     const pdfjsDir = path.join(path.dirname(fromReactPdf.resolve("pdfjs-dist/package.json")), "build");
-    const wrapperHtml = `<!doctype html>
+    const pdfHtml = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; background: #131313; color: #f5f5f5; font-family: system-ui, -apple-system, sans-serif; padding: 20px; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; height: calc(100vh - 40px); }
-  .pane { background: #0f0f0f; border: 1px solid #303030; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
-  .pane-head { padding: 10px 14px; border-bottom: 1px solid #303030; font-size: 12px; color: #f0ce83; font-family: ui-monospace, monospace; display: flex; justify-content: space-between; }
-  .pane-head span:last-child { color: #a3a3a3; }
-  iframe { border: 0; width: 100%; flex: 1; background: #131313; }
-  .pdf-wrap { flex: 1; display: flex; align-items: flex-start; justify-content: center; overflow: hidden; padding: 12px; background: #1f1f1f; }
-  canvas { max-width: 100%; max-height: 100%; width: auto !important; height: auto !important; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+  body { margin: 0; background: #1f1f1f; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  canvas { width: 100%; max-width: 900px; height: auto; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
 </style>
 </head>
 <body>
-  <div class="grid">
-    <div class="pane">
-      <div class="pane-head"><span>ACCEPTANCE LETTER EMAIL</span><span>${parsedMail.subject}</span></div>
-      <iframe src="/email.html"></iframe>
-    </div>
-    <div class="pane">
-      <div class="pane-head"><span>ATTACHED PDF (PAGE 1)</span><span>FUTXPERFORM-Acceptance-Letter.pdf</span></div>
-      <div class="pdf-wrap"><canvas id="pdf"></canvas></div>
-    </div>
-  </div>
   <script type="module">
     try {
       const pdfjsLib = await import("/pdfjs/pdf.min.mjs");
       pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.mjs";
       const doc = await pdfjsLib.getDocument({ url: "/letter.pdf" }).promise;
-      const page = await doc.getPage(1);
-      const viewport = page.getViewport({ scale: 1.5 });
-      const canvas = document.getElementById("pdf");
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      await page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport }).promise;
+      for (let n = 1; n <= doc.numPages; n++) {
+        const page = await doc.getPage(n);
+        const viewport = page.getViewport({ scale: 2 });
+        const canvas = document.createElement("canvas");
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        document.body.appendChild(canvas);
+        await page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport }).promise;
+      }
       window.__pdfDone = true;
     } catch (err) {
       window.__pdfError = String(err && err.stack ? err.stack : err);
@@ -678,7 +731,7 @@ async function captureStep3LetterAndPdf(browser: Browser): Promise<void> {
   </script>
 </body>
 </html>`;
-    writeFileSync(path.join(tempDir, "index.html"), wrapperHtml, "utf8");
+    writeFileSync(path.join(tempDir, "pdf.html"), pdfHtml, "utf8");
 
     const { url, close } = await startStaticServer({
       rootDir: tempDir,
@@ -686,22 +739,27 @@ async function captureStep3LetterAndPdf(browser: Browser): Promise<void> {
       host: "127.0.0.1",
       port: 0,
     });
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "dark", deviceScaleFactor: 2 });
     try {
-      const page = await ctx.newPage();
-      await page.goto(`${url}/index.html`, { waitUntil: "networkidle" });
-      await page.waitForFunction(
-        () => {
-          const w = window as unknown as { __pdfDone?: boolean; __pdfError?: string };
-          return Boolean(w.__pdfDone || w.__pdfError);
-        },
-        { timeout: 15_000 },
-      );
-      const pdfErr = await page.evaluate(() => (window as unknown as { __pdfError?: string }).__pdfError ?? "");
-      if (pdfErr) throw new Error(`PDF render error: ${pdfErr}`);
-      await snap(page, "03-letter-email-pdf.png");
+      const ctx = await browser.newContext(contextOptions(device));
+      try {
+        const page = await ctx.newPage();
+        await page.goto(`${url}/email.html`, { waitUntil: "networkidle" });
+        await snap(page, device, 3, 0);
+        await page.goto(`${url}/pdf.html`, { waitUntil: "networkidle" });
+        await page.waitForFunction(
+          () => {
+            const w = window as unknown as { __pdfDone?: boolean; __pdfError?: string };
+            return Boolean(w.__pdfDone || w.__pdfError);
+          },
+          { timeout: 30_000 },
+        );
+        const pdfErr = await page.evaluate(() => (window as unknown as { __pdfError?: string }).__pdfError ?? "");
+        if (pdfErr) throw new Error(`PDF render error: ${pdfErr}`);
+        await snap(page, device, 3, 1);
+      } finally {
+        await ctx.close();
+      }
     } finally {
-      await ctx.close();
       await close();
     }
   } finally {
@@ -709,164 +767,158 @@ async function captureStep3LetterAndPdf(browser: Browser): Promise<void> {
   }
 }
 
+/** Runs one role's screens at one device size in a fresh, signed-in, write-blocked context. */
+async function asRole(
+  browser: Browser,
+  device: Device,
+  email: string | null,
+  run: (page: Page) => Promise<void>,
+): Promise<void> {
+  const ctx = await createSafeContext(browser, device);
+  try {
+    const page = await ctx.newPage();
+    if (email) await signIn(page, email);
+    await run(page);
+  } finally {
+    await ctx.close();
+  }
+}
+
+const open = async (page: Page, route: string, settleMs = 300): Promise<void> => {
+  await page.goto(`${BASE_URL}${route}`, { waitUntil: "networkidle" });
+  await page.waitForTimeout(settleMs);
+};
+
+async function captureDevice(browser: Browser, device: Device): Promise<void> {
+  console.log(`\n${DEVICES[device].label} (${DEVICES[device].viewport.width}px wide):`);
+
+  // Steps 1 & 2: closer on Onboard Player
+  await asRole(browser, device, "slide-closer@example.test", async page => {
+    await page.route("**/api/onboarding/contacts/suggest*", async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          matches: [
+            { id: "ghl-demo-mateo", firstName: "Mateo", lastName: "Alvarez", email: "mateo.alvarez@example.test" },
+            { id: "ghl-demo-sofia", firstName: "Sofia", lastName: "Morales", email: "sofia.morales@example.test" },
+          ],
+        }),
+      });
+    });
+    await open(page, "/onboarding");
+    await snap(page, device, 1, 0);
+    const searchInput = page.locator('input[name="leadSearch"]');
+    await searchInput.click();
+    await searchInput.fill("Mateo");
+    await page.waitForTimeout(1400);
+    // Full-page shots of an open dropdown can close it on resize, so this frame is the visible screen.
+    await snap(page, device, 1, 1, { fullPage: false });
+
+    await open(page, "/onboarding");
+    await snap(page, device, 2, 0);
+    const expandBtn = page.getByRole("button", { name: /Expand all sections/i });
+    if (await expandBtn.isVisible()) await expandBtn.click();
+    await page.waitForTimeout(400);
+    await snap(page, device, 2, 1);
+  });
+
+  // Step 3: Acceptance Letter email + PDF, rendered offline
+  await captureStep3LetterAndPdf(browser, device);
+
+  // Step 4: set password
+  await asRole(browser, device, null, async page => {
+    await open(page, `/accept-invite?token=${INVITE_TOKEN}`);
+    await snap(page, device, 4, 0);
+    const fields = page.locator('input[type="password"]');
+    const count = await fields.count();
+    for (let i = 0; i < count; i++) await fields.nth(i).fill("Example-Passw0rd!");
+    await page.waitForTimeout(200);
+    await snap(page, device, 4, 1);
+  });
+
+  // Steps 5 & 6: unpaid player
+  await asRole(browser, device, "mateo.unpaid@example.test", async page => {
+    await open(page, "/player/home");
+    await snap(page, device, 5, 0);
+    await open(page, "/player/home?step=onboarding");
+    await snap(page, device, 6, 0);
+    const continueBtn = page.getByRole("button", { name: /Continue/i }).first();
+    if (await continueBtn.isVisible()) {
+      await continueBtn.click();
+      await page.waitForTimeout(500);
+    }
+    await snap(page, device, 6, 1);
+  });
+
+  // Step 7: proof sent
+  await asRole(browser, device, "mateo.proof@example.test", async page => {
+    await open(page, "/player/home");
+    await snap(page, device, 7, 0);
+  });
+
+  // Steps 8, 10, 11: admin
+  await asRole(browser, device, "slide-admin@example.test", async page => {
+    await open(page, "/approvals");
+    await snap(page, device, 8, 0);
+    await open(page, "/approvals/slide-sub-proof-review");
+    await snap(page, device, 8, 1);
+    await open(page, "/cv-review");
+    await snap(page, device, 10, 0);
+    await open(page, "/cv-review/skipped-slide-cv");
+    await snap(page, device, 10, 1);
+    await open(page, "/video", 600);
+    await snap(page, device, 11, 0);
+  });
+
+  // Step 9: funds received
+  await asRole(browser, device, "mateo.funds@example.test", async page => {
+    await open(page, "/player/home?step=onboarding");
+    await snap(page, device, 9, 0);
+  });
+
+  // Step 12: activation
+  await asRole(browser, device, "mateo.live@example.test", async page => {
+    await open(page, "/player/home");
+    await snap(page, device, 12, 0);
+    await open(page, "/player/market");
+    await snap(page, device, 12, 1);
+    await open(page, "/player/opportunities");
+    await snap(page, device, 12, 2);
+  });
+}
+
 async function main(): Promise<void> {
   assertLoopback(BASE_URL);
-  mkdirSync(SHOTS_DIR, { recursive: true });
+  for (const device of Object.keys(DEVICES)) {
+    rmSync(path.join(SHOTS_DIR, device), { recursive: true, force: true });
+    mkdirSync(path.join(SHOTS_DIR, device), { recursive: true });
+  }
 
   console.log(`Seeding local D1 for @fxp/demo-slides (target: ${BASE_URL})...`);
   await seedLocalDatabase();
 
+  const stub = await startGhlStub();
+  console.log(`GHL read stub on http://127.0.0.1:${GHL_STUB_PORT} (start the portal with GHL_API_BASE pointing here).`);
   const browser = await launchBrowser();
   try {
-    // --- Closer screenshots: Steps 1 & 2 ---
-    const closerCtx = await createSafeContext(browser, { width: 1280, height: 800 });
-    try {
-      const page = await closerCtx.newPage();
-      await signIn(page, "slide-closer@example.test");
-
-      // Step 1: Lead lookup on /onboarding (mock suggest response locally; never touches live GHL)
-      await page.route("**/api/onboarding/contacts/suggest*", async route => {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            matches: [
-              { id: "ghl-demo-mateo", firstName: "Mateo", lastName: "Alvarez", email: "mateo.alvarez@example.test" },
-              { id: "ghl-demo-sofia", firstName: "Sofia", lastName: "Morales", email: "sofia.morales@example.test" },
-            ],
-          }),
-        });
-      });
-      await page.goto(`${BASE_URL}/onboarding`, { waitUntil: "networkidle" });
-      const searchInput = page.locator('input[name="leadSearch"]');
-      await searchInput.click();
-      await searchInput.fill("Mateo");
-      await page.waitForTimeout(1400);
-      await snap(page, "01-lead-search.png");
-
-      // Step 2: Closer setup (Payment setup, Pathway, Acceptance Letter expanded)
-      await page.goto(`${BASE_URL}/onboarding`, { waitUntil: "networkidle" });
-      const expandBtn = page.getByRole("button", { name: /Expand all sections/i });
-      if (await expandBtn.isVisible()) await expandBtn.click();
-      await page.waitForTimeout(400);
-      const setupSection = page.locator("#setup");
-      await setupSection.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(300);
-      await snap(page, "02-closer-setup.png");
-    } finally {
-      await closerCtx.close();
-    }
-
-    // --- Step 3: Acceptance Letter email + Letter PDF ---
-    await captureStep3LetterAndPdf(browser);
-
-    // --- Step 4: Set password (/accept-invite?token=...) ---
-    const inviteCtx = await createSafeContext(browser, { width: 1280, height: 800 });
-    try {
-      const page = await inviteCtx.newPage();
-      await page.goto(`${BASE_URL}/accept-invite?token=${INVITE_TOKEN}`, { waitUntil: "networkidle" });
-      await snap(page, "04-set-password.png");
-    } finally {
-      await inviteCtx.close();
-    }
-
-    // --- Steps 5 & 6: Unpaid Home + Payment wizard ---
-    const unpaidCtx = await createSafeContext(browser, { width: 960, height: 760 });
-    try {
-      const page = await unpaidCtx.newPage();
-      await signIn(page, "mateo.unpaid@example.test");
-
-      // Step 5: Unpaid Home (frame Spot held + What is waiting for you)
-      await page.goto(`${BASE_URL}/player/home`, { waitUntil: "networkidle" });
-      await page.evaluate(() => {
-        const spot = document.querySelector(".unpaid-home__spot");
-        if (spot) spot.scrollIntoView({ block: "start" });
-      });
-      await page.waitForTimeout(300);
-      await snap(page, "05-unpaid-home.png");
-
-      // Step 6: Payment wizard (step 2: Pay and upload proof, bank details masked)
-      await page.goto(`${BASE_URL}/player/home?step=onboarding`, { waitUntil: "networkidle" });
-      const continueBtn = page.getByRole("button", { name: /Continue/i }).first();
-      if (await continueBtn.isVisible()) {
-        await continueBtn.click();
-        await page.waitForTimeout(500);
-      }
-      await snap(page, "06-payment-wizard.png");
-    } finally {
-      await unpaidCtx.close();
-    }
-
-    // --- Step 7: Proof sent & Invoice details ---
-    const proofCtx = await createSafeContext(browser, { width: 960, height: 760 });
-    try {
-      const page = await proofCtx.newPage();
-      await signIn(page, "mateo.proof@example.test");
-      await page.goto(`${BASE_URL}/player/home`, { waitUntil: "networkidle" });
-      await snap(page, "07-proof-invoice.png");
-    } finally {
-      await proofCtx.close();
-    }
-
-    // --- Step 8, 10, 11: Admin screens (Funds received, CV Review, Video boards) ---
-    const adminCtx = await createSafeContext(browser, { width: 1280, height: 800 });
-    try {
-      const page = await adminCtx.newPage();
-      await signIn(page, "slide-admin@example.test");
-
-      // Step 8: Funds received (/approvals/slide-sub-proof-review, showing Record payment & Funds received)
-      await page.goto(`${BASE_URL}/approvals/slide-sub-proof-review`, { waitUntil: "networkidle" });
-      await page.evaluate(() => {
-        const heading = Array.from(document.querySelectorAll("h2, h3")).find(el => /Record payment|Payments|Proof/i.test(el.textContent ?? ""));
-        if (heading) heading.scrollIntoView({ block: "start" });
-      });
-      await page.waitForTimeout(300);
-      await snap(page, "08-funds-received.png");
-
-      // Step 10: CV Review (/cv-review/skipped-slide-cv)
-      await page.goto(`${BASE_URL}/cv-review/skipped-slide-cv`, { waitUntil: "networkidle" });
-      await snap(page, "10-cv-review.png");
-
-      // Step 11: Video highlights board (/video)
-      await page.goto(`${BASE_URL}/video`, { waitUntil: "networkidle" });
-      await page.waitForTimeout(600);
-      await snap(page, "11-video-boards.png");
-    } finally {
-      await adminCtx.close();
-    }
-
-    // --- Step 9: You're in ---
-    const fundsCtx = await createSafeContext(browser, { width: 960, height: 760 });
-    try {
-      const page = await fundsCtx.newPage();
-      await signIn(page, "mateo.funds@example.test");
-      await page.goto(`${BASE_URL}/player/home?step=onboarding`, { waitUntil: "networkidle" });
-      await snap(page, "09-youre-in.png");
-    } finally {
-      await fundsCtx.close();
-    }
-
-    // --- Step 12: Activation (Live Home + unlocked Market & Opportunities tabs) ---
-    const liveCtx = await createSafeContext(browser, { width: 960, height: 760 });
-    try {
-      const page = await liveCtx.newPage();
-      await signIn(page, "mateo.live@example.test");
-      await page.goto(`${BASE_URL}/player/home`, { waitUntil: "networkidle" });
-      await snap(page, "12-activation.png");
-    } finally {
-      await liveCtx.close();
-    }
+    for (const device of Object.keys(DEVICES) as Device[]) await captureDevice(browser, device);
   } finally {
     await browser.close();
+    stub.close();
   }
 
-  console.log("Captured all 12 onboarding screenshots to apps/demo-slides/shots/.");
+  const expected = FRAME_COUNT;
+  console.log(`\nCaptured ${captured} of ${expected} full-page screenshots to apps/demo-slides/shots/{web,mobile}/.`);
   if (issues.length) {
     console.log(`QA: ${issues.length} console error(s), page error(s) or failed request(s):`);
     for (const issue of issues) console.log(`  [${issue.kind}] ${issue.text} (${issue.url})`);
   } else {
     console.log("QA: no console errors, page errors or failed requests.");
   }
+  if (captured !== expected) process.exit(1);
+  writeFileSync(INDEX_PATH, renderSequences(readFileSync(INDEX_PATH, "utf8")), "utf8");
+  console.log("Wrote the Web and Mobile sequences into index.html.");
 }
 
 main().catch(err => {

@@ -39,6 +39,13 @@ export type DataTableProps<T> = {
   skeletonRows?: number;
   /** With `selectable`: show "N selected" in the toolbar (default). Off when the page shows its own selection count (issue #153), so no empty toolbar shows. */
   selectedCount?: boolean;
+  /**
+   * Issue #473: a full-width line under a row (for example a declined opportunity's reason). Return null for none. It spans every column, moves with its row through
+   * search and paging, and shows at the bottom of the row's card under 640px.
+   */
+  renderSubRow?: (row: T) => ReactNode;
+  /** Issue #473: `"compact"` is the one-bar footer of `TablePagination` (summary, page buttons even on one page, Rows). Default: the older footer. */
+  paginationVariant?: "default" | "compact";
 };
 
 const fromControl = (target: EventTarget | null, row: Element) => {
@@ -79,7 +86,7 @@ const glyphs = { add: "plus", filter: "filter", sort: "sort", search: "search", 
 function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={glyphs[type]} size={18} />; }
 
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
-export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found.", stackOnMobile = false, onRowClick, rowLabel, rowName, skeletonRows = 0, selectedCount: showSelected = true }: DataTableProps<T>) {
+export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found.", stackOnMobile = false, onRowClick, rowLabel, rowName, skeletonRows = 0, selectedCount: showSelected = true, renderSubRow, paginationVariant = "default" }: DataTableProps<T>) {
   const id = useId();
   const selectAllRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [localSelection, setLocalSelection] = useState(new Set<string>());
@@ -127,11 +134,13 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
               onClick: (event: MouseEvent<HTMLTableRowElement>) => { if (!fromControl(event.target, event.currentTarget)) onRowClick(row); },
               onKeyDown: (event: KeyboardEvent<HTMLTableRowElement>) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); onRowClick(row); } },
             } : {};
-            return <tr key={key} data-selected={selectable && selected.has(key) || undefined} {...open}>
+            const sub = renderSubRow?.(row);
+            const main = <tr key={key} data-selected={selectable && selected.has(key) || undefined} data-has-subrow={sub ? true : undefined} {...open}>
               {selectable && <td className="ds-table-check">{canSelect(row) && <input type="checkbox" aria-label={rowName ? `Select ${rowName(row)}` : `Select row ${key}`} checked={selected.has(key)} onChange={() => toggle(key)} />}</td>}
               {columns.map(column => <td key={column.key} className={column.className}>{column.render(row)}</td>)}
               {rowActions && <td className="ds-table-actions">{rowActions(row)}</td>}
             </tr>;
+            return sub ? [main, <tr key={`${key}-sub`} className="ds-table-subrow"><td colSpan={span}><div className="ds-table-subrow__body">{sub}</div></td></tr>] : main;
           })}</tbody>
         </table>
       </div>
@@ -139,10 +148,10 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
         {loading && skeletonRows > 0 ? Array.from({ length: skeletonRows }, (_, index) => <li className="ds-table-card" key={index} aria-hidden="true">{index === 0 && <span className="sr-only" role="status">Loading records…</span>}<span className="ds-skeleton ds-skeleton--title" /><span className="ds-skeleton" /><span className="ds-skeleton ds-skeleton--short" /></li>)
           : loading || error || !rows.length
           ? <li className="ds-table-card ds-table-card--state">{loading ? <span role="status">Loading records…</span> : error ? <div role="alert">{error}{onRetry && <Button type="button" variant="clear" onClick={onRetry}>Try again</Button>}</div> : emptyMessage}</li>
-          : rows.map(row => <li className="ds-table-card" key={rowKey(row)}><dl>{columns.map(column => <div key={column.key}><dt>{column.header}</dt><dd>{column.render(row)}</dd></div>)}</dl>{rowActions && <div className="ds-table-card__actions">{rowActions(row)}</div>}</li>)}
+          : rows.map(row => { const sub = renderSubRow?.(row); return <li className="ds-table-card" key={rowKey(row)}><dl>{columns.map(column => <div key={column.key}><dt>{column.header}</dt><dd>{column.render(row)}</dd></div>)}</dl>{sub && <div className="ds-table-card__sub">{sub}</div>}{rowActions && <div className="ds-table-card__actions">{rowActions(row)}</div>}</li>; })}
       </ul>}
       <TablePagination label={label} page={page} pages={pages} total={total} shown={rows.length} onPageChange={onPageChange} pageSize={pageSize} pageSizeOptions={pageSizeOptions}
-        onPageSizeChange={onPageSizeChange} recordNoun={recordNoun} loading={loading} />
+        onPageSizeChange={onPageSizeChange} recordNoun={recordNoun} loading={loading} variant={paginationVariant} />
     </section>
     </Collapsible>
   );

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { maskBankValue, maskSensitiveText, maskTokens } from "../scripts/mask";
+import { deviceOf, DEVICES, FRAME_COUNT, ROLES, roleFlow, SEQUENCE, shotPath, type Device, type Role } from "../scripts/sequence";
+import { renderSequences } from "../scripts/sequence-html";
+import { DECK_FONTS } from "../scripts/build";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = path.resolve(HERE, "..");
@@ -22,24 +25,61 @@ function extractSections(doc: string): string[] {
 describe("demo-slides deck integrity (issue #418)", () => {
   const sections = extractSections(html);
 
-  it("has the overview swimlane slide first, followed by 12 step slides in order", () => {
-    assert.equal(sections.length, 13, `Expected 13 slides (1 overview + 12 steps), found ${sections.length}`);
+  it("has the overview swimlane slide first, then the flow by role, followed by 12 step slides in order", () => {
+    assert.equal(sections.length, 14, `Expected 14 slides (overview, flow by role, 12 steps), found ${sections.length}`);
     assert.match(sections[0], /data-slide="overview"/);
     for (const lane of ["Player", "Closer", "Admin", "Editor", "System"]) {
       assert.match(sections[0], new RegExp(`>${lane}<`), `Overview slide must include ${lane} lane`);
     }
+    assert.match(sections[1], /data-slide="flow"/);
     for (let step = 1; step <= 12; step++) {
-      assert.match(sections[step], new RegExp(`data-step="${step}"`), `Slide ${step + 1} must be step ${step}`);
+      assert.match(sections[step + 1], new RegExp(`id="step-${step}" data-step="${step}"`), `Slide ${step + 2} must be step ${step}`);
     }
+  });
+
+  it("the overview is a minimal swimlane: title only, 5 lanes, step cards linking to their slides, and the handoff connector layer", () => {
+    const overview = sections[0];
+    assert.match(overview, /<h1 class="slide-title">Player Onboarding Workflow: Lead to Activation<\/h1>/);
+    assert.doesNotMatch(overview, /slide-eyebrow|slide-subtitle|swim-cols-head/, "Overview header must stay minimal, with no step header strip");
+    assert.deepEqual([...overview.matchAll(/class="swim-lane" data-lane="([a-z]+)"/g)].map(match => match[1]), ["player", "closer", "admin", "editor", "system"]);
+    const nodes = [...overview.matchAll(/<a class="swim-node swim-node--(primary|secondary)" href="#\/step-(\d+)" data-step="(\d+)"/g)];
+    assert.ok(nodes.length >= 12);
+    for (const [, , href, step] of nodes) assert.equal(href, step, "A step card must jump to its own slide");
+    assert.deepEqual([...new Set(nodes.map(match => Number(match[2])))].sort((a, b) => a - b), Array.from({ length: 12 }, (_, i) => i + 1), "Every step has a card");
+    assert.match(overview, /<svg id="handoff-connectors"/);
+    assert.match(overview, /<kbd>Esc<\/kbd> Slide grid/);
+    assert.match(themeCss, /\.role-chip\s*\{[^}]*text-transform:\s*uppercase/, "Lane names are Title Case in HTML and uppercase in CSS");
+  });
+
+  it("the flow slide has one tab per role, each with that role's screens across the whole flow in step order", () => {
+    const flow = sections[1];
+    const roles = Object.keys(ROLES) as Role[];
+    assert.deepEqual([...flow.matchAll(/role="tab" id="flow-tab-([a-z]+)"/g)].map(match => match[1]), roles);
+    for (const role of roles) {
+      const panel = flow.match(new RegExp(`data-role-panel="${role}"[\\s\\S]*?(?=<div class="flow-panel|<!-- /flow)`));
+      assert.ok(panel, `Flow slide missing the ${role} panel`);
+      const srcs = [...panel[0].matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map(match => match[1]);
+      assert.deepEqual(srcs, roleFlow(role).map(({ step, index, frame }) => shotPath(step, index, frame)), `${role} flow out of order`);
+      assert.ok(srcs.length > 0, `${role} flow is empty`);
+      const steps = roleFlow(role).map(entry => entry.step);
+      assert.deepEqual(steps, [...steps].sort((a, b) => a - b), `${role} flow must follow the step order`);
+    }
+    assert.ok(roleFlow("player").every(({ frame }) => deviceOf(frame) === "mobile"), "Player screens are mobile");
+    for (const role of ["closer", "admin", "editor", "system"] as Role[]) {
+      assert.ok(roleFlow(role).every(({ frame }) => deviceOf(frame) === "web"), `${role} screens are web`);
+    }
+    const notes = flow.match(/<aside\s+class="notes">([\s\S]*?)<\/aside>/i);
+    assert.ok(notes && notes[1].trim().length >= 40, "Flow slide missing speaker notes");
   });
 
   it("every <img> in index.html exists in shots/ and is a valid PNG", () => {
     const imgs = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)].map(match => match[1]);
-    assert.ok(imgs.length >= 12, `Expected at least 12 images, found ${imgs.length}`);
+    const expected = FRAME_COUNT + (Object.keys(ROLES) as Role[]).reduce((sum, role) => sum + roleFlow(role).length, 0);
+    assert.equal(imgs.length, expected, `Expected ${expected} images (every step frame, plus each role's flow), found ${imgs.length}`);
     const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     for (const src of imgs) {
-      assert.match(src, /^shots\/[^/]+\.png$/, `Image src "${src}" must live under shots/*.png`);
-      const fullPath = path.join(SHOTS_DIR, path.basename(src));
+      assert.match(src, /^shots\/(web|mobile)\/[^/]+\.png$/, `Image src "${src}" must live under shots/web or shots/mobile`);
+      const fullPath = path.join(PKG_ROOT, src);
       assert.equal(existsSync(fullPath), true, `Missing screenshot file: ${src}`);
       const bytes = readFileSync(fullPath);
       assert.ok(bytes.subarray(0, 8).equals(pngMagic), `${src} is not a valid PNG`);
@@ -48,8 +88,9 @@ describe("demo-slides deck integrity (issue #418)", () => {
 
   it("every step <section> has screenshot, role chip, Trigger, Next state, mini swimlane, and speaker notes", () => {
     for (let step = 1; step <= 12; step++) {
-      const section = sections[step];
-      assert.match(section, /<img\b[^>]*src="shots\//i, `Step ${step} missing screenshot <img>`);
+      const section = sections[step + 1];
+      const srcs = [...section.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map(match => match[1]);
+      assert.deepEqual(srcs, SEQUENCE[step].map((frame, index) => shotPath(step, index, frame)), `Step ${step} screens missing or out of order`);
       assert.match(section, /class="role-chip role-chip--(player|closer|admin|editor|system)"/, `Step ${step} missing role chip`);
       assert.match(section, />Trigger</, `Step ${step} missing Trigger label`);
       assert.match(section, />Next state</, `Step ${step} missing Next state label`);
@@ -60,6 +101,46 @@ describe("demo-slides deck integrity (issue #418)", () => {
     }
     const overviewNotes = sections[0].match(/<aside\s+class="notes">([\s\S]*?)<\/aside>/i);
     assert.ok(overviewNotes && overviewNotes[1].trim().length >= 40, "Overview slide missing speaker notes");
+  });
+
+  it("index.html sequences match scripts/sequence.ts (run pnpm run sequence after editing it)", () => {
+    assert.equal(renderSequences(html), html);
+  });
+
+  it("shows every mobile screen in an iPhone 11 frame at 414 x 896", () => {
+    assert.deepEqual(DEVICES.mobile.viewport, { width: 414, height: 896 });
+    const mobileFrames = (html.match(/class="seq__frame seq__frame--mobile"/g) ?? []).length;
+    assert.ok(mobileFrames > 0);
+    assert.equal((html.match(/<div class="iphone">/g) ?? []).length, mobileFrames, "Every mobile frame needs an iPhone frame");
+    assert.match(themeCss, /\.iphone\s*\{[^}]*aspect-ratio:\s*450 \/ 932/);
+    assert.match(themeCss, /\.iphone__screen::before\s*\{/, "iPhone 11 notch");
+  });
+
+  it("has the screen modal: a labelled, scrollable dialog with previous, next and close", () => {
+    assert.match(html, /<dialog class="shot-modal" aria-labelledby="shot-modal-title">/);
+    assert.match(html, /id="shot-modal-title"/);
+    assert.match(html, /class="shot-modal__scroll"/);
+    for (const action of ["prev", "next", "close"]) assert.match(html, new RegExp(`data-shot="${action}"`), `Modal missing ${action} button`);
+    assert.match(themeCss, /\.shot-modal__scroll\s*\{[^}]*overflow-y:\s*auto/, "Modal image area must scroll");
+  });
+
+  it("every shot in shots/ is used by the deck", () => {
+    for (const device of Object.keys(DEVICES) as Device[]) {
+      const files = readdirSync(path.join(SHOTS_DIR, device)).filter(name => name.endsWith(".png"));
+      for (const name of files) assert.match(html, new RegExp(`src="shots/${device}/${name.replace(".", "\\.")}"`), `Unused shot: shots/${device}/${name}`);
+    }
+  });
+
+  it("uses the portal's fonts, Geist and Geist Mono, from local files", () => {
+    for (const family of ["Geist", "Geist Mono"]) {
+      assert.match(themeCss, new RegExp(`@font-face\\s*\\{[^}]*font-family:\\s*"${family}"`), `theme.css must load ${family}`);
+    }
+    for (const file of DECK_FONTS) {
+      assert.match(themeCss, new RegExp(`url\\("fonts/${file.replace(".", "\\.")}"\\)`), `theme.css must load fonts/${file}`);
+      assert.equal(existsSync(path.join(PKG_ROOT, "node_modules", "geist", "dist", "fonts", file)), true, `Missing font file ${file}`);
+    }
+    assert.match(themeCss, /--font:\s*"Geist",/);
+    assert.match(themeCss, /--font-mono:\s*"Geist Mono",/);
   });
 
   it("contains no email address outside @example.test in index.html", () => {

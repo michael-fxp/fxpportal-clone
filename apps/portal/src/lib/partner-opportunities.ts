@@ -3,7 +3,7 @@ import { LEVEL_TIERS } from "./levels";
 import { KIND_LABEL, OPPORTUNITY_POSITIONS_MAX, PASSPORT_CHIP, positionsText } from "./opportunities";
 import { countryName } from "./payment-plan";
 import type { OpportunityKind, PassportRequirement } from "./opportunities";
-import { positionCode } from "./player-detail";
+import { positionCode, positionName } from "./player-detail";
 
 /**
  * Issue #268, slice C: an opportunity a placement partner sends from /partner/opportunities (migration 0082 `partner_opportunities`). Pure: shared by the partner page,
@@ -66,6 +66,15 @@ export type StaffPartnerSubmission = PartnerSubmission & { partnerName: string; 
 export const submissionFacts = (row: Pick<PartnerSubmission, "country" | "positions" | "kind" | "levelTier" | "passport">) =>
   [countryName(row.country), positionsText(row.positions), KIND_LABEL[row.kind], row.levelTier, PASSPORT_CHIP[row.passport]].filter(Boolean).join(" · ");
 
+/** Issue #473: the positions of a submission by name, "Striker, Left Winger". */
+export const submissionPositions = (positions: readonly string[]) => positions.map(positionName).join(", ");
+/** Issue #473: what the Opportunities search matches: team, country, positions, type, tier, passport, status and decline reason. */
+export const submissionSearchText = (row: Pick<PartnerSubmission, "team" | "country" | "positions" | "kind" | "levelTier" | "passport" | "status" | "declineReason">) =>
+  [row.team, countryName(row.country), submissionPositions(row.positions), row.positions.join(" "), KIND_LABEL[row.kind], row.levelTier, PASSPORT_CHIP[row.passport],
+    PARTNER_STATUS_LABEL[row.status], row.declineReason ?? ""].filter(Boolean).join(" ");
+/** Issue #473: the tone of a passport chip: EU only blue, Non EU ok amber, Any passport neutral. */
+export const PARTNER_PASSPORT_TONE: Record<PassportRequirement, "info" | "warning" | "neutral"> = { eu: "info", non_eu: "warning", any: "neutral" };
+
 /** The partner's form words. */
 export const PARTNER_OPPORTUNITY_COPY = {
   title: "Opportunities",
@@ -91,6 +100,14 @@ export const PARTNER_OPPORTUNITY_COPY = {
   none: "You have not sent an opportunity yet.",
   reason: "Reason",
   back: "Home",
+  // Issue #473: the table, its search and the New opportunity modal.
+  search: "Search opportunities",
+  noMatch: "No opportunities match your search.",
+  tableLabel: "Submitted opportunities",
+  staffOnly: "Staff only",
+  positionsPicked: (count: number) => `${count} / ${OPPORTUNITY_POSITIONS_MAX} selected`,
+  cancel: "Cancel",
+  columns: { team: "Team", country: "Country", positions: "Positions", typeTier: "Type & Tier", passport: "Passport", submitted: "Submitted", status: "Status" },
 } as const;
 export const PARTNER_OPPORTUNITIES_PATH = "/partner/opportunities";
 /** Where the staff notice and the activity log entry link: the Opportunities log's "From partners" list. */
