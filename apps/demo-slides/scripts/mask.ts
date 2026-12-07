@@ -81,6 +81,12 @@ export const DOM_CLEANUP_SCRIPT = `(() => {
     out = out.replace(/\\b\\d{2}-\\d{2}-\\d{2}\\b/g, (m) => '••-••-' + m.slice(-2));
     out = out.replace(/\\b\\d{7,16}\\b/g, (m) => '•'.repeat(Math.max(4, m.length - 4)) + m.slice(-4));
     out = out.replace(/\\bTESTDEFFXXX\\b/g, 'TEST••••XXX');
+    // BIC/SWIFT codes with a digit in the location or branch, or an XXX branch (same rule as maskBankValue).
+    out = out.replace(/\\b([A-Z]{4})([A-Z]{2}[A-Z0-9]{2})([A-Z0-9]{3})?\\b/g, (m, bank, mid, branch) => {
+      if (m === 'FUTXPERFORM' || (m.length !== 8 && m.length !== 11)) return m;
+      if (!/\\d/.test(mid) && !/\\d/.test(branch || '') && branch !== 'XXX') return m;
+      return bank + '•'.repeat(mid.length) + (branch || '');
+    });
     out = out.replace(/(token=)[a-fA-F0-9]{16,}/g, '$1••••••••••••••••');
     out = out.replace(/\\b[a-f0-9]{32,}\\b/gi, '••••••••••••••••');
     return out;

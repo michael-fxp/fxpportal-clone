@@ -14,122 +14,59 @@
 
       <!-- SLIDE 0: OVERVIEW SWIMLANE -->
       <section id="overview" data-slide="overview">
-        <div class="slide-head">
-          <div class="slide-head__left">
-            <p class="slide-eyebrow">FUTXPERFORM · Internal Staff Training</p>
-            <h1 class="slide-title">Player Onboarding Workflow: Lead to Activation</h1>
-            <p class="slide-subtitle">End-to-end handoffs across Player, Closer, Admin, Editor, and System (12 steps).</p>
-          </div>
-          <div class="slide-head__right">
-            <span class="role-chip role-chip--player">Player</span>
-            <span class="role-chip role-chip--closer">Closer</span>
-            <span class="role-chip role-chip--admin">Admin</span>
-            <span class="role-chip role-chip--editor">Editor</span>
-            <span class="role-chip role-chip--system">System</span>
-          </div>
+        <div class="slide-head slide-head--minimal">
+          <h1 class="slide-title">Player Onboarding Workflow: Lead to Activation</h1>
         </div>
 
-        <div class="overview-grid" role="region" aria-label="Onboarding workflow swimlane">
-          <div class="swim-cols-head">
-            <span>LANE / STEP</span>
-            <span>01</span><span>02</span><span>03</span><span>04</span>
-            <span>05</span><span>06</span><span>07</span><span>08</span>
-            <span>09</span><span>10</span><span>11</span><span>12</span>
-          </div>
+        <div class="swimlane" id="swimlane-matrix" role="region" aria-label="Onboarding workflow swimlane: 5 roles across 12 steps">
+          <!-- Handoff connectors, drawn by the script at the end from the card positions (behind the cards). -->
+          <svg id="handoff-connectors" class="swimlane__connectors" aria-hidden="true" focusable="false">
+            <defs>
+              <marker id="conn-dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="4" markerHeight="4"><circle class="conn-marker" cx="4" cy="4" r="2.2" /></marker>
+              <marker id="conn-dot-active" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="4.5" markerHeight="4.5"><circle class="conn-marker conn-marker--active" cx="4" cy="4" r="2.4" /></marker>
+              <marker id="conn-arrow" viewBox="0 0 12 12" refX="9.2" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="conn-marker" d="M 1.5 2 L 10.5 6 L 1.5 10 L 3.8 6 Z" /></marker>
+              <marker id="conn-arrow-active" viewBox="0 0 12 12" refX="9.2" refY="6" markerWidth="8.5" markerHeight="8.5" orient="auto-start-reverse"><path class="conn-marker conn-marker--active" d="M 1.5 2 L 10.5 6 L 1.5 10 L 3.8 6 Z" /></marker>
+            </defs>
+            <g id="connector-paths"></g>
+          </svg>
 
-          <!-- Lane: Player -->
-          <div class="swim-lane">
+          <div class="swim-lane" data-lane="player">
             <div class="swim-lane__role"><span class="role-chip role-chip--player">Player</span></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <a class="swim-node swim-node--primary" href="#/step-4"><span class="swim-node__num">04</span><span class="swim-node__label">Set password</span></a>
-            <a class="swim-node swim-node--primary" href="#/step-5"><span class="swim-node__num">05</span><span class="swim-node__label">Unpaid Home</span></a>
-            <a class="swim-node swim-node--primary" href="#/step-6"><span class="swim-node__num">06</span><span class="swim-node__label">Payment wizard</span></a>
-            <a class="swim-node swim-node--primary" href="#/step-7"><span class="swim-node__num">07</span><span class="swim-node__label">Proof &amp; invoice</span></a>
-            <div class="swim-cell"></div>
-            <a class="swim-node swim-node--primary" href="#/step-9"><span class="swim-node__num">09</span><span class="swim-node__label">You're in</span></a>
-            <a class="swim-node swim-node--secondary" href="#/step-10"><span class="swim-node__num">10</span><span class="swim-node__label">Fill FXP CV</span></a>
-            <a class="swim-node swim-node--secondary" href="#/step-11"><span class="swim-node__num">11</span><span class="swim-node__label">Upload &amp; approve</span></a>
-            <a class="swim-node swim-node--secondary" href="#/step-12"><span class="swim-node__num">12</span><span class="swim-node__label">Market &amp; Opps</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-4" data-step="4" data-lane="player" style="grid-column: 5"><span class="swim-node__num">04</span><span class="swim-node__label">Set password</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-5" data-step="5" data-lane="player" style="grid-column: 6"><span class="swim-node__num">05</span><span class="swim-node__label">Unpaid Home</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-6" data-step="6" data-lane="player" style="grid-column: 7"><span class="swim-node__num">06</span><span class="swim-node__label">Payment wizard</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-7" data-step="7" data-lane="player" style="grid-column: 8"><span class="swim-node__num">07</span><span class="swim-node__label">Paid &amp; invoice</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-9" data-step="9" data-lane="player" style="grid-column: 10"><span class="swim-node__num">09</span><span class="swim-node__label">You're in</span></a>
+            <a class="swim-node swim-node--secondary" href="#/step-10" data-step="10" data-lane="player" style="grid-column: 11"><span class="swim-node__num">10</span><span class="swim-node__label">Fill FXP CV</span></a>
+            <a class="swim-node swim-node--secondary" href="#/step-11" data-step="11" data-lane="player" style="grid-column: 12"><span class="swim-node__num">11</span><span class="swim-node__label">Upload &amp; approve</span></a>
+            <a class="swim-node swim-node--secondary" href="#/step-12" data-step="12" data-lane="player" style="grid-column: 13"><span class="swim-node__num">12</span><span class="swim-node__label">Market &amp; Opps</span></a>
           </div>
-
-          <!-- Lane: Closer -->
-          <div class="swim-lane">
+          <div class="swim-lane" data-lane="closer">
             <div class="swim-lane__role"><span class="role-chip role-chip--closer">Closer</span></div>
-            <a class="swim-node swim-node--primary" href="#/step-1"><span class="swim-node__num">01</span><span class="swim-node__label">Search GHL lead</span></a>
-            <a class="swim-node swim-node--primary" href="#/step-2"><span class="swim-node__num">02</span><span class="swim-node__label">Closer setup</span></a>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
+            <a class="swim-node swim-node--primary" href="#/step-1" data-step="1" data-lane="closer" style="grid-column: 2"><span class="swim-node__num">01</span><span class="swim-node__label">Search GHL lead</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-2" data-step="2" data-lane="closer" style="grid-column: 3"><span class="swim-node__num">02</span><span class="swim-node__label">Closer setup</span></a>
           </div>
-
-          <!-- Lane: Admin -->
-          <div class="swim-lane">
+          <div class="swim-lane" data-lane="admin">
             <div class="swim-lane__role"><span class="role-chip role-chip--admin">Admin</span></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <a class="swim-node swim-node--primary" href="#/step-8"><span class="swim-node__num">08</span><span class="swim-node__label">Funds received</span></a>
-            <div class="swim-cell"></div>
-            <a class="swim-node swim-node--primary" href="#/step-10"><span class="swim-node__num">10</span><span class="swim-node__label">CV Review</span></a>
-            <a class="swim-node swim-node--primary" href="#/step-11"><span class="swim-node__num">11</span><span class="swim-node__label">Videos board</span></a>
-            <div class="swim-cell"></div>
+            <a class="swim-node swim-node--primary" href="#/step-8" data-step="8" data-lane="admin" style="grid-column: 9"><span class="swim-node__num">08</span><span class="swim-node__label">Funds received</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-10" data-step="10" data-lane="admin" style="grid-column: 11"><span class="swim-node__num">10</span><span class="swim-node__label">CV Review</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-11" data-step="11" data-lane="admin" style="grid-column: 12"><span class="swim-node__num">11</span><span class="swim-node__label">Videos board</span></a>
           </div>
-
-          <!-- Lane: Editor -->
-          <div class="swim-lane">
+          <div class="swim-lane" data-lane="editor">
             <div class="swim-lane__role"><span class="role-chip role-chip--editor">Editor</span></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <a class="swim-node swim-node--primary" href="#/step-11"><span class="swim-node__num">11</span><span class="swim-node__label">Editing board</span></a>
-            <div class="swim-cell"></div>
+            <a class="swim-node swim-node--primary" href="#/step-11" data-step="11" data-lane="editor" style="grid-column: 12"><span class="swim-node__num">11</span><span class="swim-node__label">Editing board</span></a>
           </div>
-
-          <!-- Lane: System -->
-          <div class="swim-lane">
+          <div class="swim-lane" data-lane="system">
             <div class="swim-lane__role"><span class="role-chip role-chip--system">System</span></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <a class="swim-node swim-node--primary" href="#/step-3"><span class="swim-node__num">03</span><span class="swim-node__label">Letter &amp; PDF</span></a>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <div class="swim-cell"></div>
-            <a class="swim-node swim-node--primary" href="#/step-12"><span class="swim-node__num">12</span><span class="swim-node__label">Live &amp; outreach</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-3" data-step="3" data-lane="system" style="grid-column: 4"><span class="swim-node__num">03</span><span class="swim-node__label">Letter &amp; PDF</span></a>
+            <a class="swim-node swim-node--primary" href="#/step-12" data-step="12" data-lane="system" style="grid-column: 13"><span class="swim-node__num">12</span><span class="swim-node__label">Live &amp; outreach</span></a>
           </div>
         </div>
 
-        <div class="overview-legend">
-          <span>Gold cards mark primary step ownership; grey cards show shared handoffs on the same step.</span>
-          <span class="overview-legend__keys">
-            <span><kbd>&larr;</kbd> <kbd>&rarr;</kbd> Navigate</span>
-            <span><kbd>S</kbd> Speaker notes &amp; edge cases</span>
-            <span><kbd>Esc</kbd> Slide grid</span>
-          </span>
+        <div class="deck-footer" aria-label="Keyboard shortcuts">
+          <span class="deck-footer__hint"><kbd>&larr;</kbd><kbd>&rarr;</kbd> Navigate</span>
+          <span class="deck-footer__hint"><kbd>S</kbd> Notes</span>
+          <span class="deck-footer__hint"><kbd>Esc</kbd> Slide grid</span>
         </div>
 
         <aside class="notes">
@@ -141,6 +78,206 @@
           - Club outreach starts once both CV and highlight video are approved (R2, #391), not at payment.
           - Split-plan players unlock the live portal at 100/100 readiness, while Shortlist visibility to clubs requires being paid in full (#297).
           Use arrow keys to step through, or click any step tile on this swimlane to jump straight there. Press S for edge cases on every step.
+        </aside>
+      </section>
+
+      <!-- SLIDE 1: THE WHOLE FLOW BY ROLE -->
+      <section id="flow" data-slide="flow">
+        <div class="slide-head">
+          <div class="slide-head__left">
+            <p class="slide-eyebrow">The whole flow by role · Steps 1 to 12</p>
+            <h2 class="slide-title">What each role sees, in order</h2>
+          </div>
+          <div class="slide-head__right">
+            <span class="route-pill">Player on iPhone 11 · staff on web</span>
+          </div>
+        </div>
+
+        <div class="flow-body">
+        <!-- flow -->
+        <div class="role-tabs" role="tablist" aria-label="Role">
+          <button type="button" role="tab" id="flow-tab-player" aria-controls="flow-player" aria-selected="true" data-role="player"><span class="role-tabs__dot role-tabs__dot--player"></span>Player <span class="role-tabs__count">10</span></button>
+          <button type="button" role="tab" id="flow-tab-closer" aria-controls="flow-closer" aria-selected="false" data-role="closer"><span class="role-tabs__dot role-tabs__dot--closer"></span>Closer <span class="role-tabs__count">4</span></button>
+          <button type="button" role="tab" id="flow-tab-admin" aria-controls="flow-admin" aria-selected="false" data-role="admin"><span class="role-tabs__dot role-tabs__dot--admin"></span>Admin <span class="role-tabs__count">5</span></button>
+          <button type="button" role="tab" id="flow-tab-editor" aria-controls="flow-editor" aria-selected="false" data-role="editor"><span class="role-tabs__dot role-tabs__dot--editor"></span>Editor <span class="role-tabs__count">1</span></button>
+          <button type="button" role="tab" id="flow-tab-system" aria-controls="flow-system" aria-selected="false" data-role="system"><span class="role-tabs__dot role-tabs__dot--system"></span>System <span class="role-tabs__count">2</span></button>
+        </div>
+        <div class="flow-panel seq seq--mobile" role="tabpanel" id="flow-player" aria-labelledby="flow-tab-player" data-role-panel="player" data-frames="10">
+          <figure class="seq__frame seq__frame--mobile" data-step="4" data-device="mobile">
+            <figcaption><span class="seq__num">1</span><span class="seq__step">Step 4</span>Open the set-password link</figcaption>
+            <div class="iphone">
+              <div class="iphone__screen">
+                <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                <a class="seq__scroll" href="shots/mobile/04-1-invite.png" target="_blank" rel="noopener"><img src="shots/mobile/04-1-invite.png" alt="Step 4, screen 1: Open the set-password link" loading="lazy" /></a>
+              </div>
+            </div>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--mobile" data-step="4" data-device="mobile">
+            <figcaption><span class="seq__num">2</span><span class="seq__step">Step 4</span>Choose a password</figcaption>
+            <div class="iphone">
+              <div class="iphone__screen">
+                <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                <a class="seq__scroll" href="shots/mobile/04-2-password-filled.png" target="_blank" rel="noopener"><img src="shots/mobile/04-2-password-filled.png" alt="Step 4, screen 2: Choose a password" loading="lazy" /></a>
+              </div>
+            </div>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--mobile" data-step="5" data-device="mobile">
+            <figcaption><span class="seq__num">3</span><span class="seq__step">Step 5</span>Unpaid Home, spot held</figcaption>
+            <div class="iphone">
+              <div class="iphone__screen">
+                <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                <a class="seq__scroll" href="shots/mobile/05-1-unpaid-home.png" target="_blank" rel="noopener"><img src="shots/mobile/05-1-unpaid-home.png" alt="Step 5, screen 1: Unpaid Home, spot held" loading="lazy" /></a>
+              </div>
+            </div>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--mobile" data-step="6" data-device="mobile">
+            <figcaption><span class="seq__num">4</span><span class="seq__step">Step 6</span>Wizard: review the plan</figcaption>
+            <div class="iphone">
+              <div class="iphone__screen">
+                <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                <a class="seq__scroll" href="shots/mobile/06-1-wizard-plan.png" target="_blank" rel="noopener"><img src="shots/mobile/06-1-wizard-plan.png" alt="Step 6, screen 1: Wizard: review the plan" loading="lazy" /></a>
+              </div>
+            </div>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--mobile" data-step="6" data-device="mobile">
+            <figcaption><span class="seq__num">5</span><span class="seq__step">Step 6</span>Wizard: bank transfer details</figcaption>
+            <div class="iphone">
+              <div class="iphone__screen">
+                <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                <a class="seq__scroll" href="shots/mobile/06-2-wizard-pay.png" target="_blank" rel="noopener"><img src="shots/mobile/06-2-wizard-pay.png" alt="Step 6, screen 2: Wizard: bank transfer details" loading="lazy" /></a>
+              </div>
+            </div>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--mobile" data-step="7" data-device="mobile">
+            <figcaption><span class="seq__num">6</span><span class="seq__step">Step 7</span>Deposit matched, invoice details</figcaption>
+            <div class="iphone">
+              <div class="iphone__screen">
+                <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                <a class="seq__scroll" href="shots/mobile/07-1-proof-sent.png" target="_blank" rel="noopener"><img src="shots/mobile/07-1-proof-sent.png" alt="Step 7, screen 1: Deposit matched, invoice details" loading="lazy" /></a>
+              </div>
+            </div>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--mobile" data-step="9" data-device="mobile">
+            <figcaption><span class="seq__num">7</span><span class="seq__step">Step 9</span>You're in</figcaption>
+            <div class="iphone">
+              <div class="iphone__screen">
+                <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                <a class="seq__scroll" href="shots/mobile/09-1-youre-in.png" target="_blank" rel="noopener"><img src="shots/mobile/09-1-youre-in.png" alt="Step 9, screen 1: You're in" loading="lazy" /></a>
+              </div>
+            </div>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--mobile" data-step="12" data-device="mobile">
+            <figcaption><span class="seq__num">8</span><span class="seq__step">Step 12</span>Live Home</figcaption>
+            <div class="iphone">
+              <div class="iphone__screen">
+                <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                <a class="seq__scroll" href="shots/mobile/12-1-live-home.png" target="_blank" rel="noopener"><img src="shots/mobile/12-1-live-home.png" alt="Step 12, screen 1: Live Home" loading="lazy" /></a>
+              </div>
+            </div>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--mobile" data-step="12" data-device="mobile">
+            <figcaption><span class="seq__num">9</span><span class="seq__step">Step 12</span>Market</figcaption>
+            <div class="iphone">
+              <div class="iphone__screen">
+                <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                <a class="seq__scroll" href="shots/mobile/12-2-market.png" target="_blank" rel="noopener"><img src="shots/mobile/12-2-market.png" alt="Step 12, screen 2: Market" loading="lazy" /></a>
+              </div>
+            </div>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--mobile" data-step="12" data-device="mobile">
+            <figcaption><span class="seq__num">10</span><span class="seq__step">Step 12</span>Opportunities</figcaption>
+            <div class="iphone">
+              <div class="iphone__screen">
+                <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                <a class="seq__scroll" href="shots/mobile/12-3-opportunities.png" target="_blank" rel="noopener"><img src="shots/mobile/12-3-opportunities.png" alt="Step 12, screen 3: Opportunities" loading="lazy" /></a>
+              </div>
+            </div>
+          </figure>
+        </div>
+        <div class="flow-panel seq seq--web" role="tabpanel" id="flow-closer" aria-labelledby="flow-tab-closer" data-role-panel="closer" data-frames="4" hidden>
+          <figure class="seq__frame seq__frame--web" data-step="1" data-device="web">
+            <figcaption><span class="seq__num">1</span><span class="seq__step">Step 1</span>Open Onboard Player</figcaption>
+            <a class="seq__scroll" href="shots/web/01-1-onboard-player.png" target="_blank" rel="noopener"><img src="shots/web/01-1-onboard-player.png" alt="Step 1, screen 1: Open Onboard Player" loading="lazy" /></a>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--web" data-step="1" data-device="web">
+            <figcaption><span class="seq__num">2</span><span class="seq__step">Step 1</span>Search the lead</figcaption>
+            <a class="seq__scroll" href="shots/web/01-2-lead-search.png" target="_blank" rel="noopener"><img src="shots/web/01-2-lead-search.png" alt="Step 1, screen 2: Search the lead" loading="lazy" /></a>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--web" data-step="2" data-device="web">
+            <figcaption><span class="seq__num">3</span><span class="seq__step">Step 2</span>Form sections</figcaption>
+            <a class="seq__scroll" href="shots/web/02-1-sections.png" target="_blank" rel="noopener"><img src="shots/web/02-1-sections.png" alt="Step 2, screen 1: Form sections" loading="lazy" /></a>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--web" data-step="2" data-device="web">
+            <figcaption><span class="seq__num">4</span><span class="seq__step">Step 2</span>Expand all, payment setup</figcaption>
+            <a class="seq__scroll" href="shots/web/02-2-setup.png" target="_blank" rel="noopener"><img src="shots/web/02-2-setup.png" alt="Step 2, screen 2: Expand all, payment setup" loading="lazy" /></a>
+          </figure>
+        </div>
+        <div class="flow-panel seq seq--web" role="tabpanel" id="flow-admin" aria-labelledby="flow-tab-admin" data-role-panel="admin" data-frames="5" hidden>
+          <figure class="seq__frame seq__frame--web" data-step="8" data-device="web">
+            <figcaption><span class="seq__num">1</span><span class="seq__step">Step 8</span>Approvals, Potential VAT queue</figcaption>
+            <a class="seq__scroll" href="shots/web/08-1-approvals.png" target="_blank" rel="noopener"><img src="shots/web/08-1-approvals.png" alt="Step 8, screen 1: Approvals, Potential VAT queue" loading="lazy" /></a>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--web" data-step="8" data-device="web">
+            <figcaption><span class="seq__num">2</span><span class="seq__step">Step 8</span>Funds received from Airwallex</figcaption>
+            <a class="seq__scroll" href="shots/web/08-2-funds-received.png" target="_blank" rel="noopener"><img src="shots/web/08-2-funds-received.png" alt="Step 8, screen 2: Funds received from Airwallex" loading="lazy" /></a>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--web" data-step="10" data-device="web">
+            <figcaption><span class="seq__num">3</span><span class="seq__step">Step 10</span>CV review queue</figcaption>
+            <a class="seq__scroll" href="shots/web/10-1-cv-queue.png" target="_blank" rel="noopener"><img src="shots/web/10-1-cv-queue.png" alt="Step 10, screen 1: CV review queue" loading="lazy" /></a>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--web" data-step="10" data-device="web">
+            <figcaption><span class="seq__num">4</span><span class="seq__step">Step 10</span>Review the CV</figcaption>
+            <a class="seq__scroll" href="shots/web/10-2-cv-review.png" target="_blank" rel="noopener"><img src="shots/web/10-2-cv-review.png" alt="Step 10, screen 2: Review the CV" loading="lazy" /></a>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--web" data-step="11" data-device="web">
+            <figcaption><span class="seq__num">5</span><span class="seq__step">Step 11</span>Highlight video board</figcaption>
+            <a class="seq__scroll" href="shots/web/11-1-video-boards.png" target="_blank" rel="noopener"><img src="shots/web/11-1-video-boards.png" alt="Step 11, screen 1: Highlight video board" loading="lazy" /></a>
+          </figure>
+        </div>
+        <div class="flow-panel seq seq--web" role="tabpanel" id="flow-editor" aria-labelledby="flow-tab-editor" data-role-panel="editor" data-frames="1" hidden>
+          <figure class="seq__frame seq__frame--web" data-step="11" data-device="web">
+            <figcaption><span class="seq__num">1</span><span class="seq__step">Step 11</span>Highlight video board</figcaption>
+            <a class="seq__scroll" href="shots/web/11-1-video-boards.png" target="_blank" rel="noopener"><img src="shots/web/11-1-video-boards.png" alt="Step 11, screen 1: Highlight video board" loading="lazy" /></a>
+          </figure>
+        </div>
+        <div class="flow-panel seq seq--web" role="tabpanel" id="flow-system" aria-labelledby="flow-tab-system" data-role-panel="system" data-frames="2" hidden>
+          <figure class="seq__frame seq__frame--web" data-step="3" data-device="web">
+            <figcaption><span class="seq__num">1</span><span class="seq__step">Step 3</span>Acceptance Letter email</figcaption>
+            <a class="seq__scroll" href="shots/web/03-1-letter-email.png" target="_blank" rel="noopener"><img src="shots/web/03-1-letter-email.png" alt="Step 3, screen 1: Acceptance Letter email" loading="lazy" /></a>
+          </figure>
+          <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+          <figure class="seq__frame seq__frame--web" data-step="3" data-device="web">
+            <figcaption><span class="seq__num">2</span><span class="seq__step">Step 3</span>Attached letter PDF</figcaption>
+            <a class="seq__scroll" href="shots/web/03-2-letter-pdf.png" target="_blank" rel="noopener"><img src="shots/web/03-2-letter-pdf.png" alt="Step 3, screen 2: Attached letter PDF" loading="lazy" /></a>
+          </figure>
+        </div>
+        <!-- /flow -->
+        </div>
+
+        <aside class="notes">
+          The whole onboarding flow, one tab per role. Each tab shows only that role's screens, in the order they happen, with the step number on every screen.
+          - Player: set password, Unpaid Home, the payment wizard, proof sent, You're in, then Live Home, Market and Opportunities. Shown on an iPhone 11, because players use their phone.
+          - Closer: Onboard Player, lead search and the closer setup.
+          - Admin: Approvals and Funds received, CV review, and the highlight video board.
+          - Editor: the highlight video board.
+          - System: the Acceptance Letter email and its PDF, sent automatically.
+          Click any screen to open it full size; the arrow keys move through that role's screens.
         </aside>
       </section>
 
@@ -158,14 +295,24 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
               <span>Onboard Player &rarr; Player &rarr; Lead lookup</span>
-              <span>Closer view · fictional seed data</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/01-lead-search.png" alt="Onboard Player lead lookup dropdown showing fictional matches" />
+            <!-- sequence:1 -->
+            <div class="seq seq--web" data-frames="2" aria-label="Step 1 screens in order">
+              <figure class="seq__frame seq__frame--web" data-step="1" data-device="web">
+                <figcaption><span class="seq__num">1</span>Open Onboard Player</figcaption>
+                <a class="seq__scroll" href="shots/web/01-1-onboard-player.png" target="_blank" rel="noopener"><img src="shots/web/01-1-onboard-player.png" alt="Step 1, screen 1: Open Onboard Player" loading="lazy" /></a>
+              </figure>
+              <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+              <figure class="seq__frame seq__frame--web" data-step="1" data-device="web">
+                <figcaption><span class="seq__num">2</span>Search the lead</figcaption>
+                <a class="seq__scroll" href="shots/web/01-2-lead-search.png" target="_blank" rel="noopener"><img src="shots/web/01-2-lead-search.png" alt="Step 1, screen 2: Search the lead" loading="lazy" /></a>
+              </figure>
             </div>
+            <!-- /sequence:1 -->
           </div>
 
           <div class="step-meta">
@@ -231,14 +378,24 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
               <span>Onboard Player &rarr; Payment setup, Pathway, Acceptance Letter, Consent</span>
-              <span>Closer view · Main price list</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/02-closer-setup.png" alt="Closer Payment setup section showing Program, Price, Payment option, Currency, Onboard by deadline, EU home address question, and Player is paying controls" />
+            <!-- sequence:2 -->
+            <div class="seq seq--web" data-frames="2" aria-label="Step 2 screens in order">
+              <figure class="seq__frame seq__frame--web" data-step="2" data-device="web">
+                <figcaption><span class="seq__num">1</span>Form sections</figcaption>
+                <a class="seq__scroll" href="shots/web/02-1-sections.png" target="_blank" rel="noopener"><img src="shots/web/02-1-sections.png" alt="Step 2, screen 1: Form sections" loading="lazy" /></a>
+              </figure>
+              <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+              <figure class="seq__frame seq__frame--web" data-step="2" data-device="web">
+                <figcaption><span class="seq__num">2</span>Expand all, payment setup</figcaption>
+                <a class="seq__scroll" href="shots/web/02-2-setup.png" target="_blank" rel="noopener"><img src="shots/web/02-2-setup.png" alt="Step 2, screen 2: Expand all, payment setup" loading="lazy" /></a>
+              </figure>
             </div>
+            <!-- /sequence:2 -->
           </div>
 
           <div class="step-meta">
@@ -304,14 +461,24 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
               <span>Black Card Acceptance Letter email + attached Letter PDF</span>
-              <span>Rendered offline · token masked</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/03-letter-email-pdf.png" alt="Acceptance Letter Black Card email alongside Page 1 of the generated Acceptance Letter PDF" />
+            <!-- sequence:3 -->
+            <div class="seq seq--web" data-frames="2" aria-label="Step 3 screens in order">
+              <figure class="seq__frame seq__frame--web" data-step="3" data-device="web">
+                <figcaption><span class="seq__num">1</span>Acceptance Letter email</figcaption>
+                <a class="seq__scroll" href="shots/web/03-1-letter-email.png" target="_blank" rel="noopener"><img src="shots/web/03-1-letter-email.png" alt="Step 3, screen 1: Acceptance Letter email" loading="lazy" /></a>
+              </figure>
+              <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+              <figure class="seq__frame seq__frame--web" data-step="3" data-device="web">
+                <figcaption><span class="seq__num">2</span>Attached letter PDF</figcaption>
+                <a class="seq__scroll" href="shots/web/03-2-letter-pdf.png" target="_blank" rel="noopener"><img src="shots/web/03-2-letter-pdf.png" alt="Step 3, screen 2: Attached letter PDF" loading="lazy" /></a>
+              </figure>
             </div>
+            <!-- /sequence:3 -->
           </div>
 
           <div class="step-meta">
@@ -377,14 +544,34 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
               <span>Set your password (/accept-invite?token=••••••••••••••••)</span>
-              <span>Player view · token masked</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/04-set-password.png" alt="Set your password screen greeting Mateo by first name" />
+            <!-- sequence:4 -->
+            <div class="seq seq--mobile" data-frames="2" aria-label="Step 4 screens in order">
+              <figure class="seq__frame seq__frame--mobile" data-step="4" data-device="mobile">
+                <figcaption><span class="seq__num">1</span>Open the set-password link</figcaption>
+                <div class="iphone">
+                  <div class="iphone__screen">
+                    <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                    <a class="seq__scroll" href="shots/mobile/04-1-invite.png" target="_blank" rel="noopener"><img src="shots/mobile/04-1-invite.png" alt="Step 4, screen 1: Open the set-password link" loading="lazy" /></a>
+                  </div>
+                </div>
+              </figure>
+              <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+              <figure class="seq__frame seq__frame--mobile" data-step="4" data-device="mobile">
+                <figcaption><span class="seq__num">2</span>Choose a password</figcaption>
+                <div class="iphone">
+                  <div class="iphone__screen">
+                    <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                    <a class="seq__scroll" href="shots/mobile/04-2-password-filled.png" target="_blank" rel="noopener"><img src="shots/mobile/04-2-password-filled.png" alt="Step 4, screen 2: Choose a password" loading="lazy" /></a>
+                  </div>
+                </div>
+              </figure>
             </div>
+            <!-- /sequence:4 -->
           </div>
 
           <div class="step-meta">
@@ -449,14 +636,24 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
               <span>Player Home (UnpaidGate) &rarr; Spot held &amp; What is waiting for you</span>
-              <span>Player view · awaiting_payment</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/05-unpaid-home.png" alt="Unpaid Home showing Spot held countdown, A message from Jay, and What is waiting for you cards" />
+            <!-- sequence:5 -->
+            <div class="seq seq--mobile" data-frames="1" aria-label="Step 5 screens in order">
+              <figure class="seq__frame seq__frame--mobile" data-step="5" data-device="mobile">
+                <figcaption><span class="seq__num">1</span>Unpaid Home, spot held</figcaption>
+                <div class="iphone">
+                  <div class="iphone__screen">
+                    <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                    <a class="seq__scroll" href="shots/mobile/05-1-unpaid-home.png" target="_blank" rel="noopener"><img src="shots/mobile/05-1-unpaid-home.png" alt="Step 5, screen 1: Unpaid Home, spot held" loading="lazy" /></a>
+                  </div>
+                </div>
+              </figure>
             </div>
+            <!-- /sequence:5 -->
           </div>
 
           <div class="step-meta">
@@ -512,7 +709,7 @@
       <section id="step-6" data-step="6">
         <div class="slide-head">
           <div class="slide-head__left">
-            <p class="slide-eyebrow">Step 06 of 12 · Transfer &amp; Proof Upload</p>
+            <p class="slide-eyebrow">Step 06 of 12 · Bank Transfer</p>
             <h2 class="slide-title">Payment wizard</h2>
           </div>
           <div class="slide-head__right">
@@ -522,14 +719,34 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
-              <span>Complete your payment &rarr; Pay and upload proof</span>
-              <span>Bank IBAN &amp; BIC masked</span>
+              <span>Complete your payment &rarr; bank details and FXP reference</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/06-payment-wizard.png" alt="Payment wizard step 2 showing payment reference, locked amount, and masked bank details" />
+            <!-- sequence:6 -->
+            <div class="seq seq--mobile" data-frames="2" aria-label="Step 6 screens in order">
+              <figure class="seq__frame seq__frame--mobile" data-step="6" data-device="mobile">
+                <figcaption><span class="seq__num">1</span>Wizard: review the plan</figcaption>
+                <div class="iphone">
+                  <div class="iphone__screen">
+                    <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                    <a class="seq__scroll" href="shots/mobile/06-1-wizard-plan.png" target="_blank" rel="noopener"><img src="shots/mobile/06-1-wizard-plan.png" alt="Step 6, screen 1: Wizard: review the plan" loading="lazy" /></a>
+                  </div>
+                </div>
+              </figure>
+              <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+              <figure class="seq__frame seq__frame--mobile" data-step="6" data-device="mobile">
+                <figcaption><span class="seq__num">2</span>Wizard: bank transfer details</figcaption>
+                <div class="iphone">
+                  <div class="iphone__screen">
+                    <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                    <a class="seq__scroll" href="shots/mobile/06-2-wizard-pay.png" target="_blank" rel="noopener"><img src="shots/mobile/06-2-wizard-pay.png" alt="Step 6, screen 2: Wizard: bank transfer details" loading="lazy" /></a>
+                  </div>
+                </div>
+              </figure>
             </div>
+            <!-- /sequence:6 -->
           </div>
 
           <div class="step-meta">
@@ -539,7 +756,7 @@
             </div>
             <div class="meta-card meta-card--highlight">
               <p class="meta-label">Next state</p>
-              <p class="meta-value">Uploading proof and ticking Terms moves plan to <strong>Proof uploaded</strong> (<code>proof_uploaded</code>) and opens the <strong>Invoice details</strong> gate.</p>
+              <p class="meta-value">The transfer with the <code>FXP-XXXXXX</code> reference lands in Airwallex and is matched automatically: the plan goes to <strong>Funds received</strong> and the <strong>Invoice details</strong> gate opens. Uploading proof first (the manual path) moves it to <strong>Proof uploaded</strong> instead.</p>
             </div>
             <div class="meta-card">
               <p class="meta-label">Three wizard sub-steps</p>
@@ -585,7 +802,7 @@
         <div class="slide-head">
           <div class="slide-head__left">
             <p class="slide-eyebrow">Step 07 of 12 · Billing Gate &amp; Early Access</p>
-            <h2 class="slide-title">Proof sent, and the invoice details</h2>
+            <h2 class="slide-title">Payment sent, and the invoice details</h2>
           </div>
           <div class="slide-head__right">
             <span class="route-pill">/player/home</span>
@@ -594,20 +811,30 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
-              <span>Journey Tracker (Proof sent ✓ &rarr; Invoice details) + Invoice form</span>
-              <span>Player view · proof_uploaded</span>
+              <span>Journey Tracker (Payment sent ✓ &rarr; Invoice details) + Invoice form</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/07-proof-invoice.png" alt="Compulsory Invoice details screen with Journey Tracker showing Proof sent complete and Invoice details active" />
+            <!-- sequence:7 -->
+            <div class="seq seq--mobile" data-frames="1" aria-label="Step 7 screens in order">
+              <figure class="seq__frame seq__frame--mobile" data-step="7" data-device="mobile">
+                <figcaption><span class="seq__num">1</span>Deposit matched, invoice details</figcaption>
+                <div class="iphone">
+                  <div class="iphone__screen">
+                    <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                    <a class="seq__scroll" href="shots/mobile/07-1-proof-sent.png" target="_blank" rel="noopener"><img src="shots/mobile/07-1-proof-sent.png" alt="Step 7, screen 1: Deposit matched, invoice details" loading="lazy" /></a>
+                  </div>
+                </div>
+              </figure>
             </div>
+            <!-- /sequence:7 -->
           </div>
 
           <div class="step-meta">
             <div class="meta-card">
               <p class="meta-label">Trigger</p>
-              <p class="meta-value">Player submits payment proof (<code>proof_uploaded</code>) with no saved <code>invoice_details</code> record yet.</p>
+              <p class="meta-value">The Airwallex deposit matched the player's reference (or the player sent proof), with no saved <code>invoice_details</code> record yet.</p>
             </div>
             <div class="meta-card meta-card--highlight">
               <p class="meta-label">Next state</p>
@@ -616,7 +843,7 @@
             <div class="meta-card">
               <p class="meta-label">Compulsory gate &amp; R2 rule</p>
               <ul class="meta-list">
-                <li>Legal name and email come prefilled; player enters street, city, postcode, country, and confirms — no skip or close.</li>
+                <li>Legal name and email come prefilled; player enters street, city, postcode, country, and confirms — no skip or close. When the deposit matched before any proof, the player also ticks the Terms of Service here (#442).</li>
                 <li>Once saved, payment screen shows <strong>Payment sent, we're verifying</strong> (1 working day SLA).</li>
                 <li>CV and footage can be drafted and sent immediately, while staff approval &amp; Send to editor wait for funds.</li>
               </ul>
@@ -641,7 +868,7 @@
         </div>
 
         <aside class="notes">
-          Step 7 — Proof sent, and the invoice details (/player/home behind InvoiceDetailsScreen).
+          Step 7 — Payment sent, and the invoice details (/player/home behind InvoiceDetailsScreen).
           Talking points:
           - Per R2 (#366), unlocking CV and footage at Proof uploaded removes dead waiting time while international bank wires settle.
           - The Journey Tracker clearly shows Payment as "Verifying" rather than a completed tick until funds land.
@@ -668,14 +895,24 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
-              <span>Approvals &rarr; Review &rarr; Proofs and payments / Record payment / Funds received</span>
-              <span>Funds Reviewer view</span>
+              <span>Approvals &rarr; Review: the Airwallex payment recorded, Funds received</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/08-funds-received.png" alt="Admin Approvals review screen showing Open proof, Proof checked, Reject proof, Record payment, and Funds received controls" />
+            <!-- sequence:8 -->
+            <div class="seq seq--web" data-frames="2" aria-label="Step 8 screens in order">
+              <figure class="seq__frame seq__frame--web" data-step="8" data-device="web">
+                <figcaption><span class="seq__num">1</span>Approvals, Potential VAT queue</figcaption>
+                <a class="seq__scroll" href="shots/web/08-1-approvals.png" target="_blank" rel="noopener"><img src="shots/web/08-1-approvals.png" alt="Step 8, screen 1: Approvals, Potential VAT queue" loading="lazy" /></a>
+              </figure>
+              <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+              <figure class="seq__frame seq__frame--web" data-step="8" data-device="web">
+                <figcaption><span class="seq__num">2</span>Funds received from Airwallex</figcaption>
+                <a class="seq__scroll" href="shots/web/08-2-funds-received.png" target="_blank" rel="noopener"><img src="shots/web/08-2-funds-received.png" alt="Step 8, screen 2: Funds received from Airwallex" loading="lazy" /></a>
+              </figure>
             </div>
+            <!-- /sequence:8 -->
           </div>
 
           <div class="step-meta">
@@ -741,14 +978,24 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
               <span>Player Home (step 1) &rarr; You're in celebration &amp; next 2 business days</span>
-              <span>Player view · funds_received</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/09-youre-in.png" alt="You're in celebration screen greeting Mateo with next 2 business days and payment receipt" />
+            <!-- sequence:9 -->
+            <div class="seq seq--mobile" data-frames="1" aria-label="Step 9 screens in order">
+              <figure class="seq__frame seq__frame--mobile" data-step="9" data-device="mobile">
+                <figcaption><span class="seq__num">1</span>You're in</figcaption>
+                <div class="iphone">
+                  <div class="iphone__screen">
+                    <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                    <a class="seq__scroll" href="shots/mobile/09-1-youre-in.png" target="_blank" rel="noopener"><img src="shots/mobile/09-1-youre-in.png" alt="Step 9, screen 1: You're in" loading="lazy" /></a>
+                  </div>
+                </div>
+              </figure>
             </div>
+            <!-- /sequence:9 -->
           </div>
 
           <div class="step-meta">
@@ -815,14 +1062,24 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
               <span>CV Review &rarr; Mateo Alvarez (Accuracy check &rarr; Generate / Approve)</span>
-              <span>Admin &amp; Creatives staff view</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/10-cv-review.png" alt="CV Review detail page for Mateo Alvarez showing 4-step CV workflow, Generate FXP CV, and For Review status" />
+            <!-- sequence:10 -->
+            <div class="seq seq--web" data-frames="2" aria-label="Step 10 screens in order">
+              <figure class="seq__frame seq__frame--web" data-step="10" data-device="web">
+                <figcaption><span class="seq__num">1</span>CV review queue</figcaption>
+                <a class="seq__scroll" href="shots/web/10-1-cv-queue.png" target="_blank" rel="noopener"><img src="shots/web/10-1-cv-queue.png" alt="Step 10, screen 1: CV review queue" loading="lazy" /></a>
+              </figure>
+              <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+              <figure class="seq__frame seq__frame--web" data-step="10" data-device="web">
+                <figcaption><span class="seq__num">2</span>Review the CV</figcaption>
+                <a class="seq__scroll" href="shots/web/10-2-cv-review.png" target="_blank" rel="noopener"><img src="shots/web/10-2-cv-review.png" alt="Step 10, screen 2: Review the CV" loading="lazy" /></a>
+              </figure>
             </div>
+            <!-- /sequence:10 -->
           </div>
 
           <div class="step-meta">
@@ -891,14 +1148,19 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
               <span>Videos admin board (/video) &rarr; Review &rarr; Ready for Editing &rarr; Editing &rarr; Final Check</span>
-              <span>Admin &amp; Editor pipeline</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/11-video-boards.png" alt="Admin Videos Kanban board showing cards in Review, Ready for Editing, and Editing with Sam Editor assigned" />
+            <!-- sequence:11 -->
+            <div class="seq seq--web" data-frames="1" aria-label="Step 11 screens in order">
+              <figure class="seq__frame seq__frame--web" data-step="11" data-device="web">
+                <figcaption><span class="seq__num">1</span>Highlight video board</figcaption>
+                <a class="seq__scroll" href="shots/web/11-1-video-boards.png" target="_blank" rel="noopener"><img src="shots/web/11-1-video-boards.png" alt="Step 11, screen 1: Highlight video board" loading="lazy" /></a>
+              </figure>
             </div>
+            <!-- /sequence:11 -->
           </div>
 
           <div class="step-meta">
@@ -967,14 +1229,44 @@
         </div>
 
         <div class="step-body">
-          <div class="shot-frame">
+          <div class="shot-frame shot-frame--sequence">
             <div class="shot-frame__bar">
               <span>Live Player Home &rarr; Stage 1 Profile live + Market &amp; Opportunities tabs</span>
-              <span>Player view · profile_live_at set</span>
+              <span>Click to enlarge</span>
             </div>
-            <div class="shot-frame__viewport">
-              <img src="shots/12-activation.png" alt="Live player Home showing all 6 Journey Tracker steps complete, Stage 1 Profile live, and unlocked Market and Opportunities tabs" />
+            <!-- sequence:12 -->
+            <div class="seq seq--mobile" data-frames="3" aria-label="Step 12 screens in order">
+              <figure class="seq__frame seq__frame--mobile" data-step="12" data-device="mobile">
+                <figcaption><span class="seq__num">1</span>Live Home</figcaption>
+                <div class="iphone">
+                  <div class="iphone__screen">
+                    <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                    <a class="seq__scroll" href="shots/mobile/12-1-live-home.png" target="_blank" rel="noopener"><img src="shots/mobile/12-1-live-home.png" alt="Step 12, screen 1: Live Home" loading="lazy" /></a>
+                  </div>
+                </div>
+              </figure>
+              <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+              <figure class="seq__frame seq__frame--mobile" data-step="12" data-device="mobile">
+                <figcaption><span class="seq__num">2</span>Market</figcaption>
+                <div class="iphone">
+                  <div class="iphone__screen">
+                    <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                    <a class="seq__scroll" href="shots/mobile/12-2-market.png" target="_blank" rel="noopener"><img src="shots/mobile/12-2-market.png" alt="Step 12, screen 2: Market" loading="lazy" /></a>
+                  </div>
+                </div>
+              </figure>
+              <span class="seq__arrow" aria-hidden="true">&rarr;</span>
+              <figure class="seq__frame seq__frame--mobile" data-step="12" data-device="mobile">
+                <figcaption><span class="seq__num">3</span>Opportunities</figcaption>
+                <div class="iphone">
+                  <div class="iphone__screen">
+                    <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+                    <a class="seq__scroll" href="shots/mobile/12-3-opportunities.png" target="_blank" rel="noopener"><img src="shots/mobile/12-3-opportunities.png" alt="Step 12, screen 3: Opportunities" loading="lazy" /></a>
+                  </div>
+                </div>
+              </figure>
             </div>
+            <!-- /sequence:12 -->
           </div>
 
           <div class="step-meta">
@@ -1029,6 +1321,26 @@
     </div>
   </div>
 
+  <dialog class="shot-modal" aria-labelledby="shot-modal-title">
+    <div class="shot-modal__bar">
+      <p class="shot-modal__label"><span class="shot-modal__num"></span><span id="shot-modal-title"></span></p>
+      <div class="shot-modal__actions">
+        <button type="button" class="shot-modal__btn" data-shot="prev" aria-label="Previous screen">&larr;</button>
+        <span class="shot-modal__count"></span>
+        <button type="button" class="shot-modal__btn" data-shot="next" aria-label="Next screen">&rarr;</button>
+        <button type="button" class="shot-modal__btn shot-modal__close" data-shot="close" aria-label="Close">&times;</button>
+      </div>
+    </div>
+    <div class="shot-modal__stage">
+      <div class="iphone shot-modal__phone">
+        <div class="iphone__screen">
+          <div class="iphone__status" aria-hidden="true"><span class="iphone__time">9:41</span><span class="iphone__icons"><span class="iphone__signal"><i></i><i></i><i></i><i></i></span><span class="iphone__wifi"></span><span class="iphone__battery"></span></span></div>
+          <div class="shot-modal__scroll" tabindex="0"><img alt="" /></div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <script src="reveal/reveal.js"></script>
   <script src="reveal/plugin/notes.js"></script>
   <script>
@@ -1049,6 +1361,225 @@
       pdfMaxPagesPerSlide: 1,
       plugins: [RevealNotes],
     });
+    // Overview swimlane: curved handoff connectors between the step cards, drawn from the cards' positions. Reveal scales the slide
+    // with a CSS transform, so screen measurements are divided by that scale to get the SVG's own coordinates. Redrawn when Reveal is
+    // ready, on slide change, on resize, once the fonts load and in print (PDF) mode. Hovering or focusing a card highlights its
+    // connectors and dims the cards it is not connected to.
+    (function () {
+      var matrix = document.getElementById("swimlane-matrix");
+      var svg = document.getElementById("handoff-connectors");
+      var group = document.getElementById("connector-paths");
+      if (!matrix || !svg || !group) return;
+      var cards = Array.prototype.slice.call(matrix.querySelectorAll(".swim-node"));
+      var GAP = 4;
+      var ARC = 30;
+      var focusStep = 0;
+
+      // [from step, from lane, to step, to lane, shape]: "top" / "bottom" arcs stay in a lane; "down" drops to a lower lane;
+      // "up" leaves the right edge and climbs to the bottom of a higher card; "right-down" leaves the right edge and falls onto the top of a lower card.
+      var LINKS = [
+        [1, "closer", 2, "closer", "top"],
+        [2, "closer", 3, "system", "down"],
+        [3, "system", 4, "player", "up"],
+        [4, "player", 5, "player", "top"],
+        [5, "player", 6, "player", "bottom"],
+        [6, "player", 7, "player", "top"],
+        [7, "player", 8, "admin", "down"],
+        [8, "admin", 9, "player", "up"],
+        [9, "player", 10, "player", "top"],
+        [9, "player", 10, "admin", "down"],
+        [10, "player", 11, "player", "bottom"],
+        [10, "admin", 11, "admin", "top"],
+        [10, "admin", 11, "editor", "down"],
+        [11, "player", 12, "player", "top"],
+        [11, "admin", 12, "system", "right-down"],
+        [11, "editor", 12, "system", "down"]
+      ];
+
+      function card(step, lane) {
+        return matrix.querySelector('.swim-node[data-step="' + step + '"][data-lane="' + lane + '"]');
+      }
+
+      function box(el, origin, scale) {
+        var r = el.getBoundingClientRect();
+        var left = (r.left - origin.left) / scale;
+        var top = (r.top - origin.top) / scale;
+        var width = r.width / scale;
+        var height = r.height / scale;
+        return { left: left, right: left + width, top: top, bottom: top + height, cx: left + width / 2, cy: top + height / 2 };
+      }
+
+      function arc(a, b, side) {
+        var x1 = a.cx + 18, x2 = b.cx - 18;
+        var y1 = side === "top" ? a.top - GAP : a.bottom + GAP;
+        var y2 = side === "top" ? b.top - GAP : b.bottom + GAP;
+        var bend = side === "top" ? -ARC : ARC;
+        return "M " + x1 + " " + y1 + " C " + (x1 + 14) + " " + (y1 + bend) + ", " + (x2 - 14) + " " + (y2 + bend) + ", " + x2 + " " + y2;
+      }
+
+      function cross(a, b, shape) {
+        if (shape === "up") {
+          var ux = a.right + GAP, uy = a.cy, vx = b.cx - 18, vy = b.bottom + GAP;
+          return "M " + ux + " " + uy + " C " + (ux + 56) + " " + uy + ", " + vx + " " + (vy + 64) + ", " + vx + " " + vy;
+        }
+        if (shape === "right-down") {
+          var rx = a.right + GAP, ry = a.cy, sx = b.cx + 10, sy = b.top - GAP;
+          return "M " + rx + " " + ry + " C " + (rx + 56) + " " + ry + ", " + sx + " " + (sy - 72) + ", " + sx + " " + sy;
+        }
+        var x1 = a.cx + 18, y1 = a.bottom + GAP, x2 = b.cx - 18, y2 = b.top - GAP, mid = (y1 + y2) / 2;
+        return "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + y2;
+      }
+
+      function draw() {
+        var origin = matrix.getBoundingClientRect();
+        if (!matrix.offsetWidth || !origin.width) return; // not laid out (another slide is showing)
+        var scale = origin.width / matrix.offsetWidth;
+        while (group.firstChild) group.removeChild(group.firstChild);
+        LINKS.forEach(function (link) {
+          var from = card(link[0], link[1]);
+          var to = card(link[2], link[3]);
+          if (!from || !to) return;
+          var a = box(from, origin, scale);
+          var b = box(to, origin, scale);
+          var shape = link[4];
+          var active = focusStep > 0 && (link[0] === focusStep || link[2] === focusStep);
+          var path = document.createElementNS(svg.namespaceURI, "path");
+          path.setAttribute("d", shape === "top" || shape === "bottom" ? arc(a, b, shape) : cross(a, b, shape));
+          path.setAttribute("class", "conn-path" + (active ? " conn-path--active" : ""));
+          path.setAttribute("data-from", String(link[0]));
+          path.setAttribute("data-to", String(link[2]));
+          path.setAttribute("marker-start", active ? "url(#conn-dot-active)" : "url(#conn-dot)");
+          path.setAttribute("marker-end", active ? "url(#conn-arrow-active)" : "url(#conn-arrow)");
+          group.appendChild(path);
+        });
+      }
+
+      function focus(step) {
+        focusStep = step;
+        var linked = {};
+        if (step) {
+          linked[step] = true;
+          LINKS.forEach(function (link) {
+            if (link[0] === step) linked[link[2]] = true;
+            if (link[2] === step) linked[link[0]] = true;
+          });
+          matrix.setAttribute("data-focus", String(step));
+        } else {
+          matrix.removeAttribute("data-focus");
+        }
+        cards.forEach(function (c) {
+          var n = Number(c.getAttribute("data-step"));
+          if (step && n === step) c.setAttribute("data-active", "true"); else c.removeAttribute("data-active");
+          if (step && !linked[n]) c.setAttribute("data-dimmed", "true"); else c.removeAttribute("data-dimmed");
+        });
+        draw();
+      }
+
+      cards.forEach(function (c) {
+        var n = Number(c.getAttribute("data-step"));
+        c.addEventListener("mouseenter", function () { focus(n); });
+        c.addEventListener("focus", function () { focus(n); });
+        c.addEventListener("mouseleave", function () { focus(0); });
+        c.addEventListener("blur", function () { focus(0); });
+      });
+
+      function redraw() { requestAnimationFrame(draw); }
+      Reveal.on("ready", redraw);
+      Reveal.on("slidechanged", redraw);
+      Reveal.on("resize", redraw);
+      Reveal.on("pdf-ready", draw);
+      window.addEventListener("resize", redraw);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(redraw);
+      if (Reveal.isReady()) redraw();
+    })();
+
+    // Flow slide: one tab per role (Left / Right on a focused tab moves between roles).
+    (function () {
+      var tabs = Array.prototype.slice.call(document.querySelectorAll(".role-tabs [role=tab]"));
+      function select(tab) {
+        tabs.forEach(function (t) {
+          var on = t === tab;
+          t.setAttribute("aria-selected", String(on));
+          t.tabIndex = on ? 0 : -1;
+          document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+        });
+      }
+      tabs.forEach(function (tab, i) {
+        tab.tabIndex = i === 0 ? 0 : -1;
+        tab.addEventListener("click", function () { select(tab); });
+        tab.addEventListener("keydown", function (event) {
+          if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+          event.preventDefault();
+          event.stopPropagation();
+          var next = tabs[(i + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+          select(next);
+          next.focus();
+        });
+      });
+    })();
+    // Click a screen to open it full size in a scrollable modal, labelled with the role flow (on the flow slide), the step, the device and
+    // the screen. Left / Right move through the same row of screens, Esc or a click outside closes it. Reveal's keys are paused while it is open.
+    (function () {
+      var modal = document.querySelector(".shot-modal");
+      var img = modal.querySelector("img");
+      var scroller = modal.querySelector(".shot-modal__scroll");
+      var frames = [];
+      var index = 0;
+      var flowLabel = "";
+      function stepTitle(step) {
+        var title = document.querySelector('section[data-step="' + step + '"] .slide-title');
+        return title ? title.textContent.trim() : "";
+      }
+      function show(i) {
+        index = (i + frames.length) % frames.length;
+        var frame = frames[index];
+        var link = frame.querySelector(".seq__scroll");
+        var step = frame.getAttribute("data-step");
+        var mobile = frame.getAttribute("data-device") === "mobile";
+        var caption = frame.querySelector("img").alt.replace(/^Step \d+, screen \d+: /, "");
+        modal.setAttribute("data-device", mobile ? "mobile" : "web");
+        img.src = link.getAttribute("href");
+        img.alt = frame.querySelector("img").alt;
+        modal.querySelector(".shot-modal__num").textContent = String(index + 1);
+        modal.querySelector("#shot-modal-title").textContent =
+          (flowLabel ? flowLabel + " · " : "") + "Step " + step + " · " + (mobile ? "Mobile" : "Web") + " · " + stepTitle(step) + " · " + caption;
+        modal.querySelector(".shot-modal__count").textContent = (index + 1) + " / " + frames.length;
+        modal.querySelectorAll("[data-shot=prev], [data-shot=next]").forEach(function (b) { b.disabled = frames.length < 2; });
+        scroller.scrollTop = 0;
+      }
+      function close() {
+        if (modal.open) modal.close();
+      }
+      modal.addEventListener("close", function () { Reveal.configure({ keyboard: true }); });
+      document.addEventListener("click", function (event) {
+        var link = event.target.closest && event.target.closest(".seq__scroll");
+        if (!link) return;
+        event.preventDefault();
+        var panel = link.closest(".seq");
+        var role = panel.getAttribute("data-role-panel");
+        var tab = role ? document.getElementById("flow-tab-" + role) : null;
+        flowLabel = tab ? tab.childNodes[1].textContent.trim() + " flow" : "";
+        frames = Array.prototype.slice.call(panel.querySelectorAll(".seq__frame"));
+        show(frames.indexOf(link.closest(".seq__frame")));
+        Reveal.configure({ keyboard: false });
+        modal.showModal();
+        scroller.focus();
+      });
+      modal.addEventListener("click", function (event) {
+        var action = event.target.closest && event.target.closest("[data-shot]");
+        if (action) {
+          var what = action.getAttribute("data-shot");
+          if (what === "close") close();
+          else show(index + (what === "next" ? 1 : -1));
+          return;
+        }
+        if (event.target === modal) close();
+      });
+      modal.addEventListener("keydown", function (event) {
+        if (event.key === "ArrowRight") { event.preventDefault(); show(index + 1); }
+        else if (event.key === "ArrowLeft") { event.preventDefault(); show(index - 1); }
+      });
+    })();
   </script>
 </body>
 </html>

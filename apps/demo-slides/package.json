@@ -1,6 +1,6 @@
 {
   "name": "@fxp/demo-slides",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,11 +8,13 @@
     "build": "tsx scripts/build.ts",
     "pdf": "tsx scripts/pdf.ts",
     "capture": "tsx scripts/capture.ts",
+    "sequence": "tsx scripts/sequence-html.ts",
     "lint": "eslint scripts tests --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "geist": "^1.9.2",
     "reveal.js": "^6.0.2"
   },
   "devDependencies": {

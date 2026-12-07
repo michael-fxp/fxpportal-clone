@@ -1,3 +1,21 @@
+/* The portal's fonts (design-system base.css loads Geist and Geist Mono from Google Fonts). The deck works offline, so they come from the
+   geist package: served from node_modules by scripts/dev.ts and copied into dist/fonts by scripts/build.ts. */
+@font-face {
+  font-family: "Geist";
+  src: url("fonts/geist-sans/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("fonts/geist-mono/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 /*
  * FXP black and gold slide theme for reveal.js.
  * Token values copied directly from apps/shared/design-system/src/styles/theme.css
@@ -51,6 +69,10 @@
   --tone-red-bg: #432934;
   --tone-red-fg: #ffacbc;
   --tone-purple-fg: #c4a4ff;
+  /* No purple surface in the design system: derive it from its purple text tone. */
+  --tone-purple-bg: color-mix(in srgb, var(--tone-purple-fg) 16%, var(--canvas));
+  /* Hairline divider between surfaces. */
+  --hairline: var(--sidebar-line);
 
   /* Typography (design system font stack) */
   --font: "Geist", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
@@ -114,15 +136,22 @@ body {
 }
 
 .reveal .slide-number {
-  background: var(--sidebar);
-  color: var(--muted);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
   border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 2px 8px;
+  border-radius: 4px;
+  padding: 1px 10px;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
   right: var(--space-8);
   bottom: 10px;
+}
+
+.reveal .slide-number a {
+  color: inherit;
+  text-decoration: none;
 }
 
 /* ---------- Shared header & brand ---------- */
@@ -132,7 +161,7 @@ body {
   justify-content: space-between;
   gap: var(--space-4);
   padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .slide-head__left {
@@ -152,9 +181,10 @@ body {
 }
 
 .slide-title {
-  font-size: 31px;
-  line-height: 1.15;
-  font-weight: 700;
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.4px;
   color: var(--ink);
   margin: 0;
 }
@@ -174,196 +204,220 @@ body {
   flex-shrink: 0;
 }
 
-/* ---------- Role chips ---------- */
+/* ---------- Role chips: dot pill, tinted surface, subtle tinted border (one tone per lane) ---------- */
 .role-chip {
+  --chip-fg: var(--text-secondary);
+  --chip-bg: var(--surface-subtle);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
+  gap: 7px;
+  padding: 4px 11px;
   border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font: 500 12px/1.3 var(--font-mono);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  border: 1px solid var(--line);
   white-space: nowrap;
+  color: var(--chip-fg);
+  background: var(--chip-bg);
+  border: 1px solid color-mix(in srgb, var(--chip-fg) 30%, transparent);
 }
 
 .role-chip::before {
   content: "";
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: currentColor;
   flex: none;
 }
 
-.role-chip--player {
-  background: var(--gold-surface);
-  color: var(--gold-text);
-  border-color: var(--action);
-}
-
-.role-chip--closer {
-  background: var(--tone-blue-bg);
-  color: var(--tone-blue-fg);
-  border-color: var(--tone-blue-fg);
-}
-
-.role-chip--admin {
-  background: var(--tone-amber-bg);
-  color: var(--tone-amber-fg);
-  border-color: var(--tone-amber-fg);
-}
-
-.role-chip--editor {
-  background: var(--tone-green-bg);
-  color: var(--tone-green-fg);
-  border-color: var(--tone-green-fg);
-}
-
-.role-chip--system {
-  background: var(--surface-subtle);
-  color: var(--tone-purple-fg);
-  border-color: var(--line);
-}
+.role-chip--player { --chip-fg: var(--tone-amber-fg); --chip-bg: var(--tone-amber-bg); }
+.role-chip--closer { --chip-fg: var(--tone-blue-fg); --chip-bg: var(--tone-blue-bg); }
+.role-chip--admin { --chip-fg: var(--gold-text); --chip-bg: var(--gold-surface); }
+.role-chip--editor { --chip-fg: var(--tone-green-fg); --chip-bg: var(--tone-green-bg); }
+.role-chip--system { --chip-fg: var(--tone-purple-fg); --chip-bg: var(--tone-purple-bg); }
 
 .route-pill {
-  font-family: var(--font-mono);
-  font-size: 13px;
+  font: 500 12px/1.3 var(--font-mono);
   color: var(--text-secondary);
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 9px;
+}
+
+/* ---------- Overview slide: minimal header, 5-lane swimlane with handoff connectors ---------- */
+.slide-head--minimal {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.slide-head--minimal .slide-title {
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+
+.swimlane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--sidebar);
   border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 4px 10px;
+  border-radius: 12px;
 }
 
-/* ---------- Overview slide: full swimlane ---------- */
-.overview-grid {
-  flex: 1;
-  display: grid;
-  grid-template-rows: auto repeat(5, 1fr);
-  gap: var(--space-2);
-  min-height: 0;
-}
-
-.swim-cols-head {
-  display: grid;
-  grid-template-columns: 150px repeat(12, 1fr);
-  gap: 6px;
-  align-items: center;
-}
-
-.swim-cols-head span {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  text-align: center;
-  color: var(--muted);
-  padding: 4px 0;
-  background: var(--sidebar);
-  border: 1px solid var(--sidebar-line);
-  border-radius: 6px;
-}
-
-.swim-cols-head span:first-child {
-  text-align: left;
-  padding-left: var(--space-3);
-  color: var(--gold-text);
+.swimlane__connectors {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 0;
 }
 
 .swim-lane {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 150px repeat(12, 1fr);
-  gap: 6px;
-  align-items: stretch;
-  background: var(--sidebar);
-  border: 1px solid var(--sidebar-line);
-  border-radius: 10px;
-  padding: 8px;
+  grid-template-columns: 112px repeat(12, minmax(0, 1fr));
+  align-items: center;
+  column-gap: 20px;
+  padding: 12px 8px;
+}
+
+.swim-lane + .swim-lane {
+  border-top: 1px solid var(--hairline);
 }
 
 .swim-lane__role {
+  grid-column: 1;
   display: flex;
-  align-items: center;
-  padding-left: var(--space-1);
-}
-
-.swim-cell {
-  border-radius: 8px;
-  border: 1px dashed var(--sidebar-line);
-  background: var(--canvas);
-  min-height: 0;
+  justify-content: center;
 }
 
 .swim-node {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  padding: 8px 9px;
+  gap: 2px;
+  min-height: 52px;
+  padding: 6px 12px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: var(--surface-subtle);
-  color: var(--ink);
   text-decoration: none;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.swim-node:hover {
-  border-color: var(--accent);
-  background: var(--menu-hover);
+  transition: border-color 140ms ease-out, background-color 140ms ease-out, opacity 140ms ease-out, box-shadow 140ms ease-out;
 }
 
 .swim-node--primary {
-  background: var(--gold-surface);
-  border-color: var(--action);
+  background: color-mix(in srgb, var(--gold-surface) 55%, transparent);
+  border-color: color-mix(in srgb, var(--action) 65%, transparent);
 }
 
 .swim-node--secondary {
-  background: var(--menu-surface);
+  background: var(--surface-subtle);
   border-color: var(--line);
 }
 
+.swim-node:hover,
+.swim-node:focus-visible,
+.swim-node[data-active="true"] {
+  border-color: var(--action);
+  background: var(--gold-surface);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--action) 45%, transparent);
+  outline: none;
+}
+
+.swim-node[data-dimmed="true"] {
+  opacity: 0.42;
+}
+
 .swim-node__num {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--gold-text);
-  font-weight: 700;
+  font: 500 12px/16px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--action);
+}
+
+.swim-node--secondary .swim-node__num {
+  color: var(--muted);
 }
 
 .swim-node__label {
-  font-size: 12px;
-  line-height: 1.25;
-  font-weight: 600;
+  font: 500 13px/1.2 var(--font);
+  letter-spacing: 0.2px;
   color: var(--ink);
 }
 
-.overview-legend {
+.swim-node--secondary .swim-node__label {
+  color: var(--text-secondary);
+}
+
+/* Connector strokes and markers (the script sets the paths). */
+.conn-path {
+  fill: none;
+  stroke: var(--control-off);
+  stroke-width: 1.75;
+  stroke-opacity: 0.88;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 140ms ease-out, stroke-opacity 140ms ease-out, stroke-width 140ms ease-out;
+}
+
+.conn-path--active {
+  stroke: var(--action);
+  stroke-width: 2.25;
+}
+
+.swimlane[data-focus] .conn-path:not(.conn-path--active) {
+  stroke-opacity: 0.28;
+}
+
+.conn-marker {
+  fill: var(--control-off);
+  stroke: var(--control-off);
+  stroke-width: 0.6;
+  stroke-linejoin: round;
+}
+
+.conn-marker--active {
+  fill: var(--action);
+  stroke: var(--action);
+}
+
+/* Footer: compact key hints, right-aligned next to the slide counter. */
+.deck-footer {
+  position: absolute;
+  right: calc(var(--space-8) + 76px);
+  bottom: 10px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-4);
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 22px;
   color: var(--muted);
-  padding-top: var(--space-2);
-  padding-right: 90px;
-  border-top: 1px solid var(--line);
 }
 
-.overview-legend__keys {
-  display: flex;
+.deck-footer__hint {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: 5px;
 }
 
-.overview-legend kbd {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  background: var(--surface-subtle);
-  color: var(--gold-text);
-  border: 1px solid var(--line);
+.deck-footer kbd {
+  min-width: 14px;
+  padding: 0 6px;
   border-radius: 4px;
-  padding: 2px 6px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  font: 500 12px/20px var(--font-mono);
+  color: var(--text-secondary);
+  text-align: center;
 }
 
 /* ---------- Step slide layout ---------- */
@@ -379,7 +433,7 @@ body {
 .shot-frame {
   background: var(--sidebar);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   padding: var(--space-3);
   display: flex;
   flex-direction: column;
@@ -442,22 +496,21 @@ body {
 }
 
 .meta-card--highlight {
-  background: var(--gold-surface);
-  border-color: var(--action);
+  background: color-mix(in srgb, var(--gold-surface) 55%, var(--sidebar));
+  border-color: color-mix(in srgb, var(--action) 65%, transparent);
 }
 
 .meta-label {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.14em;
+  font: 500 12px/16px var(--font-mono);
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--gold-text);
   margin: 0;
 }
 
 .meta-value {
-  font-size: 18px;
-  line-height: 1.4;
+  font-size: 17px;
+  line-height: 1.45;
   color: var(--ink);
   margin: 0;
 }
@@ -481,8 +534,8 @@ body {
   margin-top: auto;
   font-size: 13px;
   color: var(--muted);
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
+  background: var(--sidebar);
+  border: 1px solid var(--hairline);
   border-radius: 8px;
   padding: var(--space-2) var(--space-3);
 }
@@ -495,7 +548,7 @@ body {
 .mini-swim {
   background: var(--sidebar);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 8px 12px;
   display: grid;
   grid-template-columns: 74px repeat(12, 1fr);
@@ -513,7 +566,7 @@ body {
 
 .mini-swim__cell {
   height: 10px;
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--sidebar-active);
   border: 1px solid var(--sidebar-line);
 }
@@ -525,8 +578,8 @@ body {
 
 .mini-swim__cell--current {
   background: var(--action);
-  border-color: var(--gold-text);
-  box-shadow: 0 0 0 1px var(--gold-text);
+  border-color: var(--action);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--action) 45%, transparent);
 }
 
 .mini-swim__stepnum {
@@ -542,6 +595,15 @@ body {
 }
 
 /* ---------- Print / PDF layout ---------- */
+/* Reveal's print mode (?print-pdf) forces every section to display: block with no padding; keep the slide's own flex layout instead. */
+html.reveal-print .reveal .slides .pdf-page > section {
+  display: flex !important;
+  flex-direction: column;
+  width: 100% !important;
+  height: 100% !important;
+  padding: var(--space-5) var(--space-8) 44px !important;
+}
+
 @media print {
   @page {
     size: 1600px 900px;
@@ -560,4 +622,499 @@ body {
     page-break-after: always;
     break-after: page;
   }
+}
+
+/* ---------- Web / Mobile screen sequence (full-page shots, in order) ---------- */
+.seq {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.seq__frame {
+  margin: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Phones keep the iPhone 11 shape: as tall as the panel allows, but narrow enough that three fit side by side. */
+.seq--mobile {
+  container-type: size;
+  align-items: flex-start;
+}
+
+.seq--mobile .seq__frame {
+  flex: none;
+  width: min(calc((100cqh - 30px) * 450 / 932), calc((100cqw - 80px) / 3));
+}
+
+.seq__frame figcaption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 12px/1.2 var(--font-mono);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seq__num {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--gold-surface);
+  color: var(--gold-text);
+  font-size: 11px;
+}
+
+/* Each frame is the whole page: scroll it to read further down; click to open it full size. */
+.seq__scroll {
+  flex: 1;
+  min-height: 0;
+  display: block;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--canvas);
+  border: 1px solid var(--sidebar-line);
+  border-radius: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sidebar-tree) transparent;
+}
+
+.seq__scroll img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+.seq__arrow {
+  flex: none;
+  align-self: center;
+  color: var(--gold-text);
+  font-size: 18px;
+}
+
+/* ---------- Screen modal: one full-page shot, scrollable, labelled ---------- */
+.shot-modal {
+  width: min(1200px, 92vw);
+  height: 92vh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--sidebar);
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.shot-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.shot-modal::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.shot-modal__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.shot-modal__label {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font: 600 15px/1.3 var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.shot-modal__label #shot-modal-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-modal__num {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--gold-surface);
+  color: var(--gold-text);
+  font-size: 13px;
+}
+
+.shot-modal__actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 13px/1 var(--font-mono);
+  color: var(--muted);
+}
+
+.shot-modal__btn {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.shot-modal__btn:hover:not(:disabled) {
+  background: var(--menu-hover);
+}
+
+.shot-modal__btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.shot-modal__btn:focus-visible,
+.shot-modal__scroll:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.shot-modal__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--canvas);
+  scrollbar-width: thin;
+  scrollbar-color: var(--sidebar-tree) transparent;
+}
+
+.shot-modal__scroll img {
+  display: block;
+  margin: 0 auto !important;
+  width: 100%;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+
+.seq__scroll {
+  cursor: zoom-in;
+}
+
+/* ---------- iPhone 11 frame (mobile screens): 414 x 896 pt screen, black bezel, notch, status bar, side buttons ---------- */
+.iphone {
+  --bezel: 3.2%;
+  position: relative;
+  box-sizing: border-box;
+  aspect-ratio: 450 / 932;
+  min-height: 0; /* keep the iPhone shape: a long screenshot scrolls instead of stretching the phone */
+  padding: 18px 16px;
+  border-radius: 13% / 6.3%;
+  background: #1b1b1d;
+  box-shadow:
+    inset 0 0 0 2px #3a3a3e,
+    inset 0 0 0 6px #0b0b0c,
+    0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+/* Side buttons: silent switch and volume on the left, side button on the right. */
+.iphone::before,
+.iphone::after {
+  content: "";
+  position: absolute;
+  width: 3px;
+  border-radius: 2px;
+  background: #2c2c30;
+}
+
+.iphone::before {
+  left: -3px;
+  top: 19%;
+  height: 20%;
+  box-shadow: 0 -38px 0 -4px #2c2c30;
+}
+
+.iphone::after {
+  right: -3px;
+  top: 25%;
+  height: 13%;
+}
+
+.iphone__screen {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 9.5% / 4.4%;
+  background: #0a0a0a;
+}
+
+/* The iPhone 11 notch: camera, speaker and Face ID, over the middle of the status bar. */
+.iphone__screen::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 50%;
+  width: 52%;
+  height: 4.1%;
+  transform: translateX(-50%);
+  border-radius: 0 0 14px 14px / 0 0 12px 12px;
+  background: #0b0b0c;
+}
+
+.iphone__status {
+  flex: none;
+  height: 4.9%;
+  min-height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 7% 0 9%;
+  background: #0a0a0a;
+  color: #f5f5f5;
+  font: 600 10px/1 var(--font);
+}
+
+.iphone__icons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.iphone__signal {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 7px;
+}
+
+.iphone__signal i {
+  width: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.iphone__signal i:nth-child(1) { height: 30%; }
+.iphone__signal i:nth-child(2) { height: 55%; }
+.iphone__signal i:nth-child(3) { height: 80%; }
+.iphone__signal i:nth-child(4) { height: 100%; }
+
+.iphone__wifi {
+  width: 9px;
+  height: 9px;
+  margin-top: 3px;
+  border: 2px solid currentColor;
+  border-color: currentColor transparent transparent;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.iphone__battery {
+  position: relative;
+  width: 16px;
+  height: 8px;
+  border: 1px solid rgba(245, 245, 245, 0.55);
+  border-radius: 2.5px;
+  box-sizing: border-box;
+}
+
+.iphone__battery::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.iphone__battery::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: 2px;
+  width: 1.5px;
+  height: 3px;
+  border-radius: 0 1px 1px 0;
+  background: rgba(245, 245, 245, 0.55);
+}
+
+/* In the slide, the phone is as wide as its frame and the screen scrolls inside it. */
+.seq--mobile .iphone {
+  flex: none;
+  width: 100%;
+  height: auto;
+  padding: 9px 8px;
+}
+
+.seq--mobile .seq__scroll {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  scrollbar-width: none;
+}
+
+.seq--mobile .seq__scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Modal: web screens fill the modal; mobile screens sit in a full-height iPhone 11. */
+.shot-modal__stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  background: var(--canvas);
+}
+
+.shot-modal:not([data-device="mobile"]) .shot-modal__phone,
+.shot-modal:not([data-device="mobile"]) .shot-modal__phone > .iphone__screen {
+  display: contents;
+}
+
+.shot-modal:not([data-device="mobile"]) .iphone__status {
+  display: none;
+}
+
+.shot-modal[data-device="mobile"] .shot-modal__stage {
+  padding: 20px 0;
+}
+
+.shot-modal[data-device="mobile"] .shot-modal__phone {
+  height: 100%;
+}
+
+.shot-modal[data-device="mobile"] .iphone__status {
+  font-size: 15px;
+}
+
+.shot-modal[data-device="mobile"] .shot-modal__scroll {
+  border-radius: 0;
+  scrollbar-width: none;
+}
+
+/* ---------- Flow by role slide: one tab per role, that role's screens across the whole flow ---------- */
+.flow-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--sidebar);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.role-tabs {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+.role-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--canvas);
+  color: var(--muted);
+  font: 600 14px/1 var(--font);
+  cursor: pointer;
+}
+
+.role-tabs button[aria-selected="true"] {
+  background: var(--gold-selected);
+  border-color: var(--action);
+  color: var(--gold-text);
+}
+
+.role-tabs button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.role-tabs__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.role-tabs__dot--player { background: var(--tone-amber-fg); }
+.role-tabs__dot--closer { background: var(--tone-blue-fg); }
+.role-tabs__dot--admin { background: var(--gold-text); }
+.role-tabs__dot--editor { background: var(--tone-green-fg); }
+.role-tabs__dot--system { background: var(--tone-purple-fg); }
+
+.role-tabs__count {
+  font: 600 11px/1 var(--font-mono);
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+}
+
+/* A role's flow is longer than the slide is wide: it scrolls sideways, in step order. */
+.flow-panel {
+  justify-content: flex-start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sidebar-tree) transparent;
+}
+
+.flow-panel[hidden] {
+  display: none;
+}
+
+.flow-panel.seq--mobile .seq__frame {
+  width: calc((100cqh - 36px) * 450 / 932);
+}
+
+.flow-panel.seq--web .seq__frame {
+  flex: 0 0 420px;
+}
+
+.seq__step {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  color: var(--gold-text);
+  font-size: 11px;
 }
