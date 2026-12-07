@@ -102,5 +102,5 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL. A failed read shows no tag (it counts as off).
   const ghlSync = (await appEnvironment()) === "staging" ? await (async () => (await readGhlSync(await db(), Date.now())).state)().catch(() => ({ on: false as const })) : undefined;
-  return <PortalShell ghlSyncUntil={ghlSync?.on ? ghlSync.until : undefined} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
+  return <PortalShell ghlSyncUntil={ghlSync?.on ? ghlSync.until : undefined} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
 }

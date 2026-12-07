@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PlayerDetailView } from "../src/components/player-detail";
 import { ADMIN_DROPS, EDITOR_DROPS, VideoAdminBoardView, VideoEditorBoardView, dropFor } from "../src/components/video-boards";
-import { VideoActivityPane, VideoDetail } from "../src/components/video-card-modal";
+import { EditorTaskView, VideoActivityPane, VideoDetail } from "../src/components/video-card-modal";
 import type { VideoActivityState } from "../src/components/video-card-modal";
 import { buildNav, breadcrumbsFor } from "../src/lib/nav";
 import { videoDue } from "../src/lib/video";
@@ -26,7 +26,9 @@ const ALL: AdminVideo["status"][] = ["uploaded", "admin_review", "files_missing"
 // The modal's left pane, as the admin board and the editor board give it. An editor's video never has the contact, the CV or the missing-files note: the server leaves them out (`listEditingVideos`).
 const adminDetail = (item: AdminVideo, editors = [{ id: "e", name: "Carla" }]) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: item, editors }, onDone: () => undefined }));
 const asEditor = (item: AdminVideo): EditorVideo => ({ id: item.id, playerName: item.playerName, status: item.status, editorName: item.editorName, assignedAt: item.assignedAt, onScreenLabel: item.onScreenLabel, clipNote: item.clipNote, revisionCount: item.revisionCount, latestNote: item.latestNote, photos: item.photos, clips: item.clips, finalUrl: item.finalUrl, capcutUrl: item.capcutUrl });
-const editorDetail = (item: AdminVideo) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "editor", video: asEditor(item) }, onDone: () => undefined }));
+// The Editor Task Modal's body and footer (portal 0.147.1), without the dialog.
+const editorDetail = (item: AdminVideo) => renderToStaticMarkup(createElement(EditorTaskView, { video: asEditor(item), onDone: () => undefined }));
+const footerOf = (html: string) => { const from = html.indexOf('<div class="modal__footer modal__footer--end">'); return from < 0 ? "" : html.slice(from); };
 const section = (html: string, title: string) => { const from = html.indexOf(`<h3 class="modal-section__title">${title}</h3>`); return html.slice(from, html.indexOf("</section>", from)); };
 
 test("admin board: the columns in order, a drag handle on every card and column, the board's own empty text, and the player's name is the button that opens the card", () => {
@@ -156,25 +158,31 @@ test("admin modal: a Missing Files video shows its note once, as Missing, with o
   assert.ok(!adminDetail(video("admin_review", { missingFilesNote: "Old note" })).includes("Old note"), "a note from an earlier round is not shown once the video is back in Review");
 });
 
-test("editor modal: start, final and CapCut forms by step; the label, clip note and links; no CV, no Missing note, no player link (acceptance 7 and 12)", () => {
-  assert.ok(section(editorDetail(video("ready_for_editing")), "Actions").includes("Start editing"));
+test("editor modal (portal 0.147.1): Start editing in the footer, Send for final check in the footer with the form in Deliverables, the CapCut replacement at Final check and Player review; the label, clip note and links; no CV, no Missing note, no player link (acceptance 7 and 12)", () => {
+  const ready = editorDetail(video("ready_for_editing"));
+  assert.ok(footerOf(ready).includes(">Start editing</button>") && !section(ready, "Deliverables"), "To Start: Start editing in the footer, no deliverables");
   for (const status of ["editing", "revision"] as const) {
-    const actions = section(editorDetail(video(status)), "Actions");
-    for (const label of ["Upload the final video", "Or paste the final video link", "Upload the CapCut project as a ZIP", "Or paste the CapCut link", "Send for final check"]) assert.ok(actions.includes(label), `${status}: ${label}`);
-    assert.ok(!actions.includes("Save CapCut"), status);
-    assert.ok(/<button[^>]*disabled=""[^>]*>(<[^>]*>)*Send for final check/.test(actions), `${status}: Send stays off until the final and the CapCut item are there`);
-    assert.ok(section(editorDetail(video(status, { capcutUrl: "https://example.com/c" })), "Actions").includes("Already added: a new one replaces it"), `${status}: an existing CapCut item makes it optional`);
+    const html = editorDetail(video(status)), deliverables = section(html, "Deliverables"), footer = footerOf(html);
+    for (const label of ["Upload the final video", "Paste final video link...", "Upload the CapCut project as a ZIP", "Paste CapCut link..."]) assert.ok(deliverables.includes(label), `${status}: ${label}`);
+    assert.ok(!deliverables.includes("Send for final check") && footer.includes("Send for final check"), `${status}: Send for final check is in the footer`);
+    assert.ok(!html.includes("Save CapCut"), status);
+    assert.ok(footer.includes('<button class="btn btn-primary" disabled="" type="submit" form="editor-task-form">Send for final check</button>'), `${status}: Send (primary) submits the deliverables form and stays off until the final and the CapCut item are there`);
+    assert.ok(deliverables.includes('<form id="editor-task-form"'), status);
+    assert.ok(section(editorDetail(video(status, { capcutUrl: "https://example.com/c" })), "Deliverables").includes("Already added: a new one replaces it"), `${status}: an existing CapCut item makes it optional`);
   }
   for (const status of ["final_review", "player_review"] as const) {
-    const actions = section(editorDetail(video(status, { finalUrl: "https://example.com/f.mp4" })), "Actions");
-    assert.ok(actions.includes("Or paste the CapCut link") && actions.includes("Save CapCut"), status);
-    assert.ok(!actions.includes("Pass to player") && !actions.includes("Return to editor") && !actions.includes("Send for final check"), status);
+    const html = editorDetail(video(status, { finalUrl: "https://example.com/f.mp4" })), deliverables = section(html, "Deliverables");
+    assert.ok(deliverables.includes("Paste CapCut link...") && deliverables.includes("Save CapCut"), status);
+    assert.ok(!html.includes("Pass to player") && !html.includes("Return to editor") && !html.includes("Send for final check") && !footerOf(html), `${status}: no primary submit button and no footer`);
   }
-  assert.ok(section(editorDetail(video("done")), "Actions").includes("Nothing to do at this step."));
+  assert.ok(section(editorDetail(video("final_review")), "Deliverables").includes("Submitted for final check"));
+  assert.ok(!section(editorDetail(video("player_review")), "Deliverables").includes("Submitted for final check"));
+  const done = editorDetail(video("done"));
+  assert.ok(!section(done, "Deliverables") && !footerOf(done), "Done: nothing to do");
   const html = editorDetail(video("revision", { latestNote: "Trim the intro", revisionCount: 1, cvUrl: "https://example.com/cv.pdf", missingFilesNote: "Blurred photo" }));
   assert.ok(html.includes("Header goal") && html.includes("https://example.com/p.jpg") && html.includes("<dt>Note</dt><dd>Trim the intro</dd>"));
   for (const gone of ["/players/", "Open player", "<dt>CV</dt>", "cv.pdf", "No CV", "<dt>Missing</dt>", "Blurred photo", "c-revision"]) assert.ok(!html.includes(gone), `no ${gone}`);
-  assert.ok(!section(editorDetail(video("editing")), "Actions").includes("Assign editor"), "the admin's forms are not the editor's");
+  assert.ok(!editorDetail(video("editing")).includes("Assign editor"), "the admin's forms are not the editor's");
 });
 
 test("the activity pane: a feed (plan 0106) with Manila time, actor and text, the note under its row; loading and failure states, with the notice under Try again (acceptance 11)", () => {
@@ -211,7 +219,8 @@ test("each notice sits under the button that triggers it, in the source order of
   assert.match(source, /<Modal open size="2xl" title=\{view\.video\.playerName\}/, "titled with the player's name");
   assert.ok(!source.includes("aside="), "one column, no right-hand pane (plan 0098)");
   assert.match(source, /layout="panel"[^\n]*description=\{view\.video\.clipNote \|\| undefined\}/, "the panel layout, with the clip note as the description (plan 0106)");
-  assert.match(source, /eyebrow=\{<><span>\{view\.kind === "admin" \? "Videos" : "Editing"\}<\/span><span aria-hidden="true">\/<\/span><StatusBadge>\{VIDEO_STATUS_LABEL\[view\.video\.status\]\}<\/StatusBadge><\/>\}>\s*<VideoDetail view=\{view\} onDone=\{done\} \/>\s*<VideoActivityPane /, "breadcrumb and status badge above the title; Activity after the details (plan 0106)");
+  assert.match(source, /eyebrow=\{<><span>Videos<\/span><span aria-hidden="true">\/<\/span><StatusBadge>\{VIDEO_STATUS_LABEL\[view\.video\.status\]\}<\/StatusBadge><\/>\}>\s*<VideoDetail view=\{view\} onDone=\{done\} \/>\s*<VideoActivityPane /, "admin: breadcrumb and status badge above the title; Activity after the details (plan 0106)");
+  assert.match(source, /eyebrow=\{<><span>\{EDITOR_BOARD_LABEL\}<\/span><span aria-hidden="true">\/<\/span>\{editorStatusBadge\(video\.status\)\}<\/>\}>\s*<EditorTaskBody [^\n]*\/>\s*<VideoActivityPane /, "editor: Editor's Task Board / status above the title; Activity last (portal 0.147.1)");
   assert.ok(!source.includes("video-modal") && !readFileSync("src/app/globals.css", "utf8").includes(".video-modal"), "no .video-modal rules left (plan 0106)");
   assert.ok(!source.includes("columnTitle") && !boards.includes("columnTitle"), "no column name in the header");
   assert.match(boards, /<VideoCardModal key=\{id\} /, "keyed by video, not by status, so the modal stays open through an action");
@@ -233,11 +242,12 @@ test("the Assets tab shows staff the status and the final link, read only; witho
 test("sidebar: Videos for admins only, Editing for admins and staff with the hub, neither for a closer or a player; breadcrumbs name them", () => {
   const items = (role: string, hubs: string[] = []) => buildNav({ role, hubs }).flatMap(group => group.items.map(item => item.label));
   assert.ok(items("admin").includes("Videos") && items("admin").includes("Editing"));
-  assert.ok(items("staff", ["highlight_editors"]).includes("Editing"));
+  assert.ok(items("staff", ["highlight_editors"]).includes("Editor's Task Board"), "editor-only staff: the Editor Portal's name (portal 0.147.1)");
+  assert.ok(items("staff", ["highlight_editors", "creatives"]).includes("Editing"));
   assert.ok(!items("staff", ["highlight_editors"]).includes("Videos"));
   assert.ok(!items("staff", ["creatives"]).includes("Editing"));
   for (const role of ["closer", "player"]) { assert.ok(!items(role, ["highlight_editors"]).includes("Editing"), role); assert.ok(!items(role).includes("Videos"), role); }
-  assert.deepEqual(breadcrumbsFor("/video/editing", "staff").at(-1), { label: "Editing" });
+  assert.deepEqual(breadcrumbsFor("/video/editing", "staff").at(-1), { label: "Editor's Task Board" });
   assert.deepEqual(breadcrumbsFor("/video", "admin").at(-1), { label: "Videos" });
 });
 

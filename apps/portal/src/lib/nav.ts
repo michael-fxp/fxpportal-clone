@@ -1,5 +1,5 @@
 import type { Crumb, SidebarGroupData, SidebarItemData } from "@fxp/design-system";
-import { can, roleCan } from "./permissions";
+import { can, isEditorOnly, roleCan } from "./permissions";
 import type { Action, PermissionUser } from "./permissions";
 
 /** `action`: the item shows only when `can()` allows it (issue #274). No action: everyone signed in to the staff shell sees it (Settings). */
@@ -7,6 +7,8 @@ type NavSpec = SidebarItemData & { action?: Action; /** Counts supplied by the l
 /** `hideWhen`: the group is hidden from anyone who may do this action (the closers' group is hidden from admins, who see the player group instead). */
 type GroupSpec = { pinned?: boolean; hideWhen?: Action; items: NavSpec[] };
 
+/** The Editor Portal's board (portal 0.147.1): `/video/editing`, named Editor's Task Board in the editor-only sidebar and in every breadcrumb (admins' and multi-hub staff's sidebar item stays Editing). */
+export const EDITOR_HOME = "/video/editing", EDITOR_BOARD_LABEL = "Editor's Task Board";
 const soon = { disabled: true, hint: "Soon" } as const;
 /** Badge counts the layout supplies, each shown only to those who may do its action. The approvals count is the admins' work queue (a closer never gets it); the unread messages count (issue #266) is the team's. */
 type Count = "pendingApprovals" | "unreadMessages" | "paymentTasks";
@@ -73,7 +75,22 @@ const GROUPS: GroupSpec[] = [
 
 const visible = (item: NavSpec, user: PermissionUser) => !item.action || can(user, item.action);
 
+/** Where an editor-only staff member lands from `/` (the Dashboard is not theirs); null for everyone else. */
+export const editorLanding = (user: PermissionUser): string | null => (isEditorOnly(user) ? EDITOR_HOME : null);
+
 export function buildNav(user: PermissionUser & { hubs: readonly string[] }, counts: Partial<Record<Count, number | null>> = {}): SidebarGroupData[] {
+  // Editor Portal (portal 0.147.1): staff with only the Highlight Editors hub get exactly two items, then the pinned groups (Workspaces, Settings) as everyone does. No Dashboard.
+  if (isEditorOnly(user)) {
+    const unread = can(user, COUNT_ACTIONS.unreadMessages) ? counts.unreadMessages : undefined;
+    return [
+      { items: [{ label: EDITOR_BOARD_LABEL, icon: "scissors", href: EDITOR_HOME }, { label: "Messages", icon: "messages", href: "/messages", badge: unread ? unread : undefined }] },
+      ...staffNav(user, counts).filter(group => group.pinned),
+    ];
+  }
+  return staffNav(user, counts);
+}
+
+function staffNav(user: PermissionUser & { hubs: readonly string[] }, counts: Partial<Record<Count, number | null>>): SidebarGroupData[] {
   return GROUPS
     .filter(group => !group.hideWhen || !can(user, group.hideWhen))
     .map(({ pinned, items }) => {
@@ -104,8 +121,14 @@ export function partnerNav(): SidebarGroupData[] {
 }
 
 /** Breadcrumb trail for a path. The last crumb is the current page. `title` names a detail page once it is known (the player's name on /players/<id>, plan 0068). */
-export function breadcrumbsFor(pathname: string, role?: string, title?: string): Crumb[] {
+export function breadcrumbsFor(pathname: string, role?: string, title?: string, hubs?: readonly string[] | null): Crumb[] {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  // Editor Portal (portal 0.147.1): an editor-only staff member's root is the board, never the Dashboard they cannot use, so no crumb leads back to `/`.
+  if (role !== undefined && isEditorOnly({ role, hubs })) {
+    if (path === EDITOR_HOME || path === "/") return [{ label: EDITOR_BOARD_LABEL }];
+    const trail = breadcrumbsFor(pathname, role, title);
+    return [{ label: EDITOR_BOARD_LABEL, href: EDITOR_HOME }, ...trail.slice(1)];
+  }
   // A player's root is their own Home at /player/home (issue #143; /player before it, plan 0073); other roles do not change.
   const home: Crumb = role !== undefined && roleCan(role, "player.self") ? { label: "Home", href: "/player/home" } : { label: "Dashboard", href: "/" };
   // Issue #398: a partner's trail starts at My players and names only the partner pages.
@@ -153,7 +176,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string):
   if (path === "/onboarding") return role !== undefined && roleCan(role, "players.list") ? [home, { label: "Players", href: "/players" }, { label: "Onboard Player" }] : [home, { label: "Closers", href: "/closers" }, { label: "Onboarding" }];
   if (path.startsWith("/closers/")) return [home, { label: "Closers", href: "/closers" }, { label: "Player" }];
   if (path === "/video") return [home, { label: "Videos" }];
-  if (path === "/video/editing") return [home, { label: "Editing" }];
+  if (path === EDITOR_HOME) return [home, { label: EDITOR_BOARD_LABEL }];
   if (path === "/approvals") return [home, { label: "Approvals" }];
   if (path === "/payment-tasks") return [home, { label: "Payment tasks" }];
   if (path.startsWith("/approvals/")) return [home, { label: "Approvals", href: "/approvals" }, { label: "Review" }];

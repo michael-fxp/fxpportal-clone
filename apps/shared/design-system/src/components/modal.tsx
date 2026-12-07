@@ -22,12 +22,14 @@ export type ModalTone = "brand" | "success" | "danger" | "info";
  * With `aside` the body is two panes, after the back of a Trello card (plan 0089): the children on the left, the aside on the right on a tinted surface, under a header that stays put.
  * Each pane scrolls on its own on desktop; under 760px they stack, aside below, and the modal scrolls as one. Use `size="2xl"` and `ModalSection` for the parts of each pane.
  */
-export function Modal({ open, onClose, title, description,  size = "md", footer, eyebrow, aside, asideLabel, className, headerTools, truncateTitle = false, layout = "default", children }: {
+export function Modal({ open, onClose, title, description,  size = "md", footer, footerAlign, eyebrow, aside, asideLabel, className, headerTools, truncateTitle = false, layout = "default", children }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode;
   /** No longer drawn (the header has no featured icon); kept so `ConfirmModal` can pick its confirm button from it. */
   tone?: ModalTone; size?: "md" | "lg" | "xl" | "2xl" | "full";
-  /** Buttons row. Inside a form, render `ModalFooter` in the body instead so submit works. */
+  /** Buttons row. Inside a form, render `ModalFooter` in the body instead so submit works, or give the submit button the form's `form` id. */
   footer?: ReactNode; children?: ReactNode;
+  /** `end`: the footer's buttons keep their own width on the right (see `ModalFooter`). */
+  footerAlign?: "end";
   /** A line above the title that says where this record sits, such as its column and status. */
   eyebrow?: ReactNode;
   /** The right pane. Giving it makes the modal two panes. */
@@ -60,7 +62,7 @@ export function Modal({ open, onClose, title, description,  size = "md", footer,
           {split
             ? <div className="modal__panes"><div className="modal__main">{children}</div><aside className="modal__aside" aria-label={asideLabel}>{aside}</aside></div>
             : children && <div className="modal__body">{children}</div>}
-          {footer && <ModalFooter>{footer}</ModalFooter>}
+          {footer && <ModalFooter align={footerAlign}>{footer}</ModalFooter>}
         </div>
       </DialogContent>
     </Dialog>
@@ -89,8 +91,11 @@ export function ModalSection({ icon, title, variant = "default", children, class
   );
 }
 
-/** Equal-width action buttons at the bottom of a modal. `modal__footer--split` keeps buttons their own width, with a `modal__spacer` pushing the rest right. */
-export function ModalFooter({ children, className }: { children: ReactNode; className?: string }) { return <div className={cx("modal__footer", className)}>{children}</div>; }
+/**
+ * Equal-width action buttons at the bottom of a modal. `modal__footer--split` keeps buttons their own width, with a `modal__spacer` pushing the rest right.
+ * `align="end"` (portal 0.147.1): buttons keep their own width on the right, and a notice given after them sits under them.
+ */
+export function ModalFooter({ children, className, align }: { children: ReactNode; className?: string; align?: "end" }) { return <div className={cx("modal__footer", align === "end" && "modal__footer--end", className)}>{children}</div>; }
 
 /**
  * Yes/no confirmation on `Modal`. While `busy` the buttons are disabled and Esc, backdrop and close do nothing; a failure shows inline in `error`.
