@@ -330,7 +330,7 @@ function Assets({ detail, zone }: { detail: Detail; zone?: string }) {
         {/* Issue #228: when the player watched the filming guide (staff only; the player's own view never carries it). */}
         {detail.filmingGuide && <div><dt>{GUIDE_STAFF_LABEL}</dt><dd>{filmingGuideText(detail.filmingGuide, zone)}</dd></div>}
       </dl>
-      <CvAdminSummary cv={detail.cv} />
+      <CvAdminSummary cv={detail.cv} contactId={detail.player.id} />
     </div>
   );
 }

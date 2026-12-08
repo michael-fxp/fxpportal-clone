@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { notFoundMetadata } from "@/lib/not-found";
 import { CvReviewDetail } from "@/components/cv-review-detail";
+import { CvAttachPanel } from "@/components/cv-attach-panel";
+import { ATTACH_NO_ACCOUNT, ATTACH_WAITING, attachTarget } from "@/server/cv-ghl-import";
 import { session } from "@/server/auth";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { readCvReview, readStaffCv } from "@/server/cv";
@@ -21,20 +23,31 @@ import { can } from "@/lib/permissions";
 export const dynamic = "force-dynamic";
 
 const loadReview = cache(async (id: string) => (CONTACT_ID.test(id) ? readCvReview(await db(), id) : undefined));
+/** Issue #488: a player contact with no CV record, for Attach approved CV; null for anything else (not found). */
+const loadAttach = cache(async (id: string) => (CONTACT_ID.test(id) ? attachTarget(await db(), id) : null));
 
 /** A contact with no CV record gets the not-found title (Next ignores `metadata` in a nested not-found.tsx). Admins only, as the page. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   if (!can((await session())?.user, "cv.review")) return {};
-  return (await loadReview((await params).id)) ? {} : notFoundMetadata;
+  const { id } = await params;
+  return (await loadReview(id)) || (await loadAttach(id)) ? {} : notFoundMetadata;
 }
 
-/** One player's CV (plan 0075). Admins only. A contact with no record is the not-found page: the row is only made by the player's first choice. */
+/**
+ * One player's CV (plan 0075). Admins only. A player contact with no record shows Attach approved CV (issue #488): admins can attach the approved CV there, Creatives staff
+ * read why there is none. Any other id is the not-found page.
+ */
 export default async function CvReviewPlayer({ params }: { params: Promise<{ id: string }> }) {
   const current = await session();
   if (!current || !can(current.user, "cv.review")) redirect("/forbidden");
   const { id } = await params;
   const review = await loadReview(id);
-  if (!review) notFound();
+  if (!review) {
+    const target = await loadAttach(id);
+    if (!target || target.hasCv) notFound();
+    const blocked = !target.accountId ? ATTACH_NO_ACCOUNT : target.waiting ? ATTACH_WAITING : "";
+    return <CvAttachPanel target={{ contactId: id, name: target.name, hasLink: target.hasLink, failedReason: target.failedReason, canAttach: can(current.user, "players.list"), blocked }} />;
+  }
   // Issue #164: the CV Generator page (CV_GENERATOR_URL, https only); "" hides Open CV Generator.
   const generator = safeUrl(await envValue("CV_GENERATOR_URL").catch(() => undefined));
   // Plan 0113: the Partner copy section of an approved CV, and the redaction when the candidate has neither a copy nor a stored failure yet (after the response).

@@ -144,7 +144,8 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 }
 
 /** What an admin sees on the Assets tab: where the CV stands, and the way to CV Review, where the actions are. */
-export function CvAdminSummary({ cv }: { cv: PlayerCv | null }) {
+/** `contactId` (issue #488): with no CV record, a link to CV Review's Attach approved CV for this player. */
+export function CvAdminSummary({ cv, contactId }: { cv: PlayerCv | null; contactId?: string }) {
   return (
     <section className="cv-card cv-card--flat" aria-labelledby="cv-admin-title">
       <div className="cv-card__head">
@@ -152,7 +153,7 @@ export function CvAdminSummary({ cv }: { cv: PlayerCv | null }) {
         <StatusBadge tone={CV_STATUS_TONE[cv?.status ?? "not_started"]}>{CV_STATUS_LABEL[cv?.status ?? "not_started"]}</StatusBadge>
       </div>
       <CvSteps bare progress={cvProgress(cv?.status ?? "not_started", cv?.source ?? "own", "admin")} />
-      {cv?.held ? <p className="cv-card__text">CV Review opens once the player's payment proof and invoice details are in.</p> : cv?.contactId ? <Link className="player-link" href={`/cv-review/${encodeURIComponent(cv.contactId)}`}>Open in CV Review <Icon name="arrow-right" size={16} /></Link> : <p className="cv-card__text">The player has not chosen how to add a CV.</p>}
+      {cv?.held ? <p className="cv-card__text">CV Review opens once the player's payment proof and invoice details are in.</p> : cv?.contactId ? <Link className="player-link" href={`/cv-review/${encodeURIComponent(cv.contactId)}`}>Open in CV Review <Icon name="arrow-right" size={16} /></Link> : <><p className="cv-card__text">The player has not chosen how to add a CV.</p>{contactId && <Link className="player-link" href={`/cv-review/${encodeURIComponent(contactId)}`}>Attach approved CV <Icon name="arrow-right" size={16} /></Link>}</>}
     </section>
   );
 }
