@@ -168,8 +168,10 @@ test("the not-found title: root not-found exports it; /players/[id] and /cv-revi
   const players = await readFile("src/app/(app)/players/[id]/page.tsx", "utf8"), cvReview = await readFile("src/app/(app)/cv-review/[id]/page.tsx", "utf8");
   assert.match(players, /export async function generateMetadata[\s\S]*return !detail && !failure \? notFoundMetadata : \{\};/, "missing player, not a GHL failure");
   assert.match(players, /const loadDetail = cache\(/, "one read shared with the page");
-  assert.match(cvReview, /export async function generateMetadata[\s\S]*return \(await loadReview\(\(await params\)\.id\)\) \? \{\} : notFoundMetadata;/);
+  // Issue #488: a player contact with no CV record is not missing: it shows Attach approved CV.
+  assert.match(cvReview, /export async function generateMetadata[\s\S]*return \(await loadReview\(id\)\) \|\| \(await loadAttach\(id\)\) \? \{\} : notFoundMetadata;/);
   assert.match(cvReview, /const loadReview = cache\(/);
+  assert.match(cvReview, /const loadAttach = cache\(/);
 });
 
 test("Approve relocks when a new PDF arrives without a remount: opened only for the key it was opened under", () => {

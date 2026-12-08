@@ -21,6 +21,7 @@ import { createHandoff, generatorLaunchUrl } from "@/lib/cv-generator-handoff";
 import type { GeneratorEnv } from "@/lib/cv-generator-handoff";
 import { useCrumbTitle } from "./crumb-title";
 import { HEIGHT_CHECK_LABEL } from "@/lib/height-flag";
+import { CV_ATTACHED_NOTE, CV_IMPORTED_NOTE } from "@/lib/cv-ghl-import";
 
 /** What the admin is told about the email after a move. A failed email does not undo the move. */
 export const CV_MAIL_NOTICE: Record<CvMailResult, string> = {
@@ -35,6 +36,13 @@ export const cvHistoryItems = (history: CvReview["history"], now: number): Timel
   id: event.id, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now), tone: event.firstUpload ? "neutral" : CV_STATUS_TONE[event.to],
   title: event.firstUpload ? "First upload" : `${CV_STATUS_LABEL[event.from]} to ${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}${event.heightCheck ? ` · Height flag checked (${event.heightCheck})` : ""}`,
 }));
+
+/** The Source row: issue #488 names an approved CV imported from GHL or attached by staff, which are stored as own CVs. */
+export const cvSourceLabel = (review: Pick<CvReview, "source" | "history">) => {
+  if (review.source !== "own") return "CV form";
+  const first = [...review.history].reverse().find(event => event.from === "not_started");
+  return first?.note === CV_IMPORTED_NOTE ? "Approved CV imported from GHL" : first?.note === CV_ATTACHED_NOTE ? "Approved CV attached by staff" : "Own CV, uploaded by the player";
+};
 
 /** Guidance and quick reasons for failing the check (plan 0087, decision 6). The chips fill the note, which stays editable. */
 export const CV_FAIL_HELP = "Say what should change. The player reads this note in the portal; the email only says a note is waiting.";
@@ -232,7 +240,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
       <Card>
         <div className="cv-card__head"><h2 className="section-title">CV</h2><StatusBadge tone={CV_STATUS_TONE[status]}>{CV_STATUS_LABEL[status]}</StatusBadge></div>
         <dl className="player-info">
-          <div><dt>Source</dt><dd>{review.source === "own" ? "Own CV, uploaded by the player" : "CV form"}</dd></div>
+          <div><dt>Source</dt><dd>{cvSourceLabel(review)}</dd></div>
           <div><dt>CV review link</dt><dd>{review.reviewUrl ? <a className="player-link" href={review.reviewUrl} target="_blank" rel="noopener noreferrer">Open link <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">Not recorded</span>}</dd></div>
           <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={fileHref} {...pdfLink}><Icon name="file-pdf" size={16} /> {review.fileName || "Open PDF"}</a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
           <div><dt>Player</dt><dd><Link className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></Link></dd></div>

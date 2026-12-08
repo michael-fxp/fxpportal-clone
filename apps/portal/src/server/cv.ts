@@ -99,8 +99,8 @@ async function applyMove(database: D1Database, move: Move): Promise<boolean> {
   const results = await database.batch([...(from === "not_started"
     ? [
       database.prepare(`${event} WHERE NOT EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?)`).bind(...values, contactId),
-      database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(contact_id) DO NOTHING")
-        .bind(contactId, move.create!.accountId, move.create!.name, move.create!.source, to, fields.file_key ?? null, fields.file_name ?? null, at, at),
+      database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,approved_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(contact_id) DO NOTHING")
+        .bind(contactId, move.create!.accountId, move.create!.name, move.create!.source, to, fields.file_key ?? null, fields.file_name ?? null, fields.approved_at ?? null, at, at),
     ]
     : [
       database.prepare(`${event} WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = ?${guard})`).bind(...values, contactId, from, ...guardValues),
@@ -191,6 +191,22 @@ export async function decideCv(config: GhlConfig, database: D1Database, account:
   if (to === "approved") await approved(database, own.contactId, afterApprove);
   return { status: to };
 }
+
+/**
+ * Issue #488: an existing player's approved CV, stored as given (imported from the GHL "Approved CV Link", or attached by staff). One move from "no row" to `approved`, in one
+ * batch with its event (`note`), so a second import or a race creates nothing twice: false when a CV row already exists. No notice, no email, no GHL write. The PDF is already
+ * stored under `fileKey`; the caller removes it when this answers false.
+ */
+export async function createApprovedCv(database: D1Database, input: { contactId: string; accountId: string; name: string; actorId: string; fileKey: string; fileName: string; note: string; at?: string }): Promise<boolean> {
+  const at = input.at ?? new Date().toISOString();
+  return applyMove(database, {
+    contactId: input.contactId, actorId: input.actorId, from: "not_started", to: "approved", at, note: input.note,
+    fields: { file_key: input.fileKey, file_name: input.fileName, approved_at: at }, create: { accountId: input.accountId, name: input.name, source: "own" },
+  });
+}
+
+/** Issue #488: starts the partner copy of an attached CV, as an admin's approval does (plan 0113). Never throws. */
+export const afterAttach = (database: D1Database, contactId: string, afterApprove?: AfterApprove) => approved(database, contactId, afterApprove);
 
 /** Issue #366: the refusals of a CV approval before the funds are confirmed. */
 export const CV_WAITING_FOR_FUNDS = `${WAITING_FOR_FUNDS}: the CV can be approved once the player's payment is confirmed.`;

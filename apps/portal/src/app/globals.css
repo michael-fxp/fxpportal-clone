@@ -607,3 +607,5 @@
 .ds-player-shell--lean[data-theme] .player-wizard .ds-wizard-panel__eyebrow{margin:0}
 .ds-player-shell--lean[data-theme] .player-wizard .ds-wizard-panel__title{margin:var(--space-2) 0 0;font-size:26px;font-weight:800;line-height:.98;letter-spacing:-.035em;text-transform:uppercase;outline:none}
 .ds-player-shell--lean[data-theme] .player-wizard .ds-wizard-panel__description{margin:var(--space-2) 0 0;color:var(--muted);font-size:14px;line-height:1.5}
+/* Issue #488: the players whose approved CV import failed, under Import approved CVs. */
+.cv-import-failures{margin:0;padding-left:var(--space-4);display:grid;gap:var(--space-1)}

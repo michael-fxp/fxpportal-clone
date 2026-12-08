@@ -10,6 +10,8 @@ import type { Grid, LarkWorkbook } from "@/lib/lark-sheet";
 import { applyRequest, choiceOf, EMAIL_NO_CONTACT, EMAIL_OTHER_TYPE, confirmSummary, isWritable, larkTabLabels, LARK_TABS, PLAYER_STATUSES, statusLabels, syncWillAdd, unappliedLabels, warningLabels } from "@/lib/player-import";
 import type { ImportPreview, LarkInput, PlayerStatus, PreviewAction, PreviewRow, RowChoice } from "@/lib/player-import";
 import { SyncHistoryCard } from "./sync-history-card";
+import { CV_IMPORT_BATCH, CV_IMPORT_FAILURE_LABEL, cvCountsText, cvRunText } from "@/lib/cv-ghl-import";
+import type { CvImportFailed, CvImportReport } from "@/lib/cv-ghl-import";
 
 /**
  * Players › Import from GHL (plan 0083, PR A). Before the seed: the Lark upload and the seed preview. After it: who seeded and when, the import without Lark, and import
@@ -115,6 +117,7 @@ export function PlayerImportPage() {
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && <EmailImportCard />}
       {state.seeded && <PlayerAccountsCard />}
+      {state.seeded && <ApprovedCvImportCard />}
       {/* Sibling keys are prefixed: two bare counters both start at 0 and collide (plan 0084 retro, bug 1). */}
       <PlayerSyncCard key={`sync-${reload}`} seeded={state.seeded} onRun={() => setRuns(value => value + 1)} />
       {/* Always last on the page, below Last sync: every sync run, newest first. Read only. Sync now reloads it. */}
@@ -339,6 +342,53 @@ function PlayerAccountsCard() {
       {confirm === "send" && pending !== null && <ConfirmModal open title="Send invites" confirmLabel={`Send ${Math.min(pending, 25)} ${Math.min(pending, 25) === 1 ? "invite" : "invites"}`} busy={busy === "send"} error={error} confirmDisabled={pending === 0}
         description={pending === 0 ? "No accounts are waiting for an invite." : `${plural(pending, "account")} ${pending === 1 ? "is" : "are"} waiting for an invite. This press emails ${Math.min(pending, 25)} of them a one-time link to set their password. Nobody gets a second invite.`}
         onConfirm={() => void send()} onClose={() => { setConfirm(""); setError(""); }} />}
+    </Card>
+  );
+}
+
+/** The contacts whose CV import failed, each with a link to Player Detail, where Attach approved CV is one click away. */
+function FailedCvList({ failures }: { failures: CvImportFailed[] }) {
+  if (!failures.length) return null;
+  return (
+    <div className="fxp-stack">
+      <p className="muted">{plural(failures.length, "player")} still {failures.length === 1 ? "needs" : "need"} a CV attached by hand:</p>
+      <ul className="cv-import-failures">
+        {failures.map(item => <li key={item.contactId}><Link className="link" href={`/players/${encodeURIComponent(item.contactId)}`}>{item.name}</Link> <span className="muted">{CV_IMPORT_FAILURE_LABEL[item.reason]}</span></li>)}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Import approved CVs (issue #488): existing players' approved CV from the GHL "Approved CV Link" becomes their approved CV in the portal. Check counts changes nothing; Import
+ * approved CVs imports at most 25 per press behind a confirm. No email or notice goes to anyone. Failed players get Attach approved CV in CV Review.
+ */
+function ApprovedCvImportCard() {
+  const [busy, setBusy] = useState<"" | "dry" | "run">(""), [error, setError] = useState(""), [confirm, setConfirm] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "info" | "success"; text: string } | null>(null), [failures, setFailures] = useState<CvImportFailed[]>([]);
+  async function run(dryRun: boolean) {
+    setBusy(dryRun ? "dry" : "run"); setError("");
+    try {
+      const report = await postJson<CvImportReport>("/api/players/import/cvs", { dryRun }, "The CVs could not be imported. Try again.");
+      setNotice(report.dryRun ? { tone: "info", text: cvCountsText(report.counts) } : { tone: "success", text: cvRunText(report) });
+      setFailures(report.failures); setConfirm(false);
+    } catch (failure) { setError(messageOf(failure, "The CVs could not be imported. Try again.")); }
+    finally { setBusy(""); }
+  }
+  return (
+    <Card>
+      <CardHeader title="Approved CVs" />
+      <div className="fxp-stack">
+        <p className="muted">Imports each player's approved CV from the GHL Approved CV Link, for players with no CV in the portal yet. Google Drive and Google Docs links shared publicly, and PDFs on GHL file storage, are imported; other links need Attach approved CV. Check the counts first; it changes nothing. Each press imports at most {CV_IMPORT_BATCH}. Existing CVs are never replaced, and no email or notice is sent.</p>
+        <ActionStack notice={<>{error && !confirm && <Alert tone="error">{error}</Alert>}{notice && <Alert tone={notice.tone}>{notice.text}</Alert>}</>}>
+          <Button type="button" variant="secondary" icon="eye" loading={busy === "dry"} disabled={!!busy} onClick={() => void run(true)}>Check counts</Button>
+          <Button type="button" icon="file-pdf" disabled={!!busy} onClick={() => { setError(""); setConfirm(true); }}>Import approved CVs</Button>
+        </ActionStack>
+        <FailedCvList failures={failures} />
+      </div>
+      {confirm && <ConfirmModal open title="Import approved CVs" confirmLabel="Import approved CVs" busy={busy === "run"} error={error}
+        description={`Fetches up to ${CV_IMPORT_BATCH} approved CVs from GHL and approves them in the portal. Players who already have a CV are not changed. No email or notice is sent.`}
+        onConfirm={() => void run(false)} onClose={() => { setConfirm(false); setError(""); }} />}
     </Card>
   );
 }
