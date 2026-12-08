@@ -19,7 +19,6 @@ import { YoutubeLinkField } from "./youtube-link-field";
 import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
 import { FILMING_GUIDE_PATH, GUIDE_CAPTION, GUIDE_LOCKED_NOTE, GUIDE_RULES, GUIDE_TICK, GUIDE_TICK_FAILED, GUIDE_TITLE, YOUTUBE_CLIP_ERROR, filmingGuideState } from "@/lib/filming-guide";
 import type { FilmingGuideGate } from "@/lib/filming-guide";
-import { JOURNEY_STEPS } from "@/lib/journey-tracker";
 
 /**
  * The player's Video Highlights tab (plan 0091, after plan 0076 PR B's card): a read-only board of the player's one video, in the player's own words.
@@ -330,9 +329,6 @@ export const FILMING_GUIDE: readonly PrepItem[] = [
   { id: "files", icon: "upload", title: "Files", text: `${fileHint("clip")} each, or a YouTube link set to unlisted. Links from other sites are not accepted.` },
 ];
 
-/** Issue #228: the guide's eyebrow, from the journey tracker's step that holds the footage (#368), so it follows the tracker's labels. */
-const FOOTAGE_STEP = JOURNEY_STEPS.findIndex(step => step.id === "work");
-export const GUIDE_EYEBROW = `Step ${FOOTAGE_STEP + 1} of ${JOURNEY_STEPS.length} · ${JOURNEY_STEPS[FOOTAGE_STEP].title}`;
 export const GUIDE_UNLOCKED = "Clips unlocked. Add them below.";
 export const GUIDE_CHECKLIST = "Watch the filming guide and tick the box";
 const GUIDE_ICONS = { best: "star", label: "t-shirt", youtube: "youtube-logo" } as const;
@@ -358,10 +354,10 @@ function useFilmingGuide(gate: FilmingGuideGate | undefined) {
   return { state, panel: gate ? <FilmingGuidePanel videoUrl={gate.videoUrl} done={state === "open"} busy={busy} error={error} onConfirm={() => void confirm()} /> : null };
 }
 
-/** The gate's markup (pure, for the markup tests): screen 06's eyebrow, title, video, rules and tick, then the written steps. */
+/** The gate's markup (pure, for the markup tests): screen 06's title, video, numbered rules and tick, then the written steps. The step's eyebrow and step bar are the wizard's own header. */
 export function FilmingGuidePanel({ videoUrl, done, busy = false, error = "", onConfirm, defaultEnded }: { videoUrl: string; done: boolean; busy?: boolean; error?: string; onConfirm: () => void; defaultEnded?: boolean }) {
   return (
-    <GuideVideoGate eyebrow={GUIDE_EYEBROW} title={GUIDE_TITLE} src={videoUrl} caption={GUIDE_CAPTION} tickLabel={GUIDE_TICK} lockedNote={GUIDE_LOCKED_NOTE} unlockedNote={GUIDE_UNLOCKED}
+    <GuideVideoGate numbered title={GUIDE_TITLE} src={videoUrl} caption={GUIDE_CAPTION} tickLabel={GUIDE_TICK} lockedNote={GUIDE_LOCKED_NOTE} unlockedNote={GUIDE_UNLOCKED}
       rules={GUIDE_RULES.map(rule => ({ id: rule.id, icon: GUIDE_ICONS[rule.id], text: rule.text }))} done={done} busy={busy} error={error} onConfirm={onConfirm} defaultEnded={defaultEnded}>
       <PrepPanel title={FILMING_GUIDE_TITLE} items={FILMING_GUIDE} storageKey={FILMING_KEY} />
     </GuideVideoGate>

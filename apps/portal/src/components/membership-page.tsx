@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Alert, BlurredPreview, Button, DocumentLink, DocumentList, HomeSection, MemberCard, MemberFacts, SampleBlock, UpgradeOffer } from "@fxp/design-system";
+import { Alert, BackHeader, BlurredPreview, Button, DocumentLink, DocumentList, HomeSection, Icon, MemberCard, MemberFacts, SampleBlock, UpgradeOffer } from "@fxp/design-system";
 import type { MemberFact } from "@fxp/design-system";
 import { MEMBERSHIP_COPY } from "@/lib/membership";
 import type { MembershipView } from "@/lib/membership";
@@ -42,25 +42,32 @@ export function MembershipPageView({ view, invoicing, preview }: { view: Members
     ...(view.program.window2 ? [{ label: MEMBERSHIP_COPY.window2, value: view.program.window2 }] : []),
     { label: MEMBERSHIP_COPY.investment, value: view.investment.label, detail: view.investment.next ?? undefined, tone: view.investment.next === null ? "positive" : undefined },
   ];
+  // Screen 12: on the live page the documents are one hairline row of gold links (the Agreement, then each issued invoice); the preview keeps the list (its invoices are blurred samples).
+  if (!preview) facts.push({ label: MEMBERSHIP_COPY.documents, value: (
+    <span className="ds-member-facts__links">
+      <a href="/player/agreement">{MEMBERSHIP_COPY.agreementShort}<Icon name="arrow-up-right" size={14} /></a>
+      {view.invoices.map(invoice => <a key={invoice.paymentId} href={invoice.href} target="_blank" rel="noopener">{invoice.label}<Icon name="arrow-up-right" size={14} /></a>)}
+    </span>
+  ), detail: view.invoices.length ? undefined : invoicing ? MEMBERSHIP_COPY.noInvoice : MEMBERSHIP_COPY.noInvoiceOff });
   const invoices = view.invoices.map(invoice => <DocumentLink key={invoice.paymentId} href={preview?.href ?? invoice.href} icon="receipt" title={invoice.label} line={invoice.date ?? undefined} newTab={!preview} />);
   const upgrade = (offer: NonNullable<MembershipView["upgrade"]>) => (
-    <UpgradeOffer eyebrow={MEMBERSHIP_COPY.nextMove} title={MEMBERSHIP_COPY.upgradeTitle} offerTitle={MEMBERSHIP_COPY.offerTitle} price={offer.price}
+    <UpgradeOffer eyebrow={MEMBERSHIP_COPY.nextMove} title={MEMBERSHIP_COPY.upgradeTitle} progression={{ now: { label: view.program.window1, title: MEMBERSHIP_COPY.window1 }, next: { label: MEMBERSHIP_COPY.nextWindow, title: MEMBERSHIP_COPY.stepUp } }} offerTitle={MEMBERSHIP_COPY.offerTitle} price={offer.price}
       line={MEMBERSHIP_COPY.upgradeLine} deadline={offer.offerEndsOn ? `${MEMBERSHIP_COPY.offerEnds} ${offer.offerEndsOn}` : undefined}
       action={preview ? <Button type="button" variant="secondary" icon="lock-simple" disabled>{MEMBERSHIP_COPY.upgradeButton}</Button> : <UpgradeRequest requested={offer.requested} />}
       note={offer.requested ? `${MEMBERSHIP_COPY.requestSentLine}${offer.requestedOn ? ` Sent on ${offer.requestedOn}.` : ""}` : MEMBERSHIP_COPY.priceNote} />
   );
   return (
     <div className="ds-home membership-page">
-      <MemberCard name={view.name} number={view.memberNumber} numberLabel={MEMBERSHIP_COPY.memberNumber} since={`Member since ${view.memberSince}`}>
+      {!preview && <BackHeader href="/player/profile" backLabel="Back to Me" eyebrow={MEMBERSHIP_COPY.title} />}
+      <MemberCard logo eyebrow={MEMBERSHIP_COPY.cardEyebrow} name={view.name} number={view.memberNumber} numberLabel={preview ? MEMBERSHIP_COPY.memberNumber : MEMBERSHIP_COPY.memberShort} since={preview ? `Member since ${view.memberSince}` : `Since ${view.memberSince}`}>
         <MemberFacts label="Your program" facts={facts} />
       </MemberCard>
-      <HomeSection title={MEMBERSHIP_COPY.documents}>
-        <DocumentList label={MEMBERSHIP_COPY.documents} note={view.invoices.length || preview ? undefined : invoicing ? MEMBERSHIP_COPY.noInvoice : MEMBERSHIP_COPY.noInvoiceOff}>
-          <DocumentLink href={preview?.href ?? "/player/agreement"} icon="file-text" title={MEMBERSHIP_COPY.agreement} line={MEMBERSHIP_COPY.agreementLine} />
-          {!preview && invoices}
+      {preview && <HomeSection title={MEMBERSHIP_COPY.documents}>
+        <DocumentList label={MEMBERSHIP_COPY.documents}>
+          <DocumentLink href={preview.href} icon="file-text" title={MEMBERSHIP_COPY.agreement} line={MEMBERSHIP_COPY.agreementLine} />
         </DocumentList>
-        {preview && <BlurredPreview message={preview.invoicesLocked}><DocumentList label={`${MEMBERSHIP_COPY.documents}: sample`}>{invoices}</DocumentList></BlurredPreview>}
-      </HomeSection>
+        <BlurredPreview message={preview.invoicesLocked}><DocumentList label={`${MEMBERSHIP_COPY.documents}: sample`}>{invoices}</DocumentList></BlurredPreview>
+      </HomeSection>}
       {view.upgrade && (preview ? <SampleBlock>{upgrade(view.upgrade)}</SampleBlock> : upgrade(view.upgrade))}
     </div>
   );

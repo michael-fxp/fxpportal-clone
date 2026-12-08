@@ -24,6 +24,7 @@ export type GuideVideoGateProps = {
   busy?: boolean; error?: string;
   onConfirm: () => void;
   /** Starts as if the video had played to its end (stories and tests only). */ defaultEnded?: boolean;
+  /** Screen 06: the rules as numbered hairline rows (1, 2, 3) in place of icon tiles. */ numbered?: boolean;
   children?: ReactNode;
 };
 
@@ -45,9 +46,12 @@ export const watchedToEnd = (progress: WatchProgress, duration: number) => Numbe
 export const GUIDE_TICK_WAIT = "Opens when the video ends.";
 export const GUIDE_VIDEO_FAILED = "The guide video could not be played. Reload the page to try again.";
 
-export function GuideVideoGate({ title, src, caption, rules, tickLabel, lockedNote, unlockedNote = "Unlocked", eyebrow, done, busy = false, error = "", onConfirm, defaultEnded = false, children }: GuideVideoGateProps) {
+export function GuideVideoGate({ title, src, caption, rules, tickLabel, lockedNote, unlockedNote = "Unlocked", eyebrow, done, busy = false, error = "", onConfirm, defaultEnded = false, numbered = false, children }: GuideVideoGateProps) {
   const id = "guide-" + useId().replaceAll(":", ""), progress = useRef<WatchProgress>(WATCH_START);
   const [ended, setEnded] = useState(defaultEnded), [failed, setFailed] = useState(false);
+  // Screen 06: how much of the guide was watched without a jump (the furthest point reached), as the brushed bar along the bottom of the video. Full once it is done.
+  const [watched, setWatched] = useState(0);
+  const track = (video: HTMLVideoElement) => { if (Number.isFinite(video.duration) && video.duration > 0) setWatched(Math.min(1, progress.current.reached / video.duration)); };
   const media = (event: SyntheticEvent<HTMLVideoElement>) => event.currentTarget;
   const open = done || ended;
   return (
@@ -58,7 +62,7 @@ export function GuideVideoGate({ title, src, caption, rules, tickLabel, lockedNo
       </div>
       <figure className="ds-guide__media">
         <video className="ds-guide__video" src={src} controls preload="metadata" playsInline controlsList="nodownload" aria-describedby={id + "-caption"}
-          onTimeUpdate={event => { progress.current = advanceWatch(progress.current, media(event).currentTime); }}
+          onTimeUpdate={event => { progress.current = advanceWatch(progress.current, media(event).currentTime); track(media(event)); }}
           onSeeking={event => {
             const video = media(event), target = seekTarget(progress.current, video.currentTime);
             if (target !== video.currentTime) video.currentTime = target;
@@ -68,14 +72,18 @@ export function GuideVideoGate({ title, src, caption, rules, tickLabel, lockedNo
             const video = media(event);
             progress.current = advanceWatch(progress.current, video.duration);
             if (watchedToEnd(progress.current, video.duration)) setEnded(true);
+            track(video);
           }}
           onError={() => setFailed(true)} onLoadedData={() => setFailed(false)} />
         <figcaption id={id + "-caption"} className="ds-guide__caption"><Icon name={open ? "check-circle" : "play"} size={16} /> {caption}</figcaption>
+        <span className="ds-guide__progress" aria-hidden="true"><span className="ds-guide__progress-bar" style={{ width: `${Math.round((done || ended ? 1 : watched) * 100)}%` }} /></span>
       </figure>
       {failed && !done && <Alert tone="error">{GUIDE_VIDEO_FAILED}</Alert>}
-      <ul className="ds-guide__rules" role="list">
-        {rules.map(rule => <li key={rule.id} className="ds-guide__rule"><span className="ds-guide__rule-icon" aria-hidden="true"><Icon name={rule.icon} size={18} /></span><span>{rule.text}</span></li>)}
-      </ul>
+      {numbered
+        ? <ol className="ds-guide__rules ds-guide__rules--numbered">{rules.map((rule, index) => <li key={rule.id} className="ds-guide__rule"><span className="ds-guide__num" aria-hidden="true">{index + 1}</span><span>{rule.text}</span></li>)}</ol>
+        : <ul className="ds-guide__rules" role="list">
+          {rules.map(rule => <li key={rule.id} className="ds-guide__rule"><span className="ds-guide__rule-icon" aria-hidden="true"><Icon name={rule.icon} size={18} /></span><span>{rule.text}</span></li>)}
+        </ul>}
       <div className="ds-guide__tick">
         <Checkbox label={tickLabel} description={open ? undefined : GUIDE_TICK_WAIT} checked={done || busy} disabled={done || !ended || busy}
           onChange={event => { if (event.target.checked) onConfirm(); }} />

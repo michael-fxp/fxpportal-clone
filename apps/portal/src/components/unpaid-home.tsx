@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { BlurredPreview, Button, ButtonIcon, Card, DeadlineCountdown, Icon, Item, ItemGroup, Logo, Modal, PreviewAreaLinks, PreviewFrame, PrimaryAction, PropertyList, PropertyRow, StatTile, StatTiles, StatusDot, WaitingCard, WaitingCards, buttonClass } from "@fxp/design-system";
+import { BlurredPreview, Button, ButtonIcon, CountdownStrip, FeatureVideo, GoldBanner, Icon, Item, ItemGroup, LockedGrid, LockedGridTile, Logo, LogoMark, Modal, PreviewAreaLinks, PreviewFrame, PrimaryAction, PropertyList, PropertyRow, StatusDot, buttonClass } from "@fxp/design-system";
 import { REQUEST_LOCKED, opportunitiesLine } from "@/lib/opportunities";
 import type { ResultCard } from "@/lib/results";
 import { playerDate } from "@/lib/dates";
@@ -65,58 +65,57 @@ export function DraftCvPreview({ cv }: { cv: DraftCv }) {
   );
 }
 
+/** Screen 01: the eyebrow over the welcome title. */
+export const ACCEPTED_EYEBROW = "You have been accepted";
+export const WAITING_INSIDE = "Waiting for you inside";
+/** "Welcome, Jordan": the first name of the account's name; "Welcome" without one. */
+export const welcomeTitle = (name?: string | null) => { const first = (name ?? "").trim().split(/\s+/)[0]; return first ? `Welcome, ${first}` : "Welcome"; };
+
 /**
- * The unpaid Home (issue #179), in the pack's order (issue #234): the spot held (the offer deadline, not shown once expired), "A message from Jay", "What is waiting for you", the
- * portal preview, then the market line with the days to the window. Issue #362: the countdown reads "7d 15h 26m"; "What is waiting for you" is four real cards: CV & Highlights
- * Reel (the blurred draft CV, locked), Opportunities (the market's count; a tap shows blurred cards), Players like you (open, with videos) and Your pathway (the letter's windows).
- * A card with nothing real to show is left out. "Secure my spot" is the main button, last in the markup so it stays pinned at the bottom on a phone. Markup only: the page passes
- * the data, the tests render it.
+ * The unpaid Home (issue #179), screen 01 Accepted of the proposal screens: the deadline strip at the top (the spot held to the offer deadline, a red dot and the live red flip
+ * countdown; not shown once expired), the logo, "You have been accepted" over "Welcome, <first name>", the gold-rimmed "A message from Jay" video card, "Waiting for you inside" as
+ * four locked tiles (2 by 2), the portal preview links, the market banner, then "Secure my spot" pinned at the bottom with the window line under it.
+ * Issue #362: the four cards are real (a card with nothing real to show is left out): CV & Highlights Reel (locked; its tap shows the blurred draft CV and the pay button),
+ * Opportunities (the market's count; a tap shows blurred cards), Players like you (open: a tap lists the results with their videos) and Your pathway (open: a tap shows the
+ * letter's windows). Markup only: the page passes the data, the tests render it.
  */
-export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
-  const [prompt, setPrompt] = useState<{ title: string; text: string } | null>(null), [marketOpen, setMarketOpen] = useState(false), [video, setVideo] = useState<ResultCard | null>(null);
+export function UnpaidHomeView({ home, name }: { home: UnpaidHome; /** The account's name, for "Welcome, <first name>". */ name?: string | null }) {
+  const [prompt, setPrompt] = useState<{ title: string; text: string; cv?: boolean } | null>(null), [marketOpen, setMarketOpen] = useState(false), [video, setVideo] = useState<ResultCard | null>(null);
+  const [open, setOpen] = useState<"like-you" | "pathway" | null>(null);
   const { countdown, spotHeld } = home;
+  const pathwayLine = home.pathway ? [home.pathway.label, home.pathway.windows].filter(Boolean).join(" · ") : home.program ? `${home.program} Pathway` : "";
+  const windowLine = [countdown.text, countdown.date ? `${countdown.date.label} ${countdown.date.about ? "about " : ""}${playerDate(countdown.date.on)}` : ""].filter(Boolean).join(" · ");
   return (
     <div className="admin-grid unpaid-home">
-      <h1 className="sr-only">Home</h1>
-      {spotHeld && (
-        <Card className="fxp-stack unpaid-home__spot">
-          <h2 className="section-title ds-display">{SPOT_HELD_TITLE}</h2>
-          <p className="muted unpaid-home__held"><StatusDot tone="urgent" />Your place is held until {spotHeld.timed ? spotHeld.expiresText : `the end of ${spotHeld.expiresText}`}.</p>
-          {spotHeld.deadlineMs !== null && <DeadlineCountdown variant="units" deadlineMs={spotHeld.deadlineMs} initialNowMs={spotHeld.nowMs} label="Held for" expiredLabel="Offer ended" />}
-        </Card>
-      )}
-      <Card highlight className="fxp-stack unpaid-home__video"><h2 className="section-title ds-eyebrow">{VIDEO_TITLE}</h2><WelcomeVideo url={home.videoUrl} /></Card>
-      <Card className="fxp-stack unpaid-home__tiles">
-        <h2 className="section-title ds-eyebrow">{WAITING_TITLE}</h2>
-        <WaitingCards label={WAITING_TITLE}>{[
-          <WaitingCard key="cv" icon="file-doc" title={CV_CARD.title} line={CV_LOCKED} locked onOpen={() => setPrompt({ title: LOCKED_TITLE, text: CV_CARD.about })} className="unpaid-home__cv">
-            <DraftCvPreview cv={home.cv} />
-          </WaitingCard>,
-          home.market.count > 0 && <WaitingCard key="opportunities" icon="opportunities" title={OPPORTUNITIES_CARD} line={opportunitiesLine(home.market.count, home.market.regionsText)} locked
-            onOpen={() => setMarketOpen(true)} className="unpaid-home__opportunities" />,
-          home.likeYou.length > 0 && <WaitingCard key="like-you" icon="trophy" title={LIKE_YOU_CARD.title} line={LIKE_YOU_CARD.line} className="unpaid-home__like-you">
-            <ItemGroup>{home.likeYou.map(card => <LikeYouItem key={card.id} card={card} onPlay={() => setVideo(card)} />)}</ItemGroup>
-          </WaitingCard>,
-          home.pathway ? <WaitingCard key="pathway" icon="calendar" title={PATHWAY_CARD} line={[home.pathway.label, home.pathway.windows].filter(Boolean).join(" · ")} className="unpaid-home__pathway">
-            <PropertyList aria-label={PATHWAY_CARD}>{home.pathway.steps.map(step => <PropertyRow key={step.label} label={step.label}>{step.level}</PropertyRow>)}</PropertyList>
-          </WaitingCard> : home.program ? <WaitingCard key="pathway" icon="calendar" title={PATHWAY_CARD} line={`${home.program} Pathway`} className="unpaid-home__pathway" /> : null,
-        ]}</WaitingCards>
-      </Card>
-      <Card className="fxp-stack unpaid-home__preview">
-        <h2 className="section-title ds-eyebrow">{PREVIEW_CARD_TITLE}</h2>
-        <p className="muted">{PREVIEW_CARD_LINE}</p>
+      {spotHeld && spotHeld.deadlineMs !== null
+        ? <CountdownStrip className="unpaid-home__strip" line={`${SPOT_HELD_TITLE} until ${spotHeld.timed ? spotHeld.expiresText : `the end of ${spotHeld.expiresText}`}`} deadlineMs={spotHeld.deadlineMs} initialNowMs={spotHeld.nowMs} label="Spot held for" expiredLabel="Offer ended" />
+        : spotHeld && <p className="ds-countdown-strip unpaid-home__strip"><span className="ds-countdown-strip__line"><StatusDot tone="urgent" />{SPOT_HELD_TITLE} until {spotHeld.timed ? spotHeld.expiresText : `the end of ${spotHeld.expiresText}`}</span></p>}
+      <header className="unpaid-home__lead">
+        <LogoMark size={52} />
+        <p className="unpaid-home__eyebrow">{ACCEPTED_EYEBROW}</p>
+        <h1 className="unpaid-home__title ds-display">{welcomeTitle(name)}</h1>
+      </header>
+      <FeatureVideo className="unpaid-home__video" title={VIDEO_TITLE}><WelcomeVideo url={home.videoUrl} /></FeatureVideo>
+      <LockedGrid label={WAITING_INSIDE}>{[
+        <LockedGridTile key="cv" title={CV_CARD.title} line={CV_LOCKED} onOpen={() => setPrompt({ title: LOCKED_TITLE, text: CV_CARD.about, cv: true })} className="unpaid-home__cv" />,
+        home.market.count > 0 && <LockedGridTile key="opportunities" title={OPPORTUNITIES_CARD} line={opportunitiesLine(home.market.count, home.market.regionsText)} onOpen={() => setMarketOpen(true)} className="unpaid-home__opportunities" />,
+        home.likeYou.length > 0 && <LockedGridTile key="like-you" locked={false} icon="trophy" title={LIKE_YOU_CARD.title} line={LIKE_YOU_CARD.line} onOpen={() => setOpen("like-you")} className="unpaid-home__like-you" />,
+        pathwayLine && <LockedGridTile key="pathway" locked={false} icon="calendar" title={PATHWAY_CARD} line={pathwayLine} onOpen={home.pathway ? () => setOpen("pathway") : undefined} className="unpaid-home__pathway" />,
+      ]}</LockedGrid>
+      {home.marketLine && <GoldBanner className="unpaid-home__market-line">{home.marketLine}</GoldBanner>}
+      <nav className="unpaid-home__preview" aria-label={PREVIEW_CARD_TITLE}>
+        <p className="unpaid-home__preview-line">{PREVIEW_CARD_LINE}</p>
         <PreviewAreaLinks label={PREVIEW_CARD_TITLE} areas={PREVIEW_AREAS} wrap linkPrefix="Preview " />
-      </Card>
-      <Card className="fxp-stack unpaid-home__market">
-        <h2 className="section-title ds-eyebrow">Transfer window</h2>
-        {home.marketLine && <p className="unpaid-home__market-line"><Icon name="globe" size={16} />{home.marketLine}</p>}
-        {home.daysToWindow && <StatTiles><StatTile value={home.daysToWindow.days} label={home.daysToWindow.label} tone="muted" /></StatTiles>}
-        <Item icon="clock" tone="info" title={countdown.text}
-          description={countdown.date ? `${countdown.date.label} ${countdown.date.about ? "about " : ""}${playerDate(countdown.date.on)}` : undefined} />
-      </Card>
-      <PrimaryAction><Link className={buttonClass()} href={PAY_HREF}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></PrimaryAction>
-      {prompt && <PaymentPromptModal title={prompt.title} onClose={() => setPrompt(null)}>{prompt.text}</PaymentPromptModal>}
+      </nav>
+      <PrimaryAction note={windowLine || undefined}><Link className={buttonClass()} href={PAY_HREF}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></PrimaryAction>
+      {prompt && <PaymentPromptModal title={prompt.title} onClose={() => setPrompt(null)}>{prompt.cv ? <span className="fxp-stack unpaid-home__cv-prompt"><span>{prompt.text}</span><DraftCvPreview cv={home.cv} /></span> : prompt.text}</PaymentPromptModal>}
       {marketOpen && <MarketModal market={home.market} onClose={() => setMarketOpen(false)} />}
+      {open === "like-you" && <Modal open onClose={() => setOpen(null)} title={LIKE_YOU_CARD.title} description={LIKE_YOU_CARD.line} footer={<Button type="button" variant="secondary" onClick={() => setOpen(null)}>Close</Button>}>
+        <LikeYouList cards={home.likeYou} onPlay={card => { setOpen(null); setVideo(card); }} />
+      </Modal>}
+      {open === "pathway" && home.pathway && <Modal open onClose={() => setOpen(null)} title={PATHWAY_CARD} description={pathwayLine} footer={<Button type="button" variant="secondary" onClick={() => setOpen(null)}>Close</Button>}>
+        <PathwaySteps pathway={home.pathway} />
+      </Modal>}
       {video?.videoUrl && <Modal open onClose={() => setVideo(null)} title={`${video.label} · ${video.outcome}`} description={[video.route, video.country, video.month].filter(Boolean).join(" · ")}
         footer={<Button type="button" variant="secondary" onClick={() => setVideo(null)}>Close</Button>}><ResultVideo url={video.videoUrl} title={`${video.label}: ${video.outcome}`} /></Modal>}
     </div>
@@ -124,6 +123,16 @@ export function UnpaidHomeView({ home }: { home: UnpaidHome }) {
 }
 
 /** Issue #362: one result under "Players like you": who, what and where; "Watch" when it has a video. */
+/** The Players like you tile's modal body: each result, the route first, with Watch only on a result with a video. */
+export function LikeYouList({ cards, onPlay }: { cards: ResultCard[]; onPlay: (card: ResultCard) => void }) {
+  return <ItemGroup>{cards.map(card => <LikeYouItem key={card.id} card={card} onPlay={() => onPlay(card)} />)}</ItemGroup>;
+}
+
+/** The Your pathway tile's modal body: the letter's windows, each with its level. */
+export function PathwaySteps({ pathway }: { pathway: NonNullable<UnpaidHome["pathway"]> }) {
+  return <PropertyList aria-label={PATHWAY_CARD}>{pathway.steps.map(step => <PropertyRow key={step.label} label={step.label}>{step.level}</PropertyRow>)}</PropertyList>;
+}
+
 export function LikeYouItem({ card, onPlay }: { card: ResultCard; onPlay: () => void }) {
   return <Item variant="outline" icon={card.videoUrl ? "play" : "trophy"} title={`${card.label} · ${card.outcome}`} description={[card.route, card.country, card.level, card.month].filter(Boolean).join(" · ")}
     actions={card.videoUrl ? <Button type="button" variant="secondary" size="small" icon="play" onClick={onPlay} aria-label={`Watch ${card.label}'s video`}>Watch</Button> : undefined} />;

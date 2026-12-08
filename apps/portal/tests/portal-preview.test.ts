@@ -195,7 +195,7 @@ test("a paid or live player with ?preview= gets the normal page: only the paymen
   const layout = readFileSync(new URL("../src/app/(app)/layout.tsx", import.meta.url), "utf8");
   // The previews exist only with the unpaid Home (`home`), which needs the payment gate's screen; otherwise the page (`children`) renders as before.
   assert.match(layout, /const previews = home && screen && deps \? portalPreviewBodies\(portalPreviews\(home, screen, PREVIEW_PAY_HREF, /);
-  assert.match(layout, /<UnpaidGate home=\{<UnpaidHomeView home=\{home\} \/>\} payment=\{payment\} previews=\{previews\} \/>/);
+  assert.match(layout, /<UnpaidGate home=\{<UnpaidHomeView home=\{home\} name=\{user\.name\} \/>\} payment=\{payment\} previews=\{previews\} \/>/);
   const page = readFileSync(new URL("../src/app/(app)/player/home/page.tsx", import.meta.url), "utf8");
   assert.ok(!page.includes("preview"), "the paid Home does not read ?preview=");
 });

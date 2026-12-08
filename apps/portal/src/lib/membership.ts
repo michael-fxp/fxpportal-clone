@@ -14,6 +14,8 @@ export const MEMBERSHIP_COPY = {
   settingUpLine: "If you need anything in the meantime, contact the FUTXPERFORM team using the details in your Welcome guide.",
   failed: "Your membership could not be loaded. Try again.",
   memberNumber: "Member number",
+  /** Screen 12: the Black Card's short label before the number. */
+  memberShort: "Member",
   program: "Program",
   window1: "Window 1",
   window2: "Window 2",
@@ -21,6 +23,13 @@ export const MEMBERSHIP_COPY = {
   documents: "Documents",
   agreement: "Player Agreement",
   agreementLine: "Your Acceptance Letter and the Terms of Service",
+  /** Screen 12: the Agreement's link in the Documents row. */
+  agreementShort: "Agreement",
+  /** Screen 12: the Black Card's eyebrow, opposite the logo. */
+  cardEyebrow: "Pathway",
+  /** Screen 12: the window the Two Window upgrade adds, in the progression box. */
+  nextWindow: "Next window",
+  stepUp: "Step up",
   noInvoice: "Your invoice shows here once it is issued.",
   /** Issue #285: the empty line while ZOHO_BOOKS_ENABLED is off (no invoice is issued in the portal). */
   noInvoiceOff: "FXP will send your invoice.",

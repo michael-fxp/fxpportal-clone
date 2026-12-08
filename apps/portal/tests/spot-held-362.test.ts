@@ -18,7 +18,7 @@ import type { FlowDeps } from "../src/server/payment-flow";
 import { listResults, resultRoute, resultsRoute } from "../src/server/journey-admin";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { PaymentScreenView } from "../src/components/payment-screen";
-import { UnpaidHomeView } from "../src/components/unpaid-home";
+import { LikeYouList, UnpaidHomeView } from "../src/components/unpaid-home";
 import { openPortalDb } from "./portal-db";
 
 /*
@@ -135,7 +135,7 @@ async function world() {
   return { ...opened, id, flow, player, sql };
 }
 
-test("Spot held and the payment screen for a New York player: 'New York time', never the zone name; the countdown reads with units, with no tiles", async () => {
+test("Spot held and the payment screen for a New York player: 'New York time', never the zone name; screen 01's strip counts down in red flip tiles, the payment screen with units", async () => {
   const w = await world();
   try {
     // 23:59 on 25 November in New York, a timed offer.
@@ -145,12 +145,11 @@ test("Spot held and the payment screen for a New York player: 'New York time', n
     const pay = renderToStaticMarkup(createElement(PaymentScreenView, { screen, embedded: true }));
     const home = await unpaidHome({ database: w.database, zone: "UTC", now: () => NOW }, { id: w.player.id, name: "Pay awaiting" }, { positions: ["CM"], passports: [], passportRegion: "" }, screen);
     const spot = renderToStaticMarkup(createElement(UnpaidHomeView, { home }));
-    assert.ok(spot.includes("Your place is held until 25/11/2026, 23:59 New York time."));
-    for (const [name, html] of [["payment screen", pay], ["Spot held", spot]] as const) {
-      assert.ok(!html.includes("America/New_York"), `${name}: no raw zone name`);
-      assert.ok(!html.includes("ds-flip"), `${name}: no colon-split tiles`);
-    }
-    assert.ok(spot.includes(">8d 2h 59m</span>"), "Spot held: 8 days, 2 hours and 59 minutes left");
+    assert.ok(spot.includes("Spot held until 25/11/2026, 23:59 New York time<"));
+    for (const [name, html] of [["payment screen", pay], ["Spot held", spot]] as const) assert.ok(!html.includes("America/New_York"), `${name}: no raw zone name`);
+    assert.ok(!pay.includes("ds-flip"), "payment screen: no colon-split tiles");
+    assert.ok(spot.includes("ds-deadline-countdown--flip") && spot.includes(">8 days, 2 hours and 59 minutes</span>"), "Spot held: 8 days, 2 hours and 59 minutes left, read out");
+    assert.equal([...spot.matchAll(/class="ds-flip__digit">(\d)</g)].map(match => match[1]).join(""), "08025900", "the flip tiles: DD:HH:MM:SS");
     assert.ok(!/None yet/.test(spot));
   } finally { await w.proxy.dispose(); }
 });
@@ -186,7 +185,8 @@ test("admin Results keep older rows unchanged; the tags save, and an edit withou
     const shown = await home();
     assert.deepEqual(shown.likeYou.map(card => [card.label, card.route, card.videoUrl]), [["J.D.2", "North America to Scandinavia", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"], ["K.L.", null, null]]);
     const html = renderToStaticMarkup(createElement(UnpaidHomeView, { home: shown }));
-    assert.ok(html.includes("Players like you") && html.includes(">Watch</button>"));
+    assert.ok(html.includes("Players like you"));
+    assert.ok(renderToStaticMarkup(createElement(LikeYouList, { cards: shown.likeYou, onPlay: () => undefined })).includes(">Watch</button>"), "Watch, in the tile's modal");
     // The older row is unchanged.
     assert.deepEqual((await listResults(w.database)).find(row => row.id === "old"), before);
   } finally { await w.proxy.dispose(); }

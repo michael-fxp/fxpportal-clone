@@ -79,10 +79,11 @@ test("the position: the card face renders the code as a brushed tag with the ful
 });
 
 test("gradients only in the named brushed and glass recipes (issue #300 replaces #171's flat frame); a step screen tightens the card on a phone, keeps the stepper and hides the next step; the stepper is not sticky", () => {
-  // player-shell.css: gradients only in the --brush and --brush-rim token values; its rules stay flat.
+  // player-shell.css: gradients only in the --page-glow (screens 07 to 12: the warm-gold glows on the page), --brush and --brush-rim token values; its rules stay flat.
   const gradedTokens = [...css.matchAll(/--([\w-]+):[^;{}]*-gradient\(/g)].map(match => match[1]);
-  assert.deepEqual(gradedTokens, ["brush", "brush-rim"], "only the brushed-gold tokens carry a gradient");
+  assert.deepEqual(gradedTokens, ["page-glow", "brush", "brush-rim"], "only the page glow and the brushed-gold tokens carry a gradient");
   assert.ok(!/[^-\w](background|background-image|border-image):[^;}]*-gradient\(/.test(css), "no gradient fill in a player-shell.css rule");
+  assert.match(css, /\.ds-player-shell\{[^}]*background:var\(--page-glow\),var\(--fxp-night\)/, "the page draws the glow token over the warm near-black");
   // player-theme.css: gradients only in the named recipes.
   const theme = readFileSync(new URL("../src/styles/player-theme.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const recipes = [...theme.matchAll(/([^{}]+)\{[^{}]*-gradient\(/g)].map(match => match[1]!.trim().replace(/^@[^{]*\{/, ""));
@@ -94,6 +95,14 @@ test("gradients only in the named brushed and glass recipes (issue #300 replaces
     /\.ds-feedback-card$/, /\.ds-opportunity-card\[data-highlight\]$/, /\.ds-opportunity-action:not\(:disabled\)$/, /\.ds-member-card__face$/,
     // Issue #309: the player Profile's rectangular trading card (mockup frame 11), its warm light.
     /\.ds-trading-card$/,
+    // Screens 07 to 12 (the live frame): the liquid glass blocks, the gold-tinted Strong fit card, the highlights preview and the "Your next move" card.
+    /^\.ds-player-shell\.ds-player-shell--live\[data-theme\] :is\(\.ds-status-card,[^)]*\)$/, /^\.ds-player-shell\.ds-player-shell--live\[data-theme\] \.ds-opportunity-card\[data-highlight\]$/,
+    /^\.ds-player-shell\.ds-player-shell--live\[data-theme\] \.ds-club-highlight--preview$/, /^\.ds-player-shell\.ds-player-shell--live\[data-theme\] \.ds-upgrade$/,
+    // Screens 01 to 06 (the lean onboarding frame): the liquid glass blocks, the gold-lit video card, the half-filled step segment, the guide video's warm ground and the
+    // fade under the pinned main action.
+    /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] :is\(\.ds-lock-tile,[^)]*\)$/, /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] \.ds-feature-video$/,
+    /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] \.ds-step-segments__segment\[data-state=current\]$/, /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] \.ds-guide__media$/,
+    /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] :is\(\.ds-primary-action,\.ds-wizard-panel__action\)$/,
     // Issue #310: the player sign-in screens, the gold-only ambient glow behind the card and the card's player glass (the player glass rule skips .auth-card).
     /^:root \.auth-screen\.ds-player-theme\[data-theme\] \.auth-signin__body::before$/, /^:root \.auth-screen\.ds-player-theme\[data-theme\] \.auth-card\.ds-glass\.form-card$/];
   assert.ok(recipes.length >= named.length, "every recipe found");

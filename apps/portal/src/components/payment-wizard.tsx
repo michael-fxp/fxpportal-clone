@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ActionStack, Alert, BankAccountTabs, Button, ChoiceGroup, DatePicker, Divider, FileViewerModal, FormField, Icon, formatIsoDate, PriceWithSaving, PropertyList, PropertyRow, UploadDropzone } from "@fxp/design-system";
+import { ActionStack, Alert, BackHeader, BankAccountTabs, Button, ChoiceGroup, DatePicker, Divider, FileViewerModal, FormField, Icon, formatIsoDate, PriceWithSaving, PrimaryAction, PropertyList, PropertyRow, UploadDropzone } from "@fxp/design-system";
 import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
 import { CurrencyChoice, SENT_TICK_MISSING, SentTick, sendProof } from "./payment-forms";
@@ -12,6 +12,11 @@ import type { PaymentWizardKey } from "@/lib/journey-tracker";
 import { useJourneyLive } from "./journey-live";
 
 type StepKey = PaymentWizardKey;
+const HOME = "/player/home";
+/** Screen 02: the eyebrow beside the back tile, the rate line under the price and the send button (was "Send proof"). */
+export const SECURE_EYEBROW = "Secure your spot";
+export const RATE_LOCKED = "Rate locked on your offer";
+export const PAID_LABEL = "I have paid";
 /** Issue #186: the picker's required message (the server's PICK_REQUIRED). */
 const PICK_MISSING = "Choose the date of your second payment.";
 // UI refresh round 3: three steps. The plan; then the transfer and the proof; then Review and send. Issue #180: bank transfer only (no card option for players).
@@ -50,7 +55,7 @@ export type PaymentWizardProps = {
  * (`active`), so after "Pay in another currency" the new currency's block shows; without it the tabs kept the offer currency from mount and hid the only block.
  */
 export function PayBankDetails({ account, reference, split }: { account?: BankAccountBlock; reference: string; split: boolean }) {
-  return <BankAccountTabs accounts={account ? [account] : []} active={account?.currency} reference={reference} referenceHelp={split ? "Use it on both transfers." : "Use it on your transfer."} />;
+  return <BankAccountTabs accounts={account ? [account] : []} active={account?.currency} reference={reference} referenceHelp={split ? "Use it on both transfers." : "Use it on your transfer."} card />;
 }
 
 /**
@@ -59,6 +64,19 @@ export function PayBankDetails({ account, reference, split }: { account?: BankAc
  * currency's details and amount (all worked out on the server at the locked rates, so a switch makes no request); "Having trouble paying?" sits under the details
  * (issue #428: no Revolut card). The last step's tick ("I sent [amount] with reference [reference] and agree to the Terms of Service") is required and accepts the Terms.
  */
+/** Screen 02: "I have paid" opens once the proof is chosen and the tick (which accepts the Terms of Service) is ticked, and not while sending. */
+export const canSendPaid = ({ busy, file, ticked }: { busy: boolean; file?: File | null; ticked: boolean }) => !busy && !!file && ticked;
+
+/** Screen 02's pinned review footer: Back, then "I have paid" (off until `ready`). */
+export function PaidActions({ busy, ready, onBack, onSend }: { busy: boolean; ready: boolean; onBack: () => void; onSend: () => void }) {
+  return (
+    <PrimaryAction className="pay-review__actions">
+      <Button variant="clear" onClick={onBack} disabled={busy}>Back</Button>
+      <Button onClick={onSend} disabled={!ready} icon={busy ? undefined : "check-circle"} motion="pop">{busy ? "Sending…" : PAID_LABEL}</Button>
+    </PrimaryAction>
+  );
+}
+
 export function PaymentWizard(props: PaymentWizardProps) {
   const { accounts, canUpload } = props;
   const [index, setIndex] = useState(0);
@@ -133,23 +151,25 @@ export function PaymentWizard(props: PaymentWizardProps) {
   return (
     <div className="pay-wizard">
       <div className="pay-wizard__card">
+        {/* Screen 02: the back tile (Home on the first step, else the step before) and "Secure your spot"; the page title stays the step card's one h1. */}
+        <BackHeader className="pay-wizard__back" eyebrow={SECURE_EYEBROW} {...(index === 0 ? { href: HOME } : { onBack: () => go(index - 1), backLabel: "Back to the step before" })} />
         {props.title && <h1 className="pay-wizard__heading ds-display">{props.title}</h1>}
         {panel("plan", <>
           {props.notice}
-          <PriceWithSaving label="Your price by bank transfer" price={props.price} />
+          <PriceWithSaving label={props.program} price={props.price} />
+          <p className="pay-wizard__locked"><Icon name="lock-simple" size={14} />{RATE_LOCKED}</p>
           <PropertyList aria-label="Your plan">
-            <PropertyRow label="Program">{props.program}</PropertyRow>
             <PropertyRow label="Payment">{props.payment}</PropertyRow>
             <PropertyRow label="How you pay">Bank transfer</PropertyRow>
           </PropertyList>
           {props.planChange && <div className="pay-plan-change">{props.planChange}</div>}
         </>)}
         {panel("pay", <>
-          {/* The chosen currency only: its amount, its bank details and the reference, each with a copy button. */}
+          {/* Screen 02: the currencies the offer has as a segmented picker, then the chosen currency only: its amount, its bank details and the reference, each with a copy
+              button, and Copy all details. */}
+          {accounts.length > 1 && <div className="pay-switch" ref={switcher}><CurrencyChoice accounts={accounts} value={currency} onChange={setCurrency} segmented />
+            {switching && <p className="pay-help__note">The amounts are locked on your offer, so they will not change.</p>}</div>}
           <PayBankDetails account={account} reference={props.reference} split={props.split} />
-          {accounts.length > 1 && (switching
-            ? <div className="pay-switch" ref={switcher}><CurrencyChoice accounts={accounts} value={currency} onChange={setCurrency} /><p className="pay-help__note">The amounts are locked on your offer, so they will not change.</p></div>
-            : <button type="button" className="link pay-switch__open" onClick={otherCurrency}><Icon name="currency" size={16} /> Pay in another currency</button>)}
           {props.payInFull && <ChoiceGroup label="What did you pay?" name="payAmount" value={full ? "full" : "first"} onChange={value => { setFull(value === "full"); setTicked(false); }}
             options={[{ value: "first", label: "I'm paying the first payment" }, { value: "full", label: `I paid in full: ${fullAmount}` }]} />}
           {picking && props.secondPick && <div className="fxp-stack">
@@ -168,17 +188,14 @@ export function PaymentWizard(props: PaymentWizardProps) {
         {panel("review", <ReviewCheckout props={props} currency={account?.currency ?? currency} amount={amount} full={paidInFull} file={file} onChange={goTo} dueOn={picking ? dueOn : ""}
           tick={<SentTick amount={amount} reference={props.reference} termsPath={props.termsPath} checked={ticked} onChange={value => { setTicked(value); setSendError(""); }} invalid={sendError === SENT_TICK_MISSING} />}
           footer={<ActionStack notice={sendError ? <Alert tone="error" title="Not sent">{sendError}</Alert> : undefined}>
-            <div className="fxp-row pay-review__actions">
-              <Button variant="clear" onClick={() => go(index - 1)} disabled={busy}>Back</Button>
-              <Button onClick={() => void send()} disabled={busy} icon={busy ? undefined : "check-circle"} motion="pop">{busy ? "Sending…" : "Send proof"}</Button>
-            </div>
+            <PaidActions busy={busy} ready={canSendPaid({ busy, file, ticked })} onBack={() => go(index - 1)} onSend={() => void send()} />
           </ActionStack>} />)}
         {!last && <div className="pay-wizard__nav">
           <ActionStack notice={stepError || sendError ? <Alert tone="error" title={sendError ? "Not sent" : "Check this step"}>{sendError || stepError}</Alert> : undefined}>
-            <div className="fxp-row">
+            <PrimaryAction className="pay-wizard__actions">
               {index > 0 && <Button variant="secondary" onClick={() => go(index - 1)} disabled={busy}>Back</Button>}
-              <Button onClick={next}>Continue</Button>
-            </div>
+              <Button onClick={next} icon="arrow-circle-right" motion="nudge">Continue</Button>
+            </PrimaryAction>
           </ActionStack>
         </div>}
       </div>

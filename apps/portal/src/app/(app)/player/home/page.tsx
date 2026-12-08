@@ -19,6 +19,8 @@ import { can } from "@/lib/permissions";
 import { db } from "@/server/db";
 import { safePlayerWindowAlert } from "@/server/player-windows";
 import { DoubleWindowAlert } from "@/components/double-window-alert";
+import { NotificationsBell } from "@/components/notifications";
+import { canUseNotifications } from "@/server/notifications";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
@@ -55,7 +57,9 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
     ? !!(await readLiveState(flow!.database, current.user.id).catch(() => { console.error(JSON.stringify({ event: "live_state_failed" })); return null; }))?.liveAt
     : oldFlowComplete(steps) : false;
   const paid = liveNow && current ? await paidHome(flow ?? await flowDeps(), current.user, await ownPlayerProfile(), steps).catch(() => { console.error(JSON.stringify({ event: "paid_home_failed" })); return null; }) : null;
-  const body = paid ? <PaidHomeView home={paid} /> : showsReadiness(query, readiness)
+  // Screen 08: the live shell has no top bar, so the live Home leads with its own header row (logo, greeting, the bell).
+  const bell = current && canUseNotifications(current.user) ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined;
+  const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} /> : showsReadiness(query, readiness)
     ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} />
     : <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={current?.user.name} embedded /> : undefined} />;
   const windows = current && can(current.user, "player.self") ? await safePlayerWindowAlert(await db(), current.user.id, Date.now()) : null;

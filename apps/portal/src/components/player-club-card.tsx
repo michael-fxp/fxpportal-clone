@@ -58,7 +58,7 @@ export function PlayerClubCard({ card, audience, contactHref, download, shareUrl
   return (
     <ClubCard heading={player ? "How clubs see you" : "Player card"} headerAside={player ? <Link href={membershipHref}><Icon name="membership" size={16} />Membership</Link> : undefined} nameAs="h1" name={card.name} position={card.position ?? undefined}
       avatar={avatar} facts={metaFacts(card)} tiles={tiles} emptyText={NOT_RECORDED}
-      highlight={<ClubHighlight src={video?.kind === "file" ? video.src : null} href={video?.kind === "link" ? video.href : null} emptyText={player ? HIGHLIGHT_WAITING : HIGHLIGHT_NONE} aside={contact} />}
+      highlight={<ClubHighlight variant={player ? "preview" : undefined} src={video?.kind === "file" ? video.src : null} href={video?.kind === "link" ? video.href : null} emptyText={player ? HIGHLIGHT_WAITING : HIGHLIGHT_NONE} aside={contact} />}
       actions={actions} />
   );
 }

@@ -22,10 +22,11 @@ export function SentTick({ amount, reference, termsPath, checked, onChange, inva
 }
 
 /** The currencies the player can pay in, each with its amount at the locked rate (issue #180). Shown only when there is more than one. */
-export function CurrencyChoice({ accounts, value, onChange, label = "Pay in another currency", name = "payCurrency" }: { accounts: readonly BankAccountBlock[]; value: string; onChange: (currency: string) => void; label?: string; name?: string }) {
+export function CurrencyChoice({ accounts, value, onChange, label = "Pay in another currency", name = "payCurrency", segmented = false }: { accounts: readonly BankAccountBlock[]; value: string; onChange: (currency: string) => void; label?: string; name?: string;
+  /** Screen 02: a segmented picker of the currency codes only (EUR, USD, GBP, AUD: only those the offer has); the chosen currency's amount is in the bank card under it. */ segmented?: boolean }) {
   if (accounts.length < 2) return null;
-  return <ChoiceGroup label={label} name={name} value={value} onChange={onChange}
-    options={accounts.map(account => ({ value: account.currency, label: account.amounts?.[0] ? `${account.currency} · ${account.amounts[0]}` : account.currency }))} />;
+  return <ChoiceGroup label={label} name={name} value={value} onChange={onChange} variant={segmented ? "segmented" : "default"} className={segmented ? "pay-currency" : undefined}
+    options={accounts.map(account => ({ value: account.currency, label: !segmented && account.amounts?.[0] ? `${account.currency} · ${account.amounts[0]}` : account.currency }))} />;
 }
 
 /** Sends a proof with the tick's Terms version and the chosen currency. Answers the error to show, or "" when it went in. */

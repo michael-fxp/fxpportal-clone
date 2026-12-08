@@ -227,11 +227,12 @@ test("controls, markers and connectors use the 3:1 control line, not the decorat
 });
 
 test("owner review (#171): the tab island floats inset with the card corners, shrinks to its tabs, no marker above it, the logo is centred, the identity has no frame of its own and a mini pitch", () => {
-  assert.match(css, /\.ds-player-tabs\{position:fixed;left:50%;bottom:calc\(var\(--tabbar-inset\) \+ env\(safe-area-inset-bottom\)\);[^}]*transform:translateX\(-50%\);width:max-content;max-width:min\(420px,calc\(100% - 2 \* var\(--space-4\)\)\);[^}]*border-radius:var\(--card-radius\);[^}]*inset 0 0 0 1px var\(--control-line\)/);
+  assert.match(css, /\.ds-player-tabs\{position:fixed;left:50%;bottom:calc\(var\(--tabbar-inset\) \+ env\(safe-area-inset-bottom\)\);[^}]*transform:translateX\(-50%\);width:max-content;max-width:min\(420px,calc\(100% - 2 \* var\(--space-4\)\)\);[^}]*border-radius:var\(--island-radius\);[^}]*inset 0 0 0 1px var\(--control-line\)/);
   assert.ok(!/\.ds-player-tabs__tab\[aria-current=page\]::before/.test(css), "no gold marker sticking up above the island");
   assert.match(css, /\.ds-player-tabs__tab\[aria-current=page\]\{color:var\(--gold-text\);background:var\(--tab-current-bg\)\}/, "issue #300: the gold highlight on the current tab");
-  assert.match(css, /\.ds-player-tabs__tab\{[^}]*min-width:76px;min-height:44px;[^}]*border-radius:var\(--inner-radius\)/);
-  assert.match(css, /\.ds-player-card\{[^}]*border-radius:var\(--card-radius\)/, "the island and the card share one radius token");
+  assert.match(css, /\.ds-player-tabs__tab\{[^}]*min-width:76px;min-height:44px;[^}]*border-radius:var\(--island-tab-radius\)/);
+  assert.match(css, /\.ds-player-card\{[^}]*border-radius:var\(--card-radius\)/, "the card keeps the card radius token");
+  assert.match(css, /--island-radius:24px;--island-tab-radius:18px;/, "screens 07 to 12: the island keeps the mockup's rounder 24px corners, its tabs 18px");
   assert.ok(!/\.ds-player-tabs[^{]*\{[^}]*border-radius:999px/.test(css), "no pill island or pill tabs");
   assert.match(css, /\.ds-player-id__meta\{display:grid;[^}]*gap:var\(--space-1\)/, "the position sits on its own line under the flags");
   assert.match(css, /\.ds-player-shell__main\{padding-bottom:calc\(var\(--island-space\) \+ var\(--space-6\)\)\}/);
@@ -254,7 +255,7 @@ test("spacing in the player shell and progress disclosure comes from the --space
   const theme = readFileSync(new URL("../src/styles/theme.css", import.meta.url), "utf8");
   assert.match(theme, /--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px/);
   assert.match(css, /--card-pad:var\(--space-4\);--card-gap:var\(--space-3\)/);
-  assert.match(css, /\.ds-player-shell\.ds-player-shell--compact\{--card-pad:var\(--space-3\);--card-gap:var\(--space-2\)\}/, "no compact radius: one 20px card radius at every width");
+  assert.match(css, /\.ds-player-shell\.ds-player-shell--compact\{--card-pad:var\(--space-3\);--card-gap:var\(--space-2\)\}/, "no compact radius: one 6px card radius at every width");
   for (const rule of [".ds-player-card{", ".ds-player-card__section{", ".ds-player-shell__hero{", ".ds-next-card{", ".ds-player-shell__main{"]) {
     const body = css.slice(css.indexOf(rule)).split("}")[0];
     assert.ok(!/(gap|padding|margin)[^;]*\b(?:[1-9]|1[0-9]|2[0-9])px/.test(body.replace(/max-width:\d+px/, "")), `${rule} uses scale tokens`);
@@ -765,14 +766,15 @@ test("council round 10, Low: the payment plan property list is on the spacing sc
   assert.match(styles("panel"), /@media\(max-width:560px\)\{[^\n]*\.ds-property>:is\(dt,dd\)\{padding:0\}/);
 });
 
-test("owner review (#171): one radius rule in player scope: cards 20px (--card-radius), everything inside a card --inner-radius (card radius minus the --space-2 inset, 12px)", () => {
+test("screens 07 to 12 (was owner review #171): one radius rule in player scope: cards 6px (--card-radius, the mockup's --r), everything inside a card --inner-radius (the same 6px); the island its own 24px", () => {
   const progress = readFileSync(new URL("../src/styles/progress-steps.css", import.meta.url), "utf8");
-  assert.match(css, /--card-radius:20px;--inner-radius:calc\(var\(--card-radius\) - var\(--space-2\)\)/);
+  assert.match(css, /--card-radius:6px;--inner-radius:var\(--card-radius\);/);
   assert.equal((css.match(/--card-radius:/g) ?? []).length, 1, "no second (compact) card radius");
-  for (const sel of [".ds-player-card{", ".ds-player-tabs{", ".ds-player-shell .player-detail__body{", ".ds-player-shell .ds-action-menu{"]) assert.match(css.slice(css.indexOf(sel)).split("}")[0], /border-radius:var\(--card-radius\)/, sel);
+  assert.match(css.slice(css.indexOf(".ds-player-tabs{")).split("}")[0], /border-radius:var\(--island-radius\)/, "the island");
+  for (const sel of [".ds-player-card{", ".ds-player-shell .player-detail__body{", ".ds-player-shell .ds-action-menu{"]) assert.match(css.slice(css.indexOf(sel)).split("}")[0], /border-radius:var\(--card-radius\)/, sel);
   assert.match(css, /\.ds-player-shell\[data-theme\] :is\(\.card,\.ds-card,\.form-card\)\{[^}]*border-radius:var\(--card-radius\)/);
   assert.match(css, /\.ds-player-shell :is\(\.ds-progress-disclosure:not\(\.ds-progress-disclosure--flush\),\.cv-card:not\(\.cv-card--flat\),\.player-next,\.ds-result--start,\.player-detail__body\.form-card\)\{border-radius:var\(--card-radius\)\}/);
-  for (const sel of [".ds-player-tabs__tab{", ".ds-next-card__icon{", ".ds-player-card .ds-next-card{"]) assert.match(css.slice(css.indexOf(sel)).split("}")[0], /border-radius:var\(--inner-radius(,12px)?\)/, sel);
+  for (const sel of [".ds-next-card__icon{", ".ds-player-card .ds-next-card{"]) assert.match(css.slice(css.indexOf(sel)).split("}")[0], /border-radius:var\(--inner-radius(,12px)?\)/, sel);
   assert.match(css, /\.upload-zone,\.upload-component \.fxp-dropzone,[^{]*\)\{border-radius:var\(--inner-radius\)\}/, "the drop zone");
   assert.match(css, /\.ds-player-shell \.fxp-joined-group\{border-radius:var\(--inner-radius\)\}/, "the segmented control");
   assert.match(progress, /\.ds-progress-disclosure\{[^}]*border-radius:16px/, "staff disclosure unchanged");

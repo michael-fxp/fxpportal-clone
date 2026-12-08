@@ -34,3 +34,25 @@
 
 .ds-home-section{display:grid;gap:var(--space-2);margin-top:var(--space-3)}
 .ds-home-section .ds-home-section__title,.ds-player-shell .ds-home-section .ds-home-section__title{margin:0;font-size:13px;font-weight:500;line-height:1.4;letter-spacing:.22em;text-transform:uppercase;color:var(--muted)}
+
+/* Screen 08: the live Home's one header row (HomeHeader): the round logo, "Good morning" over the name, the bell in a glass square. No other bar above it. */
+.ds-home-header{display:flex;align-items:center;gap:var(--space-3);min-width:0;margin-bottom:var(--space-1)}
+.ds-home-header__logo{display:inline-grid;place-items:center;flex:none;width:46px;height:46px;overflow:hidden;border-radius:50%;background:#fff}
+.ds-home-header__logo .brand-logo{width:46px;height:46px;object-fit:cover}
+.ds-home-header__text{display:grid;flex:1;min-width:0}
+.ds-home-header__greeting{margin:0;font-size:13px;line-height:1.3;color:var(--muted)}
+.ds-home-header .ds-home-header__name,.ds-player-shell .ds-home-header .ds-home-header__name{margin:0;font-size:19px;font-weight:800;line-height:1.05;text-transform:uppercase;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-home-header__actions{display:flex;flex:none;align-items:center;justify-content:center;min-width:44px;min-height:44px;border-radius:var(--card-radius,6px);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.ds-home-header__actions :is(button,a){min-width:44px;min-height:44px;border:0;background:transparent}
+.ds-home-header__actions :is(button,a):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+/* Screen 08: one compact row of the FXP network (HomeResultRow): a 56px tile and two lines. */
+.ds-home-result{display:flex;align-items:center;gap:var(--space-3);min-width:0}
+.ds-home-result__tile{display:inline-grid;place-items:center;flex:none;width:56px;height:56px;border-radius:var(--card-radius,6px);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--fxp-gold,#c9a050)}
+.ds-home-result__text{display:grid;min-width:0}
+.ds-home-result__title{font-size:15px;line-height:1.3;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-home-result__line{font-size:13px;line-height:1.35;color:var(--muted)}
+
+/* Live Home in the player frame: the mockup's tight rhythm, 8px between blocks. */
+.ds-player-shell--live .ds-home{gap:var(--space-2)}
+.ds-player-shell--live .ds-home .ds-home-section{margin-top:var(--space-2)}

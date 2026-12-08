@@ -19,15 +19,16 @@ const STATE_TEXT: Record<ReadinessRowState, string> = { done: "Done", current: "
  * pinned at the bottom on a phone. The ring's label reads "Window ready, 60 of 100".
  * Issue #368: `items` is optional. The player's Home passes none (the journey tracker is the one step list there); the parent page keeps its rows.
  */
-export function ReadinessPanel({ score, total = 100, caption, label, meta, metaTone, line, items, action, children, className }: {
+export function ReadinessPanel({ score, total = 100, caption, label, meta, metaTone, line, items, action, children, className, ringSize = 208 }: {
   score: number; total?: number; caption: string; label?: string; meta?: ReactNode;
+  /** Screen 04: the ring's size in px (220 on the player's Home). */ ringSize?: number;
   /** Issue #300: `urgent` (a deadline such as "Onboard by") shows the meta line as a red chip with a dot. */ metaTone?: "urgent"; line?: ReactNode; items?: readonly ReadinessRowItem[];
   action?: ReactNode; children?: ReactNode; className?: string;
 }) {
   return (
-    <section className={cx("ds-readiness", className)} aria-label={caption}>
+    <section className={cx("ds-readiness", "ds-readiness--score", className)} aria-label={caption}>
       {meta && <p className={cx("ds-readiness__meta", metaTone && `ds-readiness__meta--${metaTone}`)}>{metaTone && <StatusDot tone={metaTone} />}{meta}</p>}
-      <ProgressRing className="ds-readiness__ring" done={score} total={total} size={208} caption={caption} label={label ?? `${caption}, ${score} of ${total}`} />
+      <ProgressRing className="ds-readiness__ring" done={score} total={total} size={ringSize} caption={caption} label={label ?? `${caption}, ${score} of ${total}`} />
       {line && <p className="ds-readiness__line">{line}</p>}
       {items && items.length > 0 && <ul className="ds-readiness__rows">
         {items.map(item => (

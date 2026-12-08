@@ -3,9 +3,8 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FilmingGuidePanel, GUIDE_CHECKLIST, GUIDE_EYEBROW, PlayerVideoDetail, PlayerVideoStepView } from "../src/components/player-video-board";
+import { FilmingGuidePanel, GUIDE_CHECKLIST, PlayerVideoDetail, PlayerVideoStepView } from "../src/components/player-video-board";
 import { FILMING_GUIDE_URL_ERROR, GUIDE_LOCKED_NOTE, GUIDE_OFF, GUIDE_RULES, GUIDE_NOT_WATCHED, GUIDE_TICK, GUIDE_TITLE, YOUTUBE_CLIP_ERROR, filmingGuideState, filmingGuideStatus, filmingGuideText, filmingGuideUrl, isYoutubeClipLink } from "../src/lib/filming-guide";
-import { JOURNEY_STEPS } from "../src/lib/journey-tracker";
 import { decisionSchema, footageLinkProblem, submissionSchema } from "../src/lib/video";
 import type { PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
 import { filmingGuideByContact, filmingGuideForContact, filmingGuideGate, guideBlocks, recordFilmingGuide } from "../src/server/filming-guide";
@@ -79,8 +78,8 @@ test("markup: with no guide set the form is as before: the written guide alone, 
 
 test("markup: locked before the guide ends: screen 06's parts, the video, the tick off, every clip input off with the lock note, and Send held", () => {
   const html = form({ videoUrl: GUIDE, watchedAt: null }), clips = clipsPart(html);
-  assert.equal(GUIDE_EYEBROW, `Step ${JOURNEY_STEPS.findIndex(step => step.id === "work") + 1} of ${JOURNEY_STEPS.length} · CV and footage`, "the eyebrow follows the journey tracker's labels (#368)");
-  for (const text of [GUIDE_EYEBROW, GUIDE_TITLE, "Watch to the end to unlock upload", ...GUIDE_RULES.map(rule => rule.text), GUIDE_TICK.replace("'", "&#x27;")]) assert.ok(clips.includes(text), text);
+  assert.match(clips, /<ol class="ds-guide__rules ds-guide__rules--numbered"><li[^>]*><span class="ds-guide__num"[^>]*>1<\/span>/, "screen 06: the rules are numbered (the wizard's step eyebrow replaces the guide's own)");
+  for (const text of [GUIDE_TITLE, "Watch to the end to unlock upload", ...GUIDE_RULES.map(rule => rule.text), GUIDE_TICK.replace("'", "&#x27;")]) assert.ok(clips.includes(text), text);
   assert.ok(clips.includes(`<video class="ds-guide__video" src="${GUIDE}"`));
   assert.ok(clips.indexOf("ds-guide__tick") < clips.indexOf("How to film your clips"), "the written steps stay, under the video and the tick");
   assert.match(clips.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0] ?? "", /disabled=""/, "the tick waits for the video's end");

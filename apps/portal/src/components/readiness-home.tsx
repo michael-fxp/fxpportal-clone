@@ -1,4 +1,5 @@
-import { Alert, ButtonIcon, CompletionScreen, ReadinessPanel, VideoCard, buttonClass } from "@fxp/design-system";
+import { Alert, ButtonIcon, CompletionScreen, DeadlineRow, ReadinessPanel, VideoCard, buttonClass } from "@fxp/design-system";
+import type { ReadinessRowItem } from "@fxp/design-system";
 import { LIVE_LINES, LIVE_UNPAID_LINE, READINESS_TOTAL, liveLine } from "@/lib/readiness";
 import type { Readiness } from "@/lib/readiness";
 import type { ReadinessPlan } from "@/server/readiness";
@@ -7,24 +8,33 @@ import { ONBOARDING_OVERDUE, ONBOARDING_PAUSED_LINE } from "@/lib/onboard-by";
 
 const HOME = "/player/home";
 
+/** Screen 04: a readiness row as the checklist shows it: the next row to act on is `current` (gold); a row with the team says so under its label. */
+export function readinessItems(readiness: Readiness): ReadinessRowItem[] {
+  return readiness.rows.map(row => ({ key: row.id, label: row.title, points: row.points,
+    state: row.state === "done" ? "done" : row.id === readiness.next?.id ? "current" : row.state, ...(row.state === "team" ? { note: "With the team" } : {}) }));
+}
+
 /**
- * The new-flow player's Home (issue #227, pack screen 04): "Onboard by", the Window ready ring, the line, the first-week video card and
- * "Continue: <next row>", which opens that row's wizard step (`?step=`). At 100 the button goes and the line says the profile is live.
- * Issue #368: the score stays, its four rows do not: they listed the steps a second time under the journey tracker, which is the one step list on every player page.
- * Issue #276: a paid player's countdown joins the meta line ("Onboard by Fri 27 Nov · 5 days left to onboard", "Last day to onboard", "Onboarding overdue"); once overdue, a notice
- * says opportunities are paused until onboarding is complete.
+ * The new-flow player's Home (issue #227), screen 04 Readiness of the proposal screens: the logo with the red "Onboard by" pill (issue #276: the countdown joins it: "Onboard by
+ * Fri 27 Nov · 5 days left to onboard", "Last day to onboard", "Onboarding overdue"), the 220px Window ready ring, the line, the four rows with their points (the next one in
+ * gold), the first-week video card and "Continue: <next row>", which opens that row's wizard step (`?step=`), pinned at the bottom. At 100 the button goes and the line says
+ * the profile is live. Screens 01 to 06 have no journey tracker (the lean frame), so the rows are the screen's one step list again. Once overdue, a notice says opportunities
+ * are paused until onboarding is complete.
  */
 export function ReadinessHomeView({ readiness, plan, countdown }: { readiness: Readiness; plan: ReadinessPlan | null; countdown?: OnboardCountdown | null }) {
   const next = readiness.next, live = readiness.score >= READINESS_TOTAL;
   const by = plan?.onboardBy ? `Onboard by ${plan.onboardBy}` : "";
   const meta = !live && countdown ? [by, countdown.text].filter(Boolean).join(" · ") : by || undefined;
   return (
-    <ReadinessPanel score={readiness.score} total={READINESS_TOTAL} caption="Window ready" meta={meta} metaTone={!live && countdown ? "urgent" : undefined}
-      line={live ? "Your profile is live to clubs." : "Hit 100 and your profile goes live to clubs."}
-      action={!live && next && <a className={buttonClass()} href={`${HOME}?step=${next.step}`}><ButtonIcon name="arrow-circle-right" motion="nudge" />Continue: {next.title}</a>}>
-      {!live && countdown?.overdue && <Alert tone="warning" title={ONBOARDING_OVERDUE}>{ONBOARDING_PAUSED_LINE}</Alert>}
-      <VideoCard title="Your first week, from Jay" meta="Video · 1 min" src={plan?.firstWeekVideoUrl} placeholder="Coming soon from the team" />
-    </ReadinessPanel>
+    <div className="readiness-home">
+      <DeadlineRow deadline={meta} tone={!live && (countdown || by) ? "urgent" : "quiet"} />
+      <ReadinessPanel score={readiness.score} total={READINESS_TOTAL} caption="Window ready" ringSize={220}
+        line={live ? "Your profile is live to clubs." : "Hit 100 and your profile goes live to clubs."} items={readinessItems(readiness)}
+        action={!live && next && <a className={buttonClass()} href={`${HOME}?step=${next.step}`}><ButtonIcon name="arrow-circle-right" motion="nudge" />Continue: {next.title}</a>}>
+        {!live && countdown?.overdue && <Alert tone="warning" title={ONBOARDING_OVERDUE}>{ONBOARDING_PAUSED_LINE}</Alert>}
+        <VideoCard title="Your first week, from Jay" meta="Video · 1 min" src={plan?.firstWeekVideoUrl} placeholder="Coming soon from the team" />
+      </ReadinessPanel>
+    </div>
   );
 }
 

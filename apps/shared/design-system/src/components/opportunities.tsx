@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Icon } from "./icons";
 import { StatusDot } from "./status-badge";
 import { cx } from "./utils";
 
@@ -41,15 +42,23 @@ export function OpportunityCard({ title, detail, badge, chips = [], open = true,
   /** Issue #300: a gold hairline and a soft gold light from the top (the Strong fit card), styled inside the player frame. */
   highlight?: boolean; children?: ReactNode; className?: string;
 }) {
+  // Screen 10: open, the title takes the whole first line and the detail shares the second with the badge; closed, one compact row (title and detail | View >).
   return (
     <article className={cx("ds-opportunity-card", className)} data-open={open ? "" : undefined} data-highlight={highlight ? "" : undefined} aria-label={title}>
-      <header className="ds-opportunity-card__head">
-        <div className="ds-opportunity-card__lines">
+      {open ? (
+        <header className="ds-opportunity-card__head">
           <h2 className="ds-opportunity-card__title ds-display">{title}</h2>
-          {detail ? <p className="ds-opportunity-card__detail">{detail}</p> : null}
-        </div>
-        {open ? badge ?? null : onView ? <button type="button" className="ds-opportunity-card__view" onClick={onView} aria-label={`${viewLabel} ${title}`}>{viewLabel}</button> : badge ?? null}
-      </header>
+          {detail || badge ? <div className="ds-opportunity-card__meta">{detail ? <p className="ds-opportunity-card__detail">{detail}</p> : <span />}{badge ?? null}</div> : null}
+        </header>
+      ) : (
+        <header className="ds-opportunity-card__head ds-opportunity-card__head--row">
+          <div className="ds-opportunity-card__lines">
+            <h2 className="ds-opportunity-card__title ds-display">{title}</h2>
+            {detail ? <p className="ds-opportunity-card__detail">{detail}</p> : null}
+          </div>
+          {onView ? <button type="button" className="ds-opportunity-card__view" onClick={onView} aria-label={`${viewLabel} ${title}`}>{viewLabel}<Icon name="right" size={16} /></button> : badge ?? null}
+        </header>
+      )}
       {open && chips.length ? <RequirementChips chips={chips} /> : null}
       {open && children ? <div className="ds-opportunity-card__action">{children}</div> : null}
     </article>
