@@ -299,6 +299,7 @@
 .video-card__locked{display:grid;gap:var(--space-3);justify-items:start}
 .cv-review__field{max-width:520px}
 .cv-review__hint{display:flex;align-items:flex-start;gap:6px;margin:0;color:var(--muted);font-size:13px;line-height:1.45}.cv-review__hint svg{flex:none;margin-top:2px}
+.cv-queue__status{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
 .cv-review--action-first{gap:12px}.cv-review--action-first .form-card{padding-block:18px}
 .cv-card__pdf{display:flex;justify-content:center;margin:0}
 /* The player's CV card: the status badge beside the title, the text centred. */

@@ -440,7 +440,7 @@ const focusPart = (section: HTMLElement | null) => requestAnimationFrame(() => s
  * mount, so the server's markup and the first client render agree). Footage sent before (files missing) opens on the review, every part done, with Edit on
  * each card. The request is the same as before: photos, clips, on-screen label and clip note.
  */
-export function SubmissionForm({ video, label = "", applicationVideo = "", guide, onDone, partInUrl = false }: { video?: PlayerVideo; /** Issue #367: the CV label, read only. */ label?: string; /** Issue #334: the Application's video link, clip 1 of a new form. */ applicationVideo?: string;
+export function SubmissionForm({ video, label = "", applicationVideo = "", guide, onDone, partInUrl = false, path = SUBMIT_PATH }: { /** Issue #490: `/api/player/video/new-footage` for new footage from a live player. */ path?: string; video?: PlayerVideo; /** Issue #367: the CV label, read only. */ label?: string; /** Issue #334: the Application's video link, clip 1 of a new form. */ applicationVideo?: string;
   /** Issue #228: the filming guide gate of a new form (the card's `guide`). Ignored for footage sent before: a resubmission is never gated. */ guide?: FilmingGuideGate; onDone: () => void; partInUrl?: boolean }) {
   const [photos, setPhotos] = useState(() => startRows((video?.photos ?? []).map(url => rowOf(url)), PHOTOS_MIN));
   const [clips, setClips] = useState(() => startRows((video?.clips ?? []).map(clip => rowOf(clip.url, clip)), 1));
@@ -459,7 +459,7 @@ export function SubmissionForm({ video, label = "", applicationVideo = "", guide
   // Saving starts once the kept draft is in state, so the empty first rows never replace it (also under React's development double mount).
   const [restored, setRestored] = useState(!draft);
   const focusNext = useRef<((section: HTMLElement | null) => void) | null>(null);
-  const form = useRef<HTMLFormElement>(null), action = useVideoAction(SUBMIT_PATH, () => { if (keepDraft) writeDraft(null); onDone(); });
+  const form = useRef<HTMLFormElement>(null), action = useVideoAction(path, () => { if (keepDraft) writeDraft(null); onDone(); });
   const sections: Record<FootagePart, RefObject<HTMLElement | null>> = { photos: useRef(null), clips: useRef(null), details: useRef(null), review: useRef(null) };
   // Issue #228: while the guide is not watched and ticked, the clips and Send are locked (a new form only).
   const filming = useFilmingGuide(video ? undefined : guide), locked = filming.state === "locked";

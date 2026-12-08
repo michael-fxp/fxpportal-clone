@@ -107,7 +107,7 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
     : null;
   const linkState = link ? paymentLinkState(link, Date.now()) : null, usable = linkState === "sent" || linkState === "unsent" || linkState === "send_failed";
   // Review item 10: a new-flow registration at Proof uploaded or Funds received shows Steps 1 to 5 (null: the old steps).
-  view.journey = { onboarding: current?.status ?? null, receipt: !!current?.has_receipt, video: video?.status ?? null, payNowUrl: usable ? link?.payment_url ?? null : null, linkState };
+  view.journey = { onboarding: current?.status ?? null, receipt: !!current?.has_receipt, video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), payNowUrl: usable ? link?.payment_url ?? null : null, linkState };
   const tasks = await playerTasks(database, account.id);
   if (tasks) view.journey.tasks = tasks;
   // Owner, 18 Nov: My profile has no Intake tab, so the player's intake is not built and not in the payload (plan 0086 had CV + highlights and Shortlist only).
@@ -134,7 +134,7 @@ export async function getOwnPlayerJourney(config: GhlConfig, database: D1Databas
     videoSummary(database, own.contactId),
     playerTasks(database, account.id),
   ]);
-  const input = playerWizardInput({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, tasks }, cv, player: own.player });
+  const input = playerWizardInput({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, videoDoneBefore: !!video?.doneBefore, tasks }, cv, player: own.player });
   // The CV form's answers are read only while the CV is still the player's to send (the stored draft, else the GHL prefill the form starts from).
   const answers = cvSent(input.cv, input.cvPortal) || input.cv === "own_failed" ? null
     // Issue #334: the same prefill builder as the form (without the pre-call PDF, which only the form imports), so the section count matches what the player sees.

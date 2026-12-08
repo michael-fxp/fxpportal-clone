@@ -224,7 +224,7 @@ async function oldFlowLive(database: D1Database, accountId: string, contactId: s
     database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId, contactId).first<{ status: RegistrationStatus }>(),
     cvSummary(database, contactId), videoSummary(database, contactId), playerTasks(database, accountId),
   ]);
-  return playerIsLive(database, accountId, playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, tasks }, cv, player: { videoUrl } }));
+  return playerIsLive(database, accountId, playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, videoDoneBefore: !!video?.doneBefore, tasks }, cv, player: { videoUrl } }));
 }
 
 /** The card's data, or null while `shortlist_v1` is off or the contact has no portal account. `videoUrl`: the contact's GHL video link (an old step counts it). */

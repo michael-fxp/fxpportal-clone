@@ -1,12 +1,14 @@
 import { CV_OWN_UPLOAD_REMOVED, CV_REVIEW_URL_MESSAGE, canMoveCv, checkCvFile, cvAdminMoveSchema, cvDecisionSchema, cvFormAddress, cvReviewUrl } from "@/lib/cv";
 import type { CvMailResult, CvQueueRow, CvReview, CvSource, CvStatus, CvStoredStatus, PlayerCv } from "@/lib/cv";
-import { cvApprovedMail, cvFailedMail, cvReadyMail } from "@/lib/cv-mail";
+import { cvApprovedMail, cvFailedMail, cvReadyMail, cvUpdatedMail } from "@/lib/cv-mail";
 import { MailRefusedError, mailAllowed } from "@/lib/mail-guard";
 import { cleanFileName } from "@/lib/receipt";
 import { cvDeletable, cvFileIdOf } from "@/lib/withdrawals";
 import type { AppEnvironment } from "@/lib/version";
 import { readCvAnswers } from "@/lib/cv-answers";
 import { cvPrefillFor } from "./cv-prefill";
+import { CV_REPLACED_NOTE, CV_UPDATE_NOT_APPROVED, CV_UPDATE_NOT_OPEN, cvUpdateDeclineSchema } from "@/lib/live-self-service";
+import type { CvUpdateRequest } from "@/lib/live-self-service";
 import { HEIGHT_CHECK_REQUIRED, cvHeightFlag, heightCheckLine } from "@/lib/height-flag";
 import type { Mailer } from "./approval-notice";
 import { newCvKey, storeCvFile } from "./cv-files";
@@ -215,9 +217,11 @@ export const CV_PLAYER_WAITING_FOR_FUNDS = "Your CV can be approved once we conf
 /** The queue, newest change first. The page applies the default view's rule (`cvNeedsAdmin`). */
 /** Held new-flow players (before the proof and the invoice details, issue #366) are left out (plan 0108, item 18: `notHeldSql`). */
 export async function listCvQueue(database: D1Database): Promise<CvQueueRow[]> {
-  const { results } = await database.prepare(`SELECT contact_id, player_name, source, status, file_key, review_url, updated_at, coalesce((SELECT portal_flow FROM player_cv_answers x WHERE x.contact_id = player_cvs.contact_id), 0) AS portal_flow
-      FROM player_cvs WHERE ${notHeldSql("player_cvs.contact_id")} ORDER BY updated_at DESC, contact_id`).all<Pick<CvRow, "contact_id" | "player_name" | "source" | "status" | "file_key" | "review_url" | "updated_at"> & { portal_flow: number }>();
-  return results.map(row => ({ contactId: row.contact_id, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, ...(row.portal_flow === 1 ? { portalFlow: true } : {}) }));
+  // Issue #490: `update_requested`, a live player's open CV update request.
+  const { results } = await database.prepare(`SELECT contact_id, player_name, source, status, file_key, review_url, updated_at, coalesce((SELECT portal_flow FROM player_cv_answers x WHERE x.contact_id = player_cvs.contact_id), 0) AS portal_flow,
+      EXISTS (SELECT 1 FROM player_cv_update_requests r WHERE r.contact_id = player_cvs.contact_id AND r.status = 'open') AS update_requested
+      FROM player_cvs WHERE ${notHeldSql("player_cvs.contact_id")} ORDER BY updated_at DESC, contact_id`).all<Pick<CvRow, "contact_id" | "player_name" | "source" | "status" | "file_key" | "review_url" | "updated_at"> & { portal_flow: number; update_requested?: number }>();
+  return results.map(row => ({ contactId: row.contact_id, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, ...(row.portal_flow === 1 ? { portalFlow: true } : {}), ...(row.update_requested === 1 ? { updateRequested: true } : {}) }));
 }
 
 /** True when an own CV with a file has no events at all (older records): the history then shows one derived "First upload" entry at `created_at`. Read only, nothing is written (plan 0087, decision 5). */
@@ -246,6 +250,7 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
     contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, approvedAt: row.approved_at,
     history, answers: submitted, heightFlag: cvHeightFlag(submitted), submissionId: answers?.submission_id ?? null, latestNote, versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
     ...(await waitingForFunds(database, contactId) ? { waitingForFunds: true } : {}),
+    ...await openCvUpdateRequest(database, contactId).then(request => (request ? { updateRequest: request, updateRequested: true } : {}), () => ({})),
   };
 }
 
@@ -270,6 +275,20 @@ export async function cvApprovedMails(database: D1Database, deps: CvMailDeps, co
       guard: { sql: `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ? AND c.status = 'approved' AND c.approved_at = ? AND NOT ${waitingForFundsSql("c.contact_id")})`, binds: [contactId, approvedAt] },
       deliver: target => deliverPlayerMail(database, { ...deps, zone: "UTC" }, cvApprovedMail({ to: target.to, baseUrl: deps.baseUrl }), "cv_approved") });
   } catch { console.error(JSON.stringify({ event: "cv_approved_mail_failed" })); return 0; }
+}
+
+/**
+ * Issue #490: "Your CV was updated", after staff replaced an approved CV on the player's update request. Once per replacement (the event is the request), through the claim of
+ * server/mail-once.ts, whose guard re-checks that the request was closed as done and the CV is still approved. The same address as the other CV emails. Never throws.
+ */
+export async function cvUpdatedMails(database: D1Database, deps: CvMailDeps, contactId: string, requestId: string): Promise<number> {
+  try {
+    const player = await cvPlayerAddress(database, deps, contactId);
+    if (!player?.email) { console.error(JSON.stringify({ event: "cv_mail_no_address" })); return 0; }
+    return await sendOnce(database, { email: "cv-updated", event: requestId, targets: recipients([{ audience: "player", to: player.email }]), at: new Date().toISOString(),
+      guard: { sql: "EXISTS (SELECT 1 FROM player_cv_update_requests r JOIN player_cvs c ON c.contact_id = r.contact_id WHERE r.id = ? AND r.status = 'done' AND c.status = 'approved')", binds: [requestId] },
+      deliver: target => deliverPlayerMail(database, { ...deps, zone: "UTC" }, cvUpdatedMail({ to: target.to, baseUrl: deps.baseUrl }), "cv_updated") });
+  } catch { console.error(JSON.stringify({ event: "cv_updated_mail_failed" })); return 0; }
 }
 
 /** Emails the player at the contact's GHL address after an admin's move. Never throws and never undoes the move: the admin is told what happened. Logs event names only. */
@@ -374,3 +393,66 @@ export async function uploadCvAsAdmin(database: D1Database, files: R2Bucket | un
   if (storedFields) await recordAdminUploadVersion(database, contactId, (storedFields as { file_key: string; file_name: string }).file_key, (storedFields as { file_key: string; file_name: string }).file_name, actorId).catch(() => undefined);
   return { status: "ready_for_player", mail: await emailPlayer(database, await mail(), contactId, cvReadyMail) };
 }
+
+/** Issue #490: the open CV update request of a contact, or null. */
+export async function openCvUpdateRequest(database: D1Database, contactId: string): Promise<CvUpdateRequest | null> {
+  const row = await database.prepare("SELECT id, note, created_at FROM player_cv_update_requests WHERE contact_id = ? AND status = 'open' ORDER BY created_at DESC LIMIT 1").bind(contactId)
+    .first<{ id: string; note: string; created_at: string }>();
+  return row ? { id: row.id, note: row.note, createdAt: row.created_at } : null;
+}
+
+/**
+ * Issue #490: staff replace a live player's approved CV on their open update request. The new PDF is stored, then one batch: the CV's event (`approved` to `approved`, so the
+ * status never changes and Download CV and Share card keep working), the new file on the CV, the old file kept in `player_cv_versions` (when no version row has it yet) and the
+ * new one added, the request closed as done, and the player's bell notice. Every statement is conditional on the request still being open, so a double click or a decline in
+ * between stores nothing (409). Then the partner copy starts for the new version and the player gets "Your CV was updated" through the mail guard.
+ */
+export async function replaceApprovedCv(database: D1Database, files: R2Bucket | undefined, mail: () => Promise<CvMailDeps>, contactId: string, actorId: string, file: File, afterApprove?: AfterApprove): Promise<{ status: "approved" }> {
+  const row = await adminRow(database, contactId);
+  if (row.status !== "approved") throw new CvError(CV_UPDATE_NOT_APPROVED, 409);
+  const request = await openCvUpdateRequest(database, contactId);
+  if (!request) throw new CvError(CV_UPDATE_NOT_OPEN, 409);
+  const at = new Date().toISOString(), open = { sql: "EXISTS (SELECT 1 FROM player_cv_update_requests WHERE id = ? AND status = 'open')", values: [request.id] };
+  const notice = await cvPlayerNotice(database, { kind: "cv_updated", eventKey: `update|${request.id}`, accountId: row.player_account_id, at, href: "/player/profile", when: cvMoved(contactId, "approved", at) });
+  await storeThenMove(database, files, contactId, file, fields => applyMove(database, {
+    contactId, actorId, from: "approved", to: "approved", at, note: CV_REPLACED_NOTE, fields, guard: open,
+    after: () => {
+      const landed = "EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND file_key = ? AND updated_at = ?)", done = [contactId, fields.file_key, at];
+      const next = "(SELECT COALESCE(MAX(version_number), 0) + 1 FROM player_cv_versions WHERE contact_id = ?)";
+      return [
+        // The CV it replaces, kept for staff when no version row has it yet (an imported, attached or player-approved CV).
+        ...(row.file_key ? [database.prepare(`INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at)
+          SELECT ?, ?, ${next}, ?, ?, NULL, 'admin_upload', ?, ? WHERE ${landed} AND NOT EXISTS (SELECT 1 FROM player_cv_versions WHERE contact_id = ? AND file_key = ?)`)
+          .bind(crypto.randomUUID(), contactId, contactId, row.file_key, row.file_name ?? "CV.pdf", actorId, row.approved_at ?? row.updated_at, ...done, contactId, row.file_key)] : []),
+        database.prepare(`INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at)
+          SELECT ?, ?, ${next}, ?, ?, NULL, 'admin_upload', ?, ? WHERE ${landed}`).bind(crypto.randomUUID(), contactId, contactId, fields.file_key, fields.file_name, actorId, at, ...done),
+        database.prepare(`UPDATE player_cv_update_requests SET status = 'done', closed_at = ?, closed_by = ? WHERE id = ? AND status = 'open' AND ${landed}`).bind(at, actorId, request.id, ...done),
+        notice,
+      ];
+    },
+  }));
+  await approved(database, contactId, afterApprove);
+  log("cv_update_replaced");
+  await mail().then(deps => cvUpdatedMails(database, deps, contactId, request.id), () => console.error(JSON.stringify({ event: "cv_mail_unconfigured" })));
+  return { status: "approved" };
+}
+
+/** Issue #490: staff decline the open update request with a note. The CV does not change; the player gets the note as a bell notice. 409 when no request is open. */
+export async function declineCvUpdate(database: D1Database, contactId: string, actorId: string, body: unknown): Promise<{ status: "declined" }> {
+  const input = cvUpdateDeclineSchema.safeParse(body);
+  if (!input.success) throw new CvError(input.error.issues[0]?.message ?? "Add a note for the player.", 400);
+  const row = await adminRow(database, contactId), request = await openCvUpdateRequest(database, contactId);
+  if (!request) throw new CvError(CV_UPDATE_NOT_OPEN, 409);
+  const at = new Date().toISOString();
+  const notice = await cvPlayerNotice(database, { kind: "cv_update_declined", eventKey: `decline|${request.id}`, accountId: row.player_account_id, at, href: "/player/profile", body: input.data.note,
+    when: { sql: "EXISTS (SELECT 1 FROM player_cv_update_requests WHERE id = ? AND status = 'declined' AND closed_at = ?)", values: [request.id, at] } });
+  const [closed] = await database.batch([
+    database.prepare("UPDATE player_cv_update_requests SET status = 'declined', staff_note = ?, closed_at = ?, closed_by = ? WHERE id = ? AND status = 'open'").bind(input.data.note, at, actorId, request.id),
+    notice,
+  ]);
+  if (closed.meta.changes !== 1) throw new CvError(CV_UPDATE_NOT_OPEN, 409);
+  log("cv_update_declined");
+  return { status: "declined" };
+}
+
+const log = (event: string) => console.error(JSON.stringify({ event }));

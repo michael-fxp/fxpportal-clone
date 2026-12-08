@@ -33,6 +33,16 @@ export function cvApprovedMail(input: { to: string; baseUrl: string }): Mail {
     blocks: [emailParagraph("Your FXP CV is approved and saved to your profile. Once your highlight video is approved too, we start presenting you to clubs."), emailButton(link, CV_APPROVED_BUTTON)],
   }) };
 }
+/** Issue #490: staff replaced a live player's approved CV after their update request. The button opens Me, where Download CV and Share card are. */
+export const CV_UPDATED_SUBJECT = "Your CV was updated";
+export const CV_UPDATED_BUTTON = "View my profile";
+export function cvUpdatedMail(input: { to: string; baseUrl: string }): Mail {
+  const link = new URL("/player/profile", input.baseUrl).href;
+  return { to: input.to, subject: CV_UPDATED_SUBJECT, ...renderEmail({
+    preheader: "Your updated CV is live.", logoUrl: emailLogoUrl(link), label: "Your CV", headline: "Your CV was updated.",
+    blocks: [emailParagraph("We made the changes you asked for. Your updated FXP CV is now the one clubs and partners see, and Download CV and Share card on your profile show it."), emailButton(link, CV_UPDATED_BUTTON)],
+  }) };
+}
 /** The quick check failed: the player uploads again or uses the CV form. */
 export function cvFailedMail(input: { to: string; firstName: string; baseUrl: string }): Mail {
   const link = cvTabLink(input.baseUrl), help = "Sign in to the Player Portal to see it. Questions? Reply to the FUTXPERFORM team.";

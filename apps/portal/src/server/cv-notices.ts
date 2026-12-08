@@ -2,7 +2,7 @@
  * Issue #269: in-app notifications for CV moves, next to the emails (which do not change). Each notice has a fixed ID made from its kind, the event's key and the recipient, and is
  * written with `INSERT OR IGNORE`, so a retried write never makes a second row. A move's notices run in the move's own D1 batch and only when the move happened (`when`).
  */
-export type CvNoticeKind = "cv_ready" | "cv_revised" | "cv_failed" | "cv_approved" | "cv_changes_requested" | "cv_regenerated" | "cv_change_request";
+export type CvNoticeKind = "cv_ready" | "cv_revised" | "cv_failed" | "cv_approved" | "cv_changes_requested" | "cv_regenerated" | "cv_change_request" | "cv_updated" | "cv_update_declined" | "cv_update_request";
 type CvNoticeText = { title: string; body: string };
 
 export const CV_NOTICES: Record<CvNoticeKind, CvNoticeText> = {
@@ -14,6 +14,11 @@ export const CV_NOTICES: Record<CvNoticeKind, CvNoticeText> = {
   cv_regenerated: { title: "Your CV now has your highlight video", body: "We added your approved video link to your CV." },
   /** Admins; `{player}` is the player's name. */
   cv_change_request: { title: "{player} asked for changes to their CV", body: "Open CV Review to see the note." },
+  /** Issue #490: a live player's CV update request. `cv_update_declined` carries the staff note as its body. */
+  cv_updated: { title: "Your CV was updated", body: "The team replaced your CV with the updated version. Download CV and Share card show it now." },
+  cv_update_declined: { title: "Your CV update request was closed", body: "The team left you a note." },
+  /** Admins. */
+  cv_update_request: { title: "{player} asked for a CV update", body: "Open CV Review to see what should change." },
 };
 
 /** The player's CV tab, as the CV emails link it (`cvTabLink` in lib/cv-mail.ts). */
@@ -35,16 +40,16 @@ export type CvNoticeWhen = { sql: string; values: unknown[] };
 /**
  * One notice to one account, as `INSERT OR IGNORE`, written only for an active account and when `when` holds. `player` fills `{player}` in the title.
  */
-export async function cvNoticeStatement(database: D1Database, input: { kind: CvNoticeKind; eventKey: string; accountId: string; href: string; at: string; player?: string; when?: CvNoticeWhen }) {
-  const text = CV_NOTICES[input.kind], title = text.title.replace("{player}", input.player?.trim() || "A player");
+export async function cvNoticeStatement(database: D1Database, input: { kind: CvNoticeKind; eventKey: string; accountId: string; href: string; at: string; player?: string; when?: CvNoticeWhen; /** Issue #490: a body of its own (the staff note of a declined update request). */ body?: string }) {
+  const text = { ...CV_NOTICES[input.kind], ...(input.body ? { body: input.body } : {}) }, title = text.title.replace("{player}", input.player?.trim() || "A player");
   const when = input.when ? ` AND ${input.when.sql}` : "";
   return database.prepare(`INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM account WHERE id = ? AND status = 'active')${when}`)
     .bind(await cvNoticeId(input.kind, input.eventKey, input.accountId), input.accountId, input.kind, title, text.body, input.href, input.at, input.accountId, ...(input.when?.values ?? []));
 }
 
 /** The player's notice for a move, linking to the CV tab. */
-export const cvPlayerNotice = (database: D1Database, input: { kind: CvNoticeKind; eventKey: string; accountId: string; at: string; when?: CvNoticeWhen }) =>
-  cvNoticeStatement(database, { ...input, href: CV_TAB_PATH });
+export const cvPlayerNotice = (database: D1Database, input: { kind: CvNoticeKind; eventKey: string; accountId: string; at: string; when?: CvNoticeWhen; body?: string; href?: string }) =>
+  cvNoticeStatement(database, { ...input, href: input.href ?? CV_TAB_PATH });
 
 /** The active admins' IDs, read before a batch so each admin's notice gets its own fixed ID. */
 export async function activeAdminIds(database: D1Database) {

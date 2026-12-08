@@ -1,4 +1,5 @@
 "use client";
+import { UPDATE_BADGE } from "@/lib/live-self-service";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
@@ -133,10 +134,12 @@ function toColumns<V extends EditorVideo>(columns: readonly BoardColumn[], video
 /** What a card shows, on both boards (plan 0089, decision 2): the player, the status, the editor (the board says "Unassigned" without one), the due date while the editing clock runs, and the revision count once there is one. */
 function cardOf(video: EditorVideo): TaskCardData {
   const due = videoDue(video), revision = revisionLabel(video.revisionCount);
+  // Issue #490: new footage from a live player carries "Update" first.
+  const labels = [...(video.update ? [UPDATE_BADGE] : []), ...(revision ? [revision] : [])];
   return {
     id: video.id, title: video.playerName, tag: VIDEO_STATUS_LABEL[video.status], tagTone: "muted",
     people: video.editorName ? [{ name: video.editorName }] : undefined,
-    ...(due ? { due } : {}), ...(revision ? { labels: [revision] } : {}),
+    ...(due ? { due } : {}), ...(labels.length ? { labels } : {}),
   };
 }
 

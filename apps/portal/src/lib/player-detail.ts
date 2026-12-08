@@ -241,7 +241,7 @@ export type PlayerDetail = {
   /** The player's own view only (issue #143): what the wizard's steps are worked out from. `payNowUrl` is the provider link the sender pasted on the newest payment link while it can be used; `linkState` is that link's state, null when no link was made yet. */
   /** Staff only: the newest registration's status and its latest payment link's state (null when none), for the player progress stepper. Null: no registration in the portal. */
   registration?: { status: RegistrationStatus; linkState: PaymentLinkState | null } | null;
-  journey?: { onboarding: RegistrationStatus | null; receipt: boolean; video: VideoStatus | null; payNowUrl: string | null; linkState: PaymentLinkState | null;
+  journey?: { onboarding: RegistrationStatus | null; receipt: boolean; video: VideoStatus | null; /** Issue #490: an older video is done (or the newest is new footage): the video step stays done. */ videoDoneBefore?: boolean; payNowUrl: string | null; linkState: PaymentLinkState | null;
     /** A new-flow registration at Proof uploaded or Funds received (plan 0108, review item 10): Steps 1 to 5's stored tasks. Absent or null: the old steps. */
     tasks?: PlayerTasksView | null };
 };

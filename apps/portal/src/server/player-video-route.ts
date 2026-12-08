@@ -11,7 +11,7 @@ import { VideoError } from "./videos";
 import { videoAnswer, videoMailDeps } from "./videos-route";
 import { can } from "@/lib/permissions";
 
-type Run = (own: OwnContact, actor: VideoActor, database: D1Database) => Promise<Response>;
+type Run = (own: OwnContact, actor: VideoActor, database: D1Database, account: { id: string; email: string; name: string }) => Promise<Response>;
 
 /** Issue #337 (PR C): the player's email 21 settings for a submission (`videoMailDeps`). A settings problem costs the email, never the submission. */
 export const playerVideoMail = (request: Request) => videoMailDeps(request).catch(() => undefined);
@@ -32,7 +32,7 @@ export async function withOwnVideo(request: Request, run: Run, before?: (actor: 
     if (stop) return stop;
     // Issue #176: footage opens only when the first funds are confirmed and the invoice details are in.
     if (!(await workOpenFor(database, user.id))) return videoAnswer({ error: WORK_LOCKED_MESSAGE }, 403);
-    return await run(await resolveOwnContact(await ghlConfig(), database, user), actor, database);
+    return await run(await resolveOwnContact(await ghlConfig(), database, user), actor, database, user);
   } catch (error) {
     if (error instanceof Response) return error;
     if (error instanceof VideoError || error instanceof GhlError) return videoAnswer({ error: error.message }, error.status);
