@@ -1,6 +1,7 @@
+import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { Alert, AuthCard, AuthForm, AuthFormLinks, AuthLayout, AuthSwitch, Button, Checkbox, FormField, Input, PasswordField, PublicLayout } from "@fxp/design-system";
+import { Alert, AuthCard, AuthForm, AuthFormLinks, AuthLayout, AuthSwitch, Button, Checkbox, FormField, Input, OtpInput, PasswordField, PublicLayout } from "@fxp/design-system";
 
 const meta = {
   title: "Sign-in",
@@ -74,3 +75,29 @@ export const PublicPage: Story = {
     </PublicLayout>
   ),
 };
+
+/** Issue #478: the 6-digit code of /launch. Paste a code, type, Backspace and the arrow keys. */
+function CodeEntry() {
+  const [code, setCode] = useState("");
+  return (
+    <AuthLayout brand="FUTXPERFORM Portal" brandLabel="Activate your account" title="Activate your account" playerTheme>
+      <AuthCard title="Enter your code" description="If your email is on our list, we sent a 6-digit code.">
+        <AuthForm aria-labelledby="auth-title" onSubmit={event => event.preventDefault()}>
+          <OtpInput label="6-digit code" value={code} onChange={setCode} />
+          <Button disabled={code.length < 6}>Verify</Button>
+        </AuthForm>
+      </AuthCard>
+    </AuthLayout>
+  );
+}
+export const OtpCode: Story = {
+  name: "OtpInput (6-digit code)",
+  render: () => <CodeEntry />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByLabelText("Digit 1 of 6"));
+    await userEvent.paste("123456");
+    await expect(canvas.getByLabelText("Digit 6 of 6")).toHaveValue("6");
+  },
+};
+export const OtpCodePhone: Story = { name: "OtpInput at 375px", parameters: { viewport: { defaultViewport: "mobile1" } }, render: () => <CodeEntry /> };

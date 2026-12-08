@@ -11,7 +11,9 @@ import type { Mailer } from "./approval-notice";
  */
 export async function approvalMailer(): Promise<Mailer | undefined> {
   // Issue #307: local QA only. A local run with MAIL_CAPTURE=on sends nothing: the capture mailer keeps the guard and prints the subject and the attachment names.
-  if (await appEnvironment() === "local" && await envValue("MAIL_CAPTURE").catch(() => undefined) === "on") return captureMailer("local", [...TEST_MAIL_RECIPIENTS]);
+  // Issue #478: MAIL_CAPTURE=text also prints the plain-text part (a /launch code), local runs only.
+  const capture = await appEnvironment() === "local" ? await envValue("MAIL_CAPTURE").catch(() => undefined) : undefined;
+  if (capture === "on" || capture === "text") return captureMailer("local", [...TEST_MAIL_RECIPIENTS], undefined, capture === "text");
   const [apiKey, from, environment] = await Promise.all([envValue("RESEND_API_KEY"), envValue("RESEND_MAIL_FROM"), appEnvironment()]);
   return apiKey && from ? resendMailer({ apiKey, from, environment, testRecipients: [...TEST_MAIL_RECIPIENTS] }) : undefined;
 }

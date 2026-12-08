@@ -37,11 +37,12 @@ export async function notifyApprovers(database: D1Database, mailer: Mailer | und
  * Issue #307: a mailer for local QA (MAIL_CAPTURE=on, local runs only; see approval-notice-runtime.ts). It sends nothing: the same recipient guard as `resendMailer`, then one
  * log line with the subject and the attachment file names (never the body, the address or a link).
  */
-export function captureMailer(environment: AppEnvironment, testRecipients: readonly string[], print: (line: string) => void = line => console.log(line)): Mailer {
+/** Issue #478: `withText` (MAIL_CAPTURE=text, local runs only) also prints the plain-text part, so local QA can read a /launch code from the capture; still never the address. */
+export function captureMailer(environment: AppEnvironment, testRecipients: readonly string[], print: (line: string) => void = line => console.log(line), withText = false): Mailer {
   if (environment === "production") throw new Error("The capture mailer is for local runs only.");
   return async mail => {
     if (!mailAllowed(environment, testRecipients, mail.to)) throw new MailRefusedError(environment);
-    print(JSON.stringify({ event: "local_mail_captured", subject: subjectPrefix(environment) + mail.subject, attachments: (mail.attachments ?? []).map(file => file.filename) }));
+    print(JSON.stringify({ event: "local_mail_captured", subject: subjectPrefix(environment) + mail.subject, attachments: (mail.attachments ?? []).map(file => file.filename), ...(withText && environment === "local" ? { text: mail.text } : {}) }));
   };
 }
 

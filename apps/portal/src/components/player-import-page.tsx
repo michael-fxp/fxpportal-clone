@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ActionStack, Alert, Button, Card, CardHeader, ConfirmModal, DataTable, Dropdown, FormField, Input, Item, ItemGroup, RecordDataTable, SegmentedControl, StatBand, StatusBadge, UploadDropzone } from "@fxp/design-system";
+import { ActionStack, Alert, Button, Card, CardHeader, ConfirmModal, DataTable, Dropdown, FormField, Input, Item, ItemGroup, RecordDataTable, SegmentedControl, StatBand, StatusBadge, Switch, UploadDropzone } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { PlayerSyncCard } from "./player-sync-card";
@@ -117,6 +117,7 @@ export function PlayerImportPage() {
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && <EmailImportCard />}
       {state.seeded && <PlayerAccountsCard />}
+      {state.seeded && <LaunchCard />}
       {state.seeded && <ApprovedCvImportCard />}
       {/* Sibling keys are prefixed: two bare counters both start at 0 and collide (plan 0084 retro, bug 1). */}
       <PlayerSyncCard key={`sync-${reload}`} seeded={state.seeded} onRun={() => setRuns(value => value + 1)} />
@@ -342,6 +343,47 @@ function PlayerAccountsCard() {
       {confirm === "send" && pending !== null && <ConfirmModal open title="Send invites" confirmLabel={`Send ${Math.min(pending, 25)} ${Math.min(pending, 25) === 1 ? "invite" : "invites"}`} busy={busy === "send"} error={error} confirmDisabled={pending === 0}
         description={pending === 0 ? "No accounts are waiting for an invite." : `${plural(pending, "account")} ${pending === 1 ? "is" : "are"} waiting for an invite. This press emails ${Math.min(pending, 25)} of them a one-time link to set their password. Nobody gets a second invite.`}
         onConfirm={() => void send()} onClose={() => { setConfirm(""); setError(""); }} />}
+    </Card>
+  );
+}
+
+type LaunchState = { enabled: boolean; finished: number; total: number };
+/** "X of Y finished" (issue #478): imported player logins that completed /launch, of all imported player logins. */
+export const launchCountText = (state: Pick<LaunchState, "finished" | "total">) => `${state.finished} of ${state.total} finished`;
+
+/**
+ * Account activation (issue #478), next to Player accounts: the /launch switch (admins only, behind a confirm) and how many imported players finished it. While it is off,
+ * /launch shows "Opens soon" and its APIs refuse every request.
+ */
+function LaunchCard() {
+  const [state, setState] = useState<LaunchState | null>(null), [error, setError] = useState(""), [confirm, setConfirm] = useState<boolean | null>(null), [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/players/import/launch", { cache: "no-store" }).then(async response => {
+      if (!response.ok) throw new Error(await failureMessage(response, "The launch switch could not be loaded."));
+      const next = await response.json() as LaunchState;
+      if (live) setState(next);
+    }).catch((failure: unknown) => { if (live) setError(messageOf(failure, "The launch switch could not be loaded.")); });
+    return () => { live = false; };
+  }, []);
+  async function change(enabled: boolean) {
+    setBusy(true); setError("");
+    try { setState(await postJson<LaunchState>("/api/players/import/launch", { enabled }, "The launch switch could not be changed. Try again.")); setConfirm(null); }
+    catch (failure) { setError(messageOf(failure, "The launch switch could not be changed. Try again.")); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Card>
+      <CardHeader title="Account activation">{state && <Switch label="Activation page open" checked={state.enabled} status={state.enabled ? "Open" : "Closed"} disabled={busy} onChange={next => { setError(""); setConfirm(next); }} />}</CardHeader>
+      <div className="fxp-stack">
+        <p className="muted">Imported players activate their account at <Link className="link" href="/launch">/launch</Link>: they enter their email, get a 6-digit code and set a password. While it is closed the page shows Opens soon and sends nothing.</p>
+        {state && <StatBand items={[{ label: "Activated", value: launchCountText(state), tone: state.finished > 0 ? 2 : undefined }]} />}
+        {!state && !error && <p className="muted" role="status">Loading…</p>}
+        {error && confirm === null && <Alert tone="error">{error}</Alert>}
+      </div>
+      {confirm !== null && <ConfirmModal open title={confirm ? "Open the activation page" : "Close the activation page"} confirmLabel={confirm ? "Open /launch" : "Close /launch"} busy={busy} error={error}
+        description={confirm ? "Imported players can then ask for a 6-digit code by email and set their password. Codes go only to players without a password." : "The page will show Opens soon. Codes already sent stop working until it opens again."}
+        onConfirm={() => void change(confirm)} onClose={() => { setConfirm(null); setError(""); }} />}
     </Card>
   );
 }
