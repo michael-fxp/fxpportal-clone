@@ -1,6 +1,6 @@
 ---
 name: fxp-grilling
-description: Trigger this if the user says 'fxp-grilling'. Grills the user relentlessly about a plan, decision or idea in rounds of numbered questions with a recommended answer each, until every branch is settled. Then writes the shared understanding as one GitHub issue. Creates no files.
+description: Trigger this if the user says 'fxp-grilling'. Grills the user relentlessly about a plan, decision or idea one question at a time with AskUserQuestion (4 options, the recommended one first), until every branch is settled. Then writes the shared understanding as one GitHub issue. Creates no files.
 ---
 
 # Grilling
@@ -9,25 +9,39 @@ Based on [mattpocock/skills grilling](https://github.com/mattpocock/skills/blob/
 
 Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 
-Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round: number each question and give your recommended answer. Then wait for the user's answers before the next round.
+Work the tree **one question at a time**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. From the frontier, ask the single most important question, wait for the answer, then recompute the frontier and ask the next one. Never ask two questions at once.
 
-Format a round like so:
+## Ask with AskUserQuestion
+
+Ask each question with the `AskUserQuestion` tool, one question per call, not as plain text:
+
+- **One question per call.** Number questions across the session (`Q1`, `Q2`, ...) in the `question` text.
+- **Each question stands on its own.** The user may see only the dialog, so name the thing being decided and include any fact you found that the choice depends on.
+- **`header`:** a short topic chip, 12 characters at most, for example `Access`, `Storage` or `Delete`.
+- **Exactly 4 options, mutually exclusive.** Put your recommended answer first and end its label with ` (Recommended)`. Use the `description` for the trade-off of each option. Do not add an "Other" option: the tool always offers a typed answer. When fewer than 4 real choices exist, fill the rest with genuine variants (a narrower or wider scope, a later phase, "Not now"), never padding that says the same thing twice.
+- **`multiSelect: true`** only when the user may pick several options (for example, which roles get access); still 4 options, recommended first.
+- **`preview`** only when the options are concrete artifacts to compare side by side: a code snippet, an ASCII layout or a schema.
+
+When a question is open-ended and has no sensible fixed options (a name, a date, a free-text rule), still ask it with the tool: offer your 4 best guesses as options, and the user types the real answer.
+
+If the `AskUserQuestion` tool is not available (another agent, or a non-interactive session), fall back to plain text, still one question per message, formatted like so:
 
 ```
-❓ **Q1** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
+❓ **Q1** - **<question title>**: <question body, including the context the choice depends on>
 
-➡️ <your recommended answer>
+1. <option> (Recommended)
+2. <option>
+3. <option>
+4. <option>
 
----
-
-❓ **Q2** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
-
-➡️ <your recommended answer>
+➡️ <your recommended answer and why, in one line>
 ```
 
-Word each question so "yes" accepts your recommended answer.
+The user answers with a number or types their own answer.
 
-Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
+## After each answer
+
+Each answer reshapes the tree: a settled decision pushes the frontier outward and unblocks questions that depended on it. Recompute the frontier and ask the next most important question. Drop any question the answer made moot.
 
 Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (the code, the database, GitHub, tools), dispatch a sub-agent with a fresh context window to find it; don't ask the user for anything you could look up yourself. The _decisions_ are the user's: put each to them and wait.
 

@@ -30,6 +30,6 @@ Skills live in `.agent/skills/<name>/SKILL.md` so every agent can use them (Clau
 - `/fxp-to-prd <idea>` interviews a business owner with one question at a time (4 options, the recommended one first, plus a typed answer), then writes one PRD HTML file in `docs/prd/` with Mermaid diagrams that also show when saved as PDF.
 - `fxp-council` (say "fxp-council") reviews work with Opus 5.5 High until it scores 9/10 or higher, then GPT Sol High as a final check, until both score 9/10 or higher on the same commit.
 - `fxp-recall` (say "fxp-recall", "catch me up" or "where did I leave off") rebuilds recent FutXPerform context from agent chat history (all FutXPerform worktrees), T3 threads, memory, GitHub, releases and plans, then gives a short brief: capsule, thread status tags, problems and the next move.
-- `fxp-grilling` (say "fxp-grilling") grills the user about a plan, decision or idea in rounds of numbered questions, each with a recommended answer, until every branch is settled. It creates no files; it writes the result as one GitHub issue.
+- `fxp-grilling` (say "fxp-grilling") grills the user about a plan, decision or idea one question at a time with `AskUserQuestion` (4 options, the recommended one first, plus a typed answer), until every branch is settled. It creates no files; it writes the result as one GitHub issue.
 
 - `asd-ste100` clarifies technical English. Use STE-flavored mode for READMEs. Preserve meaning, commands, conditions and warnings. See `.agent/skills/asd-ste100/SKILL.md`.
