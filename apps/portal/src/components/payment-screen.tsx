@@ -1,4 +1,4 @@
-import { Alert, BankDetailsList, Card, DeadlineCountdown, Divider, PaymentResult, buttonClass } from "@fxp/design-system";
+import { Alert, BankDetailsList, Card, DeadlineCountdown, Divider, FlipTime, PaymentResult, PrimaryAction, ReleasedLead, TermsPanel, buttonClass } from "@fxp/design-system";
 import { bankRows } from "@/lib/payment-plan";
 import { EUR_ACCOUNT_LABEL } from "@/lib/sepa";
 import type { PaymentScreen as Screen } from "@/server/payment-flow";
@@ -42,20 +42,35 @@ export function speakToTeamHref(fundsConfirmed: boolean): string {
 /** Issue #364 (R2 §6.2): the box once the plan is fully paid, word for word, in place of the old club outreach title (issue #391: outreach starts at CV and video approval). */
 export const NEXT_CV_AND_VIDEO = "Next: your CV and highlight video. Once both are approved, we start presenting you to clubs.";
 
+/** Screen 03 Released (proposal screens): the eyebrow and the display title. */
+export const RELEASED_EYEBROW = "Your spot has been released";
+export const RELEASED_TITLE = "Your onboarding date passed";
+/** The reopen window shown on the "If reopened" panel, as flip tiles (static: nothing counts down until a reopen is approved). */
+export const REOPEN_HOLD = { value: "24:00:00", label: "24 hours" } as const;
+
 /**
- * Issue #185: an expired unpaid offer. The price struck through, the day it ended and the one "Request to reopen"; after the request the pending message (no button, no countdown);
- * once the one reopen is used, "Speak with your closer".
- * Issue #309 (mockup frame 03): while a reopen can be asked for or is waiting, the "If reopened" panel (the screen's one gold hairline) and its line; under the action an outlined
- * "Speak to the team" (`speakHref`; hidden when null). No countdown: nothing counts down until a reopen is approved, and the payment screen shows it then.
+ * Issue #185: an expired unpaid offer. Screen 03 Released: the logo, the glass lock tile, the pulsing red "Your spot has been released", "Your onboarding date passed", the day
+ * the offer ended with the program and the price struck through, the hairline-gold "If reopened" panel with "24:00:00" as red flip tiles (static: no clock runs until a
+ * reopen is approved) and its line, then the one "Request to reopen" (primary) and "Speak to the team" (outlined, `speakHref`; hidden when null), pinned at the bottom.
+ * After the request: the pending message (no button, no countdown); once the one reopen is used: "Speak with your closer" and no panel.
  */
 function ExpiredOffer({ screen, speakHref }: { screen: Screen; speakHref: string | null }) {
   const action = screen.reopen === "available" ? <ReopenRequestButton />
     : screen.reopen === "requested" ? <Alert tone="info">{REOPEN_PENDING_TEXT}</Alert>
     : <Alert tone="warning">Your offer was already reopened once. Speak with your closer for a new offer.</Alert>;
   const speak = speakHref && <a className={buttonClass({ variant: "secondary" })} href={speakHref}>{SPEAK_TO_TEAM}</a>;
-  return <PaymentResult align="start" icon="lock-simple" tone="expired" title="Offer expired" line={`Your offer expired on ${screen.expiredOn}`}
-    details={[{ label: "Price", value: <s>{screen.price}</s> }, { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` }]}
-    terms={screen.reopen === "used" ? undefined : REOPEN_TERMS} action={<>{action}{speak}</>} />;
+  const pinned = screen.reopen === "available";
+  return (
+    <section className="released" aria-label={RELEASED_EYEBROW}>
+      <ReleasedLead eyebrow={RELEASED_EYEBROW} title={RELEASED_TITLE}>
+        <p>Your offer expired on {screen.expiredOn}. {screen.reopen === "used" ? "It was already reopened once." : "You can request to reopen once. If approved, your price is held for 24 hours."}</p>
+        <p className="released__plan">{screen.packageLabel} · {screen.windows} · <s>{screen.price}</s></p>
+      </ReleasedLead>
+      {screen.reopen !== "used" && <TermsPanel className="released__terms" label={REOPEN_TERMS.label} value={REOPEN_TERMS.value} note={REOPEN_TERMS.note}
+        aside={<FlipTime value={REOPEN_HOLD.value} label={REOPEN_HOLD.label} />} />}
+      {pinned ? <PrimaryAction className="released__actions">{action}{speak}</PrimaryAction> : <div className="released__actions">{action}{speak}</div>}
+    </section>
+  );
 }
 
 /** Issue #186: the latest "Need a different date?" request and its answer, and the link to ask (one request open at a time). */

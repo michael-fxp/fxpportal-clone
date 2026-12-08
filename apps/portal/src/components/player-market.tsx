@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BlurredPreview, FeedbackCard, MarketCard, MarketCards, MarketHeader, SampleBlock, StageTimeline, feedbackActionClass } from "@fxp/design-system";
+import { BlurredPreview, FeedbackCard, Icon, MarketCard, MarketCards, MarketHeader, SampleBlock, StageTimeline, feedbackActionClass } from "@fxp/design-system";
 import { FEEDBACK_EMPTY_LINE, MARKET_EMPTY_LINE } from "@/lib/market";
 import type { PlayerMarket } from "@/server/market";
 
@@ -12,7 +12,7 @@ export function PlayerMarketView({ market, preview }: { market: PlayerMarket; pr
   const sample = (node: ReactNode) => (preview ? <SampleBlock>{node}</SampleBlock> : node);
   const feedback = market.feedback.length
     ? market.feedback.map(card => (
-      <FeedbackCard key={card.id} topic={card.topic} done={card.done} action={card.action ? <a className={feedbackActionClass} href={card.action.href}>{card.action.label}</a> : undefined}>{card.body}</FeedbackCard>
+      <FeedbackCard key={card.id} topic={card.topic} done={card.done} action={card.action ? <a className={feedbackActionClass} href={card.action.href}>{card.action.label}<Icon name="arrow-right" size={16} /></a> : undefined}>{card.body}</FeedbackCard>
     ))
     : <MarketCards title="Club feedback" empty={FEEDBACK_EMPTY_LINE} />;
   return (

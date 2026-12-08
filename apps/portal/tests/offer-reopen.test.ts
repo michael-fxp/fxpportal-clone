@@ -13,7 +13,7 @@ import type { LockedRates } from "../src/lib/fx";
 import { reopenDeadline } from "../src/lib/letter-fields";
 import { FLAG_BODY, FLAG_TITLE, staffFlagMail } from "../src/lib/payment-flow-mail";
 import { countryZone } from "../src/lib/registration";
-import { PaymentScreenView, REOPEN_PENDING_TEXT, REOPEN_TERMS, SPEAK_TO_TEAM, speakToTeamHref } from "../src/components/payment-screen";
+import { PaymentScreenView, RELEASED_EYEBROW, RELEASED_TITLE, REOPEN_HOLD, REOPEN_PENDING_TEXT, REOPEN_TERMS, SPEAK_TO_TEAM, speakToTeamHref } from "../src/components/payment-screen";
 import { openPortalDb } from "./portal-db";
 import { LETTER_SETUP, validAnswers } from "./onboarding-fixtures";
 
@@ -81,13 +81,16 @@ test("a request reopens the offer on the first job run 25 minutes later, not bef
     const expired = Date.parse("2026-11-27T12:00:00Z");
     w.setClock(expired);
     const offered = await w.markup();
-    assert.match(offered, /Offer expired/); assert.match(offered, /Your offer expired on 25\/11\/2026/); assert.match(offered, /<s>€[\d,.]+<\/s>/, "the price struck through");
+    assert.ok(offered.includes(RELEASED_EYEBROW) && offered.includes(`>${RELEASED_TITLE}</h1>`), "screen 03 Released: the eyebrow and the title"); assert.match(offered, /Your offer expired on 25\/11\/2026/); assert.match(offered, /<s>€[\d,.]+<\/s>/, "the price struck through");
     assert.match(offered, /Request to reopen/); assert.doesNotMatch(offered, /Offer ends in/);
-    // Issue #309 (mockup frame 03): the "If reopened" panel and its line, no countdown. Issue #364: "Speak to the team" is the onboarding email (the player has not paid), never WhatsApp.
-    assert.ok(offered.includes(`<span class="ds-result__terms-label">${REOPEN_TERMS.label}</span><strong class="ds-result__terms-value">${REOPEN_TERMS.value}</strong>`), "the If reopened panel");
-    assert.ok(offered.includes(`<p class="ds-result__terms-note">${REOPEN_TERMS.note}</p>`));
-    assert.doesNotMatch(offered, /ds-flip|role="timer"/, "no countdown on Released");
-    assert.match(offered, new RegExp(`Request to reopen</button></div><a class="btn btn-secondary" href="mailto:onboarding@futxperform\\.com">${SPEAK_TO_TEAM}</a></div>`), "outlined, under Request to reopen, to the onboarding email");
+    // Issue #309 (screen 03): the "If reopened" panel and its line, with the fixed 24:00:00 in red flip tiles: nothing counts down until a reopen is approved.
+    // Issue #364: "Speak to the team" is the onboarding email (the player has not paid), never WhatsApp.
+    assert.ok(offered.includes(`<span class="ds-terms-panel__label">${REOPEN_TERMS.label}</span><strong class="ds-terms-panel__value">${REOPEN_TERMS.value}</strong>`), "the If reopened panel");
+    assert.ok(offered.includes(`<p class="ds-terms-panel__note">${REOPEN_TERMS.note}</p>`));
+    assert.ok(offered.includes(`role="img" aria-label="${REOPEN_HOLD.label}"`), "the hold shown as a still flip time");
+    assert.equal([...offered.matchAll(/class="ds-flip__digit">(\d)</g)].map(match => match[1]).join(""), REOPEN_HOLD.value.replace(/:/g, ""), "24:00:00");
+    assert.doesNotMatch(offered, /role="timer"|aria-live/, "no running countdown on Released");
+    assert.match(offered, new RegExp(`Request to reopen</button>(?:</div>)*<a class="btn btn-secondary" href="mailto:onboarding@futxperform\\.com">${SPEAK_TO_TEAM}</a>`), "outlined, under Request to reopen, to the onboarding email");
     assert.equal((offered.match(/class="btn btn-primary/g) ?? []).length, 1, "Request to reopen stays the one primary");
     assert.doesNotMatch(offered, /wa\.me|whatsapp/i, "no WhatsApp");
     assert.equal(speakToTeamHref(false), "mailto:onboarding@futxperform.com", "before funds are confirmed: the onboarding email");
@@ -121,14 +124,14 @@ test("a request reopens the offer on the first job run 25 minutes later, not bef
     assert.equal(done.length, 1);
     assert.deepEqual((({ trigger, deadlineAt, zone }) => ({ trigger, deadlineAt, zone }))(JSON.parse(done[0].detail_json)), { trigger: "player_request", deadlineAt: "2026-11-29T04:59:00.000Z", zone: "America/New_York" });
     const open = await w.markup();
-    assert.match(open, /Offer ends in/); assert.doesNotMatch(open, /Offer expired/);
+    assert.match(open, /Offer ends in/); assert.doesNotMatch(open, /Offer expired/); assert.ok(!open.includes(RELEASED_TITLE) && !open.includes("ds-terms-panel"), "screen 03 is gone once reopened");
     assert.ok(await w.database.prepare("SELECT 1 FROM notifications WHERE account_id = ? AND title = 'Your offer is open again'").bind(w.player.id).first(), "the in-app notice");
 
     // It expires again: the one reopen is used.
     w.setClock(Date.parse("2026-11-30T12:00:00Z"));
     const used = await w.markup();
     assert.match(used, /Speak with your closer/); assert.doesNotMatch(used, /Request to reopen/);
-    assert.ok(!used.includes("ds-result__terms"), "issue #309: the one reopen is used: no If reopened panel");
+    assert.ok(!used.includes("ds-terms-panel") && !used.includes("ds-flip"), "issue #309: the one reopen is used: no If reopened panel");
     const refused = await w.ask();
     assert.equal(refused.status, 409); assert.match(((await refused.json()) as { error: string }).error, /Speak with your closer/);
     assert.equal((await w.events("offer_reopen_requested")).length, 1);

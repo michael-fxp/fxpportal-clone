@@ -96,6 +96,7 @@ export * from "./top-loader";
 export * from "./readiness";
 export * from "./home-cards";
 export * from "./member-card";
+export * from "./player-onboarding";
 export * from "./messages";
 export * from "./market";
 export * from "./opportunities";

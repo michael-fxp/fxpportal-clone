@@ -39,7 +39,8 @@ function rules(source: string, within = ""): [string, string, string][] {
   return blocks(bare(source)).flatMap(([prelude, body]) => prelude.startsWith("@keyframes") ? [] : prelude.startsWith("@") ? rules(body, prelude) : [[prelude, body, within] as [string, string, string]]);
 }
 // Issue #310: the player sign-in screens add `:root .auth-screen.ds-player-theme[data-theme]`, (0,4,0) so it beats the saved-light and the dark auth rules (the auth block test below).
-const SCOPES = [":is(.ds-player-shell,.ds-player-menu,.ds-player-theme)", ":is(.ds-player-shell,.ds-player-theme)", ".ds-player-shell ", ".public-screen.ds-player-theme", ":root .auth-screen.ds-player-theme[data-theme]"];
+// Screens 07 to 12: the live frame's block adds `.ds-player-shell.ds-player-shell--live[data-theme]` and `.ds-player-shell[data-theme]` (the completion moment).
+const SCOPES = [":is(.ds-player-shell,.ds-player-menu,.ds-player-theme)", ":is(.ds-player-shell,.ds-player-theme)", ".ds-player-shell ", ".ds-player-shell.ds-player-shell--live[data-theme] ", ".ds-player-shell.ds-player-shell--lean[data-theme] ", ".ds-player-shell[data-theme] ", ".public-screen.ds-player-theme", ":root .auth-screen.ds-player-theme[data-theme]"];
 
 test("admin and closer guard: every rule in player-theme.css sits under the player scope", () => {
   const all = rules(theme);
@@ -179,7 +180,7 @@ test("progress: a brushed ring (flat gold outside the scope), outlined gold done
 test("one solid-gold rule: the next-step icon tile is outlined; locks are a thin, muted lock-simple", () => {
   assert.match(styles("player-shell"), /\.ds-next-card__icon\{[^}]*background:var\(--gold-surface,#272117\);color:var\(--gold-text,#e3c88f\);box-shadow:inset 0 0 0 1px var\(--accent,#c6a05a\)\}/);
   for (const [prelude, body] of [...rules(theme), ...rules(styles("player-shell"))]) {
-    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch|ds-completion__mark::before|ds-trading-card__position|ds-stage-timeline__item\[data-state=done\]/.test(prelude)) continue; // the completion mark: a 2px brushed ring, masked to its edge (PR 2); the Profile's brushed position tag (PR 3, the PRD's screen 11; issue #309 moved it to the trading card, the only card since #384); done progress markers are no longer skipped (issue #309: outlined); the Market timeline's 2px connector, gold up to the current stage (PR 3)
+    if (/btn-primary|ds-switch|skip|__dot|ds-file-slot__bar|ds-readiness__row\[data-state=done\]|ds-step-bar|ds-progress-bar|position-pitch|ds-completion__mark::before|ds-trading-card__position|ds-stage-timeline__item\[data-state=done\]|ds-guide__progress-bar/.test(prelude)) continue; // screen 06: the guide's 3px brushed watch bar is a progress marker, as the step bar; the completion mark: a 2px brushed ring, masked to its edge (PR 2); the Profile's brushed position tag (PR 3, the PRD's screen 11; issue #309 moved it to the trading card, the only card since #384); done progress markers are no longer skipped (issue #309: outlined); the Market timeline's 2px connector, gold up to the current stage (PR 3)
     assert.ok(!/(^|;)background(-color)?:var\(--(fxp-gold|accent|action|brush)\)/.test(body), `solid gold outside the main action: ${prelude}`);
   }
   const tile = renderToStaticMarkup(h(LockedTile, { icon: "film", title: "Highlights", line: "Your best moments", onOpen: () => undefined }));
@@ -329,7 +330,7 @@ test("PR 3: opportunity badges are outlined (Strong fit green with a dot); the S
   const { OpportunityBadge, OpportunityCard, ClubCard } = await import("../src/components");
   assert.equal(renderToStaticMarkup(h(OpportunityBadge, { tone: "positive" }, "Strong fit")), '<span class="ds-opportunity-badge" data-tone="positive"><span class="ds-status-dot ds-status-dot--positive" aria-hidden="true"></span>Strong fit</span>');
   assert.equal(renderToStaticMarkup(h(OpportunityBadge, null, "Sent")), '<span class="ds-opportunity-badge" data-tone="gold">Sent</span>');
-  assert.match(renderToStaticMarkup(h(OpportunityCard, { title: "Sweden", highlight: true })), /<article class="ds-opportunity-card" data-open="" data-highlight="" aria-label="Sweden"><header class="ds-opportunity-card__head"><div class="ds-opportunity-card__lines"><h2 class="ds-opportunity-card__title ds-display">Sweden<\/h2>/);
+  assert.match(renderToStaticMarkup(h(OpportunityCard, { title: "Sweden", highlight: true })), /<article class="ds-opportunity-card" data-open="" data-highlight="" aria-label="Sweden"><header class="ds-opportunity-card__head"><h2 class="ds-opportunity-card__title ds-display">Sweden<\/h2>/);
   assert.doesNotMatch(renderToStaticMarkup(h(OpportunityCard, { title: "Poland" })), /data-highlight/);
   const card = renderToStaticMarkup(h(ClubCard, { name: "Ana", facts: [], tiles: [{ label: "Now", title: "Club" }, { label: "Target", title: "Semi pro", highlight: true }] }));
   assert.match(card, /<li class="ds-club-tile">[\s\S]*Now/);

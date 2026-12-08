@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
+import { Logo } from "./logo";
 import { cx } from "./utils";
 
 /**
@@ -11,13 +12,16 @@ import { cx } from "./utils";
  *   Issue #300: a fact with `tone: "positive"` (Paid in full) shows a check-circle before the value, in the positive green inside the player frame.
  * - `DocumentLink`: one document row (icon, title, a short line) that opens a link; `DocumentList` holds them, with an optional note under the list.
  */
-export function MemberCard({ eyebrow = "Member", name, number, numberLabel = "Member number", since, children, className }: {
-  eyebrow?: string; name: string; number: string; numberLabel?: string; since: string; children?: ReactNode; className?: string;
+export function MemberCard({ eyebrow = "Member", name, number, numberLabel = "Member number", since, logo = false, children, className }: {
+  eyebrow?: string; name: string; number: string; numberLabel?: string; since: string;
+  /** Screen 12, the Black Card: the round logo at the top left with the eyebrow opposite it. */
+  logo?: boolean; children?: ReactNode; className?: string;
 }) {
+  const eyebrowLine = <p className="ds-member-card__eyebrow">{eyebrow}</p>;
   return (
     <section className={cx("ds-member-card", className)} aria-label={`${eyebrow}: ${name}`}>
-      <div className="ds-member-card__face">
-        <p className="ds-member-card__eyebrow">{eyebrow}</p>
+      <div className="ds-member-card__face" data-logo={logo ? "" : undefined}>
+        {logo ? <div className="ds-member-card__top"><span className="ds-member-card__logo"><Logo width={46} alt="" /></span>{eyebrowLine}</div> : eyebrowLine}
         <h1 className="ds-member-card__name ds-display">{name}</h1>
         <dl className="ds-member-card__id">
           <div><dt>{numberLabel}</dt><dd className="fxp-figure">{number}</dd></div>
@@ -61,5 +65,19 @@ export function DocumentLink({ href, title, line, icon = "file-pdf", newTab = fa
         <Icon name="right" size={18} className="ds-document-link__go" />
       </a>
     </li>
+  );
+}
+
+/**
+ * Screen 12: the page's top row on a sub-page of Me: a back icon button (a glass square) and the page's eyebrow. `href` is where Back goes (Me for Membership).
+ */
+export function BackHeader({ href, onBack, eyebrow, backLabel = "Back", className }: { href?: string; /** Screen 02: Back as a button (the payment wizard's previous step) in place of a link. */ onBack?: () => void; eyebrow: string; backLabel?: string; className?: string }) {
+  return (
+    <header className={cx("ds-back-header", className)}>
+      {onBack
+        ? <button type="button" className="ds-back-header__back" onClick={onBack} aria-label={backLabel}><Icon name="arrow-left" size={20} /></button>
+        : <a className="ds-back-header__back" href={href} aria-label={backLabel}><Icon name="arrow-left" size={20} /></a>}
+      <p className="ds-back-header__eyebrow">{eyebrow}</p>
+    </header>
   );
 }

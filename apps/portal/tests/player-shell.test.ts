@@ -6,7 +6,8 @@ import { birthLabel, cardPosition, eligibleCountries, eventDate } from "../src/l
 import { secondDueText } from "../src/lib/payment-plan";
 import { deadlineText } from "../src/lib/letter-fields";
 import { PLAYER_SHELL_ROLES, usesPlayerShell } from "../src/lib/player-wizard";
-import { playerMenuPages, playerTabs } from "../src/components/player-portal-shell";
+import { isLeanFrame, isLiveFrame, playerMenuPages, playerTabs, showsContacts } from "../src/components/player-portal-shell";
+import { playerNav } from "../src/lib/player-stage";
 
 /* Issue #171: the player's own mobile-first frame, DD/MM/YYYY dates on player screens, the shared copy buttons. The 375px layout is checked in the browser (e2e 101-player-shell). */
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -124,4 +125,49 @@ test("My profile's fallback header renders the club card's face above the facts 
   assert.match(own, /eligibleCountries\(own\.player\.passportCountry\)/);
   assert.match(own, /cardPosition\(own\.player\.positions\)/);
   assert.deepEqual(eligibleCountries(["United Kingdom", "Philippines"]).map(country => country.code), ["gb", "ph"]);
+});
+
+test("screens 07 to 12: the live frame (its recipes) is for live screens only; step screens, the payment gate and pre-live screens are not live (screens 01 to 06 use the lean frame)", () => {
+  const base = { live: true, payment: false, compact: false, step: null, tab: null };
+  for (const pathname of ["/player/home", "/player/market", "/player/opportunities", "/player/profile", "/player/membership", "/player/messages"]) assert.equal(isLiveFrame({ ...base, pathname }), true, pathname);
+  assert.equal(isLiveFrame({ ...base, live: false, pathname: "/player/home" }), false, "pre-live: not the live frame");
+  assert.equal(isLiveFrame({ ...base, payment: true, pathname: "/player/home" }), false, "the payment gate");
+  assert.equal(isLiveFrame({ ...base, compact: true, pathname: "/player/home" }), false, "a step picked on Home");
+  assert.equal(isLiveFrame({ ...base, pathname: "/player/home", step: "cv" }), false, "a ?step= screen");
+  assert.equal(isLiveFrame({ ...base, pathname: "/player/home", tab: "cv" }), false, "an old ?tab= screen");
+  const shell = source("../src/components/player-portal-shell.tsx");
+  assert.match(shell, /contacts=\{contactsCard\} live=\{liveFrame\} lean=\{leanFrame\}/);
+  assert.match(shell, /tracker=\{trackerView && <JourneyTracker /, "the shell still passes the tracker; PlayerShell live and lean leave it out (DS player-live and player-onboarding tests)");
+});
+
+test("screens 01 to 06: the lean frame drops the top bar, tracker and hero on Home before live (Accepted, Readiness, every ?step= screen) and under the payment gate; Me and Messages keep the chrome before live", () => {
+  const pre = { liveFrame: false, payment: false };
+  assert.equal(isLeanFrame({ ...pre, pathname: "/player/home" }), true, "Home: the unpaid Home, the readiness score and the step screens");
+  assert.equal(isLeanFrame({ ...pre, payment: true, pathname: "/player/home" }), true, "the payment gate (Payment, Released, Invoice details)");
+  for (const pathname of ["/player/profile", "/player/messages"]) assert.equal(isLeanFrame({ ...pre, pathname }), false, `pre-live ${pathname} keeps the chrome`);
+  for (const pathname of ["/player/home", "/player/market", "/player/profile"]) assert.equal(isLeanFrame({ liveFrame: true, payment: false, pathname }), true, `live ${pathname}: live implies lean`);
+  const shell = source("../src/components/player-portal-shell.tsx");
+  assert.match(shell, /leanFrame = isLeanFrame\(\{ liveFrame, payment, pathname \}\)/);
+});
+
+test("screens 07 to 12: the contacts card stays reachable on Me in the live frame and leaves every other live screen; before live it shows everywhere (at the end of the page in the lean frame of screens 01 to 06)", () => {
+  assert.equal(showsContacts(true, true, "/player/profile"), true, "Me");
+  for (const pathname of ["/player/home", "/player/market", "/player/opportunities", "/player/membership"]) assert.equal(showsContacts(true, true, pathname), false, pathname);
+  for (const pathname of ["/player/home", "/player/profile"]) assert.equal(showsContacts(true, false, pathname), true, `pre-live ${pathname}`);
+  assert.equal(showsContacts(false, false, "/player/home"), false, "no contacts, no card");
+});
+
+test("screens 07 to 12: the live tab island is Home, Market, Opportunities, Messages (with its unread badge) and Me", () => {
+  const tabs = playerTabs(playerNav(true, { unread: 3 }), "/player/home");
+  assert.deepEqual(tabs.map(tab => tab.label), ["Home", "Market", "Opportunities", "Messages", "Me"]);
+  assert.equal(tabs.find(tab => tab.label === "Messages")?.badge, 3);
+  assert.equal(tabs.find(tab => tab.label === "Home")?.current, true);
+  assert.equal(playerTabs(playerNav(true, { unread: 0 }), "/player/home").find(tab => tab.label === "Messages")?.badge, undefined, "no badge at zero");
+});
+
+test("08 Home: the live Home leads with its own header row (logo, greeting, bell)", () => {
+  const page = source("../src/app/(app)/player/home/page.tsx");
+  assert.match(page, /const bell = current && canUseNotifications\(current\.user\) \? <NotificationsBell cardClassName="ds-player-menu" \/> : undefined;/);
+  assert.match(page, /<PaidHomeView home=\{paid\} header=\{\{ actions: bell \}\} \/>/);
+  assert.match(source("../src/components/paid-home.tsx"), /\{header \? <HomeHeader greeting=\{home\.greeting\} name=\{home\.name\} actions=\{header\.actions\} brand=\{header\.brand\} \/> : <HomeGreeting/);
 });

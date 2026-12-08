@@ -4,7 +4,7 @@ import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, Card, Icon, Item, PrimaryAction, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
+import { Alert, Button, Card, Icon, Item, PrimaryAction, StepEyebrow, WizardLayout, WizardPanel, buttonClass } from "@fxp/design-system";
 import { CV_PLAYER_LABEL, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { CvStatus } from "@/lib/cv";
 import type { PaymentLinkState } from "@/lib/payment-link";
@@ -161,6 +161,15 @@ const DESCRIPTIONS: Record<WizardStepId, string> = {
 };
 
 /**
+ * Screens 05 and 06 (proposal screens): each step screen leads with its own header in the lean frame (no journey tracker): the step bar and "Step 4 of 5 · CV information"
+ * (the player's real steps, `steps`), this display title and the step's line (`DESCRIPTIONS`).
+ */
+export const HEADLINES: Record<WizardStepId, string> = {
+  onboarding: "Your payment", welcome: "Welcome to FXP", details: "Check your details", cv: "Build your CV", video: "Your highlights",
+  shortlist: "Your shortlist", opportunities: "Your opportunities",
+};
+
+/**
  * The player wizard's markup (issue #143), without router hooks so the markup tests render it. `selected` is the step on screen; `onSelect` changes it.
  * A locked step says what opens it; Shortlist and Opportunities say "Coming soon" (Q4). Continue shows only on a done step with an open step after it (Q6).
  */
@@ -170,7 +179,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   /** Issue #230: the club feedback card (`?extra=`) whose "Upload extra clips" opened the video step. */ extraClips?: string | null;
 }) {
   const step = steps.find(item => item.id === selected) ?? steps[0], next = step.phase === "done" ? nextOpenStep(steps, step.id) : undefined;
-  // Owner, 18 Nov: no visible eyebrow, title or description on any step; the breadcrumbs name the step (Home / Payment & approval). The heading stays for assistive technology and focus.
+  // Screens 05 and 06: the step bar, the eyebrow, the display title and the line are visible again (the journey tracker is gone from Home); the heading takes focus after a step change.
   // Numbered as in the sidebar (owner, 18 Nov): Home / 1. Payment & approval.
   useCrumbTitle(`${steps.indexOf(step) + 1}. ${step.title}`);
   // Every step's content takes the full width in cards (owner, 18 Nov), a locked or coming-soon step's notice too.
@@ -190,7 +199,8 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   return (
     // The player's Home (issue #143): the wizard sits inside the portal shell; its step list is at the top of the sidebar (PlayerSidebarSteps), so the main area shows only the step's content.
     <WizardLayout embedded className="player-wizard">
-      <WizardPanel key={step.id} title={step.title} description={DESCRIPTIONS[step.id]} headerHidden wide={wide}
+      <WizardPanel key={step.id} title={HEADLINES[step.id]} description={DESCRIPTIONS[step.id]} wide={wide}
+        eyebrow={<StepEyebrow current={steps.indexOf(step) + 1} total={steps.length} step={step.title} />}
         action={next && <Button type="button" icon="arrow-circle-right" motion="nudge" onClick={() => onSelect(next)}>Continue</Button>}>
         {body}
       </WizardPanel>

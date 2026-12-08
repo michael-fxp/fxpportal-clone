@@ -63,7 +63,9 @@ test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the ti
   const markup = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" })), text = visibleText(markup);
   assert.ok(text.includes("Offer open until November 30, 2026"), "the expiry shows");
   // Issue #368: the wizard has no stepper of its own; its steps are the Payment step's parts in the journey tracker (the player frame).
-  assert.match(markup, /class="pay-wizard__card"><h1 class="pay-wizard__heading ds-display">Complete your payment<\/h1>/, "the title heads the step card");
+  // Screen 02: the back tile and the SECURE YOUR SPOT eyebrow, then the title, at the head of the step card.
+  assert.match(markup, /class="pay-wizard__card"><header class="ds-back-header[^"]*"><a class="ds-back-header__back" href="\/player\/home" aria-label="Back">[^]*?<p class="ds-back-header__eyebrow">Secure your spot<\/p><\/header><h1 class="pay-wizard__heading ds-display">Complete your payment<\/h1>/, "the title heads the step card, under the back header");
+  assert.ok(text.includes("Secure your spot"), "the eyebrow");
   assert.ok(!/Payment steps|ds-progress-disclosure|progress-step/.test(markup), "no stepper in the card");
   assert.ok(!markup.includes("pay-wizard__steps-card") && !/Step \d of \d/.test(text), "no separate step bar or Step N of M line");
   assert.ok(markup.indexOf("Offer open until November 30, 2026") > markup.indexOf('class="pay-wizard__nav"'), "the expiry is below the step card");
@@ -71,7 +73,7 @@ test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the ti
   assert.ok(!text.includes("You save") && !text.includes("standard price"), "issue #174: no standard price or saving line");
   for (const part of ["€2,500.00", "€1,250.00 due 28 days after we receive your first payment", "FXP-7K2Q9M", "DE00", "Pay and upload proof"]) assert.ok(text.includes(part), part);
   assert.deepEqual(wordingProblems(text), [], "no card option for the player anywhere on the screen");
-  assert.match(markup, /class="ds-price"/); assert.match(markup, /class="ds-bank"/);
+  assert.match(markup, /class="ds-price"/); assert.match(markup, /class="ds-bank ds-bank--card"/);
 });
 
 test("issue #180: the offer currency's details, amount and reference with copy buttons; the switch, Having trouble paying? and the required tick with the Terms link; issue #428: no Revolut card", () => {

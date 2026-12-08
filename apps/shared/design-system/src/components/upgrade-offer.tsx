@@ -8,8 +8,12 @@ import { cx } from "./utils";
  * action come from the caller.
  */
 export type UpgradeStep = { label: string; caption?: string; state: "now" | "covered" | "open" };
-export function UpgradeOffer({ eyebrow, title, steps = [], offerTitle, price, laterPrice, line, deadline, action, note, className }: {
+/** Screen 12: one box of the two-window progression (a small label over a display title); `next` is the window the upgrade adds (dashed gold). */
+export type UpgradeWindow = { label: string; title: string };
+export function UpgradeOffer({ eyebrow, title, steps = [], progression, offerTitle, price, laterPrice, line, deadline, action, note, className }: {
   eyebrow?: string; title: string;
+  /** Screen 12, "Your next move": the window now, an arrow, then the window the upgrade adds. */
+  progression?: { now: UpgradeWindow; next: UpgradeWindow };
   /** The staircase, lowest first. `open` is the step the upgrade adds (drawn dashed, with its caption above). */
   steps?: readonly UpgradeStep[];
   offerTitle: string; price: string;
@@ -35,6 +39,13 @@ export function UpgradeOffer({ eyebrow, title, steps = [], offerTitle, price, la
             </li>
           ))}
         </ol>
+      )}
+      {progression && (
+        <div className="ds-upgrade__progression">
+          <div className="ds-upgrade__window"><span className="ds-upgrade__window-label">{progression.now.label}</span><strong className="ds-upgrade__window-title ds-display">{progression.now.title}</strong></div>
+          <Icon name="arrow-right" size={18} className="ds-upgrade__arrow" />
+          <div className="ds-upgrade__window" data-next=""><span className="ds-upgrade__window-label">{progression.next.label}</span><strong className="ds-upgrade__window-title ds-display">{progression.next.title}</strong></div>
+        </div>
       )}
       <div className="ds-upgrade__offer">
         <h3 className="ds-upgrade__offer-title"><Icon name="plus" size={16} /> {offerTitle}</h3>

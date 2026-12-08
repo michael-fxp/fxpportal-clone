@@ -21,7 +21,7 @@ export type PlayerTab = { label: string; href: string; icon: IconName; current?:
  * A `PrimaryAction` inside is pinned to the bottom of the screen on a phone, above the tab island. Flat solid surfaces, no gradients.
  * `compact` (a step screen): on a phone the identity is one row (a small avatar, the name, the flags and the position code).
  */
-export function PlayerShell({ name, greeting, avatar, initials, countries, position, brand, actions, tracker, tabs, contacts, compact, card = true, children, className }: {
+export function PlayerShell({ name, greeting, avatar, initials, countries, position, brand, actions, tracker, tabs, contacts, compact, card = true, live = false, lean = false, children, className }: {
   name: string; greeting?: string;
   /** The avatar in the hero's card face or the compact identity row. */
   avatar?: ReactNode;
@@ -43,14 +43,30 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
   compact?: boolean;
   /** Show the player hero (the identity: the trading card face, issue #384, or the compact row); false on a page that has its own player header (My profile) and on screens that lead with their own content. */
   card?: boolean;
+  /**
+   * A live screen (screens 07 to 12): the page leads. No centred top bar, journey tracker or hero above it (Home draws its own one-row header, `HomeHeader`), and the
+   * contacts card, when given, sits at the end of the page instead of above it (the app passes it only on Me). Onboarding screens leave this off and keep their chrome.
+   */
+  live?: boolean;
+  /**
+   * Screens 01 to 06 (the onboarding screens: Accepted, Payment, Released, Readiness and the step screens): the same lean frame as `live` (no centred top bar, journey tracker
+   * or hero; each screen leads with its own header, countdown or step bar, and the contacts card sits at the end of the page), without the live recipes. `live` implies it.
+   */
+  lean?: boolean;
   children: ReactNode; className?: string;
 }) {
   const logo = <span className="ds-player-shell__logo ds-squircle"><Logo width={36} /></span>;
-  const primaryCountry = countries?.[0];
+  const primaryCountry = countries?.[0], bare = live || lean;
   return (
     <PortalThemeProvider value={PLAYER_PORTAL}>
-    <div className={cx("ds-player-shell", tabs ? "ds-player-shell--tabs" : undefined, contacts ? "ds-player-shell--contacts" : undefined, compact ? "ds-player-shell--compact" : undefined, className)} data-theme="dark">
+    <div className={cx("ds-player-shell", tabs ? "ds-player-shell--tabs" : undefined, contacts ? "ds-player-shell--contacts" : undefined, compact ? "ds-player-shell--compact" : undefined, bare ? "ds-player-shell--lean" : undefined, live ? "ds-player-shell--live" : undefined, className)} data-theme="dark">
       <a className="ds-player-shell__skip" href="#main">Skip to content</a>
+      {bare ? (
+        <main id="main" className="ds-player-shell__main" tabIndex={-1}>
+          {children}
+          {contacts && <div className="ds-player-shell__contacts ds-player-shell__contacts--end">{contacts}</div>}
+        </main>
+      ) : <>
       <header className="ds-player-shell__top">
         <span className="ds-player-shell__balance" aria-hidden="true" />
         <span className="ds-player-shell__brand">{brand ? brand(logo) : logo}</span>
@@ -70,6 +86,7 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
       </section>}
       {contacts && <div className="ds-player-shell__contacts">{contacts}</div>}
       <main id="main" className="ds-player-shell__main" tabIndex={-1}>{children}</main>
+      </>}
       {tabs}
     </div>
     </PortalThemeProvider>
@@ -113,6 +130,6 @@ export function PlayerTabBar({ tabs, link, label = "Pages" }: { tabs: readonly P
 }
 
 /** The screen's one main action (issue #171): pinned to the bottom of the screen on a phone, in the flow on a wider screen. */
-export function PrimaryAction({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx("ds-primary-action", className)}>{children}</div>;
+export function PrimaryAction({ children, note, className }: { children: ReactNode; /** Screen 01: a short caption under the action ("January window opens in 39 days"). */ note?: ReactNode; className?: string }) {
+  return <div className={cx("ds-primary-action", note ? "ds-primary-action--note" : undefined, className)}>{children}{note && <p className="ds-primary-action__note">{note}</p>}</div>;
 }

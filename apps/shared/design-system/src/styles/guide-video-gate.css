@@ -14,3 +14,11 @@
 .ds-guide__status{display:flex;align-items:center;gap:6px;margin:0;color:var(--muted);font-size:13px}
 .ds-guide__status.is-open{color:var(--success)}
 @media(max-width:640px){.ds-guide{padding:12px}.ds-guide__title{font-size:16px}}
+/* Screen 06: the watch progress along the bottom of the video, and the rules as numbered hairline rows (`numbered`). */
+.ds-guide__media{position:relative}
+.ds-guide__progress{display:block;height:3px;border-radius:2px;overflow:hidden;background:var(--line)}
+.ds-guide__progress-bar{display:block;height:100%;background:var(--accent)}
+.ds-guide__rules--numbered{gap:0}
+.ds-guide__rules--numbered .ds-guide__rule{gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.ds-guide__rules--numbered .ds-guide__rule:first-child{border-top:0}
+.ds-guide__num{flex:none;min-width:12px;font-family:"Geist Mono",var(--font-mono);font-size:19px;font-weight:600;letter-spacing:-.03em;color:var(--accent);font-variant-numeric:tabular-nums}

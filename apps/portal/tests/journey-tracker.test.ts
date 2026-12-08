@@ -139,10 +139,13 @@ test("the frame: one tracker in the player shell, fed from the layout; the old c
   }
 });
 
-test("Home's readiness screen keeps the score, the line and Continue, not its rows: the tracker is the one step list (#227)", () => {
+test("Home's readiness screen (screen 04) keeps the score, the line and Continue, with its rows as the one step list: the lean frame has no tracker (#227)", () => {
   const readiness = readinessScore({ onboarding: "funds_received", cv: null, cvPortal: true, video: null, tasks: { details: "2026-12-01", workOpen: true, fundsReceived: true } })!;
   const html = renderToStaticMarkup(createElement(ReadinessHomeView, { readiness, plan: null }));
   assert.match(html, /Window ready, 60 of 100/);
   assert.match(html, /Continue: Your CV/);
-  assert.doesNotMatch(html, /ds-readiness__rows|ds-readiness__row|Agreement and payment|\+40/);
+  assert.equal(html.match(/<ul class="ds-readiness__rows">/g)?.length, 1, "one step list");
+  assert.equal(html.match(/data-state="current"/g)?.length, 1, "the next row, and only it, is current");
+  assert.match(html, /data-state="current"><span class="ds-readiness__mark" aria-hidden="true"><\/span><span class="ds-readiness__label">Your CV/);
+  assert.doesNotMatch(html, /ds-journey/, "no journey tracker markup in the screen");
 });

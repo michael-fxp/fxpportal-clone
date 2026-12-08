@@ -8,7 +8,7 @@ import type { Opportunity } from "../src/lib/opportunities";
 import { PREPARATION_MESSAGE, SPRING_MESSAGE, regionCountdown, windowMessage } from "../src/lib/window-dates";
 import { REGIONS, regionListText, regionMapping, regionOf } from "../src/lib/regions";
 import type { WindowRow } from "../src/lib/window-dates";
-import { CV_CARD, LIKE_YOU_CARD, MarketModal, PAY_LABEL, SECURE_LABEL, UnpaidGate, UnpaidHomeView, gateView } from "../src/components/unpaid-home";
+import { ACCEPTED_EYEBROW, CV_CARD, CV_LOCKED, DraftCvPreview, LIKE_YOU_CARD, LikeYouList, MarketModal, PAY_LABEL, PathwaySteps, SECURE_LABEL, UnpaidGate, UnpaidHomeView, WAITING_INSIDE, gateView, welcomeTitle } from "../src/components/unpaid-home";
 import { PREVIEW_AREAS, PREVIEW_CARD_TITLE, previewArea } from "../src/lib/portal-preview";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
@@ -148,7 +148,9 @@ test("no club name and no salary rendered: an opportunity card shows only countr
   assert.ok(html.includes("1 opportunity in Scandinavia in the last 90 days"));
   assert.ok(modal.includes("Signing · Central Midfielder") && modal.includes("Sweden · Semi pro · November 2026") && modal.includes("Complete onboarding to request"));
   assert.ok(html.includes(SECURE_LABEL), "the payment is the main button");
-  assert.ok(html.includes("Sam Player") && html.includes("Goes live to clubs once your CV and video are approved"));
+  // Screen 01: the CV tile says what it unlocks; its tap shows the blurred draft with the player's name.
+  assert.ok(html.includes(CV_LOCKED) && CV_LOCKED === "Goes live to clubs once your CV and video are approved");
+  assert.ok(renderToStaticMarkup(createElement(DraftCvPreview, { cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" } })).includes("Sam Player"));
 });
 
 test("#194 closer profile: profile_json read null-safe (older plans, bad JSON), passports split, positions kept; level tiers shared with the closer form", () => {
@@ -174,50 +176,55 @@ const fullHome = (patch: Partial<UnpaidHome> = {}): UnpaidHome => ({
 });
 const render = (home: UnpaidHome) => renderToStaticMarkup(createElement(UnpaidHomeView, { home }));
 
-test("#234 block order: spot held, the message from Jay, What is waiting for you (#362: the CV card inside it), market line and days; Secure my spot is the main button", () => {
+test("#234 block order, screen 01 Accepted: the spot held strip, the welcome, the message from Jay, Waiting for you inside (#362: the CV tile inside it), the market line; Secure my spot is the main button", () => {
   const html = render(fullHome());
   const at = (needle: string) => { const index = html.indexOf(needle); assert.ok(index >= 0, needle); return index; };
-  const order = [at("unpaid-home__spot"), at("unpaid-home__video"), at("unpaid-home__tiles"), at("unpaid-home__cv"), at("unpaid-home__market"), at("ds-primary-action")];
+  const order = [at("unpaid-home__strip"), at("unpaid-home__lead"), at("unpaid-home__video"), at("ds-lock-grid"), at("unpaid-home__cv"), at("unpaid-home__market-line"), at("ds-primary-action")];
   assert.ok(!html.includes("unpaid-home__lists") && !html.includes("Your CV draft"), "issue #362: no separate CV draft card and no lists card");
-  assert.deepEqual([...order].sort((a, b) => a - b), order, "blocks in the pack's order");
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "blocks in the screen's order");
   assert.ok(at("Spot held") < at("A message from Jay"));
-  assert.ok(html.includes("Your place is held until the end of 25/11/2026.") && html.includes("Held for") && html.includes("ds-deadline-countdown--units") && html.includes(">2d 0h 0m</span>") && html.includes(">2 days, 0 hours and 0 minutes</span>"), "the countdown (issue #362: units, no tiles) starts from the server clock");
-  assert.ok(!html.includes("ds-flip"), "no colon-split tiles");
+  assert.ok(html.includes(ACCEPTED_EYEBROW) && html.includes(WAITING_INSIDE) && html.includes(`>${welcomeTitle(null)}</h1>`));
+  assert.equal(welcomeTitle("  Sam   Player "), "Welcome, Sam");
+  // Screen 01: the strip's line, the red dot and the live red flip countdown (HH:MM:SS, a days pair while a day or more is left), from the server clock.
+  const strip = html.slice(at("unpaid-home__strip"), at("unpaid-home__lead"));
+  assert.ok(strip.includes("Spot held until the end of 25/11/2026") && strip.includes("ds-status-dot--urgent"));
+  assert.ok(strip.includes("ds-deadline-countdown--flip") && strip.includes("ds-deadline-countdown--urgent") && strip.includes(">2 days, 0 hours and 0 minutes</span>"), "the live countdown starts from the server clock");
+  assert.deepEqual([...strip.matchAll(/class="ds-flip__digit">(\d)</g)].map(match => match[1]).join(""), "02000000", "DD:HH:MM:SS");
   assert.ok(html.includes('src="https://player.example.test/jay"'));
   assert.ok(html.includes("Your market: Scandinavia and Central Europe"));
-  assert.ok(html.includes(">69<") && html.includes("Days until the January window closes") && html.includes("69 days until the January window closes in Sweden."));
+  assert.ok(html.slice(at("ds-primary-action")).includes("69 days until the January window closes in Sweden. · Closes"), "the window line sits under the button");
   const button = html.slice(at("ds-primary-action"));
   assert.ok(button.includes('href="/player/home?step=onboarding"') && button.includes(SECURE_LABEL));
   assert.ok(!html.includes(PAY_LABEL), "the other payment screens keep their label; the unpaid Home says Secure my spot");
   // A timed offer names its exact time, in the zone's city (issue #362).
-  assert.ok(render(fullHome({ spotHeld: { deadlineMs: NOW_MS + 60_000, expiresText: "23/11/2026, 18:00 London time", timed: true, nowMs: NOW_MS } })).includes("Your place is held until 23/11/2026, 18:00 London time."));
+  assert.ok(render(fullHome({ spotHeld: { deadlineMs: NOW_MS + 60_000, expiresText: "23/11/2026, 18:00 London time", timed: true, nowMs: NOW_MS } })).includes("Spot held until 23/11/2026, 18:00 London time<"));
 });
 
-test("#362 What is waiting for you: CV & Highlights Reel, Opportunities, Players like you and Your pathway, in order, each real; no None yet", () => {
+const tiles = (html: string) => [...html.matchAll(/<button type="button" class="ds-lock-tile[^"]*" aria-label="([^",.]+)/g)].map(match => match[1]);
+
+test("#362 Waiting for you inside (screen 01: four tiles, 2 by 2): CV & Highlights Reel, Opportunities, Players like you and Your pathway, in order, each real; no None yet", () => {
   const html = render(fullHome());
-  const cards = [...html.matchAll(/<section class="ds-waiting-card[^"]*" aria-label="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(cards, ["CV &amp; Highlights Reel", "Opportunities", "Players like you", "Your pathway"]);
+  assert.deepEqual(tiles(html), ["CV &amp; Highlights Reel", "Opportunities", "Players like you", "Your pathway"]);
   assert.ok(!/None yet/.test(html));
-  // CV: the blurred draft with the player's name, locked: one button opens the payment prompt.
-  const cv = html.slice(html.indexOf('aria-label="CV &amp; Highlights Reel"'), html.indexOf('aria-label="Opportunities"'));
-  assert.ok(cv.includes("is-locked") && cv.includes("Sam Player") && cv.includes("ds-blurred-preview") && cv.includes("ds-waiting-card__lock"));
-  assert.ok(CV_CARD.about.length > 0);
+  const tile = (name: string) => html.match(new RegExp(`<button type="button" class="ds-lock-tile[^"]*" aria-label="${name}[^]*?</button>`))?.[0] ?? "";
+  // CV: locked; its tap opens the payment prompt with the blurred draft (DraftCvPreview).
+  assert.ok(tile("CV &amp; Highlights Reel").includes(", locked.") && CV_CARD.about.length > 0);
   // Opportunities: the market's count over 90 days; locked, a tap opens the blurred cards.
-  assert.ok(html.includes("23 opportunities in Central Europe and Scandinavia in the last 90 days"));
-  // Players like you: open (no lock), the route on each result; Watch only with a video.
-  const likeYou = html.slice(html.indexOf('aria-label="Players like you"'), html.indexOf('aria-label="Your pathway"'));
-  assert.ok(!likeYou.includes("ds-waiting-card__lock") && likeYou.includes(LIKE_YOU_CARD.line));
+  assert.ok(tile("Opportunities").includes(", locked.") && tile("Opportunities").includes("23 opportunities in Central Europe and Scandinavia in the last 90 days"));
+  // Players like you: open (no lock); its modal lists the route on each result, Watch only with a video.
+  assert.ok(!tile("Players like you").includes(", locked.") && tile("Players like you").includes(LIKE_YOU_CARD.line));
+  const likeYou = renderToStaticMarkup(createElement(LikeYouList, { cards: fullHome().likeYou, onPlay: () => undefined }));
   assert.ok(likeYou.includes("Player r1 · Signed") && likeYou.includes("North America to Scandinavia · Sweden · Semi pro · October 2026"));
   assert.equal([...likeYou.matchAll(/>Watch<\/button>/g)].length, 1, "only the result with a video has Watch");
-  // Your pathway: the letter's steps and windows line.
-  const pathway = html.slice(html.indexOf('aria-label="Your pathway"'));
-  assert.ok(pathway.includes("Two Window Pathway · January 2027 and Summer 2027") && pathway.includes("Window 1 · January 2027") && pathway.includes("SEMI PRO") && pathway.includes("Window 2 · 6 months later") && pathway.includes("LOW PRO"));
+  // Your pathway: open; the windows line on the tile, the letter's steps in its modal.
+  assert.ok(!tile("Your pathway").includes(", locked.") && tile("Your pathway").includes("Two Window Pathway · January 2027 and Summer 2027"));
+  const pathway = renderToStaticMarkup(createElement(PathwaySteps, { pathway: PATHWAY }));
+  assert.ok(pathway.includes("Window 1 · January 2027") && pathway.includes("SEMI PRO") && pathway.includes("Window 2 · 6 months later") && pathway.includes("LOW PRO"));
 });
 
 test("#362 a card with nothing real to show is hidden: no opportunities, under 2 players like you, no pathway and no program", () => {
   const html = render(fullHome({ market: { count: 0, regionsText: "Scandinavia", cards: [] }, likeYou: [], pathway: null, program: null }));
-  const cards = [...html.matchAll(/<section class="ds-waiting-card[^"]*" aria-label="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(cards, ["CV &amp; Highlights Reel"]);
+  assert.deepEqual(tiles(html), ["CV &amp; Highlights Reel"]);
   assert.ok(!/None yet|opportunities in|Players like you/.test(html));
   // No pathway row (an older plan) but a program: the program's name.
   assert.ok(render(fullHome({ pathway: null, program: "One Window" })).includes("One Window Pathway"));
@@ -258,18 +265,18 @@ test("#234 spot held: from the payment screen's offer; none once the offer has e
   assert.equal(spotHeldOf({ ...offer, expired: true }, NOW_MS), null);
   assert.equal(spotHeldOf(null, NOW_MS), null);
   const html = render(fullHome({ spotHeld: null }));
-  assert.ok(!html.includes("Spot held") && !html.includes("unpaid-home__spot"));
+  assert.ok(!html.includes("Spot held") && !html.includes("unpaid-home__strip") && !html.includes("ds-countdown-strip"));
   assert.ok(html.indexOf("A message from Jay") >= 0 && html.includes(SECURE_LABEL));
   // No video URL: the coming soon line under the same title.
   const soon = render(fullHome({ videoUrl: null }));
   assert.ok(soon.includes("A message from Jay") && soon.includes("will appear here soon"));
 });
 
-test("#272 the Preview your portal card: after What is waiting for you, before the market; the 5 areas in order, each opening /player/home?preview=<area>", () => {
+test("#272 the Preview your portal links: after Waiting for you inside and the market line, before Secure my spot; the 5 areas in order, each opening /player/home?preview=<area>", () => {
   const html = render(fullHome());
   const at = (needle: string) => { const index = html.indexOf(needle); assert.ok(index >= 0, needle); return index; };
-  assert.ok(at("unpaid-home__tiles") < at("unpaid-home__preview") && at("unpaid-home__preview") < at("unpaid-home__market"));
-  const card = html.slice(at("unpaid-home__preview"), at("unpaid-home__market"));
+  assert.ok(at("ds-lock-grid") < at("unpaid-home__market-line") && at("unpaid-home__market-line") < at("unpaid-home__preview") && at("unpaid-home__preview") < at("ds-primary-action"));
+  const card = html.slice(at("unpaid-home__preview"), at("ds-primary-action"));
   assert.ok(card.includes(PREVIEW_CARD_TITLE));
   assert.deepEqual([...card.matchAll(/href="([^"]+)"/g)].map(match => match[1]), ["home", "market", "opportunities", "me", "membership"].map(area => `/player/home?preview=${area}`));
   assert.deepEqual(PREVIEW_AREAS.map(area => area.label), ["Home", "Market", "Opportunities", "Me", "Membership"]);

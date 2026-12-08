@@ -86,8 +86,13 @@ test("the page markup: documents with the Player Agreement and the empty invoice
   const html = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView(FACTS), invoicing: true }));
   assert.match(html, /<h1 class="ds-member-card__name ds-display">Pay Funds<\/h1>/); // issue #300: the display name on the metal card face
   assert.match(html, /FXP-QAFUND/);
-  assert.match(html, /Member since 22\/11\/2026/);
-  assert.match(html, /href="\/player\/agreement"/);
+  // Screen 12: the back button to Me and the MEMBERSHIP eyebrow, the Black Card (logo, PATHWAY, "Member" and "Since"), the Documents row of gold links.
+  assert.match(html, /<header class="ds-back-header"><a class="ds-back-header__back" href="\/player\/profile" aria-label="Back to Me">[\s\S]*?<\/a><p class="ds-back-header__eyebrow">Membership<\/p><\/header>/);
+  assert.match(html, /<div class="ds-member-card__top"><span class="ds-member-card__logo">[\s\S]*?<p class="ds-member-card__eyebrow">Pathway<\/p><\/div>/);
+  assert.match(html, /<dt>Member<\/dt><dd class="fxp-figure">FXP-QAFUND<\/dd>/);
+  assert.match(html, /Since 22\/11\/2026/);
+  assert.match(html, /<dt>Documents<\/dt><dd><span class="ds-member-facts__links"><a href="\/player\/agreement">Agreement<svg/);
+  assert.match(html, /<div class="ds-upgrade__progression">/, "the two-window progression box");
   assert.match(html, new RegExp(MEMBERSHIP_COPY.noInvoice));
   // Issue #285: with ZOHO_BOOKS_ENABLED off, the empty line does not promise an issued invoice.
   const off = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView(FACTS), invoicing: false }));
@@ -101,6 +106,9 @@ test("the page markup: documents with the Player Agreement and the empty invoice
   assert.doesNotMatch(sent, new RegExp(`>${MEMBERSHIP_COPY.upgradeButton}<`));
   const two = renderToStaticMarkup(createElement(MembershipPageView, { view: membershipView({ ...FACTS, package: "two_window" }), invoicing: true }));
   assert.doesNotMatch(two, /ds-upgrade/, "Two Window: no next move card");
+  // Screen 12: the upgrade CTA only for an eligible member (One Window with the 3-day offer open): no open offer, no next move card and no upgrade button.
+  const closed = renderToStaticMarkup(createElement(MembershipPageView, { view: { ...membershipView(FACTS), upgrade: null }, invoicing: true }));
+  assert.doesNotMatch(closed, /ds-upgrade/); assert.doesNotMatch(closed, new RegExp(MEMBERSHIP_COPY.upgradeButton));
   assert.match(two, /Summer 2027/);
 });
 

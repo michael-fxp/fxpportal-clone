@@ -97,8 +97,19 @@ export function ClubCard({ heading, headerAside, name, position, avatar, facts =
 /**
  * The highlight block of the club card: a portal video plays in place (`src`), an outside link opens in a new tab (`href`), else the waiting line (`emptyText`).
  */
-export function ClubHighlight({ title = "Highlights", src, href, emptyText, linkLabel = "Watch highlights", aside }: { title?: string; src?: string | null; href?: string | null; emptyText: string; linkLabel?: string;
-  /** Issue #309: after the title on the same line ("Highlights · Contact via FXP" on the player's trading card). */ aside?: ReactNode }) {
+export function ClubHighlight({ title = "Highlights", src, href, emptyText, linkLabel = "Watch highlights", aside, variant }: { title?: string; src?: string | null; href?: string | null; emptyText: string; linkLabel?: string;
+  /** Issue #309: after the title on the same line ("Highlights · Contact via FXP" on the player's trading card). */ aside?: ReactNode;
+  /** Screen 11: a compact 118px preview: a brushed-gold play button in the middle (the link opens the video; no video: a quiet play mark and the waiting line), the title line at the bottom left. A file plays in place. */
+  variant?: "preview" }) {
+  if (variant === "preview" && !src) return (
+    <section className="ds-club-highlight ds-club-highlight--preview" aria-label={title}>
+      {href
+        ? <a className="ds-club-highlight__play" href={href} target="_blank" rel="noopener noreferrer"><Icon name="play" size={22} weight="fill" /><span className="sr-only">{linkLabel}</span></a>
+        : <span className="ds-club-highlight__play" data-empty="" aria-hidden="true"><Icon name="play" size={22} weight="fill" /></span>}
+      {!href && <p className="ds-club-highlight__empty">{emptyText}</p>}
+      <h3 className="ds-club-highlight__title"><Icon name="film" size={16} />{title}{aside && <span className="ds-club-highlight__aside">{aside}</span>}</h3>
+    </section>
+  );
   return (
     <section className="ds-club-highlight" aria-label={title}>
       <h3 className="ds-club-highlight__title"><Icon name="film" size={18} />{title}{aside && <span className="ds-club-highlight__aside">{aside}</span>}</h3>

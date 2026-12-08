@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import { Icon } from "./icons";
+import type { IconName } from "./icons";
+import { Logo } from "./logo";
 import { StatusDot } from "./status-badge";
 import { cx } from "./utils";
 
@@ -14,6 +17,24 @@ export function HomeGreeting({ greeting, name, className }: { greeting: string; 
     <header className={cx("ds-home-greeting", className)}>
       <p className="ds-home-greeting__line">{greeting}</p>
       <h1 className="ds-home-greeting__name ds-display">{name}</h1>
+    </header>
+  );
+}
+
+/**
+ * The live Home's one header row (screen 08): the round logo, "Good morning" over the first name, and the page's actions (the notifications bell) in a glass square on the
+ * right. It replaces the shell's centred top bar on live screens (`PlayerShell live`). `brand` wraps the logo (the app's link to Home).
+ */
+export function HomeHeader({ greeting, name, actions, brand, className }: { greeting: string; name: string; actions?: ReactNode; brand?: (logo: ReactNode) => ReactNode; className?: string }) {
+  const logo = <span className="ds-home-header__logo"><Logo width={46} /></span>;
+  return (
+    <header className={cx("ds-home-header", className)}>
+      {brand ? brand(logo) : logo}
+      <div className="ds-home-header__text">
+        <p className="ds-home-header__greeting">{greeting}</p>
+        <h1 className="ds-home-header__name ds-display">{name}</h1>
+      </div>
+      {actions && <div className="ds-home-header__actions">{actions}</div>}
     </header>
   );
 }
@@ -68,5 +89,18 @@ export function HomeSection({ title, children, className }: { title: string; chi
       <h2 className="ds-home-section__title">{title}</h2>
       {children}
     </section>
+  );
+}
+
+/** Screen 08: one compact row of the FXP network block: a 56px glass tile with an icon, then the result's title and its line. */
+export function HomeResultRow({ title, description, icon = "trophy", className }: { title: string; description?: string; icon?: IconName; className?: string }) {
+  return (
+    <div className={cx("ds-home-result", className)}>
+      <span className="ds-home-result__tile" aria-hidden="true"><Icon name={icon} size={24} weight="fill" /></span>
+      <span className="ds-home-result__text">
+        <strong className="ds-home-result__title">{title}</strong>
+        {description && <span className="ds-home-result__line">{description}</span>}
+      </span>
+    </div>
   );
 }

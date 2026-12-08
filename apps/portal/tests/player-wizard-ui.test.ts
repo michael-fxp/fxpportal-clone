@@ -111,20 +111,21 @@ test("onboarding approved: steps 2 and 3 open, 4 and 5 locked; step 1 is done, r
   assert.deepEqual(stepStates(html), ["done", "current", "pending", "locked", "locked"]);
   assert.match(html, /<div class="cv-card--player"><section class="form-card cv-card__main">/, "the CV step: one card");
   assert.doesNotMatch(html, /CV progress|ds-progress-disclosure|progress-steps/, "issue #368: no CV progress in the step; the journey tracker shows it");
-  assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide ds-wizard-panel--header-hidden" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title sr-only" tabindex="-1">CV upload<\/h1><p class="ds-wizard-panel__description sr-only">/, "no visible heading or description; full width");
-  assert.doesNotMatch(html, /Your CV<\/h3>|ds-wizard-panel__eyebrow/);
+  // Screen 05 (proposal screens): the step bar and "Step 2 of 5 · CV upload" from the real steps, the display title and the line, visible; full width.
+  assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide" aria-labelledby="ds-wizard-panel-title"><div class="ds-wizard-panel__eyebrow"><span class="ds-step-eyebrow"><div class="ds-step-segments" role="progressbar" aria-label="Your steps" aria-valuemin="1" aria-valuemax="5" aria-valuenow="2" aria-valuetext="Step 2 of 5">[^]*?<span class="ds-step-eyebrow__text">Step 2 of 5 · CV upload<\/span><\/span><\/div><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title" tabindex="-1">Build your CV<\/h1><p class="ds-wizard-panel__description">/, "the step header; full width");
+  assert.doesNotMatch(html, /Your CV<\/h3>/);
   const first = view({ onboarding: "approved", cv: null, video: null }, "onboarding");
   assert.match(first, /<dt>Registration<\/dt><dd>Approved<\/dd>/);
   assert.match(first, /ds-wizard-panel__action"><button[^>]*><svg [^>]*class="ds-icon-motion ds-icon-motion--nudge"[^]*?<\/svg>Continue<\/button>/); // issue #300: the nudge icon
   assert.doesNotMatch(first, /Pay and upload/);
 });
 
-test("Video highlights uses the CV Upload layout: no visible heading, full width, the main card with no video progress (issue #368: the journey tracker shows it)", () => {
+test("Video highlights uses the CV Upload layout: the step header, full width, the main card with no video progress (issue #368)", () => {
   const html = view({ onboarding: "approved", cv: null, video: "editing" }, "video");
-  assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide ds-wizard-panel--header-hidden" aria-labelledby="ds-wizard-panel-title"><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title sr-only" tabindex="-1">Video highlights<\/h1>/i);
+  // Screen 06: the step header (step bar, "Step 3 of 5 · Video highlights", the display title) is visible; the main card follows.
+  assert.match(html, /<section class="ds-wizard-panel ds-wizard-panel--wide" aria-labelledby="ds-wizard-panel-title"><div class="ds-wizard-panel__eyebrow">[^]*?Step 3 of 5 · Video highlights<\/span><\/span><\/div><h1 id="ds-wizard-panel-title" class="ds-wizard-panel__title" tabindex="-1">Your highlights<\/h1>/i);
   assert.match(html, /<div class="video-step"><section class="form-card video-step__main">/);
   assert.doesNotMatch(html, /Video progress|ds-progress-disclosure|progress-steps/);
-  assert.doesNotMatch(html, /ds-wizard-panel__eyebrow/);
 });
 
 test("videoProgress: footage not sent, team check, files missing as the one error, editing, your review, done", () => {
@@ -147,12 +148,13 @@ test("a done step opens again in read-only mode: the approved CV has no upload o
   assert.match(html, CONTINUE);
 });
 
-test("Shortlist and Opportunities say Coming soon in a full-width card (owner, 18 Nov), with no badge, header or description", () => {
+test("Shortlist and Opportunities say Coming soon in a full-width card (owner, 18 Nov), under the step header (screens 05 and 06)", () => {
   for (const id of ["shortlist", "opportunities"] as const) {
     const html = view({ onboarding: "approved", cv: null, video: null }, id);
     assert.match(html, /ds-wizard-panel--wide/, id);
     assert.match(html, /<section class="[^"]*player-wizard__notice[^"]*"><svg[^]*is coming soon\.<\/p><\/section>/, id);
-    assert.doesNotMatch(html, /ds-wizard-panel__eyebrow|class="ds-wizard-panel__description"|fxp-empty/, id);
+    assert.match(html, /<span class="ds-step-eyebrow__text">Step \d of 5 · /, id);
+    assert.doesNotMatch(html, /fxp-empty/, id);
     assert.doesNotMatch(html, CONTINUE, id);
   }
 });
@@ -189,13 +191,14 @@ test("owner, 18 Nov: the player sidebar's steps are numbered, Continue keeps the
   assert.match(css("../src/components/player-sidebar-steps.tsx"), /<StepList variant="sidebar" numbered /, "the portal's sidebar list is the numbered one rendered above");
 });
 
-test("owner, 18 Nov: no visible Done badge, title or description on any step (the breadcrumbs name it); Payment & approval sits in a card with Continue under it", () => {
+test("screens 05 and 06 (in place of owner, 18 Nov): every step shows its step bar, eyebrow, display title and line, no Done badge; Payment & approval sits in a card with Continue under it", () => {
   const steps = wizardSteps({ onboarding: "approved", cv: null, video: null });
   for (const selected of ["onboarding", "cv", "video", "shortlist"] as const) {
     const html = renderToStaticMarkup(createElement(PlayerWizardView, { detail, steps, selected, onSelect: () => undefined }));
-    assert.match(html, /class="ds-wizard-panel__title sr-only" tabindex="-1"/, `${selected}: the heading stays for screen readers and focus`);
-    assert.doesNotMatch(html, /ds-wizard-panel__eyebrow/, `${selected}: no badge above it`);
-    assert.doesNotMatch(html, /class="ds-wizard-panel__description"/, `${selected}: no visible description`);
+    assert.match(html, /class="ds-wizard-panel__title" tabindex="-1"/, `${selected}: the visible heading takes focus`);
+    assert.match(html, new RegExp(`Step ${steps.findIndex(step => step.id === selected) + 1} of ${steps.length} · `), `${selected}: the eyebrow counts the real steps`);
+    assert.match(html, /class="ds-wizard-panel__description"/, `${selected}: the visible line`);
+    assert.doesNotMatch(html, /StatusBadge|ds-status-badge|>Done</, `${selected}: no Done badge`);
   }
   const first = renderToStaticMarkup(createElement(PlayerWizardView, { detail, steps, selected: "onboarding", onSelect: () => undefined }));
   assert.match(first, /ds-wizard-panel--wide/);

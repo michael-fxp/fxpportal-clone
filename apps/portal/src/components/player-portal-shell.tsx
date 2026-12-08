@@ -55,6 +55,29 @@ export function trackerProps(journey: JourneyInput, live: TrackerLive, open: rea
 const PLAYER_PROFILE = "/player/profile";
 const PLAYER_MARKET = "/player/market";
 
+/**
+ * Screens 07 to 12: the live frame (`PlayerShell live`: no centred top bar, journey tracker or hero; Home draws its own header row) once the profile is live, except on a step
+ * screen (Home with `?step=` or an old `?tab=`, or compact) and under the payment gate, which keep the onboarding chrome.
+ */
+export function isLiveFrame({ live, payment, compact, pathname, step, tab }: { live: boolean; payment: boolean; compact: boolean; pathname: string; step?: string | null; tab?: string | null }): boolean {
+  return live && !payment && !compact && !(pathname === PLAYER_HOME && (!!step || !!tab));
+}
+/**
+ * Screens 01 to 06: the lean onboarding frame (`PlayerShell lean`) on Home before the profile is live: the unpaid Home (Accepted), the payment gate (Payment, Released,
+ * Invoice details), the readiness score and every step screen (`?step=`). Each leads with its own header, countdown or step bar, so the centred top bar, the journey tracker and
+ * the hero go. Other pre-live pages (Me, Messages) keep the onboarding chrome.
+ */
+export function isLeanFrame({ liveFrame, payment, pathname }: { liveFrame: boolean; payment: boolean; pathname: string }): boolean {
+  return liveFrame || payment || pathname === PLAYER_HOME;
+}
+/**
+ * Where the contacts card shows: above the page on a screen with the onboarding chrome; at the end of the page in the lean onboarding frame (screens 01 to 06), so the screen's
+ * own header and pinned action stay above the fold; in the live frame only on Me, at the end of the page.
+ */
+export function showsContacts(has: boolean, liveFrame: boolean, pathname: string): boolean {
+  return has && (!liveFrame || pathname === PLAYER_PROFILE);
+}
+
 /** The player's pages (the tab island): every open page in the navigation (Home first), never a locked one. The profile tab is labelled "Me". */
 export function playerMenuPages(groups: readonly SidebarGroupData[]): { label: string; href: string }[] {
   const pages = groups.flatMap(group => group.items).filter(item => item.href && !item.disabled).map(item => ({ label: item.href === PLAYER_PROFILE ? "Me" : item.label, href: item.href! }));
@@ -74,6 +97,8 @@ export function playerTabs(groups: readonly SidebarGroupData[], pathname: string
  * Issue #368: the one journey tracker at the top of every screen (its done, current and verifying steps and its sub-steps open their wizard step), then the identity
  * (the trading card face on Home, issue #384; the PlayerIdentity row on a step screen) where the page has no header of its own.
  * The logo in the centre of the top bar, the bell on the right; the pages in the tab island. No account menu: its pages are the tabs, and Sign out is on Settings (SignOutCard).
+ * Screens 07 to 12 (`live`, issue #229): the live frame drops the top bar, tracker and hero (`PlayerShell live`); Contacts sits at the end of Me.
+ * Screens 01 to 06 (`isLeanFrame`): before the profile is live, Home and the payment gate drop them too (`PlayerShell lean`); Contacts sits at the end of the page.
  * Compact (a step screen) when the page was opened on a `?step=` or the player picked a step here. Home's wizard writes `?step=` into the address on load,
  * so the address alone cannot tell Home from a step screen; the choice is kept in state and follows client navigation without a reload.
  */
@@ -124,12 +149,16 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
     return next;
   }), []);
   const trackerView = tracker ? trackerProps(tracker, published, steps, id => select(id)) : null;
+  // Screens 07 to 12: once the profile is live, the page leads (no centred top bar, tracker or hero; Home draws its own header row with the bell), and the contacts card
+  // moves to the end of Me. A step screen (`?step=`), the payment gate and every pre-live screen keep the onboarding chrome.
+  const liveFrame = isLiveFrame({ live, payment, compact, pathname, step: params.get("step"), tab: params.get("tab") }), leanFrame = isLeanFrame({ liveFrame, payment, pathname });
+  const contactsCard = showsContacts(contactRows.length > 0 || !!contactsMessage, liveFrame, pathname) ? <PlayerContactsCard contacts={contactRows} message={contactsMessage} /> : null;
   return (
     <ToastProvider>
       <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} brand={logo => <Link href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</Link>}
         actions={notifications ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined}
         tracker={trackerView && <JourneyTracker steps={trackerView.steps} subSteps={trackerView.subSteps} label="Your journey" />}
-        contacts={(contactRows.length > 0 || !!contactsMessage) && <PlayerContactsCard contacts={contactRows} message={contactsMessage} />}
+        contacts={contactsCard} live={liveFrame} lean={leanFrame}
         tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <Link href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</Link>} />}>
         <JourneyLiveContext.Provider value={publish}><SidebarStepsContext.Provider value={steps}><FootageDraftOwner.Provider value={email}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider></JourneyLiveContext.Provider>
       </PlayerShell>

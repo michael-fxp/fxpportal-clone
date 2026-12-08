@@ -1,0 +1,113 @@
+/* ds-allow-hardcode: the mockup's px sizes (11px mono eyebrows, 13px to 14px body, 46px and 64px tiles) follow the package convention (home.css, membership.css, opportunities.css); the logo mark's white disc is the logo's own ground, as in home.css; colours are the player tokens or their alpha tints. */
+/* Screens 01 to 06 (FXP Portal proposal screens): the onboarding pieces of the lean player frame (player-onboarding.tsx). Flat base styles from the player tokens; the glass, the
+   brushed gold and the gold rims are the named recipes in the `lean` block of player-theme.css. Mobile first at 375px. --countdown is the semantic deadline colour (urgent red). */
+.ds-player-shell,.ds-player-menu,.ds-player-theme{--countdown:var(--urgent);--countdown-wash:var(--urgent-wash)}
+
+/* The round logo mark. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-logo-mark{display:inline-grid;place-items:center;flex:none;width:var(--mark,46px);height:var(--mark,46px);overflow:hidden;border-radius:50%;background:#fff}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-logo-mark .brand-logo{width:var(--mark,46px);height:var(--mark,46px);object-fit:cover}
+
+/* 01: the deadline strip, flush with the top of the screen. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-countdown-strip{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-width:0;padding:14px var(--space-4);border-bottom:1px solid var(--line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-countdown-strip__line{display:inline-flex;align-items:center;gap:var(--space-2);min-width:0;color:var(--muted);font-size:13px;line-height:1.3}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-countdown-strip__clock{flex:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-countdown-strip__clock .ds-deadline-countdown-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-flip-time{flex:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-flip-time__part{display:inline-flex;align-items:center;gap:2px}
+
+/* 05 and 06: the step bar and the step eyebrow (WizardPanel eyebrow). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-step-segments{display:flex;gap:4px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-step-segments__segment{flex:1;height:2px;border-radius:2px;background:var(--ink-3,var(--line))}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-step-segments__segment[data-state=done]{background:var(--accent)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-step-eyebrow{display:grid;gap:14px;min-width:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-step-eyebrow__text{font-family:"Geist Mono",var(--font-mono);font-size:11px;font-weight:500;line-height:1.4;letter-spacing:.18em;text-transform:uppercase;color:var(--gold-text)}
+
+/* 01: the video card. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-feature-video{display:grid;gap:10px;margin:0;padding:12px 14px;border-radius:var(--card-radius);background:var(--surface);box-shadow:inset 0 0 0 1px var(--hairline-gold)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-feature-video__media{display:grid;place-items:center;min-width:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-feature-video__media>*{width:100%}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-feature-video__play{display:inline-grid;place-items:center;width:48px!important;height:48px;border-radius:50%;color:var(--gold-text);box-shadow:inset 0 0 0 1px var(--accent);background:var(--gold-wash)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-feature-video__caption{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding-top:12px;border-top:1px solid var(--line);font-size:13px;color:var(--ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-feature-video__meta{font-family:"Geist Mono",var(--font-mono);color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* 01: "Waiting for you inside", 2 by 2. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-lock-grid{display:grid;gap:10px;min-width:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-lock-grid__title{margin:0;font-family:"Geist Mono",var(--font-mono);font-size:11px;font-weight:500;line-height:1.4;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-lock-grid__tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2);margin:0;padding:0;list-style:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-lock-grid__tiles>li{display:grid;min-width:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-lock-tile{display:grid;align-content:start;gap:2px;min-width:0;min-height:88px;margin:0;padding:12px 10px;border:0;border-radius:var(--card-radius);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;text-align:left}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] button.ds-lock-tile{cursor:pointer}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] button.ds-lock-tile:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-lock-tile__icon{margin-bottom:6px;color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-lock-tile__title{font-size:14px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-lock-tile__line{font-size:12px;line-height:1.35;color:var(--muted)}
+
+/* 01: the market banner. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-gold-banner{display:flex;align-items:flex-start;gap:var(--space-2);margin:0;padding:10px 12px;border-radius:var(--card-radius);background:var(--gold-wash);color:var(--text-secondary);font-size:13px;line-height:1.45}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-gold-banner>svg{flex:none;margin-top:2px;color:var(--gold-text)}
+
+/* 04: the top row and the deadline pill. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-deadline-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-width:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-deadline-pill{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:5px 10px;border-radius:999px;background:var(--surface-subtle);color:var(--muted);font-size:12px;font-weight:600;line-height:1.3}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-deadline-pill--urgent{background:var(--countdown-wash);box-shadow:inset 0 0 0 1px rgb(255 91 74 / .35);color:var(--countdown)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-deadline-pill>svg{flex:none}
+
+/* 03: the released lead and the "If reopened" panel. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-released{display:grid;justify-items:start;gap:0;min-width:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-released__lock{display:inline-grid;place-items:center;width:64px;height:64px;margin-top:32px;border-radius:var(--card-radius);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--muted)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-released__eyebrow{display:flex;align-items:center;gap:var(--space-2);margin:16px 0 0;font-family:"Geist Mono",var(--font-mono);font-size:11px;font-weight:500;line-height:1.4;letter-spacing:.18em;text-transform:uppercase;color:var(--countdown)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-released__title{margin:8px 0 0;font-size:34px;line-height:.98;outline:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-released__body{display:grid;gap:var(--space-2);margin-top:16px;color:var(--muted);font-size:14px;line-height:1.55}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-released__body>p{margin:0;font-size:14px;line-height:1.55}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-terms-panel{display:grid;gap:var(--space-4);min-width:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-terms-panel__card{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;padding:14px;border-radius:var(--card-radius);background:var(--surface);box-shadow:inset 0 0 0 1px rgb(214 182 118 / .28)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-terms-panel__text{display:grid;gap:2px;min-width:0;margin:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-terms-panel__label{color:var(--muted);font-size:13px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-terms-panel__value{font-size:14px;font-weight:600;color:var(--ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-terms-panel__note{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+
+/* 02: "Copy all details". */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-copy-all{display:inline-flex;align-items:center;gap:6px;justify-self:start;min-height:44px;padding:0;border:0;background:none;color:var(--gold-text);font:inherit;font-size:14px;cursor:pointer}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-copy-all:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
+
+/* The pinned action's caption ("January window opens in 39 days"). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-primary-action--note{flex-wrap:wrap}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-primary-action__note{flex-basis:100%;margin:0;text-align:center;color:var(--muted);font-size:12px}
+
+/* 02: the bank details as one card of hairline key and value rows (BankAccountTabs card); the reference last, in gold. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank--card{gap:var(--space-2)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card{display:grid;gap:0;padding:4px 16px;border-radius:var(--card-radius);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card :is(.ds-bank__send,.ds-bank__row){display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);align-items:center;gap:var(--space-3);min-width:0;margin:0;padding:10px 0;border:0;border-top:1px solid var(--line);font-size:14px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card>:first-child{border-top:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card .ds-bank__rows{gap:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card .ds-bank__row>dt{color:var(--muted);line-height:1.35}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card .ds-bank__row>dd{min-width:0;text-align:right}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card .ds-bank__row .ds-copy-value{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-1);width:auto}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card .ds-bank__row .ds-copy-value__text{flex:initial;min-width:0;text-align:right;overflow-wrap:anywhere}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card .ds-copy{flex:none;width:32px;height:32px;min-height:32px;padding:0;border:0;background:transparent;box-shadow:none;color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card .ds-bank__send>span{color:var(--muted);font-size:14px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__account--card .ds-bank__send strong{font-size:16px;color:var(--ink)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__row--reference .ds-bank__reference-label{color:var(--muted);font-size:14px;font-weight:400;letter-spacing:0;text-transform:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank__row--reference .ds-bank__reference-value{font-size:14px;font-weight:600;letter-spacing:.04em;color:var(--gold-text)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-bank--card .ds-bank__reference-help{color:var(--muted);font-size:12px}
+
+/* 04: the readiness checklist on the player's Home: hairline rows, 14px labels, the points in mono; the ring's number in mono. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-readiness--score .ds-readiness__rows{margin-top:var(--space-2)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-readiness--score .ds-readiness__row{min-height:48px;padding:var(--space-2) 0;border-bottom:0;border-top:1px solid var(--line)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-readiness--score .ds-readiness__row:first-child{border-top:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-readiness--score .ds-readiness__label{font-size:14px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-readiness--score .ds-readiness__row[data-state=current] .ds-readiness__label{font-weight:600}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-readiness--score .ds-readiness__points{font-family:"Geist Mono",var(--font-mono);font-size:13px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-readiness--score .ds-readiness__line{font-size:14px}
+/* The score panel is not a card (footage.css gives the footage checklist, which shares .ds-readiness, its own card). */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-readiness.ds-readiness--score{padding:0;border:0;border-radius:0;background:transparent}
+
+/* 06: the filming guide in the lean frame: no outer card; the title as a 19px display line; the video is a 180px gold-rimmed card with the caption on top and the brushed
+   watch bar along its bottom edge; the rules are numbered hairline rows. */
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-guide{gap:var(--space-4);padding:0;border:0;background:transparent}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-guide .ds-guide__title{font-size:19px;font-weight:800;line-height:1.05;letter-spacing:-.035em;text-transform:uppercase}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-guide .ds-guide__media{display:block;height:180px;overflow:hidden;border-radius:var(--card-radius);box-shadow:inset 0 0 0 1px rgb(214 182 118 / .28)}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-guide .ds-guide__video{width:100%;height:100%;aspect-ratio:auto;border:0;border-radius:0;object-fit:cover}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-guide .ds-guide__caption{position:absolute;top:12px;left:14px;right:14px;z-index:1;font-size:12px;pointer-events:none}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-guide .ds-guide__progress{position:absolute;left:0;right:0;bottom:0;border-radius:0}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-guide .ds-guide__rule{font-size:14px}
