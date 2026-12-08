@@ -28,6 +28,11 @@ export async function getAuth() {
       const [{ sendLoginLink }, { playerInviteDeps }] = await Promise.all([import("./login-link"), import("./player-invite-runtime")]);
       return sendLoginLink(await playerInviteDeps(bindings.DB as D1Database, config.APP_URL), accountId, reason);
     },
+    // Issue #478: Forgot password for an imported player who has not launched: the /launch email (switch on) or nothing (switch off). Loaded on use only.
+    launchForgot: async (accountId, reason) => {
+      const [{ launchForgot }, { launchMailDeps }] = await Promise.all([import("./launch"), import("./launch-runtime")]);
+      return launchForgot(await launchMailDeps(bindings.DB as D1Database, config.APP_URL), accountId, reason);
+    },
   });
 }
 

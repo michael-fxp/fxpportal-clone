@@ -34,7 +34,12 @@ type MailMessage = { to: string; subject: string; html: string; text: string };
  * today's behaviour. Without it every account keeps today's behaviour.
  */
 export type LoginLinkSender = (accountId: string, reason: "new_link" | "forgot_password") => Promise<string>;
-export type AccountAuthConfig = { APP_URL: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; BETTER_AUTH_SENTINEL?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void; loginLink?: LoginLinkSender };
+/**
+ * `launchForgot` (issue #478): Forgot password or Send me a new link for an imported player login that has not launched yet. True when it handled the request (the /launch email,
+ * or nothing while the launch switch is off); false keeps today's behaviour.
+ */
+export type LaunchForgot = (accountId: string, reason: "new_link" | "forgot_password") => Promise<boolean>;
+export type AccountAuthConfig = { APP_URL: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; BETTER_AUTH_SENTINEL?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void; loginLink?: LoginLinkSender; launchForgot?: LaunchForgot };
 export { NEW_LINK_ANSWER };
 /** A path under the plugin's prefix, with nothing unusual in it. Anything else under /api/auth is not known here, so it is a 404. */
 /** Sentinel's identification and proof-of-work headers, both spellings (@better-auth/infra 0.4.27). */
@@ -99,6 +104,8 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
     if (!account || account.status === "disabled") return { status: true };
     // Plan 0109: an invited new-flow player or parent gets a new 30-day set-password link through the one policy (cooldown, lock, stored link), never the 7-day staff token.
     if (account.status === "invited" && config.loginLink && await config.loginLink(account.id, reason) !== "legacy") return { status: true };
+    // Issue #478: an imported player who has not launched is pointed to /launch (switch on) or sent nothing (switch off), never the staff invite link.
+    if (account.status === "invited" && config.launchForgot && await config.launchForgot(account.id, reason)) return { status: true };
     if (!deliverMail) throw new Response(JSON.stringify({ error: "Email delivery is unavailable." }), { status: 503, headers: { "content-type": "application/json" } });
     const kind = account.status === "invited" ? "invite" : "reset";
     if (kind === "invite") {
@@ -280,5 +287,6 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
     if (can(found.user, "partner.self") && !input.allowPartner) return null;
     return found;
   };
-  return { handler, api: { emailDeliveryAvailable: !!deliverMail, getSession: apiSession, requestPasswordReset, createUser } };
+  /** Issue #478: /launch signs the player in through the same session start as /accept-invite (`sessionCookie`). */
+  return { handler, api: { emailDeliveryAvailable: !!deliverMail, getSession: apiSession, requestPasswordReset, createUser, startSession: sessionCookie } };
 }

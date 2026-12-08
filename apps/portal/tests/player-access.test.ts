@@ -27,9 +27,10 @@ test.after(() => { globalThis.fetch = realFetch; });
 
 /**
  * Routes that are open on purpose: sign-in itself, the health check, the GHL webhook and the player's own payment page (its one-time token is the credential). Everything else needs a session and a role.
+ * Issue #478: /launch's three APIs are for signed-out players; their gate is the launch switch, same origin and the emailed code (tested in launch.test.ts).
  * Issue #164: the CV Generator's data and photo routes take no session; their credentials are the one-time token and the 5-minute signature, and only https://futxperform.com may call them (tested in cv-answers-api).
  */
-const PUBLIC = [/^auth\//, /^health\//, /^pay\//, /^webhooks\/ghl\/contact-sync\//, /^cv-generator\//];
+const PUBLIC = [/^auth\//, /^health\//, /^pay\//, /^launch\//, /^webhooks\/ghl\/contact-sync\//, /^cv-generator\//];
 /** The cron entries (the nightly sync, plan 0083 PR C; the payment jobs, plan 0108): no session at all, their only credential is the shared secret in x-fxp-cron, so anyone without it (a player included) gets 401. Tested in player-sync-api and payment-flow-cron. */
 // Issue #344 (PR B): the Airwallex webhook has no session either; its only credential is the signature (AIRWALLEX_WEBHOOK_SECRET), so anyone without it gets 401 (503 with no secret). Tested in airwallex-webhook.
 const MACHINE = [/^players\/sync\/cron\//, /^payment-flow\/cron\//, /^webhooks\/airwallex\//];

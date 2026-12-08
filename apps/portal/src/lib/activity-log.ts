@@ -60,7 +60,7 @@ export type ActivityRow = {
  * Messaging (#266: message, announcement), fixed prices (#257: price), privacy requests (#279: privacy) and player withdrawals (#163: withdrawal) came this way.
  */
 export type ActivitySourceKey = "plan" | "cv" | "video" | "stage" | "opportunity" | "contact" | "submission" | "decision" | "link" | "pause" | "resume" | "edit"
-  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin" | "partner_opportunity" | "ghl_sync";
+  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin" | "partner_opportunity" | "ghl_sync" | "launch";
 
 /** One entry as the pages show it. `actor` is a name, "Player" or "System"; `href` the related page. */
 export type LogEntry = { id: string; at: string; type: ActivityType; title: string; tone: StatusTone; actor: string; href?: string; contactId: string | null; playerName: string | null };
@@ -177,6 +177,16 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     if (row.kind === "ghl_sync.on") return { title: `GHL sync on staging turned on${until ? ` until ${until}` : ""}`, tone: "warning", href: "/settings" };
     if (row.kind === "ghl_sync.expired") return { title: "GHL sync on staging turned off: 60 minutes passed", tone: "neutral", href: "/settings" };
     return { title: "GHL sync on staging turned off", tone: "neutral", href: "/settings" };
+  },
+  // Issue #478: /launch, the player's account activation (the attempt number only, never a code) and the admin switch.
+  launch: row => {
+    const attempt = Number(row.detail.attempt), tries = Number.isFinite(attempt) && attempt > 0 ? ` (try ${attempt} of 5)` : "";
+    const words: Record<string, [string, StatusTone]> = {
+      launch_code_sent: ["Activation code sent", "info"], launch_code_failed: [`Wrong activation code${tries}`, "warning"], launch_code_locked: [`Activation code locked${tries}`, "danger"],
+      launch_completed: ["Account activated at /launch", "success"], "launch.on": ["Activation page /launch opened", "warning"], "launch.off": ["Activation page /launch closed", "neutral"],
+    };
+    const [title, tone] = words[row.kind] ?? [kindLabel(row.kind), "neutral"];
+    return { title, tone, href: row.kind.startsWith("launch.") ? "/players/import" : playerHref(row) };
   },
   // Issue #163: the player deleted their uploaded CV or withdrew their highlight submission (its upload and status events are deleted with it).
   withdrawal: row => (row.kind === "cv" ? { title: "Uploaded CV deleted by the player", tone: "warning", href: playerHref(row) } : { title: "Highlight submission withdrawn by the player", tone: "warning", href: playerHref(row) }),
