@@ -78,9 +78,6 @@ importers:
 
   apps/demo-video:
     devDependencies:
-      '@faker-js/faker':
-        specifier: ^9.9.0
-        version: 9.9.0
       playwright-core:
         specifier: ^1.64.1
         version: 1.64.1

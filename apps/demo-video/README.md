@@ -1,77 +1,89 @@
-# Demo video: player onboarding, closer setup to Video Highlights
+# Demo video: player onboarding on staging, closer setup to What's next
 
-A narrated walkthrough of the whole player onboarding flow as it is on main, in 12 steps:
+A narrated walkthrough of the whole player onboarding flow, recorded on the staging portal (`https://portal-staging.futxperform1.workers.dev`), in 11 steps. The order is the real one since issue #366: the CV and the footage open once the proof is sent, and the staff buttons wait for the funds.
 
-1. Closer setup: the closer searches the lead (the form fills from it), then sets the Price Book price (Two Window, €2,500.00, Pay in full), the currency, the Onboard by preset, the VAT question, the payer, the Pathway (verbal commitment, windows 1 and 2 with their level and line) and the Acceptance Letter fields (current level, goal move, what it's for, target regions, struggles, editable Letter opening preview, route, target country, case study), and saves.
-2. Letter email: one email with the Acceptance Letter and the Open your portal button.
-3. Letter PDF: the personal Acceptance Letter on the letterhead, printing the goal sentence and "where we start" paragraph under Your goal and money amounts in Courier.
-4. Set password: the page welcomes the player by first name.
-5. Home: the unpaid Home (black and gold) with the collapsible contacts bar above page content, Spot held countdown, welcome video (A message from Jay), What is waiting for you, regional transfer window and CV draft, then Secure my spot.
-6. Payment: the wizard (plan, bank details with copy buttons, proof, review). Sending needs the "I sent … and agree to the Terms of Service" tick; there is no Terms step.
-7. Proof sent: the compulsory invoice details screen ("Your invoice details" while Zoho invoicing is off, "Generate your Confirmed Payment Invoice" when it is on), then "Payment sent, we're verifying".
-8. Funds received: the admin checks the proof, records the payment and ticks Funds received.
-9. You're in: the email, then the You're in screen and unfolding the collapsible contacts card.
-10. CV: the player confirms their details, then fills in the FXP CV form (not Upload a CV PDF), with an About me of 200 characters or more; the CV is generated on the FXP template and the admin opens it and approves it on CV Review.
-11. Video highlights: two photos (the CV photo is photo 1), the "How to film your clips" guide, a two-minute clip with a title and timestamps, the clip note and the on-screen label (built from the CV); the card shows In review.
-12. What's next: on the admin's journey, Shortlist and Opportunities are the next locked steps.
+1. Closer setup: the closer picks the lead from GHL (the form fills from it, issue #334), sets the date of birth (required), the positions (a blocked option is greyed out with its reason), the Price Book price (Two Window, €2,500.00, Pay in full), the offer expiry, the VAT question, the Pathway and the Acceptance Letter fields, and saves (a GHL write).
+2. Letter: the Acceptance Letter email (the R2 copy of issue #361) and the PDF: dates in DD/MM/YYYY, the "what holds you back" table once, the investment and the bank details in full.
+3. Set password: the welcome by first name, then the unpaid Home: the journey tracker, the contacts card (email only, no WhatsApp, issue #364), Spot held with its countdown, What is waiting for you (issue #362).
+4. Payment: the wizard (plan €2,500.00 in full, bank details with the reference and the amount due, proof, review).
+5. Proof sent: the "I sent … and agree" tick, Send proof, the invoice details, Verifying, the player's details, then CV and footage open at once (issue #366).
+6. CV: no Rules step (issue #365), DD/MM/YYYY, a photo, the language levels (Basic, Conversational, Fluent, Native), About me with its live 200 to 400 count; the CV is generated; in CV Review the admin's Approve shows Waiting for funds.
+7. Footage: the CV photo reused, the filming guide gate (issue #228: watch to the end, then tick), two clips with a running total past 2:00 (issue #367), the on-screen label from the CV, In review; in Videos the admin's button shows Waiting for funds.
+8. Funds received: an Airwallex demo deposit (simulation API) with the payment reference; the portal matches it and sets Funds received; the admin's view and the evidence log.
+9. You're in: the email, then the You're in screen.
+10. Team review: the admin opens the CV PDF and approves it, Next sends the footage to an editor (changed to the demo editor), and the editor starts editing on the Editing board.
+11. What's next: the one journey tracker (issue #368), the player's side and the admin's side.
 
 It is made with HyperFrames only. `assets/` (raw footage, voiceover) and `out/` (the render) are not in git.
 
 ## Acceptance criteria
 
-Every new recording must meet all of these. Check each one on the snapshots (`npx hyperframes snapshot`) and on the rendered file before it replaces the current video.
+Every new recording must meet all of these. Check each one on the snapshots (`pnpm dlx hyperframes@0.9.70 snapshot`) and on the rendered file before it replaces the current video.
 
-- [ ] Every step above is on screen, in order, under its stepper label: Closer setup, Letter email, Letter PDF, Set password, Home, Payment, Proof sent, Funds received, You're in, CV, Video highlights, What's next.
-- [ ] Closer form includes the updated Letter fields (`Current level`, `The move`, `What it's for`, ticked `Target regions`, `Struggles`, and the editable `Letter opening` preview), moving briskly with short holds while voiceover still fits.
-- [ ] The Letter PDF prints the goal sentence and "where we start" paragraph under `Your goal`, plus money amounts in a monospace font (Courier) held long enough to read.
-- [ ] Unpaid Home shows the collapsible `Your contacts` bar above page content, the Spot held countdown, What is waiting for you and the regional transfer window.
-- [ ] Full payment only: the player is registered with Pay in full at €2,500.00. No caption or voiceover line mentions a split payment. (The Price Book option names both prices, and the Pay in full letter shows the portal's own boxes; that is the portal, not demo text.)
-- [ ] The only email addresses on screen are `@example.test` test addresses, and local-only mail guard notices are hidden.
-- [ ] Every scroll is smooth (eased); there are no jumps between scroll positions.
-- [ ] The info card sizes to its content (one line, max 1200px wide) and is centred directly above the stepper; it covers neither device frame nor the captions.
-- [ ] Each step lasts at least its voiceover line; no sentence is cut, and each sentence plays over the action it describes.
-- [ ] The render is 1920×1080 at 30 fps, with AAC sound at about −16 LUFS (`ffmpeg -i out/onboarding-full.mp4 -af ebur128 -f null -`).
-- [ ] `npx hyperframes check` reports 0 errors.
+- [ ] Every step above is on screen, in order, under its stepper label: Closer setup, Letter, Set password, Payment, Proof sent, CV, Footage, Funds received, You're in, Team review, What's next.
+- [ ] The capture ran on staging, and `/api/health` reported staging, ready and the same version as `main`.
+- [ ] Closer setup shows the GHL prefill, the required date of birth, a blocked position greyed out with its reason, and the letter fields.
+- [ ] The letter email has the R2 copy of issue #361 (no line asking the player to agree to the terms); the PDF shows DD/MM/YYYY dates and the fixes table once.
+- [ ] Unpaid Home shows Spot held with its countdown, the What is waiting cards and a contacts card without WhatsApp.
+- [ ] Full payment only: €2,500.00 in full. No caption or voiceover line mentions a split payment.
+- [ ] After the proof, the CV and the footage open at once, and the staff buttons show Waiting for funds until Funds received.
+- [ ] Funds received comes from an Airwallex demo deposit matched by reference (never set by hand or in D1).
+- [ ] The CV step has no Rules step, uses DD/MM/YYYY, offers Basic, Conversational, Fluent and Native, counts About me live, reuses the CV photo for the footage, and the admin approves the generated CV.
+- [ ] The footage step shows the filming guide gate (watched to the end, then ticked), the running total past 2:00, the label from the CV, In review, and the editor picking it up.
+- [ ] What's next shows the one journey tracker for the player and the admin.
+- [ ] Screen text shows as captured: no masks, blurs or redactions (issue #460). A staging capture shows the real staging values unmasked: the demo accounts' gmail addresses, the bank details, Airwallex IDs and GHL contact IDs. Secrets never show: the staff password and the Airwallex API key are used off camera, and the GHL sync Settings card is not filmed.
+- [ ] Every scroll is smooth (eased).
+- [ ] The info card sizes to its content and sits centred above the stepper.
+- [ ] Each step lasts at least its voiceover; no sentence is cut or sped up; captions are burned in at the bottom centre and match the words.
+- [ ] The render is 1920×1080 at 30 fps, with AAC sound at about −16 LUFS (`ffmpeg -i out/onboarding-full.mp4 -af ebur128 -f null -`). No music.
+- [ ] `pnpm run check` in this folder (HyperFrames check) reports 0 errors.
 
-## Phase A: capture (local)
+## Phase A: capture (staging)
 
-Everything runs on this machine against the local database. Nothing reaches GHL, Resend or a remote database.
+The capture drives the staging portal with one headless Helium profile per role (`/Applications/Helium.app`, a throwaway `--user-data-dir` under `WORK_DIR`, CDP ports from 9251, never 9222). Staff sign in through the auth API, off camera.
 
-1. Player: `SEED=<n> node capture/player.mjs` prints the made-up player of that seed (Faker: name, `<first>.<last>.<n>@example.test`, +1 202 555 01xx) and the GHL stub arguments for it.
-2. Local database (`apps/portal`): back it up (copy `.wrangler/state`), then `pnpm db:migrate:local`. It needs an admin who is a funds reviewer, a closer on the Main price list, the `payment_flow_v2` setting on and placeholder bank details (`bootstrap:admin`, then `seedSettingsSql` and `seedLetterSql` in `src/server/payment-flow-seed.ts`). Restore the backup afterwards.
-3. GHL stub: `pnpm --filter @fxp/portal video:stub --contact <id> --email <email> --name "<name>"` with the arguments from step 1 (port 4976). It serves the lead the closer picks.
-4. Search engine (the lead search): `npx wrangler d1 migrations apply portal-search-engine-db --local`, then `npx wrangler dev --port 8788 --var SEARCH_ENGINE_TOKEN:<local token>` in `apps/portal-search-engine`. The capture adds the player to its local copy.
-5. Portal: `CI=1 PORT=3171 GHL_READ_ONLY=1 GHL_API_BASE=http://127.0.0.1:4976 pnpm dev` in `apps/portal`, with `FX_FAKE_RATES=on` and the same `SEARCH_ENGINE_TOKEN`. When the worktree cannot open the encrypted settings, give the run throwaway process values instead and start it with `pnpm exec next dev -p 3171` (never read or edit the env files or `.env.keys`, and do not use `pnpm dev`, which decrypts them): `APP_URL`, `BUSINESS_TIME_ZONE`, a random `BETTER_AUTH_SECRET`, `SYNC_CRON_SECRET` and `CV_PHOTO_SIGNING_KEY`, stub GHL values, `ZOHO_BOOKS_ENABLED=false`, `BETTER_AUTH_SENTINEL=off` and `MAIL_CAPTURE=on` (the local capture mailer: no mail is sent). Settings left out (Resend, Airwallex, CV form and CV Generator addresses, support contact) count as unset. If Next asks to upgrade, run it again; do not upgrade.
-6. Acceptance Letter PDF: `npx wrangler dev --port 8787` in `apps/welcome-pdf`.
-7. Mail frames: `python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/demo/mail` (default `MAIL_DIR`).
-8. Mail builder: a temporary `apps/portal/scripts/.demo-mails.tmp.ts`. It builds `letterMail` (with the set-password link in full) and `youreInMail` with the portal's own code from the local plan row, and it gets the letter PDF from `POST /letter` with `valuesFor` of the letter snapshot. It writes `letter.pdf` and `mails.json` (`{ letter, youre }`, each `{ to, subject, html }`) to `MAIL_DIR`. Create it for the run, delete it after, and never commit it.
-9. Run `SEED=<n> node capture/capture.mjs`. It launches the Chromium build at `CHROME_PATH` when set (for example Helium, headless over a pipe), else Playwright Chromium (falling back to system Chrome with `channel: "chrome"`), uses a desktop context (`1480×832 @1x`) for closer/admin/email and an iPhone 11 context (`414×896 @2x` = `828×1792`) for the player, encodes each contiguous device segment to `assets/seg-<n>.mp4` while immediately deleting raw JPEG frames, and writes `capture/marks.json`.
-   - Inputs: `PASSWORD_FILE` (the local staff password, never printed), `CLOSER_EMAIL`, `ADMIN_EMAIL`, `PORTAL_URL` (default `http://localhost:3171`), `SEED`, `SAMPLES_DIR` (default `/tmp/demo/samples`) and `ENGINE_DIR` (default `../portal-search-engine`).
-   - Only use `@example.test` accounts in the local database. Staff sign in through the auth API off camera.
-   - Scrolls are eased in the page (`window.__smooth`): `reveal` scrolls an element's own box, then the page, only when the element is outside the readable band; nothing uses an instant scroll.
-   - `tempo` shortens holds on the closer form, the rules and the CV form; their markers carry `brisk: true` for the build.
-   - Local-only notices ("Not sent (test environment)" from the mail guard, the unset CV Generator address) are hidden in the page; they never show outside a local run.
-   - The letter's first page is drawn with `pdftoppm` (Homebrew `poppler`) at 160 dpi, so the Courier amounts stay sharp; without it the run falls back to `sips` (72 dpi).
-   - `capture/samples.mjs` makes two photos (the CV photo and the footage) and a two-minute clip (the footage must add up to 2:00) in `SAMPLES_DIR` at run time (macOS `qlmanage` and `sips`, and FFmpeg). They are test data and are never committed.
+Staging reads the production GHL location. Only the demo player's contact may be written, and only while GHL sync is on.
 
-Afterwards, stop the servers, restore the local database, and delete the temporary mail files, samples and mail builder.
+1. Health: `curl https://portal-staging.futxperform1.workers.dev/api/health` must report `"environment":"staging"`, `"ready":true` and the version of `apps/portal` on `main`. If staging is behind, stop.
+2. Accounts on staging (create them with the `seed-admin@example.test` override; never the production logins in the root `.env`): a closer on the Main price list, an admin who is a funds reviewer, and a staff editor in `highlight_editors`, all with one password. The player is a GHL lead (a test address you own) with no registration on staging.
+3. Secrets: a private env file outside the repo (`STAFF_ENV`) with `DEMO_STAFF_PASSWORD` and the Airwallex demo keys (`AIRWALLEX_DEMO_BASE_URL`, `AIRWALLEX_DEMO_CLIENT_ID`, `AIRWALLEX_DEMO_API_KEY`, `AIRWALLEX_DEMO_EUR_GLOBAL_ACCOUNT_ID`). The capture reads them in its own process and never prints them. Never read or edit the repo's env files or `.env.keys`.
+4. Filming guide: as the admin, set Settings > Payment settings > "Filming guide video" to a short test MP4 (20 s or less) on a stable https link. Clear it after the capture.
+5. Mail builder: a temporary `apps/portal/scripts/.demo-mails.tmp.ts` that builds `letterMail` and `youreInMail` with the portal's own templates from the staging plan row (the capture passes it a JSON file). Create it for the run, delete it after, never commit it.
+6. GHL write log: run `pnpm exec wrangler tail --env staging --format json > $WORK_DIR/tail.jsonl` in `apps/portal`. The capture checks each `ghl_write_sent_staging` path and stops if one names another contact. The tail can drop events, so check the player's activity log (Approvals, Evidence log) as well.
+7. Run:
+
+   ```sh
+   WORK_DIR=/tmp/demo STAFF_ENV=<private env file> \
+   CLOSER_EMAIL=… ADMIN_EMAIL=… EDITOR_EMAIL=… PLAYER_EMAIL=… \
+   node capture/capture.mjs
+   ```
+
+   - `REHEARSE=1 GHL_SYNC=off` runs the closer form and stops before the save, with no GHL write.
+   - Each phase is a checkpoint (`closer`, `letter`, `password`, `payment`, `proof`, `cv`, `footage`, `footage2`, `funds`, `youre`, `review`, `next`). `RESUME=1 FROM=<phase>` records that phase again from its start. `footage2` starts at the on-screen label: the guide counts as watched once per player, so a resume there refills the photos, clips and note off camera and keeps the recorded gate.
+   - GHL sync: the capture turns it on in Settings (as the admin, off camera, with the confirm) just before the closer saves, checks it before each writing step (renews it with less than 10 minutes left), and turns it off at the end and on any failure, then checks that the GHL sync tag is gone.
+   - Lead search: the staging search engine holds a partial GHL load and GHL's phone search may miss the lead, so the closer's name and email suggestions are answered from the portal's own read-only GHL email lookup. Picking the match loads the lead for real.
+   - Payment: the Airwallex demo simulation endpoint only (`/api/v1/simulation/deposit/create`), the full €2,500.00 with the plan reference. The capture waits up to 2 minutes for the portal to record it and stops if it does not.
+   - Screen text: nothing is masked, blurred or redacted (issue #460, owner decision). A staging capture shows real staging values unmasked, including the demo accounts' gmail addresses, the bank details, Airwallex IDs, GHL contact IDs and the GHL sync tag in the staff top bar. Only the Next.js dev overlay is hidden. The letter PDF pages are drawn with `pdftoppm` (Homebrew `poppler`) as printed. The address bar is not recorded; the build draws its own from the captured URL.
+   - `capture/samples.mjs` makes two photos and two 65-second clips (so the total passes 2:00) in `WORK_DIR` at run time. They are test data, never committed.
+
+Afterwards: GHL sync off (check the tag is gone), clear the filming guide setting, delete the guide file, the mail builder, the mail files and the samples. Keep the staff accounts and the player on staging.
 
 ## Phase B: compose, narrate, render
 
 ```sh
 node scripts/voiceover.mjs   # assets/vo/step-<n>.wav from script.md, one sentence at a time (Kokoro af_heart, -16 LUFS)
 node scripts/build.mjs       # index.html from capture/marks.json + assets/vo/lines.json
-npx hyperframes check
-npx hyperframes snapshot --at <times>
-HF_SEGMENTED_CAPTURE=true npx hyperframes render -o out/onboarding-full.mp4 --fps 30 --quality looks --video-frame-format png
+pnpm run check               # pnpm dlx hyperframes@0.9.70 check
+pnpm dlx --allow-build=esbuild hyperframes@0.9.70 snapshot --at <times>
+HF_SEGMENTED_CAPTURE=true pnpm dlx --allow-build=esbuild hyperframes@0.9.70 render -o out/onboarding-full.mp4 --fps 30
 ```
+
+The render can mix the voice below −16 LUFS. Measure it (`ffmpeg -i out/onboarding-full.mp4 -af ebur128=peak=true -f null -`); if it is lower, normalise the audio track only (two-pass `loudnorm=I=-16:TP=-1.5:LRA=11`, `-c:v copy`), so the picture and the voice timing stay as rendered.
 
 `index.html` is generated. Edit `scripts/build.mjs`, `script.md`, or the reusable device-frame sub-compositions in `compositions/` (`macos-browser-frame.html`, `iphone11-frame.html`) and build again.
 
-- **Disk:** a plain render keeps every captured frame until the end (about 1 MB a frame, roughly 10 GB for 5 minutes) on top of the extracted source frames (about 3.5 GB in `<tmpdir>/hyperframes-extract-cache-<uid>`). `HF_SEGMENTED_CAPTURE=true` encodes in segments and needs far less. Do not use `--start`/`--end` for this video: a range render goes through a plan with a 2 GB cap and fails. Delete the extract cache when you are done.
-- **Voice timing:** in `script.md`, ` // ` splits a step's line into parts. `[[Marker label]]` at the start of a part puts it at that marker of `capture/marks.json`; a part without one starts at the step's next role marker. Each part's span lasts at least its voiceover, so the words stay on the action. After a new capture, check that the labels still exist (the build stops with the missing label).
-
-- **Speed:** clicks and hovers play at 1x (brisk markers only for a short window around them). Moves between them, typing and page loads are faster. Each step lasts at least as long as its voiceover line, so no sentence is cut: a voice part can slow its footage down to 0.25x (only reached on held, still screens), and the build stops with an error when even that is too short. The fix is then a longer hold in the capture or a shorter line. The speed lane holds at most 512 points, so a long capture merges slightly longer pieces until it fits.
-- **Overlays:** the info card (sized to its content and centred at the very top, max 1200px wide), the 12-step stepper directly under it, and the burned-in voiceover, one sentence at a time (bottom centre, below the frames). The device frames start under the stepper. The info card changes when another person acts inside a step (a `role` marker with its own caption), for example the admin's CV Review inside step 10.
-- **Screen text:** the video shows every screen as captured. There are no masks, blurs or redactions: the bank details and the set-password link are readable. The only email addresses shown are `@example.test` test addresses.
-- **Data:** the default capture (Phase A) uses local seeded data. If you run the capture against staging, the screens show the real staging values with no masks.
+- **Disk:** check `df -h` first and delete `$TMPDIR/miniflare-*` folders older than an hour. `HF_SEGMENTED_CAPTURE=true` encodes in segments and needs far less disk than a plain render. Do not use `--start`/`--end` for this video. Delete the extract cache (`<tmpdir>/hyperframes-extract-cache-<uid>`) when you are done.
+- **Voice timing:** in `script.md`, ` // ` splits a step's line into parts. `[[Marker label]]` at the start of a part puts it at that marker of `capture/marks.json`; a part without one starts at the step's next role marker. After a new capture, check that the labels still exist (the build stops with the missing label).
+- **Speed:** clicks and hovers play at 1x (brisk markers only for a short window). Moves, typing and page loads are faster. A voice part can slow its footage down to 0.25x, never the voice; the build stops when even that is too short.
+- **Overlays:** the info card (centred at the top), the 11-step stepper under it, and the burned-in voiceover, one sentence at a time (bottom centre). The info card changes when another person acts inside a step (a `role` marker with its own caption).
+- **Screen text:** the video shows every screen as captured. There are no masks, blurs or redactions: the bank details, the set-password link and the staging IDs are readable.

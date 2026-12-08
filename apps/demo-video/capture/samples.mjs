@@ -1,6 +1,6 @@
 /**
  * Sample media for the CV form photo and the Video Highlights step, made at capture time in a temporary folder (never committed): two photos (JPG) and
- * one short clip (WebM, under a minute, so it needs a title). Uses only macOS tools (qlmanage, sips) and FFmpeg. Everything shown is test data.
+ * one or more clips (WebM; the staging capture makes two of 65 seconds, so the footage total passes 2:00). Uses only macOS tools (qlmanage, sips) and FFmpeg. Everything shown is test data.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -24,21 +24,22 @@ function photo(dir, name, { shirt, number, skin, sky, pose }) {
   return path.join(dir, `${name}.jpg`);
 }
 
-/** Two minutes of a striped pitch with a ball that keeps crossing it (VP9 WebM, which every Chromium plays). Issue #367: the footage must add up to 2:00 before it can be sent. */
-function clip(dir, name) {
+/** `seconds` (default 8) of a striped pitch with a ball that crosses it again and again (VP9 WebM, which every Chromium plays). The footage rule needs 2:00 in total on staging. */
+function clip(dir, name, seconds = 8, variant = 0) {
   const file = path.join(dir, `${name}.webm`);
   const stripes = Array.from({ length: 6 }, (_, i) => `drawbox=x=${i * 160}:y=0:w=80:h=540:color=0x2a7330:t=fill`).join(",");
-  const vf = `[0]${stripes},drawbox=x=476:y=0:w=4:h=540:color=0xe8f5e9:t=fill[bg];[1]format=rgba,geq=r=255:g=255:b=255:a='if(lte(hypot(X-14,Y-14),13),255,0)'[ball];[bg][ball]overlay=x='40+mod(t*105,880)':y='250+70*sin(t*1.6)':shortest=1,format=yuv420p`;
-  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x2f7d32:s=960x540:r=30:d=120", "-f", "lavfi", "-i", "color=c=white:s=28x28:r=30:d=120", "-filter_complex", vf, "-c:v", "libvpx-vp9", "-b:v", "250k", "-deadline", "realtime", "-cpu-used", "8", file]);
+  const vf = `[0]${stripes},drawbox=x=476:y=0:w=4:h=540:color=0xe8f5e9:t=fill[bg];[1]format=rgba,geq=r=255:g=255:b=255:a='if(lte(hypot(X-14,Y-14),13),255,0)'[ball];[bg][ball]overlay=x='40+mod(t*105\,880)':y='250+70*sin(t*${(1.6 + variant * 0.5).toFixed(1)})':shortest=1,format=yuv420p`;
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", `color=c=0x2f7d32:s=960x540:r=30:d=${seconds}`, "-f", "lavfi", "-i", `color=c=white:s=28x28:r=30:d=${seconds}`, "-filter_complex", vf, "-c:v", "libvpx-vp9", "-b:v", seconds > 30 ? "250k" : "600k", "-deadline", "realtime", "-cpu-used", "8", file]);
   return file;
 }
 
 /** Writes the samples for this player into `dir` and returns their paths. */
-export function makeSamples(dir, player) {
+export function makeSamples(dir, player, { clipSeconds = 8, clips = 1 } = {}) {
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
   const photos = [
     photo(dir, "photo-1", { shirt: "#f5f5f5", number: 9, skin: "#c68b59", sky: ["#1d3b5c", "#3f6f8f"], pose: "down" }),
     photo(dir, "photo-2", { shirt: "#f5f5f5", number: 9, skin: "#c68b59", sky: ["#2b2350", "#5b4b8a"], pose: "up" }),
   ];
-  return { photos, clip: clip(dir, "clip-1") };
+  const files = Array.from({ length: clips }, (_, i) => clip(dir, `clip-${i + 1}`, clipSeconds, i));
+  return { photos, clip: files[0], clips: files };
 }
