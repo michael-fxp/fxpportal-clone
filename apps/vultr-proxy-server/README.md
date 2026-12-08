@@ -72,6 +72,7 @@ If the server, Caddy or the certificate fails, the portal is down (single point 
 ## Day-to-day
 
 - **Re-run the bootstrap** (for example after a change to the Caddyfile or Caddy version): `./tofu.sh output -raw bootstrap_script | ssh root@<proxy_ip> sh`, then check step 8 again. A `user_data` change in `tofu` can replace the server (new IP): check `./tofu.sh plan` for `must be replaced` before you apply, and prefer the re-run.
+- **ufw on the server:** the Vultr Alpine image turns on `ufw` with only 22/tcp allowed. The bootstrap opens 80 and 443 in it. Check with `ufw status`.
 - **Caddy:** `rc-service caddy status|restart|reload`, logs in `/var/log/caddy.log`. OpenRC `supervise-daemon` restarts Caddy 5 seconds after it stops. Certificates renew by themselves.
 - **Updates:** `apk upgrade` runs daily through `crond` (log `/var/log/apk-upgrade.log`). Kernel updates need a manual `reboot`.
 - **Server replaced** (`destroy` then `apply`, or any change that replaces it): the IP changes. Update the GoDaddy A record and the Access Bypass policy at once, or the portal is unreachable.
