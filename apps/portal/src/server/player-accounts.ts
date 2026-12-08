@@ -4,28 +4,31 @@ import { issueInvitation } from "./player-invite";
 import type { InviteDeps, InviteResult } from "./player-invite";
 
 /**
- * Player import creates portal accounts (plan 0097, issue #94). A contact the import adds gets a password-less `invited` player account, the shape plan 0067's approval
- * makes (no password, no hash, `must_change_password=0`), linked in `player_account_contacts`, and then the plan 0067 invite link email; the player sets their own password at
- * /accept-invite. No default password exists anywhere. Existing accounts are never touched. Logs carry event names and counts only.
+ * Player import creates portal accounts (plan 0097, issue #94; issue #486). A contact the import adds gets a password-less `invited` player account, the shape plan 0067's
+ * approval makes (no password, no hash, `must_change_password=0`), linked in `player_account_contacts`. The import sends no email (issue #486): only the admin's Send invites
+ * action emails the plan 0067 invite link; the player sets their own password at /accept-invite. No default password exists anywhere. Existing accounts are never touched.
+ * Logs carry event names and counts only.
  */
 export const INVITE_BATCH = 25;
-export const SKIP_REASONS = ["no_email", "invalid_email", "shared_email", "has_account", "status", "guard"] as const;
+export const SKIP_REASONS = ["no_email", "invalid_email", "shared_email", "has_account", "guard"] as const;
 export type SkipReason = typeof SKIP_REASONS[number];
 export type SkipCounts = Record<SkipReason, number>;
 export type AccountPlan = { create: { id: string; contact: string; email: string; name: string }[]; skipped: SkipCounts };
+/** What account creation needs: no mailer, so nothing that only creates accounts can send an email (issue #486). */
+export type AccountDeps = Pick<InviteDeps, "database" | "environment" | "testRecipients">;
 export type InviteRun = { sent: number; notSent: number; refused: number; failed: number; notConfigured: number; remaining: number };
 
 const validEmail = z.string().email();
-const emptySkips = (): SkipCounts => ({ no_email: 0, invalid_email: 0, shared_email: 0, has_account: 0, status: 0, guard: 0 });
+const emptySkips = (): SkipCounts => ({ no_email: 0, invalid_email: 0, shared_email: 0, has_account: 0, guard: 0 });
 
 /**
  * Which player contacts qualify for an account (decision 4): a valid email used by no other player contact, no account of any role or status with that email, no login linked
- * to the contact, and not Paused. Outside production and local (decision 6) only an address the mail guard allows. `contactIds` limits it to those contacts (an import's added
+ * to the contact. Every player status qualifies, Paused included (issue #486). Outside production and local (decision 6) only an address the mail guard allows. `contactIds` limits it to those contacts (an import's added
  * rows); without it every player contact is considered (the admin backfill). Reads only.
  */
 export async function planAccounts(database: D1Database, deps: Pick<InviteDeps, "environment" | "testRecipients">, contactIds?: readonly string[]): Promise<AccountPlan> {
   const [contacts, accounts, links] = await Promise.all([
-    database.prepare("SELECT contact_id, first_name, last_name, email, status FROM player_contacts ORDER BY contact_id").all<{ contact_id: string; first_name: string; last_name: string; email: string; status: string }>(),
+    database.prepare("SELECT contact_id, first_name, last_name, email FROM player_contacts ORDER BY contact_id").all<{ contact_id: string; first_name: string; last_name: string; email: string }>(),
     database.prepare("SELECT lower(email) AS email FROM account").all<{ email: string }>(),
     database.prepare("SELECT contact_id FROM player_account_contacts").all<{ contact_id: string }>(),
   ]);
@@ -38,7 +41,7 @@ export async function planAccounts(database: D1Database, deps: Pick<InviteDeps, 
     if (wanted && !wanted.has(row.contact_id)) continue;
     const email = row.email.trim().toLowerCase();
     const reason: SkipReason | null = !email ? "no_email" : !validEmail.safeParse(email).success ? "invalid_email" : (uses.get(email) ?? 0) > 1 ? "shared_email"
-      : taken.has(email) || linked.has(row.contact_id) ? "has_account" : row.status === "paused" ? "status"
+      : taken.has(email) || linked.has(row.contact_id) ? "has_account"
       : guarded && !mailAllowed(deps.environment, deps.testRecipients, email) ? "guard" : null;
     if (reason) { plan.skipped[reason] += 1; continue; }
     const name = [row.first_name, row.last_name].map(part => part.trim()).filter(Boolean).join(" ") || email.split("@")[0];
@@ -100,30 +103,36 @@ export async function sendPendingInvites(deps: InviteDeps, limit = INVITE_BATCH)
   return run;
 }
 
-/** What an import adds to its report (plan 0097). `accountsError` is true when the accounts step failed after the rows were committed; the admin button finishes it. */
-export type AccountReport = { accountsCreated: number; accountsSkipped: SkipCounts; invitesSent: number; invitesPending: number; accountsError?: true };
+/** What an import adds to its report (plan 0097, issue #486). `accountsError` is true when the accounts step failed after the rows were committed; Create accounts finishes it. */
+export type AccountReport = { accountsCreated: number; accountsSkipped: SkipCounts; accountsError?: true };
 
-/** The accounts step of an import: never throws, never undoes the import. */
-export async function accountsAfterImport(deps: InviteDeps, actor: { id: string }, contactIds: readonly string[]): Promise<AccountReport> {
+/**
+ * The accounts step of an import: creates accounts only and sends no email (issue #486); never throws, never undoes the import. It takes only the database and the guard
+ * settings, never a mailer, so an import cannot reach the invite email even when its caller holds one.
+ */
+export async function accountsAfterImport(deps: AccountDeps, actor: { id: string }, contactIds: readonly string[]): Promise<AccountReport> {
+  const { database, environment, testRecipients } = deps;
   try {
-    const { created, skipped } = await createAccounts(deps.database, deps, actor, contactIds);
-    const invites = await sendPendingInvites(deps, INVITE_BATCH);
-    return { accountsCreated: created, accountsSkipped: skipped, invitesSent: invites.sent, invitesPending: invites.remaining };
+    const { created, skipped } = await createAccounts(database, { environment, testRecipients }, actor, contactIds);
+    return { accountsCreated: created, accountsSkipped: skipped };
   } catch {
     console.error(JSON.stringify({ event: "player_accounts_after_import_failed" }));
-    return { accountsCreated: 0, accountsSkipped: emptySkips(), invitesSent: 0, invitesPending: 0, accountsError: true };
+    return { accountsCreated: 0, accountsSkipped: emptySkips(), accountsError: true };
   }
 }
 
-export type BackfillReport = { dryRun: boolean; accountsCreated: number; accountsSkipped: SkipCounts; pendingBefore: number; invites: InviteRun | null };
+export type BackfillReport = { dryRun: boolean; accountsCreated: number; accountsSkipped: SkipCounts; pending: number };
 
-/** The admin button (decisions 3 and 7). A dry run only counts (would create, would skip, pending). Otherwise it creates over every player contact and sends one batch. */
-export async function backfillAccounts(deps: InviteDeps, actor: { id: string }, dryRun: boolean): Promise<BackfillReport> {
+/**
+ * Create accounts (issue #486). A dry run (Check counts) only counts: would create, would skip, pending invites. Otherwise it creates the missing accounts over every player
+ * contact. It sends no email; Send invites does that.
+ */
+export async function backfillAccounts(deps: AccountDeps, actor: { id: string }, dryRun: boolean): Promise<BackfillReport> {
+  const { database, environment, testRecipients } = deps;
   if (dryRun) {
-    const plan = await planAccounts(deps.database, deps);
-    return { dryRun, accountsCreated: plan.create.length, accountsSkipped: plan.skipped, pendingBefore: await pendingInvites(deps.database), invites: null };
+    const plan = await planAccounts(database, { environment, testRecipients });
+    return { dryRun, accountsCreated: plan.create.length, accountsSkipped: plan.skipped, pending: await pendingInvites(database) };
   }
-  const { created, skipped } = await createAccounts(deps.database, deps, actor);
-  const pendingBefore = await pendingInvites(deps.database);
-  return { dryRun, accountsCreated: created, accountsSkipped: skipped, pendingBefore, invites: await sendPendingInvites(deps, INVITE_BATCH) };
+  const { created, skipped } = await createAccounts(database, { environment, testRecipients }, actor);
+  return { dryRun, accountsCreated: created, accountsSkipped: skipped, pending: await pendingInvites(database) };
 }

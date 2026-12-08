@@ -6,8 +6,7 @@ import { GhlError, readPlayerContacts } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { copyStatement, fieldStatements, writeChunks } from "./ghl-copy";
 import { accountsAfterImport } from "./player-accounts";
-import type { AccountReport } from "./player-accounts";
-import type { InviteDeps } from "./player-invite";
+import type { AccountDeps, AccountReport } from "./player-accounts";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
 import { assignMissingNumbers } from "./player-numbers";
@@ -81,7 +80,7 @@ export const importReason = (seed: boolean) => (seed ? "Imported (Lark)" : "Impo
  * Then (plan 0084, decision 6) `ghl_fields`, and the GHL copy of every added or refreshed row in byte-bounded, idempotent chunks after that transaction: a failed chunk
  * leaves the rows without a copy (Player Detail reads GHL live for them) and the report says how many were copied.
  */
-export async function applyImport(config: GhlConfig, database: D1Database, actor: { id: string }, request: ApplyRequest, accounts?: InviteDeps): Promise<ApplyReport> {
+export async function applyImport(config: GhlConfig, database: D1Database, actor: { id: string }, request: ApplyRequest, accounts?: AccountDeps): Promise<ApplyReport> {
   const newIds = request.newRows.map(row => row.contactId);
   if (new Set([...newIds, ...request.refreshIds]).size !== newIds.length + request.refreshIds.length) throw new ImportError("A contact can be added or refreshed, not both.", 400);
   await checkSeedGate(database, request.seed);
@@ -122,7 +121,7 @@ export async function applyImport(config: GhlConfig, database: D1Database, actor
   }
   const offset = request.seed ? 1 : 0, added = new Set((results[offset].results as { contact_id: string }[]).map(row => row.contact_id));
   const copies = await writeCopies(database, read.fields, [...newIds, ...request.refreshIds].map(id => fresh.get(id)!), now);
-  // Plan 0097: the players this apply added get a password-less invited account and the 0067 invite link, after the commit; a failure there never undoes the import.
+  // Plan 0097, issue #486: the players this apply added get a password-less invited account after the commit, and no email; a failure there never undoes the import.
   const accountReport = accounts ? await accountsAfterImport(accounts, actor, [...added]) : {};
   return {
     ...accountReport,

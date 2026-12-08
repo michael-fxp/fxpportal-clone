@@ -12,7 +12,7 @@
  *   below the frames). Screen text shows as captured, with no masks.
  * - Brisk markers (the closer form and the CV form, `brisk: true` in marks.json) get a shorter 1x window, so those forms move quickly.
  *
- * Run: node scripts/build.mjs   (then: npx hyperframes check)
+ * Run: node scripts/build.mjs   (then: pnpm run check, in apps/demo-video)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -447,7 +447,7 @@ const html = `<!doctype html>
       <div id="title" class="card clip" data-start="0" data-duration="${TITLE}" data-track-index="20" data-track-kind="graphics">
         <div class="eyebrow" id="title-eyebrow">FUTXPERFORM PORTAL</div>
         <h1 id="title-h">Player onboarding</h1>
-        <p id="title-p">Closer setup to Video Highlights. Test data.</p>
+        <p id="title-p">Closer setup to What's next, recorded on staging. Test data.</p>
       </div>
 ${videoClips.map(vc => `      <div class="${vc.device === "phone" ? "screen-phone-wrap" : "screen-desktop-wrap"}">
         <video id="seg-${vc.id}" class="screen-video clip" src="${vc.file}" muted data-start="${r2(vc.outStart)}" data-duration="${r2(vc.outDur)}" data-media-start="0" data-track-index="0" data-automation='${JSON.stringify({ version: 1, lanes: [{ target: "rate", points: vc.points }] })}'></video>
@@ -463,7 +463,7 @@ ${caps.map(c => `        <div id="${c.id}" class="cap clip" data-start="${r2(c.a
 ${voices.map(v => `      <audio id="${v.id}" class="clip" src="${v.src}" data-start="${r2(v.a)}" data-duration="${v.seconds}" data-track-index="30"></audio>`).join("\n")}
       <div id="outro" class="card clip" data-start="${r2(FOOT_END)}" data-duration="${OUTRO}" data-track-index="20" data-track-kind="graphics">
         <div class="eyebrow" id="outro-eyebrow">FUTXPERFORM PORTAL</div>
-        <h1 id="outro-h">CV approved. Video in review.</h1>
+        <h1 id="outro-h">CV approved. Video in editing.</h1>
         <p id="outro-p">Next: Shortlist and Opportunities.</p>
       </div>
     </div>

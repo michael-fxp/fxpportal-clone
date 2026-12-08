@@ -1,7 +1,8 @@
 #!/bin/sh
 # First-boot script for Alpine Linux (plan 0070). Passed as Vultr user_data, so cloud-init (if the image has it) runs it as root.
 # Idempotent: safe to run again by hand, as root: tofu output -raw bootstrap_script | ssh root@<ip> sh
-# Alpine: busybox ash, apk, OpenRC. No bash, no systemd, no ufw (the Vultr firewall group is the firewall).
+# Alpine: busybox ash, apk, OpenRC. No bash, no systemd. The Vultr firewall group is the main firewall.
+# The Vultr Alpine image also turns on ufw (only 22/tcp allowed), so the script opens 80 and 443 in it.
 set -u
 
 LOG=/var/log/caddy-install.log
@@ -29,6 +30,13 @@ apk add --no-cache curl ca-certificates >> "$LOG" 2>&1
 echo "net.ipv4.ip_unprivileged_port_start=0" > /etc/sysctl.d/90-caddy.conf
 sysctl -p /etc/sysctl.d/90-caddy.conf >> "$LOG" 2>&1
 rc-update add sysctl boot >> "$LOG" 2>&1
+
+# The Vultr Alpine image ships ufw with only 22/tcp allowed, which drops Caddy's 80/443.
+# ufw allow is idempotent. Images without ufw skip this.
+if command -v ufw > /dev/null 2>&1; then
+  for port in 22 80 443; do ufw allow "$port/tcp" >> "$LOG" 2>&1; done
+  log "ufw: 22, 80 and 443 allowed"
+fi
 
 id caddy > /dev/null 2>&1 || {
   addgroup -S caddy
