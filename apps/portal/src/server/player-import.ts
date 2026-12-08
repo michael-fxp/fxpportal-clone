@@ -1,3 +1,4 @@
+import { migratedLiveSql } from "@/lib/player-stage";
 import { buildPreview, contactRow, importContact } from "@/lib/player-import";
 import type { ApplyRequest, ExistingPlayer, ImportContact, ImportPreview, LarkInput } from "@/lib/player-import";
 import type { GhlField } from "@/lib/players";
@@ -95,9 +96,10 @@ export async function applyImport(config: GhlConfig, database: D1Database, actor
   const statements = [
     ...(request.seed ? [database.prepare("INSERT INTO player_seed (id, apply_id, applied_by, applied_at) VALUES (1, ?, ?, ?)").bind(applyId, actor.id, now)] : []),
     // SQLite needs the WHERE before an upsert on a SELECT.
-    database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at)
-      SELECT ${field("id")}, ${field("first")}, ${field("last")}, ${field("email")}, ${field("status")}, ${field("list")}, ?, ?, ? FROM json_each(?) AS j WHERE true
-      ON CONFLICT (contact_id) DO NOTHING RETURNING contact_id`).bind(applyId, now, now, newJson),
+    // Issue #487: a contact added Active, Completed or Paused (no new-flow registration) is a migrated live player.
+    database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at, migrated_live_at)
+      SELECT ${field("id")}, ${field("first")}, ${field("last")}, ${field("email")}, ${field("status")}, ${field("list")}, ?, ?, ?, ${migratedLiveSql(field("status"), field("id"))} FROM json_each(?) AS j WHERE true
+      ON CONFLICT (contact_id) DO NOTHING RETURNING contact_id`).bind(applyId, now, now, now, newJson),
     database.prepare(`UPDATE player_contacts SET first_name = ${field("first")}, last_name = ${field("last")}, email = ${field("email")}, list_json = ${field("list")}, updated_at = ?
       FROM json_each(?) AS j WHERE player_contacts.contact_id = ${field("id")}`).bind(now, refreshJson),
     database.prepare(`INSERT INTO player_pause (id, contact_id, reason, started_at, actor_user_id) SELECT lower(hex(randomblob(16))), contact_id, ?, ?, ? FROM player_contacts

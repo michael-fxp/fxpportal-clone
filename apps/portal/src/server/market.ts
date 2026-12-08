@@ -4,7 +4,7 @@ import type { FeedbackAction, FeedbackKind, FeedbackRow, MarketRow, TimelineItem
 import { STAGE_UNPAID_LINE, stageName } from "@/lib/player-stage";
 import type { ClubFeedback } from "@/lib/player-stage";
 import { clipProblem, footageClipSchema } from "@/lib/video";
-import { accountForContact, readLiveState, readPlayerStage } from "./player-stage";
+import { accountForContact, readLiveState, readPlayerStage, stageSince } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
 import { resolveFootage } from "./video-files";
@@ -50,13 +50,13 @@ export async function playerMarket(database: D1Database, accountId: string, zone
   const live = await readLiveState(database, accountId);
   const unpaid = live.newFlow && !live.fullyPaid;
   const [stage, history, markets, feedback] = await Promise.all([
-    readPlayerStage(database, accountId, live.liveAt),
+    readPlayerStage(database, accountId, stageSince(live)),
     database.prepare("SELECT stage, set_at FROM player_stage_history WHERE account_id = ?").bind(accountId).all<{ stage: number; set_at: string }>().then(rows => rows.results),
     listMarkets(database, accountId),
     listFeedback(database, accountId),
   ]);
   return {
-    title: stageName(unpaid ? 1 : stage.stage), timeline: marketTimeline(stage, history, live.liveAt, zone, unpaid), unpaidLine: unpaid ? STAGE_UNPAID_LINE : null,
+    title: stageName(unpaid ? 1 : stage.stage), timeline: marketTimeline(stage, history, stageSince(live), zone, unpaid), unpaidLine: unpaid ? STAGE_UNPAID_LINE : null,
     markets, feedback: feedback.map(feedbackCard),
   };
 }

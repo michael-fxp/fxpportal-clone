@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { can } from "@/lib/permissions";
 import type { PermissionUser } from "@/lib/permissions";
-import { STAGE_TOTAL, stageName } from "@/lib/player-stage";
+import { STAGE_TOTAL, migratedLiveLine, stageName } from "@/lib/player-stage";
 import type { AdminStage } from "@/server/player-stage";
 import type { AdminMarket } from "@/server/market";
 import type { AdminPlayerRequests } from "@/server/opportunity-requests";
@@ -46,8 +46,10 @@ export function playerAdminSlots(input: {
   const managed = full ? input.managed : null;
   // Issue #250: the full page only (admins); the server read already applied the approvals rule (admins and the closer who onboarded the player).
   const readiness = full ? input.readiness ?? null : null;
+  // Issue #487: a migrated existing player's flag and date, on the status card and its summary (staff pages only).
+  const migrated = stage?.migratedLiveAt ? migratedLiveLine(stage.migratedLiveAt, input.zone ?? "Asia/Manila") : null;
   const slots: PlayerSlots = {
-    ...(stage && can(user, "players.stage") ? { stage: <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} /> } : {}),
+    ...(stage && can(user, "players.stage") ? { stage: <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} migrated={migrated} /> } : {}),
     ...(market ? { market: <MarketAdminCard contactId={contactId} market={market} /> } : {}),
     ...(requests ? { requests: <OpportunityRequestsAdminCard contactId={contactId} data={requests} /> } : {}),
     ...(shortlist ? { shortlist: <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} /> } : {}),
@@ -58,7 +60,7 @@ export function playerAdminSlots(input: {
   };
   const active = checkins ? checkins.holds.filter(hold => hold.active).length : 0;
   const summaries: PlayerSummaries = {
-    ...(stage ? { stage: `Stage ${stage.stage.stage} of ${STAGE_TOTAL}: ${stage.blocked ? "Profile not live" : stageName(stage.stage.stage)}` } : {}),
+    ...(stage ? { stage: `Stage ${stage.stage.stage} of ${STAGE_TOTAL}: ${stage.blocked ? "Profile not live" : stageName(stage.stage.stage)}${migrated ? ` · ${migrated}` : ""}` } : {}),
     ...(requests ? { requests: requests.locked ? "Requests locked" : requests.pause.paused ? "Requests paused" : "Requests open" } : {}),
     ...(readiness ? { readiness: staffReadinessSummary(readiness) } : {}),
     ...(checkins ? { holds: active ? `${plural(active, "active hold")}` : "No holds" } : {}),

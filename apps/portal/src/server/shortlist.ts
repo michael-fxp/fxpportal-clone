@@ -4,12 +4,11 @@ import type { PaymentState } from "@/lib/shortlist";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { PAYMENT_HREF } from "@/lib/opportunities";
 import { addDays, businessToday, paymentStatus, scheduleOf, summarize } from "@/lib/payments";
-import { oldFlowComplete } from "@/lib/player-stage";
 import { playerWizardSteps } from "@/lib/player-wizard";
 import { formatPlayerId } from "@/lib/player-id";
 import { loadInstallments, loadLedger } from "./payments-ledger";
 import { playerPlan, secondPayment } from "./payment-flow";
-import { accountForContact, readLiveState } from "./player-stage";
+import { accountForContact, playerIsLive, readLiveState } from "./player-stage";
 import { readPlayerNumber, setSheetRow } from "./player-numbers";
 import type { PlayerNumber } from "./player-numbers";
 import { workflowDenied } from "./player-workflow";
@@ -219,13 +218,13 @@ export type AdminShortlist = {
   agreedOn: string | null; settleOn: string | null; playerId: string | null; number: PlayerNumber | null; youtubeUrl: string;
 };
 
-/** Whether an old-flow player's profile is live: every old step done (`oldFlowComplete`), from the same statuses as the player's own sidebar (`getOwnPlayerSteps`). */
+/** Whether an old-flow player's profile is live: `playerIsLive` (every old step done, or a migrated existing player, #487), from the same statuses as the player's own sidebar (`getOwnPlayerSteps`). */
 async function oldFlowLive(database: D1Database, accountId: string, contactId: string, videoUrl: string): Promise<boolean> {
   const [submission, cv, video, tasks] = await Promise.all([
     database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId, contactId).first<{ status: RegistrationStatus }>(),
     cvSummary(database, contactId), videoSummary(database, contactId), playerTasks(database, accountId),
   ]);
-  return oldFlowComplete(playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, tasks }, cv, player: { videoUrl } }));
+  return playerIsLive(database, accountId, playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, tasks }, cv, player: { videoUrl } }));
 }
 
 /** The card's data, or null while `shortlist_v1` is off or the contact has no portal account. `videoUrl`: the contact's GHL video link (an old step counts it). */

@@ -84,6 +84,32 @@ export function oldFlowComplete(steps: readonly WizardStep[] | undefined): boole
   return steps.filter(step => step.phase !== "soon").every(step => step.phase === "done");
 }
 
+/**
+ * Issue #487: the one live rule for an old-flow player (no new-flow `welcome` step): every old step done (`oldFlowComplete`), or a migrated existing player
+ * (`player_contacts.migrated_live_at`, set on import for the statuses in `MIGRATED_LIVE_STATUSES`). A new-flow player is never live here: they are live by `profile_live_at` only.
+ * `playerIsLive` (server) is the only caller outside this file; Home, the nav, Market, Opportunities, the requests API and the Shortlist card all go through it.
+ */
+export function oldFlowLive(steps: readonly WizardStep[] | undefined, migratedLiveAt: string | null): boolean {
+  if (steps?.some(step => step.id === "welcome")) return false;
+  return migratedLiveAt !== null || oldFlowComplete(steps);
+}
+
+/** Issue #487 (owner decision 8 Dec 2026): the imported statuses that land on the live Home. Onboarding keeps the step list (without the payment steps). */
+export const MIGRATED_LIVE_STATUSES = ["active", "completed", "paused"] as const;
+/**
+ * The SQL value of `migrated_live_at` for a contact being added: `?` (the time, bound by the caller) when `status` is in `MIGRATED_LIVE_STATUSES` and the contact has no
+ * new-flow (`flow_version = 2`) registration, else NULL. `status` and `contact` are SQL expressions. Migration 0098 backfills with the same rule; keep the two in step.
+ */
+export const migratedLiveSql = (status: string, contact: string) =>
+  `CASE WHEN ${status} IN (${MIGRATED_LIVE_STATUSES.map(value => `'${value}'`).join(", ")}) AND NOT EXISTS (SELECT 1 FROM onboarding_submissions ms WHERE ms.ghl_contact_id = ${contact} AND ms.flow_version = 2) THEN ? END`;
+
+/** Player Detail's staff line for a migrated live player: "Migrated live player since 8 Dec 2026" (the date in the zone); without a readable date, the label only. */
+export function migratedLiveLine(at: string, zone: string): string {
+  const time = Date.parse(at);
+  if (Number.isNaN(time)) return "Migrated live player";
+  return `Migrated live player since ${new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short", year: "numeric" }).format(new Date(time))}`;
+}
+
 export const PLAYER_MARKET = "/player/market";
 export const PLAYER_OPPORTUNITIES = "/player/opportunities";
 export const PLAYER_PROFILE = "/player/profile";
