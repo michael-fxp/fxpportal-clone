@@ -8,7 +8,7 @@ import { cx } from "./utils";
  * the page keeps the state and passes the handlers.
  * - `PillTabs`: boxed tabs, the selected one gold ("Fits me", "All", "Requested"). A real tablist: `aria-selected`, and each tab controls `${idPrefix}-panel`.
  * - `OpportunityCard`: "COUNTRY · DIVISION" over "Position · Kind · Timing", a badge on the right (STRONG FIT, or a request status), requirement chips and the action
- *   when open; closed, it shows the lines and a "View" button that opens it.
+ *   when open; closed, it shows the lines and a "View" button that opens it. Issue #489: an optional `note` line under the detail (the live card's "Salary: …").
  * - `RequirementChips`: the outlined chips ("Age 19 to 24", "Non EU ok", "Semi pro").
  * - `OpportunityBadge`: gold (Strong fit) or muted (a status). Issue #300: `positive` is an outlined green badge with a dot (Strong fit in the player frame); there the gold
  *   badge is outlined, never solid.
@@ -37,8 +37,8 @@ export function RequirementChips({ chips, label = "Requirements", className }: {
   return <ul className={cx("ds-requirement-chips", className)} aria-label={label}>{chips.map(chip => <li key={chip} className="ds-requirement-chips__chip">{chip}</li>)}</ul>;
 }
 
-export function OpportunityCard({ title, detail, badge, chips = [], open = true, onView, viewLabel = "View", highlight = false, children, className }: {
-  title: string; detail?: string; badge?: ReactNode; chips?: readonly string[]; open?: boolean; onView?: () => void; viewLabel?: string;
+export function OpportunityCard({ title, detail, note, badge, chips = [], open = true, onView, viewLabel = "View", highlight = false, children, className }: {
+  title: string; detail?: string; /** Issue #489: one more line under the detail, in the ink colour (for example "Salary: €1,500–2,000 / month"). */ note?: string; badge?: ReactNode; chips?: readonly string[]; open?: boolean; onView?: () => void; viewLabel?: string;
   /** Issue #300: a gold hairline and a soft gold light from the top (the Strong fit card), styled inside the player frame. */
   highlight?: boolean; children?: ReactNode; className?: string;
 }) {
@@ -49,12 +49,14 @@ export function OpportunityCard({ title, detail, badge, chips = [], open = true,
         <header className="ds-opportunity-card__head">
           <h2 className="ds-opportunity-card__title ds-display">{title}</h2>
           {detail || badge ? <div className="ds-opportunity-card__meta">{detail ? <p className="ds-opportunity-card__detail">{detail}</p> : <span />}{badge ?? null}</div> : null}
+          {note ? <p className="ds-opportunity-card__note">{note}</p> : null}
         </header>
       ) : (
         <header className="ds-opportunity-card__head ds-opportunity-card__head--row">
           <div className="ds-opportunity-card__lines">
             <h2 className="ds-opportunity-card__title ds-display">{title}</h2>
             {detail ? <p className="ds-opportunity-card__detail">{detail}</p> : null}
+            {note ? <p className="ds-opportunity-card__note">{note}</p> : null}
           </div>
           {onView ? <button type="button" className="ds-opportunity-card__view" onClick={onView} aria-label={`${viewLabel} ${title}`}>{viewLabel}<Icon name="right" size={16} /></button> : badge ?? null}
         </header>

@@ -134,6 +134,7 @@ test("#201 countdown by target regions (#243: the 8): soonest across regions (A5
 
 test("no club name and no salary rendered: an opportunity card shows only country, level, position, trial or signing, and month", () => {
   // A stored row with extra fields (a club, a salary) never reaches the card: the card is built from the five fields only.
+  // Issue #489: a log row may now hold a salary (live players' cards only); the unpaid Home's card and modal still never show it.
   const stored = { ...row("o1", { kind: "signing", opportunityOn: "2026-11-05" }), club: "Secret FC", salary: "€9,999 a month" } as Opportunity;
   const card = opportunityCard(stored);
   assert.deepEqual(card, { id: "o1", country: "Sweden", level: "Semi pro", position: "Central Midfielder", kind: "Signing", month: "November 2026" });

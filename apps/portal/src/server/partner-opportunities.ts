@@ -116,9 +116,9 @@ async function publish(deps: DecideDeps, actorId: string, id: string, body: unkn
   const pending = "EXISTS (SELECT 1 FROM partner_opportunities WHERE id = ? AND status = 'submitted')";
   const [, marked] = await database.batch([
     database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, archived_at, created_at, created_by, updated_at, updated_by,
-      status, division, positions_json, age_min, age_max, timing) SELECT ?,?,?,?,?,?,?,NULL,?,?,?,?,'open',?,?,?,?,? WHERE ${pending}`)
+      status, division, positions_json, age_min, age_max, timing, salary) SELECT ?,?,?,?,?,?,?,NULL,?,?,?,?,'open',?,?,?,?,?,? WHERE ${pending}`)
       .bind(opportunityId, input.country, input.levelTier, input.positions[0], input.kind, input.opportunityOn, input.passport, at, actorId, at, actorId,
-        input.division, JSON.stringify(input.positions), input.ageMin, input.ageMax, input.timing, id),
+        input.division, JSON.stringify(input.positions), input.ageMin, input.ageMax, input.timing, input.salary, id),
     database.prepare("UPDATE partner_opportunities SET status = 'published', opportunity_id = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'submitted'")
       .bind(opportunityId, actorId, at, id),
     database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at)

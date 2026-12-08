@@ -114,7 +114,7 @@ test("no paid action: no form, no enabled control outside the frame's links and 
       assert.deepEqual(links, ["/player/home", ...PREVIEW_AREAS.map(item => item.href), PAY_HREF], `${area}: the back link, the switcher and the pay button`);
       // Inside the view (inert): no link to an API, the agreement or a paid page.
       for (const [, href] of inside.matchAll(/<a [^>]*href="([^"]*)"/g)) assert.ok(href === PAY_HREF, `${area}: ${href} points at the payment step`);
-      assert.ok(!/Send request|I meet the requirements|Interested/.test(inside), `${area}: no request step`);
+      assert.ok(!/Send request|meet the requirements|Interested/.test(inside), `${area}: no request step`);
     }
   } finally { globalThis.fetch = real; }
   assert.equal(calls.length, 0);

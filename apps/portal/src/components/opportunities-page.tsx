@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, CheckboxGroup, DatePicker, Dropdown, FormField, Input, Item, ItemGroup, Modal, RecordDataTable, StatusBadge, Textarea } from "@fxp/design-system";
 import { LEVEL_OPTIONS } from "@/lib/registration";
-import { OPPORTUNITY_KINDS, OPPORTUNITY_POSITIONS_MAX, OPPORTUNITY_TEXT_MAX, PASSPORT_REQUIREMENTS, ageChip, looksLikeClub } from "@/lib/opportunities";
+import { OPPORTUNITY_KINDS, OPPORTUNITY_POSITIONS_MAX, OPPORTUNITY_SALARY_MAX, OPPORTUNITY_TEXT_MAX, PASSPORT_REQUIREMENTS, SALARY_HELP, ageChip, looksLikeClub } from "@/lib/opportunities";
 import type { AdminRequestStatus, LiveOpportunity } from "@/lib/opportunities";
 import type { AdminRequest, RequestQueue } from "@/server/opportunity-requests";
 import { COUNTRIES, countryName } from "@/lib/payment-plan";
@@ -12,17 +12,18 @@ import { failureMessage } from "@/lib/http";
 import { PARTNER_DECLINE_MAX, PARTNER_STATUS_TONE, STAFF_STATUS_LABEL, submissionFacts } from "@/lib/partner-opportunities";
 import type { StaffPartnerSubmission } from "@/lib/partner-opportunities";
 
-type Draft = { country: string; levelTier: string; positions: string[]; kind: string; opportunityOn: string; passport: string; division: string; ageMin: string; ageMax: string; timing: string };
-const blank = (): Draft => ({ country: "", levelTier: "", positions: [], kind: "trial", opportunityOn: "", passport: "any", division: "", ageMin: "", ageMax: "", timing: "" });
+type Draft = { country: string; levelTier: string; positions: string[]; kind: string; opportunityOn: string; passport: string; division: string; ageMin: string; ageMax: string; timing: string; salary: string };
+const blank = (): Draft => ({ country: "", levelTier: "", positions: [], kind: "trial", opportunityOn: "", passport: "any", division: "", ageMin: "", ageMax: "", timing: "", salary: "" });
 const draftOf = (row: LiveOpportunity): Draft => ({
   country: row.country, levelTier: row.levelTier, positions: row.positions, kind: row.kind, opportunityOn: row.opportunityOn, passport: row.passport,
   division: row.division ?? "", ageMin: row.ageMin === null ? "" : String(row.ageMin), ageMax: row.ageMax === null ? "" : String(row.ageMax), timing: row.timing ?? "",
+  salary: row.salary ?? "",
 });
 /** Issue #268: Publish opens the log's own form prefilled from a partner's submission (dated today); the team and the offer are never copied. */
 export const draftFromPartner = (row: StaffPartnerSubmission, today: string): Draft => ({
   ...blank(), country: row.country, levelTier: row.levelTier, positions: row.positions, kind: row.kind, passport: row.passport, opportunityOn: today,
 });
-const bodyOf = (draft: Draft) => ({ ...draft, ageMin: draft.ageMin.trim() || null, ageMax: draft.ageMax.trim() || null, division: draft.division.trim() || null, timing: draft.timing.trim() || null });
+const bodyOf = (draft: Draft) => ({ ...draft, ageMin: draft.ageMin.trim() || null, ageMax: draft.ageMax.trim() || null, division: draft.division.trim() || null, timing: draft.timing.trim() || null, salary: draft.salary.trim() || null });
 const SET_LABEL: Record<AdminRequestStatus, string> = { sent_to_club: "Send to club", not_a_fit: "Not a fit", closed: "Close" };
 /** Issue #267: what an admin can set on a request, with "Club responded" (a request Sent to club with no response yet: starts the player's 24 hours). */
 export type RequestAction = AdminRequestStatus | "club_responded";
@@ -30,6 +31,11 @@ export const ACTION_DONE: Record<RequestAction, string> = {
   sent_to_club: "Marked Sent to club. The player was notified.", not_a_fit: "Marked Not a fit. The player was notified.", closed: "Marked Closed. The player was notified.",
   club_responded: "Marked Club responded. The player has 24 hours to answer and was notified.",
 };
+/** Issue #489: the Salary field's help; with requests on the row it says the salary is locked, and over the limit it says so (the API refuses 41). */
+export const salaryHelp = (salary: string, requests: number) =>
+  salary.trim().length > OPPORTUNITY_SALARY_MAX ? `Keep the salary to ${OPPORTUNITY_SALARY_MAX} characters.`
+    : requests > 0 ? `Locked: ${requests === 1 ? "a player has" : `${requests} players have`} requested this role, so the salary cannot be changed. For example "€1,500–2,000 / month".`
+      : `${SALARY_HELP} For example "€1,500–2,000 / month". Up to ${OPPORTUNITY_SALARY_MAX} characters.`;
 const label = (options: readonly { value: string; label: string }[], value: string) => options.find(option => option.value === value)?.label ?? value;
 
 /** Issue #231: the status actions of one request; the current status has none. Each notice sits under its buttons. Issue #267: "Club responded" on Sent to club. */
@@ -49,7 +55,7 @@ export const requestBadgeText = (request: AdminRequest) =>
 
 /**
  * The Opportunities log (issue #179), admins only: the source of the "Recent opportunities" an unpaid player sees. Create, edit and archive; no delete.
- * No club name and no salary: the form has no field for either.
+ * No club name: the form has no field for one. Issue #489: an optional salary, shown only on a live player's card and locked once the row has a request.
  * Issue #231: open or close a row (only open rows reach live players), the optional division, age range and timing, more than one position, a request count per row and
  * the request queue (Send to club, Not a fit, Close; each change notifies the player).
  */
@@ -80,7 +86,7 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [] }: { initi
   return (
     <div className="admin-grid">
       <h1>Opportunities log</h1>
-      <p className="muted">Unpaid players see up to 3 opportunities from the last 60 days that match their position, level tier and passport. Live players see the open ones and can request those that fit them. Never enter a club name or a salary.</p>
+      <p className="muted">Unpaid players see up to 3 opportunities from the last 60 days that match their position, level tier and passport. Live players see the open ones and can request those that fit them. Never enter a club name. A salary shows only to live players and is locked once a player requests the role.</p>
       <RecordDataTable label="Opportunities log" rows={rows} rowKey={row => row.id} recordNoun={["opportunity", "opportunities"]}
         onAdd={() => { setError(""); setEditing({ id: null, draft: blank() }); }} addLabel="Add opportunity"
         pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1); }} page={page} pages={pages} total={initial.length} onPageChange={setPage}
@@ -95,6 +101,7 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [] }: { initi
           { key: "passport", header: "Passport", render: row => label(PASSPORT_REQUIREMENTS, row.passport) },
           { key: "age", header: "Age", render: row => ageChip(row.ageMin, row.ageMax)?.replace(/^Age /, "") ?? "" },
           { key: "timing", header: "Timing", render: row => row.timing ?? "" },
+          { key: "salary", header: "Salary", render: row => row.salary ?? "" },
           { key: "status", header: "Status", render: row => row.archived ? <StatusBadge>Archived</StatusBadge> : row.status === "open" ? <StatusBadge tone="success">Open</StatusBadge> : <StatusBadge>Closed</StatusBadge> },
           { key: "requests", header: "Requests", render: row => String(queue.counts[row.id] ?? 0) },
         ]}
@@ -109,7 +116,11 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [] }: { initi
       <RequestQueueCard requests={queue.requests} busy={busy} onSet={(request, status) => void send(`/api/opportunity-requests/${request.id}`, "PATCH", { status })} />
       {editing && (
         <Modal open onClose={() => setEditing(null)} title={editing.partner ? `Publish: from ${editing.partner.partnerName}` : editing.id ? "Edit opportunity" : "Add opportunity"}
-          footer={<><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : editing.partner ? "Publish" : "Save"}</Button></>}>
+          footerAlign="end" footer={<>
+            <div className="fxp-row"><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : editing.partner ? "Publish" : "Save"}</Button></div>
+            {/* Issue #489: a refusal (for example the salary lock's 409) sits under the Save button. */}
+            {error && <Alert tone="error">{error}</Alert>}
+          </>}>
           <div className="fxp-stack">
             {editing.partner && <p className="muted">Publishing adds this row to the log as open, and alerts the live players it fits. The team ({editing.partner.team}) and the offer stay with the submission: never enter them here.</p>}
             <FormField label="Country" required><Dropdown name="country" options={COUNTRIES} placeholder="Choose a country" value={editing.draft.country} onChange={country => set({ country })} /></FormField>
@@ -128,7 +139,9 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [] }: { initi
             <FormField label="Timing" markOptional help={`For example "Arrive early Jan". Up to ${OPPORTUNITY_TEXT_MAX} characters.`}>
               <Input name="timing" maxLength={OPPORTUNITY_TEXT_MAX} value={editing.draft.timing} onChange={event => set({ timing: event.target.value })} />
             </FormField>
-            {error && <Alert tone="error">{error}</Alert>}
+            <FormField label="Salary" markOptional help={salaryHelp(editing.draft.salary, editing.id ? queue.counts[editing.id] ?? 0 : 0)}>
+              <Input name="salary" maxLength={OPPORTUNITY_SALARY_MAX} value={editing.draft.salary} onChange={event => set({ salary: event.target.value })} />
+            </FormField>
           </div>
         </Modal>
       )}

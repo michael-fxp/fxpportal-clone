@@ -84,6 +84,8 @@ test("alert: opening a row alerts each fitting live player once (notice, email, 
   const s = await seeded();
   try {
     await s.row("se");
+    // Issue #489: a salary on the row never reaches the alert's notice or email.
+    await s.database.prepare("UPDATE opportunities SET salary = ? WHERE id = ?").bind("€1,500–2,000 / month", "se").run();
     const open = (id: string, status: "open" | "closed") => opportunityRoute(request(`/api/opportunities/${id}`, "PATCH", { status }), {
       database: s.database, now: () => NOW, onOpened: async opened => alertNewOpportunity(s.flow, opened),
     }, ADMIN, id);
@@ -99,6 +101,8 @@ test("alert: opening a row alerts each fitting live player once (notice, email, 
     assert.deepEqual(s.sent.map(mail => [mail.to, mail.subject]).sort(), [[seedEmail(PLAYERS.fit), ALERT_NOTICE_TITLE], [seedEmail(PLAYERS.locked), ALERT_NOTICE_TITLE]].sort());
     assert.match(s.sent[0].html, /Privacy/i, "the shared layout with the privacy footer");
     assert.doesNotMatch(s.sent[0].text, /club name|salary/i);
+    for (const mail of s.sent) for (const part of [mail.text, mail.html, mail.subject]) assert.ok(!part.includes("1,500") && !/salary/i.test(part), "no salary in the alert email");
+    for (const key of ["fit", "locked"] as const) for (const item of await s.notices(key, "opportunity_alert")) assert.ok(!`${item.title} ${item.body}`.includes("1,500"), "no salary in the notice");
     const lock = await requestLock({ database: s.database, zone: ZONE, now: () => NOW }, s.account("locked"));
     assert.equal(lock.locked, true, "the locked player is alerted but stays locked");
 
