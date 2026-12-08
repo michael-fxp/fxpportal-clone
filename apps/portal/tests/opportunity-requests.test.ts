@@ -17,7 +17,7 @@ import { seedTestPriceList } from "./onboarding-fixtures";
  */
 const live = (id: string, patch: Partial<LiveOpportunity> = {}): LiveOpportunity => ({
   id, country: "SE", levelTier: "Semi pro", position: "ST", kind: "trial", opportunityOn: "2026-11-20", passport: "any", archived: false,
-  status: "open", division: "Division 2", positions: ["ST"], ageMin: null, ageMax: null, timing: null, ...patch,
+  status: "open", division: "Division 2", positions: ["ST"], ageMin: null, ageMax: null, timing: null, salary: null, ...patch,
 });
 const player = (patch: Partial<FitPlayer> = {}): FitPlayer => ({ positions: ["Striker"], passport: "Non-EU", tier: "Semi pro", age: 21, ...patch });
 

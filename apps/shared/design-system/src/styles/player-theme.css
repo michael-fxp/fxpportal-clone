@@ -455,6 +455,7 @@
 .ds-player-shell.ds-player-shell--live[data-theme] .ds-opportunity-card .ds-opportunity-card__title{font-size:19px;line-height:1.05}
 .ds-player-shell.ds-player-shell--live[data-theme] .ds-opportunity-card__meta{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-width:0}
 .ds-player-shell.ds-player-shell--live[data-theme] .ds-opportunity-card__detail{font-size:13px;line-height:1.4;color:var(--muted)}
+.ds-player-shell.ds-player-shell--live[data-theme] .ds-opportunity-card__note{font-size:13px;line-height:1.4;color:var(--ink)}
 .ds-player-shell.ds-player-shell--live[data-theme] .ds-opportunity-badge{padding:4px 6px;border-radius:3px;font-size:11px}
 .ds-player-shell.ds-player-shell--live[data-theme] .ds-requirement-chips{gap:var(--space-2)}
 .ds-player-shell.ds-player-shell--live[data-theme] .ds-requirement-chips__chip{padding:6px 10px;border-radius:4px;font-size:12px;line-height:1.3}

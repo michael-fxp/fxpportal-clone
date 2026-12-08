@@ -37,7 +37,7 @@ export function previewSample(href: string) {
     ],
   };
   const opportunity = (id: string, title: string, timing: string, chips: string[], fits: boolean, strong = false) =>
-    ({ id: `sample-opportunity-${id}`, title, detail: timing, chips, fits, strong, request: null });
+    ({ id: `sample-opportunity-${id}`, title, detail: timing, salary: null, chips, fits, strong, request: null });
   const fits = [
     opportunity("1", "Sweden · Second tier", "Trial · January", ["Age 18 to 24", "Any passport", "Semi pro"], true, true),
     opportunity("2", "Portugal · Third tier", "Signing · Summer", ["Age 18 to 26", "Any passport", "Semi pro"], true),

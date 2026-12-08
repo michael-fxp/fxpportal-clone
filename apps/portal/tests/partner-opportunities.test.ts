@@ -138,6 +138,18 @@ test("Recruitment staff publish a submission: one normal open log row with the l
   } finally { await proxy.dispose(); }
 });
 
+test("#489: staff may set the log's salary on Publish; the partner's own views never carry it, and the submission's offer is still never copied", async () => {
+  const { proxy, database, deps, a } = await world();
+  try {
+    const { id } = await (await submit(deps, "partner-a")).json() as { id: string };
+    const published = await decide(deps, recruiter, id, { action: "publish", opportunity: { ...opportunityBody, salary: "  EUR 1,234 / month  " } });
+    assert.equal(published.status, 200);
+    const { opportunityId } = await published.json() as { opportunityId: string };
+    assert.equal((await database.prepare("SELECT salary FROM opportunities WHERE id = ?").bind(opportunityId).first<{ salary: string }>())?.salary, "EUR 1,234 / month", "trimmed");
+    for (const view of [await partnerSubmissions(database, a.id), await staffPartnerSubmissions(database)]) assert.ok(!JSON.stringify(view).includes("1,234"), "no salary in the partner views");
+  } finally { await proxy.dispose(); }
+});
+
 test("a decline records the reason the partner sees; the activity log lists submit, publish and decline once each", async () => {
   const { proxy, database, deps, a } = await world();
   try {

@@ -184,7 +184,7 @@ test("GHL prefill maps known values into the pickers and returns the rest as unm
 
 const opportunity = (patch: Partial<LiveOpportunity> = {}): LiveOpportunity => ({
   id: "o1", country: "SE", levelTier: "Semi pro", position: "CB", kind: "trial", opportunityOn: "2026-11-01", passport: "any", archived: false,
-  status: "open", division: null, positions: ["CB"], ageMin: null, ageMax: null, timing: null, ...patch,
+  status: "open", division: null, positions: ["CB"], ageMin: null, ageMax: null, timing: null, salary: null, ...patch,
 });
 
 test("matching with clean values: list codes, GHL's \"CB (3/4)\" and spelled-out names all match; an unrecognised answer matches nothing", () => {

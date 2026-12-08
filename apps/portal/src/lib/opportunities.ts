@@ -10,7 +10,8 @@ import { CONTACT_TEAM_LABEL } from "./shortlist";
 
 /**
  * The Opportunities log (issue #179): what FXP players were offered recently, entered by an admin. Pure: shared by the admin page, the API, the unpaid Home and the tests.
- * A row has no club name and no salary, so neither can reach a player's screen.
+ * A row has no club name. Issue #489: it may hold an optional salary text, which only a live player's card shows (`liveOpportunityCard`); the unpaid Home's card
+ * (`opportunityCard`), the alert emails and the partner views never carry it.
  */
 export const OPPORTUNITY_KINDS = [{ value: "trial", label: "Trial" }, { value: "signing", label: "Direct signing" }] as const;
 export type OpportunityKind = typeof OPPORTUNITY_KINDS[number]["value"];
@@ -97,6 +98,16 @@ export const OPPORTUNITY_TEXT_MAX = 40;
 const CLUB_WORDS = /\b(fc|cf|sc|ac|afc|club|united|city|athletic|sporting|real|dynamo|dinamo|inter|calcio|ik|if|bk|fk|sk|tsv|vfb|vfl|sv)\b/i;
 export const looksLikeClub = (text: string) => CLUB_WORDS.test(text);
 const optionalText = (what: string) => z.string().trim().max(OPPORTUNITY_TEXT_MAX, `Keep the ${what} to ${OPPORTUNITY_TEXT_MAX} characters.`).nullish().transform(value => value || null);
+/** Issue #489: the longest salary text. The column's CHECK holds the same limit (migration 0101). */
+export const OPPORTUNITY_SALARY_MAX = 40;
+/** Issue #489: the 409 when staff change the salary of a row that has a request. */
+export const SALARY_LOCKED = "The salary cannot be changed after a request.";
+/** Issue #489: the form's help under Salary. */
+export const SALARY_HELP = "Shown to live players on the card. It cannot be changed once a player has requested the role.";
+/** Issue #489: the live card's salary line. */
+export const salaryLine = (salary: string) => `Salary: ${salary}`;
+/** Issue #489: the request tick on the live card; the API's refusal without it quotes the same words. */
+export const REQUEST_TICK = "I believe I meet the requirements";
 const optionalAge = z.union([z.number(), z.string()]).nullish().transform((value, context) => {
   if (value === null || value === undefined || value === "") return null;
   const age = typeof value === "number" ? value : Number(value);
@@ -118,15 +129,17 @@ export const opportunitySchema = z.strictObject({
   division: optionalText("league or division").refine(value => !value || !looksLikeClub(value), "Enter the league or division, never a club name."),
   ageMin: optionalAge, ageMax: optionalAge,
   timing: optionalText("timing"),
+  /** Issue #489: optional; trimmed, blank is null, at most 40 characters. Locked once the row has a request (the PATCH refuses a change). */
+  salary: z.string().trim().max(OPPORTUNITY_SALARY_MAX, `Keep the salary to ${OPPORTUNITY_SALARY_MAX} characters.`).nullish().transform(value => value || null),
 }).refine(value => value.ageMin === null || value.ageMax === null || value.ageMin <= value.ageMax, { message: "The minimum age must not be above the maximum age.", path: ["ageMax"] });
 export type OpportunityInput = z.infer<typeof opportunitySchema>;
 
 /* ---------- Issue #231: live opportunities for live players (Premium Directions screen 10) ---------- */
 
 export type OpportunityStatus = "open" | "closed";
-/** A log row with the live fields (migration 0065). `positions` is never empty: an older row has its single position. */
+/** A log row with the live fields (migration 0065). `positions` is never empty: an older row has its single position. Issue #489: `salary` (migration 0101). */
 export type LiveOpportunity = Opportunity & {
-  status: OpportunityStatus; division: string | null; positions: string[]; ageMin: number | null; ageMax: number | null; timing: string | null;
+  status: OpportunityStatus; division: string | null; positions: string[]; ageMin: number | null; ageMax: number | null; timing: string | null; salary: string | null;
 };
 /** The positions of a stored row: the JSON list when it holds known codes, else the old single position. */
 export function storedPositions(json: string | null | undefined, position: string): string[] {
@@ -217,15 +230,15 @@ export const lockActionLabel = (lock: { reason: keyof typeof LOCK_ACTION; href: 
 export const MISMATCH_NOTICE = "Only request roles you meet. Repeated mismatches pause your requests.";
 export const pausedLine = (reason: string | null) => `Your requests are paused${reason ? `: ${reason.replace(/\.$/, "")}` : ""}. Contact the FXP team to talk it through.`;
 
-/** What a player's live card shows (decision 7). Never a club name or a salary: the row has neither. */
+/** What a player's live card shows (decision 7). Never a club name: the row has none. Issue #489: the salary text when staff set one, else null. */
 export type LiveOpportunityCard = {
-  id: string; title: string; detail: string; chips: string[]; fits: boolean; strong: boolean;
+  id: string; title: string; detail: string; salary: string | null; chips: string[]; fits: boolean; strong: boolean;
   /** The player's request status for this row, or null. */ request: RequestStatus | null;
 };
 export function liveOpportunityCard(row: LiveOpportunity, player: FitPlayer, regions: readonly string[], mapping: RegionMapping, request: RequestStatus | null): LiveOpportunityCard {
   return {
     id: row.id, title: [countryName(row.country), row.division].filter(Boolean).join(" · "),
-    detail: [positionsText(row.positions), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "),
+    detail: [positionsText(row.positions), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "), salary: row.salary ?? null,
     chips: [ageChip(row.ageMin, row.ageMax), PASSPORT_CHIP[row.passport], row.levelTier].filter((chip): chip is string => !!chip),
     fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), request,
   };

@@ -1,5 +1,5 @@
 import {
-  AUTO_PAUSE_REASON, KIND_LABEL, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
+  AUTO_PAUSE_REASON, KIND_LABEL, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
 } from "@/lib/opportunities";
 import type { FitPlayer, LiveOpportunityCard, RequestStatus } from "@/lib/opportunities";
@@ -163,7 +163,7 @@ const notice = (database: D1Database, accountId: string, title: string, body: st
 
 export const REQUEST_MESSAGES = {
   paused: "Your requests are paused. Contact the FXP team to talk it through.",
-  confirm: "Tick \"I meet the requirements\" to send the request.",
+  confirm: `Tick "${REQUEST_TICK}" to send the request.`,
   missing: "This opportunity is no longer open.",
   notFit: "This role does not fit your profile, so it cannot be requested.",
   duplicate: "You already requested this opportunity.",

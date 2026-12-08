@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Alert, BlurredPreview, Button, ButtonIcon, Checkbox, Icon, MarketHeader, SampleBlock, StatusDot, OpportunityBadge, OpportunityCard, OpportunityList, PillTabs, opportunityActionClass } from "@fxp/design-system";
-import { MISMATCH_NOTICE, lockActionLabel, pausedLine } from "@/lib/opportunities";
+import { MISMATCH_NOTICE, REQUEST_TICK, lockActionLabel, pausedLine, salaryLine } from "@/lib/opportunities";
 import { SettleDateCard } from "./settle-date-card";
 import type { LiveOpportunityCard } from "@/lib/opportunities";
 import { failureMessage } from "@/lib/http";
@@ -18,7 +18,7 @@ const EMPTY: Record<Tab, string> = {
   requested: "You have not requested an opportunity yet.",
 };
 
-/** The request step (decision 5): "Request this opportunity", then the required tick "I meet the requirements" and Send request. Refusals show under the button. */
+/** The request step (decision 5): "Request this opportunity", then the required tick "I believe I meet the requirements" (issue #489) and Send request. Refusals show under the button. */
 function RequestAction({ card, paused, preview = false }: { card: LiveOpportunityCard; /** Paused (#231) or locked (#264): the button shows, disabled; the page's alert says why. */ paused: boolean;
   /** Issue #272: the portal preview. The button shows locked: no request step, no fetch. */ preview?: boolean }) {
   const router = useRouter();
@@ -39,7 +39,7 @@ function RequestAction({ card, paused, preview = false }: { card: LiveOpportunit
   if (!confirming) return <button type="button" className={opportunityActionClass} onClick={() => setConfirming(true)}><ButtonIcon name="paper-plane" motion="fly" />Request this opportunity</button>;
   return (
     <>
-      <Checkbox label="I meet the requirements" checked={ticked} onChange={event => setTicked(event.target.checked)} />
+      <Checkbox label={REQUEST_TICK} checked={ticked} onChange={event => setTicked(event.target.checked)} />
       <button type="button" className={opportunityActionClass} disabled={!ticked || busy} onClick={() => void send()}><ButtonIcon name="paper-plane" motion="fly" />{busy ? "Sending…" : "Send request"}</button>
       {error && <Alert tone="error">{error}</Alert>}
     </>
@@ -105,7 +105,7 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits", preview }: 
   const offered = (
     <OpportunityList label={tab === "fits" ? "Fits me" : "All"} empty={EMPTY[tab === "requested" ? "fits" : tab]}>
       {cards.map((card, index) => (
-        <OpportunityCard key={card.id} title={card.title} detail={card.detail} chips={card.chips} open={isOpen(card.id, index)} onView={() => setOpenId(card.id)}
+        <OpportunityCard key={card.id} title={card.title} detail={card.detail} note={card.salary ? salaryLine(card.salary) : undefined} chips={card.chips} open={isOpen(card.id, index)} onView={() => setOpenId(card.id)}
           highlight={card.strong} badge={card.strong ? <OpportunityBadge tone="positive">Strong fit</OpportunityBadge> : undefined}>
           <RequestAction card={card} paused={data.pause.paused || data.lock.locked} preview={!!preview} />
         </OpportunityCard>

@@ -48,6 +48,15 @@ test("10 Opportunities: open, the title has its own line and the detail shares t
   assert.match(closed, /<header class="ds-opportunity-card__head ds-opportunity-card__head--row"><div class="ds-opportunity-card__lines"><h2[^>]*>Poland<\/h2><p class="ds-opportunity-card__detail">Forward<\/p><\/div><button type="button" class="ds-opportunity-card__view" aria-label="View Poland">View<svg/);
 });
 
+test("#489 Opportunities: the optional note sits under the detail line, open and closed; no note, no line", () => {
+  const open = renderToStaticMarkup(h(OpportunityCard, { title: "Sweden", detail: "Striker · Trial", note: "Salary: €1,500–2,000 / month" }));
+  assert.match(open, /<p class="ds-opportunity-card__detail">Striker · Trial<\/p><\/div><p class="ds-opportunity-card__note">Salary: €1,500–2,000 \/ month<\/p><\/header>/);
+  const closed = renderToStaticMarkup(h(OpportunityCard, { title: "Poland", detail: "Forward", note: "Salary: €900", open: false, onView: () => {} }));
+  assert.match(closed, /<p class="ds-opportunity-card__detail">Forward<\/p><p class="ds-opportunity-card__note">Salary: €900<\/p><\/div><button/);
+  assert.ok(!renderToStaticMarkup(h(OpportunityCard, { title: "Spain", detail: "Winger" })).includes("ds-opportunity-card__note"));
+  assert.match(theme, /\.ds-player-shell--live\[data-theme\] \.ds-opportunity-card__note\{font-size:13px;line-height:1\.4;color:var\(--ink\)\}/);
+});
+
 test("11 Profile: the highlights preview has a brushed play button (a link to the video) or a quiet mark with the waiting line; a file still plays in place", () => {
   assert.match(renderToStaticMarkup(h(ClubHighlight, { variant: "preview", href: "https://youtu.be/a", emptyText: "x" })), /<section class="ds-club-highlight ds-club-highlight--preview" aria-label="Highlights"><a class="ds-club-highlight__play" href="https:\/\/youtu.be\/a" target="_blank" rel="noopener noreferrer"><svg[\s\S]*<span class="sr-only">Watch highlights<\/span><\/a><h3 class="ds-club-highlight__title">/);
   assert.match(renderToStaticMarkup(h(ClubHighlight, { variant: "preview", emptyText: "Not ready" })), /<span class="ds-club-highlight__play" data-empty="" aria-hidden="true">[\s\S]*<p class="ds-club-highlight__empty">Not ready<\/p>/);
