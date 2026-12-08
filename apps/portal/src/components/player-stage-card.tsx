@@ -1,15 +1,15 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, Card, FormField, Select } from "@fxp/design-system";
+import { Alert, Button, Card, FormField, Select, StatusBadge } from "@fxp/design-system";
 import { STAGES, STAGE_TOTAL } from "@/lib/player-stage";
 import type { PlayerStage } from "@/lib/player-stage";
 
 /**
  * Issue #229: the admin's "Player status" card on /players/<contact id>: the player's stage (1 to 5) and a picker to set it. Saving notifies the player and logs the change.
- * `blocked` (the profile is not live yet): read only with the reason. The server also refuses stages 2 to 5 on a split plan not fully paid; its message shows under the button.
+ * `blocked` (the profile is not live yet): read only with the reason. `migrated` (issue #487): "Migrated live player since <date>" for a migrated existing player. The server also refuses stages 2 to 5 on a split plan not fully paid; its message shows under the button.
  */
-export function PlayerStageCard({ contactId, stage, blocked }: { contactId: string; stage: PlayerStage; blocked: string | null }) {
+export function PlayerStageCard({ contactId, stage, blocked, migrated = null }: { contactId: string; stage: PlayerStage; blocked: string | null; migrated?: string | null }) {
   const router = useRouter();
   const [value, setValue] = useState(String(stage.stage)), [busy, setBusy] = useState(false), [error, setError] = useState(""), [saved, setSaved] = useState(false);
   async function save() {
@@ -26,6 +26,7 @@ export function PlayerStageCard({ contactId, stage, blocked }: { contactId: stri
     <Card>
       <h2 className="section-title">Player status</h2>
       <p>Stage {stage.stage} of {STAGE_TOTAL}: {STAGES[stage.stage - 1].name}</p>
+      {migrated && <p><StatusBadge tone="info">{migrated}</StatusBadge></p>}
       {blocked ? <Alert tone="info">{blocked}</Alert> : <>
         <FormField label="Stage">
           <Select value={value} onChange={event => setValue(event.target.value)} disabled={busy}>

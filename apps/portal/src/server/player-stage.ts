@@ -1,4 +1,4 @@
-import { AUTO_REVERT_MS, STAGE_UNPAID_LINE, automaticStage, currentStage, isStage, oldFlowComplete, stageName, stageNoticeTitle } from "@/lib/player-stage";
+import { AUTO_REVERT_MS, STAGE_UNPAID_LINE, automaticStage, currentStage, isStage, oldFlowComplete, oldFlowLive, stageName, stageNoticeTitle } from "@/lib/player-stage";
 import type { WizardStep } from "@/lib/player-wizard";
 import type { PlayerStage, StageCause, StageNumber } from "@/lib/player-stage";
 import { workflowDenied } from "./player-workflow";
@@ -11,21 +11,39 @@ import { requireSameOrigin } from "./security";
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
 
-/** The newest new-flow plan's live facts. `newFlow` false: an old-flow player (no new-flow plan), whose live state comes from their wizard steps. */
-export type LiveState = { newFlow: boolean; liveAt: string | null; fullyPaid: boolean };
+/**
+ * The newest new-flow plan's live facts. `newFlow` false: an old-flow player (no new-flow plan), whose live state comes from their wizard steps or, issue #487,
+ * `migratedLiveAt` (the linked contact's `player_contacts.migrated_live_at`; always null for a new-flow player).
+ */
+export type LiveState = { newFlow: boolean; liveAt: string | null; fullyPaid: boolean; migratedLiveAt: string | null };
 export async function readLiveState(database: D1Database, accountId: string): Promise<LiveState> {
   const row = await database.prepare(`SELECT x.profile_live_at, x.club_outreach_started_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
     LEFT JOIN payment_plan_extras x ON x.submission_id = s.id WHERE s.player_account_id = ? AND s.flow_version = 2 ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`)
     .bind(accountId).first<{ profile_live_at: string | null; club_outreach_started_at: string | null }>();
-  return row ? { newFlow: true, liveAt: row.profile_live_at, fullyPaid: !!row.club_outreach_started_at } : { newFlow: false, liveAt: null, fullyPaid: true };
+  if (row) return { newFlow: true, liveAt: row.profile_live_at, fullyPaid: !!row.club_outreach_started_at, migratedLiveAt: null };
+  return { newFlow: false, liveAt: null, fullyPaid: true, migratedLiveAt: await readMigratedLiveAt(database, accountId) };
 }
 
+/** Issue #487: when the account's linked contact was imported as a live existing player, else null. */
+export async function readMigratedLiveAt(database: D1Database, accountId: string): Promise<string | null> {
+  const row = await database.prepare(`SELECT c.migrated_live_at FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id WHERE l.account_id = ?`)
+    .bind(accountId).first<{ migrated_live_at: string | null }>();
+  return row?.migrated_live_at ?? null;
+}
+
+/** The date stage 1 counts from: the new-flow `profile_live_at`, else (issue #487) the migration date of a migrated existing player. */
+export const stageSince = (live: LiveState) => live.liveAt ?? live.migratedLiveAt;
+
 /**
- * The player's profile is live: a new-flow player (a "welcome" step) once `profile_live_at` is set; an old-flow player once every old step is done (#229 decision 2).
- * Used by the navigation and, issue #230, by the Market page (not live: back to Home). A failed read is not live.
+ * The player's profile is live: a new-flow player (a "welcome" step) once `profile_live_at` is set; an old-flow player by `oldFlowLive` (every old step done, #229 decision 2,
+ * or a migrated existing player, #487). The only live check for the player: Home, the navigation, Market, Opportunities, the requests API and the Shortlist card (a test pins it).
+ * A failed read is not live.
  */
 export async function playerIsLive(database: D1Database, accountId: string, steps: readonly WizardStep[] | undefined): Promise<boolean> {
-  if (!steps?.some(step => step.id === "welcome")) return oldFlowComplete(steps);
+  if (!steps?.some(step => step.id === "welcome")) {
+    if (oldFlowComplete(steps)) return true;
+    return oldFlowLive(steps, await readMigratedLiveAt(database, accountId).catch(() => { log("player_migrated_read_failed"); return null; }));
+  }
   return !!(await readLiveState(database, accountId).catch(() => { log("player_live_read_failed"); return null; }))?.liveAt;
 }
 
@@ -44,13 +62,14 @@ export async function accountForContact(database: D1Database, contactId: string)
 }
 
 /** What the admin's status card shows: the stage, and why a change is refused (null: allowed). */
-export type AdminStage = { accountId: string; stage: PlayerStage; blocked: string | null };
+/** `migratedLiveAt` (issue #487): the date the player was imported as a live existing player, else null; staff only. */
+export type AdminStage = { accountId: string; stage: PlayerStage; blocked: string | null; migratedLiveAt: string | null };
 export const NOT_LIVE_LINE = "The player's profile is not live yet.";
 export async function adminStage(database: D1Database, contactId: string): Promise<AdminStage | null> {
   const accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
   const live = await readLiveState(database, accountId);
-  return { accountId, stage: await readPlayerStage(database, accountId, live.liveAt), blocked: live.newFlow && !live.liveAt ? NOT_LIVE_LINE : null };
+  return { accountId, stage: await readPlayerStage(database, accountId, stageSince(live)), migratedLiveAt: live.migratedLiveAt, blocked: live.newFlow && !live.liveAt ? NOT_LIVE_LINE : null };
 }
 
 export type SetStageResult = { ok: true; stage: PlayerStage } | { ok: false; status: 400 | 404 | 409; error: string };
@@ -65,7 +84,7 @@ export async function setPlayerStage(deps: { database: D1Database; now?: () => n
   const live = await readLiveState(database, accountId);
   if (live.newFlow && !live.liveAt) return { ok: false, status: 409, error: NOT_LIVE_LINE };
   if (stage > 1 && !live.fullyPaid) return { ok: false, status: 409, error: `The plan is not fully paid. ${STAGE_UNPAID_LINE}` };
-  const before = await readPlayerStage(database, accountId, live.liveAt);
+  const before = await readPlayerStage(database, accountId, stageSince(live));
   if (before.stage === stage) return { ok: true, stage: before };
   const at = new Date((deps.now ?? Date.now)()).toISOString();
   const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>();
@@ -94,7 +113,7 @@ export async function applyAutomaticStage(deps: { database: D1Database; now?: ()
   const database = deps.database, live = await readLiveState(database, accountId);
   if ((live.newFlow && !live.liveAt) || !live.fullyPaid) return null;
   const stored = await database.prepare("SELECT stage, set_at, cause FROM player_stages WHERE account_id = ?").bind(accountId).first<{ stage: number; set_at: string; cause: string | null }>();
-  const before = currentStage(stored, live.liveAt), target = automaticStage({ stage: before.stage, automatic: !!stored?.cause }, cause);
+  const before = currentStage(stored, stageSince(live)), target = automaticStage({ stage: before.stage, automatic: !!stored?.cause }, cause);
   if (!target) return null;
   const at = new Date((deps.now ?? Date.now)()).toISOString();
   const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>();

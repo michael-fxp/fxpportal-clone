@@ -1,3 +1,4 @@
+import { migratedLiveSql } from "@/lib/player-stage";
 import { contactRow, importContact } from "@/lib/player-import";
 import { syncRunOf } from "@/lib/player-sync";
 import type { SyncError, SyncRun, SyncRunRow, SyncTrigger } from "@/lib/player-sync";
@@ -75,9 +76,10 @@ export async function runSync(database: D1Database, trigger: SyncTrigger, config
   try {
     await database.batch([
       // SQLite needs the WHERE before an upsert on a SELECT.
-      database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at)
-        SELECT ${field("id")}, ${field("first")}, ${field("last")}, ${field("email")}, ${field("status")}, ${field("list")}, ?, ?, ? FROM json_each(?) AS j WHERE true
-        ON CONFLICT (contact_id) DO NOTHING`).bind(base.id, now, now, rowsJson),
+      // Issue #487: a contact added Active, Completed or Paused (no new-flow registration) is a migrated live player.
+      database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at, migrated_live_at)
+        SELECT ${field("id")}, ${field("first")}, ${field("last")}, ${field("email")}, ${field("status")}, ${field("list")}, ?, ?, ?, ${migratedLiveSql(field("status"), field("id"))} FROM json_each(?) AS j WHERE true
+        ON CONFLICT (contact_id) DO NOTHING`).bind(base.id, now, now, now, rowsJson),
       database.prepare(`UPDATE player_pause SET resumed_at = ? WHERE resumed_at IS NULL
         AND contact_id IN (SELECT contact_id FROM player_contacts WHERE added_by = ? AND status <> 'paused')`).bind(now, base.id),
       // Issue #297: a contact added already Active, Paused or Completed gets its permanent player number.

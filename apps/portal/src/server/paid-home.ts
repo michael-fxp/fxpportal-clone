@@ -20,7 +20,7 @@ import type { SettleCard } from "./shortlist";
 import type { LockReason } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
-import { readLiveState, readPlayerStage } from "./player-stage";
+import { readLiveState, readPlayerStage, stageSince } from "./player-stage";
 import { feedbackForOneThing } from "./market";
 import { checkinOneThing } from "./checkins";
 
@@ -60,7 +60,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
 
   const [status, window, opportunities, result, feedback, lock, checkin] = await Promise.all([
     guard("paid_home_status_failed", async () => {
-      const live = await readLiveState(database, account.id), stage = await readPlayerStage(database, account.id, live.liveAt);
+      const live = await readLiveState(database, account.id), stage = await readPlayerStage(database, account.id, stageSince(live));
       return { stage, unpaid: live.newFlow && !live.fullyPaid };
     }),
     guard("paid_home_window_failed", async () => windowTile(regionCountdown({ today, rows: await listWindows(database), regions, mapping, targetCountry: country }), today)),

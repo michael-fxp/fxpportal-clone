@@ -12,9 +12,8 @@ import { session } from "@/server/auth";
 import { claimYoureIn, paymentScreen } from "@/server/payment-flow";
 import { flowDeps } from "@/server/payment-flow-runtime";
 import { PaidHomeView } from "@/components/paid-home";
-import { oldFlowComplete } from "@/lib/player-stage";
 import { paidHome } from "@/server/paid-home";
-import { readLiveState } from "@/server/player-stage";
+import { playerIsLive, readLiveState } from "@/server/player-stage";
 import { can } from "@/lib/permissions";
 import { db } from "@/server/db";
 import { safePlayerWindowAlert } from "@/server/player-windows";
@@ -31,6 +30,7 @@ export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
  * Without a record, step 1 says the profile is being set up and the other steps stay locked.
  * Issue #227: a new-flow player whose steps are open sees the Window ready score on plain Home instead (`?step=` links still open the steps), and "You are live" once at 100.
  * Issue #229: once the profile is live (`profile_live_at`, or an old-flow player with every old step done), plain Home is the live Home (status, one thing today, tiles, network).
+ * Issue #487: an old-flow player's live check is `playerIsLive`, the same as the nav, Market and Opportunities, so a migrated existing player lands on the live Home.
  * Issue #141: a Double Window player whose first window is done sees the window alert at the top of whichever Home shows. A failed read hides it.
  */
 export default async function PlayerHome({ searchParams }: { searchParams: Promise<{ step?: string; tab?: string }> }) {
@@ -55,7 +55,7 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const plain = !query.step && !query.tab && !!current && can(current.user, "player.self") && !failure;
   const liveNow = plain && current ? readiness
     ? !!(await readLiveState(flow!.database, current.user.id).catch(() => { console.error(JSON.stringify({ event: "live_state_failed" })); return null; }))?.liveAt
-    : oldFlowComplete(steps) : false;
+    : await playerIsLive((flow ?? await flowDeps()).database, current.user.id, steps) : false;
   const paid = liveNow && current ? await paidHome(flow ?? await flowDeps(), current.user, await ownPlayerProfile(), steps).catch(() => { console.error(JSON.stringify({ event: "paid_home_failed" })); return null; }) : null;
   // Screen 08: the live shell has no top bar, so the live Home leads with its own header row (logo, greeting, the bell).
   const bell = current && canUseNotifications(current.user) ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined;
