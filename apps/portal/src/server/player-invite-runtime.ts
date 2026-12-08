@@ -2,6 +2,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runtime";
 import { envValue } from "./runtime-env";
 import type { InviteDeps } from "./player-invite";
+import type { AccountDeps } from "./player-accounts";
 import { createWelcomePdf } from "./welcome-pdf";
 import { withMailEvidence } from "./player-mail-evidence";
 import { ghlConfig } from "./ghl";
@@ -17,4 +18,9 @@ export async function playerInviteDeps(database: D1Database, requestUrl: string)
   const baseUrl = base || new URL(requestUrl).origin, worker = (env as { WELCOME_PDF?: Fetcher }).WELCOME_PDF;
   // A new-flow player's invitation (a resend from Users) is written to their evidence log, the link removed (plan 0108, review item 11).
   return { database, mailer: withMailEvidence(database, mailer, "set_password"), ...context, baseUrl, contact, welcomePdf: (email, name) => createWelcomePdf({ worker, baseUrl, contact }, email, name), ghl: ghlConfig };
+}
+
+/** The settings account creation needs (issue #486): the database and the mail guard settings, no mailer. The import routes and Create accounts use this, so they cannot email. */
+export async function playerAccountDeps(database: D1Database): Promise<AccountDeps> {
+  return { database, ...(await mailContext()) };
 }

@@ -4,8 +4,7 @@ import { findContactByEmail, getFieldDefs, getPlayerContact, searchPlayersByEmai
 import type { GhlConfig } from "./ghl";
 import { COPY_JSON_LIMIT, fieldStatements } from "./ghl-copy";
 import { accountsAfterImport } from "./player-accounts";
-import type { AccountReport } from "./player-accounts";
-import type { InviteDeps } from "./player-invite";
+import type { AccountDeps, AccountReport } from "./player-accounts";
 import { deniedAs503, ImportError, seedState } from "./player-import";
 import { assignMissingNumbers } from "./player-numbers";
 
@@ -50,7 +49,7 @@ export type EmailApplyResult = { contactId: string; name: string; outcome: "adde
  * Adds or refreshes the picked contact in one batch, with its GHL copy and `ghl_fields` (plan 0084; one contact, so no chunks; a copy over the size limit is left out). It reads the contact again (409 when it is gone or no longer of the player type), and D1 decides new or existing:
  * a new one needs `status` (400 without), an existing one keeps its status whatever was sent. The pause statements only touch a row this INSERT added.
  */
-export async function applyEmailImport(config: GhlConfig, database: D1Database, actor: { id: string }, input: { contactId: string; status?: PlayerStatus }, accounts?: InviteDeps): Promise<EmailApplyResult> {
+export async function applyEmailImport(config: GhlConfig, database: D1Database, actor: { id: string }, input: { contactId: string; status?: PlayerStatus }, accounts?: AccountDeps): Promise<EmailApplyResult> {
   await afterSeed(database);
   const found = await ghlCall(() => getPlayerContact(config, input.contactId));
   if (!found) throw new ImportError("This contact is no longer a player-type contact in GHL, so nothing was written. Find the email again.", 409);
@@ -89,7 +88,7 @@ export async function applyEmailImport(config: GhlConfig, database: D1Database, 
   const message = outcome === "added" ? `${contact.name} was added to ${label}.`
     : outcome === "already_added" ? `${contact.name} was already added by someone else just now. Status kept as ${label}.`
     : input.status ? `Already a player: refreshed, status kept as ${label}.` : `${contact.name} was refreshed. Status kept as ${label}.`;
-  // Plan 0097: a contact this call added gets a password-less invited account and the 0067 invite link.
+  // Plan 0097, issue #486: a contact this call added gets a password-less invited account, and no email.
   const accountReport = accounts && outcome === "added" ? await accountsAfterImport(accounts, actor, [id]) : {};
   return { contactId: id, name: contact.name, outcome, status, message, ...accountReport };
 }

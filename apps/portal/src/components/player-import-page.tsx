@@ -16,15 +16,15 @@ import { SyncHistoryCard } from "./sync-history-card";
  * by email; at the bottom, the sync history. The preview is stateless: the admin's choices stay in the browser until Confirm sends them. Built from the design system; notices sit under their button.
  */
 type ImportState = { seeded: boolean; seed: { appliedAt: string; appliedBy: string } | null };
-/** The accounts part of a report (plan 0097): password-less invited accounts and the invite links sent. */
-type SkipCounts = Record<"no_email" | "invalid_email" | "shared_email" | "has_account" | "status" | "guard", number>;
-type AccountPart = { accountsCreated?: number; accountsSkipped?: SkipCounts; invitesSent?: number; invitesPending?: number; accountsError?: true };
+/** The accounts part of a report (plan 0097, issue #486): password-less invited accounts; an import sends no invites. */
+type SkipCounts = Record<"no_email" | "invalid_email" | "shared_email" | "has_account" | "guard", number>;
+type AccountPart = { accountsCreated?: number; accountsSkipped?: SkipCounts; accountsError?: true };
 type Report = { added: number; refreshed: number; alreadyAdded: string[]; skipped: number; copied?: number; copyTotal?: number } & AccountPart;
-const SKIP_LABELS: Record<keyof SkipCounts, string> = { no_email: "no email", invalid_email: "invalid email", shared_email: "email shared with another player", has_account: "already has an account", status: "paused", guard: "not allowed by the staging mail guard" };
+const SKIP_LABELS: Record<keyof SkipCounts, string> = { no_email: "no email", invalid_email: "invalid email", shared_email: "email shared with another player", has_account: "already has an account", guard: "not allowed by the staging mail guard" };
 const skipText = (skipped: SkipCounts) => { const parts = (Object.keys(SKIP_LABELS) as (keyof SkipCounts)[]).filter(key => skipped[key] > 0).map(key => `${skipped[key]} ${SKIP_LABELS[key]}`); return parts.length ? parts.join(", ") : "none"; };
 /** The accounts sentence under an import result, or "" when the report has none. */
-const accountsText = (part: AccountPart) => part.accountsError ? " Player accounts could not be created; use Create accounts and send invites below."
-  : part.accountsCreated === undefined ? "" : ` Accounts created: ${part.accountsCreated}, invites sent: ${part.invitesSent ?? 0}${part.invitesPending ? `, invites pending: ${part.invitesPending} (send them below)` : ""}. Skipped: ${skipText(part.accountsSkipped!)}.`;
+export const accountsText = (part: AccountPart) => part.accountsError ? " Player accounts could not be created; use Create accounts below."
+  : part.accountsCreated === undefined ? "" : ` Accounts created: ${part.accountsCreated}. No invites sent. Skipped: ${skipText(part.accountsSkipped!)}.`;
 
 const ACTION_LABELS: Record<PreviewAction, string> = { new: "New", refresh: "Refresh", no_change: "No change", skip: "Skip: not in a list" };
 const ACTION_TONES: Record<PreviewAction, StatusTone> = { new: "success", refresh: "info", no_change: "neutral", skip: "warning" };
@@ -280,36 +280,65 @@ function EmailImportCard() {
   );
 }
 
-type Backfill = { dryRun: boolean; accountsCreated: number; accountsSkipped: SkipCounts; pendingBefore: number; invites: { sent: number; notSent: number; refused: number; failed: number; notConfigured: number; remaining: number } | null };
+type Backfill = { dryRun: boolean; accountsCreated: number; accountsSkipped: SkipCounts; pending: number };
+type InviteRun = { sent: number; notSent: number; refused: number; failed: number; notConfigured: number; remaining: number };
+
+/** The Create accounts and Check counts result (issue #486). */
+export const backfillText = (report: Backfill) => report.dryRun
+  ? `Check only, nothing changed: ${plural(report.accountsCreated, "account")} would be created and ${report.pending} existing ${report.pending === 1 ? "account is" : "accounts are"} waiting for an invite. Skipped: ${skipText(report.accountsSkipped)}.`
+  : `Accounts created: ${report.accountsCreated}. No invites sent. Waiting for an invite: ${report.pending}. Skipped: ${skipText(report.accountsSkipped)}.`;
+
+/** The Send invites result (issue #486): sent, failed and remaining. */
+export const inviteText = (run: InviteRun) => {
+  const notSent = run.notSent + run.refused + run.notConfigured;
+  return `Invites sent: ${run.sent}. Failed: ${run.failed}${run.failed ? " (use Resend invite in Users)" : ""}.${notSent ? ` Not sent: ${notSent}.` : ""} Remaining: ${run.remaining}${run.remaining ? ", press again to send the next batch" : ""}.`;
+};
 
 /**
- * Player accounts (plan 0097): imported players get a password-less account and the invite link email; they set their own password. Check counts first (changes nothing);
- * Create accounts and send invites makes the missing accounts and sends at most 25 links per press, so press again until none are pending.
+ * Player accounts (plan 0097, issue #486): imported players get a password-less account and no email. Check counts changes nothing; Create accounts makes the missing
+ * accounts and sends nothing; Send invites emails the one-time set-password link to at most 25 accounts per press, behind a confirm with the pending count.
  */
 function PlayerAccountsCard() {
-  const [busy, setBusy] = useState<"" | "dry" | "run">(""), [error, setError] = useState(""), [result, setResult] = useState<Backfill | null>(null), [confirming, setConfirming] = useState(false);
-  async function run(dryRun: boolean) {
-    setBusy(dryRun ? "dry" : "run"); setError("");
-    try { setResult(await postJson<Backfill>("/api/players/import/accounts", { dryRun }, "The player accounts could not be checked. Try again.")); setConfirming(false); }
+  const [busy, setBusy] = useState<"" | "dry" | "create" | "count" | "send">(""), [error, setError] = useState(""), [notice, setNotice] = useState<{ tone: "info" | "success"; text: string } | null>(null);
+  const [confirm, setConfirm] = useState<"" | "create" | "send">(""), [pending, setPending] = useState<number | null>(null);
+  async function backfill(dryRun: boolean) {
+    setBusy(dryRun ? "dry" : "create"); setError("");
+    try { const report = await postJson<Backfill>("/api/players/import/accounts", { dryRun }, "The player accounts could not be checked. Try again."); setNotice({ tone: dryRun ? "info" : "success", text: backfillText(report) }); setConfirm(""); }
     catch (failure) { setError(messageOf(failure, "The player accounts could not be checked. Try again.")); }
     finally { setBusy(""); }
   }
-  const text = (report: Backfill) => report.dryRun
-    ? `Check only, nothing changed: ${plural(report.accountsCreated, "account")} would be created and ${report.pendingBefore} existing ${report.pendingBefore === 1 ? "account is" : "accounts are"} waiting for an invite. Skipped: ${skipText(report.accountsSkipped)}.`
-    : `Accounts created: ${report.accountsCreated}. Invites sent: ${report.invites?.sent ?? 0}${report.invites?.failed ? `, failed: ${report.invites.failed} (use Resend invite in Users)` : ""}${report.invites?.refused || report.invites?.notConfigured ? `, not sent: ${(report.invites?.refused ?? 0) + (report.invites?.notConfigured ?? 0)}` : ""}. Invites pending: ${report.invites?.remaining ?? 0}${report.invites?.remaining ? ", press again to send the next batch" : ""}. Skipped: ${skipText(report.accountsSkipped)}.`;
+  async function openSend() {
+    setBusy("count"); setError(""); setNotice(null);
+    try {
+      const response = await fetch("/api/players/import/invites", { cache: "no-store" });
+      if (!response.ok) throw new RequestError(await failureMessage(response, "The pending invites could not be counted. Try again."), response.status);
+      setPending(((await response.json()) as { pending: number }).pending); setConfirm("send");
+    } catch (failure) { setError(messageOf(failure, "The pending invites could not be counted. Try again.")); }
+    finally { setBusy(""); }
+  }
+  async function send() {
+    setBusy("send"); setError("");
+    try { setNotice({ tone: "success", text: inviteText(await postJson<InviteRun>("/api/players/import/invites", {}, "The invites could not be sent. Try again.")) }); setConfirm(""); }
+    catch (failure) { setError(messageOf(failure, "The invites could not be sent. Try again.")); }
+    finally { setBusy(""); }
+  }
   return (
     <Card>
       <CardHeader title="Player accounts" />
       <div className="fxp-stack">
-        <p className="muted">Imported players get a portal account without a password and an email with a one-time link to set their own. Players already imported before this can be given one here. Check the counts first; it changes nothing. Each press sends at most 25 emails.</p>
-        <ActionStack notice={<>{error && <Alert tone="error">{error}</Alert>}{result && <Alert tone={result.dryRun ? "info" : "success"}>{text(result)}</Alert>}</>}>
-          <Button type="button" variant="secondary" icon="eye" loading={busy === "dry"} disabled={!!busy} onClick={() => void run(true)}>Check counts</Button>
-          <Button type="button" icon="paper-plane" disabled={!!busy} onClick={() => { setError(""); setConfirming(true); }}>Create accounts and send invites</Button>
+        <p className="muted">Imported players get a portal account without a password. The import sends no email. Check the counts first; it changes nothing. Create accounts gives players imported earlier an account and sends nothing. Send invites emails a one-time link to set a password, at most 25 per press.</p>
+        <ActionStack notice={<>{error && !confirm && <Alert tone="error">{error}</Alert>}{notice && <Alert tone={notice.tone}>{notice.text}</Alert>}</>}>
+          <Button type="button" variant="secondary" icon="eye" loading={busy === "dry"} disabled={!!busy} onClick={() => void backfill(true)}>Check counts</Button>
+          <Button type="button" variant="secondary" icon="user-plus" disabled={!!busy} onClick={() => { setError(""); setConfirm("create"); }}>Create accounts</Button>
+          <Button type="button" icon="paper-plane" loading={busy === "count"} disabled={!!busy} onClick={() => void openSend()}>Send invites</Button>
         </ActionStack>
       </div>
-      {confirming && <ConfirmModal open title="Create accounts and send invites" confirmLabel="Create and send" busy={busy === "run"} error={error}
-        description="Creates an account without a password for every imported player who qualifies, then emails up to 25 of them a one-time link to set their password. Existing accounts are not changed."
-        onConfirm={() => void run(false)} onClose={() => setConfirming(false)} />}
+      {confirm === "create" && <ConfirmModal open title="Create accounts" confirmLabel="Create accounts" busy={busy === "create"} error={error}
+        description="Creates an account without a password for every imported player who qualifies. No email is sent. Existing accounts are not changed."
+        onConfirm={() => void backfill(false)} onClose={() => { setConfirm(""); setError(""); }} />}
+      {confirm === "send" && pending !== null && <ConfirmModal open title="Send invites" confirmLabel={`Send ${Math.min(pending, 25)} ${Math.min(pending, 25) === 1 ? "invite" : "invites"}`} busy={busy === "send"} error={error} confirmDisabled={pending === 0}
+        description={pending === 0 ? "No accounts are waiting for an invite." : `${plural(pending, "account")} ${pending === 1 ? "is" : "are"} waiting for an invite. This press emails ${Math.min(pending, 25)} of them a one-time link to set their password. Nobody gets a second invite.`}
+        onConfirm={() => void send()} onClose={() => { setConfirm(""); setError(""); }} />}
     </Card>
   );
 }
