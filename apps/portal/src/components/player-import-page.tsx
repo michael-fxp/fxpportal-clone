@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ActionStack, Alert, Button, Card, CardHeader, ConfirmModal, DataTable, Dropdown, FormField, Input, Item, ItemGroup, RecordDataTable, SegmentedControl, StatBand, StatusBadge, Switch, UploadDropzone } from "@fxp/design-system";
+import { ActionStack, Alert, Button, Card, CardHeader, Checkbox, ConfirmModal, DataTable, Dropdown, FormField, Input, Item, ItemGroup, RecordDataTable, SearchField, SegmentedControl, StatBand, StatusBadge, UploadDropzone } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { PlayerSyncCard } from "./player-sync-card";
@@ -10,6 +10,8 @@ import type { Grid, LarkWorkbook } from "@/lib/lark-sheet";
 import { applyRequest, choiceOf, EMAIL_NO_CONTACT, EMAIL_OTHER_TYPE, confirmSummary, isWritable, larkTabLabels, LARK_TABS, PLAYER_STATUSES, statusLabels, syncWillAdd, unappliedLabels, warningLabels } from "@/lib/player-import";
 import type { ImportPreview, LarkInput, PlayerStatus, PreviewAction, PreviewRow, RowChoice } from "@/lib/player-import";
 import { SyncHistoryCard } from "./sync-history-card";
+import { CODE_TTL_MINUTES, LAUNCH_MODES, LAUNCH_MODE_LABELS } from "@/lib/launch";
+import type { LaunchMode } from "@/lib/launch";
 import { CV_IMPORT_BATCH, CV_IMPORT_FAILURE_LABEL, cvCountsText, cvRunText } from "@/lib/cv-ghl-import";
 import type { CvImportFailed, CvImportReport } from "@/lib/cv-ghl-import";
 
@@ -347,44 +349,125 @@ function PlayerAccountsCard() {
   );
 }
 
-type LaunchState = { enabled: boolean; finished: number; total: number };
+type LaunchState = { mode: LaunchMode; finished: number; total: number; pilots: number };
 /** "X of Y finished" (issue #478): imported player logins that completed /launch, of all imported player logins. */
 export const launchCountText = (state: Pick<LaunchState, "finished" | "total">) => `${state.finished} of ${state.total} finished`;
+const MODE_OPTIONS = LAUNCH_MODES.map(value => ({ value, label: LAUNCH_MODE_LABELS[value] }));
+/** What each launch mode does (issue #503), under the mode control and in its confirm. */
+export const LAUNCH_MODE_HELP: Record<LaunchMode, string> = {
+  off: "Closed: /launch shows Opens soon and sends nothing.",
+  pilot: "Pilot: only the players ticked below can get a code. Everyone else sees Account activation opens soon.",
+  everyone: "Everyone: every imported player without a password can get a code.",
+};
+const MODE_CONFIRM: Record<LaunchMode, string> = {
+  off: "The page will show Opens soon. Codes already sent stop working until it opens again.",
+  pilot: "Only the ticked players can ask for a 6-digit code. Every other email gets Account activation opens soon.",
+  everyone: "Every imported player without a password can ask for a 6-digit code by email and set their password.",
+};
 
 /**
- * Account activation (issue #478), next to Player accounts: the /launch switch (admins only, behind a confirm) and how many imported players finished it. While it is off,
- * /launch shows "Opens soon" and its APIs refuse every request.
+ * Account activation (issues #478, #503), next to Player accounts: the /launch mode Off / Pilot / Everyone (admins only, behind a confirm), how many imported players finished it,
+ * and the Pilot pick list. While it is Off, /launch shows "Opens soon" and its APIs refuse every request.
  */
 function LaunchCard() {
-  const [state, setState] = useState<LaunchState | null>(null), [error, setError] = useState(""), [confirm, setConfirm] = useState<boolean | null>(null), [busy, setBusy] = useState(false);
+  const [state, setState] = useState<LaunchState | null>(null), [error, setError] = useState(""), [confirm, setConfirm] = useState<LaunchMode | null>(null), [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
     fetch("/api/players/import/launch", { cache: "no-store" }).then(async response => {
-      if (!response.ok) throw new Error(await failureMessage(response, "The launch switch could not be loaded."));
+      if (!response.ok) throw new Error(await failureMessage(response, "The launch mode could not be loaded."));
       const next = await response.json() as LaunchState;
       if (live) setState(next);
-    }).catch((failure: unknown) => { if (live) setError(messageOf(failure, "The launch switch could not be loaded.")); });
+    }).catch((failure: unknown) => { if (live) setError(messageOf(failure, "The launch mode could not be loaded.")); });
     return () => { live = false; };
   }, []);
-  async function change(enabled: boolean) {
+  async function change(mode: LaunchMode) {
     setBusy(true); setError("");
-    try { setState(await postJson<LaunchState>("/api/players/import/launch", { enabled }, "The launch switch could not be changed. Try again.")); setConfirm(null); }
-    catch (failure) { setError(messageOf(failure, "The launch switch could not be changed. Try again.")); }
+    try { setState(await postJson<LaunchState>("/api/players/import/launch", { mode }, "The launch mode could not be changed. Try again.")); setConfirm(null); }
+    catch (failure) { setError(messageOf(failure, "The launch mode could not be changed. Try again.")); }
     finally { setBusy(false); }
   }
   return (
     <Card>
-      <CardHeader title="Account activation">{state && <Switch label="Activation page open" checked={state.enabled} status={state.enabled ? "Open" : "Closed"} disabled={busy} onChange={next => { setError(""); setConfirm(next); }} />}</CardHeader>
+      <CardHeader title="Account activation" />
       <div className="fxp-stack">
-        <p className="muted">Imported players activate their account at <Link className="link" href="/launch">/launch</Link>: they enter their email, get a 6-digit code and set a password. While it is closed the page shows Opens soon and sends nothing.</p>
-        {state && <StatBand items={[{ label: "Activated", value: launchCountText(state), tone: state.finished > 0 ? 2 : undefined }]} />}
+        <p className="muted">Imported players activate their account at <Link className="link" href="/launch">/launch</Link>: they enter their email, get a 6-digit code (it works for {CODE_TTL_MINUTES} minutes) and set a password.</p>
+        {state && <>
+          <FormField label="Launch mode" help={LAUNCH_MODE_HELP[state.mode]}>
+            <SegmentedControl label="Launch mode" options={MODE_OPTIONS} value={state.mode} clearable={false} disabled={busy} onChange={next => { if (next && next !== state.mode) { setError(""); setConfirm(next); } }} />
+          </FormField>
+          <StatBand items={[{ label: "Activated", value: launchCountText(state), tone: state.finished > 0 ? 2 : undefined }, { label: "Pilot players", value: String(state.pilots) }]} />
+        </>}
         {!state && !error && <p className="muted" role="status">Loading…</p>}
         {error && confirm === null && <Alert tone="error">{error}</Alert>}
+        {state && <PilotPickList onCount={pilots => setState(current => current && { ...current, pilots })} />}
       </div>
-      {confirm !== null && <ConfirmModal open title={confirm ? "Open the activation page" : "Close the activation page"} confirmLabel={confirm ? "Open /launch" : "Close /launch"} busy={busy} error={error}
-        description={confirm ? "Imported players can then ask for a 6-digit code by email and set their password. Codes go only to players without a password." : "The page will show Opens soon. Codes already sent stop working until it opens again."}
-        onConfirm={() => void change(confirm)} onClose={() => { setConfirm(null); setError(""); }} />}
+      {confirm !== null && <ConfirmModal open title={`Set launch mode to ${LAUNCH_MODE_LABELS[confirm]}`} confirmLabel={`Set to ${LAUNCH_MODE_LABELS[confirm]}`} busy={busy} error={error}
+        description={MODE_CONFIRM[confirm]} onConfirm={() => void change(confirm)} onClose={() => { setConfirm(null); setError(""); }} />}
     </Card>
+  );
+}
+
+type PilotRow = { contactId: string; name: string; email: string | null; status: string; picked: boolean; activated: boolean; hasAccount: boolean };
+const PILOT_PAGE = 50;
+/** One line under a player in the pick list: email, status and where they are with /launch. */
+export const pilotRowText = (row: Pick<PilotRow, "email" | "status" | "activated" | "hasAccount">) =>
+  [row.email ?? "No email", statusLabels[row.status as PlayerStatus] ?? row.status, row.activated ? "Activated" : row.hasAccount ? "Not activated yet" : "No account yet"].join(" · ");
+
+/**
+ * The Pilot pick list (issue #503, decision 5): every imported player with a tick, ticked first. A tick saves at once (`PUT /api/players/[id]/pilot`, audited). Search by name or
+ * email; "Ticked only" narrows to the pilot. Shows 50 at a time. The same tick is on Player Detail.
+ */
+function PilotPickList({ onCount }: { onCount: (pilots: number) => void }) {
+  const [rows, setRows] = useState<PilotRow[] | null>(null), [error, setError] = useState(""), [search, setSearch] = useState(""), [only, setOnly] = useState(false);
+  const [saving, setSaving] = useState(""), [limit, setLimit] = useState(PILOT_PAGE), [notice, setNotice] = useState("");
+  useEffect(() => {
+    let live = true;
+    fetch("/api/players/import/launch/pilots", { cache: "no-store" }).then(async response => {
+      if (!response.ok) throw new Error(await failureMessage(response, "The pilot list could not be loaded."));
+      const next = (await response.json() as { players: PilotRow[] }).players;
+      if (live) setRows(next);
+    }).catch((failure: unknown) => { if (live) setError(messageOf(failure, "The pilot list could not be loaded.")); });
+    return () => { live = false; };
+  }, []);
+  const shown = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return (rows ?? []).filter(row => (!only || row.picked) && (!needle || row.name.toLowerCase().includes(needle) || (row.email ?? "").toLowerCase().includes(needle)));
+  }, [rows, search, only]);
+  async function tick(row: PilotRow, picked: boolean) {
+    setSaving(row.contactId); setError(""); setNotice("");
+    try {
+      const response = await fetch(`/api/players/${encodeURIComponent(row.contactId)}/pilot`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ picked }) });
+      if (!response.ok) throw new Error(await failureMessage(response, "The pilot tick could not be saved. Try again."));
+      const next = (rows ?? []).map(item => item.contactId === row.contactId ? { ...item, picked } : item);
+      setRows(next); onCount(next.filter(item => item.picked).length);
+      setNotice(`${row.name} ${picked ? "ticked for" : "unticked from"} the pilot.`);
+    } catch (failure) { setError(messageOf(failure, "The pilot tick could not be saved. Try again.")); }
+    finally { setSaving(""); }
+  }
+  const picked = rows?.filter(row => row.picked).length ?? 0;
+  return (
+    <section className="fxp-stack launch-pilots" aria-labelledby="launch-pilots-title">
+      <h3 className="section-title" id="launch-pilots-title">Pilot players</h3>
+      <p className="muted">Tick the players who may activate while the mode is Pilot. Unticking does not cancel a code already sent; their next Send code is refused.</p>
+      {!rows && !error && <p className="muted" role="status">Loading…</p>}
+      {rows && <>
+        <div className="launch-pilots__filters">
+          <SearchField label="Search players" placeholder="Search by name or email" value={search} onChange={value => { setSearch(value); setLimit(PILOT_PAGE); }} shortcut={null} />
+          <Checkbox compact label={`Ticked only (${picked})`} checked={only} onChange={event => { setOnly(event.currentTarget.checked); setLimit(PILOT_PAGE); }} />
+        </div>
+        {shown.length === 0 ? <p className="muted">{only ? "No players are ticked yet." : "No players match."}</p> : (
+          <ul className="launch-pilots__list">
+            {shown.slice(0, limit).map(row => <li key={row.contactId}>
+              <Checkbox compact label={row.name} description={pilotRowText(row)} checked={row.picked} disabled={saving === row.contactId} aria-label={`Pilot: ${row.name}`}
+                onChange={event => void tick(row, event.currentTarget.checked)} />
+            </li>)}
+          </ul>
+        )}
+        {shown.length > limit && <ActionStack><Button type="button" variant="secondary" size="small" icon="chevron" onClick={() => setLimit(value => value + PILOT_PAGE)}>Show more ({shown.length - limit} left)</Button></ActionStack>}
+      </>}
+      {error && <Alert tone="error">{error}</Alert>}
+      {notice && <p className="muted" role="status">{notice}</p>}
+    </section>
   );
 }
 

@@ -84,9 +84,11 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   { key: "ghl_sync", playerTab: false, sql: `SELECT 'ghl-sync-' || g.id, ${iso("g.created_at")}, 'ghl_sync', g.action, 'account', NULL, NULL, NULL, CASE WHEN g.action = 'ghl_sync.expired' THEN NULL ELSE g.actor_user_id END,
       CASE WHEN json_valid(g.metadata_json) THEN json_object('until', json_extract(g.metadata_json, '$.until')) ELSE '{}' END FROM audit_events g WHERE g.action IN ('ghl_sync.on', 'ghl_sync.off', 'ghl_sync.expired')` },
   // Issue #478: /launch events (audit_events; the attempt number only) and the admin switch (not one player's: /activity only, through a NULL contact).
-  { key: "launch", playerTab: true, sql: `SELECT 'launch-' || l.id, ${iso("l.created_at")}, 'launch', l.action, 'account', CASE WHEN l.action LIKE 'launch.%' THEN NULL ELSE ${contactOfAccount("l.affected_user_id")} END, NULL, l.affected_user_id, l.actor_user_id,
-      CASE WHEN json_valid(l.metadata_json) THEN json_object('attempt', json_extract(l.metadata_json, '$.attempt')) ELSE '{}' END
-    FROM audit_events l WHERE l.action IN ('launch_code_sent', 'launch_code_failed', 'launch_code_locked', 'launch_completed', 'launch.on', 'launch.off')` },
+  // Issue #503: the launch mode (`launch.mode`, from/to; /activity only) and the Pilot tick (`launch.pilot_on` / `_off`, on the ticked player's page through the contact in the metadata).
+  { key: "launch", playerTab: true, sql: `SELECT 'launch-' || l.id, ${iso("l.created_at")}, 'launch', l.action, 'account',
+      CASE WHEN l.action LIKE 'launch.pilot_%' THEN json_extract(l.metadata_json, '$.contactId') WHEN l.action LIKE 'launch.%' THEN NULL ELSE ${contactOfAccount("l.affected_user_id")} END, NULL, l.affected_user_id, l.actor_user_id,
+      CASE WHEN json_valid(l.metadata_json) THEN json_object('attempt', json_extract(l.metadata_json, '$.attempt'), 'from', json_extract(l.metadata_json, '$.from'), 'to', json_extract(l.metadata_json, '$.to')) ELSE '{}' END
+    FROM audit_events l WHERE l.action IN ('launch_code_sent', 'launch_code_failed', 'launch_code_locked', 'launch_completed', 'launch.on', 'launch.off', 'launch.mode', 'launch.pilot_on', 'launch.pilot_off')` },
   // Issue #163: a deleted CV or withdrawn highlight submission (the audit row; the deleted rows' own events are gone). The player page shows it through `activityFrom`.
   { key: "withdrawal", playerTab: false, sql: `SELECT 'withdrawn-' || d.id, ${iso("d.created_at")}, 'withdrawal', d.kind, d.kind, d.contact_id, NULL, d.id, d.actor_account_id, json_object('from', d.from_status)
     FROM player_asset_deletions d` },

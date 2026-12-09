@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Alert, AuthCard, AuthForm, AuthFormLinks, Button, FormField, Input, OtpInput, PasswordField } from "@fxp/design-system";
-import { CODE_LENGTH, LAUNCH_SUPPORT, OPENS_SOON_ANSWER, PASSWORD_MIN, RESEND_COOLDOWN_SECONDS, SENT_ANSWER, SENT_HINT } from "@/lib/launch";
+import { CODE_LENGTH, CODE_TTL_MINUTES, LAUNCH_SUPPORT, OPENS_SOON_ANSWER, PASSWORD_MIN, RESEND_COOLDOWN_SECONDS, SENT_ANSWER, SENT_HINT } from "@/lib/launch";
 
 type Step = "email" | "code" | "password";
-type Answer = { error?: string; message?: string; retryAfter?: number; cooldownSeconds?: number; attemptsLeft?: number; locked?: boolean; resend?: boolean; restart?: boolean; closed?: boolean; redirectTo?: string };
+type Answer = { error?: string; message?: string; retryAfter?: number; cooldownSeconds?: number; attemptsLeft?: number; locked?: boolean; resend?: boolean; restart?: boolean; closed?: boolean; opensSoon?: boolean; redirectTo?: string };
 type Notice = { tone: "info" | "error" | "success"; title?: string; text: string };
 
 async function post(path: string, body: unknown): Promise<{ ok: boolean; status: number; answer: Answer }> {
@@ -32,13 +32,15 @@ export function LaunchFlow() {
     setBusy(true); setNotice(null); setResendNotice(null);
     try {
       const { ok, status, answer } = await post("/api/launch/send-code", { email });
+      // Issue #503, Pilot mode: an email that is not a ticked player stays on this step with "Account activation opens soon."
+      if (ok && answer.opensSoon) { show({ tone: "info", title: "Opens soon", text: answer.message ?? OPENS_SOON_ANSWER }); return; }
       if (ok) {
         setWait(answer.cooldownSeconds ?? RESEND_COOLDOWN_SECONDS); setCode(""); setStep("code");
         show({ tone: "info", title: again ? "New code sent" : "Check your email", text: `${answer.message ?? SENT_ANSWER} ${again ? "Older codes no longer work." : ""}`.trim() });
         return;
       }
       if (status === 429 && answer.retryAfter && answer.retryAfter <= RESEND_COOLDOWN_SECONDS) setWait(answer.retryAfter);
-      show({ tone: "error", title: status === 429 ? "Please wait" : "Code not sent", text: answer.closed ? OPENS_SOON_ANSWER : answer.error ?? "We could not send a code. Try again." });
+      show({ tone: "error", title: status === 429 ? (answer.retryAfter && answer.retryAfter > RESEND_COOLDOWN_SECONDS ? "Too many codes" : "Please wait") : "Code not sent", text: answer.closed ? OPENS_SOON_ANSWER : answer.error ?? "We could not send a code. Try again." });
     } catch { show(OFFLINE); } finally { setBusy(false); }
   }
 
@@ -83,7 +85,7 @@ export function LaunchFlow() {
   if (step === "code") return (
     <AuthCard title="Enter your code" description={`${SENT_ANSWER} ${SENT_HINT}`}>
       <AuthForm aria-labelledby="auth-title" onSubmit={event => { event.preventDefault(); void verify(); }}>
-        <p className="muted">Email: <strong>{email}</strong></p>
+        <p className="muted">Email: <strong>{email}</strong>. The code works for {CODE_TTL_MINUTES} minutes.</p>
         <OtpInput label="6-digit code" idPrefix="launch-code" value={code} onChange={setCode} onComplete={value => void verify(value)} disabled={busy} invalid={notice?.tone === "error"} autoFocus />
         <Button icon="check" loading={busy} disabled={busy || code.length !== CODE_LENGTH}>Verify</Button>
         {alert(notice)}

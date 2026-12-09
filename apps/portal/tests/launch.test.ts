@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAccountAuth } from "../src/server/account-auth";
-import { launchAccount, launchCounts, launchDigest, launchEnabled, launchForgot, sendCodeRoute, setLaunchEnabled, setPasswordRoute, verifyCodeRoute } from "../src/server/launch";
+import { launchAccount, launchCounts, launchDigest, launchForgot, launchMode, launchPilotList, launchPilotPicked, sendCodeRoute, setLaunchMode, setLaunchPilot, setPasswordRoute, verifyCodeRoute } from "../src/server/launch";
 import type { LaunchDeps } from "../src/server/launch";
 import { mintInvitation } from "../src/server/player-invite";
 import { verifyPassword } from "../src/server/password";
 import { storedPassword } from "../src/server/credentials";
 import { describeRow } from "../src/lib/activity-log";
 import { activityPage } from "../src/server/activity-log";
-import { EXPIRED_ANSWER, HANDOFF_ANSWER, LOCKED_ANSWER, OPENS_SOON_ANSWER, SENT_ANSWER, codeOf, handoffCookie, handoffFrom, newCode, sameDigest, wrongAnswer } from "../src/lib/launch";
+import { EXPIRED_ANSWER, HANDOFF_ANSWER, LOCKED_ANSWER, OPENS_SOON_ANSWER, SENT_ANSWER, TOO_MANY_CODES_ANSWER, codeOf, handoffCookie, handoffFrom, newCode, sameDigest, wrongAnswer } from "../src/lib/launch";
 import { ACTIVE_SUBJECT, CODE_SUBJECT, USE_LAUNCH_SUBJECT, launchActiveMail, launchCodeMail, useLaunchMail } from "../src/lib/launch-mail";
 import { openPortalDb } from "./portal-db";
 
@@ -44,7 +44,7 @@ async function world() {
     VALUES ('sub-nf','2026-12-01','2026-12-01','2026-12-01','nf@example.test','c-nf','{}','{}','awaiting_payment','admin-1','admin-1@example.test','nf',2)`);
   await run("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password) VALUES ('st','Staff','st@example.test','staff','invited',0,1,0)");
   await run("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password) VALUES ('pa','Parent','pa@example.test','parent','invited',0,1,0)");
-  await setLaunchEnabled(database, true, "admin-1");
+  await setLaunchMode(database, "everyone", "admin-1");
   return { proxy, database, mails, clock, deps, auth, run };
 }
 
@@ -83,6 +83,9 @@ test("the emails: the code in the headline and the text part, a link to /launch;
   assert.equal(code.subject, CODE_SUBJECT);
   assert.ok(code.html.includes(">048213</h1>") && code.text.startsWith("048213\n"));
   assert.ok(code.text.includes(`${APP}/launch`));
+  // Issue #503: the code works for 15 minutes, in the preheader and the note; no "24 hours" is left.
+  assert.ok(code.html.includes("It works for 15 minutes.") && code.text.includes("The code works for 15 minutes and for 5 tries."));
+  assert.doesNotMatch(code.html + code.text, /24 hours/);
   const active = launchActiveMail({ baseUrl: APP });
   assert.equal(active.subject, ACTIVE_SUBJECT);
   assert.ok(active.text.includes(`${APP}/login`) && active.text.includes(`${APP}/reset-password`));
@@ -100,11 +103,11 @@ test("the HMAC digests are keyed: another secret or label gives another digest, 
   assert.notEqual(a, await launchDigest(SECRET, "code:2", "123456"));
 });
 
-test("switch OFF: every API answers 503 and writes nothing; cross-origin answers 403", async () => {
+test("mode OFF: every API answers 503 and writes nothing; cross-origin answers 403", async () => {
   const w = await world();
   try {
-    await setLaunchEnabled(w.database, false, "admin-1");
-    assert.equal(await launchEnabled(w.database), false);
+    await setLaunchMode(w.database, "off", "admin-1");
+    assert.equal(await launchMode(w.database), "off");
     for (const response of [await send(w.deps, "ana@example.test"), await verify(w.deps, "ana@example.test", "123456"), await setPassword(w.deps, `fxp_launch_handoff=${"a".repeat(64)}`)]) {
       assert.equal(response.status, 503);
       assert.deepEqual(await response.json(), { error: OPENS_SOON_ANSWER, closed: true });
@@ -112,7 +115,7 @@ test("switch OFF: every API answers 503 and writes nothing; cross-origin answers
     assert.equal(w.mails.length, 0);
     assert.equal((await w.database.prepare("SELECT count(*) n FROM launch_verification_codes").first<{ n: number }>())?.n, 0);
     assert.equal((await w.database.prepare("SELECT count(*) n FROM auth_rate_limits WHERE bucket LIKE 'launch:%'").first<{ n: number }>())?.n, 0);
-    await setLaunchEnabled(w.database, true, "admin-1");
+    await setLaunchMode(w.database, "everyone", "admin-1");
     for (const path of ["send-code", "verify-code", "set-password"]) {
       const response = await (path === "send-code" ? sendCodeRoute : path === "verify-code" ? verifyCodeRoute : setPasswordRoute)(request(path, { email: "ana@example.test", code: "123456" }, { origin: "https://evil.test" }), w.deps);
       assert.equal(response.status, 403, path);
@@ -144,7 +147,7 @@ test("Step 2 answers the same for eligible (all 4 statuses), active, unknown, st
     const rows = (await w.database.prepare("SELECT * FROM launch_verification_codes").all()).results;
     for (const mail of w.mails.filter(item => item.subject === CODE_SUBJECT)) assert.ok(!JSON.stringify(rows).includes(codeIn(mail)));
     const buckets = (await w.database.prepare("SELECT bucket FROM auth_rate_limits WHERE bucket LIKE 'launch:%'").all<{ bucket: string }>()).results.map(row => row.bucket);
-    assert.ok(buckets.length > 0 && buckets.every(bucket => /^launch:(ip|cooldown|email):[a-f0-9]{64}$/.test(bucket)), "hashed buckets only");
+    assert.ok(buckets.length > 0 && buckets.every(bucket => /^launch:(ip|cooldown|email|email-day):[a-f0-9]{64}$/.test(bucket)), "hashed buckets only");
     assert.equal((await audits(w.database, "ana")).map(row => row.action).join(), "launch_code_sent");
   } finally { await w.proxy.dispose(); }
 });
@@ -154,7 +157,7 @@ test("happy path: code â†’ verify (HttpOnly Secure Lax cookie on /api/launch) â†
   try {
     // A #486 Send invites link is open for the player.
     const invite = await mintInvitation({ database: w.database, baseUrl: APP }, "di", 24);
-    assert.deepEqual(await launchCounts(w.database), { finished: 0, total: 9 });
+    assert.deepEqual(await launchCounts(w.database), { finished: 0, total: 9, pilots: 0 });
     assert.equal((await send(w.deps, "di@example.test")).status, 200);
     const code = codeIn(w.mails[0]);
     const verified = await verify(w.deps, "di@example.test", code);
@@ -185,7 +188,7 @@ test("happy path: code â†’ verify (HttpOnly Secure Lax cookie on /api/launch) â†
     assert.equal(await verifyPassword("a-new-Password-1", await storedPassword(w.database, "di")), true, "the password did not change");
     assert.ok((await w.database.prepare("SELECT revoked_at FROM invitations WHERE id = ?").bind(invite.id).first<{ revoked_at: string | null }>())?.revoked_at);
     assert.deepEqual((await audits(w.database, "di")).map(row => row.action), ["launch_code_sent", "launch_completed"]);
-    assert.deepEqual(await launchCounts(w.database), { finished: 1, total: 9 });
+    assert.deepEqual(await launchCounts(w.database), { finished: 1, total: 9, pilots: 0 });
     // The same handoff token again: refused. And an active account gets no new code.
     assert.equal((await setPassword(w.deps, cookie, "another-Password-2")).status, 400);
     w.clock.now += 61_000;
@@ -242,25 +245,29 @@ test("parallel guesses: 12 wrong guesses at once spend exactly 5 attempts, and t
   } finally { await w.proxy.dispose(); }
 });
 
-test("expiry and resend: a code expires after 24 hours; a new code revokes the older one", async () => {
+test("expiry (#503): with a fake clock a code is accepted at 14:59 and refused at 15:01 after sending; a new code revokes the older one", async () => {
   const w = await world();
   try {
+    await send(w.deps, "ana@example.test");
+    const start = w.clock.now;
+    w.clock.now = start + (14 * 60 + 59) * 1000;
+    assert.equal((await verify(w.deps, "ana@example.test", codeIn(w.mails[0]))).status, 200, "accepted at 14:59");
     await send(w.deps, "cy@example.test");
-    const first = codeIn(w.mails[0]);
-    w.clock.now += 24 * 3600_000 + 1000;
-    assert.deepEqual(await (await verify(w.deps, "cy@example.test", first)).json(), { error: EXPIRED_ANSWER, resend: true });
+    const first = codeIn(w.mails[1]), sent = w.clock.now;
+    w.clock.now = sent + (15 * 60 + 1) * 1000;
+    assert.deepEqual(await (await verify(w.deps, "cy@example.test", first)).json(), { error: EXPIRED_ANSWER, resend: true }, "refused at 15:01");
     await send(w.deps, "cy@example.test");
-    const second = codeIn(w.mails[1]);
+    const second = codeIn(w.mails[2]);
     w.clock.now += 61_000;
     await send(w.deps, "cy@example.test");
-    const third = codeIn(w.mails[2]);
+    const third = codeIn(w.mails[3]);
     if (second !== third) assert.equal((await verify(w.deps, "cy@example.test", second)).status, 400, "the older code is revoked");
     assert.equal((await verify(w.deps, "cy@example.test", third)).status, 200);
     assert.equal((await w.database.prepare("SELECT count(*) n FROM launch_verification_codes WHERE account_id = 'cy' AND revoked_at IS NULL").first<{ n: number }>())?.n, 1);
   } finally { await w.proxy.dispose(); }
 });
 
-test("rate limits: a 60-second cooldown, 5 sends per email per hour, 20 per IP per hour (429 with retry-after), the same for unknown emails", async () => {
+test("rate limits (#503): a 60-second cooldown, 3 sends per email per hour, 5 per email per day (decision 3 message), 20 per IP per hour; the same for unknown emails", async () => {
   const w = await world();
   try {
     assert.equal((await send(w.deps, "ed@example.test")).status, 200);
@@ -269,19 +276,93 @@ test("rate limits: a 60-second cooldown, 5 sends per email per hour, 20 per IP p
     assert.equal(cooled.headers.get("retry-after"), "60");
     for (const email of ["ed@example.test", "nobody-1@example.test"]) {
       if (email !== "ed@example.test") assert.equal((await send(w.deps, email)).status, 200);
-      for (let sent = 2; sent <= 5; sent++) { w.clock.now += 61_000; assert.equal((await send(w.deps, email)).status, 200, `${email} send ${sent}`); }
+      for (let sent = 2; sent <= 3; sent++) { w.clock.now += 61_000; assert.equal((await send(w.deps, email)).status, 200, `${email} send ${sent}`); }
       w.clock.now += 61_000;
-      const sixth = await send(w.deps, email);
-      assert.equal(sixth.status, 429, `${email}: the 6th in the hour`);
-      assert.match((await sixth.json() as { error: string }).error, /Try again in an hour/);
+      const fourth = await send(w.deps, email);
+      assert.equal(fourth.status, 429, `${email}: the 4th in the hour`);
+      assert.deepEqual(await fourth.json(), { error: TOO_MANY_CODES_ANSWER, retryAfter: 3600 - 3 * 61 });
     }
-    assert.equal(w.mails.filter(mail => mail.to === "ed@example.test").length, 5);
+    assert.equal(w.mails.filter(mail => mail.to === "ed@example.test").length, 3);
+    // A new hour: 2 more (5 in the day), then the 6th in 24 hours is refused even in another hour.
     w.clock.now += 3600_000;
-    assert.equal((await send(w.deps, "ed@example.test")).status, 200, "a new hour");
+    for (let sent = 4; sent <= 5; sent++) { w.clock.now += 61_000; assert.equal((await send(w.deps, "ed@example.test")).status, 200, `send ${sent} of the day`); }
+    w.clock.now += 3600_000;
+    const sixth = await send(w.deps, "ed@example.test");
+    assert.equal(sixth.status, 429, "the 6th in 24 hours");
+    assert.equal((await sixth.json() as { error: string }).error, "Too many codes. Try again tomorrow or email onboarding@futxperform.com.");
+    assert.equal(w.mails.filter(mail => mail.to === "ed@example.test").length, 5);
+    // The cooldown is kept within the daily cap too, and a new day opens again.
+    w.clock.now += 86_400_000;
+    assert.equal((await send(w.deps, "ed@example.test")).status, 200, "a new day");
+    assert.equal((await send(w.deps, "ed@example.test")).status, 429, "the cooldown");
     // 20 per IP per hour, across emails.
     for (let index = 0; index < 20; index++) assert.equal((await send(w.deps, `ip-${index}@example.test`, "192.0.2.50")).status, 200);
     assert.equal((await send(w.deps, "ip-20@example.test", "192.0.2.50")).status, 429);
     assert.equal((await send(w.deps, "ip-20@example.test", "192.0.2.51")).status, 200, "another IP");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("Pilot mode (#503): a ticked player gets a code; an unticked listed email and an unknown email get the same body and status and nothing is sent; an untick keeps a code already sent", async () => {
+  const w = await world();
+  try {
+    await setLaunchMode(w.database, "pilot", "admin-1");
+    await setLaunchPilot(w.database, "c-ana", true, "admin-1");
+    const ticked = await send(w.deps, "ana@example.test", "198.51.100.1");
+    assert.equal(ticked.status, 200);
+    assert.deepEqual(await ticked.json(), { status: true, message: SENT_ANSWER, cooldownSeconds: 60 });
+    assert.deepEqual(w.mails.map(mail => [mail.to, mail.subject]), [["ana@example.test", CODE_SUBJECT]]);
+    const answers = [];
+    for (const [index, email] of ["bo@example.test", "nobody@example.test", "st@example.test"].entries()) {
+      const response = await send(w.deps, email, `198.51.100.${10 + index}`);
+      answers.push({ status: response.status, body: await response.text() });
+    }
+    assert.equal(new Set(answers.map(answer => JSON.stringify(answer))).size, 1, "the same body and status");
+    assert.deepEqual({ status: answers[0].status, body: JSON.parse(answers[0].body) }, { status: 200, body: { status: false, opensSoon: true, message: OPENS_SOON_ANSWER } });
+    assert.equal(w.mails.length, 1, "no code for an unticked or unknown email");
+    // A ticked player matched by the contact's email, before Create accounts linked a login: answered as sent (nothing to send yet).
+    await w.run("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at) VALUES ('c-new','New','Test','new@example.test','active','admin-1','2026-12-01','2026-12-01')");
+    await setLaunchPilot(w.database, "c-new", true, "admin-1");
+    assert.equal((await (await send(w.deps, "NEW@example.test", "198.51.100.20")).json() as { status: boolean }).status, true);
+    // Decision 3: unticking does not revoke the code already sent; the next Send code is refused.
+    await setLaunchPilot(w.database, "c-ana", false, "admin-1");
+    w.clock.now += 61_000;
+    assert.deepEqual(await (await send(w.deps, "ana@example.test", "198.51.100.1")).json(), { status: false, opensSoon: true, message: OPENS_SOON_ANSWER });
+    const verified = await verify(w.deps, "ana@example.test", codeIn(w.mails[0]));
+    assert.equal(verified.status, 200);
+    assert.equal((await setPassword(w.deps, handoff(verified))).status, 200);
+    // Everyone: every eligible player can activate.
+    await setLaunchMode(w.database, "everyone", "admin-1");
+    assert.equal((await send(w.deps, "bo@example.test", "198.51.100.30")).status, 200);
+    assert.equal(w.mails.at(-1)!.to, "bo@example.test");
+    assert.equal(w.mails.at(-1)!.subject, CODE_SUBJECT);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("the audit rows (#503): a mode change and a tick name the admin and the from/to values; no change writes nothing; the activity log words them", async () => {
+  const w = await world();
+  try {
+    assert.deepEqual(await setLaunchMode(w.database, "pilot", "admin-1"), { changed: true });
+    assert.deepEqual(await setLaunchMode(w.database, "pilot", "admin-1"), { changed: false });
+    assert.deepEqual(await setLaunchPilot(w.database, "c-bo", true, "admin-1"), { picked: true, changed: true });
+    assert.deepEqual(await setLaunchPilot(w.database, "c-bo", true, "admin-1"), { picked: true, changed: false });
+    assert.equal(await launchPilotPicked(w.database, "c-bo"), true);
+    await setLaunchPilot(w.database, "c-bo", false, "admin-1");
+    await assert.rejects(setLaunchPilot(w.database, "c-missing", true, "admin-1"), /No such player/);
+    const rows = (await w.database.prepare("SELECT action, actor_user_id, metadata_json FROM audit_events WHERE action IN ('launch.mode', 'launch.pilot_on', 'launch.pilot_off') ORDER BY rowid").all<{ action: string; actor_user_id: string; metadata_json: string }>()).results;
+    assert.deepEqual(rows.map(row => ({ action: row.action, actor: row.actor_user_id, ...JSON.parse(row.metadata_json) })), [
+      { action: "launch.mode", actor: "admin-1", from: "off", to: "everyone" },
+      { action: "launch.mode", actor: "admin-1", from: "everyone", to: "pilot" },
+      { action: "launch.pilot_on", actor: "admin-1", contactId: "c-bo", from: "unticked", to: "ticked" },
+      { action: "launch.pilot_off", actor: "admin-1", contactId: "c-bo", from: "ticked", to: "unticked" },
+    ]);
+    const page = await activityPage(w.database, { page: 1, size: 50 });
+    const titles = page.entries.map(entry => entry.title);
+    assert.ok(titles.includes("Activation mode changed from Everyone to Pilot"));
+    assert.ok(page.entries.some(entry => entry.title === "Ticked for the activation pilot" && entry.contactId === "c-bo" && entry.href === "/players/c-bo"));
+    assert.ok(titles.includes("Unticked from the activation pilot"));
+    const list = await launchPilotList(w.database);
+    assert.equal(list.length, 9);
+    assert.deepEqual(list.find(row => row.contactId === "c-bo"), { contactId: "c-bo", name: "bo Test", email: "bo@example.test", status: "onboarding", picked: false, activated: false, hasAccount: true });
   } finally { await w.proxy.dispose(); }
 });
 
@@ -321,7 +402,7 @@ test("the local test hook: LAUNCH_TEST_CODE is used in a local run only", async 
   } finally { await w.proxy.dispose(); }
 });
 
-test("Forgot password for an imported invited player: switch OFF sends nothing (even with an open invite); ON sends the /launch email; others keep today's behaviour", async () => {
+test("Forgot password for an imported invited player: mode Off sends nothing (even with an open invite); Pilot only for a ticked player; Everyone sends the /launch email; others keep today's behaviour", async () => {
   const w = await world();
   try {
     const staffMail: Sent[] = [];
@@ -329,11 +410,16 @@ test("Forgot password for an imported invited player: switch OFF sends nothing (
     const auth = createAccountAuth(w.database, { APP_URL: APP, launchForgot: (id, reason) => launchForgot(deps, id, reason) }, async mail => { staffMail.push(mail); });
     const forgot = (email: string) => auth.handler(new Request(`${APP}/api/auth/request-password-reset`, { method: "POST", headers: { "content-type": "application/json", origin: APP }, body: JSON.stringify({ email }) }));
     await mintInvitation({ database: w.database, baseUrl: APP }, "ana", 24);
-    await setLaunchEnabled(w.database, false, "admin-1");
+    await setLaunchMode(w.database, "off", "admin-1");
     for (const email of ["ana@example.test", "bo@example.test"]) assert.deepEqual(await (await forgot(email)).json(), { status: true });
     assert.equal(staffMail.length + w.mails.length, 0, "no set-password or reset link while the switch is off");
     assert.equal((await w.database.prepare("SELECT count(*) n FROM auth_tokens WHERE account_id IN ('ana','bo') AND kind <> 'invite'").first<{ n: number }>())?.n, 0);
-    await setLaunchEnabled(w.database, true, "admin-1");
+    // Pilot: only a ticked player gets the /launch email.
+    await setLaunchMode(w.database, "pilot", "admin-1");
+    assert.deepEqual(await (await forgot("bo@example.test")).json(), { status: true });
+    assert.equal(w.mails.length, 0, "not ticked: nothing");
+    await setLaunchPilot(w.database, "c-bo", true, "admin-1");
+    await setLaunchMode(w.database, "everyone", "admin-1");
     assert.deepEqual(await (await forgot("bo@example.test")).json(), { status: true });
     assert.deepEqual(w.mails.map(mail => [mail.to, mail.subject]), [["bo@example.test", USE_LAUNCH_SUBJECT]]);
     assert.equal(staffMail.length, 0);
@@ -341,8 +427,8 @@ test("Forgot password for an imported invited player: switch OFF sends nothing (
     await mintInvitation({ database: w.database, baseUrl: APP }, "st", 24);
     await forgot("st@example.test");
     assert.equal(staffMail.length, 1);
-    // Send me a new link with the switch off keeps today's behaviour for imported players (the #486 fallback).
-    await setLaunchEnabled(w.database, false, "admin-1");
+    // Send me a new link with the mode Off keeps today's behaviour for imported players (the #486 fallback).
+    await setLaunchMode(w.database, "off", "admin-1");
     assert.equal(await launchForgot(deps, "ana", "new_link"), false);
   } finally { await w.proxy.dispose(); }
 });
@@ -366,29 +452,64 @@ test("logs never carry a code, an email, a token or an IP", async () => {
   } finally { console.error = original; await w.proxy.dispose(); }
 });
 
-test("the admin switch route: admins read and flip it (audited, counted); staff get 403, signed out 401, cross-origin 403", async () => {
+test("the admin mode route (#503): admins read and set { mode } (audited from/to, counted); staff 403, signed out 401, cross-origin 403, a bad mode 400; the pilot routes too", async () => {
   const { importWorld, withBindings, routeRequest, cookieFor } = await import("./player-import-fixtures");
   const { GET, POST } = await import("../src/app/api/players/import/launch/route");
+  const pilots = await import("../src/app/api/players/import/launch/pilots/route");
+  const pilot = await import("../src/app/api/players/[id]/pilot/route");
   const { proxy, database, files } = await importWorld();
   try {
     const admin = await cookieFor(database, "admin-1"), staff = await cookieFor(database, "staff-1");
+    await database.prepare("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at) VALUES ('c-pi','Pia','Pilot','pia@example.test','active','admin-1','2026-12-01','2026-12-01')").run();
+    const tick = (picked: unknown, cookie: string, id = "c-pi", origin?: string) => pilot.PUT(routeRequest(`/api/players/${id}/pilot`, { picked }, cookie, "PUT", origin), { params: Promise.resolve({ id }) });
     await withBindings(database, files, async () => {
-      assert.deepEqual(await (await GET(routeRequest("/api/players/import/launch", null, admin, "GET"))).json(), { enabled: false, finished: 0, total: 0 });
+      assert.deepEqual(await (await GET(routeRequest("/api/players/import/launch", null, admin, "GET"))).json(), { mode: "off", finished: 0, total: 0, pilots: 0 });
       assert.equal((await GET(routeRequest("/api/players/import/launch", null, "", "GET"))).status, 401);
-      assert.equal((await POST(routeRequest("/api/players/import/launch", { enabled: true }, staff))).status, 403);
-      assert.equal((await POST(routeRequest("/api/players/import/launch", { enabled: true }, admin, "POST", "https://evil.test"))).status, 403);
-      assert.equal((await POST(routeRequest("/api/players/import/launch", { enabled: "yes" }, admin))).status, 400);
-      assert.equal(await launchEnabled(database), false);
-      assert.deepEqual(await (await POST(routeRequest("/api/players/import/launch", { enabled: true }, admin))).json(), { enabled: true, finished: 0, total: 0 });
-      assert.equal(await launchEnabled(database), true);
-      assert.deepEqual(await (await POST(routeRequest("/api/players/import/launch", { enabled: false }, admin))).json(), { enabled: false, finished: 0, total: 0 });
+      assert.equal((await POST(routeRequest("/api/players/import/launch", { mode: "everyone" }, staff))).status, 403);
+      assert.equal((await POST(routeRequest("/api/players/import/launch", { mode: "everyone" }, admin, "POST", "https://evil.test"))).status, 403);
+      assert.equal((await POST(routeRequest("/api/players/import/launch", { mode: "on" }, admin))).status, 400);
+      assert.equal((await POST(routeRequest("/api/players/import/launch", { enabled: true }, admin))).status, 400, "the old body is refused");
+      assert.equal(await launchMode(database), "off");
+      assert.deepEqual(await (await POST(routeRequest("/api/players/import/launch", { mode: "pilot" }, admin))).json(), { mode: "pilot", finished: 0, total: 0, pilots: 0 });
+      assert.equal(await launchMode(database), "pilot");
+      // The pilot tick: admins only, same origin, a boolean, an existing player.
+      assert.equal((await tick(true, staff)).status, 403);
+      assert.equal((await tick(true, "")).status, 401);
+      assert.equal((await tick(true, admin, "c-pi", "https://evil.test")).status, 403);
+      assert.equal((await tick("yes", admin)).status, 400);
+      assert.equal((await tick(true, admin, "c-none")).status, 404);
+      assert.deepEqual(await (await tick(true, admin)).json(), { picked: true });
+      assert.equal((await pilots.GET(routeRequest("/api/players/import/launch/pilots", null, staff, "GET"))).status, 403);
+      const list = await (await pilots.GET(routeRequest("/api/players/import/launch/pilots", null, admin, "GET"))).json() as { players: { contactId: string; picked: boolean }[] };
+      assert.deepEqual(list.players.filter(row => row.picked).map(row => row.contactId), ["c-pi"]);
+      assert.deepEqual(await (await POST(routeRequest("/api/players/import/launch", { mode: "everyone" }, admin))).json(), { mode: "everyone", finished: 0, total: 0, pilots: 1 });
+      assert.deepEqual(await (await tick(false, admin)).json(), { picked: false });
+      assert.deepEqual(await (await POST(routeRequest("/api/players/import/launch", { mode: "off" }, admin))).json(), { mode: "off", finished: 0, total: 0, pilots: 0 });
     });
-    const actions = (await database.prepare("SELECT action, actor_user_id FROM audit_events WHERE action LIKE 'launch.%' ORDER BY rowid").all<{ action: string; actor_user_id: string }>()).results;
-    assert.deepEqual(actions.map(row => `${row.action}:${row.actor_user_id}`), ["launch.on:admin-1", "launch.off:admin-1"]);
+    const actions = (await database.prepare("SELECT action, actor_user_id, metadata_json FROM audit_events WHERE action LIKE 'launch.%' ORDER BY rowid").all<{ action: string; actor_user_id: string; metadata_json: string }>()).results;
+    assert.deepEqual(actions.map(row => `${row.action}:${row.actor_user_id}:${row.metadata_json}`), [
+      'launch.mode:admin-1:{"from":"off","to":"pilot"}',
+      'launch.pilot_on:admin-1:{"contactId":"c-pi","from":"unticked","to":"ticked"}',
+      'launch.mode:admin-1:{"from":"pilot","to":"everyone"}',
+      'launch.pilot_off:admin-1:{"contactId":"c-pi","from":"ticked","to":"unticked"}',
+      'launch.mode:admin-1:{"from":"everyone","to":"off"}',
+    ]);
   } finally { await proxy.dispose(); }
 });
 
-test("the launch API routes refuse while the switch is off (through the Worker bindings)", async () => {
+test("migration 0104: launch_enabled 'on' becomes launch_mode 'everyone' and the old key is gone", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { proxy, database } = await openPortalDb();
+  try {
+    const sql = readFileSync(new URL("../migrations/0104_launch_pilots.sql", import.meta.url), "utf8").replace(/CREATE TABLE launch_pilots \([^;]*\);/, "");
+    await database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES ('launch_enabled', 'on', '2026-12-09', 'admin-1')").run();
+    for (const statement of sql.split(";").map(part => part.replace(/--.*$/gm, "").trim()).filter(Boolean)) await database.prepare(statement).run();
+    assert.equal(await launchMode(database), "everyone");
+    assert.equal(await database.prepare("SELECT 1 FROM portal_settings WHERE key = 'launch_enabled'").first(), null);
+  } finally { await proxy.dispose(); }
+});
+
+test("the launch API routes refuse while the mode is Off (through the Worker bindings)", async () => {
   const { importWorld, withBindings } = await import("./player-import-fixtures");
   const routes = await Promise.all([import("../src/app/api/launch/send-code/route"), import("../src/app/api/launch/verify-code/route"), import("../src/app/api/launch/set-password/route")]);
   const { proxy, database, files } = await importWorld();

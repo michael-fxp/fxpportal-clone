@@ -4,7 +4,8 @@
  * (MAIL_CAPTURE=text) accepts them and no person receives anything:
  *   delivered+launch-active@resend.dev, +launch-paused, +launch-completed (live Home, #487), +launch-onboarding: password-less `invited` logins, ready for /launch;
  *   delivered+launch-done@resend.dev: an imported player who already set a password (gets the "already have an account" email).
- * The launch switch is left off. Safe to run again: it puts every seeded player back to the not-launched state.
+ * The launch mode is left Off and no player is ticked for the Pilot (issue #503). Safe to run again: it puts every seeded player back to the not-launched state.
+ * To age codes or end rate-limit windows without a real wait, see `verify:launch-age`.
  *
  *   VERIFY_PASSWORD=... pnpm --filter @fxp/portal verify:launch-seed
  */
@@ -43,9 +44,10 @@ const sql = [
   `INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password) VALUES ('qa-launch-admin','QA Launch Admin','qa-launch-admin@example.test','admin','active',1,0,0) ON CONFLICT(id) DO UPDATE SET role='admin',status='active';`,
   setPasswordSql("qa-launch-admin", hash),
   `INSERT OR IGNORE INTO player_seed (id, apply_id, applied_by, applied_at) VALUES (1, 'qa-seed', 'qa-launch-admin', ${quote(at)});`,
-  "DELETE FROM portal_settings WHERE key = 'launch_enabled';",
+  "DELETE FROM portal_settings WHERE key IN ('launch_enabled', 'launch_mode');",
+  `DELETE FROM launch_pilots WHERE contact_id IN (${PLAYERS.map(entry => quote(`c-${entry.id}`)).join(",")});`,
   "DELETE FROM auth_rate_limits WHERE bucket LIKE 'launch:%';",
   ...PLAYERS.map(player),
 ].join("\n");
 execFileSync(resolve("node_modules/.bin/wrangler"), ["d1", "execute", "portal-db-local", "--local", "--command", sql], { stdio: ["ignore", "ignore", "inherit"] });
-console.log(`Seeded qa-launch-admin and ${PLAYERS.length} made-up imported players (Resend test inbox labels) in the local D1. The launch switch is off.`);
+console.log(`Seeded qa-launch-admin and ${PLAYERS.length} made-up imported players (Resend test inbox labels) in the local D1. The launch mode is Off and nobody is ticked for the Pilot.`);
