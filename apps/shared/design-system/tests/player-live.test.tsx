@@ -57,6 +57,15 @@ test("#489 Opportunities: the optional note sits under the detail line, open and
   assert.match(theme, /\.ds-player-shell--live\[data-theme\] \.ds-opportunity-card__note\{font-size:13px;line-height:1\.4;color:var\(--ink\)\}/);
 });
 
+test("#482 Opportunities: labelled facts (Perks, Requirements) sit under the chips when open; closed or none, no list", () => {
+  const facts = [{ label: "Perks", text: "Housing and car" }, { label: "Requirements", text: "Video and CV" }];
+  const open = renderToStaticMarkup(h(OpportunityCard, { title: "Sweden", detail: "Striker", chips: ["Any passport"], facts }));
+  assert.match(open, /<\/ul><dl class="ds-opportunity-card__facts"><div class="ds-opportunity-card__fact"><dt>Perks<\/dt><dd>Housing and car<\/dd><\/div><div class="ds-opportunity-card__fact"><dt>Requirements<\/dt><dd>Video and CV<\/dd><\/div><\/dl>/);
+  assert.ok(!renderToStaticMarkup(h(OpportunityCard, { title: "Poland", facts, open: false, onView: () => {} })).includes("ds-opportunity-card__facts"));
+  assert.ok(!renderToStaticMarkup(h(OpportunityCard, { title: "Spain" })).includes("ds-opportunity-card__facts"));
+  assert.match(theme, /\.ds-player-shell--live\[data-theme\] \.ds-opportunity-card__fact dd\{font-size:13px;line-height:1\.4\}/);
+});
+
 test("11 Profile: the highlights preview has a brushed play button (a link to the video) or a quiet mark with the waiting line; a file still plays in place", () => {
   assert.match(renderToStaticMarkup(h(ClubHighlight, { variant: "preview", href: "https://youtu.be/a", emptyText: "x" })), /<section class="ds-club-highlight ds-club-highlight--preview" aria-label="Highlights"><a class="ds-club-highlight__play" href="https:\/\/youtu.be\/a" target="_blank" rel="noopener noreferrer"><svg[\s\S]*<span class="sr-only">Watch highlights<\/span><\/a><h3 class="ds-club-highlight__title">/);
   assert.match(renderToStaticMarkup(h(ClubHighlight, { variant: "preview", emptyText: "Not ready" })), /<span class="ds-club-highlight__play" data-empty="" aria-hidden="true">[\s\S]*<p class="ds-club-highlight__empty">Not ready<\/p>/);

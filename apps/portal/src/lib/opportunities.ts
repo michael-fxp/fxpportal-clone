@@ -11,7 +11,8 @@ import { CONTACT_TEAM_LABEL } from "./shortlist";
 /**
  * The Opportunities log (issue #179): what FXP players were offered recently, entered by an admin. Pure: shared by the admin page, the API, the unpaid Home and the tests.
  * A row has no club name. Issue #489: it may hold an optional salary text, which only a live player's card shows (`liveOpportunityCard`); the unpaid Home's card
- * (`opportunityCard`), the alert emails and the partner views never carry it.
+ * (`opportunityCard`), the alert emails and the partner views never carry it. Issue #482: optional Perks and Requirements texts, also shown only on a live player's card,
+ * and the staff-only source bank row (`bank_id`), which never leaves the staff API.
  */
 export const OPPORTUNITY_KINDS = [{ value: "trial", label: "Trial" }, { value: "signing", label: "Direct signing" }] as const;
 export type OpportunityKind = typeof OPPORTUNITY_KINDS[number]["value"];
@@ -100,6 +101,10 @@ export const looksLikeClub = (text: string) => CLUB_WORDS.test(text);
 const optionalText = (what: string) => z.string().trim().max(OPPORTUNITY_TEXT_MAX, `Keep the ${what} to ${OPPORTUNITY_TEXT_MAX} characters.`).nullish().transform(value => value || null);
 /** Issue #489: the longest salary text. The column's CHECK holds the same limit (migration 0101). */
 export const OPPORTUNITY_SALARY_MAX = 40;
+/** Issue #482: the longest Perks and Requirements texts (the bank's caps; the columns' CHECKs hold the same limits, migration 0103). */
+export const OPPORTUNITY_PERKS_MAX = 120;
+export const OPPORTUNITY_REQUIREMENTS_MAX = 200;
+const longText = (what: string, max: number) => z.string().trim().max(max, `Keep the ${what} to ${max} characters.`).nullish().transform(value => value || null);
 /** Issue #489: the 409 when staff change the salary of a row that has a request. */
 export const SALARY_LOCKED = "The salary cannot be changed after a request.";
 /** Issue #489: the form's help under Salary. */
@@ -131,15 +136,38 @@ export const opportunitySchema = z.strictObject({
   timing: optionalText("timing"),
   /** Issue #489: optional; trimmed, blank is null, at most 40 characters. Locked once the row has a request (the PATCH refuses a change). */
   salary: z.string().trim().max(OPPORTUNITY_SALARY_MAX, `Keep the salary to ${OPPORTUNITY_SALARY_MAX} characters.`).nullish().transform(value => value || null),
+  /** Issue #482: optional; trimmed, blank is null. Shown only on a live player's card. */
+  perks: longText("perks", OPPORTUNITY_PERKS_MAX),
+  requirements: longText("requirements", OPPORTUNITY_REQUIREMENTS_MAX),
 }).refine(value => value.ageMin === null || value.ageMax === null || value.ageMin <= value.ageMax, { message: "The minimum age must not be above the maximum age.", path: ["ageMax"] });
 export type OpportunityInput = z.infer<typeof opportunitySchema>;
+
+/**
+ * The staff form's draft: every field as the inputs hold it (text). Shared by the Opportunities log, the partner Publish and, issue #482, the Opportunity Bank's
+ * "Publish to players" (`components/opportunity-form.tsx`). `opportunityBody` turns it into the schema's body.
+ */
+export type OpportunityDraft = {
+  country: string; levelTier: string; positions: string[]; kind: string; opportunityOn: string; passport: string; division: string; ageMin: string; ageMax: string; timing: string;
+  salary: string; perks: string; requirements: string;
+};
+export const blankOpportunityDraft = (): OpportunityDraft => ({
+  country: "", levelTier: "", positions: [], kind: "trial", opportunityOn: "", passport: "any", division: "", ageMin: "", ageMax: "", timing: "", salary: "", perks: "", requirements: "",
+});
+export const opportunityBody = (draft: OpportunityDraft) => ({
+  ...draft, ageMin: draft.ageMin.trim() || null, ageMax: draft.ageMax.trim() || null, division: draft.division.trim() || null, timing: draft.timing.trim() || null,
+  salary: draft.salary.trim() || null, perks: draft.perks.trim() || null, requirements: draft.requirements.trim() || null,
+});
 
 /* ---------- Issue #231: live opportunities for live players (Premium Directions screen 10) ---------- */
 
 export type OpportunityStatus = "open" | "closed";
-/** A log row with the live fields (migration 0065). `positions` is never empty: an older row has its single position. Issue #489: `salary` (migration 0101). */
+/**
+ * A log row with the live fields (migration 0065). `positions` is never empty: an older row has its single position. Issue #489: `salary` (migration 0101).
+ * Issue #482: `perks` and `requirements` (migration 0103).
+ */
 export type LiveOpportunity = Opportunity & {
   status: OpportunityStatus; division: string | null; positions: string[]; ageMin: number | null; ageMax: number | null; timing: string | null; salary: string | null;
+  perks: string | null; requirements: string | null;
 };
 /** The positions of a stored row: the JSON list when it holds known codes, else the old single position. */
 export function storedPositions(json: string | null | undefined, position: string): string[] {
@@ -230,9 +258,12 @@ export const lockActionLabel = (lock: { reason: keyof typeof LOCK_ACTION; href: 
 export const MISMATCH_NOTICE = "Only request roles you meet. Repeated mismatches pause your requests.";
 export const pausedLine = (reason: string | null) => `Your requests are paused${reason ? `: ${reason.replace(/\.$/, "")}` : ""}. Contact the FXP team to talk it through.`;
 
-/** What a player's live card shows (decision 7). Never a club name: the row has none. Issue #489: the salary text when staff set one, else null. */
+/**
+ * What a player's live card shows (decision 7). Never a club name: the row has none. Issue #489: the salary text when staff set one, else null.
+ * Issue #482: `facts`, the labelled Perks and Requirements lines when staff set them (never pay: the row has none).
+ */
 export type LiveOpportunityCard = {
-  id: string; title: string; detail: string; salary: string | null; chips: string[]; fits: boolean; strong: boolean;
+  id: string; title: string; detail: string; salary: string | null; chips: string[]; facts: { label: string; text: string }[]; fits: boolean; strong: boolean;
   /** The player's request status for this row, or null. */ request: RequestStatus | null;
 };
 export function liveOpportunityCard(row: LiveOpportunity, player: FitPlayer, regions: readonly string[], mapping: RegionMapping, request: RequestStatus | null): LiveOpportunityCard {
@@ -240,6 +271,15 @@ export function liveOpportunityCard(row: LiveOpportunity, player: FitPlayer, reg
     id: row.id, title: [countryName(row.country), row.division].filter(Boolean).join(" · "),
     detail: [positionsText(row.positions), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "), salary: row.salary ?? null,
     chips: [ageChip(row.ageMin, row.ageMax), PASSPORT_CHIP[row.passport], row.levelTier].filter((chip): chip is string => !!chip),
+    facts: opportunityFacts(row),
     fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), request,
   };
+}
+
+/** Issue #482: the live card's labelled lines, Perks then Requirements, each only when set. */
+export function opportunityFacts(row: Pick<LiveOpportunity, "perks" | "requirements">): { label: string; text: string }[] {
+  const facts: { label: string; text: string }[] = [];
+  if (row.perks) facts.push({ label: "Perks", text: row.perks });
+  if (row.requirements) facts.push({ label: "Requirements", text: row.requirements });
+  return facts;
 }

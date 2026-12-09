@@ -1,5 +1,5 @@
 import { SALARY_LOCKED, opportunitySchema, storedPositions } from "@/lib/opportunities";
-import type { LiveOpportunity, Opportunity, OpportunityKind, PassportRequirement } from "@/lib/opportunities";
+import type { LiveOpportunity, Opportunity, OpportunityInput, OpportunityKind, OpportunityStatus, PassportRequirement } from "@/lib/opportunities";
 import { resultSchema } from "@/lib/results";
 import type { Result, ResultOutcome } from "@/lib/results";
 import type { LevelTier } from "@/lib/registration";
@@ -40,16 +40,32 @@ type OpportunityRecord = {
   id: string; country: string; level_tier: string; position: string; kind: string; opportunity_on: string; passport: string; archived_at: string | null;
   status: string; division: string | null; positions_json: string | null; age_min: number | null; age_max: number | null; timing: string | null;
   /** Issue #489 (migration 0101). Not selected for the unpaid Home (`recentOpportunities`), so undefined there. */ salary?: string | null;
+  /** Issue #482 (migration 0103). Not selected for the unpaid Home either. */ perks?: string | null; requirements?: string | null;
 };
 const toOpportunity = (row: OpportunityRecord): LiveOpportunity => ({
   id: row.id, country: row.country, levelTier: row.level_tier, position: row.position, kind: row.kind as OpportunityKind, opportunityOn: row.opportunity_on,
   passport: row.passport as PassportRequirement, archived: row.archived_at !== null,
   status: row.status === "open" ? "open" : "closed", division: row.division, positions: storedPositions(row.positions_json, row.position),
   ageMin: row.age_min, ageMax: row.age_max, timing: row.timing, salary: row.salary ?? null,
+  perks: row.perks ?? null, requirements: row.requirements ?? null,
 });
 /** Issue #489: the unpaid Home's columns leave the salary out, so it never leaves the database on that path; the admin list and the live rows add it. */
 const RECENT_COLUMNS = "id, country, level_tier, position, kind, opportunity_on, passport, archived_at, status, division, positions_json, age_min, age_max, timing";
-const OPPORTUNITY_COLUMNS = `${RECENT_COLUMNS}, salary`;
+const OPPORTUNITY_COLUMNS = `${RECENT_COLUMNS}, salary, perks, requirements`;
+
+/**
+ * The one INSERT of an Opportunities log row: the manual Add (closed), a partner's Publish (open) and, issue #482, a bank row's "Publish to players" (`bankId`, open by
+ * default). `onlyIf` is a condition the row is inserted under, in the same statement (so two clicks make one row). The caller sends the new-opportunity alert
+ * (`onOpened`) when the row is open, so every path alerts the same players.
+ */
+export function insertOpportunity(database: D1Database, input: OpportunityInput, row: {
+  id: string; at: string; actorId: string; status: OpportunityStatus; bankId?: string | null; onlyIf?: { sql: string; binds: unknown[] };
+}): D1PreparedStatement {
+  return database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, archived_at, created_at, created_by, updated_at, updated_by,
+    status, division, positions_json, age_min, age_max, timing, salary, perks, requirements, bank_id) SELECT ?,?,?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${row.onlyIf?.sql ?? "1"}`)
+    .bind(row.id, input.country, input.levelTier, input.positions[0], input.kind, input.opportunityOn, input.passport, row.at, row.actorId, row.at, row.actorId, row.status,
+      input.division, JSON.stringify(input.positions), input.ageMin, input.ageMax, input.timing, input.salary, input.perks, input.requirements, row.bankId ?? null, ...(row.onlyIf?.binds ?? []));
+}
 /** Every row, newest first (the admin page). */
 export async function listOpportunities(database: D1Database): Promise<LiveOpportunity[]> {
   const { results } = await database.prepare(`SELECT ${OPPORTUNITY_COLUMNS} FROM opportunities ORDER BY opportunity_on DESC, created_at DESC`).all<OpportunityRecord>();
@@ -76,10 +92,7 @@ export async function opportunitiesRoute(request: Request, deps: JourneyDeps, us
     if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
     const input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString(), id = (deps.newId ?? (() => crypto.randomUUID()))();
     // Issue #231: a new row starts closed; the admin opens it when it is live.
-    await deps.database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, archived_at, created_at, created_by, updated_at, updated_by,
-      status, division, positions_json, age_min, age_max, timing, salary) VALUES (?,?,?,?,?,?,?,NULL,?,?,?,?,'closed',?,?,?,?,?,?)`)
-      .bind(id, input.country, input.levelTier, input.positions[0], input.kind, input.opportunityOn, input.passport, at, user!.id, at, user!.id,
-        input.division, JSON.stringify(input.positions), input.ageMin, input.ageMax, input.timing, input.salary).run();
+    await insertOpportunity(deps.database, input, { id, at, actorId: user!.id, status: "closed" }).run();
     return json({ ok: true, id }, 201);
   } catch { log("opportunities_route_failed"); return json({ error: "The Opportunities log could not be saved. Try again." }, 500); }
 }
@@ -108,10 +121,10 @@ export async function opportunityRoute(request: Request, deps: JourneyDeps, user
       if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
       const input = parsed.data;
       result = await deps.database.prepare(`UPDATE opportunities SET country = ?, level_tier = ?, position = ?, kind = ?, opportunity_on = ?, passport = ?, division = ?, positions_json = ?,
-        age_min = ?, age_max = ?, timing = ?, salary = ?, updated_at = ?, updated_by = ?
+        age_min = ?, age_max = ?, timing = ?, salary = ?, perks = ?, requirements = ?, updated_at = ?, updated_by = ?
         WHERE id = ? AND (salary IS ? OR NOT EXISTS (SELECT 1 FROM opportunity_requests WHERE opportunity_id = opportunities.id))`)
         .bind(input.country, input.levelTier, input.positions[0], input.kind, input.opportunityOn, input.passport, input.division, JSON.stringify(input.positions),
-          input.ageMin, input.ageMax, input.timing, input.salary, at, user!.id, id, input.salary).run();
+          input.ageMin, input.ageMax, input.timing, input.salary, input.perks, input.requirements, at, user!.id, id, input.salary).run();
       if (result.meta.changes !== 1 && await deps.database.prepare("SELECT 1 FROM opportunities WHERE id = ?").bind(id).first()) return json({ error: SALARY_LOCKED }, 409);
     }
     return result.meta.changes === 1 ? json({ ok: true }) : json({ error: "Opportunity not found." }, 404);

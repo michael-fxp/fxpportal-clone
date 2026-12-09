@@ -15,6 +15,7 @@ const ALLOWED: Record<string, string> = {
   "src/server/opportunity-bank.ts": "the only reader of the table, behind gate(opportunities.manage)",
   "src/app/api/opportunity-bank/route.ts": "GET and POST, gated in the server module",
   "src/app/api/opportunity-bank/[id]/route.ts": "PATCH, gated in the server module",
+  "src/app/api/opportunity-bank/[id]/publish/route.ts": "issue #482: POST Publish to players, gated in the server module; it writes an opportunities row without pay",
   "src/app/(app)/opportunity-bank/page.tsx": "the staff page, behind the layout's can(opportunities.manage)",
   "src/components/opportunity-bank-page.tsx": "the staff page's table and form",
   "src/lib/nav.ts": "the sidebar item and breadcrumb, shown only with opportunities.manage",
@@ -45,6 +46,6 @@ test("no player, parent, partner or Home code reads the bank", () => {
 
 test("every bank route and page gates on opportunities.manage", () => {
   const server = readFileSync(join(ROOT, "src/server/opportunity-bank.ts"), "utf8");
-  assert.equal((server.match(/gate\(request, user, "opportunities\.manage"\)/g) ?? []).length, 2, "both route handlers call gate first");
+  assert.equal((server.match(/gate\(request, user, "opportunities\.manage"\)/g) ?? []).length, 3, "every route handler (list, row, publish) calls gate first");
   assert.match(readFileSync(join(ROOT, "src/app/(app)/opportunity-bank/layout.tsx"), "utf8"), /can\(current\.user, "opportunities\.manage"\)/);
 });

@@ -105,7 +105,7 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits", preview }: 
   const offered = (
     <OpportunityList label={tab === "fits" ? "Fits me" : "All"} empty={EMPTY[tab === "requested" ? "fits" : tab]}>
       {cards.map((card, index) => (
-        <OpportunityCard key={card.id} title={card.title} detail={card.detail} note={card.salary ? salaryLine(card.salary) : undefined} chips={card.chips} open={isOpen(card.id, index)} onView={() => setOpenId(card.id)}
+        <OpportunityCard key={card.id} title={card.title} detail={card.detail} note={card.salary ? salaryLine(card.salary) : undefined} chips={card.chips} facts={card.facts} open={isOpen(card.id, index)} onView={() => setOpenId(card.id)}
           highlight={card.strong} badge={card.strong ? <OpportunityBadge tone="positive">Strong fit</OpportunityBadge> : undefined}>
           <RequestAction card={card} paused={data.pause.paused || data.lock.locked} preview={!!preview} />
         </OpportunityCard>

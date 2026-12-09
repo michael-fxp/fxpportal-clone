@@ -3,6 +3,8 @@ import { phoneCountries } from "@fxp/design-system/phone";
 import { POSITIONS } from "./field-lists";
 import { REGIONS } from "./regions";
 import type { Region } from "./regions";
+import { OPPORTUNITY_POSITIONS_MAX, blankOpportunityDraft } from "./opportunities";
+import type { OpportunityDraft, OpportunityStatus, PassportRequirement } from "./opportunities";
 
 /**
  * Issue #462: the Opportunity Bank. Recruitment's research on clubs that look for players (country, league, positions, passport rules, pay, perks, requirements, timing),
@@ -24,10 +26,16 @@ export const passportGroupLabel = (value: string) => BANK_PASSPORT_GROUPS.find(g
 /** The length caps (decision 4); the migration's CHECKs use the same numbers. */
 export const BANK_CAPS = { league: 60, passportRule: 120, pay: 80, perks: 120, requirements: 200, timing: 80 } as const;
 
+/**
+ * Issue #482: the Opportunities log row a bank row was last published to (`opportunities.bank_id`), or null. `live`: open and not archived, which blocks a second publish
+ * (decision 11) and makes the archive dialog warn (decision 12).
+ */
+export type BankPublished = { opportunityId: string; status: OpportunityStatus; archived: boolean; live: boolean };
 /** One bank row as the page shows it. `positions` empty means Any position. `region` is derived from the country (never stored). */
 export type BankRow = {
   id: string; country: string; region: Region | null; league: string; positions: string[]; passportRule: string; passportGroup: BankPassportGroup; pay: string;
   perks: string | null; requirements: string | null; timing: string | null; archived: boolean;
+  /** Issue #482. Optional so the seed rows and older callers need not set it; the page reads null as not published. */ published?: BankPublished | null;
 };
 
 export const regionLabel = (region: Region | null) => REGIONS.find(item => item.value === region)?.label ?? "No region";
@@ -96,12 +104,41 @@ export const BANK_SORTS = {
 /** The country's name as the Dropdown lists it ("Czech Republic" for CZ). */
 export const countryLabel = (code: string) => phoneCountries.find(country => country.iso.toUpperCase() === code.toUpperCase())?.name ?? code;
 
+/* ---------- Issue #482: Publish to players ---------- */
+
+/** Decision 9: EU required is EU only; every other group (open to non-EU, locals only, Asian/OFC slot, not stated) is Any passport. Staff can change it in the form. */
+export const bankPassport = (group: BankPassportGroup): PassportRequirement => (group === "eu_required" ? "eu" : "any");
+/**
+ * The Opportunities log form's draft for "Publish to players": country, league as the division, the first 4 positions (owner decision 5 of 8 Dec 2026: the cap of 4 stays;
+ * an Any position row opens with none ticked, so staff pick), the passport (decision 9), timing, perks and requirements, dated today. Level tier, age range, trial or signing
+ * and salary are left for staff. Pay is never copied (decision 2): the draft has no field for it.
+ */
+export function draftFromBank(row: BankRow, today: string): OpportunityDraft {
+  return {
+    ...blankOpportunityDraft(), kind: "", country: row.country, division: row.league, positions: row.positions.slice(0, OPPORTUNITY_POSITIONS_MAX), passport: bankPassport(row.passportGroup),
+    timing: row.timing ?? "", perks: row.perks ?? "", requirements: row.requirements ?? "", opportunityOn: today,
+  };
+}
+/** The publish form's line about the positions: how many the bank lists and how many are ticked. */
+export function bankPositionsNote(row: BankRow): string {
+  if (!row.positions.length) return `The bank lists any position. Tick up to ${OPPORTUNITY_POSITIONS_MAX} positions before you publish.`;
+  if (row.positions.length > OPPORTUNITY_POSITIONS_MAX) return `The bank lists ${row.positions.length} positions (${row.positions.join(", ")}). The first ${OPPORTUNITY_POSITIONS_MAX} are ticked: change them if needed.`;
+  return "";
+}
+/** The 409s of the publish API. */
+export const BANK_ALREADY_PUBLISHED = "This row is already published and open. Close or archive that opportunity to publish it again.";
+export const BANK_ARCHIVED = "Restore this row before you publish it.";
+/** Decision 12: the archive dialog's warning when the published opportunity is still open. */
+export const BANK_ARCHIVE_WARNING = "The opportunity published from this row stays open for players. Archiving the bank row does not close it or change its requests. Close it on the Opportunities log if it should stop.";
+/** "Published · Open", "Published · Closed", "Published · Archived". */
+export const bankPublishedLabel = (published: BankPublished) => `Published · ${published.archived ? "Archived" : published.status === "open" ? "Open" : "Closed"}`;
+
 /* ---------- The seed: the Opportunity Bank export to rows (decision 6), used once by the generator and by the tests ---------- */
 
 /** One row of the export's single sheet, as SheetJS reads it (blank cells null). The Region column is dropped: the region is derived. */
 export type SheetRecord = Record<string, string | number | null>;
 /** A seed row: what migration 0097 inserts. */
-export type BankSeedRow = Omit<BankRow, "region" | "archived">;
+export type BankSeedRow = Omit<BankRow, "region" | "archived" | "published">;
 
 /** The export's names that differ from the portal's country list. */
 export const SHEET_COUNTRY_ALIASES: Readonly<Record<string, string>> = { USA: "US", Czechia: "CZ", "Hong Kong": "HK", Macau: "MO" };
