@@ -39,7 +39,7 @@ test("the pure live rule: old flow complete, or migrated; a new-flow player is n
   assert.equal(oldFlowLive(newFlowSteps, MIGRATED_AT), false, "new flow: profile_live_at only");
   assert.equal(oldFlowLive(undefined, MIGRATED_AT), true, "the flag is D1's own fact; a failed step read does not hide it");
   assert.equal(oldFlowLive(undefined, null), false);
-  assert.deepEqual([...MIGRATED_LIVE_STATUSES], ["active", "completed", "paused"], "owner decision 8 Dec 2026");
+  assert.deepEqual([...MIGRATED_LIVE_STATUSES], ["active", "completed", "paused", "onboarding"], "owner decision 8 Dec 2026, widened to Onboarding by issue #502");
   assert.equal(migratedLiveLine(MIGRATED_AT, "Asia/Manila"), "Migrated live player since 1 Dec 2026");
   assert.equal(migratedLiveLine("not a date", "Asia/Manila"), "Migrated live player");
   // The imported player's step list: payment done (no registration), CV and video open, so ?step=cv and ?step=video still have something to open.
@@ -98,7 +98,7 @@ test("a migrated player is live for Home, the nav, Market, Opportunities and the
   const { proxy, database } = await migratedWorld();
   try {
     assert.equal(await playerIsLive(database, "p-mig", importedSteps()), true, "the one check every live caller uses");
-    assert.equal(await playerIsLive(database, "p-onb", importedSteps()), false, "Onboarding: the step list (payment done), CV and video open");
+    assert.equal(await playerIsLive(database, "p-onb", importedSteps()), false, "no migrated flag (not added by the import rule): the step list, CV and video open");
     assert.equal(await playerIsLive(database, "p-mig", newFlowSteps), false, "a new-flow step list is decided by profile_live_at only");
     assert.deepEqual(await readLiveState(database, "p-mig"), { newFlow: false, liveAt: null, fullyPaid: true, migratedLiveAt: MIGRATED_AT });
 
@@ -138,19 +138,19 @@ test.before(() => { globalThis.fetch = ((input: unknown, init?: RequestInit) => 
 test.after(() => { globalThis.fetch = realFetch; });
 const flagOf = async (database: D1Database) => Object.fromEntries((await database.prepare("SELECT contact_id, migrated_live_at FROM player_contacts ORDER BY contact_id").all<{ contact_id: string; migrated_live_at: string | null }>()).results.map(row => [row.contact_id, row.migrated_live_at !== null]));
 
-test("imports set the flag on contacts they add with Active, Completed or Paused (no new-flow registration); a refresh or a later status change keeps it", async () => {
+test("imports set the flag on contacts they add with any status (Onboarding since #502; no new-flow registration); a refresh or a later status change keeps it", async () => {
   const { proxy, database } = await importWorld();
   try {
     ghl = fakeGhl([person("c-a", "Ann", "Act", { tags: ACTIVE }), person("c-c", "Cal", "Comp", { tags: COMPLETED }), person("c-p", "Pia", "Pause", { tags: ACTIVE, ps: "Pause" }), person("c-o", "Oli", "Onb", { tags: ONBOARDING })]);
     const report = await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-a", status: "active" }, { contactId: "c-c", status: "completed" }, { contactId: "c-p", status: "paused" }, { contactId: "c-o", status: "onboarding" }], refreshIds: [] });
     assert.equal(report.added, 4);
-    assert.deepEqual(await flagOf(database), { "c-a": true, "c-c": true, "c-o": false, "c-p": true });
+    assert.deepEqual(await flagOf(database), { "c-a": true, "c-c": true, "c-o": true, "c-p": true }, "issue #502: Onboarding too");
     const before = await database.prepare("SELECT migrated_live_at FROM player_contacts WHERE contact_id = 'c-a'").first<{ migrated_live_at: string }>();
     await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: false, newRows: [], refreshIds: ["c-a", "c-o"] });
     await database.prepare("UPDATE player_contacts SET status = 'paused' WHERE contact_id = 'c-a'").run();
     const after = await database.prepare("SELECT migrated_live_at FROM player_contacts WHERE contact_id = 'c-a'").first<{ migrated_live_at: string }>();
     assert.equal(after?.migrated_live_at, before?.migrated_live_at, "a refresh and a status change keep it");
-    assert.equal((await flagOf(database))["c-o"], false, "an Onboarding contact refreshed stays unflagged");
+    assert.equal((await flagOf(database))["c-o"], true, "an Onboarding contact refreshed keeps the flag");
 
     // The single-email import and the nightly sync add with the same rule; a contact with a new-flow registration is never flagged.
     await database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,flow_version)
@@ -161,7 +161,7 @@ test("imports set the flag on contacts they add with Active, Completed or Paused
     const run = await runSync(database, "cron", async () => configFor(ghl));
     assert.equal(run.status, "done");
     const flags = await flagOf(database);
-    assert.deepEqual([flags["c-e"], flags["c-nf"], flags["c-s"], flags["c-so"]], [true, false, true, false]);
+    assert.deepEqual([flags["c-e"], flags["c-nf"], flags["c-s"], flags["c-so"]], [true, false, true, true], "issue #502: an Onboarding add is migrated too; a new-flow contact never");
   } finally { await proxy.dispose(); }
 });
 

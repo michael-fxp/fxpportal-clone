@@ -40,6 +40,7 @@ export type CvUpdateRequest = { id: string; note: string; createdAt: string };
 export type SelfService = {
   cvUpdate: { state: "available" } | { state: "open"; requestedAt: string } | null;
   newFootage: { state: "available"; label: string; guide?: FilmingGuideGate } | { state: "open"; status: VideoStatus } | null;
+  /** Issue #502 decision 4: a Paused or Completed membership; both actions are refused and Me shows this line instead. */ readOnly?: string;
 };
 export const NO_SELF_SERVICE: SelfService = { cvUpdate: null, newFootage: null };
 

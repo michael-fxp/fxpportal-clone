@@ -9,7 +9,7 @@ const RATE_LIMIT = 10;
 
 /**
  * Issue #490: a live player asks for a CV update, `{ note }` (what should change, up to 1000 characters). Same origin, a player session, at most 10 tries an hour.
- * 200 `{ status: "open", requestedAt }`; 400 (no note), 403 (not live), 409 (no approved CV, or a request already open) with `{ error }`. The CV stays approved.
+ * 200 `{ status: "open", requestedAt }`; 400 (no note), 403 (not live), 409 (a Paused or Completed membership, issue #502; no approved CV, or a request already open) with `{ error }`. The CV stays approved.
  */
 export async function POST(request: Request) {
   try {

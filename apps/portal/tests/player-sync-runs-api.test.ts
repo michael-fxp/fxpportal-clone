@@ -68,12 +68,12 @@ const html = (data: SyncRunPage, extra: { loading?: boolean; error?: string } = 
   renderToStaticMarkup(createElement(SyncHistoryTable, { data, loading: false, error: "", onRetry: () => undefined, onPageChange: () => undefined, onPageSizeChange: () => undefined, ...extra }));
 const run = (over: Partial<SyncRun>): SyncRun => ({ id: "r1", trigger: "cron", startedAt: "2026-11-09T18:30:00.000Z", finishedAt: "2026-11-09T18:31:00.000Z", status: "done", seen: 214, added: 3, refreshed: 211, skipped: 9, error: null, ...over });
 
-test("sync history table: Manila start time, Nightly or Manual, a status badge, the counts, the error in words or a dash, paging", () => {
+test("sync history table: Manila start time, Scheduled or Manual, a status badge, the counts, the error in words or a dash, paging", () => {
   const markup = html({ rows: [run({}), run({ id: "r2", trigger: "manual", status: "failed", seen: 0, added: 0, refreshed: 0, skipped: 0, error: "ghl_error" })], total: 25, page: 1, pageSize: 20 });
   for (const header of ["Started", "Trigger", "Status", "Seen", "Added", "Refreshed", "Not in a list", "Error"]) assert.match(markup, new RegExp(`<th[^>]*>${header.replace(/[()]/g, "\\$&")}</th>`));
   // 18:30 UTC is 02:30 the next day in Manila.
   assert.match(markup, /<time dateTime="2026-11-09T18:30:00.000Z">10 Nov 2026, 2:30 AM PHT<\/time>/);
-  assert.match(markup, /<td>Nightly<\/td>/);
+  assert.match(markup, /<td>Scheduled<\/td>/);
   assert.match(markup, /<td>Manual<\/td>/);
   assert.match(markup, /class="[^"]*success[^"]*"[^>]*>.*?Done/);
   assert.match(markup, /class="[^"]*danger[^"]*"[^>]*>.*?Failed/);

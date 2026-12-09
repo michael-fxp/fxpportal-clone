@@ -1,6 +1,6 @@
 import type { PlayerIssues } from "./player-issues";
 import { getPassportRegion, parsePassportCountries } from "./passport-region";
-import { tierOf } from "./levels";
+import { asTier } from "./levels";
 import type { LevelTier } from "./levels";
 
 /** Pure helpers for the Players page: GHL field matching, tab filters and contact → row mapping. */
@@ -26,6 +26,8 @@ export const FIELD_LABELS = {
   preferredCountries: ["Countries Preferred", "Country Preferences", "Preferred Countries"],
   currentClub: ["Current Club", "Current Team"],
   paymentPlan: ["Payment Plan"],
+  /** Issue #502: a GHL custom field named "Level" (free text), the fallback when the Application Playing Level is empty. */
+  levelText: ["Level"],
 } as const;
 export type FieldKey = keyof typeof FIELD_LABELS;
 /** Issue #152, row 7: the GHL "Application Playing Level" id (the Application collection). Issue #153: the Players snapshot keeps its tier as `level`. */
@@ -191,7 +193,8 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
     // Window has no GHL field; it lives in the legacy overlay until phase 2.
     window: "Single",
     passportRegion: getPassportRegion(countries), passportCountry: countries, positions, primaryPositions, secondaryPositions,
-    level: tierOf(Array.isArray(level) ? level.map(String).join(" ") : String(level ?? "")),
+    // Issue #502: the Application Playing Level's tier, else the tier GHL's free-text "Level" names; "" when neither names one.
+    level: asTier(Array.isArray(level) ? level.map(String).join(" ") : String(level ?? "")) || asTier(toList(customValue(contact, defs.levelText ?? [])).join(" ")),
     partners: text("partnerAccess"), paymentPlan: planFromGhl(customValue(contact, defs.paymentPlan)),
     age: ageFrom(contact.dateOfBirth), preferredCountries: customValues(contact, defs.preferredCountries), club: toList(customValue(contact, defs.currentClub)).join(", "),
     cvUrl: safeUrl(customValue(contact, defs.cvUrl)), videoUrl: safeUrl(customValue(contact, defs.videoUrl)), tmUrl: safeUrl(customValue(contact, defs.tmUrl)),
@@ -306,6 +309,7 @@ export const PAUSED_STATUS = "Pause";
 
 /**
  * The status actions on D1 (plan 0083 decision 7): the statuses each one starts from, the one it ends in, and what a player in another status is told (409).
+ * Issue #502 (epic #500, owner decision 2): the contact sync also copies a status that changed in GHL since the last sync (`ghlStatusStatements` in server/player-workflow.ts).
  * Activate replaces GHL's shortlist_completed tag as the way from Onboarding into Active. No action leads back to Onboarding.
  */
 export const WORKFLOW_RULES: Record<WorkflowAction, { from: readonly PlayerTab[]; to: PlayerTab; refused: string }> = {

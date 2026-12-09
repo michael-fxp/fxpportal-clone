@@ -5,7 +5,7 @@ import { lastSyncRun, runSync } from "@/server/player-sync";
 
 const NO_STORE = { "cache-control": "no-store" };
 
-/** The import page's "Last sync" card (plan 0083, PR C): the newest run, and whether the nightly run is scheduled (production only). Admins only. */
+/** The import page's "Last sync" card (plan 0083, PR C): the newest run, and whether the 15-minute run is scheduled (production only). Admins only. */
 export async function GET(request: Request) {
   try {
     await importAdmin(request, false);
@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   } catch (error) { return importFailure(error, "player_sync_state_failed", "The last sync could not be loaded. Try again."); }
 }
 
-/** Sync now: one run of the nightly sync, started by an admin (trigger `manual`). Admins only, same origin; staging too (owner decision 3). A failed run is still a 200 with its row. */
+/** Sync now: one run of the scheduled sync, started by an admin (trigger `manual`). Admins only, same origin; staging too (owner decision 3). A failed run is still a 200 with its row. */
 export async function POST(request: Request) {
   try {
     await importAdmin(request);

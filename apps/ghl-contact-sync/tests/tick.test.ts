@@ -105,5 +105,5 @@ test("plan 0108: the payment tick POSTs to the payment cron path with the secret
   assert.deepEqual(result, { status: "done", reminders: 2 });
   await assert.rejects(quiet(() => paymentTick(fakePortal(500, { status: "failed" }).portal, "s")));
   await assert.rejects(quiet(() => paymentTick(fakePortal().portal, "")));
-  assert.equal(PAYMENT_SCHEDULE, "*/15 * * * *"); assert.equal(SYNC_SCHEDULE, "30 18 * * *");
+  assert.equal(PAYMENT_SCHEDULE, "*/15 * * * *"); assert.equal(SYNC_SCHEDULE, "7,22,37,52 * * * *");
 });

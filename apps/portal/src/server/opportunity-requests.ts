@@ -27,6 +27,9 @@ import type { ResponseDeps } from "./opportunity-responses";
 import { can } from "@/lib/permissions";
 import { STAFF_BALANCE_LOCK_LINE } from "@/lib/shortlist";
 import { balanceLock, settleCard } from "./shortlist";
+import { MIGRATED_LOCKS } from "@/lib/migrated-access";
+import type { MigratedLockReason } from "@/lib/migrated-access";
+import { migratedLocks, migratedTier } from "./migrated-access";
 import type { SettleCard } from "./shortlist";
 
 /**
@@ -48,7 +51,8 @@ export async function fitContext(database: D1Database, accountId: string, profil
   const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
   const mapping = await countryRegions(database).catch(() => { log("opportunity_regions_failed"); return regionOf; });
   return {
-    player: { positions, passport: getPassportRegion(passports), tier: levelTier(plan?.playing_level), age: ageOn(lead.dateOfBirth, today) ?? null },
+    // Issue #502: a migrated player with no plan level takes the GHL level stored in their contact copy.
+    player: { positions, passport: getPassportRegion(passports), tier: levelTier(plan?.playing_level) ?? await migratedTier(database, accountId).catch(() => { log("opportunity_tier_failed"); return null; }), age: ageOn(lead.dateOfBirth, today) ?? null },
     regions: savedRegions(plan?.regions_json), mapping,
   };
 }
@@ -63,10 +67,19 @@ export async function readPause(database: D1Database, accountId: string): Promis
 
 /* ---------- Issue #264: the request lock ---------- */
 
-/** Why requests are locked; `requestLock` is the one place that decides. Issue #276 adds the onboarding lock as the second reason; issue #297 the balance as the third. */
-export type LockReason = "payment_overdue" | "onboarding_overdue" | "balance_outstanding";
-export type RequestLock = { locked: false } | { locked: true; reason: LockReason; message: string; title: string; href: string };
+/**
+ * Why requests are locked; `requestLock` is the one place that decides. Issue #276 adds the onboarding lock as the second reason; issue #297 the balance as the third;
+ * issue #502 the migrated player's four (membership paused or completed, no approved CV, no linked video).
+ */
+export type LockReason = "payment_overdue" | "onboarding_overdue" | "balance_outstanding" | MigratedLockReason;
+export type LockItem = { reason: LockReason; message: string; title: string; href: string };
+/** Issue #502: `reasons` is every reason that holds, in the order the player reads them; the item's own fields are the first one (what Home's one thing today shows). */
+export type RequestLock = { locked: false } | (LockItem & { locked: true; reasons: LockItem[] });
 const UNLOCKED: RequestLock = { locked: false };
+/** The lock of a list of reasons: unlocked when empty, else the first reason leads. */
+export const lockOf = (reasons: readonly LockItem[]): RequestLock => (reasons.length ? { locked: true, ...reasons[0], reasons: [...reasons] } : UNLOCKED);
+/** Issue #502: the player's line in the API's 409 and the page: every reason's line, in order. */
+export const lockMessage = (lock: RequestLock) => (lock.locked ? lock.reasons.map(item => item.message).join(" ") : "");
 
 /**
  * Issue #264 (owner decision 25 Nov 2026): a split or Custom plan has full access once payment 1 is in; requests lock only while the payment now payable is overdue
@@ -82,27 +95,40 @@ const UNLOCKED: RequestLock = { locked: false };
  * Issue #297 (owner decision 26 Nov 2026): the third reason, behind `shortlist_v1`. An old-flow player with a balance (some or none of the price verified) or an unpaid plan
  * (`balanceLock`, server/shortlist.ts). A new-flow split or Custom plan with payment 1 in is not locked by it (the 25 Nov rule above). Computed, with no event.
  */
+/**
+ * Issue #502 (epic #500 decisions 3 and 4): a migrated player (no new-flow plan) is also locked by a Paused or Completed membership, no approved CV and no linked video
+ * (`migratedLocks`). Every reason that holds is returned (`reasons`), so the 409, Home, Opportunities and the staff lines list them all: the membership first, then the
+ * balance, then what is missing. Computed, with no event.
+ */
 export async function requestLock(deps: { database: D1Database; zone?: string; now?: () => number }, accountId: string): Promise<RequestLock> {
   const database = deps.database, plan = await playerPlan(database, accountId);
   const nowMs = (deps.now ?? Date.now)(), zone = deps.zone ?? "Asia/Manila";
-  const balance = async (): Promise<RequestLock> => (await balanceLock({ database, zone, now: () => nowMs }, accountId)) ?? UNLOCKED;
-  if (!plan) return balance();
+  const balance = async (): Promise<LockItem[]> => { const lock = await balanceLock({ database, zone, now: () => nowMs }, accountId); return lock ? [{ reason: lock.reason, message: lock.message, title: lock.title, href: lock.href }] : []; };
+  if (!plan) {
+    const [migrated, owed] = await Promise.all([migratedLocks(database, accountId), balance()]);
+    const membership = migrated.filter(item => item.reason.startsWith("membership_"));
+    return lockOf([...membership, ...owed, ...migrated.filter(item => !membership.includes(item))]);
+  }
   const second = await secondPayment(database, plan);
   const today = offerToday(plan, zone, nowMs);
   if (!second || !secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today)) {
     const onboarding = await onboardState(database, accountId, zone, nowMs);
-    return onboarding?.overdue ? { locked: true, reason: "onboarding_overdue", message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF } : balance();
+    return onboarding?.overdue ? lockOf([{ reason: "onboarding_overdue", message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF }]) : lockOf(await balance());
   }
   const title = instalmentTitle(second);
   await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'opportunity_requests_locked',NULL,?
     WHERE NOT EXISTS (SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'opportunity_requests_locked' AND json_extract(detail_json, '$.seq') = ?)`)
     .bind(crypto.randomUUID(), plan.submission_id, new Date(nowMs).toISOString(), JSON.stringify({ reason: "payment_overdue", seq: second.seq, dueOn: second.dueOn }), plan.submission_id, second.seq)
     .run().catch(() => log("opportunity_lock_log_failed"));
-  return { locked: true, reason: "payment_overdue", message: overdueLockMessage(title), title: `${title} overdue`, href: PAYMENT_HREF };
+  return lockOf([{ reason: "payment_overdue", message: overdueLockMessage(title), title: `${title} overdue`, href: PAYMENT_HREF }]);
 }
 
-/** The staff line per reason (/approvals/<id> and the player record). */
-const STAFF_LOCK_LINES: Record<LockReason, string> = { payment_overdue: STAFF_LOCK_LINE, onboarding_overdue: STAFF_ONBOARDING_LOCK_LINE, balance_outstanding: STAFF_BALANCE_LOCK_LINE };
+/** The staff line per reason (/approvals/<id> and the player record). Issue #502 adds the migrated player's four. */
+export const STAFF_LOCK_LINES: Record<LockReason, string> = {
+  payment_overdue: STAFF_LOCK_LINE, onboarding_overdue: STAFF_ONBOARDING_LOCK_LINE, balance_outstanding: STAFF_BALANCE_LOCK_LINE,
+  membership_paused: MIGRATED_LOCKS.membership_paused.staff, membership_completed: MIGRATED_LOCKS.membership_completed.staff,
+  level_missing: MIGRATED_LOCKS.level_missing.staff, cv_missing: MIGRATED_LOCKS.cv_missing.staff, video_missing: MIGRATED_LOCKS.video_missing.staff,
+};
 
 type RequestRow = { id: string; opportunity_id: string; status: RequestStatus; created_at: string; status_at: string };
 const playerRequests = (database: D1Database, accountId: string) =>
@@ -148,7 +174,7 @@ export async function playerOpportunities(database: D1Database, accountId: strin
       status: request.status, statusLabel: stageLabel(stage, response?.outcome ?? null), stage, response: response ? { deadlineAt: response.deadlineAt, answer: response.answer } : null,
     }] : [];
   });
-  const settle = lock.locked && lock.reason === "balance_outstanding"
+  const settle = lock.locked && lock.reasons.some(item => item.reason === "balance_outstanding")
     ? await settleCard({ database, zone: lockDeps.zone, now: () => nowMs }, accountId).catch(() => { log("opportunity_settle_card_failed"); return null; }) : null;
   return { fits: all.filter(card => card.fits), all, requested, pause, lock, settle };
 }
@@ -168,7 +194,8 @@ export const REQUEST_MESSAGES = {
   notFit: "This role does not fit your profile, so it cannot be requested.",
   duplicate: "You already requested this opportunity.",
 } as const;
-export type RequestResult = { ok: true; id: string } | { ok: false; status: 400 | 404 | 409; error: string };
+/** Issue #502: a lock's 409 also carries every reason (`reasons`). */
+export type RequestResult = { ok: true; id: string } | { ok: false; status: 400 | 404 | 409; error: string; reasons?: LockItem[] };
 
 /**
  * The player's request (decision 5): refused while locked (issue #264, 409, the lock's message), while paused (409), without the tick (400), for a row that is not open (404), that does not fit (409) or already requested (409).
@@ -177,7 +204,7 @@ export type RequestResult = { ok: true; id: string } | { ok: false; status: 400 
 export async function requestOpportunity(deps: { database: D1Database; zone?: string; now?: () => number }, accountId: string, context: FitContext, body: unknown): Promise<RequestResult> {
   const database = deps.database, input = (body && typeof body === "object" ? body : {}) as { opportunityId?: unknown; confirmed?: unknown };
   const lock = await requestLock(deps, accountId);
-  if (lock.locked) return { ok: false, status: 409, error: lock.message };
+  if (lock.locked) return { ok: false, status: 409, error: lockMessage(lock), reasons: lock.reasons };
   if ((await readPause(database, accountId)).paused) return { ok: false, status: 409, error: REQUEST_MESSAGES.paused };
   if (input.confirmed !== true) return { ok: false, status: 400, error: REQUEST_MESSAGES.confirm };
   const id = typeof input.opportunityId === "string" && ID.test(input.opportunityId) ? input.opportunityId : null;
@@ -305,6 +332,7 @@ export async function requestQueue(database: D1Database, nowMs = Date.now()): Pr
 export type AdminPlayerRequests = {
   requests: AdminRequest[]; pause: RequestPause; mismatches: number;
   /** Issue #264: "Requests locked: payment overdue"; issue #276: "Requests locked: onboarding overdue"; issue #297: "Requests locked: balance outstanding"; else null. */ locked: string | null; /** Issue #276: why, else null. */ lockReason: LockReason | null;
+  /** Issue #502: every reason that holds, with its staff line, in order ([] when unlocked). `locked` and `lockReason` are the first. */ lockReasons: { reason: LockReason; line: string }[];
 };
 export async function adminPlayerRequests(database: D1Database, contactId: string, lockDeps: { zone?: string; now?: () => number } = {}): Promise<AdminPlayerRequests | null> {
   const accountId = await accountForContact(database, contactId);
@@ -314,7 +342,10 @@ export async function adminPlayerRequests(database: D1Database, contactId: strin
     readPause(database, accountId), mismatchesSinceUnpause(database, accountId), requestLock({ database, ...lockDeps }, accountId),
   ]);
   const responses = await readResponses(database, rows.results.map(row => row.id)), nowMs = (lockDeps.now ?? Date.now)();
-  return { requests: rows.results.map(row => adminRequest(row, responses, nowMs)), pause, mismatches, locked: lock.locked ? STAFF_LOCK_LINES[lock.reason] : null, lockReason: lock.locked ? lock.reason : null };
+  return {
+    requests: rows.results.map(row => adminRequest(row, responses, nowMs)), pause, mismatches, locked: lock.locked ? STAFF_LOCK_LINES[lock.reason] : null, lockReason: lock.locked ? lock.reason : null,
+    lockReasons: lock.locked ? lock.reasons.map(item => ({ reason: item.reason, line: STAFF_LOCK_LINES[item.reason] })) : [],
+  };
 }
 
 /* ---------- Routes ---------- */
@@ -331,12 +362,12 @@ export async function playerRequestRoute(request: Request, deps: { database: D1D
   if (!(await live())) {
     // Issue #276: a player who is not live because onboarding is overdue (or a payment is) is told why (409, the lock's line); any other player who is not live stays refused.
     const lock = await requestLock(deps, user.id).catch(() => UNLOCKED);
-    return lock.locked ? answer({ error: lock.message }, 409) : answer({ error: "Not allowed." }, 403);
+    return lock.locked ? answer({ error: lockMessage(lock), reasons: lock.reasons }, 409) : answer({ error: "Not allowed." }, 403);
   }
   const body = await request.json().catch(() => undefined);
   try {
     const result = await requestOpportunity(deps, user.id, await context(), body);
-    return result.ok ? answer({ ok: true, id: result.id }) : answer({ error: result.error }, result.status);
+    return result.ok ? answer({ ok: true, id: result.id }) : answer({ error: result.error, ...(result.reasons ? { reasons: result.reasons } : {}) }, result.status);
   } catch { log("opportunity_request_failed"); return answer({ error: "The request could not be sent. Try again." }, 500); }
 }
 

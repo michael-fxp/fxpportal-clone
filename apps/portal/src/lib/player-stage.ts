@@ -94,11 +94,16 @@ export function oldFlowLive(steps: readonly WizardStep[] | undefined, migratedLi
   return migratedLiveAt !== null || oldFlowComplete(steps);
 }
 
-/** Issue #487 (owner decision 8 Dec 2026): the imported statuses that land on the live Home. Onboarding keeps the step list (without the payment steps). */
-export const MIGRATED_LIVE_STATUSES = ["active", "completed", "paused"] as const;
+/**
+ * Issue #487 (owner decision 8 Dec 2026), widened by issue #502 (epic #500 decision 3, #502 decisions 1 and 2): every imported status lands on the live Home, Onboarding included.
+ * A migrated player never sees the onboarding steps; what is missing for Apply (an approved CV, a linked video) is listed on Home's "To unlock Apply" card instead.
+ * This replaces #474 owner decision 1 ("players imported as Onboarding keep the step list").
+ */
+export const MIGRATED_LIVE_STATUSES = ["active", "completed", "paused", "onboarding"] as const;
 /**
  * The SQL value of `migrated_live_at` for a contact being added: `?` (the time, bound by the caller) when `status` is in `MIGRATED_LIVE_STATUSES` and the contact has no
- * new-flow (`flow_version = 2`) registration, else NULL. `status` and `contact` are SQL expressions. Migration 0098 backfills with the same rule; keep the two in step.
+ * new-flow (`flow_version = 2`) registration, else NULL. `status` and `contact` are SQL expressions. Migrations 0098 and 0105 (Onboarding, issue #502) backfill with the same
+ * rule; keep them in step.
  */
 export const migratedLiveSql = (status: string, contact: string) =>
   `CASE WHEN ${status} IN (${MIGRATED_LIVE_STATUSES.map(value => `'${value}'`).join(", ")}) AND NOT EXISTS (SELECT 1 FROM onboarding_submissions ms WHERE ms.ghl_contact_id = ${contact} AND ms.flow_version = 2) THEN ? END`;

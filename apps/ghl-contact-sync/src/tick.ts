@@ -39,8 +39,8 @@ export async function tick(portal: PortalFetcher, secret: string | undefined): P
  * nothing twice. Same binding and secret as the contact sync. Throws on a non-2xx or a missing `done`, so the failed run shows in the logs; the next run retries.
  */
 export const PAYMENT_CRON_URL = "https://portal.internal/api/payment-flow/cron";
-/** The production schedules (wrangler.jsonc): the nightly contact sync and the payment jobs. */
-export const SYNC_SCHEDULE = "30 18 * * *";
+/** The production schedules (wrangler.jsonc): the contact sync every 15 minutes, offset from the payment jobs (issue #502), and the payment jobs. */
+export const SYNC_SCHEDULE = "7,22,37,52 * * * *";
 export const PAYMENT_SCHEDULE = "*/15 * * * *";
 
 export async function paymentTick(portal: PortalFetcher, secret: string | undefined): Promise<Record<string, unknown>> {

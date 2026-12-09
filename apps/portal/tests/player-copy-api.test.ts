@@ -140,7 +140,7 @@ test("sync: ghl_fields follows GHL (keys and types upserted, a field GHL dropped
   } finally { await proxy.dispose(); }
 });
 
-test("sync: a failed refresh chunk ends the run failed (write_failed), keeps the earlier chunks and never a status; the next run repairs", async () => {
+test("sync: a failed refresh chunk ends the run failed (write_failed), keeps the earlier chunks and changes no status; the next run repairs and copies GHL's changed status", async () => {
   const { proxy, database } = await importWorld();
   try {
     const state = keyedGhl(Array.from({ length: 40 }, (_, index) => withNotes(person(`c${index}`, `First${index}`, "Old", { tags: ACTIVE }), 60_000)));
@@ -160,7 +160,9 @@ test("sync: a failed refresh chunk ends the run failed (write_failed), keeps the
     const next = await runSync(database, "cron", async () => configFor(state));
     assert.deepEqual([next.status, next.refreshed], ["done", 40]);
     assert.equal(await count(database, "player_contacts WHERE last_name = 'New'"), 40);
-    assert.equal((await row(database, "c0"))?.status, "paused");
+    // Issue #502: GHL moved every contact from Active to Completed since the seed, so the run that ends well copies it, the portal's Paused included (the pause closes).
+    assert.equal(await count(database, "player_contacts WHERE status = 'completed'"), 40);
+    assert.deepEqual(await openPauses(database), {}, "the pause closed with the copied status");
   } finally { await proxy.dispose(); }
 });
 

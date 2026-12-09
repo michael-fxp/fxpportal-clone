@@ -5,10 +5,19 @@ import { Alert, Button, Card, FormField, Input, StatusBadge } from "@fxp/design-
 import { MISMATCH_PAUSE_AT } from "@/lib/opportunities";
 import { STAFF_ONBOARDING_BODY } from "@/lib/onboard-by";
 import { STAFF_BALANCE_LOCK_BODY } from "@/lib/shortlist";
+import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import { failureMessage } from "@/lib/http";
-import type { AdminPlayerRequests, AdminRequest } from "@/server/opportunity-requests";
+import type { AdminPlayerRequests, AdminRequest, LockReason } from "@/server/opportunity-requests";
 import { ACTION_DONE, RequestActions, requestBadgeText, requestTone } from "./opportunities-page";
 import type { RequestAction } from "./opportunities-page";
+
+/** The staff body under each lock line. */
+function staffLockBody(reason: LockReason): string {
+  if (reason === "onboarding_overdue") return STAFF_ONBOARDING_BODY;
+  if (reason === "balance_outstanding") return STAFF_BALANCE_LOCK_BODY;
+  if (reason === "payment_overdue") return "The player cannot send requests until the overdue payment is recorded in full.";
+  return MIGRATED_LOCKS[reason].staffBody;
+}
 
 /**
  * Issue #231: the admin's "Opportunity requests" section on /players/<contact id>: the player's requests with their status actions (each notifies the player), and the pause:
@@ -33,7 +42,10 @@ export function OpportunityRequestsAdminCard({ contactId, data }: { contactId: s
   return (
     <Card>
       <h2 className="section-title">Opportunity requests</h2>
-      {data.locked && <Alert tone="error" title={data.locked}>{data.lockReason === "onboarding_overdue" ? STAFF_ONBOARDING_BODY : data.lockReason === "balance_outstanding" ? STAFF_BALANCE_LOCK_BODY : "The player cannot send requests until the overdue payment is recorded in full."}</Alert>}
+      {/* Issue #502: one line per reason that holds, the same reasons the player sees. */}
+      {(data.lockReasons.length ? data.lockReasons : data.locked && data.lockReason ? [{ reason: data.lockReason, line: data.locked }] : []).map(item => (
+        <Alert key={item.reason} tone="error" title={item.line}>{staffLockBody(item.reason)}</Alert>
+      ))}
       <p className="muted">
         {pause.paused ? `Requests are paused${pause.automatic ? " automatically" : ""}: ${pause.reason ?? "no reason given"}.` : `Requests are open. "Not a fit" since the last unpause: ${data.mismatches} of ${MISMATCH_PAUSE_AT}.`}
       </p>

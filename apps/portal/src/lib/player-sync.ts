@@ -1,5 +1,5 @@
 /**
- * The GHL contact sync's run record (plan 0083): one `ghl_sync_runs` row per finished run (migration 0025, written by PR C's nightly sync and Sync now).
+ * The GHL contact sync's run record (plan 0083): one `ghl_sync_runs` row per finished run (migration 0025, written by PR C's scheduled sync and Sync now).
  * Shared by the server, the import page's "Sync history" table and PR C's "Last sync" card. `error` holds a short code, never contact data.
  */
 export const SYNC_TRIGGERS = ["cron", "manual"] as const;
@@ -15,7 +15,7 @@ export type SyncError = typeof SYNC_ERRORS[number];
  */
 export type SyncRun = { id: string; trigger: SyncTrigger; startedAt: string; finishedAt: string; status: SyncStatus; seen: number; added: number; refreshed: number; skipped: number; error: SyncError | null };
 
-export const syncTriggerLabels: Record<SyncTrigger, string> = { cron: "Nightly sync", manual: "Sync now" };
+export const syncTriggerLabels: Record<SyncTrigger, string> = { cron: "Scheduled sync", manual: "Sync now" };
 export const syncStatusLabels: Record<SyncStatus, string> = { done: "Done", failed: "Failed", skipped: "Skipped" };
 export const syncErrorText: Record<SyncError, string> = {
   not_seeded: "The seed has not been applied yet, so nothing was synced.",
@@ -59,6 +59,6 @@ export const manilaTime = (iso: string, seconds = false) => {
 };
 
 /** The import page's "Sync history" table: the trigger in a word, the page sizes it offers and one page of runs as the route answers it. */
-export const syncHistoryTriggerLabels: Record<SyncTrigger, string> = { cron: "Nightly", manual: "Manual" };
+export const syncHistoryTriggerLabels: Record<SyncTrigger, string> = { cron: "Scheduled", manual: "Manual" };
 export const SYNC_HISTORY_PAGE_SIZES = [20, 50, 100] as const;
 export type SyncRunPage = { rows: SyncRun[]; total: number; page: number; pageSize: number };

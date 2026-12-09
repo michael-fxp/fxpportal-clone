@@ -8,6 +8,7 @@ import { PLAYER_VIDEO_LABEL } from "@/lib/video";
 import { eventDate } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
 import { SubmissionForm } from "./player-video-board";
+import { ReadOnlyNotice } from "./read-only-notice";
 
 const REQUEST_PATH = "/api/player/cv/update-request", FOOTAGE_PATH = "/api/player/video/new-footage";
 
@@ -20,6 +21,8 @@ export function LiveSelfService({ actions }: { actions: SelfService }) {
   const router = useRouter();
   const [dialog, setDialog] = useState<"cv" | "footage" | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [sent, setSent] = useState<{ cv?: string; footage?: string }>({}), [cvError, setCvError] = useState("");
+  // Issue #502 decision 4: a Paused or Completed membership shows why the actions are closed, and the way to the team (Messages stays open).
+  if (actions.readOnly) return <ReadOnlyNotice className="live-self-service" title="Keep your profile up to date" line={actions.readOnly} />;
   if (!actions.cvUpdate && !actions.newFootage) return null;
   const close = () => { setDialog(null); setError(""); };
   async function request(note: string) {

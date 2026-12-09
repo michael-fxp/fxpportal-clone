@@ -205,7 +205,7 @@ test("once while open: 409; after close or archive it publishes again; bank edit
     const live = third.body.opportunityId!;
     await s.database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at) VALUES ('req-1', ?, ?, 'requested', ?, ?)")
       .bind(live, s.account("fit"), "2026-12-09T10:00:00Z", "2026-12-09T10:00:00Z").run();
-    const snapshot = async () => [await s.database.prepare("SELECT * FROM opportunities WHERE id = ?").bind(live).first(), await s.database.prepare("SELECT * FROM opportunity_requests WHERE opportunity_id = ?").bind(live).all()];
+    const snapshot = async () => [await s.database.prepare("SELECT * FROM opportunities WHERE id = ?").bind(live).first(), (await s.database.prepare("SELECT * FROM opportunity_requests WHERE opportunity_id = ?").bind(live).all()).results];
     const before = await snapshot();
     // Decision 7: a bank edit does not change the published row.
     const edit = await quietly(() => bankRowRoute(request("/api/opportunity-bank/bank-c", "PATCH", {

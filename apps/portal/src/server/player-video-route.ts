@@ -7,6 +7,7 @@ import { workOpenFor } from "./invoice-details";
 import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { OwnContact } from "./own-contact";
 import { requireSameOrigin } from "./security";
+import { readOnlyRefusal } from "./migrated-access";
 import { VideoError } from "./videos";
 import { videoAnswer, videoMailDeps } from "./videos-route";
 import { can } from "@/lib/permissions";
@@ -19,7 +20,7 @@ export const playerVideoMail = (request: Request) => videoMailDeps(request).catc
 /**
  * The gate of the player's video routes (plan 0076 PR B). Same origin on writes (403), a session (401), then an active player past any forced password change (403).
  * The contact comes from the session's account through `resolveOwnContact`, never from the URL or the body, so these routes cannot reach another player's video. GHL is only read here.
- * `before` runs ahead of the GHL read, for the rate limit.
+ * `before` runs ahead of the GHL read, for the rate limit. Issue #502: every write passes the read-only guard first (`readOnlyRefusal`).
  */
 export async function withOwnVideo(request: Request, run: Run, before?: (actor: VideoActor, database: D1Database) => Promise<Response | undefined>): Promise<Response> {
   try {
@@ -28,7 +29,8 @@ export async function withOwnVideo(request: Request, run: Run, before?: (actor: 
     if (!user || user.status !== "active") return videoAnswer({ error: "Sign in required." }, 401);
     if (user.mustChangePassword || !can(user, "player.self")) return videoAnswer({ error: "Not allowed." }, 403);
     const actor: VideoActor = { kind: "player", id: user.id }, database = await db();
-    const stop = await before?.(actor, database);
+    // Issue #502: a write by a Paused or Completed migrated player is refused (409) before anything else is read.
+    const stop = (request.method !== "GET" ? await readOnlyRefusal(database, user.id) : null) ?? await before?.(actor, database);
     if (stop) return stop;
     // Issue #176: footage opens only when the first funds are confirmed and the invoice details are in.
     if (!(await workOpenFor(database, user.id))) return videoAnswer({ error: WORK_LOCKED_MESSAGE }, 403);

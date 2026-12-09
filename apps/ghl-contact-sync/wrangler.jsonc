@@ -17,8 +17,9 @@
   // SYNC_CRON_SECRET (the same value as the portal's) is encrypted in the committed .env.staging and .env.production, embedded by scripts/wrangler.ts at deploy;
   // the Worker secret DOTENV_PRIVATE_KEY opens it (pnpm secrets:upload --env staging|production).
   // Staging and production are ghl-contact-sync-staging and ghl-contact-sync-production (name + env). "services" is not inherited, so each block repeats it.
-  // "triggers" IS inherited, so both blocks set it: staging has no schedule ("Sync now" on the import page still works there), production runs daily at
-  // 18:30 UTC (02:30 Manila), off the hour so it does not overlap the search engine's hourly GHL paging (decision 12).
+  // "triggers" IS inherited, so both blocks set it: staging has no schedule ("Sync now" on the import page still works there). Production runs the contact sync
+  // every 15 minutes (issue #502, epic #500; nightly before) at minutes 7, 22, 37 and 52: off the payment jobs' quarter hours (0, 15, 30, 45) and 7 minutes clear of the
+  // search engine's hourly GHL paging at minute 0 (plan 0083 decision 12).
   "env": {
     "staging": {
       "triggers": { "crons": [] },
@@ -26,7 +27,7 @@
     },
     "production": {
       // Plan 0108: also the payment jobs every 15 minutes (POST /api/payment-flow/cron); src/index.ts picks the job by the schedule.
-      "triggers": { "crons": ["30 18 * * *", "*/15 * * * *"] },
+      "triggers": { "crons": ["7,22,37,52 * * * *", "*/15 * * * *"] },
       "services": [{ "binding": "PORTAL", "service": "portal-production" }],
     },
   },

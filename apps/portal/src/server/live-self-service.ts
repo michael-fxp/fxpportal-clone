@@ -9,6 +9,8 @@ import type { OwnAccount, OwnContact } from "./own-contact";
 import { getOwnPlayerJourney } from "./player-detail";
 import { playerIsLive } from "./player-stage";
 import { cvLabelFor } from "./videos";
+import { readOnlyLine } from "@/lib/migrated-access";
+import { readOnlyMembership } from "./migrated-access";
 
 /**
  * Issue #490 (epic #474 W3): the live player's self-service on Me, D1 side. The contact always comes from the session (`resolveOwnContact`); no route takes a contact ID.
@@ -26,6 +28,9 @@ type Facts = { cv: string | null; open_at: string | null; video_status: VideoSta
 /** What Me shows: the two actions for a live player, nothing otherwise. `ghlVideo`: the player's GHL highlight link is on file. A failed read shows nothing. */
 export async function readSelfService(database: D1Database, accountId: string, contactId: string, ghlVideo: boolean, live: boolean): Promise<SelfService> {
   if (!live) return NO_SELF_SERVICE;
+  // Issue #502 decision 4: a Paused or Completed migrated player keeps the live tabs read-only: neither action, and the reason instead.
+  const membership = await readOnlyMembership(database, contactId);
+  if (membership) return { ...NO_SELF_SERVICE, readOnly: readOnlyLine(membership) };
   try {
     const row = await database.prepare(`SELECT (SELECT status FROM player_cvs WHERE contact_id = ?1) AS cv,
         (SELECT created_at FROM player_cv_update_requests WHERE contact_id = ?1 AND status = 'open' ORDER BY created_at DESC LIMIT 1) AS open_at,
@@ -42,7 +47,7 @@ export async function readSelfService(database: D1Database, accountId: string, c
 }
 
 /**
- * A live player asks for a CV update (`{ note }`, strict, at most 1000 characters). Refused: not live (403), no approved CV (409), or a request already open (409, the
+ * A live player asks for a CV update (`{ note }`, strict, at most 1000 characters). Refused: not live (403), a Paused or Completed membership (409, issue #502: the read-only guard in `cvUser`), no approved CV (409), or a request already open (409, the
  * unique index repeats the check so a race cannot make two). The admins get the in-app notice, in the same batch and only when the request was written. The CV does not move.
  */
 export async function requestCvUpdate(config: GhlConfig, database: D1Database, account: OwnAccount, body: unknown, now = new Date().toISOString()): Promise<{ status: "open"; requestedAt: string }> {

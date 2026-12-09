@@ -10,15 +10,24 @@ import { getRedactedCv } from "./cv-redact";
 import type { RedactEnv } from "./cv-redact";
 import { GhlError, ghlConfig } from "./ghl";
 import { readCapped } from "./onboarding";
+import { db } from "./db";
+import { readOnlyRefusal } from "./migrated-access";
 
 /** What the CV routes share (plan 0075): the session and role check, which always runs before a body is read, the multipart read, and how a failure is answered. */
 export const cvAnswer = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
-/** The signed-in user allowed this action, or a thrown 401 or 403. Only a player uses the player routes (`player.self`); the review routes need `cv.review` (admins and Creatives staff, issue #274). */
+/**
+ * The signed-in user allowed this action, or a thrown 401 or 403. Only a player uses the player routes (`player.self`); the review routes need `cv.review` (admins and Creatives staff, issue #274).
+ * Issue #502: a player's write (any method but GET) also passes the read-only guard, so a Paused or Completed migrated player gets a thrown 409.
+ */
 export async function cvUser(request: Request, action: "player.self" | "cv.review") {
   const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
   if (!user || user.status !== "active") throw cvAnswer({ error: "Sign in required." }, 401);
   if (user.mustChangePassword || !can(user, action)) throw cvAnswer({ error: "Not allowed." }, 403);
+  if (action === "player.self" && request.method !== "GET") {
+    const refused = await readOnlyRefusal(await db(), user.id);
+    if (refused) throw refused;
+  }
   return user;
 }
 

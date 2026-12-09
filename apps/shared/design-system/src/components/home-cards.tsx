@@ -104,3 +104,33 @@ export function HomeResultRow({ title, description, icon = "trophy", className }
     </div>
   );
 }
+
+/** One row of the unlock card: what is missing, a short line, and the link that fixes it. */
+/** One row. Without `href` the row has no link (a read-only membership: the card says why in its `note`). */
+export type UnlockItem = { title: string; description?: string; href?: string; action?: string; icon?: IconName };
+/**
+ * Issue #502 (epic #500): "TO UNLOCK APPLY" on the live Home: only what the player still needs before Apply (an approved CV, a linked video), one row each with a link.
+ * Renders nothing without items. Bordered like the stat tiles; the icon tile in gold, the link in gold with an arrow, at least 44px tall to tap.
+ * `note` (issue #502 QA fix): one line under the eyebrow, for why the rows have no links (a Paused or Completed membership).
+ */
+export function UnlockCard({ eyebrow, items, note, className }: { eyebrow: string; items: readonly UnlockItem[]; note?: string; className?: string }) {
+  if (!items.length) return null;
+  return (
+    <section className={cx("ds-unlock-card", className)} aria-label={eyebrow}>
+      <h2 className="ds-unlock-card__eyebrow">{eyebrow}</h2>
+      {note && <p className="ds-unlock-card__note">{note}</p>}
+      <ul className="ds-unlock-card__list">
+        {items.map(item => (
+          <li key={item.title} className="ds-unlock-card__item">
+            <span className="ds-unlock-card__icon" aria-hidden="true"><Icon name={item.icon ?? "lock-simple"} size={20} /></span>
+            <span className="ds-unlock-card__text">
+              <strong className="ds-unlock-card__title">{item.title}</strong>
+              {item.description && <span className="ds-unlock-card__line">{item.description}</span>}
+            </span>
+            {item.href && item.action && <a className="ds-unlock-card__action" href={item.href}>{item.action}<Icon name="arrow-right" size={16} /></a>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

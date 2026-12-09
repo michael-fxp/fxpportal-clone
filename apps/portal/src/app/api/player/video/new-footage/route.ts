@@ -16,7 +16,7 @@ const SUBMIT_RATE_LIMIT = 30;
 /**
  * Issue #490: Send new footage, for a live player whose newest video is done (or who has a GHL highlight link and no video). The same body as the footage form (strict
  * `submissionSchema`), the same filming guide gate and the same upload folder; it makes a new video marked as an update, which starts in Review on the normal board.
- * 403 when the player is not live; 409 while a video is open, before a video is done, or while the guide is not watched. The previous final video stays public until this one is done.
+ * 403 when the player is not live; 409 for a Paused or Completed membership (issue #502, the read-only guard in `withOwnVideo`), while a video is open, before a video is done, or while the guide is not watched. The previous final video stays public until this one is done.
  */
 export async function POST(request: Request) {
   return withOwnVideo(request, async (own, actor, database, account) => {

@@ -66,10 +66,10 @@ export async function applyEmailImport(config: GhlConfig, database: D1Database, 
     existing
       ? database.prepare("UPDATE player_contacts SET first_name = ?, last_name = ?, email = ?, list_json = ?, contact_json = coalesce(?, contact_json), contact_copied_at = coalesce(?, contact_copied_at), updated_at = ? WHERE contact_id = ?")
         .bind(row.first, row.last, row.email, row.list, copy, copy && now, now, id)
-      // Issue #487: a contact added Active, Completed or Paused (no new-flow registration) is a migrated live player.
-      : database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at, migrated_live_at)
-          VALUES (?, ?, ?, ?, ?, ?, coalesce(?, '{}'), ?, ?, ?, ?, ${migratedLiveSql("?", "?")}) ON CONFLICT (contact_id) DO NOTHING`)
-        .bind(id, row.first, row.last, row.email, input.status!, row.list, copy, copy && now, applyId, now, now, input.status!, id, now),
+      // Issue #487, widened by #502: a contact added with any status (no new-flow registration) is a migrated live player. `ghl_status` is GHL's own status (#502).
+      : database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at, migrated_live_at, ghl_status)
+          VALUES (?, ?, ?, ?, ?, ?, coalesce(?, '{}'), ?, ?, ?, ?, ${migratedLiveSql("?", "?")}, ?) ON CONFLICT (contact_id) DO NOTHING`)
+        .bind(id, row.first, row.last, row.email, input.status!, row.list, copy, copy && now, applyId, now, now, input.status!, id, now, contact.ghlStatus),
     database.prepare(`INSERT INTO player_pause (id, contact_id, reason, started_at, actor_user_id) SELECT lower(hex(randomblob(16))), contact_id, 'Imported (email)', ?, ? FROM player_contacts
       WHERE contact_id = ? AND added_by = ? AND status = 'paused' ON CONFLICT (contact_id) WHERE resumed_at IS NULL DO NOTHING`).bind(now, actor.id, id, applyId),
     database.prepare(`UPDATE player_pause SET resumed_at = ?, resumed_by_user_id = ? WHERE resumed_at IS NULL AND contact_id IN (${ours} AND status <> 'paused')`).bind(now, actor.id, id, applyId),
