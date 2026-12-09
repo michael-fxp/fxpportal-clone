@@ -83,6 +83,8 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   // Issue #329: the GHL sync switch on staging (audit_events rows). Not one player's: /activity only. An expiry is the system's, not the admin's who turned it on.
   { key: "ghl_sync", playerTab: false, sql: `SELECT 'ghl-sync-' || g.id, ${iso("g.created_at")}, 'ghl_sync', g.action, 'account', NULL, NULL, NULL, CASE WHEN g.action = 'ghl_sync.expired' THEN NULL ELSE g.actor_user_id END,
       CASE WHEN json_valid(g.metadata_json) THEN json_object('until', json_extract(g.metadata_json, '$.until')) ELSE '{}' END FROM audit_events g WHERE g.action IN ('ghl_sync.on', 'ghl_sync.off', 'ghl_sync.expired')` },
+  // Issue #502: a status the contact sync copied from GHL. The player page lists it too (no other source there shows it); the actor is NULL (System).
+  { key: "ghl_status", playerTab: true, sql: `SELECT 'ghl-status-' || e.id, ${iso("e.created_at")}, 'ghl_status', e.to_status, 'status', e.contact_id, NULL, e.contact_id, NULL, json_object('from', e.from_status) FROM player_status_events e` },
   // Issue #478: /launch events (audit_events; the attempt number only) and the admin switch (not one player's: /activity only, through a NULL contact).
   // Issue #503: the launch mode (`launch.mode`, from/to; /activity only) and the Pilot tick (`launch.pilot_on` / `_off`, on the ticked player's page through the contact in the metadata).
   { key: "launch", playerTab: true, sql: `SELECT 'launch-' || l.id, ${iso("l.created_at")}, 'launch', l.action, 'account',

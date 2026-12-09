@@ -7,7 +7,7 @@ import { syncErrorText, syncStatusLabels, syncTriggerLabels } from "@/lib/player
 import type { SyncRun, SyncStatus } from "@/lib/player-sync";
 
 /**
- * The import page's "Last sync" card (plan 0083, PR C): the newest `ghl_sync_runs` row and the admin's Sync now, which runs the nightly sync once.
+ * The import page's "Last sync" card (plan 0083, PR C): the newest `ghl_sync_runs` row and the admin's Sync now, which runs the scheduled sync once.
  * Built from the design system. A failed or skipped run's reason shows once, in the alert under the button, and not while Sync now runs. The import page keys
  * it on its reload counter, so an applied import reloads it, and passes `seeded`: before the seed Sync now is disabled with a hint.
  */
@@ -55,7 +55,7 @@ export function PlayerSyncCard({ seeded, onRun }: { seeded: boolean; onRun?: () 
       <CardHeader title="Last sync" />
       <div className="fxp-stack">
         <p className="muted">The sync adds the GHL players that the GHL rule puts in a tab and that are not in the portal yet, and refreshes every player's GHL details (names, list columns and the full GHL contact). It never changes a player's status.</p>
-        {state && <p className="muted">{state.scheduled ? "Every night at 02:30 (Manila)." : "No schedule in this environment."}</p>}
+        {state && <p className="muted">{state.scheduled ? "Every 15 minutes." : "No schedule in this environment."}</p>}
         {loadError && <Alert tone="error">{loadError}</Alert>}
         {!state && !loadError && <p className="muted" role="status">Loading…</p>}
         {state && !run && <p>No sync has run yet.</p>}

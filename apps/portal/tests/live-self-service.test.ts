@@ -20,6 +20,7 @@ import { playerWizardSteps, videoPhase, wizardSteps } from "../src/lib/player-wi
 import type { AdminVideo } from "../src/lib/video";
 import { createApprovedCv, listCvQueue, readCvReview } from "../src/server/cv";
 import { readSelfService } from "../src/server/live-self-service";
+import { MIGRATED_LOCKS } from "../src/lib/migrated-access";
 import { playerIsLive } from "../src/server/player-stage";
 import { doneVideoLink, listAdminVideos, listEditingVideos, submitPlayerVideo, videoSummary } from "../src/server/videos";
 import { applyImport } from "../src/server/player-import";
@@ -61,13 +62,17 @@ async function multipart(path: string, cookie: string, file: File) {
 }
 const accountOf = async (database: D1Database, contactId: string) => (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(contactId).first<{ account_id: string }>())!.account_id;
 
-/** Ann: imported Active (a migrated live player). Bo: imported Onboarding (not migrated; live only once every old step is done). Both active logins with an approved CV. */
+/**
+ * Ann: imported Active (a migrated live player). Bo: imported Onboarding with the migrated flag cleared (issue #502 makes every import migrated; clearing it models an old-flow
+ * player who is live only once every old step is done). Both active logins with an approved CV.
+ */
 async function world(contacts: FakeContact[] = [person("c-ann", "Ann", "One", { tags: ACTIVE }), person("c-bo", "Bo", "Two", { tags: ONBOARDING })]) {
   const made = await importWorld();
   const { database, files } = made;
   ghl = fakeGhl(contacts);
   await applyImport(configFor(ghl), database, ADMIN, { seed: true, newRows: contacts.map(contact => ({ contactId: contact.id, status: contact.tags === ONBOARDING ? "onboarding" as const : "active" as const })), refreshIds: [] }, { database, environment: "production", testRecipients: [] });
   await database.prepare("UPDATE account SET status = 'active', password_reset_required = 0, emailVerified = 1 WHERE role = 'player'").run();
+  await database.prepare("UPDATE player_contacts SET migrated_live_at = NULL WHERE status = 'onboarding'").run();
   for (const contact of contacts) {
     const key = `cv/${contact.id}/first.pdf`;
     await files.put(key, PDF, { httpMetadata: { contentType: "application/pdf" } });
@@ -272,4 +277,30 @@ test("Me shows both actions only for a live player; the boards show the Update b
   assert.ok(editor.includes(`<li class="ds-task__label">${UPDATE_BADGE}</li>`), "Editing board: Update badge");
   assert.ok(!renderToStaticMarkup(h(VideoEditorBoardView, { videos: [video()], onChanged: () => undefined })).includes(`>${UPDATE_BADGE}<`), "a first video has none");
   assert.ok(renderToStaticMarkup(h(VideoAdminBoardView, { videos: [video({ update: true })], editors: [], onChanged: () => undefined })).includes(`>${UPDATE_BADGE}<`));
+});
+
+test("issue #502: a Paused or Completed migrated player is read-only: the CV update request and new footage answer 409, Me shows why; Active again opens them", async () => {
+  const { proxy, database, files } = await world([person("c-ann", "Ann", "One", { tags: ACTIVE })]), log = quiet();
+  try {
+    await doneVideo(database, "c-ann");
+    const annId = await accountOf(database, "c-ann"), ann = await cookieFor(database, annId);
+    const cvRequest = () => withBindings(database, files, () => requestRoute(routeRequest("/api/player/cv/update-request", { note: "New club" }, ann)));
+    const footage = () => withBindings(database, files, () => newFootageRoute(routeRequest("/api/player/video/new-footage", FOOTAGE, ann)));
+    for (const status of ["paused", "completed"] as const) {
+      await database.prepare("UPDATE player_contacts SET status = ? WHERE contact_id = 'c-ann'").bind(status).run();
+      const line = MIGRATED_LOCKS[status === "paused" ? "membership_paused" : "membership_completed"].message;
+      const cv = await cvRequest(), video = await footage();
+      assert.deepEqual([cv.status, (await cv.json() as { error: string }).error], [409, line], `${status}: the CV update request`);
+      assert.deepEqual([video.status, (await video.json() as { error: string }).error], [409, line], `${status}: new footage`);
+      const actions = await readSelfService(database, annId, "c-ann", false, true);
+      assert.deepEqual(actions, { ...NO_SELF_SERVICE, readOnly: line });
+      const markup = renderToStaticMarkup(h(LiveSelfService, { actions }));
+      assert.ok(markup.includes(line) && markup.includes('href="/player/messages"'), "Me says why and links to Messages");
+      assert.ok(!markup.includes("Request update") && !markup.includes("Send footage"));
+    }
+    assert.equal(await count(database, "player_cv_update_requests"), 0);
+    assert.equal(await count(database, "player_videos WHERE is_update = 1"), 0);
+    await database.prepare("UPDATE player_contacts SET status = 'active' WHERE contact_id = 'c-ann'").run();
+    assert.equal((await cvRequest()).status, 200, "Active again: open");
+  } finally { log.restore(); await proxy.dispose(); }
 });

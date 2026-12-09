@@ -505,7 +505,9 @@ test("cron recency is checked on production only; staging prints skipped; the pa
   assert.equal(cronCheck("engine", { at: NOW - hour, status: "done" }, NOW).status, "pass");
   assert.equal(cronCheck("engine", { at: NOW - 3 * hour, status: "done" }, NOW).status, "fail");
   assert.equal(cronCheck("engine", { at: NOW - hour, status: "failed" }, NOW).status, "fail");
-  assert.equal(cronCheck("contactSync", { at: NOW - 20 * hour, status: "done" }, NOW).status, "pass");
+  // Issue #502: the contact sync runs every 15 minutes, so an hour is the limit.
+  assert.equal(cronCheck("contactSync", { at: NOW - 20 * 60_000, status: "done" }, NOW).status, "pass");
+  assert.equal(cronCheck("contactSync", { at: NOW - 2 * hour, status: "done" }, NOW).status, "fail");
   assert.equal(cronCheck("contactSync", null, NOW).status, "fail");
   assert.equal(cronCheck("contactSync", undefined, NOW).status, "fail");
   assert.deepEqual(cronSkipped().map(check => [check.status, check.detail]), [["skip", "skipped (staging has no crons)"], ["skip", "skipped (staging has no crons)"]]);
@@ -539,7 +541,7 @@ test("smoke passes a healthy release and sends the signed event only with the se
   const live = { ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_ADDRESS.production };
   const run: Runner = async args => {
     const sql = args[args.indexOf("--command") + 1];
-    return sql.includes("search_index_runs") ? d1Json([{ at: NOW - 600_000, status: "done" }]) : d1Json([{ at: "2026-12-01T18:31:00.000Z", status: "done" }]);
+    return sql.includes("search_index_runs") ? d1Json([{ at: NOW - 600_000, status: "done" }]) : d1Json([{ at: "2026-12-01T20:52:00.000Z", status: "done" }]);
   };
   const withSecret = smokeFetch(live);
   const deps: SmokeDeps = { fetch: withSecret.fetchImpl, run, now: () => NOW, version: "0.89.0", webhookSecret: SECRET, headers: accessHeaders({ CF_ACCESS_CLIENT_ID: "id-value", CF_ACCESS_CLIENT_SECRET: "access-secret-value" }) };

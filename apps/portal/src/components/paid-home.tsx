@@ -1,4 +1,5 @@
-import { ActionCard, HomeGreeting, HomeHeader, HomeResultRow, HomeSection, SampleBlock, StatTile, StatTiles, StatusCard, actionCardButtonClass } from "@fxp/design-system";
+import { ActionCard, HomeGreeting, HomeHeader, HomeResultRow, HomeSection, SampleBlock, StatTile, StatTiles, StatusCard, UnlockCard, actionCardButtonClass } from "@fxp/design-system";
+import { UNLOCK_TITLE } from "@/lib/migrated-access";
 import type { ReactNode } from "react";
 import { PLAYER_OPPORTUNITIES, STAGE_TOTAL } from "@/lib/player-stage";
 import type { PaidHome } from "@/server/paid-home";
@@ -24,6 +25,8 @@ export function PaidHomeView({ home, preview, header }: { home: PaidHome; previe
         ? <SettleDateCard card={home.settle} eyebrow="One thing today" title={home.oneThing.title} />
         : <ActionCard eyebrow="One thing today" title={home.oneThing.title} alert={home.oneThing.alert} action={<a className={actionCardButtonClass} href={home.oneThing.action.href}>{home.oneThing.action.label}</a>} />)}
       {home.settle && !home.settle.canSet && <SettleDateCard card={home.settle} />}
+      {/* Issue #502: a migrated player's "To unlock Apply" card: only the missing items (approved CV, linked video), each with its link. */}
+      {home.unlock && home.unlock.length > 0 && <UnlockCard eyebrow={UNLOCK_TITLE} items={home.unlock} note={home.unlockNote} />}
       {(home.window || home.opportunities !== null) && (
         <StatTiles>
           {home.window && <StatTile value={home.window.days} label={home.window.label} tone="urgent" />}

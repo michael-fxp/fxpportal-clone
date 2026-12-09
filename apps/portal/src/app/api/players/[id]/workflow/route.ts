@@ -8,7 +8,7 @@ import { requireSameOrigin } from "@/server/security";
 const body = z.object({ action: z.enum(WORKFLOW_ACTIONS), reason: z.string().max(5000).optional() }).strict();
 const contactId = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);
 
-/** Activate, complete, pause, unpause or renew a player, on D1 only (plan 0083 decision 7; no GHL write). Admins only. */
+/** Activate, complete, pause, unpause or renew a player, on D1 only (plan 0083 decision 7; no GHL write). Admins only. Since issue #502 the contact sync also copies a status that changed in GHL; a status set here stands until GHL changes again. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     requireSameOrigin(request);

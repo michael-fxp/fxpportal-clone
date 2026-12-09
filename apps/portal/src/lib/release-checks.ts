@@ -190,7 +190,7 @@ export const onHoldSql = (hasPurgedAt: boolean, nowMs: number) =>
 export function onHoldCheck(count: number | null): Check {
   const name = `rejected on-hold records older than ${ON_HOLD_NOTICE_DAYS} days`;
   if (count === null) return { name, status: "warn", detail: "could not be read: count them by hand before the release" };
-  return count === 0 ? { name, status: "pass", detail: "0" } : { name, status: "warn", detail: `${count}: the owner decides before the release (postpone, or export their files first); the first nightly sync purges them` };
+  return count === 0 ? { name, status: "pass", detail: "0" } : { name, status: "warn", detail: `${count}: the owner decides before the release (postpone, or export their files first); the first scheduled sync purges them` };
 }
 
 /** Testing decision "Staging GHL writes": the D1 switch `ghl_staging_writes` must be off for the whole rehearsal, because it allows writes to the production GHL location. */
@@ -411,8 +411,8 @@ export function signedWebhookCheck(status: number | null, text: string): Check {
 export const pageCheck = (name: string, status: number | null): Check =>
   status === 200 ? { name, status: "pass", detail: "200" } : { name, status: "fail", detail: status === null ? "no answer" : `${status}, expected 200` };
 
-/** How old the latest cron run may be: the search engine runs hourly, the contact sync daily at 18:30 UTC. */
-export const CRON_LIMIT_MS = { engine: 2 * 3_600_000, contactSync: 26 * 3_600_000 } as const;
+/** How old the latest cron run may be: the search engine runs hourly, the contact sync every 15 minutes (issue #502; daily before), so an hour is four missed runs. */
+export const CRON_LIMIT_MS = { engine: 2 * 3_600_000, contactSync: 1 * 3_600_000 } as const;
 export type CronRun = { at: number; status: string } | null;
 const CRON_NAMES = { engine: "search engine index run", contactSync: "contact sync run" } as const;
 /** PRD story 16: production only. Within the limit and done is a pass; late, failed, missing or unreadable is a fail. */

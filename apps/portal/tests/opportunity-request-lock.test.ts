@@ -8,7 +8,7 @@ import { PlayerOpportunitiesView } from "../src/components/player-opportunities"
 import { PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage } from "../src/lib/opportunities";
 import { addDays } from "../src/lib/payment-plan";
 import { paidHome } from "../src/server/paid-home";
-import { adminPlayerRequests, fitContext, playerOpportunities, playerRequestRoute, requestLock } from "../src/server/opportunity-requests";
+import { adminPlayerRequests, fitContext, playerOpportunities, playerRequestRoute, requestLock, lockOf } from "../src/server/opportunity-requests";
 import type { PlayerOpportunities } from "../src/server/opportunity-requests";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
@@ -72,9 +72,9 @@ test("split second payment overdue: the API refuses with 409, the page, Home and
   try {
     const message = overdueLockMessage("Second payment");
     assert.equal(message, "Your second payment is overdue, so new requests are locked. Pay it to request again.");
-    assert.deepEqual(await s.ask("se"), { status: 409, body: { error: message } }, "a direct POST is refused");
+    assert.deepEqual(await s.ask("se"), { status: 409, body: { error: message, reasons: [{ reason: "payment_overdue", message, title: "Second payment overdue", href: PAYMENT_HREF }] } }, "a direct POST is refused");
     const page = await s.page();
-    assert.deepEqual(page.lock, { locked: true, reason: "payment_overdue", message, title: "Second payment overdue", href: PAYMENT_HREF });
+    assert.deepEqual(page.lock, lockOf([{ reason: "payment_overdue", message, title: "Second payment overdue", href: PAYMENT_HREF }]));
     assert.deepEqual(await s.home(), { title: message, action: { label: "Pay now", href: PAYMENT_HREF } }, "Home's one thing is the payment");
     assert.equal((await adminPlayerRequests(s.database, s.contactId, s.deps))?.locked, STAFF_LOCK_LINE);
     assert.deepEqual((await s.lockEvents()).map(event => event.seq), [2], "logged once for the instalment, however often it is read");
@@ -98,7 +98,7 @@ test("Custom instalment overdue: locked with the instalment's title; the next in
     const schedule = [{ amountMinor: 80000, dueOn: "2026-10-01" }, { amountMinor: 80000, dueOn: "2026-11-20" }, { amountMinor: 90000, dueOn: "2026-12-20" }];
     await s.database.prepare("UPDATE payment_plans SET schedule_json = ?, next_seq = 2, next_due_minor = 80000, split_due_date = '2026-11-20' WHERE submission_id = ?").bind(JSON.stringify(schedule), s.submission).run();
     const message = overdueLockMessage("Instalment 2 of 3");
-    assert.deepEqual(await s.ask("se"), { status: 409, body: { error: message } });
+    assert.deepEqual(await s.ask("se"), { status: 409, body: { error: message, reasons: [{ reason: "payment_overdue", message, title: "Instalment 2 of 3 overdue", href: PAYMENT_HREF }] } });
     assert.equal((await s.page()).lock.locked, true);
 
     // Recorded in full: the plan moves on to instalment 3 (as `advanceStatements` does), due 20 December.
@@ -121,7 +121,7 @@ test("the Opportunities page while locked: the line says why and links to the pa
   const message = overdueLockMessage("Second payment");
   // The request button calls useRouter, which needs the app router; a stub is enough for markup.
   const render = (value: PlayerOpportunities) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(PlayerOpportunitiesView, { data: value })));
-  const locked = render(data({ locked: true, reason: "payment_overdue", message, title: "Second payment overdue", href: PAYMENT_HREF }));
+  const locked = render(data(lockOf([{ reason: "payment_overdue", message, title: "Second payment overdue", href: PAYMENT_HREF }])));
   assert.ok(locked.includes(message), "the reason");
   assert.ok(locked.includes(`href="${PAYMENT_HREF}"`) && locked.includes("Go to payment"), "the way to pay");
   assert.match(locked, /<button[^>]*disabled=""[^>]*>Request this opportunity<\/button>/, "Request disabled");

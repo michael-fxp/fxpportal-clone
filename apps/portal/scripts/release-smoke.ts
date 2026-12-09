@@ -66,7 +66,7 @@ export async function smoke(env: ReleaseEnv, deps: SmokeDeps): Promise<{ markdow
     const databases = releaseDatabases(env), now = deps.now();
     const engine = await latestRun(deps.run, databases.engine, env, `SELECT started_at at, status FROM search_index_runs WHERE "trigger"='cron' ORDER BY started_at DESC LIMIT 1`);
     const contacts = await latestRun(deps.run, databases.portal, env, `SELECT finished_at at, status FROM ghl_sync_runs WHERE "trigger"='cron' ORDER BY finished_at DESC LIMIT 1`);
-    sections.push({ heading: "Cron runs", checks: [cronCheck("engine", engine, now), cronCheck("contactSync", contacts, now), paymentJobsStep(env)], note: "From D1 run records. The daily 18:30 UTC contact sync is also confirmed in the 48-hour watch." });
+    sections.push({ heading: "Cron runs", checks: [cronCheck("engine", engine, now), cronCheck("contactSync", contacts, now), paymentJobsStep(env)], note: "From D1 run records. The 15-minute contact sync (minutes 7, 22, 37 and 52) is also confirmed in the 48-hour watch." });
   }
   return { markdown: renderReport(`Release smoke check: ${env}, v${deps.version}`, sections), code: exitCode(sections) };
 }

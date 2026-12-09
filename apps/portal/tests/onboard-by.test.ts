@@ -11,7 +11,7 @@ import { overdueLockMessage } from "../src/lib/opportunities";
 import { PRIVACY_PATH } from "../src/lib/privacy";
 import type { Readiness } from "../src/lib/readiness";
 import type { Mail } from "../src/lib/approval-notice";
-import { adminPlayerRequests, fitContext, playerRequestRoute, requestLock } from "../src/server/opportunity-requests";
+import { adminPlayerRequests, fitContext, playerRequestRoute, requestLock, lockOf } from "../src/server/opportunity-requests";
 import type { PlayerOpportunities } from "../src/server/opportunity-requests";
 import { onboardCountdown, onboardState } from "../src/server/onboard-by";
 import { planReview } from "../src/server/payment-flow";
@@ -164,11 +164,11 @@ test("after the date below 100: the API answers 409, staff see it, one alert and
     s.setClock(at(ONBOARD_BY, "22:00:00"));
     assert.deepEqual(await requestLock(s.deps, s.accountId), { locked: false }, "the last day itself is open");
     s.setClock(at("2026-11-28"));
-    const locked = { locked: true, reason: "onboarding_overdue", message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF };
+    const locked = lockOf([{ reason: "onboarding_overdue", message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF }]);
     assert.deepEqual(await requestLock(s.deps, s.accountId), locked);
     // Not live yet: the route says why (409) rather than a bare refusal; and the request path itself refuses too.
-    assert.deepEqual(await s.ask(false), { status: 409, body: { error: ONBOARDING_LOCK_MESSAGE } });
-    assert.deepEqual(await s.ask(true), { status: 409, body: { error: ONBOARDING_LOCK_MESSAGE } });
+    assert.deepEqual(await s.ask(false), { status: 409, body: { error: ONBOARDING_LOCK_MESSAGE, reasons: locked.locked ? locked.reasons : [] } });
+    assert.deepEqual(await s.ask(true), { status: 409, body: { error: ONBOARDING_LOCK_MESSAGE, reasons: locked.locked ? locked.reasons : [] } });
     const staff = await adminPlayerRequests(s.database, s.contactId, s.deps);
     assert.equal(staff?.locked, STAFF_ONBOARDING_LOCK_LINE);
     assert.equal(staff?.lockReason, "onboarding_overdue");
@@ -222,7 +222,7 @@ test("lock priority: an overdue payment (#264) comes before the onboarding lock;
 test("the Opportunities page under the onboarding lock: the line, a link to finish onboarding, Request disabled", () => {
   const card = { id: "se", title: "Sweden · Division 2", detail: "Striker · Trial", chips: [], fits: true, strong: false, request: null } as unknown as PlayerOpportunities["fits"][number];
   const data: PlayerOpportunities = { fits: [card], all: [card], requested: [], pause: { paused: false, reason: null, automatic: false, pausedAt: null },
-    lock: { locked: true, reason: "onboarding_overdue", message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF } };
+    lock: lockOf([{ reason: "onboarding_overdue", message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF }]) };
   const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(PlayerOpportunitiesView, { data })));
   assert.ok(html.includes(ONBOARDING_LOCK_MESSAGE) && html.includes(ONBOARDING_OVERDUE));
   assert.ok(html.includes(`href="${ONBOARDING_HREF}"`) && html.includes("Finish onboarding"));

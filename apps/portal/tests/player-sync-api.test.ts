@@ -41,8 +41,9 @@ test("before the seed a run is recorded as skipped, adds nothing and does not re
   } finally { await proxy.dispose(); }
 });
 
-// Plan 0084 decision 1 rewrote this test on purpose: an existing player's names, list columns and GHL copy ARE refreshed now; its status, last_write_id, added_by and pause are not.
-test("after the seed: adds only contacts the GHL rule puts in a tab, with that status; refreshes every D1 player GHL returns but never its status; contacts in no list stay out; a second run adds 0", async () => {
+// Plan 0084 decision 1 rewrote this test on purpose: an existing player's names, list columns and GHL copy ARE refreshed now; its added_by is not.
+// Issue #502 rewrote it again: a status that changed in GHL since the last sync (Active at the seed, Completed now) is copied, closing the pause ("Changed in GHL" path).
+test("after the seed: adds only contacts the GHL rule puts in a tab, with that status; refreshes every D1 player GHL returns and copies a status changed in GHL; contacts in no list stay out; a second run adds 0", async () => {
   const { proxy, database } = await importWorld();
   try {
     const state = fakeGhl([person("c-old", "Old", "Player", { tags: ACTIVE })]);
@@ -55,9 +56,10 @@ test("after the seed: adds only contacts the GHL rule puts in a tab, with that s
     state.calls = [];
     const run = await sync(database, state);
     assert.deepEqual([run.status, run.seen, run.added, run.refreshed, run.skipped, run.error], ["done", 5, 3, 4, 1, null], "refreshed: the old player and the three added");
-    assert.deepEqual(await statuses(database), { "c-act": "active", "c-old": "paused", "c-onb": "onboarding", "c-pau": "paused" }, "GHL says completed; the status stays paused");
+    assert.deepEqual(await statuses(database), { "c-act": "active", "c-old": "completed", "c-onb": "onboarding", "c-pau": "paused" }, "GHL moved Active to Completed since the seed: copied");
     const after = await database.prepare("SELECT * FROM player_contacts WHERE contact_id = 'c-old'").first<Record<string, unknown>>();
-    for (const column of ["status", "last_write_id", "added_by", "created_at"]) assert.equal(after?.[column], before?.[column], `${column} never changes`);
+    for (const column of ["added_by", "created_at"]) assert.equal(after?.[column], before?.[column], `${column} never changes`);
+    assert.deepEqual([after?.ghl_status, after?.last_write_id === before?.last_write_id], ["completed", false], "the status write is stamped and the GHL status recorded");
     assert.deepEqual([after?.first_name, after?.last_name, (JSON.parse(String(after?.list_json)) as { name: string }).name], ["Old", "Renamed", "Old Renamed"], "names and list columns refreshed");
     const copy = JSON.parse(String(after?.contact_json)) as { lastName: string; tags: string[] };
     assert.deepEqual([copy.lastName, copy.tags], ["Renamed", COMPLETED], "the copy is GHL's contact now");
@@ -66,7 +68,7 @@ test("after the seed: adds only contacts the GHL rule puts in a tab, with that s
     assert.deepEqual(await addedBy(database, run.id), ["c-act", "c-onb", "c-pau"]);
     const row = await database.prepare("SELECT first_name, last_name, email, list_json FROM player_contacts WHERE contact_id = 'c-act'").first<{ first_name: string; last_name: string; email: string; list_json: string }>();
     assert.deepEqual([row?.first_name, row?.last_name, row?.email, (JSON.parse(String(row?.list_json)) as { name: string }).name], ["Act", "New", "c-act@example.test", "Act New"]);
-    assert.deepEqual(await openPauses(database), { "c-old": "Imported (Lark)" }, "the seed opened the old one; the sync never opens a pause, even for a paused add");
+    assert.deepEqual(await openPauses(database), {}, "the seed opened the old one and the copied Completed closed it; the sync never opens a pause for a paused add");
     assert.equal(state.calls.filter(call => call.path === "/contacts/search").every(call => JSON.stringify(call.body?.sort) === JSON.stringify([{ field: "dateAdded", direction: "asc" }])), true, "the stable sort");
     assert.deepEqual(writes(state), [], "only reads reach GHL");
 

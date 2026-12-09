@@ -7,6 +7,8 @@ import { isRegion, regionOf } from "./regions";
 import { normalizePositions } from "./field-lists";
 import type { RegionMapping } from "./regions";
 import { CONTACT_TEAM_LABEL } from "./shortlist";
+import { MIGRATED_LOCKS } from "./migrated-access";
+import type { MigratedLockReason } from "./migrated-access";
 
 /**
  * The Opportunities log (issue #179): what FXP players were offered recently, entered by an admin. Pure: shared by the admin page, the API, the unpaid Home and the tests.
@@ -252,9 +254,16 @@ export const overdueLockMessage = (title: string) => `Your ${title.charAt(0).toL
 export const STAFF_LOCK_LINE = "Requests locked: payment overdue";
 /** The link under the lock's line, per reason (issue #276 adds the onboarding lock): to the payment page, or to Home's readiness score. */
 /** Issue #297: the balance lock links to the payment page (new flow) or to the player's messages with the team (old flow, no payment page). */
-export const LOCK_ACTION: Record<"payment_overdue" | "onboarding_overdue" | "balance_outstanding", string> = { payment_overdue: "Go to payment", onboarding_overdue: "Finish onboarding", balance_outstanding: "Go to payment" };
+/** Issue #502: the migrated player's four reasons link to the messages (membership) or to the CV and video steps. */
+export const LOCK_ACTION: Record<"payment_overdue" | "onboarding_overdue" | "balance_outstanding" | MigratedLockReason, string> = {
+  payment_overdue: "Go to payment", onboarding_overdue: "Finish onboarding", balance_outstanding: "Go to payment",
+  membership_paused: MIGRATED_LOCKS.membership_paused.action, membership_completed: MIGRATED_LOCKS.membership_completed.action,
+  level_missing: MIGRATED_LOCKS.level_missing.action, cv_missing: MIGRATED_LOCKS.cv_missing.action, video_missing: MIGRATED_LOCKS.video_missing.action,
+};
 /** The link's words for a lock: the balance lock's old-flow link opens the messages. */
 export const lockActionLabel = (lock: { reason: keyof typeof LOCK_ACTION; href: string }) => lock.reason === "balance_outstanding" && lock.href !== PAYMENT_HREF ? CONTACT_TEAM_LABEL : LOCK_ACTION[lock.reason];
+/** Issue #502: the title of the Opportunities alert when more than one reason locks Apply. */
+export const LOCKED_TITLE = "Apply is locked";
 export const MISMATCH_NOTICE = "Only request roles you meet. Repeated mismatches pause your requests.";
 export const pausedLine = (reason: string | null) => `Your requests are paused${reason ? `: ${reason.replace(/\.$/, "")}` : ""}. Contact the FXP team to talk it through.`;
 

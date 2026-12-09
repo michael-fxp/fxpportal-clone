@@ -20,7 +20,11 @@ import type { SettleCard } from "./shortlist";
 import type { LockReason } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
-import { readLiveState, readPlayerStage, stageSince } from "./player-stage";
+import { readLiveState, readMigratedLiveAt, readPlayerStage, stageSince } from "./player-stage";
+import { migratedTier } from "./migrated-access";
+import { MIGRATED_LOCKS, UNLOCK_REASONS } from "@/lib/migrated-access";
+import type { MigratedLockReason } from "@/lib/migrated-access";
+import type { UnlockItem } from "@fxp/design-system";
 import { feedbackForOneThing } from "./market";
 import { checkinOneThing } from "./checkins";
 
@@ -34,6 +38,8 @@ export type PaidHome = {
   status: { stage: StageNumber; title: string; meta: string } | null;
   /** A split plan live but not fully paid: the line under the status. */ unpaidLine: string | null;
   /** Issue #297: under the balance lock, the settle-date question or the agreed date; else null or missing. */ settle?: SettleCard | null;
+  /** Issue #502: the "To unlock Apply" card's rows, only what is missing (approved CV, linked video), each with its link; [] or missing: no card. */ unlock?: UnlockItem[];
+  /** Issue #502 QA fix: why the unlock rows have no links (the read-only membership line); missing otherwise. */ unlockNote?: string;
   oneThing: OneThing | null;
   window: { days: number; label: string } | null;
   opportunities: number | null;
@@ -44,7 +50,11 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 /** Home's action label per lock reason. */
 const LOCK_LABEL: Record<LockReason, (href: string) => string> = {
   payment_overdue: () => "Pay now", onboarding_overdue: () => ONBOARDING_ACTION, balance_outstanding: href => (href === PAYMENT_HREF ? "Pay now" : CONTACT_TEAM_LABEL),
+  membership_paused: () => MIGRATED_LOCKS.membership_paused.action, membership_completed: () => MIGRATED_LOCKS.membership_completed.action,
+  level_missing: () => MIGRATED_LOCKS.level_missing.action, cv_missing: () => MIGRATED_LOCKS.cv_missing.action, video_missing: () => MIGRATED_LOCKS.video_missing.action,
 };
+/** Issue #502: the unlock card's icon per missing item. */
+const UNLOCK_ICON = { level_missing: "trophy", cv_missing: "file-text", video_missing: "video-camera" } as const;
 const guard = <T>(event: string, work: () => Promise<T>): Promise<T | null> => work().catch(() => { log(event); return null; });
 
 export async function paidHome(deps: { database: D1Database; zone: string; now?: () => number }, account: { id: string; name: string },
@@ -56,7 +66,8 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   const mapping = await countryRegions(database).catch(() => { log("paid_home_regions_failed"); return regionOf; });
   const lead = planProfile(plan?.profile_json);
   const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
-  const tier = levelTier(plan?.playing_level);
+  // Issue #502: a migrated player with no plan level takes the GHL level stored in their contact copy.
+  const tier = levelTier(plan?.playing_level) ?? await guard("paid_home_tier_failed", () => migratedTier(database, account.id));
 
   const [status, window, opportunities, result, feedback, lock, checkin] = await Promise.all([
     guard("paid_home_status_failed", async () => {
@@ -77,8 +88,12 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     guard("paid_home_lock_failed", () => requestLock({ database, zone: deps.zone, now: () => nowMs }, account.id)),
     guard("paid_home_checkin_failed", () => checkinOneThing(database, account.id)),
   ]);
-  const settle = lock?.locked && lock.reason === "balance_outstanding" ? await guard("paid_home_settle_failed", () => settleCard({ database, zone: deps.zone, now: () => nowMs }, account.id)) : null;
+  const settle = lock?.locked && lock.reasons.some(item => item.reason === "balance_outstanding") ? await guard("paid_home_settle_failed", () => settleCard({ database, zone: deps.zone, now: () => nowMs }, account.id)) : null;
 
+  const reasons = lock?.locked ? lock.reasons : [], unlock = reasons.filter(item => (UNLOCK_REASONS as readonly string[]).includes(item.reason));
+  const first = reasons.find(item => !unlock.includes(item)), readOnly = reasons.find(item => item.reason === "membership_paused" || item.reason === "membership_completed");
+  // Issue #502 decision 2: a migrated player never sees the onboarding steps, so their CV and video steps are not "one thing today" (the unlock card lists them).
+  const migrated = !!(await guard("paid_home_migrated_failed", () => readMigratedLiveAt(database, account.id)));
   let name = account.name;
   try { const answers = JSON.parse(plan?.answers_json ?? "{}") as { firstName?: string; lastName?: string }; name = applicantName({ firstName: answers.firstName ?? "", lastName: answers.lastName ?? "" }) || name; } catch { /* the account name */ }
   return {
@@ -88,8 +103,13 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     // Issue #264: while an overdue payment locks requests, paying it is the one thing today.
     // Issue #297: the balance lock's action pays (new flow) or contacts the team (old flow); while the settle-date question is open, the card asks it instead (`settle`).
     // Issue #265: an open check-in comes after the lock and before club feedback.
-    oneThing: lock?.locked ? { title: lock.message, action: { label: LOCK_LABEL[lock.reason](lock.href), href: lock.href } } : checkin ?? oneThingToday({ feedback: feedback ?? [], steps }),
+    // Issue #502: what is missing (approved CV, linked video) goes on the unlock card, not here; the membership lock (Paused, Completed) is the one thing today.
+    oneThing: first ? { title: first.message, action: { label: LOCK_LABEL[first.reason](first.href), href: first.href } } : checkin ?? oneThingToday({ feedback: feedback ?? [], steps: migrated ? [] : steps }),
     settle,
+    // Issue #502 QA fix: under a Paused or Completed membership the card still lists what is missing, without links (the forms are read-only), and says why.
+    unlock: unlock.map(item => ({ title: item.title, description: item.message, icon: UNLOCK_ICON[item.reason as keyof typeof UNLOCK_ICON],
+      ...(readOnly ? {} : { href: item.href, action: MIGRATED_LOCKS[item.reason as MigratedLockReason].action }) })),
+    ...(readOnly && unlock.length ? { unlockNote: readOnly.message } : {}),
     window, opportunities, result,
   };
 }

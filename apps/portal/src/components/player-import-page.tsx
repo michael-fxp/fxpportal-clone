@@ -156,7 +156,7 @@ function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPr
       : <Dropdown aria-label={`Status for ${row.name}`} options={STATUS_OPTIONS} placeholder="Choose a status" value={choiceOf(row, choices).status ?? ""} onChange={value => choose(row, { status: value as PlayerStatus, selected: true })} /> },
     { key: "action", header: "Action", render: row => <StatusBadge tone={ACTION_TONES[row.action]}>{ACTION_LABELS[row.action]}</StatusBadge> },
     { key: "warnings", header: "Warnings", render: row => {
-      const excluded = isWritable(row) && !choiceOf(row, choices).selected, list = [...row.warnings.map(warning => warningLabels[warning]), ...(excluded && syncWillAdd(row) ? ["The nightly sync will add this"] : [])];
+      const excluded = isWritable(row) && !choiceOf(row, choices).selected, list = [...row.warnings.map(warning => warningLabels[warning]), ...(excluded && syncWillAdd(row) ? ["The next sync will add this"] : [])];
       return list.length ? <span className="import-badges">{list.map(text => <StatusBadge key={text} tone={text === "Not in GHL" ? "danger" : "warning"}>{text}</StatusBadge>)}</span> : dash;
     } },
     ...(preview.seed ? [{ key: "lark", header: "Lark", render: (row: PreviewRow) => row.lark
@@ -182,7 +182,7 @@ function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPr
         <div className="fxp-stack">
           <StatBand items={(Object.keys(actions) as PreviewAction[]).map(key => ({ label: ACTION_LABELS[key], value: String(actions[key]) }))} />
           {matches && <p className="muted">Lark matches. {LARK_TABS.map(tab => `${larkTabLabels[tab]}: ${matches[tab].exact} exact, ${matches[tab].possible} possible, ${matches[tab].ambiguous} ambiguous, ${matches[tab].none} no match`).join(". ")}.</p>}
-          <p className="muted">Excluding a row only affects this import: the nightly sync still adds a contact the GHL rule puts in a tab. To keep one out for good, before the next sync take it out of the GHL rule in GHL (remove pro_pathway and program_completed, clear Program Status Pause) or change its contact type.</p>
+          <p className="muted">Excluding a row only affects this import: the scheduled sync still adds a contact the GHL rule puts in a tab. To keep one out for good, before the next sync take it out of the GHL rule in GHL (remove pro_pathway and program_completed, clear Program Status Pause) or change its contact type.</p>
         </div>
         <RecordDataTable label="Import preview" columns={columns} rows={shown} rowKey={row => row.contactId}
           toolbarStart={<div className="fxp-row">
@@ -216,11 +216,11 @@ function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPr
       {confirming && <ConfirmModal open size="lg" title={preview.seed ? "Apply the one-time seed" : "Confirm import"} confirmLabel={preview.seed ? "Apply seed" : "Import"} busy={busy} error={error}
         description={preview.seed ? "This is the one-time seed: it can't be run again, and no import can change these statuses later. Staff change them with the Players actions." : "New players are added with the status you chose. Existing players keep their status; only their name, email and list columns are refreshed."}
         onConfirm={() => void confirm()} onClose={() => setConfirming(false)}>
-        {preview.seed && summary.added === 0 && <Alert tone="error" title="No player will be added">Applying still uses up the one-time seed. Later players come only from imports and the nightly sync.</Alert>}
+        {preview.seed && summary.added === 0 && <Alert tone="error" title="No player will be added">Applying still uses up the one-time seed. Later players come only from imports and the scheduled sync.</Alert>}
         <ItemGroup>
           <Item size="sm" icon="user-plus" title={`${plural(summary.added, "player")} added`} />
           <Item size="sm" icon="renew" title={`${summary.refreshed} refreshed`} />
-          <Item size="sm" icon="x-circle" title={`${summary.excluded} excluded`} description={summary.syncWillAdd ? `The nightly sync will add ${summary.syncWillAdd} of them anyway.` : undefined} />
+          <Item size="sm" icon="x-circle" title={`${summary.excluded} excluded`} description={summary.syncWillAdd ? `The next sync will add ${summary.syncWillAdd} of them anyway.` : undefined} />
           {preview.seed && <Item size="sm" icon="warning" title={`${plural(summary.unapplied, "Lark row")} not applied`} />}
         </ItemGroup>
       </ConfirmModal>}

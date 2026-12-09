@@ -88,7 +88,8 @@ export async function applyImport(config: GhlConfig, database: D1Database, actor
   const read = await readContacts(config), fresh = new Map(read.contacts.map(contact => [contact.contactId, contact]));
   if ([...newIds, ...request.refreshIds].some(id => !fresh.has(id))) throw new ImportError("A selected contact is no longer in GHL. Preview again.", 409);
   const applyId = crypto.randomUUID(), now = new Date().toISOString();
-  const newJson = JSON.stringify(request.newRows.map(row => ({ ...contactRow(fresh.get(row.contactId)!), status: row.status })));
+  // Issue #502: `ghl` is GHL's own status (the tab the GHL rule gives it), kept as `ghl_status` so the sync copies only later GHL changes; `status` is the one chosen here.
+  const newJson = JSON.stringify(request.newRows.map(row => ({ ...contactRow(fresh.get(row.contactId)!), status: row.status, ghl: fresh.get(row.contactId)!.ghlStatus })));
   const refreshJson = JSON.stringify(request.refreshIds.map(id => contactRow(fresh.get(id)!)));
   // The rows go to D1 as bound JSON parameters; stay well under D1's 2 MB limit for a value, and say so plainly rather than fail inside the batch.
   if (new TextEncoder().encode(newJson).length + new TextEncoder().encode(refreshJson).length > APPLY_JSON_LIMIT) throw new ImportError("This import is too large to write at once. Include fewer rows, confirm, then run the import again for the rest.", 413);
@@ -96,9 +97,9 @@ export async function applyImport(config: GhlConfig, database: D1Database, actor
   const statements = [
     ...(request.seed ? [database.prepare("INSERT INTO player_seed (id, apply_id, applied_by, applied_at) VALUES (1, ?, ?, ?)").bind(applyId, actor.id, now)] : []),
     // SQLite needs the WHERE before an upsert on a SELECT.
-    // Issue #487: a contact added Active, Completed or Paused (no new-flow registration) is a migrated live player.
-    database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at, migrated_live_at)
-      SELECT ${field("id")}, ${field("first")}, ${field("last")}, ${field("email")}, ${field("status")}, ${field("list")}, ?, ?, ?, ${migratedLiveSql(field("status"), field("id"))} FROM json_each(?) AS j WHERE true
+    // Issue #487, widened by #502: a contact added with any status (no new-flow registration) is a migrated live player.
+    database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at, migrated_live_at, ghl_status)
+      SELECT ${field("id")}, ${field("first")}, ${field("last")}, ${field("email")}, ${field("status")}, ${field("list")}, ?, ?, ?, ${migratedLiveSql(field("status"), field("id"))}, ${field("ghl")} FROM json_each(?) AS j WHERE true
       ON CONFLICT (contact_id) DO NOTHING RETURNING contact_id`).bind(applyId, now, now, now, newJson),
     database.prepare(`UPDATE player_contacts SET first_name = ${field("first")}, last_name = ${field("last")}, email = ${field("email")}, list_json = ${field("list")}, updated_at = ?
       FROM json_each(?) AS j WHERE player_contacts.contact_id = ${field("id")}`).bind(now, refreshJson),

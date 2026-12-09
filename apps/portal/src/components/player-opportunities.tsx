@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Alert, BlurredPreview, Button, ButtonIcon, Checkbox, Icon, MarketHeader, SampleBlock, StatusDot, OpportunityBadge, OpportunityCard, OpportunityList, PillTabs, opportunityActionClass } from "@fxp/design-system";
-import { MISMATCH_NOTICE, REQUEST_TICK, lockActionLabel, pausedLine, salaryLine } from "@/lib/opportunities";
+import { LOCKED_TITLE, MISMATCH_NOTICE, REQUEST_TICK, lockActionLabel, pausedLine, salaryLine } from "@/lib/opportunities";
 import { SettleDateCard } from "./settle-date-card";
 import type { LiveOpportunityCard } from "@/lib/opportunities";
 import { failureMessage } from "@/lib/http";
@@ -117,7 +117,12 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits", preview }: 
       <MarketHeader eyebrow="Live opportunities" title="Clubs looking now" />
       <PillTabs label="Opportunities" idPrefix="opportunities" tabs={TABS} value={tab} onChange={value => { setTab(value); setOpenId(null); }} />
       {/* Issue #264: an overdue payment locks requests; issue #276: so does overdue onboarding. The line says why and links to the payment page or to Home's score. */}
-      {data.lock.locked && tab !== "requested" && <Alert tone="error" title={data.lock.title}>{data.lock.message} <a className="link" href={data.lock.href}>{lockActionLabel(data.lock)}</a></Alert>}
+      {/* Issue #502: every reason that holds is listed, each with its link (a migrated player's membership, approved CV and linked video). */}
+      {data.lock.locked && tab !== "requested" && (data.lock.reasons.length > 1
+        ? <Alert tone="error" title={LOCKED_TITLE}><ul aria-label="Why Apply is locked">{data.lock.reasons.map(item => (
+            <li key={item.reason}><strong>{item.title}.</strong> {item.message} <a className="link" href={item.href}>{lockActionLabel(item)}</a></li>
+          ))}</ul></Alert>
+        : <Alert tone="error" title={data.lock.title}>{data.lock.message} <a className="link" href={data.lock.href}>{lockActionLabel(data.lock)}</a></Alert>)}
       {/* Issue #297: under the balance lock, the settle-date question (or the agreed date) sits below the line that caused it. */}
       {data.lock.locked && tab !== "requested" && data.settle && <SettleDateCard card={data.settle} />}
       {data.pause.paused && tab !== "requested" && <Alert tone="warning">{pausedLine(data.pause.reason)}</Alert>}

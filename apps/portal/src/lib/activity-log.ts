@@ -13,6 +13,8 @@ import { VIDEO_STATUS_LABEL } from "./video";
 import { LAUNCH_MODE_LABELS, launchModeOf } from "./launch";
 import type { VideoStatus } from "./video";
 
+const GHL_STATUS_LABEL: Record<string, string> = { onboarding: "Onboarding", active: "Active", paused: "Paused", completed: "Completed" };
+
 /**
  * Issue #275: one timestamped activity log per player, and the admin-only log of all players (`/activity`). Pure: the words, the types and the time format.
  * The rows come from `server/activity-log.ts`, which reads the portal's own event tables. Nothing here writes or reads anything.
@@ -61,7 +63,7 @@ export type ActivityRow = {
  * Messaging (#266: message, announcement), fixed prices (#257: price), privacy requests (#279: privacy) and player withdrawals (#163: withdrawal) came this way.
  */
 export type ActivitySourceKey = "plan" | "cv" | "video" | "stage" | "opportunity" | "contact" | "submission" | "decision" | "link" | "pause" | "resume" | "edit"
-  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin" | "partner_opportunity" | "ghl_sync" | "launch";
+  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin" | "partner_opportunity" | "ghl_sync" | "launch" | "ghl_status";
 
 /** One entry as the pages show it. `actor` is a name, "Player" or "System"; `href` the related page. */
 export type LogEntry = { id: string; at: string; type: ActivityType; title: string; tone: StatusTone; actor: string; href?: string; contactId: string | null; playerName: string | null };
@@ -196,6 +198,11 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     return { title, tone, href: row.kind.startsWith("launch.") && !row.kind.startsWith("launch.pilot_") ? "/players/import" : playerHref(row) };
   },
   // Issue #163: the player deleted their uploaded CV or withdrew their highlight submission (its upload and status events are deleted with it).
+  // Issue #502: a membership status the contact sync copied from GHL (`player_status_events`, no actor).
+  ghl_status: row => {
+    const label = (status: unknown) => GHL_STATUS_LABEL[String(status)] ?? kindLabel(String(status ?? ""));
+    return { title: `Status changed in GHL: ${label(row.detail.from)} → ${label(row.kind)}`, tone: row.kind === "paused" ? "warning" : row.kind === "active" ? "success" : "info", href: playerHref(row) };
+  },
   withdrawal: row => (row.kind === "cv" ? { title: "Uploaded CV deleted by the player", tone: "warning", href: playerHref(row) } : { title: "Highlight submission withdrawn by the player", tone: "warning", href: playerHref(row) }),
 };
 

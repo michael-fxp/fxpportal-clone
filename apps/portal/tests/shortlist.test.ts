@@ -17,7 +17,7 @@ import type { PaymentState } from "../src/lib/shortlist";
 import { PLAYER_ID_PENDING, formatPlayerId, parseSheetRow, playerIdText } from "../src/lib/player-id";
 import { addDays } from "../src/lib/payment-plan";
 import { paidHome } from "../src/server/paid-home";
-import { adminPlayerRequests, requestLock } from "../src/server/opportunity-requests";
+import { adminPlayerRequests, requestLock, lockOf } from "../src/server/opportunity-requests";
 import type { AdminPlayerRequests, PlayerOpportunities } from "../src/server/opportunity-requests";
 import { postEntries } from "../src/server/payments-ledger";
 import { assignMissingNumbers, playerNumbersFor, readPlayerNumber, setSheetRow } from "../src/server/player-numbers";
@@ -166,7 +166,7 @@ test("old flow with a balance: locked as balance_outstanding with the team's lin
     assert.deepEqual(await requestLock(s.deps, "p-old"), { locked: false }, "flag off");
     await flagOn(s.database);
     const message = balanceLockMessage(null);
-    assert.deepEqual(await requestLock(s.deps, "p-old"), { locked: true, reason: "balance_outstanding", title: BALANCE_LOCK_TITLE, message, href: CONTACT_TEAM_HREF });
+    assert.deepEqual(await requestLock(s.deps, "p-old"), lockOf([{ reason: "balance_outstanding", title: BALANCE_LOCK_TITLE, message, href: CONTACT_TEAM_HREF }]));
     const staff = await adminPlayerRequests(s.database, "c-old", s.deps);
     assert.equal(staff?.locked, STAFF_BALANCE_LOCK_LINE, "the admin's locked line");
     assert.equal(staff?.lockReason, "balance_outstanding");
@@ -209,12 +209,12 @@ test("each consumer's words for balance_outstanding: the Opportunities line and 
   const message = balanceLockMessage(null);
   const settle = { submissionId: "s-old", agreedOn: null, settleOn: null, canSet: true, min: "2026-11-26", max: "2027-11-25" };
   const page = render(createElement(PlayerOpportunitiesView, { data: { fits: [card], all: [card], requested: [], pause: { paused: false, reason: null, automatic: false, pausedAt: null },
-    lock: { locked: true, reason: "balance_outstanding", message, title: BALANCE_LOCK_TITLE, href: CONTACT_TEAM_HREF }, settle } }));
+    lock: lockOf([{ reason: "balance_outstanding", message, title: BALANCE_LOCK_TITLE, href: CONTACT_TEAM_HREF }]), settle } }));
   assert.ok(page.includes(message) && page.includes(BALANCE_LOCK_TITLE));
   assert.ok(page.includes(`href="${CONTACT_TEAM_HREF}"`) && page.includes("Contact the team") && !page.includes("Go to payment"), "the old-flow link is the team, not a payment page");
   assert.ok(page.includes("When will you settle your balance?") && page.indexOf(message) < page.indexOf("When will you settle"), "the question sits below the line");
   assert.match(page, /<button[^>]*disabled=""[^>]*>Request this opportunity<\/button>/);
-  const data: AdminPlayerRequests = { requests: [], pause: { paused: false, reason: null, automatic: false, pausedAt: null }, mismatches: 0, locked: STAFF_BALANCE_LOCK_LINE, lockReason: "balance_outstanding" };
+  const data: AdminPlayerRequests = { requests: [], pause: { paused: false, reason: null, automatic: false, pausedAt: null }, mismatches: 0, locked: STAFF_BALANCE_LOCK_LINE, lockReason: "balance_outstanding", lockReasons: [] };
   const admin = render(createElement(OpportunityRequestsAdminCard, { contactId: "c-old", data }));
   assert.ok(admin.includes(STAFF_BALANCE_LOCK_LINE) && admin.includes(STAFF_BALANCE_LOCK_BODY) && !admin.includes("overdue payment"));
   const agreed = render(createElement(SettleDateCard, { card: { ...settle, canSet: false, agreedOn: "2026-11-27" } }));
