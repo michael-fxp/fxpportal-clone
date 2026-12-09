@@ -18,6 +18,10 @@
 .ds-opportunity-card .ds-opportunity-card__title,.ds-player-shell .ds-opportunity-card .ds-opportunity-card__title{margin:0;font-size:clamp(20px,6vw,24px);font-weight:800;line-height:1.1;text-transform:uppercase;color:var(--ink);overflow-wrap:break-word}
 .ds-opportunity-card__detail{margin:0;font-size:15px;line-height:1.4;color:var(--muted)}
 .ds-opportunity-card__note{margin:0;font-size:15px;font-weight:600;line-height:1.4;color:var(--ink);overflow-wrap:anywhere}
+.ds-opportunity-card__facts{display:grid;gap:var(--space-2,8px);margin:0}
+.ds-opportunity-card__fact{display:grid;gap:2px;min-width:0}
+.ds-opportunity-card__fact dt{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.ds-opportunity-card__fact dd{margin:0;font-size:15px;line-height:1.4;color:var(--ink);overflow-wrap:anywhere}
 .ds-opportunity-card__view{flex:none;align-self:center;min-height:44px;padding:0 var(--space-1,4px);border:0;background:none;color:var(--fxp-gold,#c9a050);font:inherit;font-size:16px;font-weight:700;cursor:pointer}
 .ds-opportunity-card__view:hover{text-decoration:underline}
 .ds-opportunity-card__view:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

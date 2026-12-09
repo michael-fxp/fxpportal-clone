@@ -9,6 +9,7 @@ import { cx } from "./utils";
  * - `PillTabs`: boxed tabs, the selected one gold ("Fits me", "All", "Requested"). A real tablist: `aria-selected`, and each tab controls `${idPrefix}-panel`.
  * - `OpportunityCard`: "COUNTRY · DIVISION" over "Position · Kind · Timing", a badge on the right (STRONG FIT, or a request status), requirement chips and the action
  *   when open; closed, it shows the lines and a "View" button that opens it. Issue #489: an optional `note` line under the detail (the live card's "Salary: …").
+ *   Issue #482: optional labelled `facts` under the chips when open (the live card's "Perks" and "Requirements").
  * - `RequirementChips`: the outlined chips ("Age 19 to 24", "Non EU ok", "Semi pro").
  * - `OpportunityBadge`: gold (Strong fit) or muted (a status). Issue #300: `positive` is an outlined green badge with a dot (Strong fit in the player frame); there the gold
  *   badge is outlined, never solid.
@@ -37,8 +38,10 @@ export function RequirementChips({ chips, label = "Requirements", className }: {
   return <ul className={cx("ds-requirement-chips", className)} aria-label={label}>{chips.map(chip => <li key={chip} className="ds-requirement-chips__chip">{chip}</li>)}</ul>;
 }
 
-export function OpportunityCard({ title, detail, note, badge, chips = [], open = true, onView, viewLabel = "View", highlight = false, children, className }: {
+export type OpportunityFact = { label: string; text: string };
+export function OpportunityCard({ title, detail, note, badge, chips = [], facts = [], open = true, onView, viewLabel = "View", highlight = false, children, className }: {
   title: string; detail?: string; /** Issue #489: one more line under the detail, in the ink colour (for example "Salary: €1,500–2,000 / month"). */ note?: string; badge?: ReactNode; chips?: readonly string[]; open?: boolean; onView?: () => void; viewLabel?: string;
+  /** Issue #482: labelled lines under the chips, shown only when open (for example Perks and Requirements). */ facts?: readonly OpportunityFact[];
   /** Issue #300: a gold hairline and a soft gold light from the top (the Strong fit card), styled inside the player frame. */
   highlight?: boolean; children?: ReactNode; className?: string;
 }) {
@@ -62,6 +65,7 @@ export function OpportunityCard({ title, detail, note, badge, chips = [], open =
         </header>
       )}
       {open && chips.length ? <RequirementChips chips={chips} /> : null}
+      {open && facts.length ? <dl className="ds-opportunity-card__facts">{facts.map(fact => <div key={fact.label} className="ds-opportunity-card__fact"><dt>{fact.label}</dt><dd>{fact.text}</dd></div>)}</dl> : null}
       {open && children ? <div className="ds-opportunity-card__action">{children}</div> : null}
     </article>
   );

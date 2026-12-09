@@ -4,10 +4,13 @@ import { useRouter } from "@/lib/router";
 import { Alert, Button, CheckboxGroup, Dropdown, FormField, Input, Modal, RecordDataTable, StatusBadge, Textarea } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
 import {
-  BANK_CAPS, BANK_DEFAULT_FILTERS, BANK_FILTERS, BANK_PASSPORT_GROUPS, BANK_SORTS, BANK_STATUS_FILTERS, CLUB_NAME_WARNING, bankPositionsText, bankSearchText, countryLabel,
-  looksLikeClub, passportGroupLabel, regionLabel,
+  BANK_ARCHIVE_WARNING, BANK_CAPS, BANK_DEFAULT_FILTERS, BANK_FILTERS, BANK_PASSPORT_GROUPS, BANK_SORTS, BANK_STATUS_FILTERS, CLUB_NAME_WARNING, bankPositionsNote,
+  bankPositionsText, bankPublishedLabel, bankSearchText, countryLabel, draftFromBank, looksLikeClub, passportGroupLabel, regionLabel,
 } from "@/lib/opportunity-bank";
 import type { BankRow } from "@/lib/opportunity-bank";
+import { opportunityBody } from "@/lib/opportunities";
+import type { OpportunityDraft, OpportunityStatus } from "@/lib/opportunities";
+import { OpportunityFormModal } from "./opportunity-form";
 import { COUNTRIES } from "@/lib/payment-plan";
 import { POSITION_OPTIONS } from "@/lib/player-detail";
 import { REGIONS } from "@/lib/regions";
@@ -38,10 +41,14 @@ export function draftProblem(draft: Draft): string {
 /**
  * Issue #462: the Opportunity Bank, admins and Recruitment staff only. Recruitment's research on clubs that look for players, pay included. Search, five filters, sorting and
  * paging run in the browser over every row the server loaded. Add, edit, archive and restore; no delete. Never shown to players or partners.
+ * Issue #482: "Publish to players" opens the Opportunities log's own form prefilled from the row (`draftFromBank`; pay is never copied) and saves a normal log row. The row
+ * then shows "Published" with the opportunity's status and a link to the log; while that opportunity is open, Publish is off and Archive warns that it stays open.
  */
 export function OpportunityBankPage({ rows }: { rows: BankRow[] }) {
   const router = useRouter();
   const [editing, setEditing] = useState<{ id: string | null; draft: Draft } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [publishing, setPublishing] = useState<{ row: BankRow; draft: OpportunityDraft; status: OpportunityStatus } | null>(null);
+  const [archiving, setArchiving] = useState<BankRow | null>(null);
   const table = useLocalTable(rows, { text: bankSearchText, filters: BANK_FILTERS, initialFilters: BANK_DEFAULT_FILTERS, sorts: BANK_SORTS, initialSort: { key: "country", direction: "asc" }, pageSizes: [25, 50, 100] });
   const countries = [...new Set(rows.map(row => row.country))].map(code => ({ value: code, label: countryLabel(code) })).sort((a, b) => a.label.localeCompare(b.label));
   async function send(url: string, method: string, body: unknown) {
@@ -59,6 +66,16 @@ export function OpportunityBankPage({ rows }: { rows: BankRow[] }) {
     if (problem) { setError(problem); return; }
     if (await send(editing.id ? `/api/opportunity-bank/${editing.id}` : "/api/opportunity-bank", editing.id ? "PATCH" : "POST", bodyOf(editing.draft))) setEditing(null);
   }
+  async function publish() {
+    if (!publishing) return;
+    if (await send(`/api/opportunity-bank/${publishing.row.id}/publish`, "POST", { opportunity: opportunityBody(publishing.draft), status: publishing.status })) setPublishing(null);
+  }
+  /** Decision 12: archiving a row whose published opportunity is open asks first, with the warning; any other archive or restore goes straight through. */
+  async function archive(row: BankRow) {
+    if (!row.archived && row.published?.live) { setError(""); setArchiving(row); return; }
+    await send(`/api/opportunity-bank/${row.id}`, "PATCH", { archived: !row.archived });
+  }
+  const setPublish = (patch: Partial<OpportunityDraft>) => { setError(""); setPublishing(current => current && { ...current, draft: { ...current.draft, ...patch } }); };
   const set = (patch: Partial<Draft>) => { setError(""); setEditing(current => current && { ...current, draft: { ...current.draft, ...patch } }); };
   const filter = (key: keyof typeof BANK_DEFAULT_FILTERS, label: string, all: string, options: readonly { value: string; label: string }[]) => (
     <FormField label={label}><Dropdown name={key} value={table.values[key] ?? ""} onChange={value => table.setValue(key, value)} options={all ? [{ value: "", label: all }, ...options] : options} /></FormField>
@@ -94,12 +111,36 @@ export function OpportunityBankPage({ rows }: { rows: BankRow[] }) {
           { key: "requirements", header: "Requirements", render: row => row.requirements ?? "" },
           { key: "timing", header: "Timing", ...sortable, render: row => row.timing ?? "" },
           { key: "status", header: "Status", render: row => row.archived ? <StatusBadge>Archived</StatusBadge> : <StatusBadge tone="success">Active</StatusBadge> },
+          { key: "published", header: "Players", render: row => row.published
+            ? <a className="link" href="/opportunities" title="Open the Opportunities log"><StatusBadge tone={row.published.live ? "info" : undefined}>{bankPublishedLabel(row.published)}</StatusBadge></a>
+            : <span className="muted">Not published</span> },
         ]}
         rowActions={row => <>
+          {!row.archived && !row.published?.live && <Button size="small" icon="megaphone" disabled={busy}
+            onClick={() => { setError(""); setPublishing({ row, draft: draftFromBank(row, new Date().toISOString().slice(0, 10)), status: "open" }); }}>Publish to players</Button>}
           <Button variant="secondary" size="small" disabled={busy} onClick={() => { setError(""); setEditing({ id: row.id, draft: draftOf(row) }); }}>Edit</Button>
-          <Button variant="clear" size="small" disabled={busy} onClick={() => void send(`/api/opportunity-bank/${row.id}`, "PATCH", { archived: !row.archived })}>{row.archived ? "Restore" : "Archive"}</Button>
+          <Button variant="clear" size="small" disabled={busy} onClick={() => void archive(row)}>{row.archived ? "Restore" : "Archive"}</Button>
         </>} />
-      {error && !editing && <Alert tone="error">{error}</Alert>}
+      {error && !editing && !publishing && !archiving && <Alert tone="error">{error}</Alert>}
+      {publishing && (
+        <OpportunityFormModal title={`Publish to players: ${countryLabel(publishing.row.country)} · ${publishing.row.league}`} draft={publishing.draft} onChange={setPublish}
+          onCancel={() => setPublishing(null)} onSave={() => void publish()} busy={busy} error={error} saveLabel="Publish"
+          status={publishing.status} onStatusChange={status => setPublishing(current => current && { ...current, status })}
+          intro={<>
+            <p className="muted">Publishing adds a row to the Opportunities log. Open shows it to live players now and alerts the players it fits. Pay is never shown to players: enter a salary only if players may see it. Later edits to the bank row do not change the published opportunity.</p>
+            {bankPositionsNote(publishing.row) && <Alert tone="info">{bankPositionsNote(publishing.row)}</Alert>}
+          </>} />
+      )}
+      {archiving && (
+        <Modal open onClose={() => setArchiving(null)} title={`Archive: ${countryLabel(archiving.country)} · ${archiving.league}`}
+          footer={<><Button variant="secondary" onClick={() => setArchiving(null)}>Cancel</Button>
+            <Button variant="destructive" disabled={busy} onClick={() => void send(`/api/opportunity-bank/${archiving.id}`, "PATCH", { archived: true }).then(done => { if (done) setArchiving(null); })}>{busy ? "Saving…" : "Archive"}</Button></>}>
+          <div className="fxp-stack">
+            <Alert tone="warning">{BANK_ARCHIVE_WARNING}</Alert>
+            {error && <Alert tone="error">{error}</Alert>}
+          </div>
+        </Modal>
+      )}
       {editing && (
         <Modal open size="lg" onClose={() => setEditing(null)} title={editing.id ? "Edit opportunity" : "Add opportunity"}
           footer={<><Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button></>}>

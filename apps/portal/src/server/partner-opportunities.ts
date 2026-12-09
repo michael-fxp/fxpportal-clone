@@ -3,7 +3,7 @@ import { KIND_LABEL, opportunitySchema, storedPositions } from "@/lib/opportunit
 import type { OpportunityKind, PassportRequirement } from "@/lib/opportunities";
 import { FROM_PARTNERS_HREF, PARTNER_SUBMISSIONS_PER_DAY, declineSchema, partnerOpportunitySchema } from "@/lib/partner-opportunities";
 import type { PartnerOpportunityStatus, PartnerSubmission, StaffPartnerSubmission } from "@/lib/partner-opportunities";
-import { gate } from "./journey-admin";
+import { gate, insertOpportunity } from "./journey-admin";
 import { partnerGate } from "./partner-portal";
 import type { PartnerSession } from "./partner-portal";
 import { requireSameOrigin } from "./security";
@@ -115,10 +115,7 @@ async function publish(deps: DecideDeps, actorId: string, id: string, body: unkn
   const input = parsed.data, database = deps.database, at = stamp(deps), opportunityId = newId(deps);
   const pending = "EXISTS (SELECT 1 FROM partner_opportunities WHERE id = ? AND status = 'submitted')";
   const [, marked] = await database.batch([
-    database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, archived_at, created_at, created_by, updated_at, updated_by,
-      status, division, positions_json, age_min, age_max, timing, salary) SELECT ?,?,?,?,?,?,?,NULL,?,?,?,?,'open',?,?,?,?,?,? WHERE ${pending}`)
-      .bind(opportunityId, input.country, input.levelTier, input.positions[0], input.kind, input.opportunityOn, input.passport, at, actorId, at, actorId,
-        input.division, JSON.stringify(input.positions), input.ageMin, input.ageMax, input.timing, input.salary, id),
+    insertOpportunity(database, input, { id: opportunityId, at, actorId, status: "open", onlyIf: { sql: pending, binds: [id] } }),
     database.prepare("UPDATE partner_opportunities SET status = 'published', opportunity_id = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'submitted'")
       .bind(opportunityId, actorId, at, id),
     database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at)

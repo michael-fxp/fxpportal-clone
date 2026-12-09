@@ -41,7 +41,7 @@ test("admins and Recruitment staff list, add, edit, archive and restore; there i
     assert.equal(id, "bank-new-1");
     const row = (await listBank(database)).find(item => item.id === id)!;
     assert.deepEqual(row, { id, country: "SE", region: "scandinavia", league: "Division 2 Norra", positions: ["ST", "RW"], passportRule: "Open", passportGroup: "open_non_eu",
-      pay: "SEK 15000/month", perks: "Housing; car", requirements: null, timing: null, archived: false });
+      pay: "SEK 15000/month", perks: "Housing; car", requirements: null, timing: null, archived: false, published: null });
     assert.deepEqual(await database.prepare("SELECT created_by, updated_by, created_at FROM opportunity_bank WHERE id = ?").bind(id).first(), { created_by: "staff-rec", updated_by: "staff-rec", created_at: new Date(NOW).toISOString() });
 
     const edited = await bankRowRoute(request(`/api/opportunity-bank/${id}`, "PATCH", { ...NEW, league: "Ettan", positions: [], pay: "SEK 20000/month" }), deps, ADMIN, id);
