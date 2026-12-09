@@ -1,8 +1,9 @@
 import {
   CHECKS_PER_IP_PER_HOUR, CODE_TTL_SECONDS, EXPIRED_ANSWER, HANDOFF_ANSWER, HANDOFF_TTL_SECONDS, LAUNCH_SETTING, LAUNCH_STATUSES, LOCKED_ANSWER, MAX_ATTEMPTS, OPENS_SOON_ANSWER,
-  PASSWORD_MAX, PASSWORD_MIN, RESEND_COOLDOWN_SECONDS, SENDS_PER_EMAIL_PER_HOUR, SENDS_PER_IP_PER_HOUR, SENT_ANSWER, clearedHandoffCookie, codeOf, handoffCookie, handoffFrom,
-  newCode, sameDigest, wrongAnswer,
+  PASSWORD_MAX, PASSWORD_MIN, RESEND_COOLDOWN_SECONDS, SENDS_PER_EMAIL_PER_DAY, SENDS_PER_EMAIL_PER_HOUR, SENDS_PER_IP_PER_HOUR, SENT_ANSWER, TOO_MANY_CODES_ANSWER, clearedHandoffCookie,
+  codeOf, handoffCookie, handoffFrom, launchModeOf, newCode, sameDigest, wrongAnswer,
 } from "@/lib/launch";
+import type { LaunchMode } from "@/lib/launch";
 import { launchActiveMail, launchCodeMail, useLaunchMail } from "@/lib/launch-mail";
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
@@ -58,28 +59,80 @@ export async function launchDigest(secret: string, label: string, value: string)
   return Array.from(new Uint8Array(mac), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** The switch. A failed read counts as off. */
-export async function launchEnabled(database: D1Database): Promise<boolean> {
-  try { return (await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(LAUNCH_SETTING).first<{ value: string }>())?.value === "on"; }
-  catch { log("launch_setting_read_failed"); return false; }
+/** Issue #503: the launch mode (Off / Pilot / Everyone). Missing, unknown or a failed read counts as off. */
+export async function launchMode(database: D1Database): Promise<LaunchMode> {
+  try { return launchModeOf((await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(LAUNCH_SETTING).first<{ value: string }>())?.value); }
+  catch { log("launch_setting_read_failed"); return "off"; }
 }
+/** True while /launch is open to someone (Pilot or Everyone). */
+export const launchOpen = async (database: D1Database) => (await launchMode(database)) !== "off";
 
-/** Turns the switch on or off (an admin), with an audit row `launch.on` / `launch.off`. */
-export async function setLaunchEnabled(database: D1Database, on: boolean, adminId: string): Promise<void> {
+/** Sets the launch mode (an admin), with one audit row `launch.mode` naming the admin and `{ from, to }`. Nothing is written when the mode does not change. */
+export async function setLaunchMode(database: D1Database, mode: LaunchMode, adminId: string): Promise<{ changed: boolean }> {
+  const from = await launchMode(database);
+  if (from === mode) return { changed: false };
   const at = new Date().toISOString();
   await database.batch([
-    on ? database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES (?, 'on', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by").bind(LAUNCH_SETTING, at, adminId)
-      : database.prepare("DELETE FROM portal_settings WHERE key = ?").bind(LAUNCH_SETTING),
-    database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, ?, ?, '{}')").bind(crypto.randomUUID(), adminId, on ? "launch.on" : "launch.off", adminId),
+    database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by").bind(LAUNCH_SETTING, mode, at, adminId),
+    database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'launch.mode', ?, ?)").bind(crypto.randomUUID(), adminId, adminId, JSON.stringify({ from, to: mode })),
   ]);
+  return { changed: true };
 }
 
-/** X of Y finished: imported player logins that completed /launch, of all imported player logins. */
-export async function launchCounts(database: D1Database): Promise<{ finished: number; total: number }> {
+export class PilotError extends Error { constructor(message: string, readonly status: number) { super(message); } }
+
+/**
+ * Ticks or unticks one player for the Pilot mode (decision 5), keyed by GHL contact. One audit row per change: `launch.pilot_on` / `launch.pilot_off`, the admin as actor and
+ * `{ contactId, from, to }` ('ticked' / 'unticked'). Unticking does not revoke a code already sent (build notes, decision 3); the next Send code is refused. 404 for no such player.
+ */
+export async function setLaunchPilot(database: D1Database, contactId: string, picked: boolean, adminId: string): Promise<{ picked: boolean; changed: boolean }> {
+  const row = await database.prepare("SELECT pc.contact_id, (SELECT 1 FROM launch_pilots p WHERE p.contact_id = pc.contact_id) AS picked FROM player_contacts pc WHERE pc.contact_id = ?")
+    .bind(contactId).first<{ contact_id: string; picked: number | null }>();
+  if (!row) throw new PilotError("No such player.", 404);
+  const was = !!row.picked;
+  if (was === picked) return { picked, changed: false };
+  const word = (value: boolean) => value ? "ticked" : "unticked";
+  await database.batch([
+    picked ? database.prepare("INSERT INTO launch_pilots(contact_id, picked_by, picked_at) VALUES (?, ?, ?) ON CONFLICT(contact_id) DO NOTHING").bind(contactId, adminId, new Date().toISOString())
+      : database.prepare("DELETE FROM launch_pilots WHERE contact_id = ?").bind(contactId),
+    database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, ?, ?, ?)")
+      .bind(crypto.randomUUID(), adminId, picked ? "launch.pilot_on" : "launch.pilot_off", adminId, JSON.stringify({ contactId, from: word(was), to: word(picked) })),
+  ]);
+  return { picked, changed: true };
+}
+
+/** Whether a player is ticked for the Pilot (Player Detail). */
+export async function launchPilotPicked(database: D1Database, contactId: string): Promise<boolean> {
+  return !!(await database.prepare("SELECT 1 AS picked FROM launch_pilots WHERE contact_id = ?").bind(contactId).first<{ picked: number }>());
+}
+
+export type LaunchPilotRow = { contactId: string; name: string; email: string | null; status: string; picked: boolean; activated: boolean; hasAccount: boolean };
+/** The pick list on the Player import page: every imported player, ticked ones first, then by name. */
+export async function launchPilotList(database: D1Database): Promise<LaunchPilotRow[]> {
+  const rows = (await database.prepare(`SELECT pc.contact_id, trim(coalesce(pc.first_name, '') || ' ' || coalesce(pc.last_name, '')) AS name, pc.email, pc.status,
+      EXISTS (SELECT 1 FROM launch_pilots p WHERE p.contact_id = pc.contact_id) AS picked,
+      EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = pc.contact_id) AS has_account,
+      EXISTS (SELECT 1 FROM player_account_contacts l JOIN launch_verification_codes c ON c.account_id = l.account_id WHERE l.contact_id = pc.contact_id AND c.handoff_used_at IS NOT NULL) AS activated
+    FROM player_contacts pc ORDER BY picked DESC, lower(name), pc.contact_id`).all<{ contact_id: string; name: string; email: string | null; status: string; picked: number; has_account: number; activated: number }>()).results;
+  return rows.map(row => ({ contactId: row.contact_id, name: row.name || row.contact_id, email: row.email, status: row.status, picked: !!row.picked, activated: !!row.activated, hasAccount: !!row.has_account }));
+}
+
+/**
+ * Pilot mode: is this email a ticked player? Matched through the player's login (`player_account_contacts`) or, before Create accounts ran, the contact's email. Either way the
+ * caller answers the same for every other email (build notes, decision 2), so this never shows whether an email belongs to a player.
+ */
+export async function launchPilotEmail(database: D1Database, email: string): Promise<boolean> {
+  return !!(await database.prepare(`SELECT 1 AS picked FROM launch_pilots p WHERE EXISTS (SELECT 1 FROM player_account_contacts l JOIN account a ON a.id = l.account_id WHERE l.contact_id = p.contact_id AND a.email = ?1 COLLATE NOCASE)
+      OR EXISTS (SELECT 1 FROM player_contacts pc WHERE pc.contact_id = p.contact_id AND pc.email = ?1 COLLATE NOCASE) LIMIT 1`).bind(email).first<{ picked: number }>());
+}
+
+/** X of Y finished: imported player logins that completed /launch, of all imported player logins; and how many players are ticked for the Pilot. */
+export async function launchCounts(database: D1Database): Promise<{ finished: number; total: number; pilots: number }> {
   const row = await database.prepare(`SELECT
       (SELECT count(DISTINCT c.account_id) FROM launch_verification_codes c JOIN player_account_contacts p ON p.account_id = c.account_id WHERE c.handoff_used_at IS NOT NULL) AS finished,
-      (SELECT count(*) FROM player_account_contacts p JOIN account a ON a.id = p.account_id WHERE a.role = 'player') AS total`).first<{ finished: number; total: number }>();
-  return { finished: Number(row?.finished ?? 0), total: Number(row?.total ?? 0) };
+      (SELECT count(*) FROM player_account_contacts p JOIN account a ON a.id = p.account_id WHERE a.role = 'player') AS total,
+      (SELECT count(*) FROM launch_pilots) AS pilots`).first<{ finished: number; total: number; pilots: number }>();
+  return { finished: Number(row?.finished ?? 0), total: Number(row?.total ?? 0), pilots: Number(row?.pilots ?? 0) };
 }
 
 const STATUSES_SQL = LAUNCH_STATUSES.map(status => `'${status}'`).join(", ");
@@ -119,10 +172,14 @@ const tooMany = (error: string, retryAfter: number) => {
 const audit = (database: D1Database, accountId: string, action: string, metadata: Record<string, number> = {}) =>
   database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), accountId, action, accountId, JSON.stringify(metadata));
 
-/** The common gate of every launch API: same origin (403), then the switch (503 while off). */
-async function gate(request: Request, deps: LaunchDeps): Promise<Response | null> {
-  try { requireSameOrigin(request); } catch (refusal) { if (refusal instanceof Response) return refusal; throw refusal; }
-  return (await launchEnabled(deps.database)) ? null : json({ error: OPENS_SOON_ANSWER, closed: true }, 503);
+/**
+ * The common gate of every launch API: same origin (403), then the mode (503 while Off). Pilot and Everyone pass; in Pilot, Send code also checks the tick. Verify and Set
+ * password do not, so a code sent before an untick still works (build notes, decision 3).
+ */
+async function gate(request: Request, deps: LaunchDeps): Promise<{ refused: Response } | { mode: LaunchMode }> {
+  try { requireSameOrigin(request); } catch (refusal) { if (refusal instanceof Response) return { refused: refusal }; throw refusal; }
+  const mode = await launchMode(deps.database);
+  return mode === "off" ? { refused: json({ error: OPENS_SOON_ANSWER, closed: true }, 503) } : { mode };
 }
 const bodyOf = async (request: Request): Promise<Record<string, unknown>> => {
   const parsed: unknown = await request.json().catch(() => null);
@@ -160,18 +217,25 @@ async function deliver(deps: LaunchDeps, email: string): Promise<void> {
   } catch { log("launch_send_failed"); }
 }
 
-/** POST /api/launch/send-code { email }. The same 200 for every valid email; 429 past a limit (60 s per email, 5 per email per hour, 20 per IP per hour). */
+/**
+ * POST /api/launch/send-code { email }. The same 200 for every valid email; 429 past a limit (20 per IP per hour, 60 s per email, 3 per email per hour, 5 per email per day; the
+ * last two answer decision 3). Pilot mode (#503): an email that is not a ticked player, listed or not, gets 200 "Account activation opens soon." and nothing is sent or counted
+ * against the email.
+ */
 export async function sendCodeRoute(request: Request, deps: LaunchDeps): Promise<Response> {
-  const closed = await gate(request, deps);
-  if (closed) return closed;
+  const gated = await gate(request, deps);
+  if ("refused" in gated) return gated.refused;
   const email = emailOf((await bodyOf(request)).email);
   if (!email) return json({ error: "Enter a valid email address." }, 400);
   const ip = await hit(deps, "ip", ipOf(request), SENDS_PER_IP_PER_HOUR, 3600);
   if (!ip.ok) return tooMany("Too many codes were asked for from this connection. Try again later.", ip.retryAfter);
+  if (gated.mode === "pilot" && !(await launchPilotEmail(deps.database, email))) { log("launch_code_not_pilot"); return json({ status: false, opensSoon: true, message: OPENS_SOON_ANSWER }); }
   const cooldown = await hit(deps, "cooldown", email, 1, RESEND_COOLDOWN_SECONDS);
   if (!cooldown.ok) return tooMany(`Wait ${cooldown.retryAfter} seconds before asking for a new code.`, cooldown.retryAfter);
   const hourly = await hit(deps, "email", email, SENDS_PER_EMAIL_PER_HOUR, 3600);
-  if (!hourly.ok) return tooMany("Too many codes were asked for this email. Try again in an hour.", hourly.retryAfter);
+  if (!hourly.ok) return tooMany(TOO_MANY_CODES_ANSWER, hourly.retryAfter);
+  const daily = await hit(deps, "email-day", email, SENDS_PER_EMAIL_PER_DAY, 86_400);
+  if (!daily.ok) return tooMany(TOO_MANY_CODES_ANSWER, daily.retryAfter);
   const work = deliver(deps, email);
   if (deps.background) deps.background(work); else await work;
   return json({ status: true, message: SENT_ANSWER, cooldownSeconds: RESEND_COOLDOWN_SECONDS });
@@ -179,8 +243,8 @@ export async function sendCodeRoute(request: Request, deps: LaunchDeps): Promise
 
 /** POST /api/launch/verify-code { email, code }. 400 with the tries left, the lock on the 5th wrong try, or "send a new code"; 200 and the handoff cookie when right. */
 export async function verifyCodeRoute(request: Request, deps: LaunchDeps): Promise<Response> {
-  const closed = await gate(request, deps);
-  if (closed) return closed;
+  const gated = await gate(request, deps);
+  if ("refused" in gated) return gated.refused;
   const body = await bodyOf(request), code = codeOf(body.code), email = emailOf(body.email);
   const ip = await hit(deps, "check-ip", ipOf(request), CHECKS_PER_IP_PER_HOUR, 3600);
   if (!ip.ok) return tooMany("Too many tries from this connection. Try again later.", ip.retryAfter);
@@ -220,8 +284,8 @@ export async function verifyCodeRoute(request: Request, deps: LaunchDeps): Promi
 
 /** POST /api/launch/set-password { newPassword, confirmPassword } with the handoff cookie. Saves the password, activates the account and signs the player in. */
 export async function setPasswordRoute(request: Request, deps: LaunchDeps): Promise<Response> {
-  const closed = await gate(request, deps);
-  if (closed) return closed;
+  const gated = await gate(request, deps);
+  if ("refused" in gated) return gated.refused;
   const ip = await hit(deps, "check-ip", ipOf(request), CHECKS_PER_IP_PER_HOUR, 3600);
   if (!ip.ok) return tooMany("Too many tries from this connection. Try again later.", ip.retryAfter);
   const restart = () => json({ error: HANDOFF_ANSWER, restart: true }, 400, [clearedHandoffCookie()]);
@@ -264,7 +328,9 @@ export async function launchForgot(deps: Pick<LaunchDeps, "database" | "mailer" 
   const { database } = deps;
   const imported = await database.prepare(`SELECT a.email FROM account a WHERE a.id = ? AND ${LAUNCH_ELIGIBLE("a")}`).bind(accountId).first<{ email: string }>();
   if (!imported) return false;
-  if (!(await launchEnabled(database))) {
+  // Off, or Pilot for a player who is not ticked: as if /launch were closed for them.
+  const mode = await launchMode(database);
+  if (mode === "off" || (mode === "pilot" && !(await launchPilotEmail(database, imported.email)))) {
     if (reason === "forgot_password") { log("launch_forgot_held"); return true; }
     return false;
   }

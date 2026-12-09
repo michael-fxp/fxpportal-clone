@@ -16,10 +16,10 @@ test.describe("/launch (local only)", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
   test.beforeAll(async ({ playwright }) => {
-    // The admin opens /launch (Players › Import from GHL switch), through the same API as the page.
+    // The admin sets the launch mode to Everyone (Players › Import from GHL, #503), through the same API as the page.
     const api = await playwright.request.newContext({ baseURL: base, extraHTTPHeaders: { origin: base.replace(/\/$/, "") } });
     expect((await api.post("/api/auth/sign-in/email", { data: { email: "qa-launch-admin@example.test", password: adminPassword } })).status()).toBe(200);
-    expect((await api.post("/api/players/import/launch", { data: { enabled: true } })).status()).toBe(200);
+    expect((await api.post("/api/players/import/launch", { data: { mode: "everyone" } })).status()).toBe(200);
     await api.dispose();
   });
 

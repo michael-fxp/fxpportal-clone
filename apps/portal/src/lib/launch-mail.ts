@@ -1,5 +1,5 @@
 import { emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, renderEmail } from "./email-layout";
-import { LAUNCH_PATH } from "./launch";
+import { CODE_TTL_MINUTES, LAUNCH_PATH, MAX_ATTEMPTS } from "./launch";
 
 /** Issue #478: the three /launch emails (Black Card). Pure. A code is only ever in the code email, never in a log. */
 type Mail = { subject: string; html: string; text: string };
@@ -11,11 +11,11 @@ export const USE_LAUNCH_SUBJECT = "Activate your FUTXPERFORM portal account";
 export function launchCodeMail(input: { code: string; baseUrl: string }): Mail {
   const launch = new URL(LAUNCH_PATH, input.baseUrl).href;
   return { subject: CODE_SUBJECT, ...renderEmail({
-    preheader: `Your code is ${input.code}. It works for 24 hours.`, logoUrl: emailLogoUrl(launch), label: "Activation code", headline: input.code,
+    preheader: `Your code is ${input.code}. It works for ${CODE_TTL_MINUTES} minutes.`, logoUrl: emailLogoUrl(launch), label: "Activation code", headline: input.code,
     blocks: [
       emailParagraph("Enter this 6-digit code on the activation page to set your password and open your portal."),
       emailButton(launch, "Open the activation page"),
-      emailNote("The code works for 24 hours and for 5 tries. A new code replaces this one. If you did not ask for it, ignore this email: nothing changes."),
+      emailNote(`The code works for ${CODE_TTL_MINUTES} minutes and for ${MAX_ATTEMPTS} tries. A new code replaces this one. If you did not ask for it, ignore this email: nothing changes.`),
     ],
   }) };
 }

@@ -3,15 +3,23 @@
  * The emails are `lib/launch-mail.ts`, the service `server/launch.ts`, the page `app/(auth)/launch`.
  */
 
-/** The portal_settings key of the admin switch (on: 'on'; off when missing). */
-export const LAUNCH_SETTING = "launch_enabled";
+/** Issue #503: the portal_settings key of the launch mode (`off` / `pilot` / `everyone`; off when missing or unknown). It replaced the #478 switch `launch_enabled`. */
+export const LAUNCH_SETTING = "launch_mode";
+export const LAUNCH_MODES = ["off", "pilot", "everyone"] as const;
+export type LaunchMode = (typeof LAUNCH_MODES)[number];
+export const launchModeOf = (value: unknown): LaunchMode => (LAUNCH_MODES as readonly unknown[]).includes(value) ? value as LaunchMode : "off";
+export const LAUNCH_MODE_LABELS: Record<LaunchMode, string> = { off: "Off", pilot: "Pilot", everyone: "Everyone" };
 export const LAUNCH_PATH = "/launch";
 /** The 6-digit code rules shared with #271 (28 Nov 2026). */
 export const CODE_LENGTH = 6;
-export const CODE_TTL_SECONDS = 24 * 3600;
+/** Issue #503 decision 1: a code lives 15 minutes. */
+export const CODE_TTL_MINUTES = 15;
+export const CODE_TTL_SECONDS = CODE_TTL_MINUTES * 60;
 export const MAX_ATTEMPTS = 5;
 export const RESEND_COOLDOWN_SECONDS = 60;
-export const SENDS_PER_EMAIL_PER_HOUR = 5;
+/** Issue #503 decision 2: at most 3 codes per hour and 5 per day per email (the 60 s cooldown and the IP limit stay). */
+export const SENDS_PER_EMAIL_PER_HOUR = 3;
+export const SENDS_PER_EMAIL_PER_DAY = 5;
 export const SENDS_PER_IP_PER_HOUR = 20;
 /** Guesses and Set password tries per IP per hour, across emails: slows a guess spread over many codes. */
 export const CHECKS_PER_IP_PER_HOUR = 60;
@@ -29,6 +37,8 @@ export const SENT_ANSWER = "If your email is on our list, we sent a 6-digit code
 export const LAUNCH_SUPPORT = "onboarding@futxperform.com";
 export const SENT_HINT = `It can take a minute. Check your spam folder too. Nothing after a few minutes? Email ${LAUNCH_SUPPORT}.`;
 export const OPENS_SOON_ANSWER = "Account activation opens soon.";
+/** Issue #503 decision 3: over the hourly or the daily cap of codes for one email. */
+export const TOO_MANY_CODES_ANSWER = `Too many codes. Try again tomorrow or email ${LAUNCH_SUPPORT}.`;
 export const EXPIRED_ANSWER = "This code no longer works. Select Send me a new code.";
 export const LOCKED_ANSWER = "Too many wrong tries, so this code no longer works. Select Send me a new code.";
 export const HANDOFF_ANSWER = "This step timed out. Enter your email again to get a new code.";

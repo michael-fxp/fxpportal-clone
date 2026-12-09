@@ -10,6 +10,7 @@ import { preferredLabel } from "./player-windows";
 import { CHECKIN_EVENT_TITLE } from "./checkins";
 import { FROM_PARTNERS_HREF } from "./partner-opportunities";
 import { VIDEO_STATUS_LABEL } from "./video";
+import { LAUNCH_MODE_LABELS, launchModeOf } from "./launch";
 import type { VideoStatus } from "./video";
 
 /**
@@ -184,9 +185,15 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     const words: Record<string, [string, StatusTone]> = {
       launch_code_sent: ["Activation code sent", "info"], launch_code_failed: [`Wrong activation code${tries}`, "warning"], launch_code_locked: [`Activation code locked${tries}`, "danger"],
       launch_completed: ["Account activated at /launch", "success"], "launch.on": ["Activation page /launch opened", "warning"], "launch.off": ["Activation page /launch closed", "neutral"],
+      "launch.pilot_on": ["Ticked for the activation pilot", "info"], "launch.pilot_off": ["Unticked from the activation pilot", "neutral"],
     };
+    // Issue #503: the launch mode, from and to (Off / Pilot / Everyone).
+    if (row.kind === "launch.mode") {
+      const from = LAUNCH_MODE_LABELS[launchModeOf(row.detail.from)], to = LAUNCH_MODE_LABELS[launchModeOf(row.detail.to)];
+      return { title: `Activation mode changed from ${from} to ${to}`, tone: to === "Off" ? "neutral" : "warning", href: "/players/import" };
+    }
     const [title, tone] = words[row.kind] ?? [kindLabel(row.kind), "neutral"];
-    return { title, tone, href: row.kind.startsWith("launch.") ? "/players/import" : playerHref(row) };
+    return { title, tone, href: row.kind.startsWith("launch.") && !row.kind.startsWith("launch.pilot_") ? "/players/import" : playerHref(row) };
   },
   // Issue #163: the player deleted their uploaded CV or withdrew their highlight submission (its upload and status events are deleted with it).
   withdrawal: row => (row.kind === "cv" ? { title: "Uploaded CV deleted by the player", tone: "warning", href: playerHref(row) } : { title: "Highlight submission withdrawn by the player", tone: "warning", href: playerHref(row) }),
