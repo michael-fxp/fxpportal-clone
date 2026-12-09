@@ -84,6 +84,8 @@ export type AdminVideo = {
   /** Issue #367: the player's suggested label and its decision. Admin only. */
   labelSuggestion?: LabelSuggestion | null;
   photos: string[]; clips: VideoClip[]; finalUrl: string; capcutUrl: string;
+  /** Issue #490: new footage from a live player (`player_videos.is_update`): the card's "Update" badge. */
+  update?: true;
   /** Issue #366: the player's first funds are not confirmed yet: Send to editor reads "Waiting for funds" and the server refuses it. */
   waitingForFunds?: boolean;
   /** Issue #228: when the player watched the filming guide, or that they did not, or that the gate is off. Admin only. */
@@ -93,7 +95,8 @@ export type AdminVideo = {
 export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds" | "labelSuggestion" | "filmingGuide">;
 export type VideoEditor = { id: string; name: string };
 /** The Assets tab's read-only line for staff. */
-export type VideoSummary = { status: VideoStatus; finalUrl: string };
+/** Issue #490: `doneBefore` when an older video is done or the newest is new footage from a live player (the video step stays done; `videoPhase`). */
+export type VideoSummary = { status: VideoStatus; finalUrl: string; doneBefore?: true };
 
 export type BoardColumn = { id: string; title: string; tone: 1 | 2 | 3 | 4; statuses: readonly VideoStatus[] };
 /**

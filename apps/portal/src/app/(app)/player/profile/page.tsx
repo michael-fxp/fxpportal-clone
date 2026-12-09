@@ -6,6 +6,11 @@ import { ownPlayerPage } from "@/server/own-player-page";
 import { ownClubCardView } from "@/server/player-card-runtime";
 import { playerIdFor } from "@/server/shortlist";
 import { db } from "@/server/db";
+import { LiveSelfService } from "@/components/live-self-service";
+import { NO_SELF_SERVICE } from "@/lib/live-self-service";
+import { readSelfService } from "@/server/live-self-service";
+import { ownPlayerSteps } from "@/server/own-player-page";
+import { playerIsLive } from "@/server/player-stage";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +20,7 @@ export const dynamic = "force-dynamic";
  * Issue #229: this is the "Me" tab; Settings left the tab island and opens from the link at the bottom.
  * Issue #232: "How clubs see you" leads the page (the trading card, tiles, highlights, Contact via FXP, Download CV and Share card); the tabs and Settings follow.
  * Issue #384: Membership is the gold link in the card's header, not a row here; when the card cannot be built, the profile leads with the card's face instead.
+ * Issue #490: a live player (`playerIsLive`, as Home) gets Request a CV update and Send new footage under the card; anyone else sees neither.
  */
 export default async function PlayerProfile({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;
@@ -25,9 +31,12 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
     const view = await ownClubCardView(detail, accountId);
     // Issue #297: the permanent player ID on the Me header, once the Shortlist is on.
     const playerId = await playerIdFor(await db(), detail.player.id);
+    const database = await db(), live = !!accountId && await playerIsLive(database, accountId, await ownPlayerSteps());
+    const actions = live && accountId ? await readSelfService(database, accountId, detail.player.id, !!detail.player.videoUrl, live) : NO_SELF_SERVICE;
     return (
       <div className="player-me">
         {view && <PlayerClubCard audience="player" card={view.card} contactHref={view.contactHref} download={view.download} shareUrl={view.shareUrl} />}
+        <LiveSelfService actions={actions} />
         <PlayerDetail detail={detail} now={Date.now()} audience="player" avatarSeed={accountId} identity={!view} playerId={playerId} />
         {SETTINGS_LINK}
       </div>

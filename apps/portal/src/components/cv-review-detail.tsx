@@ -22,6 +22,7 @@ import type { GeneratorEnv } from "@/lib/cv-generator-handoff";
 import { useCrumbTitle } from "./crumb-title";
 import { HEIGHT_CHECK_LABEL } from "@/lib/height-flag";
 import { CV_ATTACHED_NOTE, CV_IMPORTED_NOTE } from "@/lib/cv-ghl-import";
+import { CV_UPDATE_NOTE_MAX, CV_UPDATE_REQUESTED } from "@/lib/live-self-service";
 
 /** What the admin is told about the email after a move. A failed email does not undo the move. */
 export const CV_MAIL_NOTICE: Record<CvMailResult, string> = {
@@ -43,6 +44,11 @@ export const cvSourceLabel = (review: Pick<CvReview, "source" | "history">) => {
   const first = [...review.history].reverse().find(event => event.from === "not_started");
   return first?.note === CV_IMPORTED_NOTE ? "Approved CV imported from GHL" : first?.note === CV_ATTACHED_NOTE ? "Approved CV attached by staff" : "Own CV, uploaded by the player";
 };
+
+/** Issue #490: the update request panel's words. */
+export const CV_REPLACE_HELP = "Upload the updated CV as one PDF. It replaces the approved CV straight away and stays approved, so the player's Download CV and Share card keep working. The current file is kept under CV versions. The player gets a notice and an email.";
+export const CV_REPLACED_NOTICE = "CV replaced. It is still approved, and the player was told in the portal and by email.";
+export const CV_DECLINED_NOTICE = "Request declined. The player gets your note in the portal. The CV did not change.";
 
 /** Guidance and quick reasons for failing the check (plan 0087, decision 6). The chips fill the note, which stays editable. */
 export const CV_FAIL_HELP = "Say what should change. The player reads this note in the portal; the email only says a note is waiting.";
@@ -76,7 +82,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
-  const [dialog, setDialog] = useState<"approve" | "fail" | "revise" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<"approve" | "fail" | "revise" | "decline" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
   // Issue #360: a flagged height needs the tick on the approval; it never blocks it.
   const flag = review.heightFlag ?? null, [heightChecked, setHeightChecked] = useState(false);
   const openedKey = cvOpenedKey(review.contactId, review.updatedAt);
@@ -121,6 +127,19 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
     const submission = portal && review.submissionId ? `?submission=${encodeURIComponent(review.submissionId)}` : "";
     if (await send(`/api/cv-review/${id}/file${submission}`, { body }, "The PDF could not be uploaded.")) setFiles([]);
   }
+  /** Issue #490: Replace approved CV on the live player's open update request. The CV stays approved; the player gets a notice and an email. */
+  async function replace() {
+    const file = files[0];
+    setNotice(null);
+    if (!file) { setError(current => cvNoFileNotice(current, "Choose the updated CV as a PDF file.")); return; }
+    const checked = await checkCvFile(file);
+    if (!checked.ok) { setError(checked.message); return; }
+    const body = new FormData();
+    body.append("file", file);
+    if (await send(`/api/cv-review/${id}/update-request/replace`, { body }, "The CV could not be replaced.")) { setFiles([]); setNotice({ text: CV_REPLACED_NOTICE, tone: "success" }); }
+  }
+  const decline = (note: string) => send(`/api/cv-review/${id}/update-request/decline`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ note }) }, "The request could not be closed.", setDialogError)
+    .then(done => { if (done) { closeDialog(); setNotice({ text: CV_DECLINED_NOTICE, tone: "success" }); } });
   /** The action's message sits under the buttons; bring it on screen when it appears (plan 0085, the Next step card is low on a short screen). */
   const message = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error || notice) message.current?.scrollIntoView({ block: "nearest" }); }, [error, notice]);
@@ -218,6 +237,19 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
             </>
           )}
           {status === "ready_for_player" && <p className="cv-card__text">Waiting on the player: they approve it or ask for a change.</p>}
+          {status === "approved" && review.updateRequest && (
+            <>
+              <Alert tone="warning" title={`${CV_UPDATE_REQUESTED} on ${eventDate(review.updateRequest.createdAt)}`}>{review.updateRequest.note}</Alert>
+              <p className="cv-card__text">{CV_REPLACE_HELP}</p>
+              <CvDropzone id="cv-replace-file" label="Updated CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setNotice(null); setFiles([]); setError(message); }} disabled={busy} />
+              <div className="cv-card__actions">
+                <ButtonGroup label="CV update request" stack>
+                  <ButtonGroupItem disabled={busy} onClick={() => void replace()} icon="upload">Replace approved CV</ButtonGroupItem>
+                  <ButtonGroupItem disabled={busy} onClick={() => setDialog("decline")} icon="x-circle">Decline</ButtonGroupItem>
+                </ButtonGroup>
+              </div>
+            </>
+          )}
           {status === "approved" && (
             <>
               <p className="cv-card__text">Approved. Clubs and partners see the latest version at the hosted link below.</p>
@@ -293,6 +325,8 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
       </ConfirmModal>}
       {dialog === "fail" && <ReasonModal open title="Fail the check" label="Note for the player" help={CV_FAIL_HELP} suggestions={CV_FAIL_REASONS} placeholder="Or write your own note." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => { void move({ to: "own_failed", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
+      {dialog === "decline" && <ReasonModal open title="Decline the CV update" label="Note for the player" help="Say why the CV stays as it is. The player reads this note in the portal." placeholder="For example: your CV already shows this club." maxLength={CV_UPDATE_NOTE_MAX} confirmLabel="Decline" busy={busy} error={dialogError}
+        onClose={closeDialog} onSubmit={note => void decline(note)} />}
       {dialog === "revise" && <ReasonModal open title="Request changes" label="Note for the player" help="Say what should change. The player edits their CV form answers and resubmits." placeholder="Describe what needs to be updated." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => { void move({ to: "revision_requested", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
     </div>

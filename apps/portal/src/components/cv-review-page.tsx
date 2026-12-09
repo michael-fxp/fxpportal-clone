@@ -7,6 +7,7 @@ import { CV_STATUS_LABEL, CV_STATUS_TONE, cvNeedsAdmin } from "@/lib/cv";
 import type { CvQueueRow } from "@/lib/cv";
 import { eventDate, relativeTime } from "@/lib/player-detail";
 import { cvOpenedKey, markCvOpened, openPdfProps } from "@/lib/cv-opened";
+import { CV_UPDATE_REQUESTED } from "@/lib/live-self-service";
 
 const PAGE_SIZES = [25, 50, 100] as const;
 const VIEWS = [{ value: "needs", label: "Needs an admin" }, { value: "all", label: "All" }] as const;
@@ -15,7 +16,8 @@ const reviewHref = (row: CvQueueRow) => `/cv-review/${encodeURIComponent(row.con
 /** The queue's columns. A `form_sent` row stays visible even though its form may never be filled: the portal gets no signal from GHL (plan 0075, Risks). */
 export const cvQueueColumns = (now: number): DataTableColumn<CvQueueRow>[] => [
   { key: "name", header: "Player name", render: row => <Link className="player-name-link" href={reviewHref(row)}>{row.playerName || "Unnamed player"}</Link> },
-  { key: "status", header: "Status", render: row => <StatusBadge tone={CV_STATUS_TONE[row.status]}>{CV_STATUS_LABEL[row.status]}</StatusBadge> },
+  // Issue #490: a live player's open update request shows beside the status, which stays Approved.
+  { key: "status", header: "Status", render: row => <span className="cv-queue__status"><StatusBadge tone={CV_STATUS_TONE[row.status]}>{CV_STATUS_LABEL[row.status]}</StatusBadge>{row.updateRequested && <StatusBadge tone="warning">{CV_UPDATE_REQUESTED}</StatusBadge>}</span> },
   { key: "source", header: "Source", render: row => (row.source === "own" ? "Own CV" : "CV form") },
   { key: "link", header: "CV review link", render: row => (row.reviewUrl ? <a className="player-link" href={row.reviewUrl} target="_blank" rel="noopener noreferrer">Open</a> : <span className="muted">—</span>) },
   { key: "ready", header: "Ready CV", render: row => (row.hasFile ? <a className="player-link" href={`/api/cv-review/${encodeURIComponent(row.contactId)}/file`} {...openPdfProps(() => markCvOpened(cvOpenedKey(row.contactId, row.updatedAt)))}>Open PDF</a> : <span className="muted">—</span>) },
@@ -25,7 +27,7 @@ export const cvQueueColumns = (now: number): DataTableColumn<CvQueueRow>[] => [
 /** CV Review (plan 0075), admins only. The page's server part reads every row; the default view is the rows waiting on an admin, and a second view shows all. */
 export function CvReviewPage({ rows, now }: { rows: readonly CvQueueRow[]; now: number }) {
   const [view, setView] = useState<"needs" | "all">("needs"), [search, setSearch] = useState(""), [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
-  const needs = useMemo(() => rows.filter(row => cvNeedsAdmin(row.status, row.portalFlow)), [rows]);
+  const needs = useMemo(() => rows.filter(row => cvNeedsAdmin(row.status, row.portalFlow) || row.updateRequested), [rows]);
   const shown = (view === "needs" ? needs : rows).filter(row => row.playerName.toLowerCase().includes(search.trim().toLowerCase()));
   const pages = Math.max(1, Math.ceil(shown.length / pageSize)), current = Math.min(page, pages);
   const tabs = VIEWS.map(item => ({ value: item.value, label: `${item.label} (${item.value === "needs" ? needs.length : rows.length})` }));
