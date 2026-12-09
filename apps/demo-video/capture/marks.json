@@ -8,7 +8,7 @@
     "h": 896,
     "dpr": 2
   },
-  "durationMs": 717651,
+  "durationMs": 1079729,
   "steps": [
     {
       "n": 1,
@@ -16,1846 +16,2306 @@
       "role": "Closer",
       "caption": "Register the player on the call: lead from GHL, date of birth, positions, Pay in full, the letter fields",
       "tStart": 408,
-      "tEnd": 91981
+      "tEnd": 102554
     },
     {
       "n": 2,
       "label": "Letter",
       "role": "Email",
       "caption": "One email: the Acceptance Letter and the button to the portal",
-      "tStart": 91981,
-      "tEnd": 124667
+      "tStart": 102554,
+      "tEnd": 135255
     },
     {
       "n": 3,
       "label": "Set password",
       "role": "Player",
       "caption": "Set a password from the email's button, then the unpaid Home",
-      "tStart": 124667,
-      "tEnd": 164594
+      "tStart": 135255,
+      "tEnd": 178339
     },
     {
       "n": 4,
       "label": "Payment",
       "role": "Player",
-      "caption": "Payment: €2,500.00 in full, bank details, proof, review",
-      "tStart": 164594,
-      "tEnd": 200411
+      "caption": "Payment: \u20ac2,500.00 in full, bank details, proof, review",
+      "tStart": 178339,
+      "tEnd": 214333
     },
     {
       "n": 5,
       "label": "Proof sent",
       "role": "Player",
       "caption": "Proof sent: invoice details, then CV and footage open at once",
-      "tStart": 200411,
-      "tEnd": 285388
+      "tStart": 214333,
+      "tEnd": 326284
     },
     {
       "n": 6,
       "label": "CV",
       "role": "Player",
       "caption": "CV: the FXP CV form, prefilled from the registration, then generated",
-      "tStart": 285388,
-      "tEnd": 372826
+      "tStart": 326284,
+      "tEnd": 422006
     },
     {
       "n": 7,
       "label": "Footage",
       "role": "Player",
       "caption": "Footage: the filming guide, two clips past 2:00, the label from the CV",
-      "tStart": 372826,
-      "tEnd": 496555
+      "tStart": 422006,
+      "tEnd": 544588
     },
     {
       "n": 8,
       "label": "Funds received",
       "role": "Admin",
-      "caption": "Funds received: the bank transfer arrives in Airwallex with reference FXP-6H3AGB",
-      "tStart": 496555,
-      "tEnd": 552722
+      "caption": "Funds received: the bank transfer arrives in Airwallex with reference FXP-E7M2AQ",
+      "tStart": 544588,
+      "tEnd": 611357
     },
     {
       "n": 9,
       "label": "You're in",
       "role": "Email",
       "caption": "You're in: the email, then the portal",
-      "tStart": 552722,
-      "tEnd": 582345
+      "tStart": 611357,
+      "tEnd": 655540
     },
     {
       "n": 10,
       "label": "Team review",
       "role": "Admin",
       "caption": "CV Review: open the PDF, then Approve",
-      "tStart": 582345,
-      "tEnd": 684283
+      "tStart": 655540,
+      "tEnd": 762140
     },
     {
       "n": 11,
+      "label": "Editing done",
+      "role": "Editor",
+      "caption": "Editor Portal: the task board, the final video, Send for final check",
+      "tStart": 762140,
+      "tEnd": 855010
+    },
+    {
+      "n": 12,
+      "label": "Player review",
+      "role": "Player",
+      "caption": "Player review: watch the final video, then approve it",
+      "tStart": 855010,
+      "tEnd": 925094
+    },
+    {
+      "n": 13,
+      "label": "Profile live",
+      "role": "Player",
+      "caption": "Profile live: the player is live to clubs",
+      "tStart": 925094,
+      "tEnd": 947957
+    },
+    {
+      "n": 14,
+      "label": "Live portal",
+      "role": "Player",
+      "caption": "The live portal: Home, Market, Opportunities and Me, with its Membership link",
+      "tStart": 947957,
+      "tEnd": 989206
+    },
+    {
+      "n": 15,
+      "label": "Opportunity request",
+      "role": "Player",
+      "caption": "Request the opportunity; the staff send it to the club",
+      "tStart": 989206,
+      "tEnd": 1058747
+    },
+    {
+      "n": 16,
       "label": "What's next",
       "role": "Player",
-      "caption": "What's next: the journey tracker",
-      "tStart": 684283,
-      "tEnd": 717651
+      "caption": "What's next: the player's stage and the admin's journey",
+      "tStart": 1058747,
+      "tEnd": 1079729
     }
   ],
   "markers": [
     {
-      "t": 702,
+      "t": 723,
       "kind": "hover",
       "label": "Onboard player",
       "step": 1
     },
     {
-      "t": 2557,
+      "t": 2563,
       "kind": "click",
       "label": "Find the lead",
       "step": 1
     },
     {
-      "t": 9208,
+      "t": 14663,
       "kind": "click",
       "label": "Lead prefill",
       "step": 1
     },
     {
-      "t": 12518,
+      "t": 19090,
       "kind": "hover",
       "label": "Filled from GHL",
       "step": 1
     },
     {
-      "t": 14833,
+      "t": 21406,
       "kind": "hover",
       "label": "Prefilled WhatsApp",
       "step": 1
     },
     {
-      "t": 16468,
+      "t": 23040,
       "kind": "hover",
       "label": "Source label",
       "step": 1
     },
     {
-      "t": 18285,
+      "t": 24856,
       "kind": "hover",
       "label": "Prefilled name",
       "step": 1
     },
     {
-      "t": 19483,
+      "t": 26073,
       "kind": "hover",
       "label": "Prefilled passport",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 20313,
+      "t": 26886,
       "kind": "click",
       "label": "Date of birth",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 21546,
+      "t": 28099,
       "kind": "click",
       "label": "Date of birth: 14",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 22151,
+      "t": 28724,
       "kind": "hover",
       "label": "Date of birth required",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 23029,
+      "t": 29598,
       "kind": "click",
       "label": "Nationality",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 24724,
+      "t": 31294,
       "kind": "click",
       "label": "Positions",
       "step": 1
     },
     {
-      "t": 26606,
+      "t": 33179,
       "kind": "click",
       "label": "ST",
       "step": 1
     },
     {
-      "t": 27985,
+      "t": 34555,
       "kind": "hover",
       "label": "Position rule",
       "step": 1
     },
     {
-      "t": 31646,
+      "t": 38218,
       "kind": "click",
       "label": "Program",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 32530,
+      "t": 39100,
       "kind": "click",
       "label": "Two Window",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 33263,
+      "t": 39834,
       "kind": "click",
       "label": "Price Book price",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 34630,
+      "t": 41202,
       "kind": "click",
-      "label": "€2,500 in full, or €1,600 + €1,000",
+      "label": "\u20ac2,500 in full, or \u20ac1,600 + \u20ac1,000",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 35218,
+      "t": 41790,
       "kind": "hover",
       "label": "Pay in full",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 35933,
+      "t": 42505,
       "kind": "hover",
       "label": "Currency",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 37193,
+      "t": 43765,
       "kind": "click",
       "label": "Offer expiry",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 37895,
+      "t": 44468,
       "kind": "click",
       "label": "VAT question",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 38501,
+      "t": 45088,
       "kind": "hover",
       "label": "Payer",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 39827,
+      "t": 46416,
       "kind": "click",
       "label": "Commitment",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 40529,
+      "t": 47116,
       "kind": "click",
       "label": "Window 1",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 41413,
+      "t": 47997,
       "kind": "click",
       "label": "Summer 2027",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 42130,
+      "t": 48718,
       "kind": "click",
       "label": "Window 1 level",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 43013,
+      "t": 49601,
       "kind": "click",
       "label": "Semi pro",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 43728,
+      "t": 50316,
       "kind": "click",
       "label": "Why window 1",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 44611,
+      "t": 51185,
       "kind": "click",
       "label": "Why window 1 option",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 45811,
+      "t": 52384,
       "kind": "click",
       "label": "Window 2 timing",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 46678,
+      "t": 53266,
       "kind": "click",
       "label": "6 months later",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 47395,
+      "t": 53983,
       "kind": "click",
       "label": "Window 2 level",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 48279,
+      "t": 54866,
       "kind": "click",
       "label": "Low pro",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 48996,
+      "t": 55583,
       "kind": "click",
       "label": "Why window 2",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 49878,
+      "t": 56466,
       "kind": "click",
       "label": "Why window 2 option",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 51249,
+      "t": 57839,
       "kind": "hover",
       "label": "Letter fields",
       "step": 1
     },
     {
-      "t": 52779,
+      "t": 59383,
       "kind": "click",
       "label": "The move",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 53662,
+      "t": 60266,
       "kind": "click",
       "label": "Sign my first paid contract",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 54378,
+      "t": 60983,
       "kind": "click",
       "label": "What it's for",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 55227,
+      "t": 61831,
       "kind": "click",
       "label": "Purpose",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 56713,
+      "t": 63316,
       "kind": "click",
       "label": "Region: scandinavia",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 57430,
+      "t": 64049,
       "kind": "click",
       "label": "Region: central_europe",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 58144,
+      "t": 64767,
       "kind": "click",
       "label": "Struggle: no_mens_minutes",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 58862,
+      "t": 65484,
       "kind": "click",
       "label": "Struggle: weak_video",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 59981,
+      "t": 66605,
       "kind": "hover",
       "label": "Letter opening",
       "step": 1
     },
     {
-      "t": 61900,
+      "t": 68521,
       "kind": "hover",
       "label": "Suggested route",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 62760,
+      "t": 69399,
       "kind": "click",
       "label": "Target country",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 64645,
+      "t": 71267,
       "kind": "click",
       "label": "Germany",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 65394,
+      "t": 72017,
       "kind": "click",
       "label": "Route confirmed",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 66483,
+      "t": 73104,
       "kind": "hover",
       "label": "Why this pathway",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 67310,
+      "t": 73933,
       "kind": "click",
       "label": "Consent",
       "step": 1,
       "brisk": true
     },
     {
-      "t": 69056,
+      "t": 75660,
       "kind": "click",
       "label": "Save registration",
       "step": 1
     },
     {
-      "t": 84033,
+      "t": 94602,
       "kind": "hover",
       "label": "Saved",
       "step": 1
     },
     {
-      "t": 86349,
+      "t": 96918,
       "kind": "hover",
       "label": "Registration summary",
       "step": 1
     },
     {
-      "t": 92387,
+      "t": 102959,
       "kind": "hover",
       "label": "Christian, your FUTXPERFORM Acceptance Letter",
       "step": 2
     },
     {
-      "t": 97739,
+      "t": 108312,
       "kind": "role",
       "label": "Email",
       "step": 2,
       "caption": "The Acceptance Letter PDF"
     },
     {
-      "t": 98272,
+      "t": 108851,
       "kind": "hover",
       "label": "Acceptance Letter PDF",
       "step": 2
     },
     {
-      "t": 102019,
+      "t": 112607,
       "kind": "hover",
       "label": "Letter date and fixes",
       "step": 2
     },
     {
-      "t": 106768,
+      "t": 117357,
       "kind": "hover",
       "label": "Letter fixes table",
       "step": 2
     },
     {
-      "t": 112101,
+      "t": 122690,
       "kind": "hover",
       "label": "Letter amounts",
       "step": 2
     },
     {
-      "t": 117251,
+      "t": 127842,
       "kind": "hover",
       "label": "Letter bank details",
       "step": 2
     },
     {
-      "t": 125007,
+      "t": 135578,
       "kind": "hover",
       "label": "First-name welcome",
       "step": 3
     },
     {
-      "t": 127362,
+      "t": 137917,
       "kind": "click",
       "label": "Password",
       "step": 3
     },
     {
-      "t": 129580,
+      "t": 140117,
       "kind": "click",
       "label": "Confirm password",
       "step": 3
     },
     {
-      "t": 131729,
+      "t": 142266,
       "kind": "click",
       "label": "Set password",
       "step": 3
     },
     {
-      "t": 140326,
+      "t": 153791,
       "kind": "role",
       "label": "Player",
       "step": 3,
-      "caption": "Unpaid Home: spot held, what is waiting, contacts"
+      "caption": "Unpaid Home: spot held, what is waiting, the portal preview"
     },
     {
-      "t": 140644,
-      "kind": "hover",
-      "label": "Journey tracker",
-      "step": 3
-    },
-    {
-      "t": 142880,
-      "kind": "click",
-      "label": "Contacts",
-      "step": 3
-    },
-    {
-      "t": 143724,
-      "kind": "hover",
-      "label": "Contacts card",
-      "step": 3
-    },
-    {
-      "t": 146063,
-      "kind": "click",
-      "label": "Fold contacts",
-      "step": 3
-    },
-    {
-      "t": 146908,
+      "t": 154115,
       "kind": "hover",
       "label": "Spot held",
       "step": 3
     },
     {
-      "t": 150208,
+      "t": 156848,
+      "kind": "hover",
+      "label": "Welcome",
+      "step": 3
+    },
+    {
+      "t": 158264,
+      "kind": "hover",
+      "label": "Welcome video",
+      "step": 3
+    },
+    {
+      "t": 160281,
       "kind": "hover",
       "label": "What is waiting",
       "step": 3
     },
     {
-      "t": 152039,
+      "t": 162098,
       "kind": "hover",
       "label": "Waiting card",
       "step": 3
     },
     {
-      "t": 154857,
+      "t": 164114,
       "kind": "hover",
       "label": "Pathway card",
       "step": 3
     },
     {
-      "t": 157390,
+      "t": 166130,
       "kind": "hover",
-      "label": "Transfer window",
+      "label": "Your market",
       "step": 3
     },
     {
-      "t": 165615,
+      "t": 168048,
+      "kind": "hover",
+      "label": "Portal preview",
+      "step": 3
+    },
+    {
+      "t": 171084,
+      "kind": "click",
+      "label": "Contacts",
+      "step": 3
+    },
+    {
+      "t": 172651,
+      "kind": "click",
+      "label": "Fold contacts",
+      "step": 3
+    },
+    {
+      "t": 179386,
       "kind": "click",
       "label": "Complete your payment",
       "step": 4
     },
     {
-      "t": 167260,
+      "t": 181033,
       "kind": "hover",
       "label": "Price",
       "step": 4
     },
     {
-      "t": 169378,
+      "t": 183165,
       "kind": "hover",
       "label": "In full",
       "step": 4
     },
     {
-      "t": 170794,
+      "t": 184598,
       "kind": "hover",
       "label": "How you pay",
       "step": 4
     },
     {
-      "t": 172251,
+      "t": 186037,
       "kind": "click",
       "label": "Continue",
       "step": 4
     },
     {
-      "t": 174012,
+      "t": 188299,
       "kind": "hover",
       "label": "Payment reference",
       "step": 4
     },
     {
-      "t": 175943,
+      "t": 190714,
       "kind": "hover",
       "label": "Amount due",
       "step": 4
     },
     {
-      "t": 177877,
+      "t": 192648,
       "kind": "hover",
       "label": "Bank row",
       "step": 4
     },
     {
-      "t": 179060,
+      "t": 193831,
       "kind": "hover",
       "label": "Bank row",
       "step": 4
     },
     {
-      "t": 180245,
+      "t": 195015,
       "kind": "hover",
       "label": "Bank row",
       "step": 4
     },
     {
-      "t": 181928,
+      "t": 196197,
       "kind": "hover",
       "label": "Bank row",
       "step": 4
     },
     {
-      "t": 183111,
+      "t": 197381,
       "kind": "hover",
       "label": "Bank row",
       "step": 4
     },
     {
-      "t": 184777,
+      "t": 199215,
       "kind": "hover",
       "label": "Upload proof",
       "step": 4
     },
     {
-      "t": 187111,
+      "t": 201546,
       "kind": "hover",
       "label": "proof.png",
       "step": 4
     },
     {
-      "t": 188765,
+      "t": 203185,
       "kind": "click",
       "label": "Continue",
       "step": 4
     },
     {
-      "t": 190527,
+      "t": 204947,
       "kind": "hover",
       "label": "Review row",
       "step": 4
     },
     {
-      "t": 192209,
+      "t": 206131,
       "kind": "hover",
       "label": "Review row",
       "step": 4
     },
     {
-      "t": 193393,
+      "t": 207314,
       "kind": "hover",
       "label": "Review row",
       "step": 4
     },
     {
-      "t": 194577,
+      "t": 208497,
       "kind": "hover",
       "label": "You send",
       "step": 4
     },
     {
-      "t": 201430,
+      "t": 215341,
       "kind": "click",
       "label": "I sent and agree",
       "step": 5
     },
     {
-      "t": 203716,
+      "t": 217635,
       "kind": "click",
-      "label": "Send proof",
+      "label": "I have paid",
       "step": 5
     },
     {
-      "t": 213311,
+      "t": 226013,
       "kind": "hover",
       "label": "Invoice screen",
       "step": 5
     },
     {
-      "t": 216267,
+      "t": 228467,
       "kind": "click",
       "label": "Street",
       "step": 5
     },
     {
-      "t": 218265,
+      "t": 230449,
       "kind": "click",
       "label": "City",
       "step": 5
     },
     {
-      "t": 219965,
+      "t": 232150,
       "kind": "click",
       "label": "Postcode",
       "step": 5
     },
     {
-      "t": 222000,
+      "t": 234150,
       "kind": "click",
       "label": "Confirm invoice details",
       "step": 5
     },
     {
-      "t": 223117,
+      "t": 235249,
       "kind": "click",
       "label": "Save invoice details",
       "step": 5
     },
     {
-      "t": 235243,
+      "t": 265844,
+      "kind": "hover",
+      "label": "Window ready",
+      "step": 5
+    },
+    {
+      "t": 267677,
       "kind": "hover",
       "label": "Payment verifying",
       "step": 5
     },
     {
-      "t": 237798,
-      "kind": "click",
-      "label": "Open payment",
-      "step": 5
-    },
-    {
-      "t": 239943,
+      "t": 270009,
       "kind": "hover",
-      "label": "We're verifying",
+      "label": "With the team",
       "step": 5
     },
     {
-      "t": 252193,
+      "t": 271744,
       "kind": "hover",
       "label": "Your details next",
       "step": 5
     },
     {
-      "t": 253846,
-      "kind": "click",
-      "label": "Continue: player details",
+      "t": 286842,
+      "kind": "hover",
+      "label": "Details",
       "step": 5
     },
     {
-      "t": 259728,
+      "t": 288681,
       "kind": "click",
       "label": "My details are correct",
       "step": 5
     },
     {
-      "t": 275476,
+      "t": 316478,
+      "kind": "hover",
+      "label": "Window ready score",
+      "step": 5
+    },
+    {
+      "t": 317912,
       "kind": "hover",
       "label": "CV and footage open",
       "step": 5
     },
     {
-      "t": 277625,
-      "kind": "hover",
-      "label": "CV open",
-      "step": 5
-    },
-    {
-      "t": 279159,
+      "t": 320044,
       "kind": "hover",
       "label": "Footage open",
       "step": 5
     },
     {
-      "t": 285917,
-      "kind": "click",
-      "label": "Open the CV",
-      "step": 6
-    },
-    {
-      "t": 298411,
+      "t": 342276,
       "kind": "hover",
       "label": "CV form",
       "step": 6
     },
     {
-      "t": 300745,
+      "t": 344111,
       "kind": "hover",
       "label": "Prefilled name",
       "step": 6
     },
     {
-      "t": 302730,
+      "t": 346077,
       "kind": "hover",
       "label": "Date of birth DD/MM/YYYY",
       "step": 6
     },
     {
-      "t": 305262,
+      "t": 348627,
       "kind": "hover",
       "label": "Photo",
       "step": 6,
       "brisk": true
     },
     {
-      "t": 309295,
+      "t": 354177,
       "kind": "hover",
       "label": "Photo added",
       "step": 6,
       "brisk": true
     },
     {
-      "t": 310687,
+      "t": 355571,
       "kind": "click",
       "label": "Place of birth",
       "step": 6,
       "brisk": true
     },
     {
-      "t": 312524,
+      "t": 357406,
       "kind": "click",
       "label": "Height",
       "step": 6,
       "brisk": true
     },
     {
-      "t": 313505,
+      "t": 358405,
       "kind": "click",
       "label": "Preferred foot",
       "step": 6,
       "brisk": true
     },
     {
-      "t": 314373,
+      "t": 359273,
       "kind": "click",
       "label": "Right",
       "step": 6,
       "brisk": true
     },
     {
-      "t": 316239,
+      "t": 361155,
       "kind": "click",
       "label": "Club",
       "step": 6,
       "brisk": true
     },
     {
-      "t": 317506,
+      "t": 362422,
       "kind": "click",
       "label": "Division",
       "step": 6,
       "brisk": true
     },
     {
-      "t": 318922,
+      "t": 363821,
       "kind": "click",
       "label": "Years",
       "step": 6,
       "brisk": true
     },
     {
-      "t": 320589,
+      "t": 365503,
       "kind": "click",
       "label": "Language",
       "step": 6,
       "brisk": true
     },
     {
-      "t": 321717,
+      "t": 366632,
       "kind": "click",
       "label": "Language level",
       "step": 6
     },
     {
-      "t": 322786,
+      "t": 367695,
       "kind": "hover",
       "label": "Language levels",
       "step": 6
     },
     {
-      "t": 324917,
+      "t": 369832,
       "kind": "click",
       "label": "Fluent",
       "step": 6
     },
     {
-      "t": 326798,
+      "t": 371714,
       "kind": "click",
       "label": "About me",
       "step": 6
     },
     {
-      "t": 330028,
+      "t": 374859,
       "kind": "hover",
       "label": "Live count",
       "step": 6
     },
     {
-      "t": 331476,
+      "t": 376291,
       "kind": "hover",
       "label": "About me count",
       "step": 6
     },
     {
-      "t": 336533,
+      "t": 381347,
       "kind": "click",
       "label": "Send to team",
       "step": 6
     },
     {
-      "t": 353577,
+      "t": 395407,
       "kind": "hover",
       "label": "CV generated",
       "step": 6
     },
     {
-      "t": 356214,
+      "t": 398049,
       "kind": "role",
       "label": "Admin",
       "step": 6,
       "caption": "CV Review: the CV is in, Approve waits for the funds"
     },
     {
-      "t": 356539,
+      "t": 398364,
       "kind": "hover",
       "label": "CV Review queue",
       "step": 6
     },
     {
-      "t": 358577,
+      "t": 400404,
       "kind": "click",
       "label": "Open the CV",
       "step": 6
     },
     {
-      "t": 365589,
+      "t": 414763,
       "kind": "hover",
       "label": "Waiting for funds",
       "step": 6
     },
     {
-      "t": 386341,
+      "t": 436362,
       "kind": "hover",
       "label": "Before you start",
       "step": 7
     },
     {
-      "t": 388807,
+      "t": 438510,
       "kind": "hover",
       "label": "CV photo reused",
       "step": 7
     },
     {
-      "t": 391825,
+      "t": 441526,
       "kind": "hover",
       "label": "Photo 2",
       "step": 7
     },
     {
-      "t": 398230,
+      "t": 448116,
       "kind": "click",
       "label": "Next: Clips",
       "step": 7
     },
     {
-      "t": 400942,
+      "t": 450727,
       "kind": "hover",
       "label": "Filming guide",
       "step": 7
     },
     {
-      "t": 403175,
+      "t": 452460,
       "kind": "hover",
       "label": "Clips locked",
       "step": 7
     },
     {
-      "t": 405509,
+      "t": 454294,
       "kind": "hover",
       "label": "Play the guide",
       "step": 7
     },
     {
-      "t": 405731,
+      "t": 454516,
       "kind": "click",
       "label": "Play the guide",
       "step": 7
     },
     {
-      "t": 417792,
+      "t": 466542,
       "kind": "hover",
       "label": "Filming guide ended",
       "step": 7
     },
     {
-      "t": 419728,
+      "t": 467981,
       "kind": "click",
       "label": "I've watched this",
       "step": 7
     },
     {
-      "t": 423274,
+      "t": 471993,
       "kind": "hover",
       "label": "Clip 1",
       "step": 7
     },
     {
-      "t": 430106,
+      "t": 478192,
       "kind": "hover",
       "label": "Running total",
       "step": 7
     },
     {
-      "t": 432663,
+      "t": 480747,
       "kind": "click",
       "label": "Timestamps 1",
       "step": 7
     },
     {
-      "t": 436463,
+      "t": 484396,
       "kind": "click",
       "label": "Add another clip",
       "step": 7
     },
     {
-      "t": 437824,
+      "t": 485241,
       "kind": "hover",
       "label": "Clip 2",
       "step": 7
     },
     {
-      "t": 443690,
+      "t": 491442,
       "kind": "hover",
       "label": "Total reaches 2:00",
       "step": 7
     },
     {
-      "t": 446228,
+      "t": 493997,
       "kind": "click",
       "label": "Timestamps 2",
       "step": 7
     },
     {
-      "t": 449530,
+      "t": 497195,
       "kind": "click",
       "label": "Next: Details",
       "step": 7
     },
     {
-      "t": 451511,
+      "t": 499163,
       "kind": "click",
       "label": "Clip note",
       "step": 7
     },
     {
-      "t": 457931,
+      "t": 505563,
       "kind": "hover",
       "label": "On-screen label",
       "step": 7
     },
     {
-      "t": 460887,
+      "t": 508519,
       "kind": "click",
       "label": "Next: Review & send",
       "step": 7
     },
     {
-      "t": 462748,
+      "t": 510381,
       "kind": "hover",
       "label": "Review card",
       "step": 7
     },
     {
-      "t": 463882,
+      "t": 511513,
       "kind": "hover",
       "label": "Review card",
       "step": 7
     },
     {
-      "t": 465015,
+      "t": 512663,
       "kind": "hover",
       "label": "Review card",
       "step": 7
     },
     {
-      "t": 466865,
+      "t": 514429,
       "kind": "hover",
       "label": "Review card",
       "step": 7
     },
     {
-      "t": 469359,
+      "t": 517017,
       "kind": "click",
       "label": "Send for review",
       "step": 7
     },
     {
-      "t": 479619,
+      "t": 527761,
       "kind": "hover",
       "label": "In review",
       "step": 7
     },
     {
-      "t": 482152,
+      "t": 530278,
       "kind": "hover",
       "label": "Label sent",
       "step": 7
     },
     {
-      "t": 484084,
+      "t": 532210,
       "kind": "role",
       "label": "Admin",
       "step": 7,
       "caption": "Videos: the footage is in, Send to editor waits for the funds"
     },
     {
-      "t": 484410,
+      "t": 532542,
       "kind": "hover",
       "label": "Videos card",
       "step": 7
     },
     {
-      "t": 486248,
+      "t": 534362,
       "kind": "click",
       "label": "Open card",
       "step": 7
     },
     {
-      "t": 487109,
+      "t": 535208,
       "kind": "hover",
       "label": "Filming guide watched",
       "step": 7
     },
     {
-      "t": 488995,
+      "t": 537025,
       "kind": "hover",
       "label": "Waiting for funds",
       "step": 7
     },
     {
-      "t": 496890,
+      "t": 544915,
       "kind": "hover",
       "label": "Approvals before",
       "step": 8
     },
     {
-      "t": 499573,
+      "t": 547581,
       "kind": "hover",
       "label": "Amount due now",
       "step": 8
     },
     {
-      "t": 502725,
+      "t": 550733,
       "kind": "hover",
       "label": "Funds not received yet",
       "step": 8
     },
     {
-      "t": 504657,
+      "t": 552660,
       "kind": "role",
       "label": "Airwallex demo",
       "step": 8,
-      "caption": "Simulated deposit: €2,500.00 · reference FXP-6H3AGB"
+      "caption": "Simulated deposit: \u20ac2,500.00 \u00b7 reference FXP-E7M2AQ"
     },
     {
-      "t": 520179,
+      "t": 582955,
       "kind": "role",
       "label": "Admin",
       "step": 8,
       "caption": "Funds received, set by the Airwallex match"
     },
     {
-      "t": 532655,
+      "t": 597523,
       "kind": "hover",
       "label": "Funds received",
       "step": 8
     },
     {
-      "t": 535855,
+      "t": 600723,
       "kind": "hover",
       "label": "Fully paid",
       "step": 8
     },
     {
-      "t": 539008,
+      "t": 603875,
       "kind": "hover",
       "label": "Payment recorded",
       "step": 8
     },
     {
-      "t": 541959,
+      "t": 606810,
       "kind": "click",
       "label": "Search the evidence log",
       "step": 8
     },
     {
-      "t": 545888,
+      "t": 608100,
       "kind": "hover",
       "label": "Airwallex evidence",
       "step": 8
     },
     {
-      "t": 553126,
+      "t": 611763,
       "kind": "hover",
       "label": "Christian, you're in",
       "step": 9
     },
     {
-      "t": 558887,
+      "t": 617516,
       "kind": "role",
       "label": "Player",
       "step": 9,
       "caption": "You're in, with the next two business days"
     },
     {
-      "t": 571135,
+      "t": 646353,
       "kind": "hover",
       "label": "You're in screen",
       "step": 9
     },
     {
-      "t": 573867,
+      "t": 649086,
       "kind": "hover",
       "label": "Next 2 business days",
       "step": 9
     },
     {
-      "t": 576213,
-      "kind": "hover",
-      "label": "Highlight video current",
-      "step": 9
-    },
-    {
-      "t": 582903,
+      "t": 656090,
       "kind": "click",
       "label": "Open the player's CV",
       "step": 10
     },
     {
-      "t": 588787,
+      "t": 675874,
       "kind": "click",
       "label": "Open PDF",
       "step": 10
     },
     {
-      "t": 593644,
+      "t": 691340,
       "kind": "hover",
       "label": "CV PDF",
       "step": 10
     },
     {
-      "t": 598486,
+      "t": 696190,
       "kind": "click",
       "label": "Approve",
       "step": 10
     },
     {
-      "t": 600151,
+      "t": 697856,
       "kind": "click",
       "label": "Confirm approve",
       "step": 10
     },
     {
-      "t": 607344,
+      "t": 715151,
       "kind": "hover",
       "label": "Approved",
       "step": 10
     },
     {
-      "t": 609168,
+      "t": 716973,
       "kind": "role",
       "label": "Admin",
       "step": 10,
       "caption": "Videos: Next sends the footage to an editor"
     },
     {
-      "t": 621967,
+      "t": 717755,
       "kind": "click",
       "label": "Open card",
       "step": 10
     },
     {
-      "t": 623032,
+      "t": 718822,
       "kind": "click",
       "label": "Next",
       "step": 10
     },
     {
-      "t": 639731,
+      "t": 728526,
+      "kind": "role",
+      "label": "Admin",
+      "step": 10,
+      "caption": "Videos: the footage goes to the demo editor"
+    },
+    {
+      "t": 729057,
       "kind": "click",
       "label": "Open card",
       "step": 10
     },
     {
-      "t": 640780,
+      "t": 730124,
       "kind": "click",
       "label": "Change editor",
       "step": 10
     },
     {
-      "t": 642164,
+      "t": 731607,
       "kind": "click",
       "label": "FXP Demo Editor",
       "step": 10
     },
     {
-      "t": 643283,
+      "t": 733074,
       "kind": "click",
       "label": "Change editor",
       "step": 10
     },
     {
-      "t": 659210,
-      "kind": "hover",
-      "label": "Ready for Editing",
-      "step": 10
-    },
-    {
-      "t": 661442,
+      "t": 751268,
       "kind": "role",
       "label": "Editor",
       "step": 10,
-      "caption": "Editing board: the editor picks up the footage"
+      "caption": "Editor's Task Board: the editor picks up the footage"
     },
     {
-      "t": 661768,
+      "t": 751602,
+      "kind": "hover",
+      "label": "Editor's Task Board",
+      "step": 10
+    },
+    {
+      "t": 755070,
       "kind": "hover",
       "label": "To Start",
       "step": 10
     },
     {
-      "t": 663806,
+      "t": 757109,
       "kind": "click",
       "label": "Open card",
       "step": 10
     },
     {
-      "t": 664667,
+      "t": 757952,
       "kind": "hover",
       "label": "Clip note",
       "step": 10
     },
     {
-      "t": 666619,
+      "t": 759891,
       "kind": "click",
       "label": "Start editing",
       "step": 10
     },
     {
-      "t": 677851,
+      "t": 762488,
       "kind": "hover",
-      "label": "Editing",
-      "step": 10
-    },
-    {
-      "t": 692580,
-      "kind": "hover",
-      "label": "Player tracker",
+      "label": "Editor sidebar",
       "step": 11
     },
     {
-      "t": 694915,
+      "t": 764506,
       "kind": "hover",
-      "label": "Highlight video",
+      "label": "Sidebar Messages",
       "step": 11
     },
     {
-      "t": 697229,
+      "t": 767990,
       "kind": "hover",
-      "label": "Live next",
+      "label": "Editing column",
       "step": 11
     },
     {
-      "t": 699660,
+      "t": 770026,
+      "kind": "click",
+      "label": "Open the task",
+      "step": 11
+    },
+    {
+      "t": 770587,
+      "kind": "hover",
+      "label": "Editor Task Modal",
+      "step": 11
+    },
+    {
+      "t": 772687,
+      "kind": "hover",
+      "label": "Deliverables",
+      "step": 11
+    },
+    {
+      "t": 774206,
+      "kind": "hover",
+      "label": "Final video",
+      "step": 11
+    },
+    {
+      "t": 796055,
+      "kind": "hover",
+      "label": "Final video uploaded",
+      "step": 11
+    },
+    {
+      "t": 798793,
+      "kind": "click",
+      "label": "CapCut link",
+      "step": 11
+    },
+    {
+      "t": 801777,
+      "kind": "click",
+      "label": "Send for final check",
+      "step": 11
+    },
+    {
+      "t": 808188,
+      "kind": "hover",
+      "label": "Submitted for final check",
+      "step": 11
+    },
+    {
+      "t": 824336,
+      "kind": "hover",
+      "label": "Final Check column",
+      "step": 11
+    },
+    {
+      "t": 826568,
       "kind": "role",
       "label": "Admin",
       "step": 11,
-      "caption": "The admin's journey: CV approved, video in editing, Shortlist next"
+      "caption": "Final Check: the admin watches the edit and passes it to the player"
     },
     {
-      "t": 701534,
+      "t": 827602,
+      "kind": "hover",
+      "label": "Final Check",
+      "step": 11
+    },
+    {
+      "t": 829640,
+      "kind": "click",
+      "label": "Open card",
+      "step": 11
+    },
+    {
+      "t": 830501,
+      "kind": "hover",
+      "label": "Final video in Media",
+      "step": 11
+    },
+    {
+      "t": 835257,
+      "kind": "click",
+      "label": "Pass to player",
+      "step": 11
+    },
+    {
+      "t": 848766,
+      "kind": "hover",
+      "label": "Player Review column",
+      "step": 11
+    },
+    {
+      "t": 855330,
+      "kind": "hover",
+      "label": "Window ready score",
+      "step": 12
+    },
+    {
+      "t": 857861,
+      "kind": "hover",
+      "label": "Highlights row",
+      "step": 12
+    },
+    {
+      "t": 882162,
+      "kind": "hover",
+      "label": "Ready for your review",
+      "step": 12
+    },
+    {
+      "t": 884316,
+      "kind": "click",
+      "label": "Play the final video",
+      "step": 12
+    },
+    {
+      "t": 884865,
+      "kind": "hover",
+      "label": "Final video plays",
+      "step": 12
+    },
+    {
+      "t": 890862,
+      "kind": "hover",
+      "label": "Your review",
+      "step": 12
+    },
+    {
+      "t": 895468,
+      "kind": "click",
+      "label": "Approve video",
+      "step": 12
+    },
+    {
+      "t": 914777,
+      "kind": "hover",
+      "label": "You approved this video",
+      "step": 12
+    },
+    {
+      "t": 917208,
+      "kind": "role",
+      "label": "Editor",
+      "step": 12,
+      "caption": "The editor's card moves to Done"
+    },
+    {
+      "t": 918253,
+      "kind": "hover",
+      "label": "Done column",
+      "step": 12
+    },
+    {
+      "t": 927114,
+      "kind": "hover",
+      "label": "You are live",
+      "step": 13
+    },
+    {
+      "t": 941522,
+      "kind": "hover",
+      "label": "Live Home",
+      "step": 13
+    },
+    {
+      "t": 948277,
+      "kind": "hover",
+      "label": "Live status",
+      "step": 14
+    },
+    {
+      "t": 950627,
+      "kind": "hover",
+      "label": "New opportunities",
+      "step": 14
+    },
+    {
+      "t": 953082,
+      "kind": "click",
+      "label": "Market",
+      "step": 14
+    },
+    {
+      "t": 960176,
+      "kind": "hover",
+      "label": "Market",
+      "step": 14
+    },
+    {
+      "t": 961892,
+      "kind": "hover",
+      "label": "Stage timeline",
+      "step": 14
+    },
+    {
+      "t": 964409,
+      "kind": "hover",
+      "label": "Markets",
+      "step": 14
+    },
+    {
+      "t": 966747,
+      "kind": "click",
+      "label": "Opportunities",
+      "step": 14
+    },
+    {
+      "t": 972676,
+      "kind": "hover",
+      "label": "Fitting opportunity",
+      "step": 14
+    },
+    {
+      "t": 975209,
+      "kind": "hover",
+      "label": "Strong fit",
+      "step": 14
+    },
+    {
+      "t": 982864,
+      "kind": "click",
+      "label": "Me",
+      "step": 14
+    },
+    {
+      "t": 985914,
+      "kind": "click",
+      "label": "Membership",
+      "step": 14
+    },
+    {
+      "t": 989526,
+      "kind": "hover",
+      "label": "Opportunity card",
+      "step": 15
+    },
+    {
+      "t": 991780,
+      "kind": "click",
+      "label": "Request this opportunity",
+      "step": 15
+    },
+    {
+      "t": 992830,
+      "kind": "click",
+      "label": "I believe I meet the requirements",
+      "step": 15
+    },
+    {
+      "t": 993693,
+      "kind": "hover",
+      "label": "Tick text",
+      "step": 15
+    },
+    {
+      "t": 996238,
+      "kind": "click",
+      "label": "Send request",
+      "step": 15
+    },
+    {
+      "t": 1012400,
+      "kind": "hover",
+      "label": "Requested",
+      "step": 15
+    },
+    {
+      "t": 1014528,
+      "kind": "role",
+      "label": "Staff",
+      "step": 15,
+      "caption": "Opportunities log: the request queue, then Send to club"
+    },
+    {
+      "t": 1015338,
+      "kind": "hover",
+      "label": "Request queue",
+      "step": 15
+    },
+    {
+      "t": 1018075,
+      "kind": "click",
+      "label": "Send to club",
+      "step": 15
+    },
+    {
+      "t": 1047438,
+      "kind": "hover",
+      "label": "Sent to club",
+      "step": 15
+    },
+    {
+      "t": 1049868,
+      "kind": "role",
+      "label": "Player",
+      "step": 15,
+      "caption": "Requested: the status is Sent to club"
+    },
+    {
+      "t": 1050186,
+      "kind": "hover",
+      "label": "Requested tab",
+      "step": 15
+    },
+    {
+      "t": 1051704,
+      "kind": "hover",
+      "label": "Requested status",
+      "step": 15
+    },
+    {
+      "t": 1059406,
+      "kind": "hover",
+      "label": "Player status",
+      "step": 16
+    },
+    {
+      "t": 1062017,
+      "kind": "role",
+      "label": "Admin",
+      "step": 16,
+      "caption": "The admin's journey at the end state"
+    },
+    {
+      "t": 1063922,
       "kind": "hover",
       "label": "Admin tracker: Payment",
-      "step": 11
+      "step": 16
     },
     {
-      "t": 703566,
+      "t": 1066037,
       "kind": "hover",
       "label": "Admin tracker: CV Upload",
-      "step": 11
+      "step": 16
     },
     {
-      "t": 705583,
+      "t": 1068155,
       "kind": "hover",
       "label": "Admin tracker: Video Highlights",
-      "step": 11
+      "step": 16
     },
     {
-      "t": 707583,
+      "t": 1070271,
       "kind": "hover",
       "label": "Admin tracker: Shortlist",
-      "step": 11
+      "step": 16
     },
     {
-      "t": 710016,
+      "t": 1072387,
       "kind": "hover",
       "label": "Admin tracker: Opportunities",
-      "step": 11
+      "step": 16
     }
   ],
   "waits": [
     {
       "label": "lead search",
-      "tStart": 4778,
-      "tEnd": 8175
+      "tStart": 4720,
+      "tEnd": 13620
     },
     {
       "label": "prefill",
-      "tStart": 9796,
-      "tEnd": 12218
+      "tStart": 15249,
+      "tEnd": 18797
     },
     {
       "label": "letter opening",
-      "tStart": 59179,
-      "tEnd": 59180
+      "tStart": 65799,
+      "tEnd": 65800
     },
     {
       "label": "case studies",
-      "tStart": 64985,
-      "tEnd": 64986
+      "tStart": 71596,
+      "tEnd": 71597
     },
     {
       "label": "save",
-      "tStart": 69618,
-      "tEnd": 83736
+      "tStart": 76226,
+      "tEnd": 94303
     },
     {
       "label": "set password",
-      "tStart": 132274,
-      "tEnd": 140326
+      "tStart": 142810,
+      "tEnd": 152189
     },
     {
       "label": "payment wizard",
-      "tStart": 166156,
-      "tEnd": 166965
+      "tStart": 179924,
+      "tEnd": 180733
     },
     {
       "label": "send proof",
-      "tStart": 204258,
-      "tEnd": 212992
+      "tStart": 218176,
+      "tEnd": 225681
     },
     {
       "label": "invoice saved",
-      "tStart": 223664,
-      "tEnd": 234166
-    },
-    {
-      "label": "payment card",
-      "tStart": 238340,
-      "tEnd": 239148
+      "tStart": 235796,
+      "tEnd": 251562
     },
     {
       "label": "home",
-      "tStart": 242367,
-      "tEnd": 251357
+      "tStart": 251562,
+      "tEnd": 265529
     },
     {
       "label": "details",
-      "tStart": 254389,
-      "tEnd": 258665
+      "tStart": 272867,
+      "tEnd": 286513
     },
     {
       "label": "details saved",
-      "tStart": 260271,
-      "tEnd": 274432
+      "tStart": 289224,
+      "tEnd": 302407
+    },
+    {
+      "label": "home",
+      "tStart": 302407,
+      "tEnd": 314233
+    },
+    {
+      "label": "cv",
+      "tStart": 326285,
+      "tEnd": 339882
     },
     {
       "label": "cv step",
-      "tStart": 286458,
-      "tEnd": 298097
+      "tStart": 339882,
+      "tEnd": 341953
     },
     {
       "label": "photo",
-      "tStart": 305650,
-      "tEnd": 308994
+      "tStart": 349015,
+      "tEnd": 353868
     },
     {
       "label": "autosave",
-      "tStart": 333501,
-      "tEnd": 336003
+      "tStart": 378316,
+      "tEnd": 380818
     },
     {
       "label": "cv sent",
-      "tStart": 337080,
-      "tEnd": 353282
+      "tStart": 381895,
+      "tEnd": 395117
     },
     {
       "label": "cv detail",
-      "tStart": 359117,
-      "tEnd": 365301
+      "tStart": 400942,
+      "tEnd": 414473
     },
     {
       "label": "footage",
-      "tStart": 372826,
-      "tEnd": 386016
+      "tStart": 422007,
+      "tEnd": 436021
     },
     {
       "label": "photo 2",
-      "tStart": 392672,
-      "tEnd": 396695
+      "tStart": 442366,
+      "tEnd": 446582
     },
     {
       "label": "guide plays",
-      "tStart": 405736,
-      "tEnd": 417792
+      "tStart": 454525,
+      "tEnd": 466542
     },
     {
       "label": "guide saved",
-      "tStart": 420298,
-      "tEnd": 422132
+      "tStart": 468546,
+      "tEnd": 470714
     },
     {
       "label": "clip 1",
-      "tStart": 424816,
-      "tEnd": 429301
+      "tStart": 473537,
+      "tEnd": 477316
     },
     {
       "label": "clip 2",
-      "tStart": 439363,
-      "tEnd": 442882
+      "tStart": 486779,
+      "tEnd": 490480
     },
     {
       "label": "send footage",
-      "tStart": 469902,
-      "tEnd": 478812
+      "tStart": 517560,
+      "tEnd": 526974
     },
     {
       "label": "card",
-      "tStart": 486804,
-      "tEnd": 486807
+      "tStart": 534919,
+      "tEnd": 534921
     },
     {
       "label": "deposit match",
-      "tStart": 506092,
-      "tEnd": 520179
+      "tStart": 553887,
+      "tEnd": 582955
     },
     {
       "label": "reload",
-      "tStart": 520179,
-      "tEnd": 532346
+      "tStart": 582955,
+      "tEnd": 597215
     },
     {
       "label": "filter",
-      "tStart": 543156,
-      "tEnd": 544359
+      "tStart": 607994,
+      "tEnd": 609194
     },
     {
       "label": "home",
-      "tStart": 558887,
-      "tEnd": 570813
+      "tStart": 617516,
+      "tEnd": 631325
+    },
+    {
+      "label": "step",
+      "tStart": 631345,
+      "tEnd": 646019
     },
     {
       "label": "cv detail",
-      "tStart": 583444,
-      "tEnd": 588266
+      "tStart": 656626,
+      "tEnd": 675356
     },
     {
       "label": "pdf",
-      "tStart": 589328,
-      "tEnd": 593644
+      "tStart": 676415,
+      "tEnd": 691340
     },
     {
       "label": "approve",
-      "tStart": 600696,
-      "tEnd": 607054
+      "tStart": 698399,
+      "tEnd": 714849
     },
     {
       "label": "videos",
-      "tStart": 609168,
-      "tEnd": 621420
+      "tStart": 716973,
+      "tEnd": 717057
     },
     {
       "label": "card",
-      "tStart": 622517,
-      "tEnd": 622519
+      "tStart": 718309,
+      "tEnd": 718311
     },
     {
       "label": "assigned",
-      "tStart": 623570,
-      "tEnd": 627841
+      "tStart": 719358,
+      "tEnd": 727622
     },
     {
       "label": "reopen",
-      "tStart": 627841,
-      "tEnd": 639192
-    },
-    {
-      "label": "reassigned",
-      "tStart": 643822,
-      "tEnd": 646824
-    },
-    {
-      "label": "refresh",
-      "tStart": 646824,
-      "tEnd": 658890
+      "tStart": 727622,
+      "tEnd": 728122
     },
     {
       "label": "card",
-      "tStart": 664359,
-      "tEnd": 664361
+      "tStart": 729615,
+      "tEnd": 729618
+    },
+    {
+      "label": "reassigned",
+      "tStart": 733613,
+      "tEnd": 750542
+    },
+    {
+      "label": "card",
+      "tStart": 757665,
+      "tEnd": 757667
     },
     {
       "label": "editing",
-      "tStart": 667158,
-      "tEnd": 668397
+      "tStart": 760428,
+      "tEnd": 761736
+    },
+    {
+      "label": "task",
+      "tStart": 770585,
+      "tEnd": 770587
+    },
+    {
+      "label": "final upload",
+      "tStart": 775250,
+      "tEnd": 795760
+    },
+    {
+      "label": "final check",
+      "tStart": 802317,
+      "tEnd": 807907
     },
     {
       "label": "board",
-      "tStart": 668902,
-      "tEnd": 677538
+      "tStart": 810628,
+      "tEnd": 824034
+    },
+    {
+      "label": "card",
+      "tStart": 830197,
+      "tEnd": 830201
+    },
+    {
+      "label": "passed",
+      "tStart": 835797,
+      "tEnd": 845972
+    },
+    {
+      "label": "board",
+      "tStart": 846483,
+      "tEnd": 847750
+    },
+    {
+      "label": "video step",
+      "tStart": 859486,
+      "tEnd": 881861
+    },
+    {
+      "label": "approved",
+      "tStart": 896009,
+      "tEnd": 914527
     },
     {
       "label": "home",
-      "tStart": 684283,
-      "tEnd": 692257
+      "tStart": 932214,
+      "tEnd": 941214
+    },
+    {
+      "label": "market",
+      "tStart": 953622,
+      "tEnd": 959876
+    },
+    {
+      "label": "opportunities",
+      "tStart": 967285,
+      "tEnd": 968088
+    },
+    {
+      "label": "me",
+      "tStart": 978082,
+      "tEnd": 978884
+    },
+    {
+      "label": "membership",
+      "tStart": 983785,
+      "tEnd": 984787
+    },
+    {
+      "label": "requested",
+      "tStart": 996772,
+      "tEnd": 1012103
+    },
+    {
+      "label": "sent",
+      "tStart": 1018612,
+      "tEnd": 1046634
     }
   ],
   "typing": [
     {
       "label": "Find the lead",
-      "tStart": 3107,
-      "tEnd": 4526
+      "tStart": 3113,
+      "tEnd": 4469
     },
     {
       "label": "Nationality",
-      "tStart": 23303,
-      "tEnd": 23584
+      "tStart": 29872,
+      "tEnd": 30160
     },
     {
       "label": "Password",
-      "tStart": 127939,
-      "tEnd": 128788
+      "tStart": 138501,
+      "tEnd": 139337
     },
     {
       "label": "Confirm password",
-      "tStart": 130125,
-      "tEnd": 130944
+      "tStart": 140656,
+      "tEnd": 141483
     },
     {
       "label": "Street",
-      "tStart": 216813,
-      "tEnd": 217490
+      "tStart": 229009,
+      "tEnd": 229674
     },
     {
       "label": "City",
-      "tStart": 218805,
-      "tEnd": 219188
+      "tStart": 230991,
+      "tEnd": 231368
     },
     {
       "label": "Postcode",
-      "tStart": 220509,
-      "tEnd": 220709
+      "tStart": 232692,
+      "tEnd": 232881
     },
     {
       "label": "Place of birth",
-      "tStart": 310962,
-      "tEnd": 311469
+      "tStart": 355849,
+      "tEnd": 356351
     },
     {
       "label": "Height",
-      "tStart": 312803,
-      "tEnd": 312965
+      "tStart": 357685,
+      "tEnd": 357848
     },
     {
       "label": "Club",
-      "tStart": 316518,
-      "tEnd": 316966
+      "tStart": 361434,
+      "tEnd": 361877
     },
     {
       "label": "Division",
-      "tStart": 317782,
-      "tEnd": 318371
+      "tStart": 362697,
+      "tEnd": 363275
     },
     {
       "label": "Years",
-      "tStart": 319197,
-      "tEnd": 319514
+      "tStart": 364100,
+      "tEnd": 364414
     },
     {
       "label": "Language",
-      "tStart": 320869,
-      "tEnd": 321058
+      "tStart": 365779,
+      "tEnd": 365963
     },
     {
       "label": "About me",
-      "tStart": 327339,
-      "tEnd": 329730
+      "tStart": 372251,
+      "tEnd": 374561
     },
     {
       "label": "Timestamps 1",
-      "tStart": 433206,
-      "tEnd": 435683
+      "tStart": 481290,
+      "tEnd": 483616
     },
     {
       "label": "Timestamps 2",
-      "tStart": 446774,
-      "tEnd": 448756
+      "tStart": 494542,
+      "tEnd": 496414
     },
     {
       "label": "Clip note",
-      "tStart": 452051,
-      "tEnd": 452965
+      "tStart": 499705,
+      "tEnd": 500605
     },
     {
       "label": "Search the evidence log",
-      "tStart": 542504,
-      "tEnd": 542904
+      "tStart": 607356,
+      "tEnd": 607742
+    },
+    {
+      "label": "CapCut link",
+      "tStart": 799338,
+      "tEnd": 801005
     }
   ],
   "chrome": [
     {
       "t": 0,
       "url": "portal-staging.futxperform1.workers.dev/onboarding",
-      "title": "Onboard player · FUTXPERFORM",
+      "title": "Onboard player \u00b7 FUTXPERFORM",
       "theme": "dark"
     },
     {
-      "t": 67618,
+      "t": 74235,
       "url": "portal-staging.futxperform1.workers.dev/onboarding",
-      "title": "Onboard player · FUTXPERFORM",
+      "title": "Onboard player \u00b7 FUTXPERFORM",
       "theme": "dark"
     },
     {
-      "t": 83736,
-      "url": "portal-staging.futxperform1.workers.dev/closers/ac275ffd-2b23-4d79-9720-2749413e020f",
-      "title": "Christian Pxn · FUTXPERFORM",
+      "t": 94303,
+      "url": "portal-staging.futxperform1.workers.dev/closers/6f5138ac-ef45-4e04-8cd1-5df2c603a1a7",
+      "title": "Christian Pxn \u00b7 FUTXPERFORM",
       "theme": "dark"
     },
     {
-      "t": 91981,
+      "t": 102554,
       "url": "mail.example.test/inbox",
-      "title": "Inbox · Acceptance Letter",
+      "title": "Inbox \u00b7 Acceptance Letter",
       "theme": "dark"
     },
     {
-      "t": 98272,
+      "t": 108851,
       "url": "mail.example.test/FUTXPERFORM-Acceptance-Letter.pdf",
       "title": "Acceptance Letter PDF",
       "theme": "dark"
     },
     {
-      "t": 355809,
+      "t": 397644,
       "url": "portal-staging.futxperform1.workers.dev/cv-review",
-      "title": "CV Review · FUTXPERFORM",
+      "title": "CV Review \u00b7 FUTXPERFORM",
       "theme": "dark"
     },
     {
-      "t": 365301,
+      "t": 414473,
       "url": "portal-staging.futxperform1.workers.dev/cv-review/POM29fwp3hfRwNmO218C",
-      "title": "CV Review · Christian Pxn",
+      "title": "CV Review \u00b7 Christian Pxn",
       "theme": "dark"
     },
     {
-      "t": 483679,
+      "t": 531807,
       "url": "portal-staging.futxperform1.workers.dev/video",
-      "title": "Videos · FUTXPERFORM",
+      "title": "Videos \u00b7 FUTXPERFORM",
       "theme": "dark"
     },
     {
-      "t": 496150,
-      "url": "portal-staging.futxperform1.workers.dev/approvals/ac275ffd-2b23-4d79-9720-2749413e020f",
-      "title": "Approvals · FUTXPERFORM",
+      "t": 544185,
+      "url": "portal-staging.futxperform1.workers.dev/approvals/6f5138ac-ef45-4e04-8cd1-5df2c603a1a7",
+      "title": "Approvals \u00b7 FUTXPERFORM",
       "theme": "dark"
     },
     {
-      "t": 552722,
+      "t": 611358,
       "url": "mail.example.test/inbox",
-      "title": "Inbox · You're in",
+      "title": "Inbox \u00b7 You're in",
       "theme": "dark"
     },
     {
-      "t": 581941,
+      "t": 655136,
       "url": "portal-staging.futxperform1.workers.dev/cv-review",
-      "title": "CV Review · FUTXPERFORM",
+      "title": "CV Review \u00b7 FUTXPERFORM",
       "theme": "dark"
     },
     {
-      "t": 588267,
+      "t": 675356,
       "url": "portal-staging.futxperform1.workers.dev/cv-review/POM29fwp3hfRwNmO218C",
-      "title": "CV Review · Christian Pxn",
+      "title": "CV Review \u00b7 Christian Pxn",
       "theme": "dark"
     },
     {
-      "t": 621420,
+      "t": 728122,
       "url": "portal-staging.futxperform1.workers.dev/video",
-      "title": "Videos · FUTXPERFORM",
+      "title": "Videos \u00b7 FUTXPERFORM",
       "theme": "dark"
     },
     {
-      "t": 661037,
+      "t": 750864,
       "url": "portal-staging.futxperform1.workers.dev/video/editing",
-      "title": "Editing · FUTXPERFORM",
+      "title": "Editor's Task Board \u00b7 FUTXPERFORM",
       "theme": "dark"
     },
     {
-      "t": 699254,
-      "url": "portal-staging.futxperform1.workers.dev/approvals/ac275ffd-2b23-4d79-9720-2749413e020f",
-      "title": "Approvals · FUTXPERFORM",
+      "t": 761736,
+      "url": "portal-staging.futxperform1.workers.dev/video/editing",
+      "title": "Editor's Task Board \u00b7 FUTXPERFORM",
+      "theme": "dark"
+    },
+    {
+      "t": 826165,
+      "url": "portal-staging.futxperform1.workers.dev/video",
+      "title": "Videos \u00b7 FUTXPERFORM",
+      "theme": "dark"
+    },
+    {
+      "t": 916804,
+      "url": "portal-staging.futxperform1.workers.dev/video/editing",
+      "title": "Editor's Task Board \u00b7 FUTXPERFORM",
+      "theme": "dark"
+    },
+    {
+      "t": 1014124,
+      "url": "portal-staging.futxperform1.workers.dev/opportunities",
+      "title": "Opportunities log \u00b7 FUTXPERFORM",
+      "theme": "dark"
+    },
+    {
+      "t": 1061614,
+      "url": "portal-staging.futxperform1.workers.dev/approvals/6f5138ac-ef45-4e04-8cd1-5df2c603a1a7",
+      "title": "Approvals \u00b7 FUTXPERFORM",
       "theme": "dark"
     }
   ],
@@ -1874,9 +2334,9 @@
         "h": 832
       },
       "tStart": 0,
-      "tEnd": 67617,
-      "durationMs": 67617,
-      "frames": 2123
+      "tEnd": 74234,
+      "durationMs": 74234,
+      "frames": 2149
     },
     {
       "id": 2,
@@ -1891,10 +2351,10 @@
         "w": 1480,
         "h": 832
       },
-      "tStart": 67617,
-      "tEnd": 91981,
-      "durationMs": 24364,
-      "frames": 246
+      "tStart": 74234,
+      "tEnd": 102554,
+      "durationMs": 28320,
+      "frames": 250
     },
     {
       "id": 3,
@@ -1909,10 +2369,10 @@
         "w": 1480,
         "h": 832
       },
-      "tStart": 91981,
-      "tEnd": 124263,
-      "durationMs": 32282,
-      "frames": 157
+      "tStart": 102554,
+      "tEnd": 134852,
+      "durationMs": 32298,
+      "frames": 159
     },
     {
       "id": 4,
@@ -1927,10 +2387,10 @@
         "w": 828,
         "h": 1792
       },
-      "tStart": 124263,
-      "tEnd": 164192,
-      "durationMs": 39929,
-      "frames": 1602
+      "tStart": 134852,
+      "tEnd": 153389,
+      "durationMs": 18537,
+      "frames": 2242
     },
     {
       "id": 5,
@@ -1945,10 +2405,10 @@
         "w": 828,
         "h": 1792
       },
-      "tStart": 164192,
-      "tEnd": 200008,
-      "durationMs": 35816,
-      "frames": 1070
+      "tStart": 153389,
+      "tEnd": 177935,
+      "durationMs": 24546,
+      "frames": 1446
     },
     {
       "id": 6,
@@ -1963,10 +2423,10 @@
         "w": 828,
         "h": 1792
       },
-      "tStart": 200008,
-      "tEnd": 202795,
-      "durationMs": 2787,
-      "frames": 140
+      "tStart": 177935,
+      "tEnd": 213932,
+      "durationMs": 35997,
+      "frames": 1080
     },
     {
       "id": 7,
@@ -1981,10 +2441,10 @@
         "w": 828,
         "h": 1792
       },
-      "tStart": 202795,
-      "tEnd": 284985,
-      "durationMs": 82190,
-      "frames": 2247
+      "tStart": 213932,
+      "tEnd": 216709,
+      "durationMs": 2777,
+      "frames": 141
     },
     {
       "id": 8,
@@ -1999,28 +2459,28 @@
         "w": 828,
         "h": 1792
       },
-      "tStart": 284985,
-      "tEnd": 355809,
-      "durationMs": 70824,
-      "frames": 1320
+      "tStart": 216709,
+      "tEnd": 315733,
+      "durationMs": 99024,
+      "frames": 2737
     },
     {
       "id": 9,
-      "device": "desktop",
+      "device": "phone",
       "file": "assets/seg-9.mp4",
       "logical": {
-        "w": 1480,
-        "h": 832,
-        "dpr": 1
+        "w": 414,
+        "h": 896,
+        "dpr": 2
       },
       "physical": {
-        "w": 1480,
-        "h": 832
+        "w": 828,
+        "h": 1792
       },
-      "tStart": 355809,
-      "tEnd": 372422,
-      "durationMs": 16613,
-      "frames": 158
+      "tStart": 315733,
+      "tEnd": 325878,
+      "durationMs": 10145,
+      "frames": 244
     },
     {
       "id": 10,
@@ -2035,28 +2495,28 @@
         "w": 828,
         "h": 1792
       },
-      "tStart": 372422,
-      "tEnd": 457225,
-      "durationMs": 84803,
-      "frames": 1563
+      "tStart": 325878,
+      "tEnd": 397644,
+      "durationMs": 71766,
+      "frames": 1316
     },
     {
       "id": 11,
-      "device": "phone",
+      "device": "desktop",
       "file": "assets/seg-11.mp4",
       "logical": {
-        "w": 414,
-        "h": 896,
-        "dpr": 2
+        "w": 1480,
+        "h": 832,
+        "dpr": 1
       },
       "physical": {
-        "w": 828,
-        "h": 1792
+        "w": 1480,
+        "h": 832
       },
-      "tStart": 457225,
-      "tEnd": 467691,
-      "durationMs": 10466,
-      "frames": 220
+      "tStart": 397644,
+      "tEnd": 421601,
+      "durationMs": 23957,
+      "frames": 355
     },
     {
       "id": 12,
@@ -2071,46 +2531,46 @@
         "w": 828,
         "h": 1792
       },
-      "tStart": 467691,
-      "tEnd": 483679,
-      "durationMs": 15988,
-      "frames": 172
+      "tStart": 421601,
+      "tEnd": 504871,
+      "durationMs": 83270,
+      "frames": 1477
     },
     {
       "id": 13,
-      "device": "desktop",
+      "device": "phone",
       "file": "assets/seg-13.mp4",
       "logical": {
-        "w": 1480,
-        "h": 832,
-        "dpr": 1
+        "w": 414,
+        "h": 896,
+        "dpr": 2
       },
       "physical": {
-        "w": 1480,
-        "h": 832
+        "w": 828,
+        "h": 1792
       },
-      "tStart": 483679,
-      "tEnd": 496150,
-      "durationMs": 12471,
-      "frames": 106
+      "tStart": 504871,
+      "tEnd": 515257,
+      "durationMs": 10386,
+      "frames": 205
     },
     {
       "id": 14,
-      "device": "desktop",
+      "device": "phone",
       "file": "assets/seg-14.mp4",
       "logical": {
-        "w": 1480,
-        "h": 832,
-        "dpr": 1
+        "w": 414,
+        "h": 896,
+        "dpr": 2
       },
       "physical": {
-        "w": 1480,
-        "h": 832
+        "w": 828,
+        "h": 1792
       },
-      "tStart": 496150,
-      "tEnd": 504252,
-      "durationMs": 8102,
-      "frames": 151
+      "tStart": 515257,
+      "tEnd": 531807,
+      "durationMs": 16550,
+      "frames": 181
     },
     {
       "id": 15,
@@ -2125,10 +2585,10 @@
         "w": 1480,
         "h": 832
       },
-      "tStart": 504252,
-      "tEnd": 552722,
-      "durationMs": 48470,
-      "frames": 382
+      "tStart": 531807,
+      "tEnd": 544185,
+      "durationMs": 12378,
+      "frames": 104
     },
     {
       "id": 16,
@@ -2143,28 +2603,28 @@
         "w": 1480,
         "h": 832
       },
-      "tStart": 552722,
-      "tEnd": 558485,
-      "durationMs": 5763,
-      "frames": 24
+      "tStart": 544185,
+      "tEnd": 552257,
+      "durationMs": 8072,
+      "frames": 151
     },
     {
       "id": 17,
-      "device": "phone",
+      "device": "desktop",
       "file": "assets/seg-17.mp4",
       "logical": {
-        "w": 414,
-        "h": 896,
-        "dpr": 2
+        "w": 1480,
+        "h": 832,
+        "dpr": 1
       },
       "physical": {
-        "w": 828,
-        "h": 1792
+        "w": 1480,
+        "h": 832
       },
-      "tStart": 558485,
-      "tEnd": 581941,
-      "durationMs": 23456,
-      "frames": 317
+      "tStart": 552257,
+      "tEnd": 611357,
+      "durationMs": 59100,
+      "frames": 432
     },
     {
       "id": 18,
@@ -2179,33 +2639,15 @@
         "w": 1480,
         "h": 832
       },
-      "tStart": 581941,
-      "tEnd": 661037,
-      "durationMs": 79096,
-      "frames": 783
+      "tStart": 611357,
+      "tEnd": 617114,
+      "durationMs": 5757,
+      "frames": 23
     },
     {
       "id": 19,
-      "device": "desktop",
-      "file": "assets/seg-19.mp4",
-      "logical": {
-        "w": 1480,
-        "h": 832,
-        "dpr": 1
-      },
-      "physical": {
-        "w": 1480,
-        "h": 832
-      },
-      "tStart": 661037,
-      "tEnd": 683881,
-      "durationMs": 22844,
-      "frames": 190
-    },
-    {
-      "id": 20,
       "device": "phone",
-      "file": "assets/seg-20.mp4",
+      "file": "assets/seg-19.mp4",
       "logical": {
         "w": 414,
         "h": 896,
@@ -2215,10 +2657,28 @@
         "w": 828,
         "h": 1792
       },
-      "tStart": 683881,
-      "tEnd": 699254,
-      "durationMs": 15373,
-      "frames": 787
+      "tStart": 617114,
+      "tEnd": 655136,
+      "durationMs": 38022,
+      "frames": 701
+    },
+    {
+      "id": 20,
+      "device": "desktop",
+      "file": "assets/seg-20.mp4",
+      "logical": {
+        "w": 1480,
+        "h": 832,
+        "dpr": 1
+      },
+      "physical": {
+        "w": 1480,
+        "h": 832
+      },
+      "tStart": 655136,
+      "tEnd": 728122,
+      "durationMs": 72986,
+      "frames": 1421
     },
     {
       "id": 21,
@@ -2233,10 +2693,262 @@
         "w": 1480,
         "h": 832
       },
-      "tStart": 699254,
-      "tEnd": 717651,
-      "durationMs": 18397,
-      "frames": 200
+      "tStart": 728122,
+      "tEnd": 750864,
+      "durationMs": 22742,
+      "frames": null
+    },
+    {
+      "id": 22,
+      "device": "desktop",
+      "file": "assets/seg-22.mp4",
+      "logical": {
+        "w": 1480,
+        "h": 832,
+        "dpr": 1
+      },
+      "physical": {
+        "w": 1480,
+        "h": 832
+      },
+      "tStart": 750864,
+      "tEnd": 761736,
+      "durationMs": 10872,
+      "frames": null
+    },
+    {
+      "id": 23,
+      "device": "desktop",
+      "file": "assets/seg-23.mp4",
+      "logical": {
+        "w": 1480,
+        "h": 832,
+        "dpr": 1
+      },
+      "physical": {
+        "w": 1480,
+        "h": 832
+      },
+      "tStart": 761736,
+      "tEnd": 826165,
+      "durationMs": 64429,
+      "frames": 442
+    },
+    {
+      "id": 24,
+      "device": "desktop",
+      "file": "assets/seg-24.mp4",
+      "logical": {
+        "w": 1480,
+        "h": 832,
+        "dpr": 1
+      },
+      "physical": {
+        "w": 1480,
+        "h": 832
+      },
+      "tStart": 826165,
+      "tEnd": 854605,
+      "durationMs": 28440,
+      "frames": 287
+    },
+    {
+      "id": 25,
+      "device": "phone",
+      "file": "assets/seg-25.mp4",
+      "logical": {
+        "w": 414,
+        "h": 896,
+        "dpr": 2
+      },
+      "physical": {
+        "w": 828,
+        "h": 1792
+      },
+      "tStart": 854605,
+      "tEnd": 894527,
+      "durationMs": 39922,
+      "frames": 811
+    },
+    {
+      "id": 26,
+      "device": "phone",
+      "file": "assets/seg-26.mp4",
+      "logical": {
+        "w": 414,
+        "h": 896,
+        "dpr": 2
+      },
+      "physical": {
+        "w": 828,
+        "h": 1792
+      },
+      "tStart": 894527,
+      "tEnd": 916804,
+      "durationMs": 22277,
+      "frames": 143
+    },
+    {
+      "id": 27,
+      "device": "desktop",
+      "file": "assets/seg-27.mp4",
+      "logical": {
+        "w": 1480,
+        "h": 832,
+        "dpr": 1
+      },
+      "physical": {
+        "w": 1480,
+        "h": 832
+      },
+      "tStart": 916804,
+      "tEnd": 924692,
+      "durationMs": 7888,
+      "frames": 59
+    },
+    {
+      "id": 28,
+      "device": "phone",
+      "file": "assets/seg-28.mp4",
+      "logical": {
+        "w": 414,
+        "h": 896,
+        "dpr": 2
+      },
+      "physical": {
+        "w": 828,
+        "h": 1792
+      },
+      "tStart": 924692,
+      "tEnd": 947554,
+      "durationMs": 22862,
+      "frames": 1305
+    },
+    {
+      "id": 29,
+      "device": "phone",
+      "file": "assets/seg-29.mp4",
+      "logical": {
+        "w": 414,
+        "h": 896,
+        "dpr": 2
+      },
+      "physical": {
+        "w": 828,
+        "h": 1792
+      },
+      "tStart": 947554,
+      "tEnd": 988804,
+      "durationMs": 41250,
+      "frames": 2027
+    },
+    {
+      "id": 30,
+      "device": "phone",
+      "file": "assets/seg-30.mp4",
+      "logical": {
+        "w": 414,
+        "h": 896,
+        "dpr": 2
+      },
+      "physical": {
+        "w": 828,
+        "h": 1792
+      },
+      "tStart": 988804,
+      "tEnd": 995317,
+      "durationMs": 6513,
+      "frames": 376
+    },
+    {
+      "id": 31,
+      "device": "phone",
+      "file": "assets/seg-31.mp4",
+      "logical": {
+        "w": 414,
+        "h": 896,
+        "dpr": 2
+      },
+      "physical": {
+        "w": 828,
+        "h": 1792
+      },
+      "tStart": 995317,
+      "tEnd": 1014124,
+      "durationMs": 18807,
+      "frames": 1113
+    },
+    {
+      "id": 32,
+      "device": "desktop",
+      "file": "assets/seg-32.mp4",
+      "logical": {
+        "w": 1480,
+        "h": 832,
+        "dpr": 1
+      },
+      "physical": {
+        "w": 1480,
+        "h": 832
+      },
+      "tStart": 1014124,
+      "tEnd": 1049466,
+      "durationMs": 35342,
+      "frames": 152
+    },
+    {
+      "id": 33,
+      "device": "phone",
+      "file": "assets/seg-33.mp4",
+      "logical": {
+        "w": 414,
+        "h": 896,
+        "dpr": 2
+      },
+      "physical": {
+        "w": 828,
+        "h": 1792
+      },
+      "tStart": 1049466,
+      "tEnd": 1058343,
+      "durationMs": 8877,
+      "frames": 37
+    },
+    {
+      "id": 34,
+      "device": "phone",
+      "file": "assets/seg-34.mp4",
+      "logical": {
+        "w": 414,
+        "h": 896,
+        "dpr": 2
+      },
+      "physical": {
+        "w": 828,
+        "h": 1792
+      },
+      "tStart": 1058343,
+      "tEnd": 1061614,
+      "durationMs": 3271,
+      "frames": 733
+    },
+    {
+      "id": 35,
+      "device": "desktop",
+      "file": "assets/seg-35.mp4",
+      "logical": {
+        "w": 1480,
+        "h": 832,
+        "dpr": 1
+      },
+      "physical": {
+        "w": 1480,
+        "h": 832
+      },
+      "tStart": 1061614,
+      "tEnd": 1079729,
+      "durationMs": 18115,
+      "frames": 194
     }
   ],
   "cards": [],

@@ -9,7 +9,6 @@ type GroupSpec = { pinned?: boolean; hideWhen?: Action; items: NavSpec[] };
 
 /** The Editor Portal's board (portal 0.147.1): `/video/editing`, named Editor's Task Board in the editor-only sidebar and in every breadcrumb (admins' and multi-hub staff's sidebar item stays Editing). */
 export const EDITOR_HOME = "/video/editing", EDITOR_BOARD_LABEL = "Editor's Task Board";
-const soon = { disabled: true, hint: "Soon" } as const;
 /** Badge counts the layout supplies, each shown only to those who may do its action. The approvals count is the admins' work queue (a closer never gets it); the unread messages count (issue #266) is the team's. */
 type Count = "pendingApprovals" | "unreadMessages" | "paymentTasks";
 const COUNT_ACTIONS: Record<Count, Action> = { pendingApprovals: "registrations.all", unreadMessages: "messages.inbox", paymentTasks: "funds.review" };
@@ -42,8 +41,6 @@ const GROUPS: GroupSpec[] = [
   ] },
   { items: [
     { label: "Editing", icon: "scissors", href: "/video/editing", action: "videos.edit" },
-    { label: "Assets", icon: "assets", action: "assets.view", ...soon },
-    { label: "Requests", icon: "requests", action: "requests.view", ...soon },
     { label: "Partners", icon: "partners", href: "/partners", action: "partners.manage" },
     // Issue #266: the team's inbox of player threads and the announcements; the badge is the unread thread count.
     { label: "Messages", icon: "messages", href: "/messages", action: "messages.inbox", count: "unreadMessages" },
