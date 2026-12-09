@@ -32,7 +32,7 @@ test("navigation depends on role and hubs", () => {
   const admin = labels(buildNav({ role: "admin", hubs: [] }));
   assert.ok(admin.includes("Users") && admin.includes("Players") && admin.includes("Dashboard"));
   // Issue #179: the Opportunities log and Window Dates, admins only, above Users.
-  assert.deepEqual(admin.slice(0, 18), ["Dashboard", "Players", "Onboard Player", "Approvals", "CV Review", "Videos", "Editing", "Assets", "Requests", "Partners", "Messages", "Opportunities log", "Opportunity Bank", "Check-ins", "Results", "Window Dates", "Line library", "Users"], "admins have no Closers group: Players, Onboard Player and Approvals are one section under Dashboard (plan 0065)");
+  assert.deepEqual(admin.slice(0, 16), ["Dashboard", "Players", "Onboard Player", "Approvals", "CV Review", "Videos", "Editing", "Partners", "Messages", "Opportunities log", "Opportunity Bank", "Check-ins", "Results", "Window Dates", "Line library", "Users"], "admins have no Closers group: Players, Onboard Player and Approvals are one section under Dashboard (plan 0065)");
   for (const role of ["staff", "closer", "player"]) assert.ok(!labels(buildNav({ role, hubs: [] })).some(label => label === "Opportunities log" || label === "Opportunity Bank" || label === "Check-ins" || label === "Results" || label === "Window Dates" || label === "Line library"), `${role}: no journey tables`);
   const adminGroups = buildNav({ role: "admin", hubs: [] });
   for (const role of ["admin", "staff", "closer", "player"]) assert.ok(buildNav({ role, hubs: [] }).every(group => !group.title && !group.collapsible), `${role}: the sidebar has no section headers`);
@@ -48,10 +48,11 @@ test("navigation depends on role and hubs", () => {
   assert.deepEqual(["My Players"].filter(label => admin.includes(label)), [], "the other closer-only items stay hidden from admins");
   assert.deepEqual(buildNav({ role: "admin", hubs: [] }, { pendingApprovals: 4 })[1].items.map(item => item.badge), [undefined, undefined, 4, undefined, undefined], "the pending count is the badge of Approvals");
   assert.deepEqual(adminGroups[0].items.map(item => item.href), ["/"], "Dashboard stands alone");
-  assert.equal(adminGroups[2].items[1].label, "Assets", "Players left the last group for the admin section; Editing comes first there (plan 0076)");
+  assert.equal(adminGroups[2].items[1].label, "Partners", "Players left the last group for the admin section; Editing comes first there (plan 0076)");
+  assert.ok(!admin.includes("Assets") && !admin.includes("Requests"), "the Soon placeholders Assets and Requests are gone from the sidebar");
   assert.ok(!admin.includes("Approved Players"), "the item is called Players (plan 0064)");
   const staff = labels(buildNav({ role: "staff", hubs: ["closers"] }));
-  assert.ok(!staff.includes("Users")); assert.ok(!staff.includes("Requests") && !staff.includes("My Players") && !staff.includes("Onboard Player"), "the Closers group and Requests are not for staff"); assert.ok(!staff.includes("Approved Players") && !staff.includes("Partners"));
+  assert.ok(!staff.includes("Users")); assert.ok(!staff.includes("My Players") && !staff.includes("Onboard Player"), "the Closers group is not for staff"); assert.ok(!staff.includes("Approved Players") && !staff.includes("Partners"));
   assert.ok(staff.includes("Dashboard") && staff.includes("Workspaces") && staff.includes("Messages"));
 });
 test("closers see only the Closers group and Settings, in the navigation, the page search and the breadcrumbs (plans 0026, 0031, 0033, 0050, 0053)", () => {
@@ -100,13 +101,13 @@ test("go-to-page search finds enabled destinations only", () => {
   assert.equal(findDestination(buildNav({ role: "staff", hubs: [] }), "users"), undefined);
 });
 
-test("navbar page search lists matches, keeps placeholders disabled and respects access", () => {
+test("navbar page search lists matches and respects access", () => {
   const admin = buildNav({ role: "admin", hubs: [] });
   assert.equal(searchPages(admin, "").length, admin.flatMap(g => g.items).length, "empty query lists every page");
   assert.deepEqual(searchPages(admin, "user").map(r => [r.id, r.disabled]), [["/users", false], ["/manual", false]], "User Manual (plan 0099) also matches");
   const players = searchPages(admin, "PLAY"); assert.deepEqual(players.map(r => r.id), ["/players", "/onboarding"]);
   assert.deepEqual(searchPages(admin, "approved").map(r => r.id), [], "no page is called Approved any more");
-  const soon = searchPages(admin, "assets"); assert.equal(soon[0].disabled, true); assert.equal(soon[0].hint, "Soon");
+  assert.deepEqual(searchPages(admin, "assets"), [], "the Assets placeholder is gone");
   assert.deepEqual(searchPages(admin, "zzz"), []);
   assert.deepEqual(searchPages(buildNav({ role: "staff", hubs: [] }), "users"), [], "staff never see Users");
 });
@@ -159,21 +160,21 @@ test("CV Review's breadcrumbs (plan 0075)", () => {
   assert.deepEqual(breadcrumbsFor("/cv-review/c1", "admin", "Ana P."), [{ label: "Dashboard", href: "/" }, { label: "CV Review", href: "/cv-review" }, { label: "Ana P." }]);
 });
 
-test("issue #390: the sidebar per role is unchanged: the reference's order, Soon on Assets and Requests, and Payment tasks with its count for funds reviewers only", () => {
+test("issue #390: the sidebar per role is unchanged: the reference's order without the Assets and Requests placeholders, and Payment tasks with its count for funds reviewers only", () => {
   const nav = (user: Parameters<typeof buildNav>[0]) => buildNav(user, { pendingApprovals: 3, unreadMessages: 2, paymentTasks: 4 }).flatMap(group => group.items.map(item => item.badge ? `${item.label} (${item.badge})` : item.label));
-  const admin = ["Dashboard", "Players", "Onboard Player", "Approvals (3)", "CV Review", "Videos", "Editing", "Assets", "Requests", "Partners", "Messages (2)", "Opportunities log", "Opportunity Bank", "Check-ins", "Results",
+  const admin = ["Dashboard", "Players", "Onboard Player", "Approvals (3)", "CV Review", "Videos", "Editing", "Partners", "Messages (2)", "Opportunities log", "Opportunity Bank", "Check-ins", "Results",
     "Window Dates", "Line library", "Users", "Price Book", "Activity", "Privacy requests", "User Manual", "Workspaces", "Settings"];
   assert.deepEqual(nav({ role: "admin", hubs: [], fundsReviewer: true }), [...admin.slice(0, 4), "Payment tasks (4)", ...admin.slice(4)], "a funds reviewer: the reference's list");
   assert.deepEqual(nav({ role: "admin", hubs: [] }), admin, "an admin who is not a funds reviewer: no Payment tasks item (the Dashboard shows the card locked)");
-  assert.deepEqual(nav({ role: "staff", hubs: ["creatives"] }), ["Dashboard", "CV Review", "Assets", "Messages (2)", "Workspaces", "Settings"]);
+  assert.deepEqual(nav({ role: "staff", hubs: ["creatives"] }), ["Dashboard", "CV Review", "Messages (2)", "Workspaces", "Settings"]);
   assert.deepEqual(nav({ role: "staff", hubs: ["recruitment"] }), ["Dashboard", "Messages (2)", "Opportunities log", "Opportunity Bank", "Check-ins", "Workspaces", "Settings"]);
   // Editor Portal (portal 0.147.1): editor-only staff get the two-item editor sidebar; an editor with another hub keeps the staff sidebar.
   assert.deepEqual(nav({ role: "staff", hubs: ["highlight_editors"] }), ["Editor's Task Board", "Messages (2)", "Workspaces", "Settings"]);
-  assert.deepEqual(nav({ role: "staff", hubs: ["highlight_editors", "creatives"] }), ["Dashboard", "CV Review", "Editing", "Assets", "Messages (2)", "Workspaces", "Settings"]);
+  assert.deepEqual(nav({ role: "staff", hubs: ["highlight_editors", "creatives"] }), ["Dashboard", "CV Review", "Editing", "Messages (2)", "Workspaces", "Settings"]);
   assert.deepEqual(nav({ role: "staff", hubs: [], fundsReviewer: true }), ["Dashboard", "Messages (2)", "Workspaces", "Settings"], "the flag on a non-admin grants nothing");
   assert.deepEqual(nav({ role: "closer", hubs: [] }), ["Dashboard", "Onboard Player", "My Players", "Approvals", "Settings"], "closers: their own group, no counts");
   const items = buildNav({ role: "admin", hubs: [] }).flatMap(group => group.items);
-  assert.deepEqual(items.filter(item => item.hint === "Soon").map(item => [item.label, item.disabled]), [["Assets", true], ["Requests", true]]);
+  assert.deepEqual(items.filter(item => item.hint === "Soon" || item.disabled), [], "no Soon placeholders left in the sidebar");
 });
 
 test("the top bar names the page with the breadcrumbs only: the current page is the trail's last crumb", () => {
