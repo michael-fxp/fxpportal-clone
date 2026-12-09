@@ -8,7 +8,7 @@
  * - Brand palette: dark #091418 canvas with warm gold #C9A050 accents.
  * - Speed map: clicks and hovers at 1x, moves faster, typing and waits faster; each voiceover span slows smoothly (to 0.25x min)
  *   so no spoken sentence is ever cut.
- * - Overlays: the info card (sized to its content, centred at the very top), the step stepper directly under it, burned-in captions (bottom-centre,
+ * - Overlays: the info card (sized to its content, centred at the very top), the 16-step stepper directly under it, burned-in captions (bottom-centre,
  *   below the frames). Screen text shows as captured, with no masks.
  * - Brisk markers (the closer form and the CV form, `brisk: true` in marks.json) get a shorter 1x window, so those forms move quickly.
  *
@@ -156,6 +156,8 @@ while (videoClips.some(c => c.points.length > 512)) {
 }
 
 const FOOT_END = built.end, TOTAL = r2(FOOT_END + OUTRO);
+// MAP=<file> writes the capture-to-film time map (capture seconds a..b play at out seconds outA..outB), for checking a timestamp in the render.
+if (process.env.MAP) fs.writeFileSync(process.env.MAP, JSON.stringify(built.pieces.map(p => ({ a: r2(p.a), b: r2(p.b), outA: r2(p.outA), outB: r2(p.outB), rate: r2(p.rate) }))));
 const toOut = t => {
   const s = built.pieces.find(g => t >= g.a && t < g.b) ?? (t < built.pieces[0].a ? built.pieces[0] : built.pieces.at(-1));
   return s.outA + (Math.min(Math.max(t, s.a), s.b) - s.a) / s.rate;
@@ -326,25 +328,25 @@ const css = `
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 6px;
   }
   .st {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     opacity: 0.3;
-    font: 600 13.5px/1 var(--font);
+    font: 600 12px/1 var(--font);
     white-space: nowrap;
     color: var(--ink);
   }
   .st b {
     display: inline-grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     border-radius: 50%;
     border: 1.5px solid rgba(247, 244, 236, 0.55);
-    font: 700 11.5px/1 var(--font);
+    font: 700 10.5px/1 var(--font);
   }
   .st.on b {
     background: var(--accent);
@@ -447,7 +449,7 @@ const html = `<!doctype html>
       <div id="title" class="card clip" data-start="0" data-duration="${TITLE}" data-track-index="20" data-track-kind="graphics">
         <div class="eyebrow" id="title-eyebrow">FUTXPERFORM PORTAL</div>
         <h1 id="title-h">Player onboarding</h1>
-        <p id="title-p">Closer setup to What's next, recorded on staging. Test data.</p>
+        <p id="title-p">Closer setup to profile live and the live portal, recorded on staging. Test data.</p>
       </div>
 ${videoClips.map(vc => `      <div class="${vc.device === "phone" ? "screen-phone-wrap" : "screen-desktop-wrap"}">
         <video id="seg-${vc.id}" class="screen-video clip" src="${vc.file}" muted data-start="${r2(vc.outStart)}" data-duration="${r2(vc.outDur)}" data-media-start="0" data-track-index="0" data-automation='${JSON.stringify({ version: 1, lanes: [{ target: "rate", points: vc.points }] })}'></video>
@@ -463,8 +465,8 @@ ${caps.map(c => `        <div id="${c.id}" class="cap clip" data-start="${r2(c.a
 ${voices.map(v => `      <audio id="${v.id}" class="clip" src="${v.src}" data-start="${r2(v.a)}" data-duration="${v.seconds}" data-track-index="30"></audio>`).join("\n")}
       <div id="outro" class="card clip" data-start="${r2(FOOT_END)}" data-duration="${OUTRO}" data-track-index="20" data-track-kind="graphics">
         <div class="eyebrow" id="outro-eyebrow">FUTXPERFORM PORTAL</div>
-        <h1 id="outro-h">CV approved. Video in editing.</h1>
-        <p id="outro-p">Next: Shortlist and Opportunities.</p>
+        <h1 id="outro-h">Live to clubs. Request sent to a club.</h1>
+        <p id="outro-p">Next: club feedback in Market.</p>
       </div>
     </div>
     <script>
