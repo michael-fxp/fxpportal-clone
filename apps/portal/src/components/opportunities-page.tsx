@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, FormField, Item, ItemGroup, Modal, RecordDataTable, StatusBadge, Textarea } from "@fxp/design-system";
 import { OPPORTUNITY_KINDS, PASSPORT_REQUIREMENTS, ageChip, blankOpportunityDraft, opportunityBody } from "@/lib/opportunities";
@@ -55,7 +55,9 @@ export const requestBadgeText = (request: AdminRequest) =>
  * Issue #231: open or close a row (only open rows reach live players), the optional division, age range and timing, more than one position, a request count per row and
  * the request queue (Send to club, Not a fit, Close; each change notifies the player).
  */
-export function OpportunitiesPage({ initial, queue, fromPartners = [] }: { initial: LiveOpportunity[]; queue: RequestQueue; fromPartners?: StaffPartnerSubmission[] }) {
+export function OpportunitiesPage({ initial, queue, fromPartners = [], highlight }: {
+  initial: LiveOpportunity[]; queue: RequestQueue; fromPartners?: StaffPartnerSubmission[]; /** Issue #507: the request to highlight (`?request=<id>`). */ highlight?: string;
+}) {
   const router = useRouter();
   /** `partner`: the submission being published (issue #268); saving then publishes it instead of adding a row. */
   const [editing, setEditing] = useState<{ id: string | null; draft: Draft; partner?: StaffPartnerSubmission } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -109,7 +111,7 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [] }: { initi
       {error && !editing && <Alert tone="error">{error}</Alert>}
       <FromPartnersCard rows={fromPartners} busy={busy} onPublish={row => { setError(""); setEditing({ id: null, draft: draftFromPartner(row, new Date().toISOString().slice(0, 10)), partner: row }); }}
         onDecline={async (row, reason) => send(`/api/partner-opportunities/${row.id}`, "PATCH", { action: "decline", reason })} error={editing ? "" : error} />
-      <RequestQueueCard requests={queue.requests} busy={busy} onSet={(request, status) => void send(`/api/opportunity-requests/${request.id}`, "PATCH", { status })} />
+      <RequestQueueCard requests={queue.requests} highlight={highlight} busy={busy} onSet={(request, status) => void send(`/api/opportunity-requests/${request.id}`, "PATCH", { status })} />
       {editing && (
         <OpportunityFormModal title={editing.partner ? `Publish: from ${editing.partner.partnerName}` : editing.id ? "Edit opportunity" : "Add opportunity"}
           draft={editing.draft} onChange={set} onCancel={() => setEditing(null)} onSave={() => void save()} busy={busy} error={error}
@@ -120,8 +122,17 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [] }: { initi
   );
 }
 
-/** Issue #231: the request queue: requests waiting first (oldest first), then the rest. Each row links to the player's record. */
-function RequestQueueCard({ requests, busy, onSet }: { requests: AdminRequest[]; busy: boolean; onSet: (request: AdminRequest, status: RequestAction) => void }) {
+export const requestRowId = (id: string) => `request-${id}`;
+
+/**
+ * Issue #231: the request queue: requests waiting first (oldest first), then the rest. Each row links to the player's record. Issue #507: the `highlight` request (from the
+ * admins' notice) is marked and scrolled into view once.
+ */
+export function RequestQueueCard({ requests, highlight, busy, onSet }: {
+  requests: AdminRequest[]; highlight?: string; busy: boolean; onSet: (request: AdminRequest, status: RequestAction) => void;
+}) {
+  const shown = highlight && requests.some(request => request.id === highlight) ? highlight : undefined;
+  useEffect(() => { if (shown) document.getElementById(requestRowId(shown))?.scrollIntoView({ block: "center" }); }, [shown]);
   return (
     <Card>
       <h2 className="section-title">Requests</h2>
@@ -129,7 +140,7 @@ function RequestQueueCard({ requests, busy, onSet }: { requests: AdminRequest[];
       {requests.length === 0 ? <p className="muted">No requests yet.</p> : (
         <ul className="fxp-stack" aria-label="Requests">
           {requests.map(request => (
-            <li key={request.id} className="fxp-row">
+            <li key={request.id} id={requestRowId(request.id)} className={request.id === shown ? "fxp-row request-highlight" : "fxp-row"} aria-current={request.id === shown ? "true" : undefined}>
               <span>
                 <strong>{request.contactId ? <a href={`/players/${encodeURIComponent(request.contactId)}`}>{request.playerName}</a> : request.playerName}</strong>
                 {" · "}{request.title}{" · "}{request.detail}{" · "}{request.createdAt.slice(0, 10)}

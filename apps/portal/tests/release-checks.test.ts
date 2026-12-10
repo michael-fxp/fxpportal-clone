@@ -88,11 +88,12 @@ test("production carrying a staging-only key fails, and PAYMENT_FLOW_V2 there wa
 });
 
 // Issue #375: the live chat's key is in staging only for now (production has none, by decision): missing in production warns, it does not fail. MESSAGES_V2 is optional like PAYMENT_FLOW_V2.
-test("production without CHAT_SIGNING_KEY warns (live chat stays off there), MESSAGES_V2 is optional and warns when set in production", () => {
+// Issue #507: MESSAGES_V2 is set in production on purpose (no Settings switch), so it passes there; PAYMENT_FLOW_V2 still warns.
+test("production without CHAT_SIGNING_KEY warns (messages fall back to the 30-second reload), MESSAGES_V2 is optional and passes when set in production", () => {
   const checks = keyParity("portal", "production", { staging: ["CHAT_SIGNING_KEY", "MESSAGES_V2"], production: [] });
-  assert.deepEqual(by(checks, "portal CHAT_SIGNING_KEY"), { name: "portal CHAT_SIGNING_KEY", status: "warn", detail: "missing: live chat refuses connections until it is set (keep messages_v2 off)" });
+  assert.deepEqual(by(checks, "portal CHAT_SIGNING_KEY"), { name: "portal CHAT_SIGNING_KEY", status: "warn", detail: "missing: messages send and notify but do not update live (pages reload every 30 seconds) until it is set" });
   assert.equal(by(checks, "portal MESSAGES_V2").detail, "missing (optional)");
-  assert.equal(by(keyParity("portal", "production", { staging: [], production: ["MESSAGES_V2", "CHAT_SIGNING_KEY"] }), "portal MESSAGES_V2").status, "warn");
+  assert.equal(by(keyParity("portal", "production", { staging: [], production: ["MESSAGES_V2", "CHAT_SIGNING_KEY"] }), "portal MESSAGES_V2").status, "pass");
   assert.equal(by(keyParity("portal", "production", { staging: ["CHAT_SIGNING_KEY"], production: ["CHAT_SIGNING_KEY"] }), "portal CHAT_SIGNING_KEY").status, "pass");
   assert.equal(by(keyParity("portal", "staging", { staging: ["CHAT_SIGNING_KEY"], production: [] }), "portal CHAT_SIGNING_KEY").status, "pass");
   assert.equal(by(keyParity("portal", "staging", { staging: [], production: ["CHAT_SIGNING_KEY"] }), "portal CHAT_SIGNING_KEY").status, "fail", "only production's absence is accepted");
@@ -327,7 +328,7 @@ test("preflight on the committed env files prints key names and set or missing, 
   assert.match(markdown, /portal-db-production migrations \| PASS \| 1 pending/);
   assert.match(markdown, /\| cv-info-redact-production current version \| PASS \| version cv-info-redact-version-id \|/);
   assert.match(markdown, /\| portal-chat-production current version \| PASS \| version portal-chat-version-id \|/, "issue #375: the chat Worker is a release Worker too");
-  assert.match(markdown, /\| portal CHAT_SIGNING_KEY \| WARN \| missing: live chat refuses connections until it is set/, "production has no chat key yet: a warning");
+  assert.match(markdown, /\| portal CHAT_SIGNING_KEY \| WARN \| missing: messages send and notify but do not update live/, "production has no chat key yet: a warning");
   assert.match(markdown, /\| active admins \| PASS \| 2 \|/);
   assert.match(markdown, /\| D1 Time Travel retention \| INFO \| plan: check \(30 days on Workers Paid, 7 days on Free\)/);
   assert.match(markdown, /\| APP_URL matches https:\/\/portal-production\.futxperform1\.workers\.dev \| INFO \| not checked \(no private key here\) \|/);

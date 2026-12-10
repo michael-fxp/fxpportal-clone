@@ -187,6 +187,17 @@ const notice = (database: D1Database, accountId: string, title: string, body: st
   database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(), accountId, "opportunity_request", title, body, "/player/opportunities?tab=requested", at);
 
+/**
+ * Issue #507: the admins' "new opportunity request" notice as one `INSERT ... SELECT`, one row per active admin (not Recruitment staff), inside the request's own batch, so a
+ * refused or failed request notifies nobody. It links to the Opportunities log with the request highlighted (`?request=<id>`).
+ */
+export const REQUEST_ADMIN_NOTICE_KIND = "opportunity_request_new";
+export const requestAdminHref = (requestId: string) => `/opportunities?request=${encodeURIComponent(requestId)}`;
+const adminRequestNotice = (database: D1Database, requestId: string, title: string, at: string) => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
+  SELECT lower(hex(randomblob(16))), a.id, ?1, 'New opportunity request from ' || coalesce(nullif(p.name, ''), 'a player'), ?2, ?3, ?4
+  FROM account a LEFT JOIN account p ON p.id = (SELECT account_id FROM opportunity_requests WHERE id = ?5)
+  WHERE a.role = 'admin' AND a.status = 'active'`).bind(REQUEST_ADMIN_NOTICE_KIND, title, requestAdminHref(requestId), at, requestId);
+
 export const REQUEST_MESSAGES = {
   paused: "Your requests are paused. Contact the FXP team to talk it through.",
   confirm: `Tick "${REQUEST_TICK}" to send the request.`,
@@ -217,6 +228,7 @@ export async function requestOpportunity(deps: { database: D1Database; zone?: st
     await database.batch([
       database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) VALUES (?,?,?,'requested',?,?,?)").bind(requestId, row.id, accountId, at, at, accountId),
       ...(submission ? [planEvent(database, submission.id, at, "opportunity_requested", accountId, { requestId, opportunityId: row.id, country: row.country })] : []),
+      adminRequestNotice(database, requestId, titleOf(row), at),
     ]);
   } catch (error) {
     if (String(error).includes("UNIQUE")) return { ok: false, status: 409, error: REQUEST_MESSAGES.duplicate };

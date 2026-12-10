@@ -46,9 +46,11 @@ export type EnvApp = (typeof ENV_APPS)[number];
 export const STAGING_ONLY = ["FX_FAKE_RATES", "AIRWALLEX_BASE_URL", "GHL_READ_ONLY"] as const;
 /** May be absent anywhere. PAYMENT_FLOW_V2 overrides the D1 switch, so production uses the D1 switch in Settings instead (open question 2). Issue #375: MESSAGES_V2 is the same for messages_v2. */
 export const OPTIONAL_KEYS = ["PAYMENT_FLOW_V2", "MESSAGES_V2"] as const;
+/** Optional keys that warn when set in production, because a Settings switch should be used instead. Issue #507: MESSAGES_V2 is set in production on purpose (no Settings switch exists). */
+export const PRODUCTION_SWITCH_OVERRIDES = ["PAYMENT_FLOW_V2"] as const;
 /**
- * Issue #375: the live chat's signing key (shared with apps/portal-chat). Staging has it; production has none yet by owner decision, so live chat refuses connections there
- * and messages_v2 stays off. Missing in production is a warning, not a failure.
+ * Issue #375: the live chat's signing key (shared with apps/portal-chat). Staging has it; production has none yet by owner decision, so live chat refuses connections there.
+ * Issue #507: messages_v2 is on in production anyway: messages still send and notify, and pages reload every 30 seconds instead. Missing in production is a warning, not a failure.
  */
 export const LIVE_CHAT_KEY = "CHAT_SIGNING_KEY";
 /** PRD story 4a: keys the code reads that may stay unset in both files, by decision. Issue #375: MESSAGES_V2 (the D1 switch is used instead). */
@@ -80,12 +82,12 @@ export function keyParity(app: EnvApp, env: ReleaseEnv, names: Record<ReleaseEnv
     const name = `${app} ${key}`, stagingOnly = has(STAGING_ONLY, key), optional = has(OPTIONAL_KEYS, key);
     if (has(mine, key)) {
       if (env === "production" && stagingOnly) return { name, status: "fail", detail: "set, but staging only: remove it from production" };
-      if (env === "production" && optional) return { name, status: "warn", detail: "set: it overrides the D1 switch in Settings (use the D1 switch)" };
+      if (env === "production" && has(PRODUCTION_SWITCH_OVERRIDES, key)) return { name, status: "warn", detail: "set: it overrides the D1 switch in Settings (use the D1 switch)" };
       if (!has(theirs, key)) return { name, status: "pass", detail: stagingOnly || optional ? "set (staging only, deliberate)" : `set (${env} only)` };
       return { name, status: "pass", detail: "set" };
     }
     if (stagingOnly && env === "production") return { name, status: "pass", detail: "missing (staging only, deliberate)" };
-    if (key === LIVE_CHAT_KEY && env === "production") return { name, status: "warn", detail: "missing: live chat refuses connections until it is set (keep messages_v2 off)" };
+    if (key === LIVE_CHAT_KEY && env === "production") return { name, status: "warn", detail: "missing: messages send and notify but do not update live (pages reload every 30 seconds) until it is set" };
     if (optional) return { name, status: "pass", detail: "missing (optional)" };
     return { name, status: "fail", detail: `missing (set in ${other})` };
   });
