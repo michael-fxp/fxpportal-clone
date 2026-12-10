@@ -260,5 +260,15 @@ test("no import path can reach a mailer: the import routes build mail-free deps,
   const accounts = await read("src/server/player-accounts.ts");
   const afterImport = accounts.slice(accounts.indexOf("export async function accountsAfterImport"), accounts.indexOf("export type BackfillReport"));
   assert.doesNotMatch(afterImport + accounts.slice(accounts.indexOf("export async function backfillAccounts")), /sendPendingInvites|issueInvitation|mailer/);
-  for (const sync of ["src/server/player-sync.ts"]) assert.doesNotMatch(await read(sync).catch(() => ""), /accountsAfterImport|createAccounts|sendPendingInvites/, "the nightly sync creates no account and sends no invite");
+  // Issue #526 rewrote this on purpose: the sync now creates accounts for the players it adds, through `accountsAfterImport` only, and still sends no invite.
+  const sync = await read("src/server/player-sync.ts");
+  assert.match(sync, /accountsAfterImport\(accounts, \{ id: SYNC_ACTOR \}, ids\)/, "the sync creates accounts through the seed's path");
+  assert.doesNotMatch(sync, /createAccounts|sendPendingInvites|issueInvitation|playerInviteDeps|mailer/, "the sync sends no invite");
+  for (const route of ["src/app/api/players/sync/route.ts", "src/app/api/players/sync/cron/route.ts"]) {
+    const source = await read(route);
+    assert.match(source, /syncAccountDeps\(database\)/, route);
+    assert.doesNotMatch(source, /playerInviteDeps|sendPendingInvites|issueInvitation/, route);
+  }
+  const runtime = await read("src/server/player-invite-runtime.ts");
+  assert.match(runtime.slice(runtime.indexOf("export async function syncAccountDeps")), /return await playerAccountDeps\(database\)/, "the sync's deps are the mail-free account deps");
 });

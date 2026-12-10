@@ -17,17 +17,19 @@ export type PlayerSnapshot = Omit<Player, "age" | "pauseReason" | "registration"
 
 /**
  * One GHL contact as the import uses it. `ghlStatus` is the tab the GHL rule gives it (null: not in a list); `listJson` is the snapshot as stored; `copy` is the
- * contact as `player_contacts.contact_json` stores it (plan 0084), keyed by the given field list.
- */
-export type ImportContact = { contactId: string; firstName: string; lastName: string; email: string; name: string; tags: string[]; ghlStatus: PlayerStatus | null; listJson: string; copy: ContactCopy };
+ * contact as `player_contacts.contact_json` stores it (plan 0084), keyed by the given field list. */
+export type ImportContact = {
+  contactId: string; firstName: string; lastName: string; email: string; name: string; tags: string[]; ghlStatus: PlayerStatus | null; listJson: string; copy: ContactCopy;
+};
 
 export function importContact(contact: GhlContact, defs: FieldDefs, fields: readonly GhlField[] = []): ImportContact {
   const row: Partial<Player> = mapPlayer(contact, defs);
   delete row.age;
   const tags = contact.tags ?? [], snapshot = { ...row, dateOfBirth: birthDate(contact.dateOfBirth) } as PlayerSnapshot;
+  const programStatus = String(customValue(contact, defs.programStatus) ?? "").trim();
   return {
     contactId: contact.id, firstName: (contact.firstName ?? "").trim(), lastName: (contact.lastName ?? "").trim(), email: (contact.email ?? "").trim(), name: snapshot.name, tags,
-    ghlStatus: playerList(tags, String(customValue(contact, defs.programStatus) ?? "").trim()), listJson: JSON.stringify(snapshot), copy: toCopy(contact, fields),
+    ghlStatus: playerList(tags, programStatus), listJson: JSON.stringify(snapshot), copy: toCopy(contact, fields),
   };
 }
 

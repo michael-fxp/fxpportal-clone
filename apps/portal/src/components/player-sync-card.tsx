@@ -18,7 +18,7 @@ const when = (iso: string) => { const date = new Date(iso); return Number.isNaN(
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What a run did, in one sentence. */
 export const runSummary = (run: SyncRun) => run.status === "done"
-  ? `${plural(run.added, "player")} added and ${plural(run.refreshed, "player")} refreshed from ${plural(run.seen, "player-type contact")} read (${run.skipped} not in a GHL list, current players included). No player's status was changed.`
+  ? `${plural(run.added, "player")} added and ${plural(run.refreshed, "player")} refreshed from ${plural(run.seen, "player-type contact")} read (${run.skipped} not in a GHL list, current players included). A status is copied only where GHL changed it since the last sync.`
   : (run.error ? syncErrorText[run.error] : "Nothing was written.");
 
 /** `onRun` is called after Sync now records a run, so the page can reload its Sync history. */
@@ -54,7 +54,7 @@ export function PlayerSyncCard({ seeded, onRun }: { seeded: boolean; onRun?: () 
     <Card>
       <CardHeader title="Last sync" />
       <div className="fxp-stack">
-        <p className="muted">The sync adds the GHL players that the GHL rule puts in a tab and that are not in the portal yet, and refreshes every player's GHL details (names, list columns and the full GHL contact). It never changes a player's status.</p>
+        <p className="muted">The sync adds the GHL players that the GHL rule puts in a tab and that are not in the portal yet, and refreshes every player's GHL details (names, list columns and the full GHL contact). It copies a player's GHL status only when GHL changed it since the last sync, so a status set in the portal stands until then. Each player it adds gets an invited account; no email is sent.</p>
         {state && <p className="muted">{state.scheduled ? "Every 15 minutes." : "No schedule in this environment."}</p>}
         {loadError && <Alert tone="error">{loadError}</Alert>}
         {!state && !loadError && <p className="muted" role="status">Loading…</p>}

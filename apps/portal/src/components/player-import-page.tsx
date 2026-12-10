@@ -184,7 +184,7 @@ function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPr
         <div className="fxp-stack">
           <StatBand items={(Object.keys(actions) as PreviewAction[]).map(key => ({ label: ACTION_LABELS[key], value: String(actions[key]) }))} />
           {matches && <p className="muted">Lark matches. {LARK_TABS.map(tab => `${larkTabLabels[tab]}: ${matches[tab].exact} exact, ${matches[tab].possible} possible, ${matches[tab].ambiguous} ambiguous, ${matches[tab].none} no match`).join(". ")}.</p>}
-          <p className="muted">Excluding a row only affects this import: the scheduled sync still adds a contact the GHL rule puts in a tab. To keep one out for good, before the next sync take it out of the GHL rule in GHL (remove pro_pathway and program_completed, clear Program Status Pause) or change its contact type.</p>
+          <p className="muted">Excluding a row only affects this import: the scheduled sync still adds a contact the GHL rule puts in a tab. To keep one out for good, before the next sync take it out of the GHL rule in GHL (remove pro_pathway and program_completed, clear a Program Status of Pause or Paused) or change its contact type. A contact the sync adds also gets an invited account, with no email sent.</p>
         </div>
         <RecordDataTable label="Import preview" columns={columns} rows={shown} rowKey={row => row.contactId}
           toolbarStart={<div className="fxp-row">

@@ -2,6 +2,7 @@ import { appEnvironment } from "@/server/environment";
 import { db } from "@/server/db";
 import { importAdmin, importFailure } from "@/server/player-import";
 import { lastSyncRun, runSync } from "@/server/player-sync";
+import { syncAccountDeps } from "@/server/player-invite-runtime";
 
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -17,6 +18,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     await importAdmin(request);
-    return Response.json(await runSync(await db(), "manual"), { headers: NO_STORE });
+    const database = await db();
+    return Response.json(await runSync(database, "manual", undefined, await syncAccountDeps(database)), { headers: NO_STORE });
   } catch (error) { return importFailure(error, "player_sync_manual_unhandled", "The sync could not be run. Try again."); }
 }
