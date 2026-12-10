@@ -21,6 +21,20 @@ export type InviteRun = { sent: number; notSent: number; refused: number; failed
 const validEmail = z.string().email();
 const emptySkips = (): SkipCounts => ({ no_email: 0, invalid_email: 0, shared_email: 0, has_account: 0, guard: 0 });
 
+/** An email problem that keeps a contact from an account (decision 4): none, not valid, or used by more than one player contact. */
+export type EmailProblem = Extract<SkipReason, "no_email" | "invalid_email" | "shared_email">;
+/** How many player contacts use each (trimmed, lower-case) email. `planAccounts` and the readiness panel (#505) count over every player contact. */
+export function emailUses(contacts: readonly { email: string }[]): Map<string, number> {
+  const uses = new Map<string, number>();
+  for (const row of contacts) { const email = row.email.trim().toLowerCase(); if (email) uses.set(email, (uses.get(email) ?? 0) + 1); }
+  return uses;
+}
+/** THE email rule of `planAccounts` (issue #505 reuses it, so the readiness counts and Create accounts cannot disagree). Null: the email is usable. */
+export function emailProblem(raw: string, uses: ReadonlyMap<string, number>): EmailProblem | null {
+  const email = raw.trim().toLowerCase();
+  return !email ? "no_email" : !validEmail.safeParse(email).success ? "invalid_email" : (uses.get(email) ?? 0) > 1 ? "shared_email" : null;
+}
+
 /**
  * Which player contacts qualify for an account (decision 4): a valid email used by no other player contact, no account of any role or status with that email, no login linked
  * to the contact. Every player status qualifies, Paused included (issue #486). Outside production and local (decision 6) only an address the mail guard allows. `contactIds` limits it to those contacts (an import's added
@@ -32,17 +46,16 @@ export async function planAccounts(database: D1Database, deps: Pick<InviteDeps, 
     database.prepare("SELECT lower(email) AS email FROM account").all<{ email: string }>(),
     database.prepare("SELECT contact_id FROM player_account_contacts").all<{ contact_id: string }>(),
   ]);
-  const uses = new Map<string, number>();
-  for (const row of contacts.results) { const email = row.email.trim().toLowerCase(); if (email) uses.set(email, (uses.get(email) ?? 0) + 1); }
+  const uses = emailUses(contacts.results);
   const taken = new Set(accounts.results.map(row => row.email)), linked = new Set(links.results.map(row => row.contact_id));
   const wanted = contactIds ? new Set(contactIds) : undefined, guarded = deps.environment !== "production" && deps.environment !== "local";
   const plan: AccountPlan = { create: [], skipped: emptySkips() };
   for (const row of contacts.results) {
     if (wanted && !wanted.has(row.contact_id)) continue;
     const email = row.email.trim().toLowerCase();
-    const reason: SkipReason | null = !email ? "no_email" : !validEmail.safeParse(email).success ? "invalid_email" : (uses.get(email) ?? 0) > 1 ? "shared_email"
-      : taken.has(email) || linked.has(row.contact_id) ? "has_account"
-      : guarded && !mailAllowed(deps.environment, deps.testRecipients, email) ? "guard" : null;
+    const reason: SkipReason | null = emailProblem(row.email, uses)
+      ?? (taken.has(email) || linked.has(row.contact_id) ? "has_account"
+      : guarded && !mailAllowed(deps.environment, deps.testRecipients, email) ? "guard" : null);
     if (reason) { plan.skipped[reason] += 1; continue; }
     const name = [row.first_name, row.last_name].map(part => part.trim()).filter(Boolean).join(" ") || email.split("@")[0];
     plan.create.push({ id: crypto.randomUUID(), contact: row.contact_id, email, name });

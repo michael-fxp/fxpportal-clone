@@ -214,8 +214,19 @@ export function DatedActivity({ days, selected, onSelect, events, label = "What'
   );
 }
 
-/** Strip of counts with a tinted background, for example sign-in totals. */
-export function StatBand({ items }: { items: readonly { label: string; value: string; tone?: ChartTone }[] }) {
+/** One count in a `StatBand`. `onSelect` makes the band a row of toggle buttons (`selected` sets `aria-pressed`), for example a count that opens its list. */
+export type StatBandItem = { label: string; value: string; tone?: ChartTone; onSelect?: () => void; selected?: boolean };
+/** Strip of counts with a tinted background, for example sign-in totals. With `onSelect` on the items, each count is a button; `label` names the group. */
+export function StatBand({ items, label }: { items: readonly StatBandItem[]; label?: string }) {
+  if (items.some(item => item.onSelect)) return (
+    <div className="ds-stat-band ds-stat-band--select" role="group" aria-label={label}>
+      {items.map(item => (
+        <button key={item.label} type="button" data-tone={item.tone} aria-pressed={!!item.selected} onClick={item.onSelect} disabled={!item.onSelect}>
+          <span className="ds-stat-band__label">{item.label}</span><strong className="ds-stat-band__value">{item.value}</strong>
+        </button>
+      ))}
+    </div>
+  );
   return (
     <dl className="ds-stat-band">
       {items.map(item => <div key={item.label} data-tone={item.tone}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}

@@ -230,6 +230,14 @@ a.ds-kpi:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .ds-stat-band>div[data-tone="3"]{background:color-mix(in srgb,var(--chart-3) 12%,var(--surface))}
 .ds-stat-band>div[data-tone="4"]{background:color-mix(in srgb,var(--chart-4) 12%,var(--surface))}
 .ds-stat-band dt{color:var(--text-secondary);font-size:12px}.ds-stat-band dd{margin:0;font-size:22px;font-weight:700;letter-spacing:-.02em}
+.ds-stat-band--select>button{display:grid;gap:4px;align-content:start;padding:14px 16px;border:0;border-radius:0;background:var(--surface-subtle);color:var(--ink);font:inherit;text-align:left;cursor:pointer;box-shadow:inset 0 -3px 0 transparent;transition:background .15s,box-shadow .15s}
+.ds-stat-band--select>button:hover{background:var(--menu-hover)}
+.ds-stat-band--select>button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ds-stat-band--select>button[data-tone="2"]{background:color-mix(in srgb,var(--chart-2) 12%,var(--surface))}
+.ds-stat-band--select>button[data-tone="4"]{background:color-mix(in srgb,var(--chart-4) 12%,var(--surface))}
+.ds-stat-band--select>button[aria-pressed="true"]{background:var(--surface);box-shadow:inset 0 -3px 0 var(--accent)}
+.ds-stat-band__label{color:var(--text-secondary);font-size:12px}.ds-stat-band__value{font-size:22px;font-weight:700;letter-spacing:-.02em}
+@media(prefers-reduced-motion:reduce){.ds-stat-band--select>button{transition:none}}
 
 /* Page layout: main column plus a right rail. */
 .ds-layout{display:grid;gap:18px;align-items:start;min-width:0}
