@@ -25,6 +25,8 @@ import { PlayerVideoBoard } from "./player-video-board";
 import { PLAYER_ID_LABEL, PLAYER_ID_PENDING } from "@/lib/player-id";
 import type { PlayerSlots, PlayerSummaries } from "./player-admin-slots";
 import { STAFF_READINESS_TITLE } from "./staff-readiness";
+import { BALANCE_PAID, BALANCE_UNKNOWN, dueText, euroText, ghlBalanceState, staffOwingLine } from "@/lib/ghl-balance";
+import type { GhlBalance } from "@/lib/ghl-balance";
 
 const playerIdLine = (id: string | null) => (id ? `${PLAYER_ID_LABEL} ${id}` : PLAYER_ID_PENDING);
 
@@ -185,6 +187,14 @@ function GhlCopied({ copiedAt }: { copiedAt: string | null }) {
   return copiedAt ? <>Copied from GHL <time dateTime={copiedAt}>{manilaTime(copiedAt, true)}</time></> : <>Read live from GHL</>;
 }
 
+/** Issue #501: the staff Balance and Next due date rows. */
+function balanceRows(balance: GhlBalance): [string, ReactNode][] {
+  const state = ghlBalanceState(balance);
+  const value = !state ? <span className="player-info__empty">{BALANCE_UNKNOWN}</span>
+    : state.owingMinor > 0 ? <span className="player-info__owing">{staffOwingLine(state)}</span> : `${BALANCE_PAID} (${euroText(state.totalMinor)})`;
+  return [["Balance", value], ["Next due date", state?.dueOn ? dueText(state.dueOn) : missing]];
+}
+
 /** The player's details, on the Overview and beside the receipt on Payments. Issue #394: `titled={false}` inside a section card, whose header is the title. */
 function PlayerInformation({ detail, audience, titled = true, grid = false }: { detail: Detail; audience: DetailAudience; titled?: boolean; /** The mockup's label-over-value grid in Profile & Status (issue #414: up to four columns). */ grid?: boolean }) {
   const { player, closer, payment, guardian } = detail;
@@ -196,6 +206,9 @@ function PlayerInformation({ detail, audience, titled = true, grid = false }: { 
     ["Current Location", missing],
     ["Pathway", pathwayLabel(player.window)],
     ["Payment Status", payment ? payment.label : <span className="player-info__empty">No payment record</span>],
+    // Issue #501: the balance from GHL (FXP Total Price, Total Amount Paid, FXP Next Due Date), staff only. Empty fields: "Balance unknown" (treated as paid) for staff to fill.
+    // Only a migrated player carries `balance` (server/player-detail.ts); a new-flow player shows their plan's Payment Status alone, as before #501.
+    ...(audience === "admin" && player.balance ? balanceRows(player.balance) : []),
     ["Assigned Staff", closer ? <span className="player-info__person"><Avatar name={closer.name} size="sm" tone={2} />{closer.name}</span> : missing],
     ["Target Markets", orMissing(player.preferredCountries.join(", "))],
     // Plan 0073: what the player saved in Settings, read only. The player manages it there, so it is not repeated on their own Home.

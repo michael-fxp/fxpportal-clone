@@ -11,6 +11,8 @@ import { onboardFacts, paidLockedSubmissions, paymentCells, planLevels, videoSta
 import type { OnboardFacts } from "./player-list-extras";
 import { playerNumbersFor } from "./player-numbers";
 import { youtubeLinksFor } from "./shortlist";
+import { storedBalance } from "@/lib/ghl-balance";
+import { migratedContactIds } from "./migrated-access";
 
 /**
  * Players from D1 (plan 0083 PR B): `player_contacts` decides who is a player, the tab (status) and the list columns (`list_json`, the snapshot an import wrote).
@@ -25,7 +27,8 @@ export async function isSeeded(database: D1Database): Promise<boolean> {
   return !!(await database.prepare("SELECT 1 AS seeded FROM player_seed WHERE id = 1").first<{ seeded: number }>());
 }
 
-type Row = { contact_id: string; first_name: string; last_name: string; list_json: string };
+/** `migrated` (issue #501): 1 when the contact is a migrated player (`migratedContactSql`); only then does the row carry the GHL balance. */
+type Row = { contact_id: string; first_name: string; last_name: string; list_json: string; migrated?: number };
 
 /** One stored row as a Players table row: the snapshot with the age worked out from the date of birth today. A broken snapshot still lists the player by name. */
 export function rowToPlayer(row: Row, now = new Date()): Player {
@@ -44,6 +47,8 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
     cvUrl: text(snapshot.cvUrl), videoUrl: text(snapshot.videoUrl), tmUrl: text(snapshot.tmUrl),
     age: ageFrom(snapshot.dateOfBirth ?? null, now), preferredCountries: list(snapshot.preferredCountries), club: text(snapshot.club),
     paymentPlan: snapshot.paymentPlan === "full" || snapshot.paymentPlan === "split" || snapshot.paymentPlan === "custom" ? snapshot.paymentPlan : "",
+    // Issue #501: the GHL balance, for a migrated player only (QA fix: a new-flow player's money is their plan's). Empty before #501 until the next sync or import.
+    ...(row.migrated === 1 ? { balance: storedBalance(snapshot.balance) } : {}),
   };
 }
 
@@ -89,9 +94,11 @@ async function contactRows(database: D1Database, tab: ViewTab, q: string): Promi
   const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, status, created_at, list_json, manager_account_id,
       (SELECT m.name FROM account m WHERE m.id = player_contacts.manager_account_id) AS manager_name FROM player_contacts${where ? ` WHERE ${where}` : ""}`)
     .bind(...binds).all<ContactRow>();
+  // Issue #501: the GHL balance shows only on migrated contacts. Read apart, so a failure there hides the balances and still lists everyone.
+  const migrated = await migratedContactIds(database).catch(() => { console.error(JSON.stringify({ event: "players_migrated_lookup_failed" })); return new Set<string>(); });
   return results.map(row => {
     const manager = row.manager_account_id ? { id: row.manager_account_id, name: row.manager_name?.trim() || row.manager_account_id } : null;
-    const player = { ...rowToPlayer(row), status: row.status, manager };
+    const player = { ...rowToPlayer({ ...row, migrated: migrated.has(row.contact_id) ? 1 : 0 }), status: row.status, manager };
     return { player, added: row.created_at, firstName: row.first_name, lastName: row.last_name, level: rankOf(player) };
   });
 }

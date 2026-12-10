@@ -62,9 +62,20 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [], highlight
   /** `partner`: the submission being published (issue #268); saving then publishes it instead of adding a row. */
   const [editing, setEditing] = useState<{ id: string | null; draft: Draft; partner?: StaffPartnerSubmission } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [pageSize, setPageSize] = useState(50), [page, setPage] = useState(1);
+  /** Issue #501: a refused request action (e.g. Sent to club while the player owes a balance) shows under that request's buttons, not at the top of the page. */
+  const [requestError, setRequestError] = useState<{ id: string; message: string } | null>(null);
   const pages = Math.max(1, Math.ceil(initial.length / pageSize)), rows = initial.slice((page - 1) * pageSize, page * pageSize);
+  async function setRequest(request: AdminRequest, status: RequestAction) {
+    setBusy(true); setError(""); setRequestError(null);
+    try {
+      const response = await fetch(`/api/opportunity-requests/${request.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }) });
+      if (!response.ok) { setRequestError({ id: request.id, message: await failureMessage(response, "This could not be saved. Try again.") }); return; }
+      router.refresh();
+    } catch { setRequestError({ id: request.id, message: "We could not reach the server. Try again." }); }
+    finally { setBusy(false); }
+  }
   async function send(url: string, method: string, body: unknown) {
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setRequestError(null);
     try {
       const response = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!response.ok) { setError(await failureMessage(response, "This could not be saved. Try again.")); return false; }
@@ -111,7 +122,7 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [], highlight
       {error && !editing && <Alert tone="error">{error}</Alert>}
       <FromPartnersCard rows={fromPartners} busy={busy} onPublish={row => { setError(""); setEditing({ id: null, draft: draftFromPartner(row, new Date().toISOString().slice(0, 10)), partner: row }); }}
         onDecline={async (row, reason) => send(`/api/partner-opportunities/${row.id}`, "PATCH", { action: "decline", reason })} error={editing ? "" : error} />
-      <RequestQueueCard requests={queue.requests} highlight={highlight} busy={busy} onSet={(request, status) => void send(`/api/opportunity-requests/${request.id}`, "PATCH", { status })} />
+      <RequestQueueCard requests={queue.requests} highlight={highlight} busy={busy} onSet={(request, status) => void setRequest(request, status)} error={requestError} />
       {editing && (
         <OpportunityFormModal title={editing.partner ? `Publish: from ${editing.partner.partnerName}` : editing.id ? "Edit opportunity" : "Add opportunity"}
           draft={editing.draft} onChange={set} onCancel={() => setEditing(null)} onSave={() => void save()} busy={busy} error={error}
@@ -128,8 +139,8 @@ export const requestRowId = (id: string) => `request-${id}`;
  * Issue #231: the request queue: requests waiting first (oldest first), then the rest. Each row links to the player's record. Issue #507: the `highlight` request (from the
  * admins' notice) is marked and scrolled into view once.
  */
-export function RequestQueueCard({ requests, highlight, busy, onSet }: {
-  requests: AdminRequest[]; highlight?: string; busy: boolean; onSet: (request: AdminRequest, status: RequestAction) => void;
+export function RequestQueueCard({ requests, highlight, busy, onSet, error = null }: {
+  requests: AdminRequest[]; highlight?: string; busy: boolean; onSet: (request: AdminRequest, status: RequestAction) => void; error?: { id: string; message: string } | null;
 }) {
   const shown = highlight && requests.some(request => request.id === highlight) ? highlight : undefined;
   useEffect(() => { if (shown) document.getElementById(requestRowId(shown))?.scrollIntoView({ block: "center" }); }, [shown]);
@@ -149,6 +160,7 @@ export function RequestQueueCard({ requests, highlight, busy, onSet }: {
                 <StatusBadge tone={requestTone(request.stage)}>{requestBadgeText(request)}</StatusBadge>
                 <RequestActions request={request} busy={busy} onSet={onSet} />
               </span>
+              {error?.id === request.id && <div className="request-row__error"><Alert tone="error">{error.message}</Alert></div>}
             </li>
           ))}
         </ul>

@@ -3,6 +3,8 @@ import type { MigratedLockReason, ReadOnlyMembership } from "@/lib/migrated-acce
 import { profileHasVideo } from "./staff-readiness";
 import { levelTier } from "@/lib/levels";
 import type { LevelTier } from "@/lib/levels";
+import { storedBalance } from "@/lib/ghl-balance";
+import type { GhlBalance } from "@/lib/ghl-balance";
 
 /**
  * Issue #502 PR A (epic #500): the server side of a migrated player's access. A migrated player is an account whose linked contact has `migrated_live_at` and no new-flow
@@ -79,4 +81,34 @@ export async function readOnlyMembership(database: D1Database, contactId: string
       AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.contact_id AND s.flow_version = 2)`).bind(contactId).first<{ status: string }>()
     .catch(() => { log("membership_read_failed"); return null; });
   return isReadOnlyMembership(row?.status) ? row.status : null;
+}
+
+/**
+ * Issue #501 (QA fix): THE rule for "a migrated contact", whose balance comes from GHL. `migrated_live_at` set and no new-flow (`flow_version = 2`) registration, neither
+ * on the contact nor on an account linked to it. The balance lock, Sent to club, Player Detail and the Players list all use this one condition, so the staff display and the
+ * lock cannot disagree: a new-flow player's money always comes from their plan, never from the GHL fields. `c` is the `player_contacts` table or alias.
+ */
+export const migratedContactSql = (c: string) => `(${c}.migrated_live_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM onboarding_submissions ms WHERE ms.ghl_contact_id = ${c}.contact_id AND ms.flow_version = 2)
+  AND NOT EXISTS (SELECT 1 FROM player_account_contacts ml JOIN onboarding_submissions ms ON ms.player_account_id = ml.account_id WHERE ml.contact_id = ${c}.contact_id AND ms.flow_version = 2))`;
+const BALANCE_SQL = (c: string) => `CASE WHEN json_valid(${c}.list_json) THEN json_extract(${c}.list_json, '$.balance') END`;
+const parseBalance = (json: string | null) => { try { return storedBalance(json ? JSON.parse(json) : null); } catch { return storedBalance(null); } };
+
+/** Issue #501: the account's migrated contact and the GHL balance stored in its copy (`list_json.balance`, empty before #501). Null: not a migrated player. */
+export async function migratedBalance(database: D1Database, accountId: string): Promise<{ contactId: string; balance: GhlBalance } | null> {
+  const row = await database.prepare(`SELECT c.contact_id, ${BALANCE_SQL("c")} AS balance FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
+      WHERE l.account_id = ? AND ${migratedContactSql("c")}`).bind(accountId).first<{ contact_id: string; balance: string | null }>();
+  return row ? { contactId: row.contact_id, balance: parseBalance(row.balance) } : null;
+}
+
+/** Issue #501 (QA fix): a contact's GHL balance for Player Detail, or null when the contact is not migrated (a new-flow player's state is their plan's). */
+export async function contactBalance(database: D1Database, contactId: string): Promise<GhlBalance | null> {
+  const row = await database.prepare(`SELECT ${BALANCE_SQL("c")} AS balance FROM player_contacts c WHERE c.contact_id = ? AND ${migratedContactSql("c")}`).bind(contactId).first<{ balance: string | null }>();
+  return row ? parseBalance(row.balance) : null;
+}
+
+/** Issue #501 (QA fix): every migrated contact's ID, for the Players list (only these rows carry the GHL balance). */
+export async function migratedContactIds(database: D1Database): Promise<Set<string>> {
+  const { results } = await database.prepare(`SELECT c.contact_id FROM player_contacts c WHERE ${migratedContactSql("c")}`).all<{ contact_id: string }>();
+  return new Set(results.map(row => row.contact_id));
 }

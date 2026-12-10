@@ -24,6 +24,7 @@ import { cvSent } from "@/lib/journey-tracker";
 import { cvSectionsDone, readCvAnswers } from "@/lib/cv-answers";
 import { cvPrefillFor } from "./cv-prefill";
 import { loadLedger } from "./payments-ledger";
+import { contactBalance } from "./migrated-access";
 import { newFlowSummary } from "./new-flow-summary";
 import { playerTasks } from "./player-tasks";
 import { playerChanges } from "./player-edit";
@@ -69,6 +70,10 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
       .first<{ sent_at: string | null; send_error: string | null; used_at: string | null; revoked_at: string | null; expires_at: string }>()
     : null;
   const registration = newest ? { status: newest.status as RegistrationStatus, linkState: link ? paymentLinkState(link, Date.now()) : null } : null;
+  // Issue #501 (QA fix): the GHL balance only for a migrated contact (`migratedContactSql`, the rule the lock uses); a new-flow player's money is their plan's (Payment Status).
+  const balance = portalOnly ? null : await contactBalance(database, contactId);
+  detail.player = { ...detail.player, balance: balance ?? undefined };
+  if (!balance) delete detail.player.balance;
   return { ...detail, registration, activity: staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra), edit: portalOnly ? undefined : editForm(editSpecs(contact, fields)), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId),
     // Issue #228: the filming guide line on the Assets tab, through the same player account as the guardian.
     filmingGuide: await filmingGuideForContact(database, contactId, linked) };
