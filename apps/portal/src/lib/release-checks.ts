@@ -54,7 +54,8 @@ export type EnvApp = (typeof ENV_APPS)[number];
 /** Deliberate differences: these keys belong in staging only. In production they would fake rates, use the Airwallex demo API or stop GHL writes. */
 export const STAGING_ONLY = ["FX_FAKE_RATES", "AIRWALLEX_BASE_URL", "GHL_READ_ONLY"] as const;
 /** May be absent anywhere. PAYMENT_FLOW_V2 overrides the D1 switch, so production uses the D1 switch in Settings instead (open question 2). Issue #375: MESSAGES_V2 is the same for messages_v2. */
-export const OPTIONAL_KEYS = ["PAYMENT_FLOW_V2", "MESSAGES_V2"] as const;
+/** Issue #177: SUPPORT_WHATSAPP is optional (README): unset hides the WhatsApp links and the club card falls back to SUPPORT_CONTACT. Staging has a fictional sample; production has none until the owner adds the real number. */
+export const OPTIONAL_KEYS = ["PAYMENT_FLOW_V2", "MESSAGES_V2", "SUPPORT_WHATSAPP"] as const;
 /** Optional keys that warn when set in production, because a Settings switch should be used instead. Issue #507: MESSAGES_V2 is set in production on purpose (no Settings switch exists). */
 export const PRODUCTION_SWITCH_OVERRIDES = ["PAYMENT_FLOW_V2"] as const;
 /**
@@ -63,7 +64,16 @@ export const PRODUCTION_SWITCH_OVERRIDES = ["PAYMENT_FLOW_V2"] as const;
  */
 export const LIVE_CHAT_KEY = "CHAT_SIGNING_KEY";
 /** PRD story 4a: keys the code reads that may stay unset in both files, by decision. Issue #375: MESSAGES_V2 (the D1 switch is used instead). */
-export const CODE_OPTIONAL = ["LETTER_MAIL_BCC", "ZOHO_BOOKS_READ_ONLY", "GHL_API_BASE", "MAIL_CAPTURE", "ZOHO_ACCOUNTS_BASE", "MESSAGES_V2"] as const;
+/**
+ * Issue #468: AIRWALLEX_WEB_URL and the two path settings only override safe built-in defaults (the live Airwallex web app in production, the sandbox elsewhere).
+ * Issues #493 and #478: CV_IMPORT_LOCAL_ORIGIN and LAUNCH_TEST_CODE are read in a local run only; see LOCAL_ONLY.
+ */
+export const CODE_OPTIONAL = [
+  "LETTER_MAIL_BCC", "ZOHO_BOOKS_READ_ONLY", "GHL_API_BASE", "MAIL_CAPTURE", "ZOHO_ACCOUNTS_BASE", "MESSAGES_V2",
+  "AIRWALLEX_WEB_URL", "AIRWALLEX_WEB_BALANCE_PATH", "AIRWALLEX_WEB_CONVERSION_PATH", "CV_IMPORT_LOCAL_ORIGIN", "LAUNCH_TEST_CODE",
+] as const;
+/** Local QA hooks (issues #478 and #493): the code ignores them outside a local run, and they must never be in a committed staging or production file. */
+export const LOCAL_ONLY = ["LAUNCH_TEST_CODE", "CV_IMPORT_LOCAL_ORIGIN"] as const;
 const codeOptional = (key: string) => has(CODE_OPTIONAL, key) || (key.startsWith("ZOHO_BOOKS_") && key !== "ZOHO_BOOKS_ENABLED");
 /** Names the code reads that never come from an env file: Worker variables, the runtime secret and the build's own values. */
 export const NOT_FILE_KEYS = ["APP_ENV", "DOTENV_PRIVATE_KEY", "ENCRYPTED_ENV", "NODE_ENV", "CLOUDFLARE_ENV"] as const;
@@ -89,6 +99,9 @@ export function keyParity(app: EnvApp, env: ReleaseEnv, names: Record<ReleaseEnv
   const all = [...new Set([...mine, ...theirs])].sort();
   return all.map((key): Check => {
     const name = `${app} ${key}`, stagingOnly = has(STAGING_ONLY, key), optional = has(OPTIONAL_KEYS, key);
+    if (has(LOCAL_ONLY, key)) return has(mine, key)
+      ? { name, status: "fail", detail: "set, but local only (a test hook): remove it" }
+      : { name, status: "pass", detail: "missing (local only, deliberate)" };
     if (has(mine, key)) {
       if (env === "production" && stagingOnly) return { name, status: "fail", detail: "set, but staging only: remove it from production" };
       if (env === "production" && has(PRODUCTION_SWITCH_OVERRIDES, key)) return { name, status: "warn", detail: "set: it overrides the D1 switch in Settings (use the D1 switch)" };

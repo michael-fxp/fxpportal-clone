@@ -117,6 +117,18 @@ test("story 4a: the key scan finds what the code reads, and a key in neither fil
   assert.equal(checks.some(check => check.name === "portal SYNC_CRON_SECRET"), false, "keys in a file are the parity check's job");
 });
 
+// Issues #468, #478 and #493: the Airwallex web settings have safe defaults; the two local test hooks must stay out of both committed files.
+test("Airwallex web settings and local test hooks are optional in the code scan; a local hook in a committed file fails; SUPPORT_WHATSAPP may be missing in production", () => {
+  const keys = ["AIRWALLEX_WEB_URL", "AIRWALLEX_WEB_BALANCE_PATH", "AIRWALLEX_WEB_CONVERSION_PATH", "CV_IMPORT_LOCAL_ORIGIN", "LAUNCH_TEST_CODE"];
+  for (const check of codeKeyChecks("portal", keys, { staging: [], production: [] })) assert.equal(check.status, "pass", check.name);
+  for (const env of ["staging", "production"] as const) {
+    assert.deepEqual(by(keyParity("portal", env, { staging: ["LAUNCH_TEST_CODE"], production: ["LAUNCH_TEST_CODE"] }), "portal LAUNCH_TEST_CODE"), { name: "portal LAUNCH_TEST_CODE", status: "fail", detail: "set, but local only (a test hook): remove it" });
+  }
+  assert.equal(by(keyParity("portal", "production", { staging: ["CV_IMPORT_LOCAL_ORIGIN"], production: [] }), "portal CV_IMPORT_LOCAL_ORIGIN").detail, "missing (local only, deliberate)");
+  assert.equal(by(keyParity("portal", "staging", { staging: ["CV_IMPORT_LOCAL_ORIGIN"], production: [] }), "portal CV_IMPORT_LOCAL_ORIGIN").status, "fail");
+  assert.equal(by(keyParity("portal", "production", { staging: ["SUPPORT_WHATSAPP"], production: [] }), "portal SUPPORT_WHATSAPP").detail, "missing (optional)", "issue #177: optional, unset hides the links");
+});
+
 test("story 4a on the real portal source: SUPPORT_CONTACT is read and in neither committed file", () => {
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(join(dir, entry.name)) : /\.tsx?$/.test(entry.name) ? [join(dir, entry.name)] : []);
   const keys = codeKeysOf(walk(resolve("src")).map(file => readFileSync(file, "utf8")), [readFileSync(resolve("src/cloudflare.d.ts"), "utf8")]);

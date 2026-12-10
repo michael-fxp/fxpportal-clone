@@ -103,8 +103,8 @@ function envSection(env: ReleaseEnv, deps: PreflightDeps): Section[] {
   }
   const opened = Object.fromEntries(ENV_APPS.map(app => [app, deps.openSettings(app, env)])) as Record<EnvApp, OpenedSettings>;
   return [
-    { heading: "Env keys", checks: parity, note: `Key names from the committed \`.env.${env}\` compared with the other environment's. Values are never printed. Deliberate staging-only keys: FX_FAKE_RATES, AIRWALLEX_BASE_URL, GHL_READ_ONLY. Optional: PAYMENT_FLOW_V2, MESSAGES_V2. CHAT_SIGNING_KEY missing in production warns (issue #375: live chat stays off there).` },
-    { heading: "Keys the code reads that neither file has", checks: code, note: "Optional and unset by decision (story 4a): LETTER_MAIL_BCC, ZOHO_BOOKS_* other than ZOHO_BOOKS_ENABLED, ZOHO_ACCOUNTS_BASE, GHL_API_BASE, MAIL_CAPTURE, MESSAGES_V2." },
+    { heading: "Env keys", checks: parity, note: `Key names from the committed \`.env.${env}\` compared with the other environment's. Values are never printed. Deliberate staging-only keys: FX_FAKE_RATES, AIRWALLEX_BASE_URL, GHL_READ_ONLY. Optional: PAYMENT_FLOW_V2, MESSAGES_V2, SUPPORT_WHATSAPP. CHAT_SIGNING_KEY missing in production warns (issue #375: live chat stays off there).` },
+    { heading: "Keys the code reads that neither file has", checks: code, note: "Optional and unset by decision (story 4a): LETTER_MAIL_BCC, ZOHO_BOOKS_* other than ZOHO_BOOKS_ENABLED, ZOHO_ACCOUNTS_BASE, GHL_API_BASE, MAIL_CAPTURE, MESSAGES_V2, AIRWALLEX_WEB_URL, AIRWALLEX_WEB_BALANCE_PATH, AIRWALLEX_WEB_CONVERSION_PATH (safe defaults). Local only, must stay out of both files: LAUNCH_TEST_CODE, CV_IMPORT_LOCAL_ORIGIN." },
     { heading: "Private checks", checks: privateChecks(env, opened, deps.mailDomain), note: "yes, no or not checked only. Values are decrypted in memory with the app's local `.env.keys`; nothing is printed or written. Without the key: not checked." },
   ];
 }
