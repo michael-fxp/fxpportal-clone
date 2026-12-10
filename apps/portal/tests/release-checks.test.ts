@@ -8,7 +8,7 @@ import { PrivateKey, encrypt } from "eciesjs";
 import pkg from "../package.json";
 import { signatureOf } from "../src/lib/airwallex-signature";
 import {
-  PORTAL_ADDRESS, adminCheck, codeKeyChecks, codeKeysOf, countryRegionsCheck, cronCheck, cronSkipped, d1List, envKeyNames, exitCode, ghlStagingWritesCheck, hasPublicKeyHeader, healthChecks,
+  PORTAL_ADDRESS, PORTAL_APP_URL, adminCheck, codeKeyChecks, codeKeysOf, countryRegionsCheck, cronCheck, cronSkipped, d1List, envKeyNames, exitCode, ghlStagingWritesCheck, hasPublicKeyHeader, healthChecks,
   isInside, keyParity, ledgerCheck, mailDomainOf, namedIn, onHoldCheck, onHoldSql, paymentJobsStep, parseHealth, pendingMigrations, privateChecks, releaseEnvOf, releaseNotesBlock, renderReport,
   resourceChecks, resourcesOf, rowCountChecks, runAt, secretCheck, secretNames, signedSmokeRequest, signedWebhookCheck, smokeEvent, unsetColumnsCheck, unsignedWebhookCheck, workerVersionCheck,
 } from "../src/lib/release-checks";
@@ -139,11 +139,11 @@ test("openText decrypts a dotenvx file in memory with its key, and gives null fo
 });
 
 test("private checks print yes, no or not checked, never a value", () => {
-  const portal = { APP_URL: `${PORTAL_ADDRESS.production}/`, ZOHO_BOOKS_ENABLED: "false", SUPPORT_WHATSAPP: "+44 7700 900123", SYNC_CRON_SECRET: "cron-secret-made-up", SEARCH_ENGINE_TOKEN: "engine-token-made-up", RESEND_MAIL_FROM: "FutXPerform <hello@mail.example.com>", LETTER_MAIL_FROM: "letters@other.example.com" };
+  const portal = { APP_URL: `${PORTAL_APP_URL.production}/`, ZOHO_BOOKS_ENABLED: "false", SUPPORT_WHATSAPP: "+44 7700 900123", SYNC_CRON_SECRET: "cron-secret-made-up", SEARCH_ENGINE_TOKEN: "engine-token-made-up", RESEND_MAIL_FROM: "FutXPerform <hello@mail.example.com>", LETTER_MAIL_FROM: "letters@other.example.com" };
   const opened: Record<EnvApp, OpenedSettings> = { portal, "portal-search-engine": { SEARCH_ENGINE_TOKEN: "engine-token-made-up" }, "ghl-contact-sync": { SYNC_CRON_SECRET: "a-different-secret" } };
   const checks = privateChecks("production", opened, "mail.example.com");
   assert.deepEqual(checks.map(check => [check.name, check.detail, check.status]), [
-    [`APP_URL matches ${PORTAL_ADDRESS.production}`, "yes", "pass"],
+    [`APP_URL matches ${PORTAL_APP_URL.production}`, "yes", "pass"],
     ["Zoho on", "no", "pass"],
     ["SUPPORT_WHATSAPP valid number", "yes", "pass"],
     ["SYNC_CRON_SECRET equal in portal and ghl-contact-sync", "no", "fail"],
@@ -152,7 +152,7 @@ test("private checks print yes, no or not checked, never a value", () => {
     ["LETTER_MAIL_FROM uses the mail domain", "no", "fail"],
   ]);
   const text = JSON.stringify(checks);
-  for (const value of [...Object.values(portal), "a-different-secret"]) if (!value.includes(PORTAL_ADDRESS.production)) assert.equal(text.includes(value), false, "no value is printed");
+  for (const value of [...Object.values(portal), "a-different-secret"]) if (!value.includes(PORTAL_APP_URL.production)) assert.equal(text.includes(value), false, "no value is printed");
   assert.equal(by(privateChecks("staging", opened), "APP_URL matches https://portal-staging.futxperform1.workers.dev").detail, "no");
   assert.equal(by(privateChecks("production", { ...opened, portal: { ...portal, SUPPORT_WHATSAPP: "call me" } }), "SUPPORT_WHATSAPP valid number").detail, "no");
   assert.equal(by(privateChecks("production", { ...opened, portal: { ...portal, ZOHO_BOOKS_ENABLED: "true" } }), "Zoho on").status, "warn");
@@ -161,7 +161,7 @@ test("private checks print yes, no or not checked, never a value", () => {
 test("private checks without a local key, a setting or --mail-domain say not checked and never fail", () => {
   const none = privateChecks("production", { portal: null, "portal-search-engine": null, "ghl-contact-sync": null });
   assert.ok(none.every(check => check.status === "info" && check.detail.startsWith("not checked")), JSON.stringify(none));
-  const partial = privateChecks("production", { portal: { APP_URL: PORTAL_ADDRESS.production }, "portal-search-engine": null, "ghl-contact-sync": null });
+  const partial = privateChecks("production", { portal: { APP_URL: PORTAL_APP_URL.production }, "portal-search-engine": null, "ghl-contact-sync": null });
   assert.equal(by(partial, "SUPPORT_WHATSAPP valid number").detail, "not checked (setting missing)");
   assert.equal(by(partial, "RESEND_MAIL_FROM uses the mail domain").detail, "not checked (give --mail-domain)");
   assert.equal(exitCode([{ heading: "x", checks: none }]), 0);
@@ -235,17 +235,29 @@ test("resources come from the env blocks, and each must exist with the same data
   assert.deepEqual(d1List('[{"uuid":"u1","name":"a"}]'), [{ name: "a", uuid: "u1" }]);
 });
 
+test("production: the checks call workers.dev, while APP_URL (email links, the browser's origin) is the proxy domain", () => {
+  assert.equal(PORTAL_ADDRESS.production, "https://portal-production.futxperform1.workers.dev");
+  assert.equal(PORTAL_APP_URL.production, "https://portal.futxperform.com");
+  assert.equal(PORTAL_ADDRESS.staging, "https://portal-staging.futxperform1.workers.dev");
+  assert.equal(PORTAL_APP_URL.staging, PORTAL_ADDRESS.staging, "staging has no proxy domain");
+  const workersDev = privateChecks("production", { portal: { APP_URL: PORTAL_ADDRESS.production }, "portal-search-engine": null, "ghl-contact-sync": null });
+  assert.equal(by(workersDev, "APP_URL matches https://portal.futxperform.com").status, "fail", "the old workers.dev APP_URL no longer passes");
+  const before = { ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_ADDRESS.production };
+  assert.equal(by(healthChecks("production", 200, before, "0.90.0", "preflight"), "appUrl").status, "warn", "before the release, the live build may still have the old APP_URL");
+  assert.equal(by(healthChecks("production", 200, before, "0.89.0", "smoke"), "appUrl").status, "fail", "after it, it may not");
+});
+
 test("health: parsed from /api/health, every point must match after a release, and an old live version is only reported before one", () => {
-  const live = parseHealth(JSON.stringify({ ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_ADDRESS.production }));
-  assert.deepEqual(live, { ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_ADDRESS.production });
+  const live = parseHealth(JSON.stringify({ ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_APP_URL.production }));
+  assert.deepEqual(live, { ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_APP_URL.production });
   assert.deepEqual(healthChecks("production", 200, live, "0.89.0", "smoke").map(check => check.status), ["pass", "pass", "pass", "pass"]);
   const old = parseHealth('{"ready":true,"version":"0.3.66","environment":"production"}');
   assert.equal(old?.appUrl, null, "a build older than 0.89.0 reports no appUrl");
   assert.deepEqual(healthChecks("production", 200, old, "0.89.0", "smoke").map(check => check.status), ["pass", "pass", "fail", "fail"]);
   assert.deepEqual(healthChecks("production", 200, old, "0.89.0", "preflight").map(check => check.status), ["pass", "pass", "pass", "warn"]);
-  const wrong = healthChecks("production", 200, { ready: true, version: "0.89.0", environment: "staging", appUrl: PORTAL_ADDRESS.staging }, "0.89.0", "smoke");
+  const wrong = healthChecks("production", 200, { ready: true, version: "0.89.0", environment: "staging", appUrl: PORTAL_APP_URL.staging }, "0.89.0", "smoke");
   assert.equal(by(wrong, "environment").status, "fail");
-  assert.equal(by(wrong, "appUrl").detail, `${PORTAL_ADDRESS.staging}, expected ${PORTAL_ADDRESS.production}`);
+  assert.equal(by(wrong, "appUrl").detail, `${PORTAL_APP_URL.staging}, expected ${PORTAL_APP_URL.production}`);
   assert.equal(parseHealth("<html>"), null);
   assert.equal(healthChecks("staging", null, null, "0.89.0", "smoke")[0].status, "fail");
   assert.equal(healthChecks("staging", null, null, "0.89.0", "preflight")[0].status, "warn");
@@ -331,7 +343,7 @@ test("preflight on the committed env files prints key names and set or missing, 
   assert.match(markdown, /\| portal CHAT_SIGNING_KEY \| WARN \| missing: messages send and notify but do not update live/, "production has no chat key yet: a warning");
   assert.match(markdown, /\| active admins \| PASS \| 2 \|/);
   assert.match(markdown, /\| D1 Time Travel retention \| INFO \| plan: check \(30 days on Workers Paid, 7 days on Free\)/);
-  assert.match(markdown, /\| APP_URL matches https:\/\/portal-production\.futxperform1\.workers\.dev \| INFO \| not checked \(no private key here\) \|/);
+  assert.match(markdown, /\| APP_URL matches https:\/\/portal\.futxperform\.com \| INFO \| not checked \(no private key here\) \|/);
   assert.equal(markdown.includes("ghl_staging_writes"), false, "the GHL switch is a staging check");
   assert.match(markdown, /### Row counts: portal-db-production\n\n\| Table \| Rows \|\n\| --- \| ---: \|\n\| account \| 7 \|\n\| payments \| 8 \|/);
   assert.equal(markdown.includes("_cf_KV"), false, "D1's own tables are not counted");
@@ -343,7 +355,7 @@ test("preflight exits 1 on a missing key, a missing resource, a Worker without i
   const files: Record<string, string> = { "portal:staging": "DOTENV_PUBLIC_KEY_STAGING=02\nA=encrypted:x\nFX_FAKE_RATES=encrypted:z", "portal:production": "DOTENV_PUBLIC_KEY_PRODUCTION=03\nA=encrypted:x" };
   const read = (app: string, env: ReleaseEnv) => files[`${app}:${env}`] ?? `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02\nK=encrypted:k`;
   const base = (run: Runner, overrides: Partial<PreflightDeps> = {}): PreflightDeps =>
-    ({ run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "production", appUrl: PORTAL_ADDRESS.production }) } }), readEnvFile: read, openSettings: () => null, sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS, ...overrides });
+    ({ run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "production", appUrl: PORTAL_APP_URL.production }) } }), readEnvFile: read, openSettings: () => null, sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS, ...overrides });
   assert.equal((await preflight("production", base(fakeAccount("production").run))).code, 0, "everything there");
   assert.equal((await preflight("production", base(fakeAccount("production").run, { readEnvFile: (app, env) => app === "portal" && env === "production" ? "DOTENV_PUBLIC_KEY_PRODUCTION=03" : read(app, env) }))).code, 1, "A is missing");
   assert.equal((await preflight("production", base(fakeAccount("production").run, { sources: app => app === "portal" ? { code: ['envValue("SUPPORT_CONTACT")'], types: [] } : noSources() }))).code, 1, "a key the code reads is in neither file");
@@ -363,7 +375,7 @@ test("preflight exits 1 on a missing key, a missing resource, a Worker without i
 });
 
 test("staging preflight fails while the GHL write switch is on, and passes once it is off", async () => {
-  const deps = (run: Runner): PreflightDeps => ({ run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "staging", appUrl: PORTAL_ADDRESS.staging }) } }), readEnvFile: (_app, env) => `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02\nK=encrypted:k`, openSettings: () => null, sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS });
+  const deps = (run: Runner): PreflightDeps => ({ run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "staging", appUrl: PORTAL_APP_URL.staging }) } }), readEnvFile: (_app, env) => `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02\nK=encrypted:k`, openSettings: () => null, sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS });
   const on = await preflight("staging", deps(fakeAccount("staging", { ghlSwitchUntil: "2026-12-01T21:30:00Z" }).run));
   assert.equal(on.code, 1);
   assert.match(on.markdown, /\| staging GHL writes \(ghl_staging_writes\) \| FAIL \| on until 2026-12-01T21:30:00Z/);
@@ -373,17 +385,17 @@ test("staging preflight fails while the GHL write switch is on, and passes once 
 test("preflight's private checks run on made-up encrypted files with made-up keys and print no value", async () => {
   const pairs = { portal: keyPair(), "portal-search-engine": keyPair(), "ghl-contact-sync": keyPair() };
   const settings: Record<EnvApp, Record<string, string>> = {
-    portal: { APP_URL: PORTAL_ADDRESS.production, ZOHO_BOOKS_ENABLED: "false", SUPPORT_WHATSAPP: "+447700900123", SYNC_CRON_SECRET: "cron-made-up-1234567890", SEARCH_ENGINE_TOKEN: "token-made-up-1234567890", RESEND_MAIL_FROM: "a@example.com", LETTER_MAIL_FROM: "b@example.com" },
+    portal: { APP_URL: PORTAL_APP_URL.production, ZOHO_BOOKS_ENABLED: "false", SUPPORT_WHATSAPP: "+447700900123", SYNC_CRON_SECRET: "cron-made-up-1234567890", SEARCH_ENGINE_TOKEN: "token-made-up-1234567890", RESEND_MAIL_FROM: "a@example.com", LETTER_MAIL_FROM: "b@example.com" },
     "portal-search-engine": { SEARCH_ENGINE_TOKEN: "token-made-up-1234567890" },
     "ghl-contact-sync": { SYNC_CRON_SECRET: "cron-made-up-1234567890" },
   };
   const texts = Object.fromEntries((Object.keys(pairs) as EnvApp[]).map(app => [app, encryptedFile("production", pairs[app].public, settings[app])])) as Record<EnvApp, string>;
-  const deps: PreflightDeps = { run: fakeAccount("production").run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "production", appUrl: PORTAL_ADDRESS.production }) } }),
+  const deps: PreflightDeps = { run: fakeAccount("production").run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "production", appUrl: PORTAL_APP_URL.production }) } }),
     readEnvFile: (app, env) => env === "production" ? texts[app as EnvApp] : texts[app as EnvApp].replace("DOTENV_PUBLIC_KEY_PRODUCTION", "DOTENV_PUBLIC_KEY_STAGING"), openSettings: (app, env) => openText(texts[app], pairs[app].secret) && env === "production" ? openText(texts[app], pairs[app].secret) : null,
     sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS, mailDomain: "example.com" };
   const { markdown, code } = await preflight("production", deps);
   assert.equal(code, 0, markdown);
-  for (const line of ["APP_URL matches https://portal-production.futxperform1.workers.dev | PASS | yes", "Zoho on | PASS | no", "SUPPORT_WHATSAPP valid number | PASS | yes", "SYNC_CRON_SECRET equal in portal and ghl-contact-sync | PASS | yes", "SEARCH_ENGINE_TOKEN equal in portal and portal-search-engine | PASS | yes", "RESEND_MAIL_FROM uses the mail domain | PASS | yes"]) assert.ok(markdown.includes(line), line);
+  for (const line of ["APP_URL matches https://portal.futxperform.com | PASS | yes", "Zoho on | PASS | no", "SUPPORT_WHATSAPP valid number | PASS | yes", "SYNC_CRON_SECRET equal in portal and ghl-contact-sync | PASS | yes", "SEARCH_ENGINE_TOKEN equal in portal and portal-search-engine | PASS | yes", "RESEND_MAIL_FROM uses the mail domain | PASS | yes"]) assert.ok(markdown.includes(line), line);
   for (const value of ["cron-made-up-1234567890", "token-made-up-1234567890", "+447700900123", "a@example.com", ...Object.values(pairs).map(pair => pair.secret)]) assert.equal(markdown.includes(value), false, "no value or key is printed");
 });
 
@@ -539,7 +551,7 @@ function smokeFetch(health: Record<string, unknown>, options: { webhook?: number
 }
 
 test("smoke passes a healthy release and sends the signed event only with the secret, never printing it", async () => {
-  const live = { ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_ADDRESS.production };
+  const live = { ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_APP_URL.production };
   const run: Runner = async args => {
     const sql = args[args.indexOf("--command") + 1];
     return sql.includes("search_index_runs") ? d1Json([{ at: NOW - 600_000, status: "done" }]) : d1Json([{ at: "2026-12-01T20:52:00.000Z", status: "done" }]);
@@ -570,14 +582,14 @@ test("smoke passes a healthy release and sends the signed event only with the se
 test("smoke fails a wrong version, a wrong appUrl, a missing webhook secret or a broken sign-in page; staging prints the crons as skipped and reads no database", async () => {
   const base: SmokeDeps = { fetch: smokeFetch({}).fetchImpl, now: () => NOW, version: "0.89.0" };
   const run = (health: Record<string, unknown>, options = {}) => smoke("production", { ...base, fetch: smokeFetch(health, options).fetchImpl });
-  const good = { ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_ADDRESS.production };
+  const good = { ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_APP_URL.production };
   assert.equal((await run(good)).code, 0);
   assert.equal((await run({ ...good, version: "0.88.0" })).code, 1);
-  assert.equal((await run({ ...good, appUrl: PORTAL_ADDRESS.staging })).code, 1);
+  assert.equal((await run({ ...good, appUrl: PORTAL_APP_URL.staging })).code, 1);
   assert.equal((await run(good, { webhook: 503 })).code, 1);
   assert.equal((await run(good, { login: 500 })).code, 1);
   const calls: string[][] = [];
-  const staging = await smoke("staging", { ...base, fetch: smokeFetch({ ...good, environment: "staging", appUrl: PORTAL_ADDRESS.staging }).fetchImpl, run: async args => { calls.push(args); return d1Json([]); } });
+  const staging = await smoke("staging", { ...base, fetch: smokeFetch({ ...good, environment: "staging", appUrl: PORTAL_APP_URL.staging }).fetchImpl, run: async args => { calls.push(args); return d1Json([]); } });
   assert.equal(staging.code, 0);
   assert.match(staging.markdown, /\| search engine index run \| SKIP \| skipped \(staging has no crons\) \|/);
   assert.match(staging.markdown, /\| contact sync run \| SKIP \| skipped \(staging has no crons\) \|/);

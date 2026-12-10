@@ -22,7 +22,20 @@ const opened = new Map<string, string>();
  * Encrypted values are decrypted with DOTENV_PRIVATE_KEY, which should live only in Worker runtime secrets.
  */
 export async function envValue(key: string): Promise<string | undefined> {
-  const bindings = (await getCloudflareContext({ async: true })).env as unknown as Record<string, unknown>;
+  return settingFrom((await getCloudflareContext({ async: true })).env as unknown as Record<string, unknown>, key);
+}
+
+/**
+ * The same setting, read synchronously for code that cannot await (requireSameOrigin). Outside a Worker request (tests, build) there are no bindings,
+ * so it reads process.env and the embedded .env only.
+ */
+export function envValueSync(key: string): string | undefined {
+  let bindings: Record<string, unknown> = {};
+  try { bindings = getCloudflareContext().env as unknown as Record<string, unknown>; } catch { /* no request context */ }
+  return settingFrom(bindings, key);
+}
+
+function settingFrom(bindings: Record<string, unknown>, key: string): string | undefined {
   const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
   const privateKey = text(bindings.DOTENV_PRIVATE_KEY) ?? text(process.env.DOTENV_PRIVATE_KEY);
   const raw = text(bindings[key]) ?? text(process.env[key]) ?? text(embedded()[key]);

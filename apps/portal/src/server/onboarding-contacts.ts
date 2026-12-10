@@ -12,6 +12,7 @@ import { todayIn } from "@/lib/payment-plan";
 import { ROUTES } from "@/lib/letter-fields";
 import type { ContactMatchSummary, GhlConfig } from "./ghl";
 import { withinRateLimit } from "./onboarding";
+import { isAppOrigin } from "./security";
 import type { OnboardingActor } from "./onboarding";
 
 /**
@@ -43,13 +44,13 @@ export function resetContactLookupCache() { cache.clear(); }
 
 /**
  * Same origin for a GET from the form: the browser's Sec-Fetch-Site must say same-origin when it sends one, and an Origin header, when present, must be
- * this origin. Cross-site and same-site requests are refused.
+ * this origin or the origin of APP_URL (the proxy domain in production). Cross-site and same-site requests are refused.
  */
 export function sameOrigin(request: Request): boolean {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin") return false;
   const origin = request.headers.get("origin");
-  return !origin || origin === new URL(request.url).origin;
+  return !origin || origin === new URL(request.url).origin || isAppOrigin(origin);
 }
 
 export async function handleContactLookup(request: Request, deps: ContactLookupDeps): Promise<Response> {

@@ -241,7 +241,7 @@ pnpm --filter @fxp/portal mail:preview
 
 ### Release runbook (issue #349)
 
-Production address: https://portal-production.futxperform1.workers.dev. Staging address: https://portal-staging.futxperform1.workers.dev. No custom domain. `APP_URL`, email links and the Airwallex webhook use these addresses.
+Production address: https://portal.futxperform.com. A Caddy proxy on Vultr (`apps/vultr-proxy-server`) serves it and forwards to the production Worker at https://portal-production.futxperform1.workers.dev, which stays on workers.dev. Production `APP_URL`, and so email links, use https://portal.futxperform.com. `requireSameOrigin` accepts the origin of `APP_URL` as well as the request's own Host, so forms work through the proxy. Forwarded headers are never trusted. The release checks call the workers.dev address and expect `appUrl` https://portal.futxperform.com. Staging address: https://portal-staging.futxperform1.workers.dev, with no proxy. Its `APP_URL` is that address.
 
 Paste the output of each command into the release notes. Each command takes `--env staging` or `--env production`.
 

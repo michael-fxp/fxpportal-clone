@@ -16,10 +16,19 @@ import { supportWhatsappUrl } from "./whatsapp";
 export const RELEASE_ENVS = ["staging", "production"] as const;
 export type ReleaseEnv = (typeof RELEASE_ENVS)[number];
 
-/** The public address of each portal (owner decision, 1 Dec 2026: no custom domain). APP_URL, and so every email link, must have this origin. */
+/** The Worker address of each portal: the release checks call it. The Worker stays on workers.dev. */
 export const PORTAL_ADDRESS: Record<ReleaseEnv, string> = {
   production: "https://portal-production.futxperform1.workers.dev",
   staging: "https://portal-staging.futxperform1.workers.dev",
+};
+
+/**
+ * The public address of each portal: APP_URL, and so every email link, must have this origin. Production is served at portal.futxperform.com by a proxy
+ * (apps/vultr-proxy-server) that forwards to the workers.dev address; staging has no proxy, so it is its Worker address.
+ */
+export const PORTAL_APP_URL: Record<ReleaseEnv, string> = {
+  production: "https://portal.futxperform.com",
+  staging: PORTAL_ADDRESS.staging,
 };
 
 /** `--env staging|production`, required: a release script never guesses its target. */
@@ -141,7 +150,7 @@ export function privateChecks(env: ReleaseEnv, opened: Record<EnvApp, OpenedSett
     if (!mailDomain?.trim()) return notChecked(name, "give --mail-domain");
     return one(name, portal, [key], sender => answer(name, mailDomainOf(sender) === mailDomain.trim().toLowerCase()));
   };
-  const address = PORTAL_ADDRESS[env];
+  const address = PORTAL_APP_URL[env];
   return [
     one(`APP_URL matches ${address}`, portal, ["APP_URL"], url => { let origin = ""; try { origin = new URL(url).origin; } catch { /* no */ } return answer(`APP_URL matches ${address}`, origin === address); }),
     portal ? { name: "Zoho on", status: value(portal, "ZOHO_BOOKS_ENABLED")?.toLowerCase() === "true" ? "warn" : "pass", detail: value(portal, "ZOHO_BOOKS_ENABLED")?.toLowerCase() === "true" ? "yes (stays off until its keys and VAT rule are confirmed)" : "no" } : notChecked("Zoho on", "no private key here"),
@@ -286,18 +295,20 @@ export function parseHealth(text: string): Health | null {
 
 /**
  * Judges the live health. `mode` is "smoke" after a release (every point must match) or "preflight" before it (the live version is old by design, so a different version is
- * reported, not failed, and an old build without `appUrl` is a warning).
+ * reported, not failed, and an old build without `appUrl` or with a different `appUrl` is a warning).
  */
 export function healthChecks(env: ReleaseEnv, status: number | null, health: Health | null, version: string, mode: "smoke" | "preflight"): Check[] {
   if (status === null || !health) return [{ name: "health", status: mode === "smoke" ? "fail" : "warn", detail: status === null ? "no answer from /api/health" : `/api/health answered ${status} without a health body` }];
-  const expected = PORTAL_ADDRESS[env], old = mode === "preflight" ? "warn" : "fail";
+  const expected = PORTAL_APP_URL[env], old = mode === "preflight" ? "warn" : "fail";
   return [
     { name: "ready", status: health.ready ? "pass" : "fail", detail: health.ready ? "ready" : `not ready (${status})` },
     { name: "environment", status: health.environment === env ? "pass" : "fail", detail: health.environment === env ? env : `${health.environment}, expected ${env}` },
     health.version === version ? { name: "version", status: "pass", detail: version }
       : { name: "version", status: mode === "smoke" ? "fail" : "pass", detail: `live ${health.version}, ${mode === "smoke" ? "expected" : "release"} ${version}` },
     health.appUrl === null ? { name: "appUrl", status: old, detail: mode === "preflight" ? "not reported (build older than 0.89.0)" : "not reported" }
-      : { name: "appUrl", status: health.appUrl === expected ? "pass" : "fail", detail: health.appUrl === expected ? expected : `${health.appUrl}, expected ${expected}` },
+      // Before a release the live build may still carry the APP_URL the release changes (0.166.1: workers.dev to the proxy domain): a warning, as an old version is.
+      // The committed APP_URL is checked by the private checks; after the release the smoke check fails any difference.
+      : { name: "appUrl", status: health.appUrl === expected ? "pass" : old, detail: health.appUrl === expected ? expected : `${health.appUrl}, expected ${expected}` },
   ];
 }
 
