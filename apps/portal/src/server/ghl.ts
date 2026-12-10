@@ -93,19 +93,27 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
   }
 }
 
-let fieldCache: { at: number; fields: GhlField[] } | undefined, inflight: Promise<GhlField[]> | undefined;
-export function resetFieldCache() { fieldCache = undefined; inflight = undefined; }
+let fieldCache: { at: number; fields: GhlField[] } | undefined;
+/**
+ * Issue #510: a field read in flight, per config. `ghlConfig()` builds a new config for each request, so the dedupe stays inside one request: a request never awaits
+ * another request's fetch (on Workers that can get it cancelled as hung). Only the finished list is shared across requests (`fieldCache`).
+ */
+let inflight = new WeakMap<GhlConfig, Promise<GhlField[]>>();
+export function resetFieldCache() { fieldCache = undefined; inflight = new WeakMap(); }
 
 /** Every contact custom field of the location (id, name, key and data type, plan 0084), cached for an hour. */
 export async function getContactFields(config: GhlConfig): Promise<GhlField[]> {
   if (fieldCache && Date.now() - fieldCache.at < FIELD_TTL_MS) return fieldCache.fields;
-  inflight ??= (async () => {
+  const pending = inflight.get(config);
+  if (pending) return pending;
+  const read = (async () => {
     const data = await ghl(config, `/locations/${encodeURIComponent(config.locationId)}/customFields?model=contact`) as { customFields?: GhlField[] };
     const fields = (data.customFields ?? []).filter(field => field?.id).map(field => ({ id: field.id, name: field.name, fieldKey: field.fieldKey, dataType: field.dataType }));
     fieldCache = { at: Date.now(), fields };
     return fields;
-  })().finally(() => { inflight = undefined; });
-  return inflight;
+  })().finally(() => { if (inflight.get(config) === read) inflight.delete(config); });
+  inflight.set(config, read);
+  return read;
 }
 
 let defsCache: { fields: GhlField[]; defs: FieldDefs } | undefined;

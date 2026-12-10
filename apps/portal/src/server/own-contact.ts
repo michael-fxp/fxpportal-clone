@@ -4,6 +4,7 @@ import type { OnboardingAnswers } from "@/lib/onboarding";
 import { registrationRow } from "@/lib/players";
 import type { GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import type { GhlConfig } from "./ghl";
+import { parseCopy } from "@/lib/ghl-contact";
 import { playerProfile } from "./ghl-copy";
 import type { PlayerProfile } from "./ghl-copy";
 
@@ -36,6 +37,31 @@ export async function resolveOwnContact(config: GhlConfig, database: D1Database,
   const { player, copiedAt, contact, fields } = profile;
   if (!player.email || player.email.toLowerCase() !== account.email.trim().toLowerCase()) return refuse("mismatch", "player_home_contact_mismatch");
   return { status: "ready", contactId, player, copiedAt, contact, fields };
+}
+
+/** What D1 alone says about the account's own contact (issue #510): owned, refused (the same refusal `resolveOwnContact` gives), or undecided (only GHL can tell). */
+export type D1Ownership = { status: "owned"; contactId: string } | { status: "refused" } | { status: "undecided" };
+
+/**
+ * Issue #510: the fast path of `resolveOwnContact` for routes that only need the contact ID (the footage files), so a page that asks for several files at once makes no GHL
+ * call per file. The same link and payment gate (`ownContactId`). Owned: the D1 copy's email is the account's, or with no copy, the account's own registration for this contact
+ * has the account's email (as `portalProfile`). Refused, with no GHL call, wherever `resolveOwnContact` would refuse without GHL: no link, a bad ID, a copy with another email,
+ * a portal-only ID with no such registration. Undecided otherwise (a GHL contact with no copy and no matching registration): the caller asks `resolveOwnContact`.
+ */
+export async function ownContactFromD1(database: D1Database, account: OwnAccount): Promise<D1Ownership> {
+  const contactId = await ownContactId(database, account.id);
+  if (!contactId || !CONTACT_ID.test(contactId)) return { status: "refused" };
+  const email = account.email.trim().toLowerCase(), owned = { status: "owned", contactId } as const, refused = { status: "refused" } as const;
+  if (!isPortalOnly(contactId)) {
+    const row = await database.prepare("SELECT contact_json, contact_copied_at FROM player_contacts WHERE contact_id = ?").bind(contactId).first<{ contact_json: string; contact_copied_at: string | null }>();
+    const copy = row?.contact_copied_at ? parseCopy(row.contact_json) : null;
+    // The email `storedProfile` would give (`mapPlayerDetail`: the copy's email, trimmed), checked as `resolveOwnContact` checks it.
+    if (copy) { const copied = String(copy.email ?? "").trim().toLowerCase(); return copied && copied === email ? owned : refused; }
+  }
+  const registration = await database.prepare("SELECT 1 AS found FROM onboarding_submissions WHERE ghl_contact_id = ? AND (status = 'approved' OR flow_version = 2) AND player_account_id = ? AND lower(trim(player_email)) = ? LIMIT 1")
+    .bind(contactId, account.id, email).first();
+  if (registration) return owned;
+  return isPortalOnly(contactId) ? refused : { status: "undecided" };
 }
 
 /** The event `resolveOwnContact` logs for each refusal. */
