@@ -26,7 +26,8 @@ import { closeResponseStatements, markClubResponded, readResponses } from "./opp
 import type { ResponseDeps } from "./opportunity-responses";
 import { can } from "@/lib/permissions";
 import { STAFF_BALANCE_LOCK_LINE } from "@/lib/shortlist";
-import { balanceLock, settleCard } from "./shortlist";
+import { balanceLock, migratedOwing, settleCard } from "./shortlist";
+import { clubOutreachRefusal } from "@/lib/ghl-balance";
 import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
 import { migratedLocks, migratedTier } from "./migrated-access";
@@ -247,7 +248,7 @@ const pauseStatement = (database: D1Database, accountId: string, at: string, by:
   database.prepare(`INSERT INTO opportunity_request_pauses(account_id, paused_at, paused_by, reason) VALUES (?,?,?,?)
     ON CONFLICT(account_id) DO UPDATE SET paused_at = excluded.paused_at, paused_by = excluded.paused_by, reason = excluded.reason`).bind(accountId, at, by, reason);
 
-export type ChangeResult = { ok: true; paused: boolean } | { ok: false; status: 400 | 404; error: string };
+export type ChangeResult = { ok: true; paused: boolean } | { ok: false; status: 400 | 404 | 409; error: string };
 /**
  * An admin sets a request's status (Sent to club, Not a fit or Closed). The same status again changes nothing. The status, the plan event and the player's notification are one
  * batch. After a "Not a fit", the third since the last unpause pauses the player's requests (logged and notified too); an already paused player stays as they are.
@@ -260,6 +261,11 @@ export async function changeRequestStatus(deps: { database: D1Database; now?: ()
     .first<{ account_id: string; opportunity_id: string; status: RequestStatus }>() : null;
   if (!row) return { ok: false, status: 404, error: "This request was not found." };
   if (row.status === status) return { ok: true, paused: (await readPause(database, row.account_id)).paused };
+  // Issue #501: club outreach waits for fully paid. A migrated player with a balance owing cannot be moved to Sent to club (409, the staff balance line).
+  if (status === "sent_to_club") {
+    const owing = await migratedOwing({ database, now: deps.now }, row.account_id);
+    if (owing) return { ok: false, status: 409, error: clubOutreachRefusal(owing.owingMinor, owing.dueOn) };
+  }
   const nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), submission = await newestSubmission(database, row.account_id);
   const logged = (kind: string, detail: Record<string, unknown>) => (submission ? [planEvent(database, submission.id, at, kind, actor.id, detail)] : []);
   const outcome = status === "closed" ? await closeResponseStatements(database, { requestId, actorId: actor.id, at, nowMs, submissionId: submission?.id ?? null }) : [];

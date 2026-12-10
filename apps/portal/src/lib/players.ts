@@ -2,6 +2,8 @@ import type { PlayerIssues } from "./player-issues";
 import { getPassportRegion, parsePassportCountries } from "./passport-region";
 import { asTier } from "./levels";
 import type { LevelTier } from "./levels";
+import { ghlBalance } from "./ghl-balance";
+import type { GhlBalance } from "./ghl-balance";
 
 /** Pure helpers for the Players page: GHL field matching, tab filters and contact → row mapping. */
 export const PLAYER_TABS = ["active", "completed", "paused", "onboarding"] as const;
@@ -28,6 +30,10 @@ export const FIELD_LABELS = {
   paymentPlan: ["Payment Plan"],
   /** Issue #502: a GHL custom field named "Level" (free text), the fallback when the Application Playing Level is empty. */
   levelText: ["Level"],
+  /** Issue #501 (epic #500 owner decision 1): the balance. Paid so far reuses GHL's "Total Amount Paid" (`contact.total_amount_paid`); the other two are new FXP fields. */
+  totalPrice: ["FXP Total Price"],
+  amountPaid: ["Total Amount Paid"],
+  nextDueDate: ["FXP Next Due Date"],
 } as const;
 export type FieldKey = keyof typeof FIELD_LABELS;
 /** Issue #152, row 7: the GHL "Application Playing Level" id (the Application collection). Issue #153: the Players snapshot keeps its tier as `level`. */
@@ -123,6 +129,8 @@ export type Player = {
   issues?: PlayerIssues;
   /** Issue #356: the player's manager (an admin or staff account), null for none. Unset on a registration (no manager before approval). */
   manager?: PlayerManager | null;
+  /** Issue #501: the balance from GHL's three fields (`lib/ghl-balance.ts`), kept in the snapshot. Unset on a registration and on a snapshot written before #501. */
+  balance?: GhlBalance;
 };
 /** Issue #356: a manager as the list shows it. */
 export type PlayerManager = { id: string; name: string };
@@ -198,7 +206,15 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
     partners: text("partnerAccess"), paymentPlan: planFromGhl(customValue(contact, defs.paymentPlan)),
     age: ageFrom(contact.dateOfBirth), preferredCountries: customValues(contact, defs.preferredCountries), club: toList(customValue(contact, defs.currentClub)).join(", "),
     cvUrl: safeUrl(customValue(contact, defs.cvUrl)), videoUrl: safeUrl(customValue(contact, defs.videoUrl)), tmUrl: safeUrl(customValue(contact, defs.tmUrl)),
+    balance: balanceOf(contact, defs),
   };
+}
+
+/** Issue #501: the contact's balance fields, parsed. A value that does not parse counts as empty and is logged by event name only (build-note decision 4). */
+function balanceOf(contact: GhlContact, defs: FieldDefs): GhlBalance {
+  const { invalid, ...balance } = ghlBalance({ total: customValue(contact, defs.totalPrice ?? []), paid: customValue(contact, defs.amountPaid ?? []), due: customValue(contact, defs.nextDueDate ?? []) });
+  for (const field of invalid) console.error(JSON.stringify({ event: `ghl_balance_${field}_unparseable` }));
+  return balance;
 }
 
 /** Date of birth as YYYY-MM-DD (UTC), or null for a missing or invalid date. Same inputs as `ageFrom`. */

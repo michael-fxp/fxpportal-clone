@@ -269,7 +269,7 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
 export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null; videoStarted?: boolean }): PlayerDetail {
   const { detail, activityInput, staffName, videoStarted } = source, staff = staffName?.trim() ?? "";
   return {
-    player: { ...detail.player, partners: [], programStatus: "" },
+    player: { ...detail.player, partners: [], programStatus: "", balance: undefined },
     submission: null,
     closer: staff && !staff.includes("@") ? { name: staff } : null,
     payment: detail.payment,

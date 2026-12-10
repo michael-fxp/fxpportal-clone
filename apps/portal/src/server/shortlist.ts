@@ -15,6 +15,8 @@ import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
 import { withinRateLimit } from "./onboarding";
 import { cvSummary } from "./cv";
+import { migratedBalance } from "./migrated-access";
+import { balanceDueMessage, ghlBalanceState } from "@/lib/ghl-balance";
 import { videoSummary } from "./videos";
 import { playerTasks } from "./player-tasks";
 
@@ -44,6 +46,11 @@ export type PaymentInfo = {
   state: PaymentState; newFlow: boolean;
   /** The registration the state was read from (new flow: the plan's; old flow: the newest one not replaced by a correction), or null without one. */ submissionId: string | null;
   plan: Plan | null; priceMinor: number; verifiedMinor: number;
+  /**
+   * Issue #501: where the state comes from. `ghl`: a migrated player's GHL balance fields (total above 0; `priceMinor` is the total, `verifiedMinor` paid so far,
+   * `ghlDueOn` the next due date). `migrated`: the account is a migrated player (its balance lock applies whatever `shortlist_v1` is).
+   */
+  source: "plan" | "ghl" | "ledger" | "none"; migrated: boolean; ghlDueOn?: string | null;
 };
 
 /** The account's newest old-flow registration that no correction replaced: by the account, else by the login's stored contact. */
@@ -60,14 +67,20 @@ export async function paymentState(database: D1Database, accountId: string): Pro
     const plan = await playerPlan(database, accountId);
     if (plan) {
       const state: PaymentState = live.fullyPaid ? "clear" : plan.funds_received_at ? "partial" : "unpaid";
-      return { state, newFlow: true, submissionId: plan.submission_id, plan, priceMinor: 0, verifiedMinor: 0 };
+      return { state, newFlow: true, submissionId: plan.submission_id, plan, priceMinor: 0, verifiedMinor: 0, source: "plan", migrated: false };
     }
   }
-  const submission = await database.prepare(OLD_SUBMISSION_SQL).bind(accountId).first<{ id: string }>();
-  if (!submission) return { state: "unknown", newFlow: false, submissionId: null, plan: null, priceMinor: 0, verifiedMinor: 0 };
+  const [submission, contact] = await Promise.all([
+    database.prepare(OLD_SUBMISSION_SQL).bind(accountId).first<{ id: string }>(),
+    live.newFlow ? Promise.resolve(null) : migratedBalance(database, accountId),
+  ]);
+  // Issue #501 (build-note decision 2): a migrated player's GHL fields come first when the total is above 0; else the old-flow ledger; else unknown.
+  const ghl = contact ? ghlBalanceState(contact.balance) : null, migrated = !!contact;
+  if (ghl) return { state: ghl.state, newFlow: false, submissionId: submission?.id ?? null, plan: null, priceMinor: ghl.totalMinor, verifiedMinor: ghl.paidMinor, source: "ghl", migrated, ghlDueOn: ghl.dueOn };
+  if (!submission) return { state: "unknown", newFlow: false, submissionId: null, plan: null, priceMinor: 0, verifiedMinor: 0, source: "none", migrated };
   const summary = summarize(await loadLedger(database, submission.id));
   const state: PaymentState = summary.priceMinor <= 0 ? "unknown" : summary.verifiedMinor >= summary.priceMinor ? "clear" : summary.verifiedMinor > 0 ? "partial" : "unpaid";
-  return { state, newFlow: false, submissionId: submission.id, plan: null, priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor };
+  return { state, newFlow: false, submissionId: submission.id, plan: null, priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor, source: summary.priceMinor > 0 ? "ledger" : "none", migrated };
 }
 
 /**
@@ -75,7 +88,10 @@ export async function paymentState(database: D1Database, accountId: string): Pro
  * instalment the verified money does not cover yet (`loadInstallments`).
  */
 export async function agreedDueOn(database: D1Database, info: PaymentInfo, today: string): Promise<string | null> {
-  if (info.state === "clear" || !info.submissionId) return null;
+  if (info.state === "clear") return null;
+  // Issue #501: GHL's "FXP Next Due Date".
+  if (info.source === "ghl") return info.ghlDueOn ?? null;
+  if (!info.submissionId) return null;
   if (info.newFlow) {
     const second = info.plan ? await secondPayment(database, info.plan) : null;
     return second && !second.recordedAt ? second.dueOn : null;
@@ -105,20 +121,39 @@ export async function balanceView(deps: Deps, accountId: string): Promise<Balanc
   const [agreedOn, settleOn] = await Promise.all([agreedDueOn(database, info, today), readSettleOn(database, info.submissionId)]);
   return {
     info, locks: balanceLocks({ newFlow: info.newFlow, paymentState: info.state }), agreedOn, settleOn: agreedOn ? null : settleOn,
-    canSet: info.state === "partial" && !agreedOn && !!info.submissionId, today, min: addDays(today, 1), max: addDays(today, SETTLE_MAX_DAYS),
+    // Issue #501: a balance read from GHL has no settle-date question (the due date is GHL's; the lock's action opens Messages).
+    canSet: info.state === "partial" && !agreedOn && !!info.submissionId && info.source !== "ghl", today, min: addDays(today, 1), max: addDays(today, SETTLE_MAX_DAYS),
   };
 }
 
 /* ---------- The lock (the third reason of `requestLock`) ---------- */
 
 export type BalanceLock = { locked: true; reason: "balance_outstanding"; title: string; message: string; href: string };
-/** Null unless `shortlist_v1` is on and the balance locks requests. Computed: no event is written; paying in full lifts it with no staff action. */
+/**
+ * Null unless the balance locks requests and either `shortlist_v1` is on or (issue #501) the account is a migrated player, whose lock applies whatever the setting.
+ * Computed: no event is written; paying in full (a sync bringing GHL's paid so far up to the total) lifts it with no staff action.
+ * A migrated player reads "Balance of €X due by <date>. Message the team or pay to unlock." and the action opens Messages.
+ */
 export async function balanceLock(deps: Deps, accountId: string): Promise<BalanceLock | null> {
-  if (!(await shortlistEnabled(deps.database))) return null;
+  if (!(await shortlistEnabled(deps.database)) && !(await migratedBalance(deps.database, accountId))) return null;
   const view = await balanceView(deps, accountId);
   if (!view.locks) return null;
+  if (view.info.migrated) {
+    const owing = Math.max(0, view.info.priceMinor - view.info.verifiedMinor);
+    return { locked: true, reason: "balance_outstanding", title: BALANCE_LOCK_TITLE, message: balanceDueMessage(owing, view.agreedOn), href: CONTACT_TEAM_HREF };
+  }
   const date = view.agreedOn ? { kind: "agreed" as const, on: view.agreedOn } : view.settleOn ? { kind: "settle" as const, on: view.settleOn } : null;
   return { locked: true, reason: "balance_outstanding", title: BALANCE_LOCK_TITLE, message: balanceLockMessage(date), href: view.info.newFlow ? PAYMENT_HREF : CONTACT_TEAM_HREF };
+}
+
+/**
+ * Issue #501 (build-note decision 5): club outreach waits for fully paid. A migrated player's balance owing, or null (not migrated, or nothing owing). Whatever
+ * `shortlist_v1` is. `changeRequestStatus` refuses Sent to club with it.
+ */
+export async function migratedOwing(deps: Deps, accountId: string): Promise<{ owingMinor: number; dueOn: string | null } | null> {
+  if (!(await migratedBalance(deps.database, accountId))) return null;
+  const view = await balanceView(deps, accountId);
+  return view.locks ? { owingMinor: Math.max(0, view.info.priceMinor - view.info.verifiedMinor), dueOn: view.agreedOn } : null;
 }
 
 /** What the settle-date card shows (Home's live screen and the Opportunities lock): the question, or the agreed date. Null: no card. */

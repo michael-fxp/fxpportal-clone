@@ -134,7 +134,7 @@ test("paymentState, old flow: unknown without a price, unpaid at 0, partial belo
   }
   const s = await oldFlowWorld();
   try {
-    assert.deepEqual(await paymentState(s.database, "nobody"), { state: "unknown", newFlow: false, submissionId: null, plan: null, priceMinor: 0, verifiedMinor: 0 });
+    assert.deepEqual(await paymentState(s.database, "nobody"), { state: "unknown", newFlow: false, submissionId: null, plan: null, priceMinor: 0, verifiedMinor: 0, source: "none", migrated: false });
     // A correction replaces the registration: the newest one that is not replaced counts.
     await s.database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,submitted_by_user_id,submitted_by_email,player_account_id,resubmitted_from)
       VALUES ('s-fix','2026-09-03T10:00:00.000Z','2026-09-03T10:00:00.000Z','2026-09-03T10:00:00.000Z','old@example.test','c-old','{}','[]','pending_review','closer-1','closer@example.test','p-old','s-old')`).run();

@@ -11,6 +11,7 @@ import type { ExportBody } from "@/lib/player-export";
 import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
 import { PAUSE_REASON_MAX, profileText } from "@/lib/players";
 import type { PaymentState, Player, PlayerTab, VideoState, WorkflowAction } from "@/lib/players";
+import { dueText, euroText, ghlBalanceState } from "@/lib/ghl-balance";
 import type { PlayerIssues } from "@/lib/player-issues";
 import { activeFilterCount, clearFilters, PAGE_SIZES, parsePlayerQuery, playerQueryString, POSITION_NAMES, SORT_OPTIONS, STATUS_LABELS, VIEW_TAB_LABELS, VIEW_TABS, withChange } from "@/lib/player-query";
 import { COLUMN_HEADERS, defaultColumns, FIXED_COLUMNS, PLAYER_COLUMN_KEYS, visibleColumns } from "@/lib/player-columns";
@@ -114,8 +115,13 @@ const levelCell = (row: Player) => row.level ? <ToneChip tone={row.level === "Co
 /** The plan (Custom included) and its state badge (issue "Payment state rules"). A failed lookup shows GHL's plan with no state. */
 const paymentCell = (row: Player) => {
   const plan = row.payment?.plan, state = row.payment?.state;
-  if (!plan && !state) return dash;
-  return <span className="players-payment">{plan ? <span>{plan}</span> : dash}{state && <ToneChip tone={PAYMENT_TONE[state]}>{state}</ToneChip>}</span>;
+  // Issue #501: the GHL balance (FXP Total Price, Total Amount Paid, FXP Next Due Date) under the plan: owing with its due date, or paid in full. Unknown adds nothing.
+  const balance = row.balance ? ghlBalanceState(row.balance) : null;
+  const balanceLine = balance && (balance.owingMinor > 0
+    ? <><ToneChip tone="danger">{`${euroText(balance.owingMinor)} owing`}</ToneChip>{balance.dueOn && <span>{`Due ${dueText(balance.dueOn)}`}</span>}</>
+    : <ToneChip tone="success">Balance paid</ToneChip>);
+  if (!plan && !state && !balanceLine) return dash;
+  return <span className="players-payment">{plan ? <span>{plan}</span> : dash}{state && <ToneChip tone={PAYMENT_TONE[state]}>{state}</ToneChip>}{balanceLine}</span>;
 };
 const videoCell = (row: Player) => !row.video ? dash : row.video === "None" ? <span className="muted">None</span> : <ToneChip tone={VIDEO_TONE[row.video]}>{row.video}</ToneChip>;
 /** The Issues popover's items: critical first, each flagged (issue #356). */

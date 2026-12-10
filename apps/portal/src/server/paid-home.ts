@@ -54,7 +54,9 @@ const LOCK_LABEL: Record<LockReason, (href: string) => string> = {
   level_missing: () => MIGRATED_LOCKS.level_missing.action, cv_missing: () => MIGRATED_LOCKS.cv_missing.action, video_missing: () => MIGRATED_LOCKS.video_missing.action,
 };
 /** Issue #502: the unlock card's icon per missing item. */
-const UNLOCK_ICON = { level_missing: "trophy", cv_missing: "file-text", video_missing: "video-camera" } as const;
+const UNLOCK_ICON = { level_missing: "trophy", cv_missing: "file-text", video_missing: "video-camera", balance_outstanding: "wallet" } as const;
+/** Issue #501: the balance item's link (Messages: a migrated player has no payment page). */
+const BALANCE_UNLOCK_ACTION = "Message the team";
 const guard = <T>(event: string, work: () => Promise<T>): Promise<T | null> => work().catch(() => { log(event); return null; });
 
 export async function paidHome(deps: { database: D1Database; zone: string; now?: () => number }, account: { id: string; name: string },
@@ -88,12 +90,14 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     guard("paid_home_lock_failed", () => requestLock({ database, zone: deps.zone, now: () => nowMs }, account.id)),
     guard("paid_home_checkin_failed", () => checkinOneThing(database, account.id)),
   ]);
-  const settle = lock?.locked && lock.reasons.some(item => item.reason === "balance_outstanding") ? await guard("paid_home_settle_failed", () => settleCard({ database, zone: deps.zone, now: () => nowMs }, account.id)) : null;
-
-  const reasons = lock?.locked ? lock.reasons : [], unlock = reasons.filter(item => (UNLOCK_REASONS as readonly string[]).includes(item.reason));
-  const first = reasons.find(item => !unlock.includes(item)), readOnly = reasons.find(item => item.reason === "membership_paused" || item.reason === "membership_completed");
   // Issue #502 decision 2: a migrated player never sees the onboarding steps, so their CV and video steps are not "one thing today" (the unlock card lists them).
   const migrated = !!(await guard("paid_home_migrated_failed", () => readMigratedLiveAt(database, account.id)));
+  // Issue #501: a migrated player's balance is an unlock-card item (its line has the amount and the due date), so there is no settle-date card for them.
+  const settle = !migrated && lock?.locked && lock.reasons.some(item => item.reason === "balance_outstanding") ? await guard("paid_home_settle_failed", () => settleCard({ database, zone: deps.zone, now: () => nowMs }, account.id)) : null;
+
+  const onCard = (reason: LockReason) => (UNLOCK_REASONS as readonly string[]).includes(reason) || (migrated && reason === "balance_outstanding");
+  const reasons = lock?.locked ? lock.reasons : [], unlock = reasons.filter(item => onCard(item.reason));
+  const first = reasons.find(item => !unlock.includes(item)), readOnly = reasons.find(item => item.reason === "membership_paused" || item.reason === "membership_completed");
   let name = account.name;
   try { const answers = JSON.parse(plan?.answers_json ?? "{}") as { firstName?: string; lastName?: string }; name = applicantName({ firstName: answers.firstName ?? "", lastName: answers.lastName ?? "" }) || name; } catch { /* the account name */ }
   return {
@@ -108,7 +112,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     settle,
     // Issue #502 QA fix: under a Paused or Completed membership the card still lists what is missing, without links (the forms are read-only), and says why.
     unlock: unlock.map(item => ({ title: item.title, description: item.message, icon: UNLOCK_ICON[item.reason as keyof typeof UNLOCK_ICON],
-      ...(readOnly ? {} : { href: item.href, action: MIGRATED_LOCKS[item.reason as MigratedLockReason].action }) })),
+      ...(readOnly ? {} : { href: item.href, action: item.reason === "balance_outstanding" ? BALANCE_UNLOCK_ACTION : MIGRATED_LOCKS[item.reason as MigratedLockReason].action }) })),
     ...(readOnly && unlock.length ? { unlockNote: readOnly.message } : {}),
     window, opportunities, result,
   };

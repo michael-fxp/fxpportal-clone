@@ -116,6 +116,13 @@ test("Overview > Player Information: the rows with real values; Current Location
   const labels = [...markup.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]);
   assert.deepEqual(labels, ["Date of Birth", "Position", "Passport", "Current Location", "Pathway", "Payment Status", "Assigned Staff", "Target Markets", "Guardian"]);
   assert.match(row(markup, "Guardian"), /Not recorded/);
+  // Issue #501: only a migrated player carries a GHL balance (a new-flow player's detail has none: no rows). Empty fields read "Balance unknown".
+  const unknown = html({ ...full, player: { ...full.player, balance: { totalMinor: null, paidMinor: null, dueOn: null } } });
+  assert.match(row(unknown, "Balance"), /Balance unknown/);
+  assert.match(row(unknown, "Next due date"), /Not recorded/);
+  const owing = html({ ...full, player: { ...full.player, balance: { totalMinor: 200000, paidMinor: 100000, dueOn: "2026-12-31" } } });
+  assert.match(row(owing, "Balance"), /€1,000 owing \(€1,000 of €2,000 paid\)/);
+  assert.equal(row(owing, "Next due date"), "31 Dec 2026");
   assert.equal(row(html({ ...full, guardian: { name: "Gina G.", relationship: "Parent", email: "gina@example.test", phone: "+639171234567" } }), "Guardian"), "Gina G. (Parent), gina@example.test, +639171234567");
   assert.equal(row(markup, "Date of Birth"), "Feb 14, 2002 (24)");
   assert.equal(row(markup, "Position"), "Striker (ST)");
