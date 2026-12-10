@@ -10,6 +10,11 @@ import type { InviteDeps, InviteResult } from "./player-invite";
  * Logs carry event names and counts only.
  */
 export const INVITE_BATCH = 25;
+/**
+ * The actor of the accounts the GHL contact sync creates (issue #526). Not an account: `player_account_contacts.created_by` records it as is, and the `audit_events` row is
+ * left out because that table needs an actor account (as migration 0105 notes for the sync's status rows); the sync logs the counts instead.
+ */
+export const SYNC_ACTOR = "sync";
 export const SKIP_REASONS = ["no_email", "invalid_email", "shared_email", "has_account", "guard"] as const;
 export type SkipReason = typeof SKIP_REASONS[number];
 export type SkipCounts = Record<SkipReason, number>;
@@ -66,11 +71,11 @@ export async function planAccounts(database: D1Database, deps: Pick<InviteDeps, 
 /**
  * The statements that create the planned accounts, set-based over one bound JSON list: (1) the `invited` account, only where no account has the email and no login is linked
  * to the contact (so a rerun or a race creates nothing twice); (2) the contact link for the accounts just made; (3) the registration with this contact and email, so a later
- * 0067 approval sees it handled and mails nothing twice; (4) one audit row with counts and contact ids, no emails. Statement 1 returns the ids created.
+ * 0067 approval sees it handled and mails nothing twice; (4) one audit row with counts and contact ids, no emails (left out for the sync, `SYNC_ACTOR`). Statement 1 returns the ids created.
  */
 export function accountStatements(database: D1Database, plan: AccountPlan, actor: { id: string }): D1PreparedStatement[] {
   const json = JSON.stringify(plan.create), field = (name: string) => `json_extract(j.value, '$.${name}')`;
-  return [
+  const statements = [
     database.prepare(`INSERT INTO account (id, name, email, emailVerified, role, status, password_reset_required, must_change_password)
       SELECT ${field("id")}, ${field("name")}, ${field("email")}, 0, 'player', 'invited', 1, 0 FROM json_each(?1) AS j
       WHERE NOT EXISTS (SELECT 1 FROM account a WHERE a.email = ${field("email")} COLLATE NOCASE)
@@ -84,6 +89,7 @@ export function accountStatements(database: D1Database, plan: AccountPlan, actor
       SELECT ?3, ?2, 'players.accounts_created', ?2, json_object('created', count(*), 'contactIds', json_group_array(p.contact_id), 'skipped', json(?4))
       FROM player_account_contacts p WHERE p.account_id IN (SELECT ${field("id")} FROM json_each(?1) AS j) HAVING count(*) > 0`).bind(json, actor.id, crypto.randomUUID(), JSON.stringify(plan.skipped)),
   ];
+  return actor.id === SYNC_ACTOR ? statements.slice(0, 3) : statements;
 }
 
 /** Plans and creates the accounts in one batch after the import committed. Idempotent: a rerun finds every account and creates none. */

@@ -24,6 +24,8 @@ import { MIGRATED_LOCKS } from "../src/lib/migrated-access";
 import { playerIsLive } from "../src/server/player-stage";
 import { doneVideoLink, listAdminVideos, listEditingVideos, submitPlayerVideo, videoSummary } from "../src/server/videos";
 import { applyImport } from "../src/server/player-import";
+import { runSync } from "../src/server/player-sync";
+import { GHL_CHANGE_REASON } from "../src/server/player-workflow";
 import type { FakeContact } from "./player-import-fixtures";
 import { ACTIVE, ONBOARDING, ORIGIN, STUB, configFor, cookieFor, count, fakeGhl, ghlFetch, importWorld, person, routeRequest, withBindings } from "./player-import-fixtures";
 import type { FakeGhl } from "./player-import-fixtures";
@@ -302,5 +304,82 @@ test("issue #502: a Paused or Completed migrated player is read-only: the CV upd
     assert.equal(await count(database, "player_videos WHERE is_update = 1"), 0);
     await database.prepare("UPDATE player_contacts SET status = 'active' WHERE contact_id = 'c-ann'").run();
     assert.equal((await cvRequest()).status, 200, "Active again: open");
+  } finally { log.restore(); await proxy.dispose(); }
+});
+
+test("issue #526 QA fix: a player seeded on this release and synced twice is Paused when GHL moves to Paused in any case ('Changed in GHL'), and the CV update request and new footage are refused", async () => {
+  const { proxy, database, files } = await world([person("c-ann", "Ann", "One", { tags: ACTIVE })]), log = quiet();
+  try {
+    await doneVideo(database, "c-ann");
+    const annId = await accountOf(database, "c-ann"), ann = await cookieFor(database, annId);
+    const cvRequest = () => withBindings(database, files, () => requestRoute(routeRequest("/api/player/cv/update-request", { note: "New club" }, ann)));
+    const footage = () => withBindings(database, files, () => newFootageRoute(routeRequest("/api/player/video/new-footage", FOOTAGE, ann)));
+    const sync = async () => assert.equal((await runSync(database, "cron", async () => configFor(ghl))).status, "done");
+    const row = () => database.prepare("SELECT status, ghl_status, ghl_status_rule FROM player_contacts WHERE contact_id = 'c-ann'").first<Record<string, unknown>>();
+    const pauseReason = async () => (await database.prepare("SELECT reason FROM player_pause WHERE contact_id = 'c-ann' AND resumed_at IS NULL").first<{ reason: string }>())?.reason;
+    await sync(); await sync();
+    assert.deepEqual(await row(), { status: "active", ghl_status: "active", ghl_status_rule: 1 }, "seeded on this release: marked");
+    const line = MIGRATED_LOCKS.membership_paused.message;
+    for (const value of ["Paused", "PAUSE", " pause ", "Pause"]) {
+      ghl.contacts = [person("c-ann", "Ann", "One", { tags: ACTIVE, ps: value })];
+      await sync();
+      assert.deepEqual(await row(), { status: "paused", ghl_status: "paused", ghl_status_rule: 1 }, `GHL "${value}": Paused`);
+      assert.equal(await pauseReason(), GHL_CHANGE_REASON, `GHL "${value}": Changed in GHL`);
+      const cv = await cvRequest(), video = await footage();
+      assert.deepEqual([cv.status, (await cv.json() as { error: string }).error], [409, line], `GHL "${value}": the CV update request`);
+      assert.deepEqual([video.status, (await video.json() as { error: string }).error], [409, line], `GHL "${value}": new footage`);
+      // GHL clears it again: Active, so the next value is a real change too.
+      ghl.contacts = [person("c-ann", "Ann", "One", { tags: ACTIVE })];
+      await sync();
+      assert.equal((await row())?.status, "active", `after "${value}": GHL Active again`);
+    }
+    assert.equal(await count(database, "player_cv_update_requests"), 0);
+    assert.equal(await count(database, "player_videos WHERE is_update = 1"), 0);
+  } finally { log.restore(); await proxy.dispose(); }
+});
+
+test("issue #526 QA fix 2: a contact the table skipped at seed and an admin picked Active is Paused or Completed when GHL moves it ('Changed in GHL'), and refused; with GHL unchanged the admin's pick stands", async () => {
+  // Eli: pro_pathway + Extended (no list). Ivy: the same, and GHL never changes. Both picked Active at seed.
+  const eli = (ps: string, tags = ["pro_pathway"]) => person("c-eli", "Eli", "Extended", { tags, ps }), ivy = person("c-ivy", "Ivy", "Steady", { tags: ["pro_pathway"], ps: "Extended" });
+  const { proxy, database, files } = await world([eli("Extended"), ivy]), log = quiet();
+  try {
+    await doneVideo(database, "c-eli");
+    const row = (id: string) => database.prepare("SELECT status, ghl_status, ghl_status_rule FROM player_contacts WHERE contact_id = ?").bind(id).first<Record<string, unknown>>();
+    assert.deepEqual(await row("c-eli"), { status: "active", ghl_status: null, ghl_status_rule: 1 }, "seed: the admin's pick, GHL in no list");
+    const eliId = await accountOf(database, "c-eli"), cookie = await cookieFor(database, eliId);
+    const cvRequest = () => withBindings(database, files, () => requestRoute(routeRequest("/api/player/cv/update-request", { note: "New club" }, cookie)));
+    const footage = () => withBindings(database, files, () => newFootageRoute(routeRequest("/api/player/video/new-footage", FOOTAGE, cookie)));
+    const sync = async () => assert.equal((await runSync(database, "cron", async () => configFor(ghl))).status, "done");
+    const pauseReason = async () => (await database.prepare("SELECT reason FROM player_pause WHERE contact_id = 'c-eli' AND resumed_at IS NULL").first<{ reason: string }>())?.reason;
+    await sync(); await sync();
+    assert.deepEqual([(await row("c-eli"))?.status, (await row("c-ivy"))?.status], ["active", "active"], "GHL unchanged: the admin's pick stands");
+    // GHL pauses Eli.
+    ghl.contacts = [eli("Paused"), ivy];
+    await sync(); await sync();
+    assert.deepEqual(await row("c-eli"), { status: "paused", ghl_status: "paused", ghl_status_rule: 1 }, "no list → Paused is a GHL change");
+    assert.equal(await pauseReason(), GHL_CHANGE_REASON);
+    const paused = MIGRATED_LOCKS.membership_paused.message, cv = await cvRequest(), video = await footage();
+    assert.deepEqual([cv.status, (await cv.json() as { error: string }).error], [409, paused], "the CV update request");
+    assert.deepEqual([video.status, (await video.json() as { error: string }).error], [409, paused], "new footage");
+    // GHL completes Eli.
+    ghl.contacts = [eli("", ["pro_pathway", "program_completed"]), ivy];
+    await sync();
+    assert.equal((await row("c-eli"))?.status, "completed");
+    const done = MIGRATED_LOCKS.membership_completed.message, cv2 = await cvRequest();
+    assert.deepEqual([cv2.status, (await cv2.json() as { error: string }).error], [409, done]);
+    const events = (await database.prepare("SELECT contact_id, from_status, to_status, source FROM player_status_events ORDER BY created_at, rowid").all()).results;
+    assert.deepEqual(events, [{ contact_id: "c-eli", from_status: "active", to_status: "paused", source: "ghl" }, { contact_id: "c-eli", from_status: "paused", to_status: "completed", source: "ghl" }]);
+    assert.deepEqual(await row("c-ivy"), { status: "active", ghl_status: null, ghl_status_rule: 1 }, "Ivy: GHL never changed, the admin's pick stands");
+  } finally { log.restore(); await proxy.dispose(); }
+});
+
+test("issue #526 QA fix 2: a skipped contact picked Active whose GHL moves to Active too: nothing changes, the value is recorded", async () => {
+  const { proxy, database } = await world([person("c-eli", "Eli", "Extended", { tags: ["pro_pathway"], ps: "Extended" })]), log = quiet();
+  try {
+    ghl.contacts = [person("c-eli", "Eli", "Extended", { tags: ["pro_pathway", "shortlist_completed"], ps: "Extended" })];
+    assert.equal((await runSync(database, "cron", async () => configFor(ghl))).status, "done");
+    const row = await database.prepare("SELECT status, ghl_status FROM player_contacts WHERE contact_id = 'c-eli'").first<Record<string, unknown>>();
+    assert.deepEqual(row, { status: "active", ghl_status: "active" });
+    assert.equal(await count(database, "player_status_events"), 0);
   } finally { log.restore(); await proxy.dispose(); }
 });

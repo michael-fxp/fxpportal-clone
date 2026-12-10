@@ -226,16 +226,24 @@ export function birthDate(dob: string | number | null | undefined): string | nul
   return Number.isNaN(born.getTime()) ? null : born.toISOString().slice(0, 10);
 }
 
+/** Issue #526: Program Status values that mean Paused, compared trimmed and without case. */
+const PAUSED_VALUES = new Set(["pause", "paused"]);
+const folded = (value: string) => value.trim().toLowerCase();
+
 /**
- * "The GHL rule" (plan 0083): which Players list GHL's tags and Program Status would put the contact in, null when none (no pro_pathway tag yet).
+ * "The GHL rule" (plan 0083; issue #526): which Players list GHL's tags and Program Status would put the contact in, null when none. THE rule for the seed preview and the
+ * sync. Values are trimmed and compared without case; Program Status "Pause" and "Paused" both mean Paused. Checked in this order, the first match wins:
+ * tag program_completed → Completed; Program Status Pause/Paused → Paused; no pro_pathway tag → none; shortlist_completed → Active (decision 1: whatever the Program Status);
+ * Program Status empty → Onboarding; any other Program Status (for example Extended) → none.
  * Since plan 0083 D1 holds each player's status; this rule only proposes the status of a contact an import or the sync adds. Never shown as a player's status.
  */
 export function playerList(tags: readonly string[], programStatus: string): PlayerTab | null {
-  if (tags.includes("program_completed")) return "completed";
-  if (programStatus === PAUSED_STATUS) return "paused";
-  if (!tags.includes("pro_pathway")) return null;
-  if (tags.includes("shortlist_completed")) return "active";
-  return programStatus ? null : "onboarding";
+  const has = new Set(tags.map(folded)), status = folded(programStatus);
+  if (has.has("program_completed")) return "completed";
+  if (PAUSED_VALUES.has(status)) return "paused";
+  if (!has.has("pro_pathway")) return null;
+  if (has.has("shortlist_completed")) return "active";
+  return status ? null : "onboarding";
 }
 
 /**
@@ -321,7 +329,6 @@ export function profileText(player: Pick<Player, "name" | "cvUrl" | "videoUrl" |
 export const WORKFLOW_ACTIONS = ["activate", "complete", "pause", "unpause", "renew"] as const;
 export type WorkflowAction = typeof WORKFLOW_ACTIONS[number];
 export const PAUSE_REASON_MAX = 1000;
-export const PAUSED_STATUS = "Pause";
 
 /**
  * The status actions on D1 (plan 0083 decision 7): the statuses each one starts from, the one it ends in, and what a player in another status is told (409).

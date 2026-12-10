@@ -184,11 +184,11 @@ test("migration 0105: the Onboarding backfill and migratedLiveSql give the same 
 });
 
 test("planGhlStatus: copy only a change in GHL since the last sync (Onboarding included); record the first sighting and an equal status; a flow-2 contact never", () => {
-  const row = (status: "active" | "paused" | "completed" | "onboarding", seen: "active" | "paused" | "completed" | "onboarding" | null, newFlow = false) => ({ contactId: "c", status, seen, newFlow });
+  const row = (status: "active" | "paused" | "completed" | "onboarding", seen: "active" | "paused" | "completed" | "onboarding" | null, newFlow = false) => ({ contactId: "c", status, seen, newFlow, marked: true });
   assert.equal(planGhlStatus(row("active", "active"), "active"), null, "unchanged in GHL");
   assert.equal(planGhlStatus(row("paused", "active"), "active"), null, "a portal pause stands while GHL is unchanged");
   assert.deepEqual(planGhlStatus(row("active", "active"), "paused"), { contactId: "c", from: "active", seen: "active", ghl: "paused", change: true });
-  assert.equal(planGhlStatus(row("active", null), "paused")?.change, false, "first sighting after 0105: recorded only");
+  assert.equal(planGhlStatus({ ...row("active", null), marked: false }, "paused")?.change, false, "first sighting after 0105 (a row from before 0106): recorded only");
   assert.equal(planGhlStatus(row("completed", "completed"), "onboarding")?.change, true, "GHL back to Onboarding: copied like any change (QA fix)");
   assert.equal(planGhlStatus(row("paused", "active"), "paused")?.change, false, "the portal already has it: recorded");
   assert.equal(planGhlStatus(row("active", "active", true), "paused"), null, "a flow-2 contact never takes part");
@@ -284,7 +284,8 @@ test("status sync: a contact with no GHL status seen yet (before migration 0105)
   try {
     ghl = fakeGhl([person("c-a", "Ann", "Act", { tags: ACTIVE })]);
     await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-a", status: "paused" }], refreshIds: [] });
-    await database.prepare("UPDATE player_contacts SET ghl_status = NULL").run();
+    // A row from before 0105 is also from before 0106, so it has no `ghl_status_rule` marker (#526 QA fix 2: on a marked row NULL means "in no list", a real state).
+    await database.prepare("UPDATE player_contacts SET ghl_status = NULL, ghl_status_rule = NULL").run();
     await runSync(database, "cron", async () => configFor(ghl));
     assert.deepEqual(await statuses(database), { "c-a": "paused" }, "the portal's Paused stays");
     assert.equal(await database.prepare("SELECT ghl_status FROM player_contacts").first<string>("ghl_status"), "active");

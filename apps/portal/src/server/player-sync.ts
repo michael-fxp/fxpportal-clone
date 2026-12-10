@@ -9,6 +9,8 @@ import { APPLY_JSON_LIMIT } from "./player-import";
 import { envValue } from "./runtime-env";
 import { assignMissingNumbers } from "./player-numbers";
 import { ghlStatusStatements } from "./player-workflow";
+import { accountsAfterImport, SYNC_ACTOR } from "./player-accounts";
+import type { AccountDeps } from "./player-accounts";
 import type { PlayerTab } from "@/lib/players";
 
 /**
@@ -53,9 +55,12 @@ function readError(error: unknown): SyncError {
  * 3. the refresh, in byte-bounded chunks of one batch each (plan 0084 decision 7): names, email, list columns and the copy of every D1 player GHL returned, the
  *    rows just added included. A failed chunk ends the run as `failed` (`write_failed`); earlier chunks stay, and the next run redoes them (they are idempotent);
  * 4. the GHL status changes (issue #502, `syncGhlStatuses`); a failed write ends the run as `failed` (`write_failed`), and the next run redoes it;
- * 5. the run row.
+ * 5. issue #526: a password-less `invited` account for each player this run added, through the seed's code path (`accountsAfterImport`, issue #486): no email is sent, an
+ *    existing account or linked login is never duplicated, and a contact with no, an invalid or a shared email gets none. A failure there is logged and never fails the run;
+ *    Create accounts on the import page finishes it. Without `accounts` (tests that do not exercise it) no account is made;
+ * 6. the run row.
  */
-export async function runSync(database: D1Database, trigger: SyncTrigger, config: () => Promise<GhlConfig> = ghlConfig): Promise<SyncRun> {
+export async function runSync(database: D1Database, trigger: SyncTrigger, config: () => Promise<GhlConfig> = ghlConfig, accounts?: AccountDeps): Promise<SyncRun> {
   const base = { id: crypto.randomUUID(), trigger, startedAt: new Date().toISOString(), seen: 0, skipped: 0 };
   if (!(await database.prepare("SELECT 1 AS seeded FROM player_seed WHERE id = 1").first())) return finish(database, { ...base, status: "skipped", error: "not_seeded" });
 
@@ -101,20 +106,36 @@ export async function runSync(database: D1Database, trigger: SyncTrigger, config
   const items = contacts.filter(contact => players.has(contact.contactId)).map(contact => ({ ...contactRow(contact), contact: contact.copy }));
   const refresh = await writeChunks(database, items, json => refreshStatement(database, json, now), "player_sync_refresh");
   if (refresh.failed) return writeFailed(refresh.written);
-  try { await syncGhlStatuses(database, listed.filter(contact => players.has(contact.contactId)).map(contact => ({ contactId: contact.contactId, ghl: contact.ghlStatus! })), now); }
+  try { await syncGhlStatuses(database, contacts.filter(contact => players.has(contact.contactId)).map(contact => ({ contactId: contact.contactId, ghl: contact.ghlStatus })), now); }
   catch { return writeFailed(refresh.written); }
+  if (accounts) await addedAccounts(database, accounts, base.id);
   return finish(database, { ...base, ...counts, status: "done", error: null }, refresh.written);
 }
 
-export type GhlStatusPlan = { contactId: string; from: PlayerTab; seen: PlayerTab | null; ghl: PlayerTab; change: boolean };
+/** Issue #526: the accounts of the players this run added (`added_by` = the run). Never throws; counts only in the log. */
+async function addedAccounts(database: D1Database, accounts: AccountDeps, runId: string) {
+  let ids: string[];
+  try { ids = (await database.prepare("SELECT contact_id FROM player_contacts WHERE added_by = ?").bind(runId).all<{ contact_id: string }>()).results.map(row => row.contact_id); }
+  catch { console.error(JSON.stringify({ event: "player_sync_accounts_failed" })); return; }
+  if (!ids.length) return;
+  const report = await accountsAfterImport(accounts, { id: SYNC_ACTOR }, ids);
+  console.log(JSON.stringify({ event: "player_sync_accounts", added: ids.length, created: report.accountsCreated, error: !!report.accountsError }));
+}
+
+export type GhlStatusPlan = { contactId: string; from: PlayerTab; seen: PlayerTab | null; ghl: PlayerTab | null; change: boolean };
 /**
  * What the sync does with one contact's GHL status, pure. Null: nothing (no change in GHL since the last sync, or a contact with a new-flow registration). `change` false:
  * only `ghl_status` is recorded (the first sync after migration 0105, or the portal already has GHL's status). Decision 2 copies ANY change, Onboarding included (QA fix on
  * PR #513): a move to Onboarding closes an open pause and writes the event like any other; the player stays live (`migrated_live_at` is kept).
+ * Issue #526 decision 5 (no backfill): `marked` is false for a row whose `ghl_status` the exact-case rule computed before this release (`ghl_status_rule` NULL, migration
+ * 0106). Its first sync only records the #526 value and marks it, so its status never moves only because the matching got looser; a real GHL change on such a row is
+ * absorbed that once. Every row added since 0106 is marked, and every marked row was written from a GHL read, so on it `ghl_status` NULL means "GHL put it in no list"
+ * (for example a skipped contact an admin gave a status at seed), never "not seen yet": a GHL move from no list to a status is a change and applies (QA fix 2 on PR #528).
+ * `ghl` null (GHL puts the contact in no list now) is only recorded: no list is not a status to copy.
  */
-export function planGhlStatus(row: { contactId: string; status: PlayerTab; seen: PlayerTab | null; newFlow: boolean }, ghl: PlayerTab): GhlStatusPlan | null {
-  if (row.newFlow || row.seen === ghl) return null;
-  const change = row.seen !== null && row.status !== ghl;
+export function planGhlStatus(row: { contactId: string; status: PlayerTab; seen: PlayerTab | null; newFlow: boolean; marked: boolean }, ghl: PlayerTab | null): GhlStatusPlan | null {
+  if (row.newFlow || (row.marked && row.seen === ghl)) return null;
+  const change = row.marked && ghl !== null && row.status !== ghl;
   return { contactId: row.contactId, from: row.status, seen: row.seen, ghl, change };
 }
 
@@ -123,24 +144,24 @@ export function planGhlStatus(row: { contactId: string; status: PlayerTab; seen:
  * (`ghlStatusStatements`: the status, the pause "Changed in GHL", the audit row with actor NULL); the rest only record `ghl_status`, guarded on the value read, in one
  * statement. Returns the number of statuses changed. Logs counts only.
  */
-export async function syncGhlStatuses(database: D1Database, contacts: readonly { contactId: string; ghl: PlayerTab }[], now: string): Promise<{ changed: number; recorded: number }> {
+export async function syncGhlStatuses(database: D1Database, contacts: readonly { contactId: string; ghl: PlayerTab | null }[], now: string): Promise<{ changed: number; recorded: number }> {
   if (!contacts.length) return { changed: 0, recorded: 0 };
   const ghlOf = new Map(contacts.map(contact => [contact.contactId, contact.ghl]));
-  const { results } = await database.prepare(`SELECT c.contact_id, c.status, c.ghl_status,
+  const { results } = await database.prepare(`SELECT c.contact_id, c.status, c.ghl_status, c.ghl_status_rule,
       EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.contact_id AND s.flow_version = 2) AS new_flow
     FROM player_contacts c WHERE c.contact_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...ghlOf.keys()]))
-    .all<{ contact_id: string; status: PlayerTab; ghl_status: PlayerTab | null; new_flow: number }>();
-  const plans = results.flatMap(row => planGhlStatus({ contactId: row.contact_id, status: row.status, seen: row.ghl_status, newFlow: row.new_flow === 1 }, ghlOf.get(row.contact_id)!) ?? []);
+    .all<{ contact_id: string; status: PlayerTab; ghl_status: PlayerTab | null; ghl_status_rule: number | null; new_flow: number }>();
+  const plans = results.flatMap(row => planGhlStatus({ contactId: row.contact_id, status: row.status, seen: row.ghl_status, newFlow: row.new_flow === 1, marked: row.ghl_status_rule === 1 }, ghlOf.get(row.contact_id) ?? null) ?? []);
   const record = plans.filter(plan => !plan.change), changes = plans.filter(plan => plan.change);
   let changed = 0, recorded = 0;
   if (record.length) {
-    const [result] = await database.batch([database.prepare(`UPDATE player_contacts SET ghl_status = json_extract(j.value, '$.ghl') FROM json_each(?) AS j
+    const [result] = await database.batch([database.prepare(`UPDATE player_contacts SET ghl_status = json_extract(j.value, '$.ghl'), ghl_status_rule = 1 FROM json_each(?) AS j
       WHERE player_contacts.contact_id = json_extract(j.value, '$.id') AND player_contacts.ghl_status IS json_extract(j.value, '$.seen')`)
       .bind(JSON.stringify(record.map(plan => ({ id: plan.contactId, ghl: plan.ghl, seen: plan.seen }))))]);
     recorded = result.meta.changes ?? 0;
   }
   for (const plan of changes) {
-    const [update] = await database.batch(ghlStatusStatements(database, { contactId: plan.contactId, from: plan.from, seen: plan.seen, to: plan.ghl, now }));
+    const [update] = await database.batch(ghlStatusStatements(database, { contactId: plan.contactId, from: plan.from, seen: plan.seen, to: plan.ghl!, now }));
     if (update.meta.changes) changed += 1;
   }
   if (changed || recorded) console.log(JSON.stringify({ event: "player_sync_statuses", changed, recorded }));
