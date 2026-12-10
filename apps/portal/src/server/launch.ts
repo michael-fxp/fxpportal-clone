@@ -51,11 +51,12 @@ const emailOf = (value: unknown) => { const email = typeof value === "string" &&
 const ipOf = (request: Request) => request.headers.get("cf-connecting-ip") || "local";
 
 /** HMAC-SHA-256 of `label:value`, hex. The key is derived from the auth secret for this purpose only. */
-const keys = new Map<string, Promise<CryptoKey>>();
+/** Issue #510: only a finished key is shared across requests, never a pending import, so no request awaits a promise another request started. */
+const keys = new Map<string, CryptoKey>();
 export async function launchDigest(secret: string, label: string, value: string): Promise<string> {
   let key = keys.get(secret);
-  if (!key) { key = crypto.subtle.importKey("raw", new TextEncoder().encode(`fxp-launch-v1:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); keys.set(secret, key); }
-  const mac = await crypto.subtle.sign("HMAC", await key, new TextEncoder().encode(`${label}:${value}`));
+  if (!key) { key = await crypto.subtle.importKey("raw", new TextEncoder().encode(`fxp-launch-v1:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); keys.set(secret, key); }
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${label}:${value}`));
   return Array.from(new Uint8Array(mac), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
