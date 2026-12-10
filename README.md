@@ -53,7 +53,7 @@ The workflows deploy the search engine, Welcome PDF and CV redaction Workers in 
 
 Repository secrets: `CLOUDFLARE_API_TOKEN` (including Queues: Edit) and `CLOUDFLARE_ACCOUNT_ID`. Dotenvx private keys are Worker runtime secrets, not GitHub secrets. Upload them with `pnpm --filter @fxp/portal secrets:upload --env production` and `pnpm --filter @fxp/portal-search-engine secrets:upload --env production`.
 
-Live: https://portal-production.futxperform1.workers.dev (no custom domain). Staging: https://portal-staging.futxperform1.workers.dev.
+Live: https://portal.futxperform.com (a Vultr Caddy proxy in front of the Worker at https://portal-production.futxperform1.workers.dev). Staging: https://portal-staging.futxperform1.workers.dev.
 
 Each release follows the same steps: preflight, backup, release, smoke check. Release staging first (`v<version>-staging` from `staging`, fast-forwarded to the `main` commit), then production (`v<version>` from `main`). Commit env changes before you tag. Start a production release not earlier than about 2 hours after 18:30 UTC. Each workflow ends with a `smoke` job.
 
