@@ -107,7 +107,7 @@ function PendingApproval({ id, approval, approver, onDecided }: { id: string; ap
   return (
     <div className="fxp-stack" aria-label="Change waiting for approval">
       <h3>Waiting for the funds approver</h3>
-      <p className="muted">{approval.requestedBy} asked to move this plan from paying in full to a split. Nothing changes for the player until it is approved.</p>
+      <p className="muted">{approval.requestedBy} asked {approval.custom ? "to change this plan to a Custom plan" : "to move this plan from paying in full to a split"}. Nothing changes for the player until it is approved.</p>
       <PropertyList aria-label="Old and new total">
         <PropertyRow label="Now">{approval.from.program}, {approval.from.payment}. Total {approval.fromTotal}</PropertyRow>
         <PropertyRow label="After the change">{approval.to.program}, {approval.to.payment}. Total {approval.toTotal}</PropertyRow>

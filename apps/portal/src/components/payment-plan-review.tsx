@@ -28,12 +28,13 @@ import { recipientLabel } from "@/lib/email-alerts";
 import { STAFF_NO_INVOICE_OFF, STAFF_NO_INVOICE_ON, parentInviteLine } from "@/lib/invoice";
 import { AirwallexLink, PaymentTaskList } from "./payment-task-list";
 import { CONVERSION_LINK_TEXT, airwallexConversionUrl } from "@/lib/airwallex-links";
+import { RESOLVE_GHL_CONFIRM } from "@/lib/ghl-payment-write";
 import type { AirwallexWeb } from "@/lib/airwallex-links";
 import { AdjustDueCard } from "./adjust-due-card";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-type Spot = "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate";
+type Spot = "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate" | "ghl";
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 /** Issue #363: the save message names the convert task when Revolut money in another currency was recorded. */
 const revolutNote = (done: string, revolut: boolean, currency: string) => revolut && currency !== "EUR" ? `${done} A convert task is open: convert it in Revolut, then enter the EUR amount. The tolerance check runs on it.` : done;
@@ -45,7 +46,7 @@ const revolutNote = (done: string, revolut: boolean, currency: string) => revolu
 /** Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server; off, the Invoices card says "Invoicing is off". */
 /** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
 export function PaymentPlanReview({ initial, invoicing, planChange, readiness, airwallex = null }: { initial: PlanReview; invoicing: boolean; /** Issue #448: the Airwallex web app for the staff links (funds reviewers only; the page passes null to anyone else). */ airwallex?: AirwallexWeb | null; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null }; /** Issue #250: the Window readiness card, built on the server for the viewers allowed to see it. */ readiness?: ReactNode }) {
-  const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot } | null>(null), [busy, setBusy] = useState(false);
+  const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot; row?: string } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState<CardDeclineReason | "">(""), [cardNote, setCardNote] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
   const [reason, setReason] = useState(""), [method, setMethod] = useState(initial.status === "card_link_sent" ? "card" : "bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
@@ -60,21 +61,24 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   const [parentEmail, setParentEmail] = useState(initial.login.parent?.linked ? "" : initial.login.parent?.email ?? ""), [parentName, setParentName] = useState("");
   const { reviewer } = review;
   // UI refresh: each result shows under the button that caused it (repo rule: alerts below the button), not at the top of the page.
-  const notice = (at: Spot) => message?.at === at ? <Alert tone={message.tone} title={message.tone === "error" ? "Not saved" : "Saved"}>{message.text}</Alert> : undefined;
-  async function act(body: Record<string, unknown>, done: string, at: Spot) {
+  const notice = (at: Spot, row?: string) => message?.at === at && message.row === row ? <Alert tone={message.tone} title={message.tone === "error" ? "Not saved" : "Saved"}>{message.text}</Alert> : undefined;
+  // `row`: the list row the result belongs to (a GHL update), so it shows under that row.
+  async function act(body: Record<string, unknown>, done: string, at: Spot, row?: string) {
     setBusy(true); setMessage(null);
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/plan`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string };
+      const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string; ghlMessage?: string; ghlFailed?: boolean };
       const short = (data as { shortOfQuote?: string; quote?: string }).shortOfQuote;
       if (response.ok && data.review) {
+        // Issue #506: Retry GHL update answers with its real result.
+        if (data.ghlMessage) { setReview(data.review); setMessage({ tone: data.ghlFailed ? "error" : "success", text: data.ghlMessage, at, row }); return; }
         setReview(data.review); setMessage({ tone: "success", text: short ? `${done} It is ${short} short of the locked quote of ${(data as { quote?: string }).quote}; the rest stays due.` : done, at }); setReason(""); setCardReason("");
         if (data.review.status === "card_link_sent") { setMethod("card"); setCurrency("EUR"); }
         if (at === "cardLink") { setLinkUrl(""); setLinkReason(""); }
         if (at === "dueDate") setDueReason("");
       }
-      else setMessage({ tone: "error", text: data.error || "The change could not be saved. Try again.", at });
-    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at }); }
+      else setMessage({ tone: "error", text: data.error || "The change could not be saved. Try again.", at, row });
+    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at, row }); }
     finally { setBusy(false); }
   }
   // Issue #200: an admin clears "Needs Jaden's review" once the opening written for an "Other" struggle is checked.
@@ -82,7 +86,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     setBusy(true); setMessage(null);
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/goals-review`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-      const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string };
+      const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string; ghlMessage?: string; ghlFailed?: boolean };
       if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "success", text: "Marked as reviewed.", at: "goalsReview" }); }
       else setMessage({ tone: "error", text: data.error || "The review could not be saved. Try again.", at: "goalsReview" });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "goalsReview" }); }
@@ -338,10 +342,12 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
               <div className="fxp-stack">
                 <p className="muted">{review.priceOverride ? "The closer entered a custom amount or a Custom plan." : "The amounts or the due date are not the default."} The letter, the account and the set-password link go out only after approval.</p>
                 {reviewer && <>
+                  {/* Issue #506: a Custom plan (a dated schedule) is approved by the funds approver only; a funds reviewer sees it and may decline it. */}
+                  {review.split.schedule.length > 0 && !review.approver && <Alert tone="info" title="Funds approver only">Only the funds approver can approve a Custom plan.</Alert>}
                   <FormField label="Reason (for a decline)"><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
                   <ActionStack notice={notice("split")}>
                     <ButtonGroup label="Split approval">
-                      <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "approve_split" }, "Split approved. The letter and the set-password link are on their way.", "split")}>Approve split</ButtonGroupItem>
+                      {(review.split.schedule.length === 0 || review.approver) && <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "approve_split" }, "Split approved. The letter and the set-password link are on their way.", "split")}>Approve split</ButtonGroupItem>}
                       <ButtonGroupItem disabled={busy || !reason.trim()} onClick={() => void act({ action: "decline_split", reason }, "Split declined. The registration is on hold.", "split")}>Decline</ButtonGroupItem>
                     </ButtonGroup>
                   </ActionStack>
@@ -507,6 +513,31 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {notice("invoice")}
           </div>
         </Card>
+        {/* Issue #506: a payment's GHL write that failed for good, or that needs a person because GHL's total changed (funds reviewers). The card stays while a Retry or
+            Mark resolved result is shown (under the buttons), so the result does not disappear with the last row; a reload clears it. */}
+        {reviewer && (review.ghlFailed.length > 0 || message?.at === "ghl") && (
+          <Card>
+            <h2>GHL not updated</h2>
+            {review.ghlFailed.length > 0
+              ? <p className="muted">These payments are recorded in the portal, but GHL may not have them. Retry reads GHL first: if it holds the total worked out before, nothing is added; if it still holds the total read before the first update, the amount is added once; if anything else changed it (a manual edit or another payment, an automated one too), nothing is written and you set it by hand. Mark resolved by hand once GHL is right. Newer updates for this player wait and go out in order once the earlier one is done or resolved; GHL also needs this payment's note and amount as its last payment before an update counts as already applied.</p>
+              : <p className="muted">Nothing left to do here.</p>}
+            {review.ghlFailed.map(item => (
+              <div key={item.depositId} className="plan-review__payment">
+                <p><strong>{item.amount} paid on {item.paidOn}</strong> · <StatusBadge tone={item.state === "waiting" ? "info" : "warning"}>{item.state === "needs_manual" ? "Set by hand" : item.state === "waiting" ? "Waiting for the earlier GHL update" : "Failed"}</StatusBadge></p>
+                <p className="muted">{item.message}</p>
+                {item.state !== "waiting" && (
+                  <ButtonGroup label="GHL update actions">
+                    {item.state === "failed" && <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "retry_ghl_write", depositId: item.depositId }, "GHL update retried.", "ghl", item.depositId)}>Retry GHL update</ButtonGroupItem>}
+                    <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm(RESOLVE_GHL_CONFIRM)) void act({ action: "resolve_ghl_write", depositId: item.depositId, confirmed: true }, "Marked as set by hand in GHL.", "ghl", item.depositId); }}>Mark resolved by hand</ButtonGroupItem>
+                  </ButtonGroup>
+                )}
+                {notice("ghl", item.depositId)}
+              </div>
+            ))}
+            {/* A result whose row has left the list (written or resolved) stays here, under the card's rows, until reload. */}
+            {message?.at === "ghl" && !review.ghlFailed.some(item => item.depositId === message.row) && notice("ghl", message.row)}
+          </Card>
+        )}
         {/* Issue #344: this plan's payment tasks (funds reviewers): short and over payments and convert tasks, with their actions. */}
         {reviewer && review.tasks.length > 0 && (
           <Card>
@@ -554,7 +585,8 @@ function EmailAlerts({ alerts }: { alerts: readonly EmailAlertItem[] }) {
     </div>
   );
 }
-const eventLabel = (kind: string) => { const text = kind.replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
+/** Issue #506: the GHL write events read "GHL payment queued", not "Ghl …". */
+const eventLabel = (kind: string) => { const text = kind.replaceAll("_", " "); return (text.charAt(0).toUpperCase() + text.slice(1)).replace(/^Ghl\b/, "GHL"); };
 /** Issue #344 (PR B): an event's one readable line, when it has one (an automatic Airwallex payment: "USD 2,720.00 received, converted to €2,494.00, ..."). */
 const eventSummary = (event: PlanEvent) => typeof event.detail?.summary === "string" ? event.detail.summary : null;
 

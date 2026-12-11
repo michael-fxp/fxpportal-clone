@@ -154,6 +154,8 @@ export function PriceFields({ setup, errors, onChange, book = [], approvalNote =
             </div>
           ))}
           {err("instalments") && <p className="field-error" role="alert">{err("instalments")}</p>}
+          {/* Issue #506: at most MAX_INSTALMENTS (4) in a Custom plan; the server refuses more. */}
+          {instalments.length >= MAX_INSTALMENTS && <p className="muted">A Custom plan has at most {MAX_INSTALMENTS} instalments.</p>}
           {instalments.length < MAX_INSTALMENTS && <div><Button type="button" variant="secondary" icon="plus" onClick={() => setInstalments([...instalments, { amount: "", dueOn: "" }])}>Add instalment</Button></div>}
         </fieldset>
       )}

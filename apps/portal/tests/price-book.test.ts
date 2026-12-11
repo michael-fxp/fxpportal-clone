@@ -207,6 +207,9 @@ test("a 3-instalment Custom plan, approved, paid end to end: each instalment has
     let row = await w.plan(id);
     assert.equal(row?.activated_at, null, "blocked until approved"); assert.equal(row?.bt_price_minor, 250000); assert.equal(row?.standard_price_minor, 219900);
     assert.equal(row?.next_seq, 2); assert.equal(row?.next_due_minor, 80000); assert.equal(row?.split_due_date, "2026-12-20");
+    // Issue #506: a Custom plan is approved by the funds approver only; Lore (a funds reviewer) is refused until she has the approver flag.
+    assert.equal((await w.act(id, { action: "approve_split" })).status, 403);
+    await w.database.prepare("UPDATE account SET is_funds_approver = 1 WHERE id = 'lore'").run();
     assert.equal((await w.act(id, { action: "approve_split" })).status, 200);
     assert.match(w.sent.find(mail => mail.subject === playerLetterSubject("Test"))!.text, /Payment plan: €800.00 by 25\/11\/2026, €800.00 by 20\/12\/2026 and €900.00 by 20\/01\/2027/);
 

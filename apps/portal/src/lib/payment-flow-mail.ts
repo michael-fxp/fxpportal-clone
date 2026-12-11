@@ -295,6 +295,19 @@ export function reviewerAlertMail(input: { to: string; kind: "proof" | "split" |
   return { to: input.to, subject, ...renderEmail({ preheader: lead, logoUrl: emailLogoUrl(input.reviewUrl), headline: subject, staff: true, blocks: [emailParagraph(lead), emailButton(input.reviewUrl, label), emailNote(note)] }) };
 }
 
+/** Issue #506: the subject of the email to the funds approvers for an unmatched Airwallex deposit. */
+export const UNMATCHED_DEPOSIT_SUBJECT = "Unmatched Airwallex deposit to check";
+/**
+ * Issue #506 (build-note decision 2): one email per unmatched Airwallex deposit to each funds approver. It holds the amount, the date and the reference only (no payer name,
+ * no account details), and links to the Payment tasks page where the deposit is matched by hand.
+ */
+export function unmatchedDepositMail(input: { to: string; amount: string; date: string; reference: string; tasksUrl: string }): Mail {
+  const reference = bodyLine(input.reference).slice(0, 140) || "No reference";
+  const lead = "A deposit reached the Airwallex account but matches no player with a payment due, or several. It is waiting as a Payment task.";
+  return { to: input.to, subject: UNMATCHED_DEPOSIT_SUBJECT, ...renderEmail({ preheader: lead, logoUrl: emailLogoUrl(input.tasksUrl), headline: UNMATCHED_DEPOSIT_SUBJECT, staff: true,
+    blocks: [emailParagraph(lead), emailRows([["Amount", input.amount], ["Date", input.date], ["Reference", reference, true]]), emailButton(input.tasksUrl, "Open Payment tasks")] }) };
+}
+
 /*
  * Card mails to the player (plan 2; issue #180: no card on request, a funds reviewer may issue a card link). These are card screens under the wording rule: they may name card, never
  * "extra" or "5% more". The price is the card price of the link: a staff-issued link's own price, or the standard price of an older request. Never how it was worked out.

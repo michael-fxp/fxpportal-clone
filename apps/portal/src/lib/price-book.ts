@@ -74,8 +74,11 @@ export const rowsFor = (rows: readonly PriceRow[], program?: string) => rows.fil
 /** The programs the list offers, in the PRICE_PROGRAMS order. */
 export const programsIn = (rows: readonly PriceRow[]) => PRICE_PROGRAMS.filter(program => rows.some(row => !row.archived && row.program === program.value));
 
-/** Up to this many instalments in a Custom plan. */
-export const MAX_INSTALMENTS = 12;
+/**
+ * Up to this many instalments in a Custom plan (issue #506, epic #500 decision 4: was 12). It applies to new saves only (the closer form and a plan change); a stored plan
+ * with more instalments stays valid and is paid as saved.
+ */
+export const MAX_INSTALMENTS = 4;
 /** One instalment of a Custom plan as the closer types it. */
 export type InstalmentAnswer = { amount: string; dueOn: string };
 export const parseInstalments = (text: string): InstalmentAnswer[] => {
