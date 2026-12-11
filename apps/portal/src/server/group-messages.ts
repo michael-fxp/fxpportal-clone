@@ -10,7 +10,7 @@ import { ACCOUNT_ID, STAFF_INBOX, dmConversation, groupConversation, isConversat
 import type { Delivery, Envelope } from "@fxp/portal-chat/protocol";
 import { signTicket } from "@fxp/portal-chat/signing";
 import type { Publisher } from "./chat";
-import { PLAYER_GROUP_UNREAD_SQL, audienceSql, inbox, staffUnread, threadPlayer } from "./messages";
+import { PLAYER_GROUP_UNREAD_SQL, audienceSql, inbox, playerUnread, staffUnread, threadPlayer } from "./messages";
 import { requireSameOrigin } from "./security";
 
 /**
@@ -478,6 +478,18 @@ export async function staffConversationsRoute(request: Request, deps: RouteDeps,
   if (viewer instanceof Response) return viewer;
   return guarded("messages_conversations_failed", "The conversations could not be loaded. Try again.", async () =>
     answer({ conversations: await staffConversations(deps.database, viewer, { archived: new URL(request.url).searchParams.get("archived") === "1" }), unread: await staffUnread(deps.database, { groups: true }) }));
+}
+
+/**
+ * Issue #533: GET /api/chat/unread: the signed-in account's Messages badge count, `{ unread }` (the team's for staff, the player's own for a player; group chats included).
+ * The light read behind a live "changed" event or a read, in place of a server refresh of the whole page. messages_v2 only.
+ */
+export async function unreadRoute(request: Request, deps: RouteDeps, user: Viewer | null | undefined) {
+  const viewer = groupViewer(user);
+  if (!viewer) return denied(user);
+  if (!deps.enabled) return OFF();
+  return guarded("messages_unread_failed", "The unread count could not be loaded. Try again.", async () =>
+    answer({ unread: viewer.side === "staff" ? await staffUnread(deps.database, { groups: true }) : await playerUnread(deps.database, viewer.id, { groups: true }) }));
 }
 
 /** GET and POST /api/messages/groups: POST `{ name, accountIds? | audience? }` creates a group (admins with messages.groups). GET lists the active groups (staff). */

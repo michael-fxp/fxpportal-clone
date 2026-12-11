@@ -37,7 +37,9 @@ const MACHINE = [/^players\/sync\/cron\//, /^payment-flow\/cron\//, /^webhooks\/
 /** The routes a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role) their own guardian (plan 0073, tested in player-guardian-api), their own video (plan 0076, tested in player-video-api) and their own CV (plan 0075, tested in player-cv-api) and their own terms and payment screen (plan 0108, tested in payment-flow-api) and their own Steps 1 to 5 tasks (plan 0108, tested in payment-flow-review-fixes) and their own contacts card's WhatsApp tap log (issue #181, tested in player-contacts) and their own stored Acceptance Letter (issue #225) and their own extra clips for a club feedback card (issue #230, tested in market) and their own opportunity requests (issue #231, tested in opportunity-requests) and their own message thread with the FXP team (issue #266, tested in messages) and their own privacy data export and deletion request (issue #279) and their own settle date (issue #297, tested in shortlist), their own check-in (issue #265, tested in checkins). */
 const OWN_ACCOUNT = [/^player\/check-in\//, /^player\/letter\//, /^player\/market\//, /^player\/opportunities\//, /^sign-in-sessions\//, /^player\/payment\//, /^player\/guardian\//, /^player\/video/, /^player\/cv\//, /^player\/tasks\//, /^player\/invoice-details\//, /^player\/contacts\//, /^player\/invoices\//, /^player\/membership\//, /^player\/messages\//, /^player\/privacy\//, /^player\/window\//, /^player\/settle-date\//, /^notifications\//,
   // Issue #375: the live-messages socket ticket is for players and staff alike; a player gets only their own rooms (their thread, their groups, their inbox): tested in group-messages.
-  /^chat\/socket\//];
+  /^chat\/socket\//,
+  // Issue #533: the live badge's count is the signed-in account's own (a player's unread messages only): tested in inbox-live-533.
+  /^chat\/unread\//];
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, run: () => Promise<T>) {

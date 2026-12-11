@@ -1,7 +1,6 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Button, Icon, MemberPicker, Modal, SearchField, ThreadList, TwoPaneLayout } from "@fxp/design-system";
 import type { ThreadListItem } from "@fxp/design-system";
@@ -10,7 +9,9 @@ import { directConversation } from "@/lib/inbox-rows";
 import { STAFF_MESSAGES_HREF, messageTime, staffThreadHref } from "@/lib/messages";
 import type { ConversationRow } from "@/server/group-messages";
 import type { InboxRow } from "@/server/messages";
-import { useChatSocket } from "./chat-socket";
+import type { InboxHub } from "@/lib/inbox-live";
+import { useInboxEvents } from "./inbox-live";
+import { NavLink } from "./nav-link";
 import { NewGroupModal, useCandidates } from "./group-messages";
 import { usePoll, useZone } from "./messages";
 
@@ -18,7 +19,8 @@ import { usePoll, useZone } from "./messages";
  * Issue #419: the team's Messages page as two panes in the portal shell. The list (search, New message, New group for admins with messages.groups, the Announcements row and
  * the conversations with an unread count each) sits beside the open conversation: /messages (nothing open), /messages/<player>, /messages/groups/<group> and
  * /messages/announcements. From 1024 px the list takes one third; below, one pane at a time with a back link. The list reloads every 30 s (#266); with messages_v2 on it
- * also reloads on a live "changed" or "unread" event (#375) and lists groups, and ?archived=1 lists the archived groups.
+ * also reloads on a live "changed" or "unread" event (#375; #533: from the page's shared inbox socket, with no page refresh) and lists groups, and ?archived=1 lists the archived
+ * groups. Its links do not prefetch (#533).
  */
 export const ANNOUNCEMENTS_HREF = `${STAFF_MESSAGES_HREF}/announcements`;
 type Latest = { body: string; createdAt: string } | null;
@@ -37,13 +39,21 @@ export function StaffMessagesShell({ initial, archivedInitial, live, canManage, 
   const [rows, setRows] = useState(archived ? archivedInitial : initial), [query, setQuery] = useState(""), [dialog, setDialog] = useState<null | "message" | "group">(null);
   // A server refresh (after a read, a new announcement) or moving between /messages and ?archived=1: take the server's rows at once.
   useEffect(() => setRows(archived ? archivedInitial : initial), [archived, archivedInitial, initial]);
+  const hub = useRef<InboxHub | null>(null);
   const load = useCallback(async () => {
     const response = await fetch(live ? `/api/messages/conversations${archived ? "?archived=1" : ""}` : "/api/messages", { cache: "no-store" }).catch(() => null);
     if (!response?.ok) return;
-    const body = await response.json() as { conversations?: ConversationRow[]; threads?: InboxRow[] };
+    const body = await response.json() as { conversations?: ConversationRow[]; threads?: InboxRow[]; unread?: number };
     setRows(live ? body.conversations ?? [] : (body.threads ?? []).map(directConversation));
+    // Issue #533: the answer carries the team's unread count, so the badge follows it without a request of its own.
+    if (typeof body.unread === "number") hub.current?.setUnread(body.unread);
   }, [live, archived]);
-  useChatSocket(live ? "inbox" : null, event => { if (event.type === "unread" || event.type === "changed") void load(); });
+  // Issue #375, #533: the page's shared inbox socket. An event reloads this list only (one JSON request), never the whole page; for "changed" this list's answer is the count.
+  hub.current = useInboxEvents(live, event => {
+    if (event.type !== "unread" && event.type !== "changed") return;
+    void load();
+    return event.type === "changed";
+  });
   usePoll(load);
 
   const items = useMemo(() => {
@@ -79,22 +89,22 @@ export function StaffMessagesShell({ initial, archivedInitial, live, canManage, 
     </>
   );
   const listFooter = live ? (
-    <Link href={archived ? STAFF_MESSAGES_HREF : `${STAFF_MESSAGES_HREF}?archived=1`} className="staff-inbox__filter">
+    <NavLink href={archived ? STAFF_MESSAGES_HREF : `${STAFF_MESSAGES_HREF}?archived=1`} className="staff-inbox__filter">
       <Icon name={archived ? "arrow-left" : "archive"} size={16} />{archived ? "Active conversations" : "Archived groups"}
-    </Link>
+    </NavLink>
   ) : undefined;
   const list = (
     <>
       {archived && <p className="staff-inbox__hint">Archived groups are read only.</p>}
       <ThreadList items={shown} label={archived ? "Archived groups" : "Conversations"}
         empty={text ? `No conversation matches “${query.trim()}”.` : archived ? "No archived groups." : "No conversations yet. Start one with New message."}
-        link={(item, content, props) => <Link href={item.href} {...props}>{content}</Link>} />
+        link={(item, content, props) => <NavLink href={item.href} {...props}>{content}</NavLink>} />
     </>
   );
   return (
     <>
       <TwoPaneLayout list={list} listHeader={listHeader} listFooter={listFooter} active={active} listLabel="Conversations" mainLabel="Conversation"
-        back={<Link href={listHref}><Icon name="arrow-left" size={16} />{archived ? "Archived groups" : "All conversations"}</Link>}>
+        back={<NavLink href={listHref}><Icon name="arrow-left" size={16} />{archived ? "Archived groups" : "All conversations"}</NavLink>}>
         {children}
       </TwoPaneLayout>
       {dialog === "message" && <NewMessageModal onClose={() => setDialog(null)} />}

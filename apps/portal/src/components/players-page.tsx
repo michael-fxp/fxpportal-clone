@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
 import { ActionMenu, Alert, Button, buttonClass, Card, ColumnPicker, Dropdown, Icon, IconButton, ConfirmModal, IssuesChip, PositionChips, ReasonModal, RecordDataTable, SegmentedControl, SelectableCardList, TablePagination, Tabs, ToneChip, Tooltip, useToast } from "@fxp/design-system";
@@ -23,6 +22,7 @@ import { PlayerPartnersEditor } from "./player-partners-editor";
 import { PlayerViewsMenu } from "./player-views";
 import { CopyButton, ExportButton } from "./player-bulk-actions";
 import { ManagerPicker, useManagers } from "./player-manager-picker";
+import { NavLink } from "./nav-link";
 
 const DONE: Record<WorkflowAction, string> = { activate: "was activated", complete: "was marked complete", pause: "was paused", unpause: "was unpaused", renew: "was renewed" };
 const CONFIRM: Record<Exclude<WorkflowAction, "pause">, { title: string; confirm: string; text: (name: string) => string }> = {
@@ -97,7 +97,7 @@ const VIDEO_TONE: Record<Exclude<VideoState, "None">, ChipTone> = { OK: "success
 
 /** The name links to the detail page in the same tab (plan 0068); a paused player (on any tab, issue #153) shows the pause reason on hover. The club sits under the name. */
 function NameCell({ row }: { row: Player }) {
-  const link = <Link className="player-name-link" href={playerHref(row)}>{row.name}</Link>;
+  const link = <NavLink className="player-name-link" href={playerHref(row)}>{row.name}</NavLink>;
   const name = row.status === "paused" ? <Tooltip content={row.pauseReason ? `Paused: ${row.pauseReason}` : "No pause reason recorded"}>{link}</Tooltip> : link;
   return row.club ? <span className="players-name">{name}<small className="muted">{row.club}</small></span> : name;
 }
@@ -127,7 +127,7 @@ const videoCell = (row: Player) => !row.video ? dash : row.video === "None" ? <s
 /** The Issues popover's items: critical first, each flagged (issue #356). */
 export const issueItems = (issues: PlayerIssues | undefined): IssueItem[] => issues ? [...issues.critical.map(item => ({ ...item, critical: true })), ...issues.issues] : [];
 /** Issue #356: a dash for none, an amber count for data gaps, a red "N critical"; a click or Enter opens the list of fixes. A failed lookup (no issues) shows the dash. */
-const issuesCell = (row: Player) => <IssuesChip items={issueItems(row.issues)} name={row.name} renderLink={(item, children) => <Link href={item.href}>{children}</Link>} />;
+const issuesCell = (row: Player) => <IssuesChip items={issueItems(row.issues)} name={row.name} renderLink={(item, children) => <NavLink href={item.href}>{children}</NavLink>} />;
 /** Issue #356: the manager's name, or a muted None; a registration has none until approval (the dash). */
 const managerCell = (row: Player) => row.registration ? dash : row.manager ? <span className="players-manager">{row.manager.name}</span> : <span className="muted">None</span>;
 
@@ -344,16 +344,16 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
         </div>
         <div className="players-head__tools">
           {/* Plan 0083: the manual import, the seed and import by email. Players is admin-only, so the links are too. At 700px and under they are in the More menu. */}
-          <Link className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/field-check"><Icon name="warning-circle" size={14} />Field check</Link>
-          <Link className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</Link>
+          <NavLink className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/field-check"><Icon name="warning-circle" size={14} />Field check</NavLink>
+          <NavLink className={buttonClass({ variant: "secondary", size: "small", className: "players-head__wide" })} href="/players/import"><Icon name="download" size={14} />Import from GHL</NavLink>
           {/* Issue #153 PR C: the whole filtered set, every page; shown on mobile too. */}
           <ExportButton label="Export" body={wholeSet} />
-          <Link className={buttonClass({ size: "small" })} href="/onboarding"><Icon name="user-plus" size={14} />New player</Link>
+          <NavLink className={buttonClass({ size: "small" })} href="/onboarding"><Icon name="user-plus" size={14} />New player</NavLink>
           <span className="players-head__narrow"><ActionMenu label="More player actions" items={more} /></span>
         </div>
       </header>
       {/* Plan 0083: Players are read from D1, so nothing is listed until the one-time seed has been applied. */}
-      {data.seeded === false && <Alert tone="warning" title="Not seeded yet">Players show here after the one-time Lark seed. <Link href="/players/import">Run the seed</Link>.</Alert>}
+      {data.seeded === false && <Alert tone="warning" title="Not seeded yet">Players show here after the one-time Lark seed. <NavLink href="/players/import">Run the seed</NavLink>.</Alert>}
       <Tabs tabs={tabs} active={query.tab} onChange={value => change({ tab: value as ViewTab })} label="Player lists" id="players-tabs" />
       <Button type="button" variant="secondary" size="small" icon="filter" className="players-filters-toggle" aria-expanded={filtersOpen} aria-controls="players-filters" onClick={() => setFiltersOpen(value => !value)}>
         Filters{count > 0 && <span className="players-filters__count" aria-label={`, ${count} in use`}>{count}</span>}

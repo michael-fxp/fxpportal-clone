@@ -1,12 +1,15 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
 import { Avatar, JourneyTracker, PlayerContactsCard, PlayerShell, PlayerTabBar, ToastProvider } from "@fxp/design-system";
 import type { JourneyStep, JourneySubStep, PlayerContact, PlayerCountry, PlayerPosition, PlayerTab, SidebarGroupData } from "@fxp/design-system";
 import { NotificationsBell } from "./notifications";
+import { useInboxUnread } from "./inbox-live";
+import { NavLink } from "./nav-link";
+import { withMessagesBadge } from "@/lib/inbox-live";
+import { PLAYER_MESSAGES } from "@/lib/player-stage";
 import { FOCUS_STEP_KEY, PLAYER_HOME, SidebarStepsContext, focusHeading, sidebarStepTarget } from "./player-sidebar-steps";
 import { stepFromQuery } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
@@ -138,7 +141,10 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
   const liveHome = live && pathname === PLAYER_HOME && !params.get("step") && !params.get("tab");
   const hero = pathname !== PLAYER_PROFILE && pathname !== PLAYER_MARKET && !payment && selected !== "onboarding" && !readinessHome && !liveHome;
   // One tab (Home, the rest locked) is no island: the logo goes Home, and the page keeps no room for it.
-  const tabs = playerTabs(groups, pathname);
+  // Issue #533: the Messages tab's badge follows the page's shared inbox socket, with no server refresh.
+  const serverUnread = groups.flatMap(group => group.items).find(item => item.href === PLAYER_MESSAGES)?.badge;
+  const unread = useInboxUnread(typeof serverUnread === "number" ? serverUnread : 0);
+  const tabs = playerTabs(withMessagesBadge(groups, PLAYER_MESSAGES, unread), pathname);
   const contactRows = playerContactRows(contacts), contactsMessage = playerContactsMessage(contacts);
   // Issue #368: what the page on screen publishes into the tracker (the payment wizard's step, the CV form's sections, the footage total).
   const [published, setPublished] = useState<TrackerLive>({});
@@ -155,11 +161,11 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
   const contactsCard = showsContacts(contactRows.length > 0 || !!contactsMessage, liveFrame, pathname) ? <PlayerContactsCard contacts={contactRows} message={contactsMessage} /> : null;
   return (
     <ToastProvider>
-      <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} brand={logo => <Link href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</Link>}
+      <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} brand={logo => <NavLink href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</NavLink>}
         actions={notifications ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined}
         tracker={trackerView && <JourneyTracker steps={trackerView.steps} subSteps={trackerView.subSteps} label="Your journey" />}
         contacts={contactsCard} live={liveFrame} lean={leanFrame}
-        tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <Link href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</Link>} />}>
+        tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <NavLink href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</NavLink>} />}>
         <JourneyLiveContext.Provider value={publish}><SidebarStepsContext.Provider value={steps}><FootageDraftOwner.Provider value={email}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider></JourneyLiveContext.Provider>
       </PlayerShell>
     </ToastProvider>

@@ -33,7 +33,7 @@ import { playerIsLive } from "@/server/player-stage";
 import { canUseInbox } from "@/lib/messages";
 import { playerUnread, staffUnread } from "@/server/messages";
 import { messagesV2Enabled } from "@/server/chat";
-import { ChatBadgeListener } from "@/components/group-messages";
+import { InboxLiveProvider } from "@/components/inbox-live";
 import { can } from "@/lib/permissions";
 import { appEnvironment } from "@/server/environment";
 import { readGhlSync } from "@/server/ghl-sync";
@@ -73,7 +73,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const live = !locked && can(user, "player.self") ? await playerIsLive(await db(), user.id, steps) : false;
   // Issue #266: the Messages badge. A player's unread messages and announcements; for admins and staff, the team's unread threads. A failed count shows no badge.
   const unread = (read: () => Promise<number>) => read().catch(() => { console.error(JSON.stringify({ event: "messages_unread_failed" })); return 0; });
-  // Issue #375: with messages_v2 on, the counts include group chats and a live listener refreshes the badge.
+  // Issue #375: with messages_v2 on, the counts include group chats. Issue #533: one shared inbox socket per page (InboxLiveProvider around the shell) moves the badge and the
+  // staff list from its events, with no server refresh.
   const liveMessages = !locked && (canUseInbox(user) || can(user, "player.self")) ? await messagesV2Enabled(await db()) : false;
   const unreadMessages = !locked && canUseInbox(user) ? await unread(async () => staffUnread(await db(), { groups: liveMessages })) : undefined;
   const playerMessages = !locked && can(user, "player.self") ? { unread: await unread(async () => playerUnread(await db(), user.id, { groups: liveMessages })) } : undefined;
@@ -86,7 +87,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Issue #272: the portal preview (`?preview=<area>`), built only from this unpaid Home's own values and the fictional sample module: no other read.
   const previews = home && screen && deps ? portalPreviewBodies(portalPreviews(home, screen, PREVIEW_PAY_HREF, { zone: deps.zone, nowMs: Date.now() })) : undefined;
   const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} name={user.name} />} payment={payment} previews={previews} /> : payment
-    : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : liveMessages ? <><ChatBadgeListener />{children}</> : children;
+    : invoice ? <PlayerPaymentStep><InvoiceDetailsScreen prefill={invoice} invoicing={invoicing} /></PlayerPaymentStep> : children;
   // Issue #363: a One Window member's Two Window upgrade offer, for 3 days from the delivery of the final video: a banner with a countdown, and a pop-up once (never while a gate
   // holds the pages: `locked`). A failure shows nothing.
   const upgrade = !locked && can(user, "player.self") ? await upgradePrompt(await db(), user.id, Date.now()) : null;
@@ -98,9 +99,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     const contacts = await ownContacts(await db(), user).catch(() => { console.error(JSON.stringify({ event: "player_contacts_failed" })); return null; });
     // Issue #368: the one journey tracker, at the top of every player screen: the payment's parts while a gate holds the pages, else the player's own statuses.
     const tracker = frameJourney(screen ? "wizard" : invoice ? "invoice" : null, journey, live);
-    return <PlayerPortalShell tracker={tracker} name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{page}</PlayerPortalShell>;
+    return <InboxLiveProvider live={liveMessages} unread={playerMessages?.unread ?? 0}><PlayerPortalShell tracker={tracker} name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{page}</PlayerPortalShell></InboxLiveProvider>;
   }
   // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL. A failed read shows no tag (it counts as off).
   const ghlSync = (await appEnvironment()) === "staging" ? await (async () => (await readGhlSync(await db(), Date.now())).state)().catch(() => ({ on: false as const })) : undefined;
-  return <PortalShell ghlSyncUntil={ghlSync?.on ? ghlSync.until : undefined} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell>;
+  return <InboxLiveProvider live={liveMessages} unread={unreadMessages ?? 0}><PortalShell ghlSyncUntil={ghlSync?.on ? ghlSync.until : undefined} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell></InboxLiveProvider>;
 }
