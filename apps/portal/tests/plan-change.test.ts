@@ -3,7 +3,7 @@ import test from "node:test";
 import { PROGRAM_LOCKED_ERROR, TWO_ONLY_ERROR, validatePlanChange } from "../src/lib/payment-plan";
 import type { PriceRow } from "../src/lib/price-book";
 import { updatedLetterMail, updatedPaymentText } from "../src/lib/payment-flow-mail";
-import { PLAN_CHANGE_CLOSED, PLAN_CHANGE_CUSTOM, PLAN_CHANGE_NOT_OWNER, PLAN_CHANGE_SAME, PLAN_CHANGE_STALE, adjustAmountDue, changePlan, planVersions, updatedLetterMails } from "../src/server/plan-change";
+import { PLAN_CHANGE_CLOSED, PLAN_CHANGE_CUSTOM, PLAN_CHANGE_NOT_OWNER, PLAN_CHANGE_SAME, PLAN_CHANGE_STALE, adjustAmountDue, changePlan, decidePlanChangeApproval, planVersions, updatedLetterMails } from "../src/server/plan-change";
 import { planAction, refusePlayerUpgrade } from "../src/server/payment-flow";
 import { PLAYER_PLAN_CHANGE_REFUSED } from "../src/server/plan-change-request";
 import type { FlowDeps } from "../src/server/payment-flow";
@@ -87,7 +87,9 @@ async function world(state: SeedState = "awaiting_payment", options: { letterSen
   await run(database, seedSettingsSql(at));
   await run(database, seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-25", closerEmail: "kaz@example.test" }));
   await database.batch([
-    database.prepare("UPDATE payment_plans SET price_row_id = 'pr-up-one', price_list_name = 'Up', bt_price_minor = 160000, standard_price_minor = 160000, saving_minor = 0 WHERE submission_id = ?").bind(id),
+    // A split seed keeps a split of the row's price (issue #506 starts from a Split plan).
+    database.prepare(`UPDATE payment_plans SET price_row_id = 'pr-up-one', price_list_name = 'Up', bt_price_minor = 160000, standard_price_minor = 160000, saving_minor = 0,
+      split_first_minor = CASE WHEN payment_option = 'split' THEN 90000 ELSE split_first_minor END, split_second_minor = CASE WHEN payment_option = 'split' THEN 70000 ELSE split_second_minor END WHERE submission_id = ?`).bind(id),
     database.prepare(`INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version,
       one_window_minor, two_window_minor, created_at, updated_at) VALUES (?, 'undecided', 0, '2027-01', 'Semi pro', 'mens_minutes', 12, 'Low pro', 'full_season', 'full', 160000, 250000, ?, ?)`).bind(id, at, at),
     // The first letter went: its step is complete and its PDF is stored (version 1 keeps it).
@@ -314,5 +316,32 @@ test("QA of PR #342: a change sent from a page opened before a newer version is 
     assert.equal((await w.change("lore", { planVersion: "2", priceRowId: "pr-up-two", paymentOption: "split" })).status, 400, "not a whole number");
     const current = await w.change("lore", { planVersion: 2, priceRowId: "pr-up-two", paymentOption: "split" });
     assert.equal(current.status, 200); assert.equal(current.body.version, 3);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("issue #506: a funds reviewer who is not the approver changes a Split plan to Custom: nothing is saved as approved, it waits for the funds approver; 5 instalments are refused", async () => {
+  const w = await world("awaiting_payment_split");
+  try {
+    await w.sql("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('rev','Rev Reviewer','rev@example.test','admin','active',1,1)");
+    const post = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", body: JSON.stringify(body), headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" } });
+    const rev = { id: "rev", role: "admin", status: "active" }, lore = { id: "lore", role: "admin", status: "active" };
+    const custom = (count: number) => ({ priceRowId: "pr-up-one", paymentOption: "custom", instalments: JSON.stringify(Array.from({ length: count }, (_, index) => ({ amount: "400", dueOn: `2027-0${index + 1}-10` }))) });
+    const before = await w.plan();
+    const five = await quietly(() => changePlan(post(`/api/approvals/${w.id}/plan-change`, custom(5)), w.flow, rev, w.id));
+    assert.equal(five.status, 400, "the cap applies to a plan change");
+    assert.equal(((await five.json()) as { fields: Record<string, string> }).fields.instalments, "Enter 2 to 4 instalments, each with an amount and a due date.");
+    const asked = await quietly(() => changePlan(post(`/api/approvals/${w.id}/plan-change`, custom(3)), w.flow, rev, w.id));
+    assert.equal(asked.status, 200);
+    assert.equal(((await asked.json()) as { pending?: boolean }).pending, true, "sent to the funds approver");
+    let row = await w.plan();
+    assert.equal(row?.schedule_json, before?.schedule_json, "the plan is unchanged until approved"); assert.equal(row?.split_approved_at, before?.split_approved_at);
+    assert.equal((await w.versions()).length, 0, "no new version");
+    const approval = await w.database.prepare("SELECT id FROM plan_change_approvals WHERE submission_id = ? AND status = 'open'").bind(w.id).first<{ id: string }>();
+    assert.ok(approval);
+    assert.equal((await quietly(() => decidePlanChangeApproval(post(`/api/approvals/${w.id}/plan-change/approval`, { approvalId: approval.id, decision: "approve" }), w.flow, rev, w.id))).status, 403, "a reviewer cannot approve it");
+    const approved = await quietly(() => decidePlanChangeApproval(post(`/api/approvals/${w.id}/plan-change/approval`, { approvalId: approval.id, decision: "approve" }), w.flow, lore, w.id));
+    assert.equal(approved.status, 200);
+    row = await w.plan();
+    assert.equal(JSON.parse(String(row?.schedule_json)).length, 3); assert.equal(row?.split_approved_by, "lore", "approved by the funds approver");
   } finally { await w.proxy.dispose(); }
 });

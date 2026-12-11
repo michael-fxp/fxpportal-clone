@@ -12,7 +12,7 @@ import { offerTargets } from "./event-mails";
 import { lockWithFixedPrices } from "./fixed-prices";
 import { sendOnce } from "./mail-once";
 import type { MailGuard } from "./mail-once";
-import { APPROVER_ONLY, agreedFirstDue, dueOf, effectiveTolerance, fullToSplitChange, letterSender, loadPlan, nameOf, planReview, readTolerance, scheduleOf, sendLogged, signedEuro, versionLetter } from "./payment-flow";
+import { APPROVER_ONLY, agreedFirstDue, isFundsApprover, dueOf, effectiveTolerance, fullToSplitChange, letterSender, loadPlan, nameOf, planReview, readTolerance, scheduleOf, sendLogged, signedEuro, versionLetter } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { bookFor } from "./price-book";
 import { canWithSettings } from "./permissions";
@@ -178,8 +178,9 @@ export async function changePlan(request: Request, deps: FlowDeps, user: Staff |
     if (sameValues(before, after) && latest && latest.version > 1 && !latest.letter_key) return await retryLetter(deps, user, id, latest.version, nowMs);
     if (change.custom && !(await canWithSettings(database, user, "funds.review"))) return json({ error: PLAN_CHANGE_CUSTOM, fields: { priceRowId: PLAN_CHANGE_CUSTOM } }, 403);
     if (sameValues(before, after)) return json({ error: PLAN_CHANGE_SAME }, 400);
-    // Issue #363 (R2 §5.2): paying in full to a split, before any payment, waits for the funds approver (who sees the old and the new total). The approver's own change applies now.
-    if (before.paymentOption === "full" && after.paymentOption === "split" && !(await canWithSettings(database, user, "funds.approve")))
+    // Issue #363 (R2 §5.2): paying in full to a split, before any payment, waits for the funds approver (who sees the old and the new total). Issue #506 (decision 4): so does any
+    // change that makes or edits a Custom plan (a dated schedule), whoever asks. The approver's own change applies now.
+    if (((before.paymentOption === "full" && after.paymentOption === "split") || !!change.schedule) && !(await canWithSettings(database, user, "funds.approve")))
       return await askApproval(deps, user, plan, { change, windows, before, after, fromVersion: latest?.version ?? 1 }, nowMs);
     const saved = await applyChange(deps, plan, { change, windows, before, after, latestVersion: latest?.version ?? 1 }, { actor: user.id, by: can(user, "registrations.all") ? "admin" : "closer" }, nowMs);
     if (!saved.done) return json({ error: PLAN_CHANGE_STALE }, 409);
@@ -209,6 +210,9 @@ async function applyChange(deps: FlowDeps, plan: PlanRow, proposed: Proposed & {
   const eventId = (deps.newId ?? (() => crypto.randomUUID()))(), claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
   const detail = { version, by: who.by, from: summary(before), to: summary(after), ...(who.approval ? { approvalId: who.approval.id, requestedBy: who.approval.requestedBy } : {}) };
   const pick = change.paymentOption === "split" && !change.schedule ? 1 : 0;
+  // Issue #506: a change is approved as it is saved only when its actor may approve it: a funds reviewer for a custom price or amounts, the funds approver for a Custom plan.
+  // `changePlan` already sends a Custom plan from anyone else to the approver (`askApproval`); this keeps any other caller from saving one as approved.
+  const approvedNow = change.custom && (!change.schedule || await isFundsApprover(database, who.actor));
   const approvalOpen = who.approval ? " AND EXISTS (SELECT 1 FROM plan_change_approvals WHERE id = ? AND status = 'open')" : "";
   let done = false;
   try {
@@ -232,7 +236,7 @@ async function applyChange(deps: FlowDeps, plan: PlanRow, proposed: Proposed & {
           split_decline_reason = NULL, fx_rates_json = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`)
         .bind(change.package, windows, change.paymentOption, change.price.btMinor, change.price.standardMinor, change.price.savingMinor, change.split?.firstMinor ?? null, change.split?.secondMinor ?? null,
           change.custom ? 1 : 0, change.priceRow.id, change.priceRow.listName, change.custom ? 1 : 0, change.schedule ? JSON.stringify(change.schedule) : null, change.schedule?.[1]?.amountMinor ?? null,
-          change.custom ? at : null, change.custom ? who.actor : null, fxRates, at, id, eventId),
+          approvedNow ? at : null, approvedNow ? who.actor : null, fxRates, at, id, eventId),
       database.prepare(`UPDATE payment_plan_extras SET second_due_pick_required = ? WHERE submission_id = ? AND ${claimed}`).bind(pick, id, eventId),
       database.prepare(`UPDATE plan_pathway SET one_window_minor = ?, two_window_minor = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(change.listPrices.oneMinor, change.listPrices.twoMinor, at, id, eventId),
       // A new version, so the scheduled reminders decide again on the new amounts.
@@ -259,11 +263,13 @@ async function applyChange(deps: FlowDeps, plan: PlanRow, proposed: Proposed & {
 }
 
 export const PLAN_CHANGE_APPROVAL_OPEN = "A change to a split is already waiting for the funds approver. Wait for the decision, or ask them to decline it first.";
+/** Issue #506: whether a stored approval makes a Custom plan (its change has a dated schedule). */
+const customOf = (row: { change_json: string }) => { try { return !!(JSON.parse(row.change_json) as { change?: { schedule?: unknown } }).change?.schedule; } catch { return false; } };
 export const PLAN_CHANGE_APPROVAL_GONE = "This change is no longer waiting for a decision. Reload the page.";
 
 /** Issue #363: the open full-to-split approval of a plan, as the Change plan card shows it: the old total next to the new one, who asked and when. */
 export type PlanChangeApprovalView = { id: string; from: { program: string; payment: string; investment: string }; to: { program: string; payment: string; investment: string };
-  fromTotal: string; toTotal: string; requestedBy: string; requestedAt: string };
+  fromTotal: string; toTotal: string; requestedBy: string; requestedAt: string; /** Issue #506: the change makes or edits a Custom plan. */ custom?: boolean };
 type ApprovalRow = { id: string; submission_id: string; from_version: number; change_json: string; from_total_minor: number; to_total_minor: number; requested_by: string; requested_at: string; status: string; who?: string | null };
 
 export async function openPlanChangeApproval(database: D1Database, submissionId: string): Promise<PlanChangeApprovalView | null> {
@@ -273,7 +279,7 @@ export async function openPlanChangeApproval(database: D1Database, submissionId:
   try {
     const stored = JSON.parse(row.change_json) as Proposed;
     const from = summary(stored.before), to = summary(stored.after);
-    return { id: row.id, from: { program: from.program, payment: from.payment, investment: from.investment }, to: { program: to.program, payment: to.payment, investment: to.investment },
+    return { id: row.id, custom: customOf(row), from: { program: from.program, payment: from.payment, investment: from.investment }, to: { program: to.program, payment: to.payment, investment: to.investment },
       fromTotal: euro(row.from_total_minor), toTotal: euro(row.to_total_minor), requestedBy: row.who ?? row.requested_by, requestedAt: row.requested_at };
   } catch { log("plan_change_approval_unreadable"); return null; }
 }
@@ -287,7 +293,8 @@ async function askApproval(deps: FlowDeps, user: Staff, plan: PlanRow, proposed:
   const fromTotal = proposed.before.btPriceMinor, toTotal = proposed.after.btPriceMinor, name = nameOf(plan) || "A player";
   const { results: approvers } = await database.prepare("SELECT id FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1 AND is_funds_approver = 1").all<{ id: string }>();
   const inserted = "EXISTS (SELECT 1 FROM plan_change_approvals WHERE id = ? AND requested_at = ?)";
-  const detailText = `Full to split asked: total ${euro(fromTotal)} now, ${euro(toTotal)} after. Waiting for the funds approver.`;
+  const custom = !!proposed.change.schedule, what = custom ? "a Custom plan" : "a split";
+  const detailText = `${custom ? "Change to a Custom plan" : "Full to split"} asked: total ${euro(fromTotal)} now, ${euro(toTotal)} after. Waiting for the funds approver.`;
   try {
     await database.batch([
       database.prepare(`INSERT INTO plan_change_approvals(id, submission_id, from_version, change_json, from_total_minor, to_total_minor, requested_by, requested_at, status) VALUES (?,?,?,?,?,?,?,?,'open')
@@ -296,7 +303,7 @@ async function askApproval(deps: FlowDeps, user: Staff, plan: PlanRow, proposed:
       database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'plan_change_approval_requested',?,? WHERE ${inserted}`)
         .bind(crypto.randomUUID(), id, at, user.id, JSON.stringify({ approvalId, fromVersion: proposed.fromVersion, from: summary(proposed.before), to: summary(proposed.after), summary: detailText }), approvalId, at),
       ...approvers.map(approver => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT ?, ?, 'plan_change_approval', ?, ?, ?, ? WHERE ${inserted}`)
-        .bind(crypto.randomUUID(), approver.id, `${name}: approve a change to a split`, `Total ${euro(fromTotal)} now, ${euro(toTotal)} after the change. Approve or decline it on the registration.`, `/approvals/${id}`, at, approvalId, at)),
+        .bind(crypto.randomUUID(), approver.id, `${name}: approve a change to ${what}`, `Total ${euro(fromTotal)} now, ${euro(toTotal)} after the change. Approve or decline it on the registration.`, `/approvals/${id}`, at, approvalId, at)),
     ]);
   } catch { log("plan_change_approval_failed"); return json({ error: "The change could not be saved. Try again." }, 500); }
   const saved = await database.prepare("SELECT id FROM plan_change_approvals WHERE id = ?").bind(approvalId).first<{ id: string }>();
@@ -330,10 +337,10 @@ export async function decidePlanChangeApproval(request: Request, deps: FlowDeps,
       const eventId = crypto.randomUUID(), claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
       const results = await database.batch([
         database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'plan_change_approval_declined',?,? WHERE EXISTS (SELECT 1 FROM plan_change_approvals WHERE id = ? AND status = 'open')`)
-          .bind(eventId, id, at, user.id, JSON.stringify({ approvalId: row.id, reason, summary: `Full to split declined: ${reason}` }), row.id),
+          .bind(eventId, id, at, user.id, JSON.stringify({ approvalId: row.id, reason, summary: `${customOf(row) ? "Change to a Custom plan" : "Full to split"} declined: ${reason}` }), row.id),
         database.prepare(`UPDATE plan_change_approvals SET status = 'declined', decided_by = ?, decided_at = ?, decline_reason = ? WHERE id = ? AND status = 'open' AND ${claimed}`).bind(user.id, at, reason, row.id, eventId),
         database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT ?, ?, 'plan_change_declined', ?, ?, ?, ? WHERE ${claimed}`)
-          .bind(crypto.randomUUID(), row.requested_by, `${name}: the change to a split was declined`, `The plan stays as it was. Reason: ${reason}`, `/approvals/${id}`, at, eventId),
+          .bind(crypto.randomUUID(), row.requested_by, `${name}: the change to ${customOf(row) ? "a Custom plan" : "a split"} was declined`, `The plan stays as it was. Reason: ${reason}`, `/approvals/${id}`, at, eventId),
       ]);
       if (results[0].meta.changes !== 1) return json({ error: PLAN_CHANGE_APPROVAL_GONE }, 409);
       log("plan_change_approval_declined");

@@ -34,6 +34,14 @@ export const FIELD_LABELS = {
   totalPrice: ["FXP Total Price"],
   amountPaid: ["Total Amount Paid"],
   nextDueDate: ["FXP Next Due Date"],
+  /**
+   * Issue #506 (epic #500 owner decision 3): written after a settled, matched Airwallex deposit, with `amountPaid` and `nextDueDate` above. The instalment number goes into
+   * the payment note ("Instalment 2 of 3"). No other GHL field is written by a deposit (`GHL_PAYMENT_FIELDS`, src/lib/ghl-payment-write.ts).
+   */
+  lastPaymentAmount: ["FXP Last Payment Amount"],
+  lastPaymentDate: ["FXP Last Payment Date"],
+  paymentType: ["FXP Payment Type"],
+  paymentNote: ["FXP Payment Note"],
 } as const;
 export type FieldKey = keyof typeof FIELD_LABELS;
 /** Issue #152, row 7: the GHL "Application Playing Level" id (the Application collection). Issue #153: the Players snapshot keeps its tier as `level`. */

@@ -360,7 +360,7 @@ export type Setup = {
   split: { firstMinor: number; secondMinor: number; dueDate: string | null } | null; custom: boolean;
   /**
    * Issue #174: the Price Book row the price came from (null on the legacy path without a book), whether the closer overrode it (a custom amount, edited instalments or a Custom
-   * plan: `custom` is then true and the offer waits for approval), and a Custom plan's schedule (2 to 12 instalments, in date order). For a Custom plan `split` holds the first
+   * plan: `custom` is then true and the offer waits for approval), and a Custom plan's schedule (2 to 4 instalments for a new save since issue #506, in date order). For a Custom plan `split` holds the first
    * instalment and the rest summed, so the stored split still adds up to the total.
    */
   priceRow: { id: string; listName: string } | null; override: boolean; schedule: { amountMinor: number; dueOn: string }[] | null;
@@ -468,7 +468,7 @@ export type PriceAnswers = Pick<SetupAnswers, "package" | "paymentOption" | "btP
 export type PlanPrice = { errors: Record<string, string>; row: PriceRow | undefined; package: string; split: Setup["split"]; custom: boolean; schedule: Setup["schedule"]; totalMinor: number; fullMinor: number };
 /**
  * The closer form's price rules (issue #174), on their own: the Price Book row (its program is the package), Full, Split (the row's two payments, or the closer's own with a custom
- * amount) or Custom (2 to 12 dated instalments), and the "Custom amount" override. `validateSetup` and `validatePlanChange` both use it, so a change follows the same rules.
+ * amount) or Custom (2 to 4 dated instalments, issue #506), and the "Custom amount" override. `validateSetup` and `validatePlanChange` both use it, so a change follows the same rules.
  */
 export function planPrice(s: PriceAnswers, today: string, book?: readonly PriceRow[]): PlanPrice {
   const errors: Record<string, string> = {};
@@ -503,7 +503,7 @@ export function planPrice(s: PriceAnswers, today: string, book?: readonly PriceR
       custom = first !== fallback.firstMinor || second !== fallback.secondMinor;
     }
   } else if (s.paymentOption === "custom") {
-    // Custom: the closer enters every amount and date (2 to 12 instalments, dates after today and in order). Always flagged for approval.
+    // Custom: the closer enters every amount and date (2 to MAX_INSTALMENTS, 4 since issue #506; dates after today and in order). Always flagged for approval (the funds approver's).
     const items = parseInstalments(s.instalments);
     if (items.length < 2 || items.length > MAX_INSTALMENTS) errors.instalments = `Enter 2 to ${MAX_INSTALMENTS} instalments, each with an amount and a due date.`;
     else {
@@ -734,6 +734,10 @@ export const planActionSchema = z.discriminatedUnion("action", [
   // Review round 4, items 5 and 6: a funds reviewer restarts deliveries the retry jobs gave up on.
   z.strictObject({ action: z.literal("retry_activation") }),
   z.strictObject({ action: z.literal("retry_welcome") }),
+  /** Issue #506: Retry GHL update on a payment's GHL write that failed for good (the deposit ID is its key). */
+  z.strictObject({ action: z.literal("retry_ghl_write"), depositId: z.string().trim().min(1).max(128) }),
+  /** Issue #506 (QA re-check): Mark resolved by hand, once GHL is set by hand for a write that needs a person or failed for good. `confirmed`: the page asked first (RESOLVE_GHL_CONFIRM). */
+  z.strictObject({ action: z.literal("resolve_ghl_write"), depositId: z.string().trim().min(1).max(128), confirmed: z.literal(true) }),
   // Issue #186: a funds reviewer answers the player's "Need a different date?" request.
   z.strictObject({ action: z.literal("approve_due_date"), requestId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) }),
   z.strictObject({ action: z.literal("decline_due_date"), requestId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),

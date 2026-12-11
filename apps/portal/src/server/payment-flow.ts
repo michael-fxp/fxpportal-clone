@@ -38,6 +38,8 @@ import { requireSameOrigin } from "./security";
 import { audit } from "./users";
 import { canUseCloserDashboard } from "@/lib/hubs";
 import type { GhlConfig } from "./ghl";
+import { failedGhlWrites, resolveGhlPaymentWrite, retryGhlPaymentWrite } from "./ghl-payment-writes";
+import type { FailedGhlWrite } from "./ghl-payment-writes";
 import type { LockedRates } from "@/lib/fx";
 import { takeRates } from "./fx-rates";
 import { lockWithFixedPrices } from "./fixed-prices";
@@ -196,6 +198,8 @@ export const settingStatement = (database: D1Database, key: string, value: strin
 export async function isFundsReviewer(database: D1Database, accountId: string): Promise<boolean> {
   return (await database.prepare("SELECT 1 AS ok FROM account WHERE id = ? AND role = 'admin' AND status = 'active' AND is_funds_reviewer = 1").bind(accountId).first()) !== null;
 }
+/** Issue #506: the refusal when a funds reviewer who is not the funds approver approves a Custom plan. */
+export const CUSTOM_APPROVER_ONLY = "Only the funds approver can approve a Custom plan.";
 /** Issue #344: the funds approver (Jaden): an active admin who is also a funds reviewer, with the approver flag. Read from the database on every request. */
 export async function isFundsApprover(database: D1Database, accountId: string): Promise<boolean> {
   return (await database.prepare("SELECT 1 AS ok FROM account WHERE id = ? AND role = 'admin' AND status = 'active' AND is_funds_reviewer = 1 AND is_funds_approver = 1").bind(accountId).first()) !== null;
@@ -1504,6 +1508,7 @@ export type PlanReview = {
   /** Issue #452: the first payment has Revolut money in another currency waiting for its EUR amount (an open Revolut convert task): Funds received waits for it. */
   revolutPending?: boolean;
   approver: boolean; toleranceMinor: number; tolerance: string; remaining: { seq: 1 | 2; eurMinor: number; toleranceMinor: number }[]; tasks: PaymentTaskView[]; canAdjustDue: boolean;
+  /** Issue #506: the GHL writes of this plan's payments that failed for good (funds reviewers only), each with Retry GHL update. */ ghlFailed: FailedGhlWrite[];
   /** QA F1: while the approver can adjust, the agreed first payment and how far from it the amount due may go in total (`agreedFirstDue`, the effective tolerance). */
   adjustDue: { agreed: string; tolerance: string } | null;
   events: { at: string; kind: string; detail: Record<string, unknown> }[];
@@ -1666,6 +1671,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     remaining: [{ seq: 1 as const, eurMinor: Math.max(due - received, 0), toleranceMinor: effectiveTolerance(settings.toleranceMinor, due) },
       ...(second ? [{ seq: 2 as const, eurMinor: secondLeft, toleranceMinor: effectiveTolerance(settings.toleranceMinor, second.amountMinor) }] : [])],
     tasks: viewer.reviewer ? await tasksForPlan(database, id) : [],
+    ghlFailed: viewer.reviewer ? await failedGhlWrites(database, id) : [],
     canAdjustDue,
     adjustDue: canAdjustDue ? await agreedFirstDue(database, plan).then(agreed => ({ agreed: euro(agreed), tolerance: euro(effectiveTolerance(settings.toleranceMinor, agreed)) }), () => null) : null,
     events: logged, emailAlerts: emailAlerts(logged, { player: plan.player_email, payer: plan.payer_email, parent: guardianOf(plan.answers_json)?.email }),
@@ -1788,6 +1794,8 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       .bind(at, id, id, id, eventId);
 
     if (body.action === "approve_split") {
+      // Issue #506 (build-note decision 4): a Custom plan (a dated schedule) is approved by the funds approver only; a funds reviewer still sees it but gets 403.
+      if (scheduleOf(plan) && !(await isFundsApprover(database, actor))) return json({ error: CUSTOM_APPROVER_ONLY }, 403);
       // Review round 2, item 8: only an undecided custom split of a new-flow record still Awaiting payment; the approval and its evidence in one batch (the event is the claim).
       const eventId = crypto.randomUUID();
       const results = await database.batch([
@@ -1798,6 +1806,20 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       if (results[0].meta.changes !== 1) return stale();
       await later(deps, activatePlan(deps, id));
       return review();
+    }
+    if (body.action === "retry_ghl_write") {
+      // Issue #506: a funds reviewer retries a GHL write that failed for good; GHL is read again (see retryGhlPaymentWrite).
+      const retried = await retryGhlPaymentWrite(deps, actor, id, body.depositId);
+      if (!retried.ok) return stale();
+      // The page shows what really happened (written, already in GHL, or not written and why), not a fixed text.
+      return json({ ok: true, review: await planReview(database, id, { id: actor, reviewer: true, welcomePack: true, approver: await isFundsApprover(database, actor) }, clock), ghlMessage: retried.message, ghlFailed: retried.failed });
+    }
+    if (body.action === "resolve_ghl_write") {
+      // Issue #506 (QA re-check): GHL was set by hand; the row is closed and Retry is no longer offered. Nothing is sent to GHL.
+      // The page asks first (RESOLVE_GHL_CONFIRM); the schema needs `confirmed: true`, checked here too for callers that skip the schema.
+      if ((body as { confirmed?: unknown }).confirmed !== true) return json({ error: "Confirm that GHL was set by hand first." }, 400);
+      if (!(await resolveGhlPaymentWrite(deps, actor, id, body.depositId))) return stale();
+      return json({ ok: true, review: await planReview(database, id, { id: actor, reviewer: true, welcomePack: true, approver: await isFundsApprover(database, actor) }, clock), ghlMessage: "Marked as set by hand in GHL.", ghlFailed: false });
     }
     if (body.action === "retry_activation" || body.action === "retry_welcome") {
       // Review round 4, items 5 and 6: the retry job gave up (after 5 tries, or a staff email). The evidence row is the claim; the reset clears the stop and the count, then the

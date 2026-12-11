@@ -5,6 +5,10 @@ import { signatureOf } from "@/lib/airwallex-signature";
 import { AUTO_CONVERT_SETTING, dueInput, dueOf, effectiveTolerance, hasSecondPayment, loadPlan, nameOf, offerToday, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import type { AirwallexConversion } from "./airwallex";
+import { paymentFacts, queueStatements, runGhlPaymentWrite, runGhlPaymentWrites } from "./ghl-payment-writes";
+import { claimMail } from "./mail-once";
+import { mailAllowed } from "@/lib/mail-guard";
+import { unmatchedDepositMail } from "@/lib/payment-flow-mail";
 
 /**
  * Issue #344, PR B (PRD "Airwallex payment automation and the €15 tolerance", sections 8, 9 and 11): money that lands in FXP's Airwallex account.
@@ -149,6 +153,7 @@ const dueFor = (plan: PlanRow, seq: number) => seq >= 2 ? plan.next_due_minor ??
  */
 export async function payableSeq(database: D1Database, plan: PlanRow, toleranceSetting: number): Promise<number | null> {
   if (FIRST_PAYMENT.includes(plan.status)) {
+    if (awaitsApproval(plan)) return null;
     const due = dueOf(plan, 1);
     return toleranceAccepts(await recordedOf(database, plan.submission_id, 1), due, toleranceSetting) ? null : 1;
   }
@@ -156,6 +161,13 @@ export async function payableSeq(database: D1Database, plan: PlanRow, toleranceS
   const seq = plan.next_seq ?? 2, recorded = await recordedOf(database, plan.submission_id, seq);
   return recorded >= dueFor(plan, seq) - (plan.next_due_allowance_minor ?? 0) ? null : seq;
 }
+/**
+ * Issue #506 (QA re-check): a Custom plan (or another split that needs approval) not approved yet, or approved but not activated, takes no first deposit: the money is
+ * held as unmatched for a person (no payment recorded, no GHL write, one email to the funds approvers).
+ */
+export const awaitsApproval = (plan: Pick<PlanRow, "split_custom" | "split_approved_at" | "activated_at">) => plan.split_custom === 1 && (!plan.split_approved_at || !plan.activated_at);
+const AWAITS_APPROVAL_NOTE = "The player's Custom plan is not approved and activated yet, so this deposit was not recorded.";
+
 /** The new-flow plans with one of these references and a payment due. */
 async function matchPlans(database: D1Database, references: readonly string[], toleranceSetting: number): Promise<{ plan: PlanRow; seq: number }[]> {
   if (!references.length) return [];
@@ -315,8 +327,34 @@ async function openTask(deps: FlowDeps, row: DepositRow, nowMs: number, input: {
     ...(plan ? [database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'payment_task_opened',?,? WHERE ${moved}`)
       .bind(crypto.randomUUID(), plan.submission_id, at, AIRWALLEX_ACTOR, JSON.stringify({ task: input.kind, seq, depositId: row.deposit_id, received: row.amount_minor !== null && row.currency ? codeMoney(row.amount_minor, row.currency) : null, note: input.note }), row.deposit_id, taskId)] : []),
   ]);
-  if (results[0].meta.changes === 1) log("airwallex_deposit_task", { depositId: row.deposit_id, kind: input.kind });
+  if (results[0].meta.changes === 1) {
+    log("airwallex_deposit_task", { depositId: row.deposit_id, kind: input.kind });
+    if (input.kind === "unmatched") await later(deps, emailUnmatched(deps, row, nowMs));
+  }
   return "task";
+}
+
+/**
+ * Issue #506 (build-note decision 2): one email per unmatched deposit to every active funds approver, through the portal's mailer, with the amount, the date and the reference
+ * only. The claim is a `scheduled_sends` key per deposit and approver (`claimMail`), so a deposit unmatched again after a match by hand sends nothing more. Never throws.
+ */
+export async function emailUnmatched(deps: FlowDeps, row: Pick<DepositRow, "deposit_id" | "amount_minor" | "currency" | "reference_text" | "settled_at" | "received_at">, nowMs: number): Promise<number> {
+  try {
+    const database = deps.database, at = iso(nowMs);
+    const { results } = await database.prepare("SELECT email FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1 AND is_funds_approver = 1").all<{ email: string }>();
+    if (!results.length) { log("airwallex_unmatched_no_approver"); return 0; }
+    let sent = 0;
+    for (const { email } of results) {
+      if (!email || !(await claimMail(database, { email: "unmatched_deposit", event: row.deposit_id, to: email }, at))) continue;
+      if (!deps.mailer || !mailAllowed(deps.environment, deps.testRecipients, email)) { log(deps.mailer ? "airwallex_unmatched_mail_refused" : "airwallex_unmatched_mail_unconfigured"); continue; }
+      try {
+        await deps.mailer(unmatchedDepositMail({ to: email, amount: row.amount_minor !== null && row.currency ? codeMoney(row.amount_minor, row.currency) : "Not known yet",
+          date: (row.settled_at ?? row.received_at).slice(0, 10), reference: row.reference_text ?? "", tasksUrl: new URL("/payment-tasks", deps.baseUrl).href }));
+        sent++;
+      } catch { log("airwallex_unmatched_mail_failed"); }
+    }
+    return sent;
+  } catch { log("airwallex_unmatched_mail_failed"); return 0; }
 }
 
 /**
@@ -331,6 +369,8 @@ export async function record(deps: FlowDeps, row: DepositRow, plan: PlanRow, seq
   let paymentId = await existing();
   if (!paymentId && auto) {
     const fresh = await loadPlan(database, plan.submission_id), foreign = row.currency !== "EUR";
+    // The same approval guard as `payableSeq`, on the plan as it is now: an unapproved Custom plan never records its first deposit automatically.
+    if (seq === 1 && fresh && awaitsApproval(fresh)) return openTask(deps, { ...row, eur_minor: input.eurMinor }, nowMs, { kind: "unmatched", note: AWAITS_APPROVAL_NOTE });
     const body = { action: "record_payment", seq, method: "bank_transfer", amount: input.eurMinor, receivedOn: (row.settled_at ?? row.received_at).slice(0, 10),
       ...(foreign ? { currency: row.currency, receivedAmount: row.amount_minor } : {}) } as unknown as PlanActionBody;
     const response = fresh ? await runPlanAction(deps, AIRWALLEX_ACTOR, fresh, body, { source: "airwallex", depositId: row.deposit_id }) : null;
@@ -357,11 +397,15 @@ export async function record(deps: FlowDeps, row: DepositRow, plan: PlanRow, seq
     : variance !== 0 ? `, accepted within tolerance (${signedEuro(variance)})` : ", accepted as paid in full";
   const summary = `${received} received${converted}${verdict}${input.conversion ? `. Conversion ${input.conversion.id}` : ""}.`;
   const at = iso(nowMs), eventId = crypto.randomUUID(), states = input.from.map(state => `'${state}'`).join(", ");
+  // Issue #506: the GHL write of this payment is queued in the same batch (only when the batch records the deposit) and sent after it has committed.
+  const facts = paymentFacts(await loadPlan(database, plan.submission_id) ?? after, seq, input.eurMinor, (row.settled_at ?? row.received_at).slice(0, 10));
   await database.batch([
     database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'airwallex_payment',?,? WHERE EXISTS (SELECT 1 FROM airwallex_deposits WHERE deposit_id = ? AND state IN (${states}))`)
       .bind(eventId, plan.submission_id, at, input.by, JSON.stringify({ summary, depositId: row.deposit_id, seq, received, eur: euro(input.eurMinor), ...(input.conversion ? { conversionId: input.conversion.id, rate: input.conversion.rate } : {}), ...(row.payer_name ? { payer: row.payer_name } : {}) }), row.deposit_id),
     database.prepare(`UPDATE airwallex_deposits SET state = 'recorded', payment_id = ?, eur_minor = ?, rate = COALESCE(?, rate), conversion_id = COALESCE(?, conversion_id), submission_id = ?, seq = ?, note = ?, done_at = ?, updated_at = ?
       WHERE deposit_id = ? AND EXISTS (SELECT 1 FROM plan_events WHERE id = ?)`).bind(paymentId, input.eurMinor, input.conversion?.rate ?? null, input.conversion?.id ?? null, plan.submission_id, seq, summary, at, at, row.deposit_id, eventId),
+    ...queueStatements(database, { depositId: row.deposit_id, submissionId: plan.submission_id, facts, at,
+      claim: { sql: "EXISTS (SELECT 1 FROM plan_events WHERE id = ?) AND EXISTS (SELECT 1 FROM airwallex_deposits WHERE deposit_id = ? AND state = 'recorded' AND payment_id = ?)", binds: [eventId, row.deposit_id, paymentId] } }),
   ]);
   if (fundsError) {
     // Recorded and within the tolerance, but Funds received was refused (the plan changed meanwhile): a person ticks it. The deposit is recorded, so this task is the plan's own.
@@ -370,6 +414,7 @@ export async function record(deps: FlowDeps, row: DepositRow, plan: PlanRow, seq
     await database.prepare("UPDATE airwallex_deposits SET note = ? WHERE deposit_id = ?").bind(`${summary} Funds received could not be ticked: ${fundsError}`, row.deposit_id).run();
   }
   log("airwallex_deposit_recorded", { depositId: row.deposit_id, accepted });
+  await later(deps, runGhlPaymentWrite(deps, row.deposit_id));
   return "recorded";
 }
 
@@ -408,12 +453,14 @@ export async function matchByHand(deps: FlowDeps, actor: string, task: { id: str
   return { ok: true, outcome: await processDeposit(deps, task.deposit_id), name: nameOf(plan) };
 }
 
-/** The 15-minute cron: every deposit not finished (read, converting) whose lease is free, oldest first. Counts only. */
-export async function runAirwallexJobs(deps: FlowDeps): Promise<{ airwallexDeposits: number }> {
+/** The 15-minute cron: every deposit not finished (read, converting) whose lease is free, oldest first, then the GHL writes due (issue #506). Counts only. */
+export async function runAirwallexJobs(deps: FlowDeps): Promise<{ airwallexDeposits: number; ghlPaymentWrites: number }> {
   const at = iso((deps.now ?? Date.now)());
   const { results } = await deps.database.prepare("SELECT deposit_id FROM airwallex_deposits WHERE state IN ('received', 'converting') AND (claimed_until IS NULL OR claimed_until <= ?) ORDER BY received_at LIMIT ?")
     .bind(at, BATCH).all<{ deposit_id: string }>();
   let handled = 0;
   for (const row of results) { if ((await processDeposit(deps, row.deposit_id).catch(() => "waiting" as const)) !== "busy") handled++; }
-  return { airwallexDeposits: handled };
+  // Issue #506: the GHL writes of recorded deposits that are due (a retry after a failure, or one held while the write gate was read-only).
+  const ghlPaymentWrites = await runGhlPaymentWrites(deps).catch(() => { log("ghl_payment_writes_failed"); return 0; });
+  return { airwallexDeposits: handled, ghlPaymentWrites };
 }
