@@ -17,8 +17,8 @@ import { join, resolve } from "node:path";
 import { parse } from "@dotenvx/dotenvx";
 import pkg from "../package.json";
 import {
-  ACTIVE_ADMINS_SQL, ENV_APPS, ENV_WORKERS, PORTAL_ADDRESS, RELEASE_WORKERS, adminCheck, codeKeyChecks, codeKeysOf, d1List, envKeyNames, exitCode, ghlStagingWritesCheck, hasPublicKeyHeader,
-  healthChecks, keyParity, migrationCheck, onHoldCheck, onHoldSql, parseHealth, pendingMigrations, privateChecks, releaseEnvOf, renderReport, resourceChecks, resourcesOf, secretCheck,
+  ACTIVE_ADMINS_SQL, CHAT_APP, ENV_APPS, ENV_WORKERS, PORTAL_ADDRESS, RELEASE_WORKERS, adminCheck, codeKeyChecks, codeKeysOf, d1List, envKeyNames, exitCode, ghlStagingWritesCheck, hasPublicKeyHeader,
+  chatKeyCheck, chatKeyEqualCheck, healthChecks, keyParity, migrationCheck, onHoldCheck, onHoldSql, parseHealth, pendingMigrations, privateChecks, releaseEnvOf, renderReport, resourceChecks, resourcesOf, secretCheck,
   secretNames, timeTravelCheck, workerVersionCheck,
 } from "../src/lib/release-checks";
 import type { Check, EnvApp, OpenedSettings, ReleaseEnv, Resource, Section } from "../src/lib/release-checks";
@@ -39,6 +39,8 @@ export type PreflightDeps = {
   readEnvFile: (app: string, env: ReleaseEnv) => string | null;
   /** The decrypted settings of an app, in memory, or null without a local private key. */
   openSettings: (app: EnvApp, env: ReleaseEnv) => OpenedSettings;
+  /** Issue #375: apps/portal-chat's decrypted settings, in memory, or null without its local private key. Optional: without it the equality check says "not checked". */
+  openChatSettings?: (env: ReleaseEnv) => OpenedSettings;
   /** The source texts of an app, and its env type file, for the key scan. */
   sources: (app: EnvApp) => { code: string[]; types: string[] };
   /** The migration file names of an app. */
@@ -79,6 +81,7 @@ export const defaultDeps = (args: readonly string[]): PreflightDeps => {
     fetch,
     readEnvFile,
     openSettings: (app, env) => openWithLocalKey(app, env, readEnvFile(app, env)),
+    openChatSettings: env => openWithLocalKey(CHAT_APP, env, readEnvFile(CHAT_APP, env)),
     sources: app => ({ code: walk(resolve(appDir(app), "src")).map(file => readFileSync(file, "utf8")), types: [readFileSync(resolve(appDir(app), TYPE_FILES[app]), "utf8")] }),
     migrationFiles: app => { try { return readdirSync(resolve(appDir(app), "migrations")); } catch { return []; } },
     version: pkg.version,
@@ -101,11 +104,14 @@ function envSection(env: ReleaseEnv, deps: PreflightDeps): Section[] {
     const source = deps.sources(app);
     code.push(...codeKeyChecks(app, codeKeysOf(source.code, source.types), names));
   }
+  // Issue #375: the other copy of the live chat's signing key, in apps/portal-chat.
+  const chatText = deps.readEnvFile(CHAT_APP, env);
+  parity.push(chatKeyCheck(env, chatText === null ? null : envKeyNames(chatText)));
   const opened = Object.fromEntries(ENV_APPS.map(app => [app, deps.openSettings(app, env)])) as Record<EnvApp, OpenedSettings>;
   return [
-    { heading: "Env keys", checks: parity, note: `Key names from the committed \`.env.${env}\` compared with the other environment's. Values are never printed. Deliberate staging-only keys: FX_FAKE_RATES, AIRWALLEX_BASE_URL, GHL_READ_ONLY. Optional: PAYMENT_FLOW_V2, MESSAGES_V2, SUPPORT_WHATSAPP. CHAT_SIGNING_KEY missing in production warns (issue #375: live chat stays off there).` },
+    { heading: "Env keys", checks: parity, note: `Key names from the committed \`.env.${env}\` compared with the other environment's. Values are never printed. Deliberate staging-only keys: FX_FAKE_RATES, AIRWALLEX_BASE_URL, GHL_READ_ONLY. Optional: PAYMENT_FLOW_V2, MESSAGES_V2, SUPPORT_WHATSAPP. CHAT_SIGNING_KEY (portal and portal-chat) missing in production warns (issue #375: messages then reload every 30 seconds).` },
     { heading: "Keys the code reads that neither file has", checks: code, note: "Optional and unset by decision (story 4a): LETTER_MAIL_BCC, ZOHO_BOOKS_* other than ZOHO_BOOKS_ENABLED, ZOHO_ACCOUNTS_BASE, GHL_API_BASE, MAIL_CAPTURE, MESSAGES_V2, AIRWALLEX_WEB_URL, AIRWALLEX_WEB_BALANCE_PATH, AIRWALLEX_WEB_CONVERSION_PATH (safe defaults). Local only, must stay out of both files: LAUNCH_TEST_CODE, CV_IMPORT_LOCAL_ORIGIN." },
-    { heading: "Private checks", checks: privateChecks(env, opened, deps.mailDomain), note: "yes, no or not checked only. Values are decrypted in memory with the app's local `.env.keys`; nothing is printed or written. Without the key: not checked." },
+    { heading: "Private checks", checks: [...privateChecks(env, opened, deps.mailDomain), chatKeyEqualCheck(opened.portal, deps.openChatSettings?.(env) ?? null)], note: "yes, no or not checked only. Values are decrypted in memory with the app's local `.env.keys`; nothing is printed or written. Without the key: not checked." },
   ];
 }
 
@@ -114,6 +120,11 @@ async function workerSection(env: ReleaseEnv, deps: PreflightDeps): Promise<Sect
   for (const app of ENV_APPS) {
     const result = await deps.run(scoped(app, env, ["secret", "list", "--format", "json"]));
     checks.push(secretCheck(readEnvConfig(app, env).name || ENV_WORKERS[app], result.status === 0 ? secretNames(result.stdout) : null));
+  }
+  // Issue #375: portal-chat opens its committed CHAT_SIGNING_KEY with the Worker secret DOTENV_PRIVATE_KEY. No file, nothing to open (chatKeyCheck reports it).
+  if (deps.readEnvFile(CHAT_APP, env) !== null) {
+    const result = await deps.run(scoped(CHAT_APP, env, ["secret", "list", "--format", "json"]));
+    checks.push(secretCheck(readEnvConfig(CHAT_APP, env).name, result.status === 0 ? secretNames(result.stdout) : null));
   }
   for (const app of RELEASE_WORKERS) checks.push({ ...workerVersionCheck(readEnvConfig(app, env).name, await deps.run(scoped(app, env, ["deployments", "list", "--json"]))), name: `${readEnvConfig(app, env).name} current version` });
   return { heading: "Workers", checks, note: "Secret names only. Record the version IDs: a rollback goes back to them (`wrangler rollback <version id>`)." };

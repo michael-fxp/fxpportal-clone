@@ -62,10 +62,29 @@ export const OPTIONAL_KEYS = ["PAYMENT_FLOW_V2", "MESSAGES_V2", "SUPPORT_WHATSAP
 /** Optional keys that warn when set in production, because a Settings switch should be used instead. Issue #507: MESSAGES_V2 is set in production on purpose (no Settings switch exists). */
 export const PRODUCTION_SWITCH_OVERRIDES = ["PAYMENT_FLOW_V2"] as const;
 /**
- * Issue #375: the live chat's signing key (shared with apps/portal-chat). Staging has it; production has none yet by owner decision, so live chat refuses connections there.
- * Issue #507: messages_v2 is on in production anyway: messages still send and notify, and pages reload every 30 seconds instead. Missing in production is a warning, not a failure.
+ * Issue #375: the live chat's signing key (shared with apps/portal-chat, the same value in both apps' `.env.<env>`). Without it the portal-chat Worker refuses every socket.
+ * Issue #507: messages still send and notify without it, and pages reload every 30 seconds instead. Missing in production is a warning, not a failure.
  */
 export const LIVE_CHAT_KEY = "CHAT_SIGNING_KEY";
+/** Issue #375: the app that holds the other copy of CHAT_SIGNING_KEY. Not in ENV_APPS: its file has this one setting, under its own key pair. */
+export const CHAT_APP = "portal-chat";
+const LIVE_CHAT_MISSING = "missing: messages send and notify but do not update live (pages reload every 30 seconds) until it is set";
+
+/** Whether apps/portal-chat's committed `.env.<env>` holds CHAT_SIGNING_KEY (names only; null: no file). Missing in production warns, like the portal's. */
+export function chatKeyCheck(env: ReleaseEnv, names: readonly string[] | null): Check {
+  const name = `${CHAT_APP} ${LIVE_CHAT_KEY}`;
+  if (names?.includes(LIVE_CHAT_KEY)) return { name, status: "pass", detail: "set" };
+  const detail = names ? LIVE_CHAT_MISSING : `${LIVE_CHAT_MISSING} (no committed .env.${env})`;
+  return { name, status: env === "production" ? "warn" : "fail", detail };
+}
+/** Whether the portal and portal-chat hold the same CHAT_SIGNING_KEY: yes, no or not checked, never a value. A different key refuses every socket and publish. */
+export function chatKeyEqualCheck(portal: OpenedSettings, chat: OpenedSettings): Check {
+  const name = `${LIVE_CHAT_KEY} equal in portal and ${CHAT_APP}`;
+  if (!portal || !chat) return { name, status: "info", detail: "not checked (no private key here)" };
+  const a = portal[LIVE_CHAT_KEY]?.trim(), b = chat[LIVE_CHAT_KEY]?.trim();
+  if (!a || !b) return { name, status: "info", detail: "not checked (setting missing)" };
+  return a === b ? { name, status: "pass", detail: "yes" } : { name, status: "fail", detail: "no" };
+}
 /** PRD story 4a: keys the code reads that may stay unset in both files, by decision. Issue #375: MESSAGES_V2 (the D1 switch is used instead). */
 /**
  * Issue #468: AIRWALLEX_WEB_URL and the two path settings only override safe built-in defaults (the live Airwallex web app in production, the sandbox elsewhere).
@@ -112,7 +131,7 @@ export function keyParity(app: EnvApp, env: ReleaseEnv, names: Record<ReleaseEnv
       return { name, status: "pass", detail: "set" };
     }
     if (stagingOnly && env === "production") return { name, status: "pass", detail: "missing (staging only, deliberate)" };
-    if (key === LIVE_CHAT_KEY && env === "production") return { name, status: "warn", detail: "missing: messages send and notify but do not update live (pages reload every 30 seconds) until it is set" };
+    if (key === LIVE_CHAT_KEY && env === "production") return { name, status: "warn", detail: LIVE_CHAT_MISSING };
     if (optional) return { name, status: "pass", detail: "missing (optional)" };
     return { name, status: "fail", detail: `missing (set in ${other})` };
   });
