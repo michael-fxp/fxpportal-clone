@@ -1,6 +1,6 @@
 import { larkTabLabels } from "./player-import";
 import type { LarkInput, LarkRow, LarkTab, PlayerStatus, SheetContact } from "./player-import";
-import { checkColumns, headerKey, problemText } from "./sheet-profile";
+import { checkColumns, headerKey, isLinkHeader, problemText } from "./sheet-profile";
 
 /**
  * Reads the workbook *From GHL players* (plan 0083, seed only; issue #532) from the grids SheetJS gives in the browser (`sheet_to_json` with `header: 1`), so this part
@@ -48,7 +48,7 @@ function readSheet1(sheet: Grid): { headers: string[]; sheet1: SheetContact[] } 
   const columns: { header: string; at: number }[] = [], seen = new Set<string>();
   (sheet[found.index] ?? []).forEach((value, at) => { const header = cell(value); if (header && !seen.has(headerKey(header))) { seen.add(headerKey(header)); columns.push({ header, at }); } });
   const lines = sheet.slice(found.index + 1).map((line, offset) => ({ line, row: found.index + offset + 2 })).filter(({ line }) => cell(line[found.columns.id]));
-  const checked = lines.map(({ line, row }) => ({ row, values: Object.fromEntries(columns.map(({ header, at }) => [header, cell(line[at]).slice(0, VALUE_MAX)]).filter(([, value]) => value)) as Record<string, string> }));
+  const checked = lines.map(({ line, row }) => ({ row, values: Object.fromEntries(columns.map(({ header, at }) => [header, (isLinkHeader(header) ? String(line[at] ?? "").trim() : cell(line[at])).slice(0, VALUE_MAX)]).filter(([, value]) => value)) as Record<string, string> }));
   const problems = checkColumns(columns.map(column => column.header), checked);
   if (problems.length) return { missing: problems.map(problemText) };
   const special = new Set([found.columns.id, found.columns.first, found.columns.last]);

@@ -112,7 +112,6 @@ const plain = (value: unknown) => (Array.isArray(value) ? toList(value).join(", 
 function present(kind: IntakeKind, value: unknown): IntakeValue {
   if (kind === "file") return fileValue(value);
   if (kind === "date") return dateText(value) ? { text: dateText(value) } : null;
-  if (kind === "link") { const href = safeUrl(value); const text = plain(value); return href ? { text: href, href } : text ? { text } : null; }
   const text = kind === "list" ? toList(value).join(", ") : plain(value);
   return text ? { text } : null;
 }

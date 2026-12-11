@@ -159,7 +159,7 @@ test("a pre-portal player: every missing value says Not recorded (never blank or
 
 test("the other tabs: Assets links or Not recorded, Opportunities partners, Social Media coming soon, Documents gone, Payments read only or no record", () => {
   const assets = html(full, "assets");
-  assert.match(row(assets, "CV"), /<a class="player-link" href="https:\/\/example\.test\/cv" target="_blank" rel="noopener noreferrer">Open CV/);
+  assert.match(row(assets, "CV"), /<a class="ds-link-text__link" href="https:\/\/example\.test\/cv" target="_blank" rel="noopener noreferrer" title="https:\/\/example\.test\/cv">/, "issue #542: the GHL link through LinkText");
   assert.match(row(assets, "Highlight video"), /Not recorded/); assert.match(row(assets, "Transfermarkt"), /Not recorded/);
   assert.match(html(full, "opportunities"), /<li class="ds-hub-chip">Club A<\/li><li class="ds-hub-chip">Club B<\/li>/);
   assert.match(html(prePortal, "opportunities"), /No partners recorded for this player\./);
@@ -186,7 +186,7 @@ test("plan 0091: the player's Overview ends Player Information with Highlight vi
   const mine = labels(html(view, "overview", "player"));
   assert.deepEqual(mine.slice(-2), ["Highlight video", "Transfermarkt"]);
   assert.ok(!mine.includes("CV"), "the CV is on CV Upload");
-  assert.match(row(html(view, "overview", "player"), "Transfermarkt"), /href="https:\/\/example\.test\/tm"[^>]*>Open Transfermarkt/);
+  assert.match(row(html(view, "overview", "player"), "Transfermarkt"), /class="ds-link-text__link" href="https:\/\/example\.test\/tm"/);
   assert.match(row(html(full, "overview", "player"), "Transfermarkt"), /Not recorded/);
   const admin = labels(html(view));
   assert.ok(!admin.includes("Highlight video") && !admin.includes("Transfermarkt"), "admin Overview unchanged");
@@ -389,4 +389,29 @@ test("issue #228: the Assets tab names when the player watched the filming guide
   assert.ok(!assets().includes("Filming guide"), "no line without the server's answer");
   const own = toPlayerView({ detail: { ...full, filmingGuide: { state: "watched", at: "2026-12-05T06:30:00.000Z" } }, activityInput: { submissions: [], decisions: [], links: [], payments: [], pauses: [] }, staffName: null });
   assert.equal("filmingGuide" in own, false);
+});
+
+test("issue #542: Assets rows and the player's own profile show the fields as typed, each link in place through LinkText", () => {
+  const typed = "Half 1 youtu.be/a and half 2 https://youtu.be/b";
+  const view: PlayerDetail = { ...full, doneVideoUrl: "https://example.test/final", player: { ...full.player, cvUrl: "", videoUrl: "", tmUrl: "", assetText: { cv: "sent by email", video: typed, tm: "www.transfermarkt.com/p, see notes" } } };
+  for (const [audience, tab] of [["admin", "assets"], ["player", "overview"]] as const) {
+    const video = row(html(view, tab, audience), "Highlight video");
+    assert.match(video, /<span class="ds-link-text">Half 1 <a class="ds-link-text__link" href="https:\/\/youtu\.be\/a" target="_blank" rel="noopener noreferrer" title="https:\/\/youtu\.be\/a">/, audience);
+    assert.match(video, /<\/a> and half 2 <a class="ds-link-text__link" href="https:\/\/youtu\.be\/b"/, audience);
+    assert.equal(video.match(/ds-link-text__label">YouTube</g)?.length, 2, audience);
+    assert.doesNotMatch(video, /example\.test\/final/, "the GHL value with a link wins over the portal video");
+    const tm = row(html(view, tab, audience), "Transfermarkt");
+    assert.match(tm, /href="https:\/\/www\.transfermarkt\.com\/p"[^>]*>.*?Transfermarkt<\/span>.*?<\/a>, see notes/, audience);
+  }
+  assert.match(row(html(view, "assets"), "CV"), /^sent by email$/, "a value with no link is its text");
+  const noLink: PlayerDetail = { ...view, player: { ...view.player, assetText: { cv: "", video: "sent by email", tm: "" } } };
+  assert.match(row(html(noLink, "assets"), "Highlight video"), /href="https:\/\/example\.test\/final"[^>]*>Open video/, "without a GHL link the finished portal video's link shows");
+
+  // The GHL fields tab (the field sheet): a text value with links shows them in place; a file still opens by its name.
+  const intake: PlayerDetail["intake"] = [{ key: "application", title: "Application form", subtitle: "3 fields · links", sections: [{ title: "Links", rows: [
+    { label: "Full Match Link", value: { text: "drive.google.com/file/d/1 and vimeo.com/9" } }, { label: "Notes", value: { text: "v1.2 file.mp4 javascript:alert(1)" } }, { label: "Upload", value: { text: "cv.pdf", href: "https://example.test/cv.pdf" } }] }] }];
+  const ghl = html({ ...full, intake }, "ghl");
+  assert.match(ghl, /<span class="ds-link-text"><a class="ds-link-text__link" href="https:\/\/drive\.google\.com\/file\/d\/1"[^>]*>.*?Google Drive<\/span>.*?<\/a> and <a class="ds-link-text__link" href="https:\/\/vimeo\.com\/9"[^>]*>.*?vimeo\.com<\/span>/);
+  assert.match(ghl, />v1\.2 file\.mp4 javascript:alert\(1\)</, "nothing unsafe or odd becomes a link");
+  assert.match(ghl, /<a class="player-link" href="https:\/\/example\.test\/cv\.pdf"[^>]*>cv\.pdf/);
 });

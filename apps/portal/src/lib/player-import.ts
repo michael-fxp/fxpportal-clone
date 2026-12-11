@@ -1,7 +1,7 @@
 import { fromCopy, toCopy } from "./ghl-contact";
 import type { ContactCopy } from "./ghl-contact";
 import { birthDate, customValue, mapPlayer, PLAYER_TABS, playerList } from "./players";
-import { columnType, headerKey, sheetValue, STANDARD_HEADERS } from "./sheet-profile";
+import { cellValue, headerKey, STANDARD_HEADERS } from "./sheet-profile";
 import type { HeaderMap, UnmappedHeader } from "./sheet-profile";
 import type { FieldDefs, GhlContact, GhlField, Player, PlayerTab } from "./players";
 
@@ -42,12 +42,12 @@ export const contactRow = (contact: ImportContact) => ({ id: contact.contactId, 
  * Issue #532 (mapping table): one Sheet1 row as the GHL contact it stands for, then through `importContact`, so `contact_json`, `list_json` and the GHL rule's
  * `ghl_status` are built exactly as from a GHL read. Standard headers go to their own keys (`email`, `phone`, `dateOfBirth`, `tags`); every other header goes to
  * `custom["<GHL field key>"]` through `headers` (a header with no field is skipped). Empty cells write nothing. `contactType` is the portal's GHL contact type.
- * Values are typed by `sheetValue`; the caller has already refused a file with a failing value, and a value that fails here anyway is left out.
+ * Values are typed by `cellValue` (link columns as typed, issue #542); the caller has already refused a file with a failing value, and a value that fails here anyway is left out.
  */
 export function sheetContactCopy(row: SheetContact, headers: HeaderMap, fields: readonly GhlField[], defs: FieldDefs, contactType: string): ImportContact {
   const copy: ContactCopy = { id: row.contactId, type: contactType, firstName: row.firstName, lastName: row.lastName, custom: {} };
   for (const [header, raw] of Object.entries(row.values)) {
-    const value = sheetValue(columnType(header), raw);
+    const value = cellValue(header, raw);
     if (value === undefined || value === null) continue;
     const standard = STANDARD_HEADERS[headerKey(header) as keyof typeof STANDARD_HEADERS];
     if (standard === "tags") copy.tags = String(value).split(",").map(tag => tag.trim()).filter(Boolean);

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Alert, Avatar, Button, ClubCard, buttonClass, Card, DetailHeader, DetailHeaderAction, DetailHeaderDot, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, NextActionCard, Pagination, ProgressStepsPopover, SectionCard, SectionCards, StatusBadge, Tabs, Timeline } from "@fxp/design-system";
+import { Alert, Avatar, Button, ClubCard, buttonClass, Card, DetailHeader, DetailHeaderAction, DetailHeaderDot, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, LinkText, findLinks, NextActionCard, Pagination, ProgressStepsPopover, SectionCard, SectionCards, StatusBadge, Tabs, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
@@ -214,7 +214,7 @@ function PlayerInformation({ detail, audience, titled = true, grid = false }: { 
     // Plan 0073: what the player saved in Settings, read only. The player manages it there, so it is not repeated on their own Home.
     ...(audience === "admin" ? [["Guardian", guardian ? `${guardian.name} (${guardian.relationship}), ${guardian.email}, ${guardian.phone}` : missing] as [string, ReactNode]] : []),
     // Plan 0091: the player has no Assets tab, so its two link rows end the player's own Player Information.
-    ...(audience === "player" ? assetLinks(detail, false).map(([label, url, open]) => [label, linkOrMissing(url, open)] as [string, ReactNode]) : []),
+    ...(audience === "player" ? assetRows(detail, false) : []),
   ];
   const list = <dl className={grid ? "player-info player-info--grid" : "player-info"}>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
   if (!titled) return list;
@@ -326,20 +326,25 @@ function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, 
 
 const linkOrMissing = (url: string, open: string) => (url ? <a className="player-link" href={url} target="_blank" rel="noopener noreferrer">{open} <Icon name="external-link" size={16} /></a> : missing);
 /**
- * The asset link rows: label, link, the link's words. The CV row is the admin's only (the player's CV is all in the CV card).
+ * The asset link rows: label and value. The CV row is the admin's only (the player's CV is all in the CV card).
  * Plan 0075: for an admin an approved CV in D1 wins over the GHL link; until then the GHL link stays. Plan 0113: it opens the original (admins' file route), not the partner copy.
  * Plan 0076: GHL's video link wins; without one, a finished portal video's final link from D1 (`doneVideoUrl`). Nothing is written to GHL.
+ * Issue #542: a GHL value shows as typed through `LinkText`, each link in it in place (`assetText`; `cvUrl`, `videoUrl` and `tmUrl` when it is not there).
  */
-function assetLinks(detail: Detail, withCv: boolean): [string, string, string][] {
-  const { player, cv } = detail, cvLink = cv?.status === "approved" ? cvReviewFile(player.id) : player.cvUrl;
-  return [...(withCv ? [["CV", cvLink, "Open CV"] as [string, string, string]] : []), ["Highlight video", player.videoUrl || detail.doneVideoUrl || "", "Open video"], ["Transfermarkt", player.tmUrl, "Open Transfermarkt"]];
+function assetRows(detail: Detail, withCv: boolean): [string, ReactNode][] {
+  const { player, cv } = detail, typed = player.assetText;
+  const text = (value: string | undefined, link: string) => (value ?? "").trim() || link;
+  const shown = (value: string) => (value ? <LinkText text={value} /> : missing);
+  const cvText = text(typed?.cv, player.cvUrl), video = text(typed?.video, player.videoUrl), tm = text(typed?.tm, player.tmUrl);
+  const videoRow = !findLinks(video).length && detail.doneVideoUrl ? linkOrMissing(detail.doneVideoUrl, "Open video") : shown(video);
+  return [...(withCv ? [["CV", cv?.status === "approved" ? linkOrMissing(cvReviewFile(player.id), "Open CV") : shown(cvText)] as [string, ReactNode]] : []), ["Highlight video", videoRow], ["Transfermarkt", shown(tm)]];
 }
 
 /** The admin's Assets tab: the link rows and the CV workflow, in the Assets section card (issue #394). The player's own Home has CV Upload and Video Highlights instead (plan 0091). */
 function Assets({ detail, zone }: { detail: Detail; zone?: string }) {
   return (
     <div className="player-assets">
-      <dl className="player-info">{assetLinks(detail, true).map(([label, url, open]) => <div key={label}><dt>{label}</dt><dd>{linkOrMissing(url, open)}</dd></div>)}
+      <dl className="player-info">{assetRows(detail, true).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         {/* Issue #228: when the player watched the filming guide (staff only; the player's own view never carries it). */}
         {detail.filmingGuide && <div><dt>{GUIDE_STAFF_LABEL}</dt><dd>{filmingGuideText(detail.filmingGuide, zone)}</dd></div>}
       </dl>
@@ -358,8 +363,9 @@ function VideoWorkflow({ video }: { video: NonNullable<Detail["video"]> }) {
   );
 }
 
+/** A file opens by its name; any other value is its text, with each link in it shown in place (issue #542). */
 const intakeValue = (value: IntakeValue): ReactNode =>
-  value?.href ? <a className="player-link" href={value.href} target="_blank" rel="noopener noreferrer">{value.text} <Icon name="external-link" size={16} /></a> : value?.text;
+  value?.href ? <a className="player-link" href={value.href} target="_blank" rel="noopener noreferrer">{value.text} <Icon name="external-link" size={16} /></a> : value?.text ? <LinkText text={value.text} /> : value?.text;
 
 const SHARED_KEYS = ["First Name", "Last Name", "Phone", "Email", "Instagram Handle"];
 const WIDE_GROUPS = new Set(["Playing evaluation"]);

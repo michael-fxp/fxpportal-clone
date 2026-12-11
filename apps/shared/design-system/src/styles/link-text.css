@@ -1,0 +1,6 @@
+/* Issue #542: links found inside a text value (LinkText). Each link is an icon, its host label and an external-link mark, inline with the words around it. */
+.ds-link-text{overflow-wrap:anywhere}
+.ds-link-text__link{display:inline-flex;align-items:center;gap:var(--space-1);vertical-align:middle;color:var(--accent);font-weight:600;text-decoration:none;white-space:nowrap}
+.ds-link-text__link:hover{text-decoration:underline}
+.ds-link-text__link:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--space-1)}
+.ds-link-text__link svg{flex:none}

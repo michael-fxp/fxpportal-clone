@@ -68,7 +68,7 @@ test("values: ids first, names next (also by field key), lists joined, dates for
   assert.deepEqual(value(all, "cv", "How would you describe your playing style?"), { text: "Box-to-box" });
   assert.deepEqual(value(all, "cv", "Date of birth"), { text: "Mar 04, 2001" });
   assert.deepEqual(value(all, "shortlist", "Contract Expiry Date"), { text: "Jul 01, 2026" });
-  assert.deepEqual(value(all, "shortlist", "Transfermarkt Link"), { text: "https://www.transfermarkt.com/ann", href: "https://www.transfermarkt.com/ann" });
+  assert.deepEqual(value(all, "shortlist", "Transfermarkt Link"), { text: "https://www.transfermarkt.com/ann" }, "issue #542: a link field is its text; LinkText finds the links in it");
   assert.deepEqual(value(all, "cv", "CV Image Upload"), { text: "ann-cv.png", href: "https://files.example.test/ann-cv.png" });
   assert.deepEqual(value(all, "shortlist", "Preferred Countries"), { text: "Spain, Portugal" }, "both GHL fields merged, as on Player Detail");
   for (const key of ["application", "cv", "shortlist"]) assert.deepEqual(value(all, key, "Email"), { text: "ann@example.test" });
