@@ -26,7 +26,7 @@
       "vars": { "APP_ENV": "staging" },
       "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ChatRoom" }] },
     },
-    // Production has no CHAT_SIGNING_KEY yet (owner decision): it refuses every upgrade until the owner adds one, and the portal's messages_v2 switch stays off there.
+    // Production's CHAT_SIGNING_KEY is embedded from the committed .env.production (issue #527; set with `pnpm signing-key:set`), opened by the secret DOTENV_PRIVATE_KEY.
     "production": {
       "name": "portal-chat-production",
       "vars": { "APP_ENV": "production" },

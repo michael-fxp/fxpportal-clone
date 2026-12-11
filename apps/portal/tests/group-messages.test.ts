@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { threadPlayer } from "../src/server/messages";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { verifyPublish, verifyTicket, DEV_SIGNING_KEY, PUBLISH_HEADER, TICKET_HEADER } from "@fxp/portal-chat/signing";
 import type { Delivery, Envelope } from "@fxp/portal-chat/protocol";
 import {
-  CONTACT_REFUSALS, DELETED_LABEL, GROUP_ERRORS, GROUP_MAX_MEMBERS, RECONNECT_MAX_MS, canManageGroups, contactKind, contactRefusal, firstName, groupName, reconnectDelay, senderLabel,
+  CONTACT_REFUSALS, DELETED_LABEL, GROUP_ERRORS, GROUP_MAX_MEMBERS, RECONNECT_MAX_MS, canManageGroups, contactKind, contactRefusal, firstName, groupName, reconnectDelay, reloadsWithSocket, senderLabel, startPoll,
 } from "../src/lib/messages";
 import { breadcrumbsFor } from "../src/lib/nav";
+import { POLL_MS } from "../src/lib/notice-alerts";
 import { chatPublisher, messagesV2On } from "../src/server/chat";
 import { chatGate } from "../src/server/chat-gate";
 import {
@@ -369,4 +370,48 @@ test("publishing: signed for the chat Worker; a failure or a missing binding onl
     assert.doesNotMatch(JSON.stringify(toPlayer), /Sam/);
     assert.deepEqual(live.sent.find(delivery => delivery.conversation === "inbox:player-a")?.events, [{ to: "all", event: { type: "unread", count: 1 } }]);
   } finally { await proxy.dispose(); }
+});
+
+// Issue #527, AC6: with portal-chat down, a message still sends and is stored; the publish only logs (the page side is the next test).
+test("portal-chat down: the send succeeds and the message is stored; the failed publish only logs chat_publish_failed", async () => {
+  const logged: string[] = [], original = console.error;
+  console.error = (line: unknown) => { logged.push(String(line)); };
+  const { proxy, database } = await seeded();
+  try {
+    const down = chatPublisher({ fetch: async () => { throw new Error("portal-chat down"); } }, DEV_SIGNING_KEY);
+    const sent = await sendStaffMessage({ database, now: () => T0, publish: down, groups: true }, STAFF, "player-a", { body: "Sent while the chat Worker is down" });
+    assert.equal(sent.ok, true);
+    const row = await database.prepare("SELECT body FROM messages WHERE player_account_id = ? ORDER BY created_at DESC LIMIT 1").bind("player-a").first<{ body: string }>();
+    assert.equal(row?.body, "Sent while the chat Worker is down");
+    assert.deepEqual(logged.map(line => JSON.parse(line)), [{ event: "chat_publish_failed" }]);
+  } finally { console.error = original; await proxy.dispose(); }
+});
+
+// Issue #527, AC6: the page side. While the socket is not open (portal-chat down: it stays connecting or closed), the pages' poll loop reloads every 30 s; once open it stops.
+test("portal-chat down: the page reloads every 30 seconds while the socket is not open, and not while it is open or the tab is hidden", () => {
+  assert.deepEqual((["off", "connecting", "closed", "open"] as const).map(reloadsWithSocket), [true, true, true, false]);
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    let loads = 0, socket: "connecting" | "closed" | "open" = "connecting", visible = true, onVisible = () => {};
+    const stop = startPoll(() => { loads++; }, () => reloadsWithSocket(socket), { visible: () => visible, listen: tick => { onVisible = tick; return () => { onVisible = () => {}; }; } }, POLL_MS);
+    mock.timers.tick(POLL_MS - 1);
+    assert.equal(loads, 0, "not before 30 s");
+    mock.timers.tick(1);
+    assert.equal(loads, 1, "a reload at 30 s while the socket is connecting");
+    socket = "closed";
+    mock.timers.tick(POLL_MS);
+    assert.equal(loads, 2, "and every 30 s after, the socket refused or dropped");
+    visible = false;
+    mock.timers.tick(POLL_MS);
+    assert.equal(loads, 2, "not while the tab is hidden");
+    visible = true; onVisible();
+    assert.equal(loads, 3, "back on the tab: at once");
+    socket = "open";
+    mock.timers.tick(3 * POLL_MS);
+    assert.equal(loads, 3, "the live socket replaces the reload");
+    stop();
+    socket = "closed";
+    mock.timers.tick(POLL_MS);
+    assert.equal(loads, 3, "stopped with the page");
+  } finally { mock.timers.reset(); }
 });

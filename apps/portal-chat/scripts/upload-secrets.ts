@@ -17,7 +17,7 @@ import { envFile, parseEnvFile, requireTarget } from "../src/env-file";
 const index = process.argv.indexOf("--env");
 const target = requireTarget(index > -1 ? process.argv[index + 1] : undefined, "secrets:upload");
 const file = envFile(target), keyName = `DOTENV_PRIVATE_KEY_${target.toUpperCase()}`;
-if (!existsSync(file)) throw new Error(`${file} is missing; there is nothing for the key to open. Create it with \`dotenvx set CHAT_SIGNING_KEY <value> -f ${file}\` first.`);
+if (!existsSync(file)) throw new Error(`${file} is missing; there is nothing for the key to open. Create it with \`pnpm signing-key:set --env ${target}\` first (it never shows the value).`);
 const keys = readFileSync(resolve(process.cwd(), ".env.keys"), "utf8");
 const key = new RegExp(`^${keyName}=["']?([0-9a-f]+)["']?\\s*$`, "m").exec(keys)?.[1];
 if (!key) throw new Error(`${keyName} was not found in .env.keys. Create the file's keys with \`dotenvx encrypt -f ${file}\`, or rename the old DOTENV_PRIVATE_KEY line to ${keyName}.`);

@@ -8,7 +8,7 @@ import {
 } from "@fxp/design-system";
 import type { ActionMenuItem, ConversationItem, PickerPerson, ThreadItem } from "@fxp/design-system";
 import type { ChatEvent } from "@fxp/portal-chat/protocol";
-import { GROUP_MAX_MEMBERS, GROUP_NAME_MAX, MESSAGE_MAX, TEAM_NAME, messageTime, staffGroupChatItems, staffGroupHref } from "@/lib/messages";
+import { GROUP_MAX_MEMBERS, GROUP_NAME_MAX, MESSAGE_MAX, TEAM_NAME, messageTime, reloadsWithSocket, staffGroupChatItems, staffGroupHref } from "@/lib/messages";
 import { failureMessage } from "@/lib/http";
 import { windowLabel } from "@/lib/pathway";
 import { stageName } from "@/lib/player-stage";
@@ -98,7 +98,7 @@ export function PlayerTeamThreadView({ initial, accountId }: { initial: PlayerMe
     if (!response?.ok) return;
     const next = await response.json() as PlayerMessages;
     if (next.messages.at(-1)?.id !== messages.at(-1)?.id) { setMessages(next.messages); void read(); }
-  }, socket !== "open");
+  }, reloadsWithSocket(socket));
   async function submit() {
     setSending(true); setError("");
     const result = await post("/api/player/messages", { body: draft });
@@ -158,7 +158,7 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
     } else if (event.type === "changed") void load();
   };
   const socket = useChatSocket(gone ? null : `group:${id}`, onEvent);
-  usePoll(load, socket !== "open" && !gone);
+  usePoll(load, reloadsWithSocket(socket) && !gone);
 
   async function submit() {
     setSending(true); setError("");

@@ -38,7 +38,7 @@ Settings are committed as dotenvx ciphertext in `.env.production` and `.env.stag
 | `RESEND_API_KEY`, `RESEND_MAIL_FROM` | Email delivery. Sender must use a verified Resend domain |
 | `SUPPORT_CONTACT` | Support details in player emails and Welcome PDFs |
 | `SUPPORT_WHATSAPP` | Optional. WhatsApp support number (E.164): linked in the footer of the player emails (issue #177) and the "Message us" link on the payment screen (issue #180). Unset hides both |
-| `CHAT_SIGNING_KEY` | Issue #375. HMAC key shared with the portal-chat Worker: signs the 60-second socket tickets and every publish. Set (encrypted) in `.env.staging` only; a local run without it uses a fixed development key, and staging or production without it serve no socket (pages poll). |
+| `CHAT_SIGNING_KEY` | Issue #375. HMAC key shared with the portal-chat Worker: signs the 60-second socket tickets and every publish. Required (encrypted) in `.env.staging` and `.env.production` (issue #527), the same value as in `apps/portal-chat/.env.<env>`. Set or rotate it only with `pnpm --filter @fxp/portal-chat signing-key:set --env <env> [--rotate]`, which nobody sees. A local run without it uses a fixed development key; staging or production without it serve no socket (pages poll every 30 seconds) and preflight fails. |
 | `MESSAGES_V2` | Issue #375. `on` turns on group chats and live messages (same as the D1 setting `portal_settings.messages_v2` = `on`). Unset and no setting: #266 messages unchanged. |
 | `CV_FORM_URL` | Legacy GHL CV form. No longer needed to choose Create CV with us (issue #164); removed in a later cleanup |
 | `CV_GENERATOR_URL` | The Shopify CV Generator page that **Open CV Generator** opens (issue #164). HTTPS. Staging and production both use the live page |
@@ -248,6 +248,7 @@ Paste the output of each command into the release notes. Each command takes `--e
 **Release sequence** (PRD story 4c):
 
 1. Encrypt the env changes into `.env.production` (for example `AIRWALLEX_WEBHOOK_SECRET` of the live webhook) and commit them **before** you tag. The build embeds the env file, so a later change needs a new release.
+   When `CHAT_SIGNING_KEY` is new or rotated (issue #527, `signing-key:set`), keep this order: upload the portal-chat secret (`pnpm --filter @fxp/portal-chat secrets:upload --env production`, only for a new key pair), deploy portal-chat production, then release the portal. The release workflow already deploys portal-chat before the portal, so the separate deploy (`pnpm --filter @fxp/portal-chat run deploy --env production`) is optional: use it only to put the new key live before the release. Until both Workers hold the same key, sockets are refused and pages reload every 30 seconds.
 2. Merge all changes to `main` with a version bump in `apps/portal/package.json`.
 3. Fast-forward `staging` to that `main` commit. Publish the pre-release `v<version>-staging` with target `staging`.
 4. On staging: run `release:preflight`, the full Playwright suite and `release:smoke`.

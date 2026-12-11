@@ -2,8 +2,8 @@
  * Runs wrangler for the portal-chat Worker with the committed .env.<target> embedded, like apps/portal-search-engine/scripts/wrangler.ts (plan 0055: one file per environment).
  *
  *   pnpm run deploy --env staging      wrangler deploy --env staging, with .env.staging as the define process.env.ENCRYPTED_ENV (ciphertext only, see src/env.ts)
- *   pnpm run deploy --env production   the same for production, with .env.production (issue #375: CHAT_SIGNING_KEY, the same value as the portal's). A missing file
- *                                      embeds nothing, and the Worker then refuses every upgrade.
+ *   pnpm run deploy --env production   the same for production, with .env.production (issue #527: CHAT_SIGNING_KEY, the same value as the portal's, set by
+ *                                      `pnpm signing-key:set`). A missing file embeds nothing, and the Worker then refuses every upgrade.
  *   pnpm dev                           wrangler dev with APP_ENV local: the constant development signing key, no settings needed. `pnpm dev --env staging` embeds
  *                                      .env.staging and passes its private key (DOTENV_PRIVATE_KEY_STAGING in .env.keys) as DOTENV_PRIVATE_KEY.
  *

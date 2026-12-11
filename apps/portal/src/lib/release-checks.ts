@@ -63,19 +63,19 @@ export const OPTIONAL_KEYS = ["PAYMENT_FLOW_V2", "MESSAGES_V2", "SUPPORT_WHATSAP
 export const PRODUCTION_SWITCH_OVERRIDES = ["PAYMENT_FLOW_V2"] as const;
 /**
  * Issue #375: the live chat's signing key (shared with apps/portal-chat, the same value in both apps' `.env.<env>`). Without it the portal-chat Worker refuses every socket.
- * Issue #507: messages still send and notify without it, and pages reload every 30 seconds instead. Missing in production is a warning, not a failure.
+ * Issue #507: messages still send and notify without it, and pages reload every 30 seconds instead. Issue #527: production has the key, so missing fails in every environment.
  */
 export const LIVE_CHAT_KEY = "CHAT_SIGNING_KEY";
 /** Issue #375: the app that holds the other copy of CHAT_SIGNING_KEY. Not in ENV_APPS: its file has this one setting, under its own key pair. */
 export const CHAT_APP = "portal-chat";
-const LIVE_CHAT_MISSING = "missing: messages send and notify but do not update live (pages reload every 30 seconds) until it is set";
+const LIVE_CHAT_MISSING = "missing: live messages are off (pages reload every 30 seconds); set it with `pnpm --filter @fxp/portal-chat signing-key:set --env <env>`";
 
-/** Whether apps/portal-chat's committed `.env.<env>` holds CHAT_SIGNING_KEY (names only; null: no file). Missing in production warns, like the portal's. */
+/** Whether apps/portal-chat's committed `.env.<env>` holds CHAT_SIGNING_KEY (names only; null: no file). Missing fails, like the portal's (issue #527). */
 export function chatKeyCheck(env: ReleaseEnv, names: readonly string[] | null): Check {
   const name = `${CHAT_APP} ${LIVE_CHAT_KEY}`;
   if (names?.includes(LIVE_CHAT_KEY)) return { name, status: "pass", detail: "set" };
   const detail = names ? LIVE_CHAT_MISSING : `${LIVE_CHAT_MISSING} (no committed .env.${env})`;
-  return { name, status: env === "production" ? "warn" : "fail", detail };
+  return { name, status: "fail", detail };
 }
 /** Whether the portal and portal-chat hold the same CHAT_SIGNING_KEY: yes, no or not checked, never a value. A different key refuses every socket and publish. */
 export function chatKeyEqualCheck(portal: OpenedSettings, chat: OpenedSettings): Check {
@@ -131,7 +131,7 @@ export function keyParity(app: EnvApp, env: ReleaseEnv, names: Record<ReleaseEnv
       return { name, status: "pass", detail: "set" };
     }
     if (stagingOnly && env === "production") return { name, status: "pass", detail: "missing (staging only, deliberate)" };
-    if (key === LIVE_CHAT_KEY && env === "production") return { name, status: "warn", detail: LIVE_CHAT_MISSING };
+    if (key === LIVE_CHAT_KEY) return { name, status: "fail", detail: LIVE_CHAT_MISSING };
     if (optional) return { name, status: "pass", detail: "missing (optional)" };
     return { name, status: "fail", detail: `missing (set in ${other})` };
   });
