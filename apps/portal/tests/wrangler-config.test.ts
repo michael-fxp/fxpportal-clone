@@ -101,7 +101,7 @@ test("both deploy workflows end with the smoke job, which uses no app secret, an
   }
 });
 
-// Issue #533: Smart Placement runs the portal Worker near its APAC D1 databases, not at the proxy's Tel Aviv colo. Staging and production inherit it, so both are measured the same way.
-test("the portal Worker uses Smart Placement in every environment", () => {
-  for (const env of [undefined, "staging", "production"]) assert.deepEqual(unstable_readConfig({ config: "wrangler.jsonc", env }).placement, { mode: "smart" }, env ?? "default");
+// Issue #533: Smart Placement is off. It added about 0.9 s per request and never moved the Worker (cf-placement local-FRA, local-MNL).
+test("the portal Worker has no placement setting in any environment", () => {
+  for (const env of [undefined, "staging", "production"]) assert.equal(unstable_readConfig({ config: "wrangler.jsonc", env }).placement, undefined, env ?? "default");
 });

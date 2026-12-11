@@ -6,13 +6,8 @@
   "compatibility_date": "2026-10-20",
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
-  // Issue #533: Smart Placement. Production traffic enters through the Vultr proxy in Tel Aviv, so without it the Worker runs at the TLV colo while both D1 databases are in
-  // APAC, and each request pays several D1 round trips across that distance (about 3 times staging's wall time). Smart Placement runs the fetch handler near D1 instead.
-  // Checked against the bindings: D1, R2 and the service bindings (search engine, Welcome PDF, CV redaction, portal-chat) are all reached from wherever the Worker runs;
-  // static assets are still served from the colo nearest the visitor; the portal binds no Durable Object (portal-chat owns ChatRoom) and has no cron trigger.
-  // The socket upgrade is a fetch too: it forwards to portal-chat from the placed location. Inherited by the env blocks (staging and production are measured the same way);
-  // `wrangler dev` ignores it. portal-chat does not get it: it reads no D1, and its only work is handing sockets and publishes to its Durable Objects.
-  "placement": { "mode": "smart" },
+  // Issue #533: no Smart Placement (it was on in portal 0.171.0 and 0.172.0, then turned off in 0.172.1). Measured in production and staging, it added about 0.9 s to each
+  // request and never moved the Worker (cf-placement: local-FRA, local-MNL). Do not set `placement` without a new measurement.
   // Cloudflare refuses a version whose encoded source maps exceed 60 MiB (error 10021); the portal's maps passed that at 0.85.0. Wrangler uploads them unless this is false. Inherited by the env blocks.
   "upload_source_maps": false,
   "d1_databases": [
