@@ -16,9 +16,12 @@ import { supportWhatsappUrl } from "./whatsapp";
 export const RELEASE_ENVS = ["staging", "production"] as const;
 export type ReleaseEnv = (typeof RELEASE_ENVS)[number];
 
-/** The Worker address of each portal: the release checks call it. The Worker stays on workers.dev. */
+/**
+ * The address the release checks call. Production: the public address, because Cloudflare Access now blocks the production workers.dev address for everyone except
+ * the proxy (apps/vultr-proxy-server, Go-live order step 2). Staging: its Worker address (Access with a service token).
+ */
 export const PORTAL_ADDRESS: Record<ReleaseEnv, string> = {
-  production: "https://portal-production.futxperform1.workers.dev",
+  production: "https://portal.futxperform.com",
   staging: "https://portal-staging.futxperform1.workers.dev",
 };
 
@@ -27,7 +30,7 @@ export const PORTAL_ADDRESS: Record<ReleaseEnv, string> = {
  * (apps/vultr-proxy-server) that forwards to the workers.dev address; staging has no proxy, so it is its Worker address.
  */
 export const PORTAL_APP_URL: Record<ReleaseEnv, string> = {
-  production: "https://portal.futxperform.com",
+  production: PORTAL_ADDRESS.production,
   staging: PORTAL_ADDRESS.staging,
 };
 
