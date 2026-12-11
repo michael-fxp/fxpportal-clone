@@ -120,3 +120,6 @@ export * from "./selectable-card-list";
 // Issue #356: the chip tone set, the Issues chip and popover, the Needs Attention button, and the popover itself (Radix, themed) for app pieces that need one.
 export * from "./tone-chip";
 export { Popover, PopoverTrigger, PopoverContent, PopoverAnchor } from "./ui/popover";
+// Issue #542: links found inside a text value, shown in place as an icon and a host label.
+export { LinkText, findLinks, linkHost, KNOWN_TLDS, LINK_SCAN_LIMIT } from "./link-text";
+export type { FoundLink, LinkHost } from "./link-text";

@@ -63,7 +63,7 @@ test("nationality flag from the first passport country, by name or code; unknown
 
 test("GHL mapping: date of birth, email, phone and Program Status on top of the table row, and no list (plan 0083: the list comes from D1 only)", () => {
   const player = mapPlayerDetail(james, defs);
-  assert.deepEqual({ ...player }, { ...mapPlayer(james, defs), dateOfBirth: "2002-02-14", email: "James@Example.test", phone: "+15550100", programStatus: "" });
+  assert.deepEqual({ ...player }, { ...mapPlayer(james, defs), dateOfBirth: "2002-02-14", email: "James@Example.test", phone: "+15550100", programStatus: "", assetText: { cv: "https://example.test/cv", video: "", tm: "" } });
   assert.equal("list" in player, false, "no GHL-derived list, though the GHL rule would say active");
   assert.equal("list" in mapPlayerDetail({ ...james, tags: ["pro_pathway"], customFields: [{ id: "ps", value: "Pause" }] }, defs), false);
   assert.equal(birthDate(Date.UTC(2002, 1, 14)), "2002-02-14", "epoch milliseconds, as GHL sends it");

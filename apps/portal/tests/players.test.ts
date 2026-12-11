@@ -54,6 +54,38 @@ test("contacts map to rows; only http(s) links are kept", () => {
   assert.equal(safeUrl("ftp://x"), ""); assert.deepEqual(toList(""), []);
 });
 
+test("issue #542 (QA F2): the list's CV, video and Transfermarkt links are picked by host from the text as typed", () => {
+  const links = (cv: string, video: string, tm: string) => {
+    const player = mapPlayer({ id: "1", contactName: "Ann One", customFields: [{ id: "cv", value: cv }, { id: "vd", value: video }, { id: "tm", value: tm }] }, defs);
+    return [player.cvUrl, player.videoUrl, player.tmUrl];
+  };
+  assert.deepEqual(links("x", "x", "Club site qafc.com then www.transfermarkt.com/p"), ["", "", "https://www.transfermarkt.com/p"], "TM prefers a Transfermarkt host");
+  assert.deepEqual(links("", "", "Club site qafc.com"), ["", "", ""], "no Transfermarkt link: none, never another site");
+  assert.deepEqual(links("", "", "https://qafc.com/p"), ["", "", ""], "a whole-value link to another site is not a TM link either");
+  assert.deepEqual(links("", "", "Link:www.transfermarkt.co.uk/p"), ["", "", "https://www.transfermarkt.co.uk/p"]);
+  assert.deepEqual(links("", "", "transfermarkt.evil.com/p"), ["", "", ""], "a look-alike is not Transfermarkt");
+  assert.deepEqual(links("", "Club qafc.com/news, Half 1 youtu.be/a", ""), ["", "https://youtu.be/a", ""], "video prefers YouTube");
+  assert.deepEqual(links("", "qafc.com/x and vimeo.com/9", ""), ["", "https://vimeo.com/9", ""], "and Vimeo");
+  assert.deepEqual(links("", "Video:https://qafc.com/v", ""), ["", "https://qafc.com/v", ""], "no preferred host: the first link");
+  assert.deepEqual(links("youtu.be/abc ; www.veo.co/x", "", ""), ["https://youtu.be/abc", "", ""], "CV: no document link, the first link");
+  assert.deepEqual(links("youtu.be/abc ; drive.google.com/file/d/1", "", ""), ["https://drive.google.com/file/d/1", "", ""], "CV prefers Google Drive");
+  assert.deepEqual(links("see qafc.com and https://files.example.test/cv.pdf", "", ""), ["https://files.example.test/cv.pdf", "", ""], "or a document file");
+});
+
+test("issue #542 (QA G1, G2): a value that starts with a link is not read as one URL; the TM filter follows the picked link", () => {
+  const player = (cv: string, video: string, tm: string) => mapPlayer({ id: "1", contactName: "Ann One", customFields: [{ id: "cv", value: cv }, { id: "vd", value: video }, { id: "tm", value: tm }] }, defs);
+  const withTm = player("", "https://qafc.com/v then youtu.be/a", "https://www.transfermarkt.com/p club qafc.com");
+  assert.equal(withTm.tmUrl, "https://www.transfermarkt.com/p", "words after the first link are not part of it");
+  assert.equal(withTm.videoUrl, "https://youtu.be/a", "the YouTube link after a club link");
+  const later = player("", "https://youtu.be/b club site", "https://qafc.com/ then www.transfermarkt.com/p");
+  assert.equal(later.tmUrl, "https://www.transfermarkt.com/p", "a Transfermarkt link after another site's link");
+  assert.equal(later.videoUrl, "https://youtu.be/b");
+  const none = player("", "", "https://qafc.com/ club site");
+  assert.equal(none.tmUrl, "");
+  assert.deepEqual([matchesAdvanced(later, { tm: true }), matchesAdvanced(later, { tm: false }), matchesAdvanced(none, { tm: true }), matchesAdvanced(none, { tm: false })], [true, false, false, true], "tm=1 and tm=0");
+  assert.equal(player("", "", "https://qafc.com,https://www.transfermarkt.de/p").tmUrl, "https://www.transfermarkt.de/p", "G2: links joined by a comma are apart");
+});
+
 import { ageFrom, isFreeAgent, hasAdvanced, matchesAdvanced } from "../src/lib/players";
 import type { Player } from "../src/lib/players";
 

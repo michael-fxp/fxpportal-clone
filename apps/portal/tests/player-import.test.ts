@@ -4,7 +4,7 @@ import { readLarkWorkbook, larkStatus } from "../src/lib/lark-sheet";
 import { buildPreview, confirmSummary, importContact, matchLarkRows, normalizeName, selectedIds, sheetContactCopy } from "../src/lib/player-import";
 import type { LarkInput, PlayerStatus, SheetPerson } from "../src/lib/player-import";
 import { matchFieldDefs } from "../src/lib/players";
-import { checkColumns, mapHeaders, parseSheetDate, parseSheetNumber, parseSheetUrl, sheetValue } from "../src/lib/sheet-profile";
+import { cellValue, checkColumns, LINK_HEADERS, mapHeaders, parseSheetDate, parseSheetNumber, sheetValue } from "../src/lib/sheet-profile";
 import { ACTIVE, FIELDS, person } from "./player-import-fixtures";
 
 /* The pure part of the seed (plan 0083; issue #532), against fixtures shaped like the workbook. Every name is made up; emails are @example.test. */
@@ -75,11 +75,9 @@ test("column types: dates, numbers, links, emails, phones and contact IDs", () =
   assert.deepEqual(["2025-01-05", "Jan 05 2025", "Jan 5th, 2025", "5 Jan 2025", "1/5/2025", "13/1/2025", "Jan 05 2025 10:00 AM", "Feb 30 2025", "Friday", "Payment Plan"].map(parseSheetDate),
     ["2025-01-05", "2025-01-05", "2025-01-05", "2025-01-05", "2025-01-05", "2025-01-13", "2025-01-05", null, null, null]);
   assert.deepEqual(["1,500.00", "$1500", "75 kg", "1.82", "182cm", "Paid"].map(parseSheetNumber), [1500, 1500, 75, 1.82, 182, null]);
-  assert.deepEqual(["https://example.test/a", "www.example.test/cv", "https://a.example.test and https://b.example.test", "Highlights: https://a.example.test", "Don't have one"].map(parseSheetUrl),
-    ["https://example.test/a", "https://www.example.test/cv", "https://a.example.test/ https://b.example.test/", "Highlights: https://a.example.test", null]);
   assert.deepEqual([sheetValue("email", "Ann@Example.test"), sheetValue("email", "639171234567"), sheetValue("phone", "+63 917 123 4567"), sheetValue("phone", "Smith")], ["ann@example.test", null, "+63 917 123 4567", null]);
   assert.deepEqual([sheetValue("id", "aBcD1234eFgH5678iJkL"), sheetValue("id", "17"), sheetValue("text", "ann@example.test"), sheetValue("text", "FULL")], ["aBcD1234eFgH5678iJkL", null, null, "FULL"]);
-  assert.deepEqual([sheetValue("url", "N/A"), sheetValue("date", "-"), sheetValue("number", " ")], [undefined, undefined, undefined], "placeholders and blanks write nothing");
+  assert.deepEqual([cellValue("CV Link", "N/A"), sheetValue("date", "-"), sheetValue("number", " ")], [undefined, undefined, undefined], "placeholders and blanks write nothing");
 });
 
 const SHEET1_HEADERS = ["Contact Id", "First Name", "Last Name", "Phone", "Email", "Payment Status", "Date of Birth", "Weight (kg)", "CV Link", "Program Status", "Tags", "Primary Position", "Shoe Size", "", ""];
@@ -107,7 +105,8 @@ test("the workbook (AC 1): every Sheet1 column read and type checked, blank head
   const shifted = { "Active, Paused & Completed": sheets["Active, Paused & Completed"], Onboarding: sheets.Onboarding, Sheet1: [SHEET1_HEADERS, ["2", ...sheetRow("aAnnOne000000000001", "Ann", "One")], ["3", ...sheetRow("aBoTwo0000000000002", "Bo", "Two")]] };
   const refused = readLarkWorkbook(shifted);
   assert.ok("missing" in refused);
-  for (const column of ["Contact Id", "Phone", "Email", "Payment Status", "Date of Birth", "Weight (kg)", "CV Link"]) assert.ok(refused.missing.some(line => line.startsWith(`Column "${column}"`)), `${column} is named`);
+  for (const column of ["Contact Id", "Phone", "Email", "Payment Status", "Date of Birth", "Weight (kg)"]) assert.ok(refused.missing.some(line => line.startsWith(`Column "${column}"`)), `${column} is named`);
+  assert.ok(!refused.missing.some(line => line.startsWith('Column "CV Link"')), "issue #542: a link column is text saved as typed and never refuses the file");
   assert.match(refused.missing.find(line => line.startsWith('Column "Payment Status"'))!, /should hold text, not an email address, but 2 values do not \(row 2, 3\)/);
   const broken = readLarkWorkbook({ Sheet1: [["Contact Id", "First Name"]], Onboarding: [["Name", "Payment"]] });
   assert.deepEqual("missing" in broken && broken.missing, [
@@ -141,4 +140,38 @@ test("the list snapshot is the Players row with the date of birth instead of the
   assert.equal("age" in list, false);
   assert.deepEqual(list.positions, ["CB"]);
   assert.equal(list.id, "c-1");
+});
+
+/* Issue #542: the 10 link columns are text, saved as typed. */
+const LINK_COLUMNS = ["Video Highlight", "Transfermarkt Link", "Full Match Link", "CV Link", "Video Review Link", "Completed Video Link", "Video Resource Link",
+  "Revisions Review Link", "Revisions Resource Link", "Revision Completed Link"];
+
+test("issue #542 AC 1 to 3: every link column saved as typed, never refused, placeholders still empty", () => {
+  assert.deepEqual([...LINK_HEADERS].sort(), LINK_COLUMNS.map(header => header.toLowerCase()).sort(), "the 10 link columns");
+  const fields = LINK_COLUMNS.map((name, index) => ({ id: `l${index}`, fieldKey: `contact.link_${index}`, name }));
+  const headers = mapHeaders(["Contact Id", "First Name", "Last Name", ...LINK_COLUMNS], fields);
+  assert.equal(headers.unmapped.length, 0);
+  const cases: [string, string | undefined][] = [
+    ["sent by email", "sent by email"], // AC 1: no link, not refused, stored exactly
+    ["youtu.be/abc ; www.veo.co/x", "youtu.be/abc ; www.veo.co/x"], // AC 2: no https:// added, no joining
+    ["Half 1 youtu.be/a  and half 2 https://youtu.be/b", "Half 1 youtu.be/a  and half 2 https://youtu.be/b"], // inner spaces kept
+    ["coach@example.test", "coach@example.test"], // an email in a link column is not refused either
+    ["  https://example.test/x  ", "https://example.test/x"], // outer spaces only are trimmed
+    ["N/A", undefined], ["none", undefined], ["-", undefined], ["—", undefined], ["", undefined], // AC 3
+  ];
+  for (const header of LINK_COLUMNS) {
+    for (const [raw, stored] of cases) {
+      assert.equal(cellValue(header, raw), stored, `${header}: ${JSON.stringify(raw)}`);
+      assert.deepEqual(checkColumns([header], [{ row: 2, values: { [header]: raw } }]), [], `${header}: ${JSON.stringify(raw)} is not refused`);
+    }
+  }
+  // Through the workbook reader and the contact copy, as the import writes it: a line break and a double space in a link cell are kept.
+  const values = ["sent by email", "youtu.be/abc ; www.veo.co/x", "N/A", "none", "-", "—", "Half 1 youtu.be/a\nand half 2  https://youtu.be/b", "drive.google.com/file/d/1", "www.transfermarkt.com/p", "vimeo.com/9"];
+  const read = readLarkWorkbook({ Sheet1: [["Contact Id", "First Name", "Last Name", ...LINK_COLUMNS], ["aAnnOne000000000001", "Ann", "One", ...values]], "Active, Paused & Completed": [["Name", "Status"]], Onboarding: [["Name", "Status"]] });
+  assert.ok("lark" in read, JSON.stringify(read));
+  const contact = sheetContactCopy(read.lark.sheet1[0], headers, fields, matchFieldDefs(fields), "customer");
+  assert.deepEqual(contact.copy.custom, {
+    "contact.link_0": "sent by email", "contact.link_1": "youtu.be/abc ; www.veo.co/x", "contact.link_6": "Half 1 youtu.be/a\nand half 2  https://youtu.be/b",
+    "contact.link_7": "drive.google.com/file/d/1", "contact.link_8": "www.transfermarkt.com/p", "contact.link_9": "vimeo.com/9",
+  });
 });

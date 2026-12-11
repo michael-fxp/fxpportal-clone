@@ -1,3 +1,4 @@
+import { findLinks, linkHost } from "@fxp/design-system";
 import type { PlayerIssues } from "./player-issues";
 import { getPassportRegion, parsePassportCountries } from "./passport-region";
 import { asTier } from "./levels";
@@ -198,6 +199,30 @@ export function ageFrom(dob: string | number | null | undefined, now = new Date(
 /** "Current Club" is free text: blank or placeholders such as N/A, none, no club or free agent mean no club. */
 export const isFreeAgent = (club: string) => !club.trim() || /^(n\/?a|none|nil|no|-|—)$/i.test(club.trim()) || /free\s*agent|unattached|no\s*(one|club|team)|without\s*club/i.test(club);
 
+/** A field's value as typed: text trimmed, a list joined by spaces, anything else empty. */
+const typedText = (value: unknown) => (Array.isArray(value) ? value.map(String).join(" ") : typeof value === "string" || typeof value === "number" ? String(value) : "").trim();
+
+type Found = { href: string; host: string; label: string };
+/**
+ * A field's safe links: each link `findLinks` finds in the text as typed. Never the whole value read as one URL, which would swallow words and other links after a
+ * leading `https://` (QA G1) or join "a,https://b" (QA G2).
+ */
+const linksIn = (value: unknown): Found[] => findLinks(typedText(value)).map(link => ({ href: link.href, host: link.host, label: linkHost(link.host).label }));
+const onHost = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+const VIDEO_LABELS = new Set(["YouTube", "Google Drive", "Veo", "Wyscout"]);
+const DOCUMENT = /\.(pdf|docx?|odt|rtf)(?:[?#]|$)/i;
+/**
+ * Issue #542 (QA F2): the one link of a field for the Players list, chosen by host from the text as typed. Transfermarkt: a Transfermarkt link or none, so the TM
+ * filter, Open TM and Copy TM never use another site. Video: YouTube, Google Drive, Veo, Wyscout or Vimeo first. CV: Google Drive, Google Docs, Dropbox, OneDrive or a
+ * document file first. Video and CV fall back to the first link.
+ */
+const LINK_PICK = {
+  tm: (links: Found[]) => links.find(link => link.label === "Transfermarkt"),
+  video: (links: Found[]) => links.find(link => VIDEO_LABELS.has(link.label) || onHost(link.host, "vimeo.com")) ?? links[0],
+  cv: (links: Found[]) => links.find(link => link.label === "Google Drive" || ["docs.google.com", "dropbox.com", "onedrive.live.com", "1drv.ms", "sharepoint.com"].some(domain => onHost(link.host, domain)) || DOCUMENT.test(new URL(link.href).pathname)) ?? links[0],
+} satisfies Record<string, (links: Found[]) => Found | undefined>;
+const pickLink = (kind: keyof typeof LINK_PICK, value: unknown) => LINK_PICK[kind](linksIn(value))?.href ?? "";
+
 export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
   const text = (key: FieldKey) => toList(customValue(contact, defs[key]));
   const primaryPositions = [...new Set(text("primaryPosition").map(cleanPosition).filter(Boolean))];
@@ -215,7 +240,7 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
     level: asTier(Array.isArray(level) ? level.map(String).join(" ") : String(level ?? "")) || asTier(toList(customValue(contact, defs.levelText ?? [])).join(" ")),
     partners: text("partnerAccess"), paymentPlan: planFromGhl(customValue(contact, defs.paymentPlan)),
     age: ageFrom(contact.dateOfBirth), preferredCountries: customValues(contact, defs.preferredCountries), club: toList(customValue(contact, defs.currentClub)).join(", "),
-    cvUrl: safeUrl(customValue(contact, defs.cvUrl)), videoUrl: safeUrl(customValue(contact, defs.videoUrl)), tmUrl: safeUrl(customValue(contact, defs.tmUrl)),
+    cvUrl: pickLink("cv", customValue(contact, defs.cvUrl)), videoUrl: pickLink("video", customValue(contact, defs.videoUrl)), tmUrl: pickLink("tm", customValue(contact, defs.tmUrl)),
     balance: balanceOf(contact, defs),
   };
 }
@@ -260,7 +285,9 @@ export function playerList(tags: readonly string[], programStatus: string): Play
  * One player for the Player Detail page (plan 0068): the table row plus date of birth, email, phone, Program Status and the list the player is in.
  * `list` is the player's status in D1 (plan 0083), null without a `player_contacts` row (not in a list); it never comes from GHL.
  */
-export type PlayerDetailFields = Player & { dateOfBirth: string | null; email: string; phone: string; programStatus: string; list: PlayerTab | null };
+export type PlayerDetailFields = Player & { dateOfBirth: string | null; email: string; phone: string; programStatus: string; list: PlayerTab | null;
+  /** Issue #542: the CV, highlight video and Transfermarkt fields as typed (`cvUrl`, `videoUrl` and `tmUrl` keep one safe link), for `LinkText` on player details. */
+  assetText?: { cv: string; video: string; tm: string } };
 /** What GHL gives for Player Detail: everything but `list`, which only D1 sets (plan 0083 PR B step 4). */
 export type GhlPlayerDetail = Omit<PlayerDetailFields, "list">;
 
@@ -268,6 +295,7 @@ export function mapPlayerDetail(contact: GhlContact, defs: FieldDefs): GhlPlayer
   return {
     ...mapPlayer(contact, defs), dateOfBirth: birthDate(contact.dateOfBirth), email: (contact.email ?? "").trim(), phone: (contact.phone ?? "").trim(),
     programStatus: String(customValue(contact, defs.programStatus) ?? "").trim(),
+    assetText: { cv: typedText(customValue(contact, defs.cvUrl)), video: typedText(customValue(contact, defs.videoUrl)), tm: typedText(customValue(contact, defs.tmUrl)) },
   };
 }
 

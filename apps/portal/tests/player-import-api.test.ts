@@ -30,7 +30,7 @@ const HEADERS = ["Contact Id", "First Name", "Last Name", "Email", "Phone", "Dat
 /** A Sheet1 contact as the browser sends it; the ID is a GHL-like ID. */
 const contact = (id: string, first: string, last: string, values: Record<string, string> = {}): LarkInput["sheet1"][number] => ({
   contactId: id, firstName: first, lastName: last,
-  values: { Email: `${first.toLowerCase()}@example.test`, Phone: "+63 917 000 0000", "Date of Birth": "Mar 04 2007", Tags: "pro_pathway", "Primary Position": "ST", "CV Link": `https://cv.example.test/${id}`, "Payment Status": "FULL", "Transfermarkt Link": "www.transfermarkt.test/p", "Weight (kg)": "75", "Shoe Size": "42", ...values },
+  values: { Email: `${first.toLowerCase()}@example.test`, Phone: "+63 917 000 0000", "Date of Birth": "Mar 04 2007", Tags: "pro_pathway", "Primary Position": "ST", "CV Link": `https://cv.example.test/${id}`, "Payment Status": "FULL", "Transfermarkt Link": "Profile: www.transfermarkt.com/p", "Weight (kg)": "75", "Shoe Size": "42", ...values },
 });
 const ANN = "aAnnAct0000000000001", BO = "aBoPaus0000000000002", CY = "aCyComp0000000000003", DEE = "aDeeOnb0000000000004", EVE = "aEveVsl0000000000005", FLO = "aFloOff0000000000006";
 const SHEET1 = [contact(ANN, "Ann", "Act"), contact(BO, "Bo", "Paus", { "Program Status": "Pause" }), contact(CY, "Cy", "Comp", { Tags: "program_completed" }), contact(DEE, "Dee", "Onb"), contact(EVE, "Eve", "Vsl"), contact(FLO, "Flo", "Off")];
@@ -73,9 +73,9 @@ test("the seed apply writes every status exactly, the Paused pause, the VSL only
     assert.deepEqual(rows.map(entry => [entry.contact_id, entry.vsl_only]), [[ANN, 0], [BO, 0], [CY, 0], [DEE, 0], [EVE, 1]], "AC 5a: VSL only is Onboarding with vsl_only = 1");
     const copy = JSON.parse(String(of(ANN).contact_json)) as Record<string, unknown> & { custom: Record<string, unknown> };
     assert.deepEqual([copy.id, copy.firstName, copy.email, copy.phone, copy.dateOfBirth, copy.tags], [ANN, "Ann", "ann@example.test", "+63 917 000 0000", "2007-03-04", ["pro_pathway"]]);
-    assert.deepEqual(copy.custom, { "contact.primary_position": "ST", "contact.cv_link": `https://cv.example.test/${ANN}`, "contact.payment_status": "FULL", "contact.transfermarkt_link": "https://www.transfermarkt.test/p", "contact.weight_kg": 75 }, "AC 7: every mapped column under its GHL field key; Shoe Size skipped");
+    assert.deepEqual(copy.custom, { "contact.primary_position": "ST", "contact.cv_link": `https://cv.example.test/${ANN}`, "contact.payment_status": "FULL", "contact.transfermarkt_link": "Profile: www.transfermarkt.com/p", "contact.weight_kg": 75 }, "AC 7: every mapped column under its GHL field key; Shoe Size skipped; issue #542: a link saved as typed");
     const list = JSON.parse(String(of(ANN).list_json)) as Record<string, unknown>;
-    assert.deepEqual([list.name, list.cvUrl, list.tmUrl, list.positions, list.dateOfBirth, list.details], ["Ann Act", `https://cv.example.test/${ANN}`, "https://www.transfermarkt.test/p", ["ST"], "2007-03-04", "Window: Single"], "the tab's note in list_json.details");
+    assert.deepEqual([list.name, list.cvUrl, list.tmUrl, list.positions, list.dateOfBirth, list.details], ["Ann Act", `https://cv.example.test/${ANN}`, "https://www.transfermarkt.com/p", ["ST"], "2007-03-04", "Window: Single"], "the tab's note in list_json.details; issue #542: the list keeps the first link found in the text");
     assert.ok(of(ANN).contact_copied_at && of(ANN).migrated_live_at);
     assert.deepEqual([of(ANN).ghl_status, of(BO).ghl_status, of(CY).ghl_status], ["onboarding", "paused", "completed"], "the GHL rule over the sheet's Tags and Program Status is the sync's baseline");
     assert.equal(await count(database, "ghl_fields"), SEED_FIELDS.length, "the field list read live is stored");
