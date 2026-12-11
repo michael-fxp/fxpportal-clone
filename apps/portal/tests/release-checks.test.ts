@@ -8,7 +8,7 @@ import { PrivateKey, encrypt } from "eciesjs";
 import pkg from "../package.json";
 import { signatureOf } from "../src/lib/airwallex-signature";
 import {
-  PORTAL_ADDRESS, PORTAL_APP_URL, adminCheck, codeKeyChecks, codeKeysOf, countryRegionsCheck, cronCheck, cronSkipped, d1List, envKeyNames, exitCode, ghlStagingWritesCheck, hasPublicKeyHeader, healthChecks,
+  PORTAL_ADDRESS, PORTAL_APP_URL, adminCheck, chatKeyCheck, chatKeyEqualCheck, codeKeyChecks, codeKeysOf, countryRegionsCheck, cronCheck, cronSkipped, d1List, envKeyNames, exitCode, ghlStagingWritesCheck, hasPublicKeyHeader, healthChecks,
   isInside, keyParity, ledgerCheck, mailDomainOf, namedIn, onHoldCheck, onHoldSql, paymentJobsStep, parseHealth, pendingMigrations, privateChecks, releaseEnvOf, releaseNotesBlock, renderReport,
   resourceChecks, resourcesOf, rowCountChecks, runAt, secretCheck, secretNames, signedSmokeRequest, signedWebhookCheck, smokeEvent, unsetColumnsCheck, unsignedWebhookCheck, workerVersionCheck,
 } from "../src/lib/release-checks";
@@ -87,7 +87,7 @@ test("production carrying a staging-only key fails, and PAYMENT_FLOW_V2 there wa
   assert.equal(by(checks, "portal PAYMENT_FLOW_V2").status, "warn");
 });
 
-// Issue #375: the live chat's key is in staging only for now (production has none, by decision): missing in production warns, it does not fail. MESSAGES_V2 is optional like PAYMENT_FLOW_V2.
+// Issue #375: the live chat's key: missing in production warns, it does not fail (messages reload every 30 seconds). MESSAGES_V2 is optional like PAYMENT_FLOW_V2.
 // Issue #507: MESSAGES_V2 is set in production on purpose (no Settings switch), so it passes there; PAYMENT_FLOW_V2 still warns.
 test("production without CHAT_SIGNING_KEY warns (messages fall back to the 30-second reload), MESSAGES_V2 is optional and passes when set in production", () => {
   const checks = keyParity("portal", "production", { staging: ["CHAT_SIGNING_KEY", "MESSAGES_V2"], production: [] });
@@ -98,6 +98,18 @@ test("production without CHAT_SIGNING_KEY warns (messages fall back to the 30-se
   assert.equal(by(keyParity("portal", "staging", { staging: ["CHAT_SIGNING_KEY"], production: [] }), "portal CHAT_SIGNING_KEY").status, "pass");
   assert.equal(by(keyParity("portal", "staging", { staging: [], production: ["CHAT_SIGNING_KEY"] }), "portal CHAT_SIGNING_KEY").status, "fail", "only production's absence is accepted");
   assert.equal(codeKeyChecks("portal", ["MESSAGES_V2"], { staging: [], production: [] })[0].status, "pass", "the code reads it; unset by decision");
+});
+
+// Issue #375: apps/portal-chat holds the other copy of CHAT_SIGNING_KEY. Missing warns in production and fails in staging; the two copies must be equal. Never a value.
+test("portal-chat CHAT_SIGNING_KEY: set passes, missing warns in production and fails in staging; the equality check says yes, no or not checked", () => {
+  assert.deepEqual(chatKeyCheck("production", ["CHAT_SIGNING_KEY"]), { name: "portal-chat CHAT_SIGNING_KEY", status: "pass", detail: "set" });
+  assert.equal(chatKeyCheck("production", []).status, "warn");
+  assert.match(chatKeyCheck("production", null).detail, /no committed \.env\.production/);
+  assert.equal(chatKeyCheck("staging", null).status, "fail");
+  assert.deepEqual(chatKeyEqualCheck({ CHAT_SIGNING_KEY: "a" }, { CHAT_SIGNING_KEY: "a" }), { name: "CHAT_SIGNING_KEY equal in portal and portal-chat", status: "pass", detail: "yes" });
+  assert.deepEqual(chatKeyEqualCheck({ CHAT_SIGNING_KEY: "a" }, { CHAT_SIGNING_KEY: "b" }), { name: "CHAT_SIGNING_KEY equal in portal and portal-chat", status: "fail", detail: "no" });
+  assert.equal(chatKeyEqualCheck({ CHAT_SIGNING_KEY: "a" }, null).detail, "not checked (no private key here)");
+  assert.equal(chatKeyEqualCheck({}, { CHAT_SIGNING_KEY: "a" }).detail, "not checked (setting missing)");
 });
 
 test("staging: deliberate staging-only keys pass, and a key only production has is missing", () => {
@@ -355,7 +367,9 @@ test("preflight on the committed env files prints key names and set or missing, 
   assert.match(markdown, /portal-db-production migrations \| PASS \| 1 pending/);
   assert.match(markdown, /\| cv-info-redact-production current version \| PASS \| version cv-info-redact-version-id \|/);
   assert.match(markdown, /\| portal-chat-production current version \| PASS \| version portal-chat-version-id \|/, "issue #375: the chat Worker is a release Worker too");
-  assert.match(markdown, /\| portal CHAT_SIGNING_KEY \| WARN \| missing: messages send and notify but do not update live/, "production has no chat key yet: a warning");
+  assert.match(markdown, /\| portal CHAT_SIGNING_KEY \| PASS \| set \|/, "issue #375: production has the chat key");
+  assert.match(markdown, /\| portal-chat CHAT_SIGNING_KEY \| PASS \| set \|/, "and so does portal-chat's committed .env.production");
+  assert.match(markdown, /\| portal-chat-production DOTENV_PRIVATE_KEY \| PASS \| set \|/, "the chat Worker's secret is listed with the others");
   assert.match(markdown, /\| active admins \| PASS \| 2 \|/);
   assert.match(markdown, /\| D1 Time Travel retention \| INFO \| plan: check \(30 days on Workers Paid, 7 days on Free\)/);
   assert.match(markdown, /\| APP_URL matches https:\/\/portal\.futxperform\.com \| INFO \| not checked \(no private key here\) \|/);
@@ -390,7 +404,7 @@ test("preflight exits 1 on a missing key, a missing resource, a Worker without i
 });
 
 test("staging preflight fails while the GHL write switch is on, and passes once it is off", async () => {
-  const deps = (run: Runner): PreflightDeps => ({ run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "staging", appUrl: PORTAL_APP_URL.staging }) } }), readEnvFile: (_app, env) => `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02\nK=encrypted:k`, openSettings: () => null, sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS });
+  const deps = (run: Runner): PreflightDeps => ({ run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "staging", appUrl: PORTAL_APP_URL.staging }) } }), readEnvFile: (_app, env) => `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02\nK=encrypted:k\nCHAT_SIGNING_KEY=encrypted:c`, openSettings: () => null, sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS });
   const on = await preflight("staging", deps(fakeAccount("staging", { ghlSwitchUntil: "2026-12-01T21:30:00Z" }).run));
   assert.equal(on.code, 1);
   assert.match(on.markdown, /\| staging GHL writes \(ghl_staging_writes\) \| FAIL \| on until 2026-12-01T21:30:00Z/);
@@ -398,20 +412,23 @@ test("staging preflight fails while the GHL write switch is on, and passes once 
 });
 
 test("preflight's private checks run on made-up encrypted files with made-up keys and print no value", async () => {
-  const pairs = { portal: keyPair(), "portal-search-engine": keyPair(), "ghl-contact-sync": keyPair() };
+  const pairs = { portal: keyPair(), "portal-search-engine": keyPair(), "ghl-contact-sync": keyPair() }, chatPair = keyPair();
   const settings: Record<EnvApp, Record<string, string>> = {
-    portal: { APP_URL: PORTAL_APP_URL.production, ZOHO_BOOKS_ENABLED: "false", SUPPORT_WHATSAPP: "+447700900123", SYNC_CRON_SECRET: "cron-made-up-1234567890", SEARCH_ENGINE_TOKEN: "token-made-up-1234567890", RESEND_MAIL_FROM: "a@example.com", LETTER_MAIL_FROM: "b@example.com" },
+    portal: { APP_URL: PORTAL_APP_URL.production, ZOHO_BOOKS_ENABLED: "false", SUPPORT_WHATSAPP: "+447700900123", SYNC_CRON_SECRET: "cron-made-up-1234567890", SEARCH_ENGINE_TOKEN: "token-made-up-1234567890", RESEND_MAIL_FROM: "a@example.com", LETTER_MAIL_FROM: "b@example.com", CHAT_SIGNING_KEY: "chat-made-up-1234567890" },
     "portal-search-engine": { SEARCH_ENGINE_TOKEN: "token-made-up-1234567890" },
     "ghl-contact-sync": { SYNC_CRON_SECRET: "cron-made-up-1234567890" },
   };
   const texts = Object.fromEntries((Object.keys(pairs) as EnvApp[]).map(app => [app, encryptedFile("production", pairs[app].public, settings[app])])) as Record<EnvApp, string>;
+  const chatText = encryptedFile("production", chatPair.public, { CHAT_SIGNING_KEY: "chat-made-up-1234567890" });
+  const fileOf = (app: string) => app === "portal-chat" ? chatText : texts[app as EnvApp];
   const deps: PreflightDeps = { run: fakeAccount("production").run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "production", appUrl: PORTAL_APP_URL.production }) } }),
-    readEnvFile: (app, env) => env === "production" ? texts[app as EnvApp] : texts[app as EnvApp].replace("DOTENV_PUBLIC_KEY_PRODUCTION", "DOTENV_PUBLIC_KEY_STAGING"), openSettings: (app, env) => openText(texts[app], pairs[app].secret) && env === "production" ? openText(texts[app], pairs[app].secret) : null,
+    readEnvFile: (app, env) => env === "production" ? fileOf(app) : fileOf(app).replace("DOTENV_PUBLIC_KEY_PRODUCTION", "DOTENV_PUBLIC_KEY_STAGING"),
+    openChatSettings: env => env === "production" ? openText(chatText, chatPair.secret) : null, openSettings: (app, env) => openText(texts[app], pairs[app].secret) && env === "production" ? openText(texts[app], pairs[app].secret) : null,
     sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS, mailDomain: "example.com" };
   const { markdown, code } = await preflight("production", deps);
   assert.equal(code, 0, markdown);
-  for (const line of ["APP_URL matches https://portal.futxperform.com | PASS | yes", "Zoho on | PASS | no", "SUPPORT_WHATSAPP valid number | PASS | yes", "SYNC_CRON_SECRET equal in portal and ghl-contact-sync | PASS | yes", "SEARCH_ENGINE_TOKEN equal in portal and portal-search-engine | PASS | yes", "RESEND_MAIL_FROM uses the mail domain | PASS | yes"]) assert.ok(markdown.includes(line), line);
-  for (const value of ["cron-made-up-1234567890", "token-made-up-1234567890", "+447700900123", "a@example.com", ...Object.values(pairs).map(pair => pair.secret)]) assert.equal(markdown.includes(value), false, "no value or key is printed");
+  for (const line of ["APP_URL matches https://portal.futxperform.com | PASS | yes", "Zoho on | PASS | no", "SUPPORT_WHATSAPP valid number | PASS | yes", "SYNC_CRON_SECRET equal in portal and ghl-contact-sync | PASS | yes", "SEARCH_ENGINE_TOKEN equal in portal and portal-search-engine | PASS | yes", "RESEND_MAIL_FROM uses the mail domain | PASS | yes", "CHAT_SIGNING_KEY equal in portal and portal-chat | PASS | yes"]) assert.ok(markdown.includes(line), line);
+  for (const value of ["cron-made-up-1234567890", "token-made-up-1234567890", "chat-made-up-1234567890", "+447700900123", "a@example.com", chatPair.secret, ...Object.values(pairs).map(pair => pair.secret)]) assert.equal(markdown.includes(value), false, "no value or key is printed");
 });
 
 /* ---------- Backup ---------- */

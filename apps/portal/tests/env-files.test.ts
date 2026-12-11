@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { parseEnvFile } from "../src/lib/env-file";
@@ -12,8 +12,8 @@ import { ENV_TARGETS, envFile, envTarget, isPublicKeyName, plaintextSettings } f
  * Plan 0067: staging sends email now (it was off), under the fixed test-inbox guard (lib/mail-guard.ts). The mail settings are OPTIONAL in the lists below: the owner adds them to the encrypted files in
  * their own commit, so this suite is green both before and after that commit. When present they must be ciphertext like everything else, and no file may carry MAIL_TEST_RECIPIENTS (the test recipient is fixed in code).
  * Plan 0083: SYNC_CRON_SECRET, the nightly contact sync's shared secret, is in the portal's files and, with the same value, in apps/ghl-contact-sync (its own key pairs).
- * Issue #375: apps/portal-chat commits .env.staging only (CHAT_SIGNING_KEY, the same value as the portal's, its own key pair). It has no .env.production by decision, so live chat
- * refuses connections in production until the owner adds one; the checks below cover its staging file like the others and check that production stays without the key.
+ * Issue #375: apps/portal-chat commits .env.staging and .env.production (CHAT_SIGNING_KEY, the same value as the portal's, its own key pair per file); the checks below cover
+ * both files like the others.
  */
 const CHAT_APP = resolve("../portal-chat");
 const APPS = { portal: resolve("."), "portal-search-engine": resolve("../portal-search-engine"), "ghl-contact-sync": resolve("../ghl-contact-sync") } as const;
@@ -22,8 +22,8 @@ const SETTINGS = {
     // Plan 0090: production signs sessions with its own BETTER_AUTH_SECRET, required for the release.
     // Plan 0112 (issue #164): the CV Generator page and the key that signs its 5-minute photo URLs, in both environments.
     // Issue #217: ZOHO_BOOKS_ENABLED, the Zoho Books switch (off unless `true`), required in both files so the choice is explicit; both carry false.
-    production: ["APP_URL", "BETTER_AUTH_SECRET", "BUSINESS_TIME_ZONE", "CV_GENERATOR_URL", "CV_PHOTO_SIGNING_KEY", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "RESEND_API_KEY", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET", "ZOHO_BOOKS_ENABLED"],
-    // Issue #375: CHAT_SIGNING_KEY, the HMAC key shared with apps/portal-chat (the same value, each app's own key pair). Staging only: production has none yet (owner decision).
+    production: ["APP_URL", "BETTER_AUTH_SECRET", "BUSINESS_TIME_ZONE", "CHAT_SIGNING_KEY", "CV_GENERATOR_URL", "CV_PHOTO_SIGNING_KEY", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "RESEND_API_KEY", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET", "ZOHO_BOOKS_ENABLED"],
+    // Issue #375: CHAT_SIGNING_KEY, the HMAC key shared with apps/portal-chat (the same value, each app's own key pair), in both environments.
     staging: ["APP_URL", "BUSINESS_TIME_ZONE", "CHAT_SIGNING_KEY", "CV_GENERATOR_URL", "CV_PHOTO_SIGNING_KEY", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "GHL_READ_ONLY", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET", "ZOHO_BOOKS_ENABLED"],
   },
   "portal-search-engine": {
@@ -83,16 +83,17 @@ test("the ciphertext of staging's settings is not production's", () => {
   }
 });
 
-test("portal-chat/.env.staging holds only ciphertext: CHAT_SIGNING_KEY under its own key pair; production has no file and the portal's production file no key (issue #375)", () => {
-  const file = parseEnvFile(readFileSync(resolve(CHAT_APP, ".env.staging"), "utf8"));
-  assert.deepEqual(plaintextSettings(file), [], "every value is encrypted:...");
-  assert.deepEqual(Object.keys(file).filter(isPublicKeyName), ["DOTENV_PUBLIC_KEY_STAGING"]);
-  assert.match(file.DOTENV_PUBLIC_KEY_STAGING, /^[0-9a-f]{66}$/);
-  assert.deepEqual(Object.keys(file).filter(name => !isPublicKeyName(name)), ["CHAT_SIGNING_KEY"]);
-  assert.match(file.CHAT_SIGNING_KEY, /^encrypted:[A-Za-z0-9+/=]{40,}$/);
-  for (const app of Object.keys(APPS) as (keyof typeof APPS)[]) assert.notEqual(read(app, "staging").DOTENV_PUBLIC_KEY_STAGING, file.DOTENV_PUBLIC_KEY_STAGING, `portal-chat does not share ${app}'s key pair`);
-  assert.equal(existsSync(resolve(CHAT_APP, ".env.production")), false, "no production file yet (owner decision)");
-  assert.equal("CHAT_SIGNING_KEY" in read("portal", "production"), false, "the portal's production file has no chat key either");
+test("portal-chat/.env.staging and .env.production hold only ciphertext: CHAT_SIGNING_KEY under their own key pairs (issue #375)", () => {
+  for (const target of ENV_TARGETS) {
+    const file = parseEnvFile(readFileSync(resolve(CHAT_APP, envFile(target)), "utf8")), header = `DOTENV_PUBLIC_KEY_${target.toUpperCase()}`;
+    assert.deepEqual(plaintextSettings(file), [], `${target}: every value is encrypted:...`);
+    assert.deepEqual(Object.keys(file).filter(isPublicKeyName), [header]);
+    assert.match(file[header], /^[0-9a-f]{66}$/);
+    assert.deepEqual(Object.keys(file).filter(name => !isPublicKeyName(name)), ["CHAT_SIGNING_KEY"]);
+    assert.match(file.CHAT_SIGNING_KEY, /^encrypted:[A-Za-z0-9+/=]{40,}$/);
+    for (const app of Object.keys(APPS) as (keyof typeof APPS)[]) assert.notEqual(read(app, target)[header], file[header], `portal-chat does not share ${app}'s ${target} key pair`);
+  }
+  assert.notEqual(parseEnvFile(readFileSync(resolve(CHAT_APP, ".env.staging"), "utf8")).DOTENV_PUBLIC_KEY_STAGING, parseEnvFile(readFileSync(resolve(CHAT_APP, ".env.production"), "utf8")).DOTENV_PUBLIC_KEY_PRODUCTION, "one key pair per environment");
 });
 
 test("git ignores a plain .env, .env.local and .env.keys, and not the four committed files", () => {
@@ -100,8 +101,8 @@ test("git ignores a plain .env, .env.local and .env.keys, and not the four commi
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env }).trim();
   const ignored = (path: string) => spawnSync("git", ["check-ignore", "--no-index", "-q", path], { cwd: root, env }).status === 0;
-  for (const name of [".env", ".env.local", ".env.keys", ".env.production"]) assert.equal(ignored(`apps/portal-chat/${name}`), true, `apps/portal-chat/${name} stays ignored`);
-  assert.equal(ignored("apps/portal-chat/.env.staging"), false, "apps/portal-chat/.env.staging can be committed");
+  for (const name of [".env", ".env.local", ".env.keys"]) assert.equal(ignored(`apps/portal-chat/${name}`), true, `apps/portal-chat/${name} stays ignored`);
+  for (const target of ENV_TARGETS) assert.equal(ignored(`apps/portal-chat/${envFile(target)}`), false, `apps/portal-chat/${envFile(target)} can be committed`);
   assert.equal(ignored("apps/portal-chat/.env.example"), false);
   for (const app of ["apps/portal", "apps/portal-search-engine"]) {
     for (const name of [".env", ".env.local", ".env.production.local", ".env.keys"]) assert.equal(ignored(`${app}/${name}`), true, `${app}/${name} stays ignored`);

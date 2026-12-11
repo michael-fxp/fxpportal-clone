@@ -6,7 +6,7 @@ name: Deploy production
 #   portal-search-engine-production   (portal-search-engine-db-production, its queues; hourly cron)
 #   welcome-pdf-generator-production   (writes the Welcome PDFs under welcome/ in the portal's private bucket portal-files-production, which the portal serves; no database, no secret)
 #   cv-info-redact-production   (removes contact details from approved CVs for partners; stores nothing, no database, no secret)
-#   portal-chat-production   (issue #375: live messages, one Durable Object per conversation on the SQLite backend; stores no messages; NO signing key yet, so it refuses every socket until the owner adds one and uploads DOTENV_PRIVATE_KEY with pnpm --filter @fxp/portal-chat secrets:upload --env production)
+#   portal-chat-production   (issue #375: live messages, one Durable Object per conversation on the SQLite backend; stores no messages; settings embedded from .env.production, secret DOTENV_PRIVATE_KEY uploaded by the owner with pnpm --filter @fxp/portal-chat secrets:upload --env production)
 #   portal-production   (portal-db-production, receipts bucket portal-files-production)
 #   ghl-contact-sync-production   (plan 0083: the nightly contact sync's cron Worker, LAST, because it calls portal-production through its service binding PORTAL; daily at 18:30 UTC; secret SYNC_CRON_SECRET set by the owner)
 # The Cloudflare resources must already exist (created once by hand). The dotenvx private keys are NOT used here: each Worker has its own runtime secret DOTENV_PRIVATE_KEY
@@ -222,8 +222,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Issue #375: Production has no .env.production yet (owner decision): nothing is embedded and the Worker refuses every socket until the owner adds CHAT_SIGNING_KEY and uploads
-      # DOTENV_PRIVATE_KEY (pnpm --filter @fxp/portal-chat secrets:upload --env production). The deploy applies the Durable Object migration v1. messages_v2 stays off in production meanwhile.
+      # Issue #375: Embeds the encrypted .env.production (CHAT_SIGNING_KEY, ciphertext only, the same value as the portal's), then wrangler deploy (the Durable Object migration v1 is applied by the deploy).
+      # The Worker secret DOTENV_PRIVATE_KEY opens it (pnpm --filter @fxp/portal-chat secrets:upload --env production, once per key pair); a deploy keeps it. Without it the Worker refuses every socket.
       - name: Deploy
         working-directory: apps/portal-chat
         run: pnpm run deploy --env production

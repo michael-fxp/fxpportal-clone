@@ -26,7 +26,9 @@ One setting: `CHAT_SIGNING_KEY`, the HMAC key. It is the **same value** as `CHAT
 
 - **Local** (`APP_ENV` local or unset): a constant development key from `src/signing.ts`. Nothing to set.
 - **Staging:** encrypted in the committed `.env.staging` (dotenvx, its own key pair in the git-ignored `.env.keys`). The Worker secret `DOTENV_PRIVATE_KEY` opens it.
-- **Production:** no key yet, by decision. There is no `.env.production`. The production Worker refuses every upgrade and every publish, and the portal's `messages_v2` switch stays off. To turn it on later (owner approval needed): generate a key (`openssl rand -hex 32`), add it to both `apps/portal-chat/.env.production` and `apps/portal/.env.production` with `pnpm exec dotenvx set CHAT_SIGNING_KEY <value> -f .env.production`, add `!apps/portal-chat/.env.production` to the root `.gitignore`, deploy, then upload the secret.
+- **Production:** encrypted in the committed `.env.production` (its own key pair, `DOTENV_PRIVATE_KEY_PRODUCTION` in the git-ignored `.env.keys`), the same value as `CHAT_SIGNING_KEY` in `apps/portal/.env.production` (portal 0.170.2). The Worker secret `DOTENV_PRIVATE_KEY` of portal-chat-production opens it. To rotate the key: generate one (`openssl rand -hex 32`), set it in both files with `pnpm exec dotenvx set CHAT_SIGNING_KEY "$V" -f .env.production` (in each app folder, without printing it), deploy both Workers. A new key pair also needs `pnpm secrets:upload --env production` here.
+
+`pnpm --filter @fxp/portal release:preflight --env production` checks both copies: `portal CHAT_SIGNING_KEY` and `portal-chat CHAT_SIGNING_KEY` (set), `CHAT_SIGNING_KEY equal in portal and portal-chat` (with both local `.env.keys`) and `portal-chat-production DOTENV_PRIVATE_KEY`.
 
 Never commit `.env.keys`, a plain `.env` or `.env.local`. A test in the portal (`tests/env-files.test.ts`) fails if a committed value is not ciphertext.
 
@@ -47,9 +49,11 @@ Deploys run in GitHub Actions (`deploy-portal-chat` in `.github/workflows/deploy
 cd apps/portal-chat
 pnpm run deploy --env staging       # the Worker portal-chat-staging, with .env.staging embedded (ciphertext only)
 pnpm secrets:upload --env staging   # once, after the first deploy: DOTENV_PRIVATE_KEY_STAGING from .env.keys as the Worker secret DOTENV_PRIVATE_KEY
+pnpm run deploy --env production    # portal-chat-production, with .env.production embedded
+pnpm secrets:upload --env production  # once per key pair: DOTENV_PRIVATE_KEY_PRODUCTION as the Worker secret DOTENV_PRIVATE_KEY
 ```
 
-`secrets:upload` checks that the key opens every value of `.env.staging` before it uploads, and pipes the key to wrangler without printing it. It changes the live Worker, so the owner runs it.
+`secrets:upload` checks that the key opens every value of `.env.<env>` before it uploads, and pipes the key to wrangler without printing it. It changes the live Worker, so the owner runs it.
 
 ## Checks
 

@@ -13,7 +13,7 @@ export function parseEnvFile(text: string): Record<string, string> {
 
 /**
  * Which encrypted settings file a deploy or a script uses (plan 0055): one dotenvx file per environment, `.env.production` and `.env.staging`, chosen by `--env`.
- * Nothing falls back to another file. The same helpers sit in apps/portal/src/lib/env-target.ts. Issue 375: portal-chat has no .env.production by decision (see scripts/wrangler.ts).
+ * Nothing falls back to another file. The same helpers sit in apps/portal/src/lib/env-target.ts. Issue 375: portal-chat commits both files (CHAT_SIGNING_KEY only).
  */
 export const ENV_TARGETS = ["production", "staging"] as const;
 export type EnvTarget = (typeof ENV_TARGETS)[number];

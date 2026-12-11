@@ -14,7 +14,7 @@ export function openValue(raw: string, privateKey: string | undefined): string {
   return Buffer.from(decrypt(privateKey, Buffer.from(raw.slice(PREFIX.length), "base64"))).toString("utf8");
 }
 
-/** The committed .env.<environment>, embedded at deploy time by scripts/wrangler.ts as this define (ciphertext only). Empty when the environment has no file (production today). */
+/** The committed .env.<environment>, embedded at deploy time by scripts/wrangler.ts as this define (ciphertext only). Empty when the environment has no file. */
 const embedded = (): Record<string, string> => { try { return JSON.parse(process.env.ENCRYPTED_ENV ?? "{}") as Record<string, string>; } catch { return {}; } };
 const opened = new Map<string, string>();
 
