@@ -100,3 +100,8 @@ test("both deploy workflows end with the smoke job, which uses no app secret, an
     assert.match(workflow, /The search engine's migrations only add to its schema/);
   }
 });
+
+// Issue #533: Smart Placement runs the portal Worker near its APAC D1 databases, not at the proxy's Tel Aviv colo. Staging and production inherit it, so both are measured the same way.
+test("the portal Worker uses Smart Placement in every environment", () => {
+  for (const env of [undefined, "staging", "production"]) assert.deepEqual(unstable_readConfig({ config: "wrangler.jsonc", env }).placement, { mode: "smart" }, env ?? "default");
+});

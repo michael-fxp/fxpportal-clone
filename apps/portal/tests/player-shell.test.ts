@@ -17,8 +17,8 @@ test("players (and parents where it applies) get the player frame; staff keep th
   for (const role of ["admin", "staff", "closer"]) assert.equal(usesPlayerShell(role), false, role);
   assert.equal(usesPlayerShell("player"), true);
   const layout = source("../src/app/(app)/layout.tsx");
-  assert.match(layout, /if \(usesPlayerShell\(user\.role\)\) \{[\s\S]*?return <PlayerPortalShell /);
-  assert.match(layout, /return <PortalShell /);
+  assert.match(layout, /if \(usesPlayerShell\(user\.role\)\) \{[\s\S]*?return <InboxLiveProvider [^>]*><PlayerPortalShell /);
+  assert.match(layout, /return <InboxLiveProvider [^>]*><PortalShell /);
 });
 
 test("the player frame has no breadcrumbs, search box, sidebar or role label", () => {
@@ -28,7 +28,7 @@ test("the player frame has no breadcrumbs, search box, sidebar or role label", (
   // Issue #368: the one journey tracker in place of the step strip.
   assert.ok(!/PlayerStepStrip/.test(shell));
   assert.match(shell, /tracker=\{trackerView && <JourneyTracker steps=\{trackerView\.steps\} subSteps=\{trackerView\.subSteps\}/);
-  assert.match(shell, /const tabs = playerTabs\(groups, pathname\)/);
+  assert.match(shell, /const tabs = playerTabs\(withMessagesBadge\(groups, PLAYER_MESSAGES, unread\), pathname\)/);
   assert.match(shell, /tabs=\{tabs\.length > 1 && <PlayerTabBar tabs=\{tabs\}/, "one tab (Home while the pages are locked) is no island");
 });
 

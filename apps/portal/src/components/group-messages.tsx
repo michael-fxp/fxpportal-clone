@@ -1,6 +1,5 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "@/lib/router";
 import {
   Alert, AnnouncementCard, Badge, Button, buttonClass, ChatHeader, ChatPane, ConfirmModal, ConversationList, Dropdown, FormField, GroupMemberList, Input, MemberPicker, MessageComposer, MessageThread, Modal,
@@ -17,12 +16,15 @@ import type { AudienceOptions, PlayerMessages, ThreadMessage } from "@/server/me
 import type { Candidate, ConversationRow, GroupMemberRow, GroupMessage, GroupThread } from "@/server/group-messages";
 import { useChatSocket } from "./chat-socket";
 import { useCrumbTitle } from "./crumb-title";
+import { useAfterRead, useInboxEvents } from "./inbox-live";
+import { NavLink } from "./nav-link";
 import { ChatMenu, OFFLINE, markRead, players, post, threadItems, useBottom, useNow, usePoll, useZone } from "./messages";
 
 /**
  * Issue #375: the messaging screens with the messages_v2 switch on. One mixed list of 1:1 threads and groups for the team and for each player, the player's thread with the
  * FXP team on its own page, and one group screen for both sides (the same thread component as 1:1). Each open conversation has a live socket; its 30 s reload (#266) runs
- * only while the socket is closed. Lists keep their 30 s reload and also reload on a live "changed" or "unread" event. Names: a player sees staff as "FXP team" (gold
+ * only while the socket is closed. Lists keep their 30 s reload and also reload on a live "changed" or "unread" event (issue #533: from the page's shared inbox socket, with
+ * no page refresh). Names: a player sees staff as "FXP team" (gold
  * badge) and other players by first name; the team sees real names.
  */
 const json = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -37,24 +39,21 @@ const conversationItems = (rows: readonly ConversationRow[], zone: string): Conv
   key: row.key, kind: row.kind, name: row.name, preview: row.preview, time: row.lastAt ? messageTime(row.lastAt, zone) : "", dateTime: row.lastAt, unread: row.unread, href: row.href, archived: row.archived,
   meta: row.kind === "group" ? `${players(row.memberCount ?? 0)} + ${TEAM_NAME}${row.archived ? " · Archived" : ""}` : undefined,
 }));
-/** A throttled router.refresh(), so the layout's unread badge follows live events without a reload per event. */
+/** A throttled server refresh: only the fallback of `useAfterRead` when the page has no shared inbox socket (issue #533: never on a live event). */
 function useRefreshSoon() {
   const router = useRouter(), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   return useCallback(() => { if (!timer.current) timer.current = setTimeout(() => { timer.current = undefined; router.refresh(); }, 1500); }, [router]);
 }
-
-/** In the layout: the inbox room, so the Messages badge follows new messages on any page. Renders nothing. */
-export function ChatBadgeListener() {
-  const refresh = useRefreshSoon();
-  useChatSocket("inbox", event => { if (event.type === "unread" || event.type === "changed") refresh(); });
-  return null;
+/** After a read, the Messages badge follows: the shared inbox's light count read (issue #533), else the throttled server refresh. */
+function useBadgeAfterRead() {
+  return useAfterRead(useRefreshSoon());
 }
 
 /* ---------- Lists ---------- */
 
 export function PlayerConversationsView({ initial, data }: { initial: ConversationRow[]; data: PlayerMessages }) {
-  const zone = useZone(), refresh = useRefreshSoon();
+  const zone = useZone(), refresh = useBadgeAfterRead();
   const [rows, setRows] = useState(initial);
   // Seeing the announcements reads them (the thread with the team is read on its own page).
   useEffect(() => { if (data.announcements.some(item => !item.read)) void markRead("/api/player/messages/read?scope=announcements").then(ok => { if (ok) refresh(); }); }, [data.announcements, refresh]);
@@ -62,7 +61,8 @@ export function PlayerConversationsView({ initial, data }: { initial: Conversati
     const response = await fetch("/api/player/messages/conversations", { cache: "no-store" }).catch(() => null);
     if (response?.ok) setRows((await response.json() as { conversations: ConversationRow[] }).conversations);
   }, []);
-  useChatSocket("inbox", event => { if (event.type === "unread" || event.type === "changed") { void load(); refresh(); } });
+  // Issue #533: the page's shared inbox socket reloads this list (one JSON request); the badge takes the event's count, or reads it for "changed". No page refresh.
+  useInboxEvents(true, event => { if (event.type === "unread" || event.type === "changed") void load(); });
   usePoll(load);
   return (
     <div className="admin-grid ds-messages-page">
@@ -74,7 +74,7 @@ export function PlayerConversationsView({ initial, data }: { initial: Conversati
       )}
       <section aria-labelledby="conversations-title" className="ds-messages-page__section">
         <h2 id="conversations-title" className="ds-messages-page__subtitle">Conversations</h2>
-        <ConversationList items={conversationItems(rows, zone)} label="Your conversations" link={(item, content, props) => <Link href={item.href} {...props}>{content}</Link>} />
+        <ConversationList items={conversationItems(rows, zone)} label="Your conversations" link={(item, content, props) => <NavLink href={item.href} {...props}>{content}</NavLink>} />
       </section>
     </div>
   );
@@ -83,7 +83,7 @@ export function PlayerConversationsView({ initial, data }: { initial: Conversati
 /* ---------- The player's thread with the FXP team (its own page with messages_v2) ---------- */
 
 export function PlayerTeamThreadView({ initial, accountId }: { initial: PlayerMessages; accountId: string }) {
-  const zone = useZone(), refresh = useRefreshSoon();
+  const zone = useZone(), refresh = useBadgeAfterRead();
   const [messages, setMessages] = useState(initial.messages), [draft, setDraft] = useState(""), [error, setError] = useState(""), [sending, setSending] = useState(false);
   const read = useCallback(async () => { if (await markRead("/api/player/messages/read")) refresh(); }, [refresh]);
   useEffect(() => { void read(); }, [read]);
@@ -112,7 +112,7 @@ export function PlayerTeamThreadView({ initial, accountId }: { initial: PlayerMe
     <div className="admin-grid ds-messages-page">
       <div className="ds-messages-page__head">
         <h1 className="ds-messages-page__title ds-display">{TEAM_NAME}</h1>
-        <Link href="/player/messages" className={buttonClass({ variant: "secondary", size: "small" })}>All messages</Link>
+        <NavLink href="/player/messages" className={buttonClass({ variant: "secondary", size: "small" })}>All messages</NavLink>
       </div>
       <p className="ds-messages-page__hint">Ask the team anything about your journey. We reply within 2 business days.</p>
       <MessageThread items={items} label="Your messages with the FXP team" empty="No messages yet. Write to the FXP team below." />
@@ -132,7 +132,7 @@ const groupItems = (messages: readonly GroupMessage[], side: "player" | "staff",
 export function GroupThreadView({ initial, side, members: initialMembers = [], canManage = false, options = null }: {
   initial: GroupThread; side: "player" | "staff"; /** Staff: the members. */ members?: GroupMemberRow[]; /** Admins with messages.groups. */ canManage?: boolean; options?: AudienceOptions | null;
 }) {
-  const zone = useZone(), refresh = useRefreshSoon(), { toast } = useToast(), id = initial.group.id;
+  const zone = useZone(), refresh = useBadgeAfterRead(), { toast } = useToast(), id = initial.group.id;
   const base = side === "staff" ? `/api/messages/groups/${encodeURIComponent(id)}` : `/api/player/messages/groups/${encodeURIComponent(id)}`;
   const [thread, setThread] = useState(initial), [members, setMembers] = useState(initialMembers), [gone, setGone] = useState(false);
   const [draft, setDraft] = useState(""), [error, setError] = useState(""), [sending, setSending] = useState(false);
@@ -236,7 +236,7 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
       <div className="ds-messages-page__head">
         <h1 className="ds-messages-page__title">{group.name}</h1>
         <div className="ds-messages-page__links">
-          <Link href={listHref} className={buttonClass({ variant: "secondary", size: "small" })}>All messages</Link>
+          <NavLink href={listHref} className={buttonClass({ variant: "secondary", size: "small" })}>All messages</NavLink>
         </div>
       </div>
       <p className="ds-messages-page__hint">

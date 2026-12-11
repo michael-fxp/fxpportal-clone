@@ -8,6 +8,7 @@ import { POLL_MS } from "@/lib/notice-alerts";
 import { failureMessage } from "@/lib/http";
 import { useCrumbTitle } from "./crumb-title";
 import { useChatSocket } from "./chat-socket";
+import { useAfterRead } from "./inbox-live";
 import { windowLabel } from "@/lib/pathway";
 import { stageName } from "@/lib/player-stage";
 import type { StageNumber } from "@/lib/player-stage";
@@ -124,7 +125,10 @@ export function StaffThreadView({ initial, playerHref, live = false }: { initial
   const [thread, setThread] = useState(initial), [draft, setDraft] = useState(""), [error, setError] = useState(""), [sending, setSending] = useState(false);
   const newest = useRef(initial.messages.at(-1)?.id), now = useNow(thread);
   useCrumbTitle(initial.player.name);
-  const read = useCallback(async () => { if (await markRead(`/api/messages/${encodeURIComponent(id)}/read`)) router.refresh(); }, [id, router]);
+  // Issue #533: after the read, the badge follows from the shared inbox socket (a light count read, or the team's "unread" event), not a server refresh of the whole page,
+  // which every live message on this screen used to cause. Without a shared socket (messages_v2 off) the server refresh stays.
+  const serverRefresh = useCallback(() => router.refresh(), [router]), afterRead = useAfterRead(serverRefresh);
+  const read = useCallback(async () => { if (await markRead(`/api/messages/${encodeURIComponent(id)}/read`)) afterRead(); }, [id, afterRead]);
   useEffect(() => { void read(); }, [read]);
   const load = useCallback(async () => {
     const response = await fetch(`/api/messages/${encodeURIComponent(id)}`, { cache: "no-store" }).catch(() => null);
