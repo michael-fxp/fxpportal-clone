@@ -1,6 +1,7 @@
 import { chunkByBytes, fieldOfRow, fromCopy, parseCopy } from "@/lib/ghl-contact";
 import type { GhlFieldRow } from "@/lib/ghl-contact";
 import { contactRow, importContact } from "@/lib/player-import";
+import { newContactStatusSql } from "@/lib/player-stage";
 import { mapPlayerDetail, matchFieldDefs } from "@/lib/players";
 import type { FieldDefs, GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import { getContactFields, getFieldDefs, getPlayerContact, GhlError } from "./ghl";
@@ -115,4 +116,53 @@ export async function refreshPlayer(config: GhlConfig, database: D1Database, con
   const results = await database.batch([...fieldStatements(database, found.fields, now), refreshStatement(database, json, now), ...audit]);
   if (!(results.at(actor ? -2 : -1)?.meta.changes)) return "missing";
   return { copiedAt: now };
+}
+
+/** `player_contacts.added_by` of a row written when a new-flow player's contact was linked (issue #516). */
+export const NEW_FLOW_COPY_SOURCE = "portal-new-flow";
+
+/**
+ * Issue #516: the `player_contacts` row and contact copy of a new-flow (flow-2) player, written when setup links their real GHL contact, so their pages read D1, not GHL live.
+ * The same read (`getPlayerContact`) and mapping (`importContact`) as the import and Refresh, so the row has the same shape. Never migrated: `migrated_live_at` stays NULL (the
+ * player is live by `profile_live_at` only), and the flow-2 registration keeps the status sync off it (#502 decision 2). A new row starts as Onboarding, never with GHL's status
+ * (`newContactStatusSql`, QA F1). An existing row gets the names, list columns and copy, as a Refresh; its status is set by `resetNewFlowRow` (QA round 2), never here.
+ * Answers the contact GHL returned (setup re-uses it for its first WhatsApp recipient check, QA F2), or undefined when GHL has no player-type contact with the ID (nothing
+ * written). GHL or D1 failures throw; the caller logs them and leaves the copy to the nightly sync.
+ */
+export async function copyNewFlowContact(config: GhlConfig, database: D1Database, contactId: string, now = new Date().toISOString()): Promise<GhlContact | undefined> {
+  const found = await getPlayerContact(config, contactId);
+  if (!found) return undefined;
+  const contact = importContact(found.contact, found.defs, found.fields), row = contactRow(contact);
+  let copy: string | null = JSON.stringify(contact.copy);
+  if (new TextEncoder().encode(copy).length > COPY_JSON_LIMIT) { console.error(JSON.stringify({ event: "player_copy_too_large", from: "new_flow_copy", count: 1 })); copy = null; }
+  // The status: `newContactStatusSql` with the contact ID bound twice (its two registration checks), then GHL's status for a contact that is not new-flow.
+  await database.batch([
+    ...fieldStatements(database, found.fields, now),
+    database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at, migrated_live_at, ghl_status)
+        VALUES (?, ?, ?, ?, ${newContactStatusSql("?", "?")}, ?, coalesce(?, '{}'), ?, ?, ?, ?, NULL, ?)
+        ON CONFLICT (contact_id) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, email = excluded.email, list_json = excluded.list_json,
+          contact_json = coalesce(?, player_contacts.contact_json), contact_copied_at = coalesce(?, player_contacts.contact_copied_at), updated_at = excluded.updated_at`)
+      .bind(contact.contactId, row.first, row.last, row.email, contact.contactId, contact.contactId, contact.ghlStatus ?? "onboarding", row.list, copy, copy && now, NEW_FLOW_COPY_SOURCE, now, now, contact.ghlStatus, copy, copy && now),
+  ]);
+  return found.contact;
+}
+
+/**
+ * Issue #516 QA round 2 (insert order), narrowed by Opus QA O1: the sync or an import can add the row in the race between the flow-2 registration and setup linking the
+ * contact. With no new-flow link yet, it went in as a migrated player (GHL's status, `migrated_live_at` set). Only that row, added at or after the registration
+ * (`player_contacts.created_at` >= the registration's `created_at`; both ISO times written by the portal), goes back to a new-flow player's state: Onboarding,
+ * `migrated_live_at` NULL, and an open pause closed. A row older than the registration is a long-standing migrated player whose email got a flow-2 registration: it is
+ * kept as it is ("kept", the caller logs a warning for staff). A row without `migrated_live_at` (a status the portal set) is never touched ("none"). Idempotent.
+ */
+export async function resetNewFlowRow(database: D1Database, contactId: string, submissionId: string, now: string): Promise<"reset" | "kept" | "none"> {
+  const writeId = crypto.randomUUID();
+  const [reset] = await database.batch([
+    database.prepare(`UPDATE player_contacts SET status = 'onboarding', migrated_live_at = NULL, last_write_id = ?, updated_at = ? WHERE contact_id = ? AND migrated_live_at IS NOT NULL
+        AND created_at >= (SELECT s.created_at FROM onboarding_submissions s WHERE s.id = ?)`)
+      .bind(writeId, now, contactId, submissionId),
+    database.prepare("UPDATE player_pause SET resumed_at = ?, resumed_by_user_id = NULL WHERE contact_id = ? AND resumed_at IS NULL AND EXISTS (SELECT 1 FROM player_contacts WHERE contact_id = ? AND last_write_id = ?)")
+      .bind(now, contactId, contactId, writeId),
+  ]);
+  if ((reset.meta.changes ?? 0) > 0) return "reset";
+  return await database.prepare("SELECT 1 AS found FROM player_contacts WHERE contact_id = ? AND migrated_live_at IS NOT NULL").bind(contactId).first() ? "kept" : "none";
 }

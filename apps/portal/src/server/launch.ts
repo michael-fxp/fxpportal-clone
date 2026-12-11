@@ -4,6 +4,7 @@ import {
   codeOf, handoffCookie, handoffFrom, launchModeOf, newCode, sameDigest, wrongAnswer,
 } from "@/lib/launch";
 import type { LaunchMode } from "@/lib/launch";
+import { newFlowContactSql } from "@/lib/player-stage";
 import { launchActiveMail, launchCodeMail, useLaunchMail } from "@/lib/launch-mail";
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
@@ -84,10 +85,11 @@ export class PilotError extends Error { constructor(message: string, readonly st
 
 /**
  * Ticks or unticks one player for the Pilot mode (decision 5), keyed by GHL contact. One audit row per change: `launch.pilot_on` / `launch.pilot_off`, the admin as actor and
- * `{ contactId, from, to }` ('ticked' / 'unticked'). Unticking does not revoke a code already sent (build notes, decision 3); the next Send code is refused. 404 for no such player.
+ * `{ contactId, from, to }` ('ticked' / 'unticked'). Unticking does not revoke a code already sent (build notes, decision 3); the next Send code is refused. 404 for no such player,
+ * or a new-flow player (#516 QA F3: not in the pick list, and they cannot launch).
  */
 export async function setLaunchPilot(database: D1Database, contactId: string, picked: boolean, adminId: string): Promise<{ picked: boolean; changed: boolean }> {
-  const row = await database.prepare("SELECT pc.contact_id, (SELECT 1 FROM launch_pilots p WHERE p.contact_id = pc.contact_id) AS picked FROM player_contacts pc WHERE pc.contact_id = ?")
+  const row = await database.prepare(`SELECT pc.contact_id, (SELECT 1 FROM launch_pilots p WHERE p.contact_id = pc.contact_id) AS picked FROM player_contacts pc WHERE pc.contact_id = ? AND NOT ${newFlowContactSql("pc.contact_id")}`)
     .bind(contactId).first<{ contact_id: string; picked: number | null }>();
   if (!row) throw new PilotError("No such player.", 404);
   const was = !!row.picked;
@@ -108,13 +110,13 @@ export async function launchPilotPicked(database: D1Database, contactId: string)
 }
 
 export type LaunchPilotRow = { contactId: string; name: string; email: string | null; status: string; picked: boolean; activated: boolean; hasAccount: boolean };
-/** The pick list on the Player import page: every imported player, ticked ones first, then by name. */
+/** The pick list on the Player import page: every imported player, ticked ones first, then by name. Never a new-flow player (they cannot launch; #516 QA F3). */
 export async function launchPilotList(database: D1Database): Promise<LaunchPilotRow[]> {
   const rows = (await database.prepare(`SELECT pc.contact_id, trim(coalesce(pc.first_name, '') || ' ' || coalesce(pc.last_name, '')) AS name, pc.email, pc.status,
       EXISTS (SELECT 1 FROM launch_pilots p WHERE p.contact_id = pc.contact_id) AS picked,
       EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = pc.contact_id) AS has_account,
       EXISTS (SELECT 1 FROM player_account_contacts l JOIN launch_verification_codes c ON c.account_id = l.account_id WHERE l.contact_id = pc.contact_id AND c.handoff_used_at IS NOT NULL) AS activated
-    FROM player_contacts pc ORDER BY picked DESC, lower(name), pc.contact_id`).all<{ contact_id: string; name: string; email: string | null; status: string; picked: number; has_account: number; activated: number }>()).results;
+    FROM player_contacts pc WHERE NOT ${newFlowContactSql("pc.contact_id")} ORDER BY picked DESC, lower(name), pc.contact_id`).all<{ contact_id: string; name: string; email: string | null; status: string; picked: number; has_account: number; activated: number }>()).results;
   return rows.map(row => ({ contactId: row.contact_id, name: row.name || row.contact_id, email: row.email, status: row.status, picked: !!row.picked, activated: !!row.activated, hasAccount: !!row.has_account }));
 }
 
@@ -127,19 +129,23 @@ export async function launchPilotEmail(database: D1Database, email: string): Pro
       OR EXISTS (SELECT 1 FROM player_contacts pc WHERE pc.contact_id = p.contact_id AND pc.email = ?1 COLLATE NOCASE) LIMIT 1`).bind(email).first<{ picked: number }>());
 }
 
-/** X of Y finished: imported player logins that completed /launch, of all imported player logins; and how many players are ticked for the Pilot. */
+/**
+ * X of Y finished: imported player logins that completed /launch, of all imported player logins; and how many players are ticked for the Pilot. Issue #516 QA: a login linked
+ * to a new-flow contact (`newFlowContactSql`) is not an imported login and counts in neither number.
+ */
 export async function launchCounts(database: D1Database): Promise<{ finished: number; total: number; pilots: number }> {
   const row = await database.prepare(`SELECT
-      (SELECT count(DISTINCT c.account_id) FROM launch_verification_codes c JOIN player_account_contacts p ON p.account_id = c.account_id WHERE c.handoff_used_at IS NOT NULL) AS finished,
-      (SELECT count(*) FROM player_account_contacts p JOIN account a ON a.id = p.account_id WHERE a.role = 'player') AS total,
+      (SELECT count(DISTINCT c.account_id) FROM launch_verification_codes c JOIN player_account_contacts p ON p.account_id = c.account_id WHERE c.handoff_used_at IS NOT NULL AND NOT ${newFlowContactSql("p.contact_id")}) AS finished,
+      (SELECT count(*) FROM player_account_contacts p JOIN account a ON a.id = p.account_id WHERE a.role = 'player' AND NOT ${newFlowContactSql("p.contact_id")}) AS total,
       (SELECT count(*) FROM launch_pilots) AS pilots`).first<{ finished: number; total: number; pilots: number }>();
   return { finished: Number(row?.finished ?? 0), total: Number(row?.total ?? 0), pilots: Number(row?.pilots ?? 0) };
 }
 
 const STATUSES_SQL = LAUNCH_STATUSES.map(status => `'${status}'`).join(", ");
-/** An imported player login (linked to a player contact), with no new-flow registration. */
+/** An imported player login (linked to a player contact), with no new-flow registration (`newFlowContactSql`: none on the contact nor on a login linked to it, #516 QA). */
 const importedPlayer = (alias: string) => `${alias}.role = 'player'
-  AND EXISTS (SELECT 1 FROM player_account_contacts l JOIN player_contacts pc ON pc.contact_id = l.contact_id WHERE l.account_id = ${alias}.id AND pc.status IN (${STATUSES_SQL}))
+  AND EXISTS (SELECT 1 FROM player_account_contacts l JOIN player_contacts pc ON pc.contact_id = l.contact_id WHERE l.account_id = ${alias}.id AND pc.status IN (${STATUSES_SQL})
+    AND NOT ${newFlowContactSql("l.contact_id")})
   AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.player_account_id = ${alias}.id AND s.flow_version = 2)`;
 const noPassword = (alias: string) => `NOT EXISTS (SELECT 1 FROM credential c WHERE c.userId = ${alias}.id AND c.password IS NOT NULL) AND ${alias}.password_hash IS NULL`;
 /** Who may launch: an imported player login still `invited`, with no password. Checked again inside the Set password claim. */

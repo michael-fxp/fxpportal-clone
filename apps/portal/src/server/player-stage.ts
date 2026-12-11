@@ -1,4 +1,4 @@
-import { AUTO_REVERT_MS, STAGE_UNPAID_LINE, automaticStage, currentStage, isStage, oldFlowComplete, oldFlowLive, stageName, stageNoticeTitle } from "@/lib/player-stage";
+import { AUTO_REVERT_MS, STAGE_UNPAID_LINE, automaticStage, currentStage, isStage, migratedContactSql, oldFlowComplete, oldFlowLive, stageName, stageNoticeTitle } from "@/lib/player-stage";
 import type { WizardStep } from "@/lib/player-wizard";
 import type { PlayerStage, StageCause, StageNumber } from "@/lib/player-stage";
 import { workflowDenied } from "./player-workflow";
@@ -24,9 +24,9 @@ export async function readLiveState(database: D1Database, accountId: string): Pr
   return { newFlow: false, liveAt: null, fullyPaid: true, migratedLiveAt: await readMigratedLiveAt(database, accountId) };
 }
 
-/** Issue #487: when the account's linked contact was imported as a live existing player, else null. */
+/** Issue #487: when the account's linked contact was imported as a live existing player, else null. Never for a new-flow contact (`migratedContactSql`, #516 QA). */
 export async function readMigratedLiveAt(database: D1Database, accountId: string): Promise<string | null> {
-  const row = await database.prepare(`SELECT c.migrated_live_at FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id WHERE l.account_id = ?`)
+  const row = await database.prepare(`SELECT c.migrated_live_at FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id WHERE l.account_id = ? AND ${migratedContactSql("c")}`)
     .bind(accountId).first<{ migrated_live_at: string | null }>();
   return row?.migrated_live_at ?? null;
 }

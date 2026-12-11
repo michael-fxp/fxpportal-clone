@@ -157,7 +157,7 @@ test("happy path: code â†’ verify (HttpOnly Secure Lax cookie on /api/launch) â†
   try {
     // A #486 Send invites link is open for the player.
     const invite = await mintInvitation({ database: w.database, baseUrl: APP }, "di", 24);
-    assert.deepEqual(await launchCounts(w.database), { finished: 0, total: 9, pilots: 0 });
+    assert.deepEqual(await launchCounts(w.database), { finished: 0, total: 8, pilots: 0 }, "imported logins; the new-flow login (nf) is not one (#516 QA)");
     assert.equal((await send(w.deps, "di@example.test")).status, 200);
     const code = codeIn(w.mails[0]);
     const verified = await verify(w.deps, "di@example.test", code);
@@ -188,7 +188,7 @@ test("happy path: code â†’ verify (HttpOnly Secure Lax cookie on /api/launch) â†
     assert.equal(await verifyPassword("a-new-Password-1", await storedPassword(w.database, "di")), true, "the password did not change");
     assert.ok((await w.database.prepare("SELECT revoked_at FROM invitations WHERE id = ?").bind(invite.id).first<{ revoked_at: string | null }>())?.revoked_at);
     assert.deepEqual((await audits(w.database, "di")).map(row => row.action), ["launch_code_sent", "launch_completed"]);
-    assert.deepEqual(await launchCounts(w.database), { finished: 1, total: 9, pilots: 0 });
+    assert.deepEqual(await launchCounts(w.database), { finished: 1, total: 8, pilots: 0 });
     // The same handoff token again: refused. And an active account gets no new code.
     assert.equal((await setPassword(w.deps, cookie, "another-Password-2")).status, 400);
     w.clock.now += 61_000;
@@ -361,7 +361,8 @@ test("the audit rows (#503): a mode change and a tick name the admin and the fro
     assert.ok(page.entries.some(entry => entry.title === "Ticked for the activation pilot" && entry.contactId === "c-bo" && entry.href === "/players/c-bo"));
     assert.ok(titles.includes("Unticked from the activation pilot"));
     const list = await launchPilotList(w.database);
-    assert.equal(list.length, 9);
+    assert.equal(list.length, 8, "every imported player; the new-flow player (c-nf) is left out (#516 QA F3)");
+    assert.equal(list.some(row => row.contactId === "c-nf"), false);
     assert.deepEqual(list.find(row => row.contactId === "c-bo"), { contactId: "c-bo", name: "bo Test", email: "bo@example.test", status: "onboarding", picked: false, activated: false, hasAccount: true });
   } finally { await w.proxy.dispose(); }
 });

@@ -183,7 +183,7 @@ test("migration 0105: the Onboarding backfill and migratedLiveSql give the same 
   } finally { await proxy.dispose(); }
 });
 
-test("planGhlStatus: copy only a change in GHL since the last sync (Onboarding included); record the first sighting and an equal status; a flow-2 contact never", () => {
+test("planGhlStatus: copy only a change in GHL since the last sync (Onboarding included); record the first sighting and an equal status; a flow-2 contact only recorded", () => {
   const row = (status: "active" | "paused" | "completed" | "onboarding", seen: "active" | "paused" | "completed" | "onboarding" | null, newFlow = false) => ({ contactId: "c", status, seen, newFlow, marked: true });
   assert.equal(planGhlStatus(row("active", "active"), "active"), null, "unchanged in GHL");
   assert.equal(planGhlStatus(row("paused", "active"), "active"), null, "a portal pause stands while GHL is unchanged");
@@ -191,7 +191,8 @@ test("planGhlStatus: copy only a change in GHL since the last sync (Onboarding i
   assert.equal(planGhlStatus({ ...row("active", null), marked: false }, "paused")?.change, false, "first sighting after 0105 (a row from before 0106): recorded only");
   assert.equal(planGhlStatus(row("completed", "completed"), "onboarding")?.change, true, "GHL back to Onboarding: copied like any change (QA fix)");
   assert.equal(planGhlStatus(row("paused", "active"), "paused")?.change, false, "the portal already has it: recorded");
-  assert.equal(planGhlStatus(row("active", "active", true), "paused"), null, "a flow-2 contact never takes part");
+  assert.deepEqual(planGhlStatus(row("active", "active", true), "paused"), { contactId: "c", from: "active", seen: "active", ghl: "paused", change: false }, "a flow-2 contact: GHL's status recorded, never applied (#516 QA)");
+  assert.equal(planGhlStatus(row("active", "paused", true), "paused"), null, "a flow-2 contact, unchanged in GHL: nothing");
 });
 
 let ghl: FakeGhl = fakeGhl();
@@ -208,7 +209,8 @@ test("status sync: GHL Active → Paused pauses the portal ('Changed in GHL', au
       VALUES ('s-nf', 't', 't', 't', 'nf@example.test', 'c-nf', '{}', '[]', 'approved', 1, 'admin-1', 'admin-1@example.test', 2)`).run();
     const sync = () => runSync(database, "cron", async () => configFor(ghl));
     assert.equal((await sync()).status, "done");
-    assert.deepEqual(await statuses(database), { "c-a": "active", "c-nf": "active", "c-o": "onboarding" });
+    // #516 QA F1: the flow-2 contact is added as Onboarding (the portal's own status), never with GHL's; GHL's is only recorded as seen.
+    assert.deepEqual(await statuses(database), { "c-a": "active", "c-nf": "onboarding", "c-o": "onboarding" });
     const seen = async () => Object.fromEntries((await database.prepare("SELECT contact_id, ghl_status FROM player_contacts ORDER BY contact_id").all<{ contact_id: string; ghl_status: string | null }>()).results.map(row => [row.contact_id, row.ghl_status]));
     assert.deepEqual(await seen(), { "c-a": "active", "c-nf": "active", "c-o": "onboarding" }, "the import and the sync record GHL's status on add");
     const migratedFlag = await database.prepare("SELECT migrated_live_at FROM player_contacts WHERE contact_id = 'c-nf'").first<string | null>("migrated_live_at");
@@ -217,7 +219,7 @@ test("status sync: GHL Active → Paused pauses the portal ('Changed in GHL', au
     // GHL pauses Ann and the flow-2 contact.
     ghl.contacts = [person("c-a", "Ann", "Act", { tags: ACTIVE, ps: "Pause" }), person("c-nf", "New", "Flow", { tags: ACTIVE, ps: "Pause" }), person("c-o", "Oli", "Onb", { tags: ONBOARDING })];
     assert.equal((await sync()).status, "done");
-    assert.deepEqual(await statuses(database), { "c-a": "paused", "c-nf": "active", "c-o": "onboarding" }, "copied for Ann; the flow-2 contact is untouched");
+    assert.deepEqual(await statuses(database), { "c-a": "paused", "c-nf": "onboarding", "c-o": "onboarding" }, "copied for Ann; the flow-2 contact is untouched");
     assert.deepEqual(await openPauses(database), { "c-a": GHL_CHANGE_REASON });
     const events = (await database.prepare("SELECT contact_id, from_status, to_status, source, actor_user_id FROM player_status_events").all()).results;
     assert.deepEqual(events, [{ contact_id: "c-a", from_status: "active", to_status: "paused", source: "ghl", actor_user_id: null }], "one audit row, actor NULL");

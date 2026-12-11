@@ -102,11 +102,33 @@ export function oldFlowLive(steps: readonly WizardStep[] | undefined, migratedLi
 export const MIGRATED_LIVE_STATUSES = ["active", "completed", "paused", "onboarding"] as const;
 /**
  * The SQL value of `migrated_live_at` for a contact being added: `?` (the time, bound by the caller) when `status` is in `MIGRATED_LIVE_STATUSES` and the contact has no
- * new-flow (`flow_version = 2`) registration, else NULL. `status` and `contact` are SQL expressions. Migrations 0098 and 0105 (Onboarding, issue #502) backfill with the same
+ * new-flow registration (`newFlowContactSql`: on the contact or on an account linked to it, #516 QA), else NULL. `status` and `contact` are SQL expressions. Migrations 0098 and 0105 (Onboarding, issue #502) backfill with the same
  * rule; keep them in step.
  */
 export const migratedLiveSql = (status: string, contact: string) =>
-  `CASE WHEN ${status} IN (${MIGRATED_LIVE_STATUSES.map(value => `'${value}'`).join(", ")}) AND NOT EXISTS (SELECT 1 FROM onboarding_submissions ms WHERE ms.ghl_contact_id = ${contact} AND ms.flow_version = 2) THEN ? END`;
+  `CASE WHEN ${status} IN (${MIGRATED_LIVE_STATUSES.map(value => `'${value}'`).join(", ")}) AND NOT ${newFlowContactSql(contact)} THEN ? END`;
+
+/**
+ * Issue #501, shared by #516: THE new-flow rule. A contact with a new-flow (`flow_version = 2`) registration, on the contact or on an account linked to it. `contact` is an SQL
+ * expression for the contact ID. Every "is this player new-flow / migrated" rule uses it (#516 QA round 2): `migratedLiveSql`, `migratedContactSql` (and so the migrated reads in
+ * `server/migrated-access.ts` and `readMigratedLiveAt`), the first status of a new row (`newContactStatusSql`), the GHL status sync (record only), the launch pilot picker and
+ * the launch counts.
+ */
+export const newFlowContactSql = (contact: string) => `(EXISTS (SELECT 1 FROM onboarding_submissions ms WHERE ms.ghl_contact_id = ${contact} AND ms.flow_version = 2)
+  OR EXISTS (SELECT 1 FROM player_account_contacts ml JOIN onboarding_submissions ms ON ms.player_account_id = ml.account_id WHERE ml.contact_id = ${contact} AND ms.flow_version = 2))`;
+
+/**
+ * Issue #501 (QA fix): THE rule for "a migrated contact", whose balance comes from GHL. `migrated_live_at` set and no new-flow (`flow_version = 2`) registration, neither
+ * on the contact nor on an account linked to it. The balance lock, Sent to club, Player Detail and the Players list all use this one condition, so the staff display and the
+ * lock cannot disagree: a new-flow player's money always comes from their plan, never from the GHL fields. `c` is the `player_contacts` table or alias.
+ */
+export const migratedContactSql = (c: string) => `(${c}.migrated_live_at IS NOT NULL AND NOT ${newFlowContactSql(`${c}.contact_id`)})`;
+
+/**
+ * Issue #516 (QA F1): the status a `player_contacts` row is added with by the sync or the new-flow copy. A new-flow player's membership status is the portal's own (#502
+ * decision 2), so their row starts as Onboarding, as a new-flow player without a copy has; GHL's status never applies. Anyone else gets `status` (GHL's, an SQL expression).
+ */
+export const newContactStatusSql = (status: string, contact: string) => `CASE WHEN ${newFlowContactSql(contact)} THEN 'onboarding' ELSE ${status} END`;
 
 /** Player Detail's staff line for a migrated live player: "Migrated live player since 8 Dec 2026" (the date in the zone); without a readable date, the label only. */
 export function migratedLiveLine(at: string, zone: string): string {
