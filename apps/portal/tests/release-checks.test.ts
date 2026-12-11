@@ -247,16 +247,19 @@ test("resources come from the env blocks, and each must exist with the same data
   assert.deepEqual(d1List('[{"uuid":"u1","name":"a"}]'), [{ name: "a", uuid: "u1" }]);
 });
 
-test("production: the checks call workers.dev, while APP_URL (email links, the browser's origin) is the proxy domain", () => {
-  assert.equal(PORTAL_ADDRESS.production, "https://portal-production.futxperform1.workers.dev");
-  assert.equal(PORTAL_APP_URL.production, "https://portal.futxperform.com");
+test("production: the checks call the public address (Access blocks workers.dev), which is also APP_URL (email links, the browser's origin)", () => {
+  assert.equal(PORTAL_ADDRESS.production, "https://portal.futxperform.com");
+  assert.equal(PORTAL_APP_URL.production, PORTAL_ADDRESS.production);
+  const workersDevAddress = "https://portal-production.futxperform1.workers.dev";
   assert.equal(PORTAL_ADDRESS.staging, "https://portal-staging.futxperform1.workers.dev");
   assert.equal(PORTAL_APP_URL.staging, PORTAL_ADDRESS.staging, "staging has no proxy domain");
-  const workersDev = privateChecks("production", { portal: { APP_URL: PORTAL_ADDRESS.production }, "portal-search-engine": null, "ghl-contact-sync": null });
+  const workersDev = privateChecks("production", { portal: { APP_URL: workersDevAddress }, "portal-search-engine": null, "ghl-contact-sync": null });
   assert.equal(by(workersDev, "APP_URL matches https://portal.futxperform.com").status, "fail", "the old workers.dev APP_URL no longer passes");
-  const before = { ready: true, version: "0.89.0", environment: "production", appUrl: PORTAL_ADDRESS.production };
+  const before = { ready: true, version: "0.89.0", environment: "production", appUrl: workersDevAddress };
   assert.equal(by(healthChecks("production", 200, before, "0.90.0", "preflight"), "appUrl").status, "warn", "before the release, the live build may still have the old APP_URL");
   assert.equal(by(healthChecks("production", 200, before, "0.89.0", "smoke"), "appUrl").status, "fail", "after it, it may not");
+  const live = { ready: true, version: "0.170.1", environment: "production", appUrl: PORTAL_ADDRESS.production };
+  assert.deepEqual(healthChecks("production", 200, live, "0.170.1", "smoke").map(check => check.status), ["pass", "pass", "pass", "pass"], "the public address reports itself as appUrl");
 });
 
 test("health: parsed from /api/health, every point must match after a release, and an old live version is only reported before one", () => {
