@@ -25,6 +25,7 @@ import { nextActionLocked } from "@/lib/player-detail";
 import { playerAdminSlots } from "@/components/player-admin-slots";
 import { contactReadiness } from "@/server/staff-readiness";
 import { launchPilotPicked } from "@/server/launch";
+import { vslOnly } from "@/server/player-vsl";
 
 export const dynamic = "force-dynamic";
 
@@ -80,7 +81,9 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const readiness = full ? await contactReadiness(await db(), user, contactId, !!detail.player.videoUrl) : null;
   // Issue #503: the activation Pilot tick (admins). A failed read hides the card.
   const pilot = full ? await launchPilotPicked(await db(), contactId).then(picked => ({ picked }), () => { console.error(JSON.stringify({ event: "player_pilot_read_failed" })); return null; }) : null;
-  const { slots, summaries } = playerAdminSlots({ user, contactId, playerName: detail.player.name, today: todayIn(zone, Date.now()), stage, market, requests, shortlist, checkins, windows, managed, pilot, readiness, zone });
+  // Issue #532: the VSL only mark (admins). A failed read hides the card.
+  const vsl = full ? await vslOnly(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_vsl_read_failed" })); return null; }) : null;
+  const { slots, summaries } = playerAdminSlots({ user, contactId, playerName: detail.player.name, today: todayIn(zone, Date.now()), stage, market, requests, shortlist, checkins, windows, managed, pilot, vslOnly: vsl, readiness, zone });
   const cards = stage && <div className="admin-grid">{slots.stage}{slots.market}{slots.requests}{slots.shortlist}{slots.checkins}{slots.holds}</div>;
   if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
   // Issue #394: the Next Action's locked note while the player is held (#366) or the registration is not approved yet. A failed read leaves the note out.

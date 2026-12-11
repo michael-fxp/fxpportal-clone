@@ -18,7 +18,7 @@ test("new keys are read and written back in a fixed order with the defaults left
   const query = parsePlayerQuery(raw);
   assert.deepEqual(query, {
     tab: "paused", q: "ana", region: "Non-EU", age: "22-25", pos: ["GK", "ST"], secondary: true, countries: ["Italian"], partners: ["Club A"], preferred: ["Spain"],
-    tm: "1", club: "signed", sort: "age", dir: "desc", page: 3, pageSize: 50, level: "", view: "table", cols: null, issues: "", manager: "",
+    tm: "1", club: "signed", sort: "age", dir: "desc", page: 3, pageSize: 50, level: "", view: "table", cols: null, issues: "", manager: "", vsl: "",
   });
   assert.equal(playerQueryString(query), "tab=paused&q=ana&region=Non-EU&age=22-25&pos=GK&pos=ST&secondary=1&countries=Italian&partners=Club+A&preferred=Spain&tm=1&club=signed&sort=age&dir=desc&page=3&pageSize=50");
   assert.deepEqual(parsePlayerQuery(playerQueryString(query)), query, "round trip");

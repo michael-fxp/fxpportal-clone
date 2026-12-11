@@ -24,8 +24,3 @@ export async function playerInviteDeps(database: D1Database, requestUrl: string)
 export async function playerAccountDeps(database: D1Database): Promise<AccountDeps> {
   return { database, ...(await mailContext()) };
 }
-
-/** The account settings for a sync run (issue #526): no mailer. A settings failure only skips the accounts step (logged); Create accounts finishes it. */
-export async function syncAccountDeps(database: D1Database): Promise<AccountDeps | undefined> {
-  try { return await playerAccountDeps(database); } catch { console.error(JSON.stringify({ event: "player_sync_accounts_unconfigured" })); return undefined; }
-}

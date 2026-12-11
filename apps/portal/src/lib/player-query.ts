@@ -14,6 +14,7 @@ import type { PlayerColumnKey } from "./player-columns";
  * Keys: `tab`, `q`, `region` (EU, Non-EU), `age` (a band or a custom `min-max`), `pos` (repeat), `secondary=1`, `countries`, `partners`, `preferred` (repeat),
  * `tm` (1 or 0), `club` (signed, free_agent), `sort`, `dir`, `page`, `pageSize`, and since PR B `level` (a tier), `view` (cards; table is the default) and `cols` (the optional
  * columns shown, comma separated, see lib/player-columns.ts). Issue #356 adds `issues` (any, critical) and `manager` (none, me or an account ID).
+ * Issue #532 adds `vsl=1` (only players with the "VSL only" mark).
  * Legacy keys (the API before #153): `status` = `region`; `positions` = `pos` with `secondary=1` (they matched any position); `ageMin`/`ageMax` = `age`. A new key beats its legacy key.
  */
 export const VIEW_TABS = ["all", "active", "paused", "onboarding", "completed"] as const;
@@ -64,11 +65,13 @@ export type PlayerQuery = {
   issues: IssuesFilter;
   /** Issue #356: "" (any), "none" (no manager), "me" (the signed-in account, resolved on the server) or an account ID. An unknown ID is no filter. */
   manager: string;
+  /** Issue #532: "1" for only the players with the "VSL only" mark; "" for every row. */
+  vsl: "" | "1";
 };
 
 export const DEFAULT_QUERY: PlayerQuery = {
   tab: "all", q: "", region: "", age: "", pos: [], secondary: false, level: "", countries: [], partners: [], preferred: [], tm: "", club: "",
-  sort: "name", dir: "asc", page: 1, pageSize: DEFAULT_PAGE_SIZE, view: "table", cols: null, issues: "", manager: "",
+  sort: "name", dir: "asc", page: 1, pageSize: DEFAULT_PAGE_SIZE, view: "table", cols: null, issues: "", manager: "", vsl: "",
 };
 /** A `manager` value: none, me, or an account ID (letters, digits, - and _). Anything else is no filter. */
 const MANAGER_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -143,6 +146,7 @@ export function parsePlayerQuery(input: Source): PlayerQuery {
     sort, dir, page: int(get("page"), 1, 10_000) ?? 1, pageSize: int(get("pageSize"), 1, 100) ?? DEFAULT_PAGE_SIZE,
     view: get("view") === "cards" ? "cards" : "table", cols: parseColumns(get("cols")),
     issues: get("issues") === "any" || get("issues") === "critical" ? get("issues") as IssuesFilter : "", manager: parseManager(get("manager")),
+    vsl: get("vsl") === "1" ? "1" : "",
   };
 }
 
@@ -161,6 +165,7 @@ export function playerQueryString(query: PlayerQuery): string {
   if (query.club) params.set("club", query.club);
   if (query.issues) params.set("issues", query.issues);
   if (query.manager) params.set("manager", query.manager);
+  if (query.vsl) params.set("vsl", query.vsl);
   if (query.sort !== DEFAULT_QUERY.sort || query.dir !== DEFAULT_DIR[query.sort]) params.set("sort", query.sort);
   if (query.dir !== DEFAULT_DIR[query.sort]) params.set("dir", query.dir);
   if (query.page > 1) params.set("page", String(query.page));
@@ -188,11 +193,11 @@ export function filtersOf(query: PlayerQuery): AdvancedFilters {
 
 /** The filter groups in use, the search included: what Clear resets. */
 export function activeFilterCount(query: PlayerQuery) {
-  return [query.q.trim(), query.region, query.level, query.age, query.pos.length, query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club, query.issues, query.manager].filter(Boolean).length;
+  return [query.q.trim(), query.region, query.level, query.age, query.pos.length, query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club, query.issues, query.manager, query.vsl].filter(Boolean).length;
 }
 /** The More filters groups in use (the ones not shown in the panel's first row). */
 export function moreFilterCount(query: PlayerQuery) {
-  return [query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club, query.issues, query.manager].filter(Boolean).length;
+  return [query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club, query.issues, query.manager, query.vsl].filter(Boolean).length;
 }
 
 /** Clear: every filter and the search reset; the tab, sort, page size, view and columns stay; back to page 1. */

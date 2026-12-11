@@ -1,4 +1,8 @@
-import { resetFieldCache } from "../src/server/ghl";
+import { readPlayerContacts, resetFieldCache } from "../src/server/ghl";
+import { importContact } from "../src/lib/player-import";
+import type { PlayerStatus } from "../src/lib/player-import";
+import { writeSeed } from "../src/server/player-import";
+import type { AccountDeps } from "../src/server/player-accounts";
 import type { GhlConfig } from "../src/server/ghl";
 import { openPortalDb, sessionCookieFor } from "./portal-db";
 
@@ -96,3 +100,12 @@ export const openPauses = async (database: D1Database) => Object.fromEntries((aw
 export const audits = async (database: D1Database, action: string) => (await database.prepare("SELECT actor_user_id, affected_user_id, metadata_json FROM audit_events WHERE action = ? ORDER BY created_at, rowid").bind(action).all<{ actor_user_id: string; affected_user_id: string; metadata_json: string }>()).results.map(row => ({ ...row, metadata: JSON.parse(row.metadata_json) as Record<string, unknown> }));
 /** A portal pause opened before the import, as a status action leaves it. */
 export const portalPause = (database: D1Database, contactId: string, reason = "Injured") => database.prepare("INSERT INTO player_pause(id,contact_id,reason,actor_user_id) VALUES (?,?,?,'admin-1')").bind(crypto.randomUUID(), contactId, reason).run();
+
+/**
+ * Issue #532: seeds players for tests that need them in D1, with the copy and list built from the fake GHL contacts (as the seed builds them from Sheet1), through the
+ * seed's own write (`writeSeed`): the marker, the rows, pauses, the audit row, player numbers, `ghl_fields` and, with `accounts`, the invited accounts.
+ */
+export async function seedPlayers(config: GhlConfig, database: D1Database, actor: { id: string }, newRows: { contactId: string; status: PlayerStatus; vslOnly?: boolean }[], accounts?: AccountDeps) {
+  const { contacts, defs, fields } = await readPlayerContacts(config), byId = new Map(contacts.map(contact => [contact.id, importContact(contact, defs, fields)]));
+  return writeSeed(database, actor, newRows.map(row => ({ contact: byId.get(row.contactId)!, status: row.status, vslOnly: !!row.vslOnly })), { fields, accounts });
+}

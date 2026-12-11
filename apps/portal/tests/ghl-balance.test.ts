@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { refreshPlayer } from "../src/server/ghl-copy";
 import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
@@ -11,7 +12,6 @@ import { changeRequestStatus, fitContext, playerRequestRoute, requestLock, reque
 import { paidHome } from "../src/server/paid-home";
 import { playerIsLive } from "../src/server/player-stage";
 import { runSync } from "../src/server/player-sync";
-import { applyImport } from "../src/server/player-import";
 import { rowToPlayer } from "../src/server/players-store";
 import { paymentState } from "../src/server/shortlist";
 import { queryPlayers } from "../src/server/players-store";
@@ -20,7 +20,7 @@ import { parsePlayerQuery } from "../src/lib/player-query";
 import { seedPlayerSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { seedTestPriceList } from "./onboarding-fixtures";
 import { wizardSteps } from "../src/lib/player-wizard";
-import { ACTIVE, FIELDS, configFor, fakeGhl, ghlFetch, importWorld, person } from "./player-import-fixtures";
+import { ACTIVE, FIELDS, configFor, fakeGhl, ghlFetch, importWorld, person, seedPlayers } from "./player-import-fixtures";
 import type { FakeContact, FakeGhl } from "./player-import-fixtures";
 
 Object.assign(globalThis, { React });
@@ -96,7 +96,7 @@ async function world() {
     contact("c-bad", { total: "two thousand", paid: "abc", due: "soon" }),
   ]), fields: BALANCE_FIELDS };
   const ids = ["c-owe", "c-paid", "c-empty", "c-bad"];
-  await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: ids.map(contactId => ({ contactId, status: "active" as const })), refreshIds: [] }, { database, environment: "production", testRecipients: [] });
+  await seedPlayers(configFor(ghl), database, { id: "admin-1" }, ids.map(contactId => ({ contactId, status: "active" as const })), { database, environment: "production", testRecipients: [] });
   const account: Record<string, string> = {};
   for (const id of ids) {
     account[id] = (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(id).first<{ account_id: string }>())!.account_id;
@@ -114,10 +114,12 @@ async function world() {
     return { status: response.status, body: await response.json() as { error?: string; reasons?: { reason: string }[] } };
   };
   const sync = () => runSync(database, "cron", async () => configFor(ghl));
-  return { ...opened, deps, account, ask, sync };
+  // Issue #532 (decision 6): the sync no longer copies profile data; a GHL balance change reaches D1 through Player Detail's Sync with GHL (`refreshPlayer`).
+  const refresh = (id: string) => refreshPlayer(configFor(ghl), database, id);
+  return { ...opened, deps, account, ask, sync, refresh };
 }
 
-test("criteria 1–4 end to end: the sync stores the balance; owing locks Apply (409, Home's unlock item → Messages) whatever shortlist_v1 is; paid, empty and unparseable do not lock; paying in full and a sync unlocks", async () => {
+test("criteria 1–4 end to end: the seed stores the balance; owing locks Apply (409, Home's unlock item → Messages) whatever shortlist_v1 is; paid, empty and unparseable do not lock; paying in full and a refresh unlocks", async () => {
   const s = await world();
   try {
     assert.equal((await s.sync()).status, "done");
@@ -162,9 +164,11 @@ test("criteria 1–4 end to end: the sync stores the balance; owing locks Apply 
     assert.deepEqual((await requestLock(s.deps, owe) as { reasons: { reason: string }[] }).reasons.map(item => item.reason), ["balance_outstanding"]);
     assert.deepEqual(await requestLock(s.deps, s.account["c-paid"]), { locked: false });
 
-    // Criterion 3: GHL records the rest as paid; the next sync unlocks.
+    // Criterion 3: GHL records the rest as paid. Issue #532: the sync leaves the copy as it is; Sync with GHL on Player Detail unlocks.
     ghl.contacts[0] = contact("c-owe", { total: 2000, paid: 2000, due: DUE_MS });
     assert.equal((await s.sync()).status, "done");
+    assert.equal((await requestLock(s.deps, owe)).locked, true, "the sync copies no profile data (decision 6)");
+    assert.ok(typeof (await s.refresh("c-owe")) === "object");
     assert.deepEqual(await requestLock(s.deps, owe), { locked: false });
     assert.equal((await s.ask(owe)).status, 200);
   } finally { await s.proxy.dispose(); }
@@ -189,7 +193,7 @@ test("criterion 5: Sent to club is refused (409) for a migrated player with a ba
     assert.equal((await changeRequestStatus(s.deps, { id: "admin-1" }, "r-2", "sent_to_club")).ok, true, "a paid player goes to the club");
 
     ghl.contacts[0] = contact("c-owe", { total: 2000, paid: 2000, due: DUE_MS });
-    await s.sync();
+    await s.refresh("c-owe");
     await s.database.prepare("UPDATE opportunity_requests SET status = 'requested' WHERE id = 'r-1'").run();
     assert.equal((await changeRequestStatus(s.deps, { id: "admin-1" }, "r-1", "sent_to_club")).ok, true, "paid in full: club outreach starts");
   } finally { await s.proxy.dispose(); }

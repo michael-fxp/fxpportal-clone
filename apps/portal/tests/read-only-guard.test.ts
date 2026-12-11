@@ -26,8 +26,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReadOnlyNotice } from "../src/components/read-only-notice";
 import { MIGRATED_LOCKS, readOnlyLine } from "../src/lib/migrated-access";
 import { readOnlyAccount } from "../src/server/migrated-access";
-import { applyImport } from "../src/server/player-import";
-import { ACTIVE, STUB, configFor, cookieFor, fakeGhl, ghlFetch, importWorld, person, routeRequest, withBindings } from "./player-import-fixtures";
+import { ACTIVE, STUB, configFor, cookieFor, fakeGhl, ghlFetch, importWorld, person, routeRequest, withBindings, seedPlayers } from "./player-import-fixtures";
 import type { FakeGhl } from "./player-import-fixtures";
 
 /*
@@ -68,7 +67,7 @@ const COVERED: Record<string, [string, string, Route][]> = {
 async function paused() {
   const made = await importWorld(), { database, files } = made;
   ghl = fakeGhl([person("c-ann", "Ann", "One", { tags: ACTIVE })]);
-  await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-ann", status: "active" }], refreshIds: [] }, { database, environment: "production", testRecipients: [] });
+  await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-ann", status: "active" }], { database, environment: "production", testRecipients: [] });
   await database.prepare("UPDATE account SET status = 'active', password_reset_required = 0, emailVerified = 1 WHERE role = 'player'").run();
   const accountId = (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = 'c-ann'").first<{ account_id: string }>())!.account_id;
   const cookie = await cookieFor(database, accountId);

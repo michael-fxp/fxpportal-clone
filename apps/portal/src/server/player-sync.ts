@@ -1,22 +1,18 @@
-import { migratedLiveSql, newContactStatusSql, newFlowContactSql } from "@/lib/player-stage";
-import { contactRow, importContact } from "@/lib/player-import";
+import { newFlowContactSql } from "@/lib/player-stage";
+import { importContact } from "@/lib/player-import";
 import { syncRunOf } from "@/lib/player-sync";
 import type { SyncError, SyncRun, SyncRunRow, SyncTrigger } from "@/lib/player-sync";
 import { GhlError, GhlIncompleteError, ghlConfig, readPlayerContacts } from "./ghl";
 import type { GhlConfig } from "./ghl";
-import { refreshStatement, saveFields, writeChunks } from "./ghl-copy";
-import { APPLY_JSON_LIMIT } from "./player-import";
+import { identityStatement, saveFields, writeChunks } from "./ghl-copy";
 import { envValue } from "./runtime-env";
-import { assignMissingNumbers } from "./player-numbers";
 import { ghlStatusStatements } from "./player-workflow";
-import { accountsAfterImport, SYNC_ACTOR } from "./player-accounts";
-import type { AccountDeps } from "./player-accounts";
 import type { PlayerTab } from "@/lib/players";
 
 /**
  * The GHL contact sync (plan 0083, PR C; plan 0084): run every 15 minutes in production (issue #502; nightly before) by the ghl-contact-sync cron Worker through
- * POST /api/players/sync/cron, or by an admin's "Sync now". It ADDS players (contacts the GHL rule puts in a tab that are not in D1 yet) and REFRESHES every D1 player
- * GHL returns: names, email, list columns and the GHL copy (plan 0084 decision 1). It never changes `added_by`.
+ * POST /api/players/sync/cron, or by an admin's "Sync now". It REFRESHES the names and email of every D1 player GHL returns. Issue #532: it never adds a player
+ * and never rewrites `contact_json` or `list_json` (decisions 2 and 6). It never changes `added_by`.
  * Issue #502 (owner decision 2, 9 Dec 2026, on epic #500, replacing plan 0083 decision 7 for status): it copies a status that CHANGED IN GHL since the last sync
  * (`syncGhlStatuses`), so a status set in the portal stands until GHL changes again. Contacts with a new-flow registration never take part.
  * Every run ends with one `ghl_sync_runs` row; a run that crashes leaves none, and the next one retries.
@@ -49,18 +45,16 @@ function readError(error: unknown): SyncError {
 /**
  * One run. Order: the seed check (a skipped run until the seed exists), the full GHL read with the dateAdded sort and the distinct-id check (a failed run on
  * any GHL error or an incomplete read), a read of which of those contacts D1 already has, then:
- * 1. the add batch, which D1 runs as one transaction: INSERT the contacts the GHL rule puts in a tab and D1 lacks, ON CONFLICT DO NOTHING (a run in between),
- *    `added_by` = this run; and close an open pause of each row this run added that is not paused (decision 13; `resumed_by_user_id` stays NULL);
- * 2. `ghl_fields` (plan 0084);
- * 3. the refresh, in byte-bounded chunks of one batch each (plan 0084 decision 7): names, email, list columns and the copy of every D1 player GHL returned, the
- *    rows just added included. A failed chunk ends the run as `failed` (`write_failed`); earlier chunks stay, and the next run redoes them (they are idempotent);
- * 4. the GHL status changes (issue #502, `syncGhlStatuses`); a failed write ends the run as `failed` (`write_failed`), and the next run redoes it;
- * 5. issue #526: a password-less `invited` account for each player this run added, through the seed's code path (`accountsAfterImport`, issue #486): no email is sent, an
- *    existing account or linked login is never duplicated, and a contact with no, an invalid or a shared email gets none. A failure there is logged and never fails the run;
- *    Create accounts on the import page finishes it. Without `accounts` (tests that do not exercise it) no account is made;
- * 6. the run row.
+ * 1. `ghl_fields` (plan 0084);
+ * 2. the refresh, in byte-bounded chunks of one batch each (plan 0084 decision 7): names and email of every D1 player GHL returned. Issue #532 (decision 6): never
+ *    `contact_json` or `list_json`; profile data changes only in the portal after the seed. A failed chunk ends the run as `failed` (`write_failed`); earlier chunks
+ *    stay, and the next run redoes them (they are idempotent);
+ * 3. the GHL status changes (issue #502, `syncGhlStatuses`); a failed write ends the run as `failed` (`write_failed`), and the next run redoes it;
+ * 4. the run row.
+ * Issue #532 (decision 2): the sync never adds a player, whatever the GHL rule says. New players come in through Import by email. `skipped` counts the contacts GHL
+ * returned that are not players in D1; `added` stays 0.
  */
-export async function runSync(database: D1Database, trigger: SyncTrigger, config: () => Promise<GhlConfig> = ghlConfig, accounts?: AccountDeps): Promise<SyncRun> {
+export async function runSync(database: D1Database, trigger: SyncTrigger, config: () => Promise<GhlConfig> = ghlConfig): Promise<SyncRun> {
   const base = { id: crypto.randomUUID(), trigger, startedAt: new Date().toISOString(), seen: 0, skipped: 0 };
   if (!(await database.prepare("SELECT 1 AS seeded FROM player_seed WHERE id = 1").first())) return finish(database, { ...base, status: "skipped", error: "not_seeded" });
 
@@ -68,59 +62,26 @@ export async function runSync(database: D1Database, trigger: SyncTrigger, config
   try { settings = await config(); } catch { return finish(database, { ...base, status: "failed", error: "ghl_unconfigured" }); }
   let read;
   try { read = await readPlayerContacts(settings); } catch (error) { return finish(database, { ...base, status: "failed", error: readError(error) }); }
-  const contacts = read.contacts.map(contact => importContact(contact, read.defs, read.fields)), listed = contacts.filter(contact => contact.ghlStatus !== null);
-  const counts = { seen: contacts.length, skipped: contacts.length - listed.length };
-  const writeFailed = (refreshed = 0) => {
+  const contacts = read.contacts.map(contact => importContact(contact, read.defs, read.fields));
+  const writeFailed = (counts: { seen: number; skipped: number }, refreshed = 0) => {
     console.error(JSON.stringify({ event: "player_sync_write_failed", trigger }));
     return finish(database, { ...base, ...counts, status: "failed", error: "write_failed" }, refreshed);
   };
-  const inD1 = async (ids: string[]) => new Set((await database.prepare("SELECT contact_id FROM player_contacts WHERE contact_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all<{ contact_id: string }>()).results.map(row => row.contact_id));
 
-  // Only the contacts D1 lacks go into the INSERT's JSON, so the size limit counts new players, not the whole list.
-  let known: Set<string>;
-  try { known = await inD1(listed.map(contact => contact.contactId)); } catch { return writeFailed(); }
-  const rowsJson = JSON.stringify(listed.filter(contact => !known.has(contact.contactId)).map(contact => ({ ...contactRow(contact), status: contact.ghlStatus })));
-  if (new TextEncoder().encode(rowsJson).length > APPLY_JSON_LIMIT) return finish(database, { ...base, ...counts, status: "failed", error: "too_large" });
-
-  const now = new Date().toISOString(), field = (name: string) => `json_extract(j.value, '$.${name}')`;
-  try {
-    await database.batch([
-      // SQLite needs the WHERE before an upsert on a SELECT.
-      // Issue #487, widened by #502: a contact added with any status (no new-flow registration) is a migrated live player. `ghl_status` starts as the GHL status it was added with.
-      // Issue #516 (QA F1): a new-flow contact is added as Onboarding, never with GHL's status (`newContactStatusSql`).
-      database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at, migrated_live_at, ghl_status)
-        SELECT ${field("id")}, ${field("first")}, ${field("last")}, ${field("email")}, ${newContactStatusSql(field("status"), field("id"))}, ${field("list")}, ?, ?, ?, ${migratedLiveSql(field("status"), field("id"))}, ${field("status")} FROM json_each(?) AS j WHERE true
-        ON CONFLICT (contact_id) DO NOTHING`).bind(base.id, now, now, now, rowsJson),
-      database.prepare(`UPDATE player_pause SET resumed_at = ? WHERE resumed_at IS NULL
-        AND contact_id IN (SELECT contact_id FROM player_contacts WHERE added_by = ? AND status <> 'paused')`).bind(now, base.id),
-      // Issue #297: a contact added already Active, Paused or Completed gets its permanent player number.
-      assignMissingNumbers(database, "sync", now),
-    ]);
-  } catch { return writeFailed(); }
-
-  // The refresh: every D1 player GHL returned, read after the add batch so the rows just added (by this run or another) are covered.
+  const now = new Date().toISOString();
   let players: Set<string>;
   try {
     await saveFields(database, read.fields, now);
-    players = await inD1(contacts.map(contact => contact.contactId));
-  } catch { return writeFailed(); }
-  const items = contacts.filter(contact => players.has(contact.contactId)).map(contact => ({ ...contactRow(contact), contact: contact.copy }));
-  const refresh = await writeChunks(database, items, json => refreshStatement(database, json, now), "player_sync_refresh");
-  if (refresh.failed) return writeFailed(refresh.written);
-  try { await syncGhlStatuses(database, contacts.filter(contact => players.has(contact.contactId)).map(contact => ({ contactId: contact.contactId, ghl: contact.ghlStatus })), now); }
-  catch { return writeFailed(refresh.written); }
-  if (accounts) await addedAccounts(database, accounts, base.id);
+    players = new Set((await database.prepare("SELECT contact_id FROM player_contacts WHERE contact_id IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify(contacts.map(contact => contact.contactId))).all<{ contact_id: string }>()).results.map(row => row.contact_id));
+  } catch { return writeFailed({ seen: contacts.length, skipped: 0 }); }
+  const known = contacts.filter(contact => players.has(contact.contactId)), counts = { seen: contacts.length, skipped: contacts.length - known.length };
+  const items = known.map(contact => ({ id: contact.contactId, first: contact.firstName, last: contact.lastName, email: contact.email }));
+  const refresh = await writeChunks(database, items, json => identityStatement(database, json, now), "player_sync_refresh");
+  if (refresh.failed) return writeFailed(counts, refresh.written);
+  try { await syncGhlStatuses(database, known.map(contact => ({ contactId: contact.contactId, ghl: contact.ghlStatus })), now); }
+  catch { return writeFailed(counts, refresh.written); }
   return finish(database, { ...base, ...counts, status: "done", error: null }, refresh.written);
-}
-
-/** Issue #526: the accounts of the players this run added (`added_by` = the run). Never throws; counts only in the log. */
-async function addedAccounts(database: D1Database, accounts: AccountDeps, runId: string) {
-  let ids: string[];
-  try { ids = (await database.prepare("SELECT contact_id FROM player_contacts WHERE added_by = ?").bind(runId).all<{ contact_id: string }>()).results.map(row => row.contact_id); }
-  catch { console.error(JSON.stringify({ event: "player_sync_accounts_failed" })); return; }
-  if (!ids.length) return;
-  const report = await accountsAfterImport(accounts, { id: SYNC_ACTOR }, ids);
-  console.log(JSON.stringify({ event: "player_sync_accounts", added: ids.length, created: report.accountsCreated, error: !!report.accountsError }));
 }
 
 export type GhlStatusPlan = { contactId: string; from: PlayerTab; seen: PlayerTab | null; ghl: PlayerTab | null; change: boolean };

@@ -8,8 +8,9 @@ import { PlayerSyncCard } from "./player-sync-card";
 import { LaunchReadinessCard } from "./launch-readiness-card";
 import { readLarkWorkbook } from "@/lib/lark-sheet";
 import type { Grid, LarkWorkbook } from "@/lib/lark-sheet";
-import { applyRequest, choiceOf, EMAIL_NO_CONTACT, EMAIL_OTHER_TYPE, confirmSummary, isWritable, larkTabLabels, LARK_TABS, PLAYER_STATUSES, statusLabels, syncWillAdd, unappliedLabels, warningLabels } from "@/lib/player-import";
-import type { ImportPreview, LarkInput, PlayerStatus, PreviewAction, PreviewRow, RowChoice } from "@/lib/player-import";
+import { confirmSummary, EMAIL_NO_CONTACT, EMAIL_OTHER_TYPE, isWritable, larkTabLabels, LARK_TABS, PLAYER_STATUSES, selectedIds, statusLabels, unappliedLabels } from "@/lib/player-import";
+import type { ImportPreview, LarkInput, PlayerStatus, PreviewRow } from "@/lib/player-import";
+import { unmappedLabels } from "@/lib/sheet-profile";
 import { SyncHistoryCard } from "./sync-history-card";
 import { CODE_TTL_MINUTES, LAUNCH_MODES, LAUNCH_MODE_LABELS } from "@/lib/launch";
 import type { LaunchMode } from "@/lib/launch";
@@ -17,24 +18,24 @@ import { CV_IMPORT_BATCH, CV_IMPORT_FAILURE_LABEL, cvCountsText, cvRunText } fro
 import type { CvImportFailed, CvImportReport } from "@/lib/cv-ghl-import";
 
 /**
- * Players › Import from GHL (plan 0083, PR A). Before the seed: the Lark upload and the seed preview. After it: who seeded and when, the import without Lark, and import
- * by email; at the bottom, the sync history. The preview is stateless: the admin's choices stay in the browser until Confirm sends them. Built from the design system; notices sit under their button.
+ * Players › Import (plan 0083; issue #532). Before the seed: the workbook upload and the seed preview, from the sheet only (Sheet1 and the status tabs). After it: who
+ * seeded and when, Import by email (the only way to add a player later), accounts, activation and CVs; at the bottom, the sync history. The preview is stateless: the
+ * admin's ticks stay in the browser until Confirm sends them with the sheet. Built from the design system; notices sit under their button.
  */
 type ImportState = { seeded: boolean; seed: { appliedAt: string; appliedBy: string } | null };
 /** The accounts part of a report (plan 0097, issue #486): password-less invited accounts; an import sends no invites. */
 type SkipCounts = Record<"no_email" | "invalid_email" | "shared_email" | "has_account" | "guard", number>;
 type AccountPart = { accountsCreated?: number; accountsSkipped?: SkipCounts; accountsError?: true };
-type Report = { added: number; refreshed: number; alreadyAdded: string[]; skipped: number; copied?: number; copyTotal?: number } & AccountPart;
+type Report = { added: number; alreadyAdded: string[]; skipped: number } & AccountPart;
 const SKIP_LABELS: Record<keyof SkipCounts, string> = { no_email: "no email", invalid_email: "invalid email", shared_email: "email shared with another player", has_account: "already has an account", guard: "not allowed by the staging mail guard" };
 const skipText = (skipped: SkipCounts) => { const parts = (Object.keys(SKIP_LABELS) as (keyof SkipCounts)[]).filter(key => skipped[key] > 0).map(key => `${skipped[key]} ${SKIP_LABELS[key]}`); return parts.length ? parts.join(", ") : "none"; };
 /** The accounts sentence under an import result, or "" when the report has none. */
 export const accountsText = (part: AccountPart) => part.accountsError ? " Player accounts could not be created; use Create accounts below."
   : part.accountsCreated === undefined ? "" : ` Accounts created: ${part.accountsCreated}. No invites sent. Skipped: ${skipText(part.accountsSkipped!)}.`;
 
-const ACTION_LABELS: Record<PreviewAction, string> = { new: "New", refresh: "Refresh", no_change: "No change", skip: "Skip: not in a list" };
-const ACTION_TONES: Record<PreviewAction, StatusTone> = { new: "success", refresh: "info", no_change: "neutral", skip: "warning" };
 const STATUS_OPTIONS = PLAYER_STATUSES.map(value => ({ value, label: statusLabels[value] }));
-const MATCH_FILTERS = [{ value: "exact", label: "Exact" }, { value: "possible", label: "Possible" }, { value: "lark_none", label: "No Lark row" }] as const;
+const STATUS_TONES: Record<PlayerStatus, StatusTone> = { active: "success", paused: "warning", onboarding: "info", completed: "neutral" };
+const MATCH_FILTERS = [{ value: "exact", label: "Exact" }, { value: "possible", label: "Possible" }, { value: "existing", label: "Already a player" }] as const;
 const PAGE_SIZES = [25, 50, 100] as const;
 const XLSX_ACCEPT = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const dash = <span className="muted">—</span>;
@@ -50,19 +51,22 @@ async function postJson<T>(path: string, body: unknown, fallback: string): Promi
 }
 const messageOf = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback);
 
-/** The Lark .xlsx, parsed in the browser with SheetJS CE (decision 11); only the needed columns are kept. */
+/**
+ * The workbook, parsed in the browser with SheetJS CE (decision 11). Numbers keep every digit (a phone is not shown as 6.39E+11) and real date cells come as
+ * YYYY-MM-DD, so the type checks see the values as GHL exported them.
+ */
 async function readLarkFile(file: File): Promise<LarkWorkbook> {
   const XLSX = await import("xlsx");
-  const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", dense: true });
-  const sheets: Record<string, Grid> = Object.fromEntries(workbook.SheetNames.map(name => [name, XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, defval: "", raw: false, blankrows: false })]));
+  const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", dense: true, cellDates: true });
+  const sheets: Record<string, Grid> = Object.fromEntries(workbook.SheetNames.map(name => [name, XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, defval: "", raw: false, rawNumbers: true, dateNF: "yyyy-mm-dd", blankrows: false })]));
   return readLarkWorkbook(sheets);
 }
 
 export function PlayerImportPage() {
   const [state, setState] = useState<ImportState | null>(null), [stateError, setStateError] = useState(""), [reload, setReload] = useState(0), [runs, setRuns] = useState(0);
   const [files, setFiles] = useState<File[]>([]), [problems, setProblems] = useState<string[]>([]);
-  const [preview, setPreview] = useState<ImportPreview | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const [report, setReport] = useState<{ seed: boolean; report: Report } | null>(null), [skipped, setSkipped] = useState<{ ignored: number; unknownStatuses: string[] } | null>(null);
+  const [preview, setPreview] = useState<{ preview: ImportPreview; lark: LarkInput } | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [report, setReport] = useState<Report | null>(null), [ignored, setIgnored] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -75,17 +79,13 @@ export function PlayerImportPage() {
   }, [reload]);
 
   async function runPreview() {
-    setBusy(true); setError(""); setProblems([]); setReport(null); setPreview(null); setSkipped(null);
+    setBusy(true); setError(""); setProblems([]); setReport(null); setPreview(null); setIgnored(0);
     try {
-      let lark: LarkInput | undefined;
-      if (!state?.seeded) {
-        if (!files[0]) throw new Error("Choose the Lark sheet first.");
-        const read = await readLarkFile(files[0]).catch(() => ({ missing: ["The file could not be read as an Excel workbook."] }));
-        if ("missing" in read) { setProblems(read.missing); return; }
-        lark = read.lark;
-        if (read.ignored) setSkipped({ ignored: read.ignored, unknownStatuses: read.unknownStatuses });
-      }
-      setPreview(await postJson<ImportPreview>("/api/players/import/preview", lark ? { lark } : {}, "The preview could not be built. Try again."));
+      if (!files[0]) throw new Error("Choose the workbook first.");
+      const read = await readLarkFile(files[0]).catch(() => ({ missing: ["The file could not be read as an Excel workbook."] }));
+      if ("missing" in read) { setProblems(read.missing); return; }
+      setIgnored(read.ignored);
+      setPreview({ lark: read.lark, preview: await postJson<ImportPreview>("/api/players/import/preview", { lark: read.lark }, "The preview could not be built. Try again.") });
     } catch (failure) {
       setError(messageOf(failure, "The preview could not be built. Try again."));
       // The seed state changed since this page loaded (another admin seeded): reload it, so a stale upload goes away.
@@ -99,25 +99,25 @@ export function PlayerImportPage() {
     <div className="admin-grid">
       <h1 className="sr-only">Import players</h1>
       <Card className="import-card">
-        <CardHeader title={state.seeded ? "Import from GHL" : "Seed Players from the Lark sheet"} />
+        <CardHeader title={state.seeded ? "Players seeded" : "Seed Players from the workbook"} />
         <div className="fxp-stack">
           {state.seeded
-            ? <p>Seeded on {when(state.seed!.appliedAt)} by {state.seed!.appliedBy}. The Lark sheet is not read again. An import adds GHL players that are not in the portal yet and refreshes the list columns of existing ones; it never changes a status.</p>
+            ? <p>Seeded on {when(state.seed!.appliedAt)} by {state.seed!.appliedBy}. The workbook is not read again. Add a later player with Import by email below; the scheduled sync never adds players.</p>
             : <>
-              <p>The seed runs once. It reads every player-type contact in GHL, takes the starting statuses from the Lark sheet (tabs Sheet1, Active, Paused &amp; Completed, and Onboarding) and shows a preview. Nothing is written until you confirm.</p>
-              <UploadDropzone label="Lark sheet" accept={XLSX_ACCEPT} typeLabel="Excel workbook (.xlsx)" maxBytes={10 * 1024 * 1024} help="The .xlsx export of From GHL players. It is read in this browser; only names, contact ids and statuses are sent." value={files} onChange={next => { setFiles(next); setProblems([]); }} singleFileName disabled={busy} />
+              <p>The seed runs once. The status tabs (Active, Paused &amp; Completed, and Onboarding) decide who is imported and with which status. Sheet1 gives each player&apos;s contact ID and profile. Nothing is read from GHL for the players, and nothing is written until you confirm.</p>
+              <UploadDropzone label="Workbook" accept={XLSX_ACCEPT} typeLabel="Excel workbook (.xlsx)" maxBytes={10 * 1024 * 1024} help="The .xlsx export of From GHL players. It is checked in this browser first: a column whose values do not fit its type (for example emails under Payment Status) stops the seed." value={files} onChange={next => { setFiles(next); setProblems([]); }} singleFileName disabled={busy} />
             </>}
-          <ActionStack notice={<>
-            {problems.length > 0 && <Alert tone="error" title="The sheet can&apos;t be used yet"><ul className="import-problems">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul></Alert>}
-            {skipped && <Alert tone="warning" title="Rows ignored">{plural(skipped.ignored, "row")} ignored (no name or unknown status).{skipped.unknownStatuses.length > 0 && ` Statuses not recognised: ${skipped.unknownStatuses.join(", ")}.`}</Alert>}
+          {!state.seeded && <ActionStack notice={<>
+            {problems.length > 0 && <Alert tone="error" title="The workbook can&apos;t be used yet"><ul className="import-problems">{problems.map(problem => <li key={problem}>{problem}</li>)}</ul></Alert>}
+            {ignored > 0 && <Alert tone="warning" title="Rows ignored">{plural(ignored, "status-tab row")} with a status but no player name {ignored === 1 ? "was" : "were"} ignored.</Alert>}
             {error && <Alert tone="error">{error}</Alert>}
-            {report && <Alert tone="success" title="Import done">{reportText(report.seed, report.report)} Running the same import again is safe. <Link className="link" href="/players">Open Players</Link></Alert>}
           </>}>
-            <Button type="button" icon="eye" loading={busy} disabled={!state.seeded && !files.length} onClick={() => void runPreview()}>{state.seeded ? "Preview import" : "Preview seed"}</Button>
-          </ActionStack>
+            <Button type="button" icon="eye" loading={busy} disabled={!files.length} onClick={() => void runPreview()}>Preview seed</Button>
+          </ActionStack>}
+          {report && <Alert tone="success" title="Seed done">{reportText(report)} <Link className="link" href="/players">Open Players</Link></Alert>}
         </div>
       </Card>
-      {preview && <ImportPreviewPanel key={JSON.stringify(preview.counts)} preview={preview} onApplied={applied => { setReport({ seed: preview.seed, report: applied }); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
+      {preview && <ImportPreviewPanel key={JSON.stringify(preview.preview.counts)} preview={preview.preview} lark={preview.lark} onApplied={applied => { setReport(applied); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
       {state.seeded && <EmailImportCard />}
       {state.seeded && <PlayerAccountsCard />}
       {state.seeded && <LaunchReadinessCard />}
@@ -131,114 +131,126 @@ export function PlayerImportPage() {
   );
 }
 
-const reportText = (seed: boolean, report: Report) =>
-  `${seed ? "Seed applied" : "Import applied"}: ${plural(report.added, "player")} added, ${report.refreshed} refreshed, ${report.alreadyAdded.length} already added by someone else (status kept), ${report.skipped} not written.${accountsText(report)}${report.copyTotal !== undefined && (report.copied ?? 0) < report.copyTotal ? ` Copied ${report.copied ?? 0} of ${report.copyTotal} GHL contacts; run Sync now to copy the rest.` : ""}`;
+const reportText = (report: Report) =>
+  `Seed applied: ${plural(report.added, "player")} added, ${report.alreadyAdded.length} already added by someone else (kept as they were), ${report.skipped} left out.${accountsText(report)}`;
 
-/** The preview table, its counts and filters, the Lark rows not applied (seed), and Confirm with its dialog and report. */
-function ImportPreviewPanel({ preview, onApplied, onStale }: { preview: ImportPreview; onApplied: (report: Report) => void; onStale: (message: string) => void }) {
-  const [choices, setChoices] = useState<Map<string, RowChoice>>(new Map());
-  const [action, setAction] = useState<PreviewAction | "">(""), [match, setMatch] = useState<(typeof MATCH_FILTERS)[number]["value"] | "">(""), [search, setSearch] = useState("");
+/** The preview table, its counts and filters, the rows that will not be imported (with the reason), and Confirm with its dialog. */
+function ImportPreviewPanel({ preview, lark, onApplied, onStale }: { preview: ImportPreview; lark: LarkInput; onApplied: (report: Report) => void; onStale: (message: string) => void }) {
+  const [choices, setChoices] = useState<Map<string, boolean>>(new Map());
+  const [match, setMatch] = useState<(typeof MATCH_FILTERS)[number]["value"] | "">(""), [status, setStatus] = useState<PlayerStatus | "">(""), [search, setSearch] = useState("");
   const [page, setPage] = useState(1), [pageSize, setPageSize] = useState<number>(PAGE_SIZES[1]);
   const [confirming, setConfirming] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const choose = (row: PreviewRow, patch: Partial<RowChoice>) => setChoices(current => new Map(current).set(row.contactId, { ...choiceOf(row, current), ...patch }));
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return preview.rows.filter(row => (!action || row.action === action) && (!match || (match === "lark_none" ? !row.lark : row.lark?.match === match)) && (!q || row.name.toLowerCase().includes(q) || row.email.toLowerCase().includes(q) || row.contactId.toLowerCase().includes(q)));
-  }, [preview, action, match, search]);
+    return preview.rows.filter(row => (!match || (match === "existing" ? !isWritable(row) : isWritable(row) && row.lark.match === match)) && (!status || row.status === status)
+      && (!q || row.name.toLowerCase().includes(q) || row.email.toLowerCase().includes(q) || row.contactId.toLowerCase().includes(q)));
+  }, [preview, match, status, search]);
   const pages = Math.max(1, Math.ceil(rows.length / pageSize)), shown = rows.slice((page - 1) * pageSize, page * pageSize);
-  const selected = useMemo(() => new Set(preview.rows.filter(row => isWritable(row) && choiceOf(row, choices).selected).map(row => row.contactId)), [preview, choices]);
+  const selected = useMemo(() => new Set(selectedIds(preview, choices)), [preview, choices]);
   const summary = confirmSummary(preview, choices);
-  const missingStatus = preview.rows.filter(row => row.currentStatus === null && isWritable(row) && choiceOf(row, choices).selected && !choiceOf(row, choices).status).length;
+  const counts = useMemo(() => Object.fromEntries(PLAYER_STATUSES.map(key => [key, preview.rows.filter(row => isWritable(row) && row.status === key).length])) as Record<PlayerStatus, number>, [preview]);
 
   const columns: DataTableColumn<PreviewRow>[] = [
     { key: "contact", header: "Contact ID", render: row => <code className="import-id">{row.contactId}</code> },
-    { key: "name", header: "GHL name and email", render: row => <span className="import-person"><strong>{row.name}</strong><span className="muted">{row.email || "No email"}</span></span> },
-    { key: "current", header: "Current status", render: row => row.currentStatus ? statusLabels[row.currentStatus] : <StatusBadge tone="info">New</StatusBadge> },
-    { key: "status", header: "New status", render: row => row.currentStatus || !isWritable(row) ? (row.currentStatus ? statusLabels[row.currentStatus] : dash)
-      : <Dropdown aria-label={`Status for ${row.name}`} options={STATUS_OPTIONS} placeholder="Choose a status" value={choiceOf(row, choices).status ?? ""} onChange={value => choose(row, { status: value as PlayerStatus, selected: true })} /> },
-    { key: "action", header: "Action", render: row => <StatusBadge tone={ACTION_TONES[row.action]}>{ACTION_LABELS[row.action]}</StatusBadge> },
-    { key: "warnings", header: "Warnings", render: row => {
-      const excluded = isWritable(row) && !choiceOf(row, choices).selected, list = [...row.warnings.map(warning => warningLabels[warning]), ...(excluded && syncWillAdd(row) ? ["The next sync will add this"] : [])];
-      return list.length ? <span className="import-badges">{list.map(text => <StatusBadge key={text} tone={text === "Not in GHL" ? "danger" : "warning"}>{text}</StatusBadge>)}</span> : dash;
-    } },
-    ...(preview.seed ? [{ key: "lark", header: "Lark", render: (row: PreviewRow) => row.lark
-      ? <span className="import-person"><span>{row.lark.name}: {statusLabels[row.lark.status]}</span><span className="muted">{larkTabLabels[row.lark.tab]} · {row.lark.match === "exact" ? "exact match" : "possible match, check it"}{row.lark.details ? ` · ${row.lark.details}` : ""}</span></span> : dash }] : []),
+    { key: "name", header: "Sheet1 name and email", render: row => <span className="import-person"><strong>{row.name}</strong><span className="muted">{row.email || "No email"}</span></span> },
+    { key: "status", header: "Status", render: row => <span className="import-badges"><StatusBadge tone={STATUS_TONES[row.status]}>{statusLabels[row.status]}</StatusBadge>{row.vslOnly && <StatusBadge tone="warning">VSL only</StatusBadge>}</span> },
+    { key: "tab", header: "Status tab", render: row => <span className="import-person"><span>{row.lark.name}</span><span className="muted">{larkTabLabels[row.lark.tab]} · {row.lark.match === "exact" ? "exact match" : "possible match, check it"}{row.bothTabs ? " · on both tabs" : ""}</span>{row.lark.details && <span className="muted">{row.lark.details}</span>}</span> },
+    { key: "current", header: "In the portal", render: row => row.currentStatus ? <StatusBadge tone="neutral">{`Already a player: ${statusLabels[row.currentStatus]}`}</StatusBadge> : <StatusBadge tone="info">New</StatusBadge> },
   ];
 
   async function confirm() {
     setBusy(true); setError("");
-    try { onApplied(await postJson<Report>("/api/players/import/apply", applyRequest(preview, choices), "The import could not be written. Try again.")); }
+    try { onApplied(await postJson<Report>("/api/players/import/apply", { lark, contactIds: selectedIds(preview, choices) }, "The seed could not be written. Try again.")); }
     catch (failure) {
-      const message = messageOf(failure, "The import could not be written. Try again.");
+      const message = messageOf(failure, "The seed could not be written. Try again.");
       // A 409 means the preview is stale: it closes, and the reason moves under the Preview button.
       if (failure instanceof RequestError && failure.status === 409) onStale(message); else setError(message);
     }
     finally { setBusy(false); }
   }
 
-  const { actions, matches } = preview.counts;
+  const { matches } = preview.counts;
   return (
     <>
       <Card className="users-table-card">
-        <CardHeader title={preview.seed ? "Seed preview" : "Import preview"} />
+        <CardHeader title="Seed preview" />
         <div className="fxp-stack">
-          <StatBand items={(Object.keys(actions) as PreviewAction[]).map(key => ({ label: ACTION_LABELS[key], value: String(actions[key]) }))} />
-          {matches && <p className="muted">Lark matches. {LARK_TABS.map(tab => `${larkTabLabels[tab]}: ${matches[tab].exact} exact, ${matches[tab].possible} possible, ${matches[tab].ambiguous} ambiguous, ${matches[tab].none} no match`).join(". ")}.</p>}
-          <p className="muted">Excluding a row only affects this import: the scheduled sync still adds a contact the GHL rule puts in a tab. To keep one out for good, before the next sync take it out of the GHL rule in GHL (remove pro_pathway and program_completed, clear a Program Status of Pause or Paused) or change its contact type. A contact the sync adds also gets an invited account, with no email sent.</p>
+          <StatBand items={[{ label: "New players", value: String(preview.counts.new) }, ...PLAYER_STATUSES.map(key => ({ label: statusLabels[key], value: String(counts[key]) })), { label: "Not imported", value: String(preview.unapplied.length + preview.notOnTab.length) }]} />
+          <p className="muted">Name matches. {LARK_TABS.map(tab => `${larkTabLabels[tab]}: ${matches[tab].exact} exact, ${matches[tab].possible} possible, ${matches[tab].ambiguous} ambiguous, ${matches[tab].none} no match`).join(". ")}.</p>
+          {preview.unmapped.length > 0 && <Alert tone="warning" title="Sheet1 columns not written">{preview.unmapped.map(item => `${item.header} (${unmappedLabels[item.reason]})`).join(", ")}.</Alert>}
         </div>
-        <RecordDataTable label="Import preview" columns={columns} rows={shown} rowKey={row => row.contactId}
+        <RecordDataTable label="Seed preview" columns={columns} rows={shown} rowKey={row => row.contactId}
           toolbarStart={<div className="fxp-row">
-            <SegmentedControl label="Filter by action" value={action} onChange={value => { setAction(value); setPage(1); }} options={(Object.keys(actions) as PreviewAction[]).map(key => ({ value: key, label: `${ACTION_LABELS[key].replace(": not in a list", "")} (${actions[key]})` }))} />
-            {preview.seed && <SegmentedControl label="Filter by Lark match" value={match} onChange={value => { setMatch(value); setPage(1); }} options={MATCH_FILTERS} />}
+            <SegmentedControl label="Filter by match" value={match} onChange={value => { setMatch(value); setPage(1); }} options={MATCH_FILTERS} />
+            <SegmentedControl label="Filter by status" value={status} onChange={value => { setStatus(value); setPage(1); }} options={STATUS_OPTIONS} />
           </div>}
           search={search} onSearchChange={value => { setSearch(value); setPage(1); }} searchPlaceholder="Name, email or contact ID"
           selectable isRowSelectable={isWritable} selectedKeys={selected} onSelectionChange={keys => setChoices(current => {
             const next = new Map(current);
-            for (const row of shown) if (isWritable(row)) next.set(row.contactId, { ...choiceOf(row, current), selected: keys.has(row.contactId) });
+            for (const row of shown) if (isWritable(row)) next.set(row.contactId, keys.has(row.contactId));
             return next;
           })}
           page={page} pages={pages} total={rows.length} onPageChange={setPage} pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }}
-          recordNoun={["contact", "contacts"]} emptyMessage="No contacts match these filters." />
-        <ActionStack notice={missingStatus > 0 && <Alert tone="warning" title="Rows without status">{plural(missingStatus, "included row")} {missingStatus === 1 ? "has" : "have"} no status and will not be added. Choose a status, or leave {missingStatus === 1 ? "it" : "them"} out.</Alert>}>
-          <Button type="button" icon="check" onClick={() => { setError(""); setConfirming(true); }}>Confirm {preview.seed ? "seed" : "import"}</Button>
+          recordNoun={["player", "players"]} emptyMessage="No players match these filters." />
+        <ActionStack>
+          <Button type="button" icon="check" onClick={() => { setError(""); setConfirming(true); }}>Confirm seed</Button>
         </ActionStack>
       </Card>
-      {preview.seed && preview.unapplied.length > 0 && <Card>
-        <CardHeader title={`Lark rows not applied (${preview.unapplied.length})`} />
-        <p className="muted">These rows did not resolve to one GHL contact. They don&apos;t block the seed. Find the right contact with the search above and set its status there.</p>
-        <DataTable>
-          <thead><tr><th scope="col">Lark name</th><th scope="col">Tab</th><th scope="col">Lark status</th><th scope="col">Why</th><th scope="col">Candidates</th></tr></thead>
-          <tbody>{preview.unapplied.map((row, index) => <tr key={`${row.tab}-${row.name}-${index}`}>
-            <td>{row.name}{row.details && <div className="muted">{row.details}</div>}</td><td>{larkTabLabels[row.tab]}</td><td>{statusLabels[row.status]}</td>
-            <td>{unappliedLabels[row.reason]}</td>
-            <td>{row.candidates.length ? row.candidates.map(candidate => <div key={candidate.contactId}><code className="import-id">{candidate.contactId}</code> {candidate.name}{candidate.email ? `, ${candidate.email}` : ""}</div>) : dash}</td>
-          </tr>)}</tbody>
-        </DataTable>
-      </Card>}
-      {confirming && <ConfirmModal open size="lg" title={preview.seed ? "Apply the one-time seed" : "Confirm import"} confirmLabel={preview.seed ? "Apply seed" : "Import"} busy={busy} error={error}
-        description={preview.seed ? "This is the one-time seed: it can't be run again, and no import can change these statuses later. Staff change them with the Players actions." : "New players are added with the status you chose. Existing players keep their status; only their name, email and list columns are refreshed."}
+      <NotImportedCard preview={preview} />
+      {confirming && <ConfirmModal open size="lg" title="Apply the one-time seed" confirmLabel="Apply seed" busy={busy} error={error}
+        description="This is the one-time seed: it can't be run again. After it, add players with Import by email. Staff change statuses with the Players actions."
         onConfirm={() => void confirm()} onClose={() => setConfirming(false)}>
-        {preview.seed && summary.added === 0 && <Alert tone="error" title="No player will be added">Applying still uses up the one-time seed. Later players come only from imports and the scheduled sync.</Alert>}
+        {summary.added === 0 && <Alert tone="error" title="No player will be added">Applying still uses up the one-time seed. Later players come only from Import by email.</Alert>}
         <ItemGroup>
           <Item size="sm" icon="user-plus" title={`${plural(summary.added, "player")} added`} />
-          <Item size="sm" icon="renew" title={`${summary.refreshed} refreshed`} />
-          <Item size="sm" icon="x-circle" title={`${summary.excluded} excluded`} description={summary.syncWillAdd ? `The next sync will add ${summary.syncWillAdd} of them anyway.` : undefined} />
-          {preview.seed && <Item size="sm" icon="warning" title={`${plural(summary.unapplied, "Lark row")} not applied`} />}
+          <Item size="sm" icon="x-circle" title={`${summary.excluded} left out`} description="Unticked rows, possible matches included." />
+          <Item size="sm" icon="warning" title={`${plural(summary.unapplied + summary.notOnTab, "row")} not imported`} description={`${summary.unapplied} status-tab ${summary.unapplied === 1 ? "row" : "rows"} and ${plural(summary.notOnTab, "Sheet1 contact")} on no status tab.`} />
         </ItemGroup>
       </ConfirmModal>}
     </>
   );
 }
 
-type EmailMatch = { contactId: string; name: string; email: string; tags: string[]; ghlStatus: PlayerStatus | null; currentStatus: PlayerStatus | null };
+const NOT_IMPORTED_FILTERS = [{ value: "tab", label: "Status-tab rows" }, { value: "sheet1", label: "Sheet1, on no tab" }] as const;
+/** Issue #532 (AC 4, 5): every row the seed will not import, with the reason: status-tab rows (blank or unknown status, no match, several matches, a duplicate) and Sheet1 contacts on no tab. */
+function NotImportedCard({ preview }: { preview: ImportPreview }) {
+  const [view, setView] = useState<(typeof NOT_IMPORTED_FILTERS)[number]["value"]>("tab"), [limit, setLimit] = useState(100);
+  const total = preview.unapplied.length + preview.notOnTab.length;
+  if (!total) return null;
+  const tabRows = preview.unapplied.slice(0, limit), sheetRows = preview.notOnTab.slice(0, limit), more = (view === "tab" ? preview.unapplied.length : preview.notOnTab.length) - limit;
+  return (
+    <Card>
+      <CardHeader title={`Not imported (${total})`} />
+      <div className="fxp-stack">
+        <p className="muted">These rows don&apos;t block the seed. Fix the workbook and preview again, or add a player later with Import by email.</p>
+        <SegmentedControl label="Show" clearable={false} value={view} onChange={value => { if (value) { setView(value); setLimit(100); } }}
+          options={NOT_IMPORTED_FILTERS.map(option => ({ ...option, label: `${option.label} (${option.value === "tab" ? preview.unapplied.length : preview.notOnTab.length})` }))} />
+        {view === "tab" ? <DataTable>
+          <thead><tr><th scope="col">Name on the tab</th><th scope="col">Tab</th><th scope="col">Status</th><th scope="col">Why</th><th scope="col">Sheet1 candidates</th></tr></thead>
+          <tbody>{tabRows.map((row, index) => <tr key={`${row.tab}-${row.name}-${index}`}>
+            <td>{row.name}{row.details && <div className="muted">{row.details}</div>}</td><td>{larkTabLabels[row.tab]}</td><td>{row.status ? statusLabels[row.status] : row.statusText ?? dash}</td>
+            <td>{unappliedLabels[row.reason]}</td>
+            <td>{row.candidates.length ? row.candidates.map(candidate => <div key={candidate.contactId}><code className="import-id">{candidate.contactId}</code> {candidate.name}{candidate.email ? `, ${candidate.email}` : ""}</div>) : dash}</td>
+          </tr>)}</tbody>
+        </DataTable> : <DataTable>
+          <thead><tr><th scope="col">Contact ID</th><th scope="col">Sheet1 name</th><th scope="col">Email</th><th scope="col">Why</th></tr></thead>
+          <tbody>{sheetRows.map(row => <tr key={row.contactId}><td><code className="import-id">{row.contactId}</code></td><td>{row.name}</td><td>{row.email || dash}</td><td>On no status tab</td></tr>)}</tbody>
+        </DataTable>}
+        {more > 0 && <ActionStack><Button type="button" variant="secondary" size="small" icon="chevron" onClick={() => setLimit(value => value + 100)}>Show more ({more} left)</Button></ActionStack>}
+      </div>
+    </Card>
+  );
+}
+
+type EmailMatch = { contactId: string; name: string; email: string; tags: string[]; currentStatus: PlayerStatus | null };
 type EmailResult = { contactId: string; name: string; outcome: "added" | "refreshed" | "already_added"; status: PlayerStatus; message: string } & AccountPart;
 
 /** Import by email (decision 14): find the player-type contact, check its card, then add it with a status or refresh it. */
 function EmailImportCard() {
   const [email, setEmail] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
-  const [matches, setMatches] = useState<EmailMatch[]>([]), [picked, setPicked] = useState<EmailMatch | null>(null), [status, setStatus] = useState<PlayerStatus>("onboarding");
+  const [matches, setMatches] = useState<EmailMatch[]>([]), [picked, setPicked] = useState<EmailMatch | null>(null), [status, setStatus] = useState<PlayerStatus | "">("");
   const [result, setResult] = useState<EmailResult | null>(null), [applying, setApplying] = useState(false), [applyError, setApplyError] = useState("");
-  const pick = (match: EmailMatch) => { setPicked(match); setStatus(match.ghlStatus ?? "onboarding"); setResult(null); setApplyError(""); };
+  const pick = (match: EmailMatch) => { setPicked(match); setStatus(""); setResult(null); setApplyError(""); };
 
   async function find() {
     setBusy(true); setError(""); setNotice(""); setMatches([]); setPicked(null); setResult(null);
@@ -262,7 +274,7 @@ function EmailImportCard() {
     <Card>
       <CardHeader title="Import by email" />
       <form className="fxp-stack" onSubmit={event => { event.preventDefault(); void find(); }}>
-        <p className="muted">Adds one player-type GHL contact, whatever its tags, without a full import. A contact that is already a player is only refreshed.</p>
+        <p className="muted">The way to add a player after the seed: one player-type GHL contact, whatever its tags, with the status you pick. A contact that is already a player is only refreshed.</p>
         <FormField label="Player email"><Input type="email" name="email" autoComplete="off" value={email} onChange={event => setEmail(event.target.value)} required /></FormField>
         <ActionStack notice={<>{error && <Alert tone="error">{error}</Alert>}{notice && <Alert>{notice}</Alert>}</>}>
           <Button type="submit" variant="secondary" icon="search" loading={busy} disabled={!email.trim()}>Find contact</Button>
@@ -276,12 +288,12 @@ function EmailImportCard() {
       {picked && <div className="fxp-stack import-email-card">
         <Item variant="outline" icon="user" title={picked.name} description={<>
           {picked.email} · <code className="import-id">{picked.contactId}</code><br />
-          Tags: {picked.tags.length ? picked.tags.join(", ") : "none"} · GHL rule: {picked.ghlStatus ? statusLabels[picked.ghlStatus] : "not in a list"}
+          Tags: {picked.tags.length ? picked.tags.join(", ") : "none"}
           {picked.currentStatus && <> · Already a player: {statusLabels[picked.currentStatus]}</>}
         </>} />
-        {!picked.currentStatus && <FormField label="Status"><Dropdown name="status" options={STATUS_OPTIONS} value={status} onChange={value => setStatus(value as PlayerStatus)} /></FormField>}
+        {!picked.currentStatus && <FormField label="Status" help="Pick the status the player starts with. Nothing is proposed from GHL."><Dropdown name="status" options={STATUS_OPTIONS} placeholder="Choose a status" value={status} onChange={value => setStatus(value as PlayerStatus)} /></FormField>}
         <ActionStack notice={<>{applyError && <Alert tone="error">{applyError}</Alert>}{result && <Alert tone="success">{result.message}{accountsText(result)} <Link className="link" href={`/players/${encodeURIComponent(result.contactId)}`}>Open Player Detail</Link></Alert>}</>}>
-          <Button type="button" icon={picked.currentStatus ? "renew" : "user-plus"} loading={applying} disabled={!!result} onClick={() => void apply()}>{picked.currentStatus ? "Refresh list columns" : "Add player"}</Button>
+          <Button type="button" icon={picked.currentStatus ? "renew" : "user-plus"} loading={applying} disabled={!!result || (!picked.currentStatus && !status)} onClick={() => void apply()}>{picked.currentStatus ? "Refresh list columns" : "Add player"}</Button>
         </ActionStack>
       </div>}
     </Card>

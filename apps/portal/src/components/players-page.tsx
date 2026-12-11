@@ -103,7 +103,7 @@ function NameCell({ row }: { row: Player }) {
 }
 const statusCell = (row: Player) => row.registration
   ? <ToneChip tone={APPROVAL_TONE[row.registration.status]}>{approvalStatusLabel(row.registration.status)}</ToneChip>
-  : row.status ? <ToneChip tone={STATUS_TONE[row.status]}>{STATUS_LABELS[row.status]}</ToneChip> : dash;
+  : row.status ? <span className="players-status"><ToneChip tone={STATUS_TONE[row.status]}>{STATUS_LABELS[row.status]}</ToneChip>{row.vslOnly && <ToneChip tone="warning">VSL only</ToneChip>}</span> : dash;
 const passportCell = (row: Player) => row.passportRegion || row.passportCountry.length
   ? <span className="players-passport">{row.passportRegion && <ToneChip tone={row.passportRegion === "EU" ? "info" : "warning"}>{row.passportRegion}</ToneChip>}{row.passportCountry.length > 0 && <span>{row.passportCountry.join(", ")}</span>}</span>
   : dash;

@@ -17,9 +17,8 @@ import { cvSummary, readCvReview } from "../src/server/cv";
 import { fetchApprovedCv, importApprovedCvs } from "../src/server/cv-ghl-import";
 import { localRewrite } from "../src/server/cv-ghl-import-runtime";
 import { clubCard, publicClubCard } from "../src/server/player-card";
-import { applyImport } from "../src/server/player-import";
 import type { FakeContact, FakeGhl } from "./player-import-fixtures";
-import { ACTIVE, ORIGIN, STUB, audits, configFor, cookieFor, count, fakeGhl, ghlFetch, importWorld, person, routeRequest, withBindings } from "./player-import-fixtures";
+import { ACTIVE, ORIGIN, STUB, audits, configFor, cookieFor, count, fakeGhl, ghlFetch, importWorld, person, routeRequest, withBindings, seedPlayers as seedFromGhl } from "./player-import-fixtures";
 
 /*
  * Issue #488 (epic #474 W3): Import approved CVs from the GHL "Approved CV Link", and Attach approved CV. GHL is the fake, the file storage is a stubbed fetch, mail would need a
@@ -66,7 +65,7 @@ const cvRow = (database: D1Database, id: string) => database.prepare("SELECT * F
 /** Imports the players (with accounts, no email) from the fake GHL. */
 async function seedPlayers(database: D1Database, contacts: FakeContact[]) {
   ghl = fakeGhl(contacts);
-  await applyImport(configFor(ghl), database, ADMIN, { seed: true, newRows: contacts.map(contact => ({ contactId: contact.id, status: "active" as const })), refreshIds: [] }, accountDeps(database));
+  await seedFromGhl(configFor(ghl), database, ADMIN, contacts.map(contact => ({ contactId: contact.id, status: "active" as const })), accountDeps(database));
 }
 
 test("the host allow-list: GHL file storage, Google Drive files and Google Docs over HTTPS only; Discord and other sites are refused", () => {
@@ -256,7 +255,7 @@ test("a contact without a portal login is skipped; only an admin may import (403
     storage = { calls: [], files: { [link("ann.pdf")]: pdfResponse() } };
     ghl = fakeGhl([withLink(person("c-ann", "Ann", "One", { tags: ACTIVE }), link("ann.pdf"))]);
     // Imported before accounts existed: no login yet.
-    await applyImport(configFor(ghl), database, ADMIN, { seed: true, newRows: [{ contactId: "c-ann", status: "active" }], refreshIds: [] });
+    await seedFromGhl(configFor(ghl), database, ADMIN, [{ contactId: "c-ann", status: "active" }]);
     const dry = await importApprovedCvs(database, files, ADMIN, true);
     assert.ok(dry.dryRun && dry.counts.noAccount === 1 && dry.counts.wouldImport === 0);
     const staff = await withBindings(database, files, async () => cvImportRoute(routeRequest("/api/players/import/cvs", { dryRun: false }, await cookieFor(database, "staff-1"))));

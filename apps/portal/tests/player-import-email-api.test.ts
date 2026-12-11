@@ -33,7 +33,8 @@ test("finding: none, another type only, a parent never picked, two players liste
     assert.match(OTHER_TYPE, /change its type in GHL/); assert.match(NO_CONTACT, /No GHL contact/);
     const kidPreview = await previewEmailImport(config, database, "KID@example.test ");
     assert.deepEqual(ids(kidPreview), ["c-kid"], "the player, never the parent, and the mixed-case GHL email matches");
-    assert.deepEqual([kidPreview.matches[0].ghlStatus, kidPreview.matches[0].currentStatus, kidPreview.matches[0].tags], [null, null, []]);
+    // Issue #532 decision 3: no status is proposed from GHL, so a match has no ghlStatus at all.
+    assert.deepEqual(["ghlStatus" in kidPreview.matches[0], kidPreview.matches[0].currentStatus, kidPreview.matches[0].tags], [false, null, []]);
     assert.deepEqual(ids(await previewEmailImport(config, database, "twins@example.test")), ["c-twin1", "c-twin2"]);
 
     // The search misses a player the duplicate search finds: it is used as the match.

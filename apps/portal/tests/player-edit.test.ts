@@ -14,8 +14,7 @@ import { EDIT_TABS, applyEdit, checkEdit, editForm, editSpecs } from "../src/lib
 import type { GhlContact } from "../src/lib/players";
 import { resetFieldCache } from "../src/server/ghl";
 import { getPlayerDetail } from "../src/server/player-detail";
-import { applyImport } from "../src/server/player-import";
-import { ACTIVE, configFor, cookieFor, fakeGhl, ghlFetch, importWorld, person, routeRequest, withBindings } from "./player-import-fixtures";
+import { ACTIVE, configFor, cookieFor, fakeGhl, ghlFetch, importWorld, person, routeRequest, withBindings, seedPlayers } from "./player-import-fixtures";
 import type { FakeContact, FakeGhl } from "./player-import-fixtures";
 
 /*
@@ -137,7 +136,7 @@ test("PATCH /api/players/[id]: admins only and same origin; a save writes GHL, t
   const { proxy, database, files } = await importWorld();
   try {
     ghl = withFields([{ ...person("c1", "Ann", "One", { tags: ACTIVE }), dateOfBirth: "2003-05-01", customFields: [{ id: "pp", value: ["ST"] }] }]);
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c1", status: "active" }], refreshIds: [] });
+    await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c1", status: "active" }]);
     const edit = (body: unknown, cookie = "", origin?: string) => editRoute(routeRequest("/api/players/c1", body, cookie, "PATCH", origin), { params: Promise.resolve({ id: "c1" }) });
     await withBindings(database, files, async () => {
       const admin = await cookieFor(database, "admin-1");

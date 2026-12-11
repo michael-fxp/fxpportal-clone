@@ -1,22 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readLarkWorkbook, larkStatus } from "../src/lib/lark-sheet";
-import { applyRequest, buildPreview, confirmSummary, importContact, matchLarkRows, normalizeName } from "../src/lib/player-import";
-import type { ExistingPlayer, ImportContact, LarkInput, PlayerStatus } from "../src/lib/player-import";
+import { buildPreview, confirmSummary, importContact, matchLarkRows, normalizeName, selectedIds, sheetContactCopy } from "../src/lib/player-import";
+import type { LarkInput, PlayerStatus, SheetPerson } from "../src/lib/player-import";
 import { matchFieldDefs } from "../src/lib/players";
-import { ACTIVE, COMPLETED, FIELDS, ONBOARDING, person } from "./player-import-fixtures";
+import { checkColumns, mapHeaders, parseSheetDate, parseSheetNumber, parseSheetUrl, sheetValue } from "../src/lib/sheet-profile";
+import { ACTIVE, FIELDS, person } from "./player-import-fixtures";
 
-/* The pure part of the import (plan 0083, PR A step 2), against fixtures shaped like the Lark sheet. Every name is made up. */
+/* The pure part of the seed (plan 0083; issue #532), against fixtures shaped like the workbook. Every name is made up; emails are @example.test. */
 const defs = matchFieldDefs(FIELDS);
-const contact = (id: string, first: string, last: string, options: Parameters<typeof person>[3] = {}): ImportContact => importContact(person(id, first, last, options), defs);
 const sheet1 = [
-  { contactId: "c-ana", firstName: "Ána", lastName: "Dé la Cruz" },
-  { contactId: "c-ben", firstName: "Ben", lastName: "O'Neil" },
-  { contactId: "c-cid1", firstName: "Cid", lastName: "Twin" }, { contactId: "c-cid2", firstName: "Cid", lastName: "Twin" },
-  { contactId: "c-dan", firstName: "Dan Michael", lastName: "Long" },
-  { contactId: "c-eve", firstName: "Eve", lastName: "Both" },
-  { contactId: "c-gone", firstName: "Gus", lastName: "Gone" },
+  { contactId: "c-ana", firstName: "Ána", lastName: "Dé la Cruz", values: {} },
+  { contactId: "c-ben", firstName: "Ben", lastName: "O'Neil", values: {} },
+  { contactId: "c-cid1", firstName: "Cid", lastName: "Twin", values: {} }, { contactId: "c-cid2", firstName: "Cid", lastName: "Twin", values: {} },
+  { contactId: "c-dan", firstName: "Dan Michael", lastName: "Long", values: {} },
+  { contactId: "c-eve", firstName: "Eve", lastName: "Both", values: {} },
+  { contactId: "c-off", firstName: "Off", lastName: "Tabs", values: {} },
 ];
+const people = new Map<string, SheetPerson>(sheet1.map(row => [row.contactId, { contactId: row.contactId, name: `${row.firstName} ${row.lastName}`, email: `${row.contactId}@example.test` }]));
 
 test("names are normalised: accents, case, punctuation and extra spaces removed", () => {
   assert.equal(normalizeName("  Ána   DÉ-la  Cruz. "), "ana de la cruz");
@@ -33,67 +34,103 @@ test("matching: exact, possible (first and last word only), ambiguous (twice in 
   ]);
 });
 
-test("the seed preview: tab precedence, pre-selection, warnings, the panel and the counts", () => {
-  const contacts = [
-    contact("c-ana", "Ána", "Dé la Cruz", { tags: ONBOARDING }), contact("c-ben", "Ben", "O'Neil", { tags: ACTIVE, ps: "Pause" }), contact("c-cid1", "Cid", "Twin", { tags: ACTIVE }),
-    contact("c-cid2", "Cid", "Twin", { tags: ACTIVE }), contact("c-dan", "Dan Michael", "Long", { tags: ACTIVE }), contact("c-eve", "Eve", "Both"), contact("c-fay", "Fay", "Fresh", { tags: COMPLETED }),
-    contact("c-hal", "Hal", "Nolist"),
-  ];
-  const lark: LarkInput = { sheet1, rows: [
+test("the seed preview: only tab rows, tab precedence (AC 6), VSL only, blank and unknown statuses, and Sheet1 contacts on no tab (AC 4, 5, 5a)", () => {
+  const lark: LarkInput = { headers: [], sheet1, rows: [
     { tab: "apc", name: "Ana de la Cruz", status: "active" }, { tab: "onboarding", name: "Ana de la Cruz", status: "onboarding", details: "Payment Status: FULL" },
     { tab: "apc", name: "Ben O'Neil", status: "paused" }, { tab: "apc", name: "Cid Twin", status: "active" }, { tab: "apc", name: "Dan Long", status: "completed" },
-    { tab: "onboarding", name: "Eve Both", status: "onboarding" }, { tab: "apc", name: "Gus Gone", status: "active" }, { tab: "onboarding", name: "Nobody Known", status: "onboarding" },
+    { tab: "onboarding", name: "Eve Both", status: "onboarding", vslOnly: true }, { tab: "onboarding", name: "Nobody Known", status: "onboarding" },
+    { tab: "onboarding", name: "Blank Row", status: null }, { tab: "apc", name: "Odd Row", status: null, statusText: "Extended" },
   ] };
-  const preview = buildPreview(contacts, [], lark), row = (id: string) => preview.rows.find(entry => entry.contactId === id)!;
-  assert.equal(preview.seed, true);
-  assert.deepEqual([row("c-ana").proposedStatus, row("c-ana").selected, row("c-ana").lark?.tab, row("c-ana").warnings], ["active", true, "apc", ["both_tabs", "lark_disagrees"]], "Active, Paused & Completed wins and is flagged");
-  assert.deepEqual([row("c-ben").proposedStatus, row("c-ben").selected, row("c-ben").warnings], ["paused", true, []], "Lark and the GHL rule agree");
-  assert.deepEqual([row("c-dan").action, row("c-dan").proposedStatus, row("c-dan").selected, row("c-dan").lark?.match], ["new", "completed", false, "possible"], "a possible match is proposed, not selected");
-  assert.deepEqual([row("c-eve").action, row("c-eve").proposedStatus, row("c-eve").selected, row("c-eve").warnings], ["new", "onboarding", true, ["not_in_list", "lark_disagrees"]], "a Lark-matched contact in no list is pre-selected with its Lark status");
-  assert.deepEqual([row("c-fay").action, row("c-fay").proposedStatus, row("c-fay").selected], ["new", "completed", true], "no Lark row: the GHL rule");
-  assert.deepEqual([row("c-hal").action, row("c-hal").proposedStatus, row("c-hal").selected, row("c-hal").warnings], ["skip", null, false, ["not_in_list"]]);
-  assert.deepEqual([row("c-cid1").lark, row("c-cid1").proposedStatus], [undefined, "active"], "an ambiguous Lark row applies to neither twin");
+  const preview = buildPreview(lark, people, new Map()), row = (id: string) => preview.rows.find(entry => entry.contactId === id)!;
+  assert.deepEqual(preview.rows.map(entry => entry.contactId), ["c-ana", "c-ben", "c-dan", "c-eve"], "only contacts a tab row resolved to; Off Tabs and the twins are not rows");
+  assert.deepEqual([row("c-ana").status, row("c-ana").selected, row("c-ana").lark.tab, row("c-ana").bothTabs], ["active", true, "apc", true], "Active, Paused & Completed wins over Onboarding");
+  assert.deepEqual([row("c-ben").status, row("c-ben").selected], ["paused", true]);
+  assert.deepEqual([row("c-dan").status, row("c-dan").selected, row("c-dan").lark.match], ["completed", false, "possible"], "a possible match is listed unticked");
+  assert.deepEqual([row("c-eve").status, row("c-eve").vslOnly, row("c-eve").selected], ["onboarding", true, true], "VSL only is Onboarding with the mark");
   assert.deepEqual(preview.unapplied.map(entry => [entry.name, entry.reason, entry.candidates.map(candidate => candidate.contactId)]), [
-    ["Cid Twin", "ambiguous", ["c-cid1", "c-cid2"]], ["Gus Gone", "not_in_ghl", ["c-gone"]], ["Nobody Known", "none", []],
+    ["Blank Row", "blank_status", []], ["Cid Twin", "ambiguous", ["c-cid1", "c-cid2"]], ["Nobody Known", "none", []], ["Odd Row", "unknown_status", []],
   ]);
-  assert.equal(preview.unapplied[1].candidates[0].name, "Gus Gone", "a candidate GHL did not return is named from Sheet1");
-  assert.deepEqual(preview.counts.matches, { apc: { exact: 3, possible: 1, ambiguous: 1, none: 0 }, onboarding: { exact: 2, possible: 0, ambiguous: 0, none: 1 } });
-  assert.deepEqual(preview.counts.actions, { new: 7, refresh: 0, no_change: 0, skip: 1 });
-  // Unmatched and ambiguous Lark rows never block Confirm: the request is built from the contact rows alone.
-  const request = applyRequest(preview, new Map());
-  assert.deepEqual(request.newRows.map(entry => `${entry.contactId}:${entry.status}`), ["c-ana:active", "c-ben:paused", "c-cid1:active", "c-cid2:active", "c-eve:onboarding", "c-fay:completed"]);
-  assert.deepEqual(confirmSummary(preview, new Map([["c-fay", { selected: false, status: "completed" as PlayerStatus }]])), { added: 5, refreshed: 0, excluded: 3, syncWillAdd: 2, unapplied: 3 }, "excluded: Fay, Dan and Hal; the sync adds Fay and Dan");
+  assert.equal(preview.unapplied.find(entry => entry.name === "Odd Row")?.statusText, "Extended");
+  assert.deepEqual(preview.notOnTab.map(entry => entry.contactId), ["c-cid1", "c-cid2", "c-off"], "Sheet1 contacts no tab row resolved to are listed as not imported");
+  assert.deepEqual(preview.counts.matches, { apc: { exact: 2, possible: 1, ambiguous: 1, none: 1 }, onboarding: { exact: 2, possible: 0, ambiguous: 0, none: 2 } }, "every named row counts, blank statuses included");
+  assert.deepEqual([preview.counts.new, preview.counts.existing], [4, 0]);
+  assert.deepEqual(selectedIds(preview, new Map()), ["c-ana", "c-ben", "c-eve"]);
+  assert.deepEqual(selectedIds(preview, new Map([["c-dan", true], ["c-ben", false]])), ["c-ana", "c-dan", "c-eve"]);
+  assert.deepEqual(confirmSummary(preview, new Map()), { added: 3, excluded: 1, unapplied: 4, notOnTab: 3 });
 });
 
-test("two Lark rows of one tab on the same contact: one applies, the other is listed as matching a contact another row took, never dropped", () => {
-  const contacts = [contact("c-ana", "Ána", "Dé la Cruz", { tags: ACTIVE }), contact("c-dan", "Dan Michael", "Long", { tags: ACTIVE })];
-  const lark: LarkInput = { sheet1, rows: [
-    { tab: "apc", name: "Dan Long", status: "paused" }, { tab: "apc", name: "Dan Michael Long", status: "completed" },
-    { tab: "onboarding", name: "Ana de la Cruz", status: "onboarding" }, { tab: "onboarding", name: "ANA DE LA CRUZ", status: "active" },
+test("an existing D1 player is listed with its status and never written; two rows of one tab on a contact list the loser as a duplicate", () => {
+  const lark: LarkInput = { headers: [], sheet1, rows: [
+    { tab: "apc", name: "Dan Long", status: "paused" }, { tab: "apc", name: "Dan Michael Long", status: "completed" }, { tab: "onboarding", name: "Ana de la Cruz", status: "onboarding" },
   ] };
-  const preview = buildPreview(contacts, [], lark), row = (id: string) => preview.rows.find(entry => entry.contactId === id)!;
-  assert.deepEqual([row("c-dan").lark?.name, row("c-dan").lark?.match, row("c-dan").proposedStatus, row("c-dan").warnings.includes("both_tabs")], ["Dan Michael Long", "exact", "completed", false], "the exact match beats the possible one");
-  assert.deepEqual([row("c-ana").lark?.name, row("c-ana").proposedStatus], ["Ana de la Cruz", "onboarding"], "between equals the first row stays");
-  assert.deepEqual(preview.unapplied.map(entry => [entry.name, entry.reason, entry.candidates.map(candidate => candidate.contactId)]), [["ANA DE LA CRUZ", "duplicate", ["c-ana"]], ["Dan Long", "duplicate", ["c-dan"]]]);
-  assert.equal(confirmSummary(preview, new Map()).unapplied, 2);
+  const preview = buildPreview(lark, people, new Map<string, PlayerStatus>([["c-ana", "active"]])), row = (id: string) => preview.rows.find(entry => entry.contactId === id)!;
+  assert.deepEqual([row("c-dan").lark.name, row("c-dan").lark.match, row("c-dan").status], ["Dan Michael Long", "exact", "completed"], "the exact match beats the possible one");
+  assert.deepEqual([row("c-ana").currentStatus, row("c-ana").selected], ["active", false]);
+  assert.deepEqual(selectedIds(preview, new Map([["c-ana", true]])), ["c-dan"], "an existing player cannot be ticked");
+  assert.deepEqual(preview.unapplied.map(entry => [entry.name, entry.reason]), [["Dan Long", "duplicate"]]);
+  assert.deepEqual([preview.counts.new, preview.counts.existing], [1, 1]);
 });
 
-test("a later import: an existing player keeps its status and only refreshes; a skipped contact is included with the admin's status", () => {
-  const ann = contact("c-ann", "Ann", "Kept", { tags: COMPLETED }), bo = contact("c-bo", "Bo", "Same", { tags: ACTIVE }), hal = contact("c-hal", "Hal", "Nolist");
-  const existing: ExistingPlayer[] = [
-    { contactId: "c-ann", firstName: "Ann", lastName: "Old", email: ann.email, status: "paused", listJson: ann.listJson, contactJson: JSON.stringify(ann.copy) },
-    { contactId: "c-bo", firstName: "Bo", lastName: "Same", email: bo.email, status: "active", listJson: bo.listJson, contactJson: JSON.stringify(bo.copy) },
-    { contactId: "c-left", firstName: "Lee", lastName: "Left", email: "lee@example.test", status: "onboarding", listJson: "{}", contactJson: "{}" },
-  ];
-  const preview = buildPreview([ann, bo, hal], existing), row = (id: string) => preview.rows.find(entry => entry.contactId === id)!;
-  assert.equal(preview.seed, false);
-  assert.equal(preview.counts.matches, undefined);
-  assert.deepEqual([row("c-ann").action, row("c-ann").currentStatus, row("c-ann").proposedStatus, row("c-ann").selected], ["refresh", "paused", "paused", true], "status kept even though GHL says completed");
-  assert.deepEqual([row("c-bo").action, row("c-bo").selected], ["no_change", false]);
-  assert.deepEqual([row("c-left").action, row("c-left").warnings], ["no_change", ["not_in_ghl"]], "a D1 player GHL did not return stays, with a warning");
-  const request = applyRequest(preview, new Map([["c-hal", { selected: true, status: "active" as PlayerStatus }], ["c-left", { selected: true, status: null }]]));
-  assert.deepEqual(request, { seed: false, newRows: [{ contactId: "c-hal", status: "active" }], refreshIds: ["c-ann"] });
-  assert.deepEqual(applyRequest(preview, new Map([["c-hal", { selected: true, status: null }]])).newRows, [], "a skipped row with no status sends nothing");
+test("column types: dates, numbers, links, emails, phones and contact IDs", () => {
+  assert.deepEqual(["2025-01-05", "Jan 05 2025", "Jan 5th, 2025", "5 Jan 2025", "1/5/2025", "13/1/2025", "Jan 05 2025 10:00 AM", "Feb 30 2025", "Friday", "Payment Plan"].map(parseSheetDate),
+    ["2025-01-05", "2025-01-05", "2025-01-05", "2025-01-05", "2025-01-05", "2025-01-13", "2025-01-05", null, null, null]);
+  assert.deepEqual(["1,500.00", "$1500", "75 kg", "1.82", "182cm", "Paid"].map(parseSheetNumber), [1500, 1500, 75, 1.82, 182, null]);
+  assert.deepEqual(["https://example.test/a", "www.example.test/cv", "https://a.example.test and https://b.example.test", "Highlights: https://a.example.test", "Don't have one"].map(parseSheetUrl),
+    ["https://example.test/a", "https://www.example.test/cv", "https://a.example.test/ https://b.example.test/", "Highlights: https://a.example.test", null]);
+  assert.deepEqual([sheetValue("email", "Ann@Example.test"), sheetValue("email", "639171234567"), sheetValue("phone", "+63 917 123 4567"), sheetValue("phone", "Smith")], ["ann@example.test", null, "+63 917 123 4567", null]);
+  assert.deepEqual([sheetValue("id", "aBcD1234eFgH5678iJkL"), sheetValue("id", "17"), sheetValue("text", "ann@example.test"), sheetValue("text", "FULL")], ["aBcD1234eFgH5678iJkL", null, null, "FULL"]);
+  assert.deepEqual([sheetValue("url", "N/A"), sheetValue("date", "-"), sheetValue("number", " ")], [undefined, undefined, undefined], "placeholders and blanks write nothing");
+});
+
+const SHEET1_HEADERS = ["Contact Id", "First Name", "Last Name", "Phone", "Email", "Payment Status", "Date of Birth", "Weight (kg)", "CV Link", "Program Status", "Tags", "Primary Position", "Shoe Size", "", ""];
+const sheetRow = (id: string, first: string, last: string, extra: Partial<Record<string, string>> = {}) => {
+  const values: Record<string, string> = { Phone: "+63 917 000 0000", Email: `${first.toLowerCase()}@example.test`, "Payment Status": "FULL", "Date of Birth": "Mar 04 2007", "Weight (kg)": "75", "CV Link": "https://cv.example.test/1", "Program Status": "", Tags: "pro_pathway, shortlist_completed", "Primary Position": "CB", "Shoe Size": "42", ...extra } as Record<string, string>;
+  return [id, first, last, ...SHEET1_HEADERS.slice(3).map(header => values[header] ?? "")];
+};
+
+test("the workbook (AC 1): every Sheet1 column read and type checked, blank headers ignored, a misaligned export refused with each failing column named", () => {
+  const sheets = {
+    " sheet1 ": [SHEET1_HEADERS, sheetRow("aAnnOne000000000001", "Ann", "One"), ["", "No", "Id"]],
+    "Active, Paused & Completed": [["Export"], ["Player Name", "Status", "Window"], ["Ann One", "Paused", "Single"], ["", ""], ["Blank Status", ""], ["Odd Status", "Extended"], ["", "Active"]],
+    Onboarding: [["Name", "Status", "Payment Status", "CV Status"], ["Bo Two", "VSL only", "FULL", "Pending"]],
+  };
+  const read = readLarkWorkbook(sheets);
+  assert.ok("lark" in read, JSON.stringify(read));
+  assert.deepEqual(read.lark.headers, SHEET1_HEADERS.filter(Boolean), "blank trailing headers are ignored");
+  assert.deepEqual(read.lark.sheet1.map(row => [row.contactId, row.firstName, row.values.Email, row.values["Payment Status"], "Contact Id" in row.values]), [["aAnnOne000000000001", "Ann", "ann@example.test", "FULL", false]]);
+  assert.deepEqual(read.lark.rows, [
+    { tab: "apc", name: "Ann One", status: "paused", details: "Window: Single" }, { tab: "apc", name: "Blank Status", status: null }, { tab: "apc", name: "Odd Status", status: null, statusText: "Extended" },
+    { tab: "onboarding", name: "Bo Two", status: "onboarding", vslOnly: true, details: "Payment Status: FULL · CV Status: Pending" },
+  ]);
+  assert.equal(read.ignored, 1, "a status with no name cannot be listed by name");
+  // The real export's fault: every value one column to the right of its header (row numbers under Contact Id, IDs under First Name, emails under Payment Status).
+  const shifted = { "Active, Paused & Completed": sheets["Active, Paused & Completed"], Onboarding: sheets.Onboarding, Sheet1: [SHEET1_HEADERS, ["2", ...sheetRow("aAnnOne000000000001", "Ann", "One")], ["3", ...sheetRow("aBoTwo0000000000002", "Bo", "Two")]] };
+  const refused = readLarkWorkbook(shifted);
+  assert.ok("missing" in refused);
+  for (const column of ["Contact Id", "Phone", "Email", "Payment Status", "Date of Birth", "Weight (kg)", "CV Link"]) assert.ok(refused.missing.some(line => line.startsWith(`Column "${column}"`)), `${column} is named`);
+  assert.match(refused.missing.find(line => line.startsWith('Column "Payment Status"'))!, /should hold text, not an email address, but 2 values do not \(row 2, 3\)/);
+  const broken = readLarkWorkbook({ Sheet1: [["Contact Id", "First Name"]], Onboarding: [["Name", "Payment"]] });
+  assert.deepEqual("missing" in broken && broken.missing, [
+    'The tab "Sheet1" needs the columns Contact Id, First Name and Last Name.', 'The tab "Active, Paused & Completed" is missing.', 'The tab "Onboarding" needs a Player Name (or Name) column and a Status column.',
+  ]);
+  assert.deepEqual(["Active", "paused", "Completed", "Onboarding", "VSL only", "", "Extended"].map(larkStatus),
+    [{ status: "active" }, { status: "paused" }, { status: "completed" }, { status: "onboarding" }, { status: "onboarding", vslOnly: true }, null, null]);
+  assert.deepEqual(checkColumns(["Email"], [{ values: { Email: "x" } }]).map(problem => [problem.header, problem.count]), [["Email", 1]], "the server runs the same check");
+});
+
+test("Sheet1 to D1 (AC 7): standard fields, custom fields by GHL field key, unmapped headers listed, the GHL rule over Tags and Program Status", () => {
+  const fields = [...FIELDS, { id: "pps", name: "Payment Status", fieldKey: "contact.payment_status" }, { id: "wk", name: "Weight (kg)", fieldKey: "contact.weight_kg" }, { id: "cvl", name: "CV Link", fieldKey: "contact.cv_link" }];
+  const headers = mapHeaders(SHEET1_HEADERS.filter(Boolean), fields);
+  assert.deepEqual(headers.unmapped, [{ header: "Shoe Size", reason: "no_field" }]);
+  assert.equal(headers.fields.get("Program Status"), "ps", "a field with no key is kept under its ID");
+  const read = readLarkWorkbook({ Sheet1: [SHEET1_HEADERS, sheetRow("aAnnOne000000000001", "ann", "one", { "Program Status": "Pause" })], "Active, Paused & Completed": [["Name", "Status"]], Onboarding: [["Name", "Status"]] });
+  assert.ok("lark" in read);
+  const contact = sheetContactCopy(read.lark.sheet1[0], headers, fields, matchFieldDefs(fields), "customer");
+  assert.deepEqual([contact.contactId, contact.name, contact.email, contact.ghlStatus], ["aAnnOne000000000001", "Ann One", "ann@example.test", "paused"], "Program Status Pause: the GHL rule's baseline");
+  assert.deepEqual({ ...contact.copy, custom: undefined }, { id: "aAnnOne000000000001", type: "customer", firstName: "ann", lastName: "one", email: "ann@example.test", phone: "+63 917 000 0000", dateOfBirth: "2007-03-04", tags: ["pro_pathway", "shortlist_completed"], custom: undefined });
+  assert.deepEqual(contact.copy.custom, { "contact.payment_status": "FULL", "contact.weight_kg": 75, "contact.cv_link": "https://cv.example.test/1", ps: "Pause", pp: "CB" });
+  const list = JSON.parse(contact.listJson) as Record<string, unknown>;
+  assert.deepEqual([list.dateOfBirth, list.positions, list.cvUrl], ["2007-03-04", ["CB"], "https://cv.example.test/1"], "the Players list reads the sheet's values");
 });
 
 test("the list snapshot is the Players row with the date of birth instead of the age", () => {
@@ -104,23 +141,4 @@ test("the list snapshot is the Players row with the date of birth instead of the
   assert.equal("age" in list, false);
   assert.deepEqual(list.positions, ["CB"]);
   assert.equal(list.id, "c-1");
-});
-
-test("the Lark workbook: the needed columns only, header rows found, blank rows skipped, and what is missing named", () => {
-  const sheets = {
-    " sheet1 ": [["Contact Id", "First Name", "Last Name", "Email", "Tags"], ["c-1", "Ann", "One", "secret@example.test", "x"], ["", "No", "Id"]],
-    "Active, Paused & Completed": [["Lark export"], ["Player Name", "Status", "Window"], ["Ann One", "Active", "Single"], ["", ""], ["Blank Status", ""], ["Odd Status", "Extended"]],
-    Onboarding: [["Name", "Status", "Payment Status", "CV Status"], ["Bo Two", "Onboarding", "FULL", "Pending"]],
-  };
-  const read = readLarkWorkbook(sheets);
-  assert.ok("lark" in read);
-  assert.deepEqual(read.lark.sheet1, [{ contactId: "c-1", firstName: "Ann", lastName: "One" }], "no email or tags leave the browser");
-  assert.deepEqual(read.lark.rows, [{ tab: "apc", name: "Ann One", status: "active", details: "Window: Single" }, { tab: "onboarding", name: "Bo Two", status: "onboarding", details: "Payment Status: FULL · CV Status: Pending" }]);
-  assert.equal(read.ignored, 2, "a blank or unknown status gets no Lark status");
-  assert.deepEqual(read.unknownStatuses, ["Extended"], "the unrecognised values are named; a blank one is not");
-  const broken = readLarkWorkbook({ Sheet1: [["Contact Id", "First Name"]], Onboarding: [["Name", "Payment"]] });
-  assert.deepEqual("missing" in broken && broken.missing, [
-    'The tab "Sheet1" needs the columns Contact Id, First Name and Last Name.', 'The tab "Active, Paused & Completed" is missing.', 'The tab "Onboarding" needs a Player Name (or Name) column and a Status column.',
-  ]);
-  assert.deepEqual(["Active", "paused", "Completed", "Onboarding", "", "Extended"].map(larkStatus), ["active", "paused", "completed", "onboarding", null, null]);
 });

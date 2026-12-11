@@ -7,12 +7,11 @@ import { accountsText, backfillText, inviteText } from "../src/components/player
 import { createAccountAuth } from "../src/server/account-auth";
 import type { Mailer } from "../src/server/approval-notice";
 import { backfillAccounts, INVITE_BATCH, pendingInvites, sendPendingInvites } from "../src/server/player-accounts";
-import { applyImport } from "../src/server/player-import";
 import { applyEmailImport } from "../src/server/player-import-email";
 import { inviteApprovedPlayer, resendPlayerInvitation } from "../src/server/player-invite";
 import type { InviteDeps } from "../src/server/player-invite";
 import { validAnswers } from "./onboarding-fixtures";
-import { ACTIVE, audits, configFor, cookieFor, count, fakeGhl, ghlFetch, importWorld, ONBOARDING, person, routeRequest, withBindings } from "./player-import-fixtures";
+import { ACTIVE, audits, configFor, cookieFor, count, fakeGhl, ghlFetch, importWorld, ONBOARDING, person, routeRequest, withBindings, seedPlayers } from "./player-import-fixtures";
 import type { FakeGhl } from "./player-import-fixtures";
 
 /*
@@ -31,7 +30,7 @@ const inviteDeps = (database: D1Database, mailer: Mailer | undefined, environmen
   ({ database, mailer, environment, testRecipients: ["delivered@resend.dev"], baseUrl: BASE });
 const quiet = () => { const errors = console.error, log = console.log, lines: string[] = []; console.error = (...a: unknown[]) => { lines.push(a.join(" ")); }; console.log = (...a: unknown[]) => { lines.push(a.join(" ")); }; return { lines, restore: () => { console.error = errors; console.log = log; } }; };
 const seed = (state: FakeGhl, database: D1Database, deps: InviteDeps, newRows: { contactId: string; status: "active" | "onboarding" | "paused" | "completed" }[]) =>
-  applyImport(configFor(state), database, ADMIN, { seed: true, newRows, refreshIds: [] }, deps);
+  seedPlayers(configFor(state), database, ADMIN, newRows, deps);
 const tokenOf = (text: string) => new URL(text.match(/https:\/\/portal\.example\/accept-invite\S+/)![0]).searchParams.get("token")!;
 const account = (database: D1Database, email: string) => database.prepare("SELECT id,role,status,password_hash,must_change_password,emailVerified FROM account WHERE email=? COLLATE NOCASE").bind(email).first<Record<string, unknown>>();
 
@@ -58,9 +57,9 @@ test("seed creates a password-less invited account and sends no email; Send invi
     const [audit] = await audits(database, "players.accounts_created");
     assert.deepEqual([audit.metadata.created, audit.metadata.contactIds], [1, ["c-ann"]]);
     assert.ok(!audit.metadata_json.includes("@"), "no email in the audit");
-    // A later import of the same rows, and the admin button: nothing new.
-    const again = await applyImport(configFor(ghl), database, ADMIN, { seed: false, newRows: [{ contactId: "c-ann", status: "active" }], refreshIds: [] }, deps);
-    assert.equal(again.accountsCreated, 0);
+    // Import by email of the same player (a refresh), and the admin button: nothing new.
+    const again = await applyEmailImport(configFor(ghl), database, ADMIN, { contactId: "c-ann" }, deps);
+    assert.equal(again.accountsCreated, undefined, "a refresh creates no account");
     const button = await backfillAccounts(deps, ADMIN, false);
     assert.deepEqual([button.accountsCreated, button.pending], [0, 0]);
     assert.equal((await sendPendingInvites(deps)).sent, 0, "never a second invitation");
@@ -163,7 +162,7 @@ test("Check counts writes nothing; Create accounts creates and sends nothing, tw
   try {
     ghl = fakeGhl([person("c-a", "A", "One", { tags: ACTIVE }), person("c-b", "B", "Two", { tags: ACTIVE })]);
     // Imported before plan 0097: no accounts yet.
-    await applyImport(configFor(ghl), database, ADMIN, { seed: true, newRows: [{ contactId: "c-a", status: "active" }, { contactId: "c-b", status: "active" }], refreshIds: [] });
+    await seedPlayers(configFor(ghl), database, ADMIN, [{ contactId: "c-a", status: "active" }, { contactId: "c-b", status: "active" }]);
     assert.equal(await count(database, "account WHERE role='player'"), 0);
     const dry = await backfillAccounts(inviteDeps(database, undefined), ADMIN, true);
     assert.deepEqual([dry.dryRun, dry.accountsCreated, dry.pending], [true, 2, 0]);
@@ -260,15 +259,11 @@ test("no import path can reach a mailer: the import routes build mail-free deps,
   const accounts = await read("src/server/player-accounts.ts");
   const afterImport = accounts.slice(accounts.indexOf("export async function accountsAfterImport"), accounts.indexOf("export type BackfillReport"));
   assert.doesNotMatch(afterImport + accounts.slice(accounts.indexOf("export async function backfillAccounts")), /sendPendingInvites|issueInvitation|mailer/);
-  // Issue #526 rewrote this on purpose: the sync now creates accounts for the players it adds, through `accountsAfterImport` only, and still sends no invite.
+  // Issue #532: the sync adds no players, so it creates no accounts and builds no account or invite deps at all.
   const sync = await read("src/server/player-sync.ts");
-  assert.match(sync, /accountsAfterImport\(accounts, \{ id: SYNC_ACTOR \}, ids\)/, "the sync creates accounts through the seed's path");
-  assert.doesNotMatch(sync, /createAccounts|sendPendingInvites|issueInvitation|playerInviteDeps|mailer/, "the sync sends no invite");
+  assert.doesNotMatch(sync, /accountsAfterImport|createAccounts|sendPendingInvites|issueInvitation|playerInviteDeps|mailer/, "the sync makes no account and sends no invite");
   for (const route of ["src/app/api/players/sync/route.ts", "src/app/api/players/sync/cron/route.ts"]) {
     const source = await read(route);
-    assert.match(source, /syncAccountDeps\(database\)/, route);
-    assert.doesNotMatch(source, /playerInviteDeps|sendPendingInvites|issueInvitation/, route);
+    assert.doesNotMatch(source, /AccountDeps|playerInviteDeps|sendPendingInvites|issueInvitation/, route);
   }
-  const runtime = await read("src/server/player-invite-runtime.ts");
-  assert.match(runtime.slice(runtime.indexOf("export async function syncAccountDeps")), /return await playerAccountDeps\(database\)/, "the sync's deps are the mail-free account deps");
 });
