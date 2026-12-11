@@ -22,7 +22,8 @@
     "test": "tsx --test --test-force-exit --test-timeout=90000 tests/*.test.ts",
     "env:encrypt": "dotenvx encrypt -f .env.production",
     "env:encrypt:staging": "dotenvx encrypt -f .env.staging",
-    "secrets:upload": "tsx scripts/upload-secrets.ts"
+    "secrets:upload": "tsx scripts/upload-secrets.ts",
+    "signing-key:set": "tsx scripts/set-signing-key.ts"
   },
   "dependencies": {
     "eciesjs": "0.5.0"

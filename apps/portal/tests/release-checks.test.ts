@@ -87,23 +87,23 @@ test("production carrying a staging-only key fails, and PAYMENT_FLOW_V2 there wa
   assert.equal(by(checks, "portal PAYMENT_FLOW_V2").status, "warn");
 });
 
-// Issue #375: the live chat's key: missing in production warns, it does not fail (messages reload every 30 seconds). MESSAGES_V2 is optional like PAYMENT_FLOW_V2.
+// Issue #527: the live chat's key is required: missing fails in production as in staging. MESSAGES_V2 is optional like PAYMENT_FLOW_V2.
 // Issue #507: MESSAGES_V2 is set in production on purpose (no Settings switch), so it passes there; PAYMENT_FLOW_V2 still warns.
-test("production without CHAT_SIGNING_KEY warns (messages fall back to the 30-second reload), MESSAGES_V2 is optional and passes when set in production", () => {
+test("production without CHAT_SIGNING_KEY fails (live messages off), MESSAGES_V2 is optional and passes when set in production", () => {
   const checks = keyParity("portal", "production", { staging: ["CHAT_SIGNING_KEY", "MESSAGES_V2"], production: [] });
-  assert.deepEqual(by(checks, "portal CHAT_SIGNING_KEY"), { name: "portal CHAT_SIGNING_KEY", status: "warn", detail: "missing: messages send and notify but do not update live (pages reload every 30 seconds) until it is set" });
+  assert.deepEqual(by(checks, "portal CHAT_SIGNING_KEY"), { name: "portal CHAT_SIGNING_KEY", status: "fail", detail: "missing: live messages are off (pages reload every 30 seconds); set it with `pnpm --filter @fxp/portal-chat signing-key:set --env <env>`" });
   assert.equal(by(checks, "portal MESSAGES_V2").detail, "missing (optional)");
   assert.equal(by(keyParity("portal", "production", { staging: [], production: ["MESSAGES_V2", "CHAT_SIGNING_KEY"] }), "portal MESSAGES_V2").status, "pass");
   assert.equal(by(keyParity("portal", "production", { staging: ["CHAT_SIGNING_KEY"], production: ["CHAT_SIGNING_KEY"] }), "portal CHAT_SIGNING_KEY").status, "pass");
   assert.equal(by(keyParity("portal", "staging", { staging: ["CHAT_SIGNING_KEY"], production: [] }), "portal CHAT_SIGNING_KEY").status, "pass");
-  assert.equal(by(keyParity("portal", "staging", { staging: [], production: ["CHAT_SIGNING_KEY"] }), "portal CHAT_SIGNING_KEY").status, "fail", "only production's absence is accepted");
+  assert.equal(by(keyParity("portal", "staging", { staging: [], production: ["CHAT_SIGNING_KEY"] }), "portal CHAT_SIGNING_KEY").status, "fail", "missing in staging fails too");
   assert.equal(codeKeyChecks("portal", ["MESSAGES_V2"], { staging: [], production: [] })[0].status, "pass", "the code reads it; unset by decision");
 });
 
-// Issue #375: apps/portal-chat holds the other copy of CHAT_SIGNING_KEY. Missing warns in production and fails in staging; the two copies must be equal. Never a value.
-test("portal-chat CHAT_SIGNING_KEY: set passes, missing warns in production and fails in staging; the equality check says yes, no or not checked", () => {
+// Issue #375: apps/portal-chat holds the other copy of CHAT_SIGNING_KEY. Missing fails in both environments (issue #527); the two copies must be equal. Never a value.
+test("portal-chat CHAT_SIGNING_KEY: set passes, missing fails; the equality check says yes, no or not checked", () => {
   assert.deepEqual(chatKeyCheck("production", ["CHAT_SIGNING_KEY"]), { name: "portal-chat CHAT_SIGNING_KEY", status: "pass", detail: "set" });
-  assert.equal(chatKeyCheck("production", []).status, "warn");
+  assert.equal(chatKeyCheck("production", []).status, "fail");
   assert.match(chatKeyCheck("production", null).detail, /no committed \.env\.production/);
   assert.equal(chatKeyCheck("staging", null).status, "fail");
   assert.deepEqual(chatKeyEqualCheck({ CHAT_SIGNING_KEY: "a" }, { CHAT_SIGNING_KEY: "a" }), { name: "CHAT_SIGNING_KEY equal in portal and portal-chat", status: "pass", detail: "yes" });
@@ -382,11 +382,14 @@ test("preflight on the committed env files prints key names and set or missing, 
 
 test("preflight exits 1 on a missing key, a missing resource, a Worker without its key or no active admin, lists a first deploy, and is 0 when all is there", async () => {
   const files: Record<string, string> = { "portal:staging": "DOTENV_PUBLIC_KEY_STAGING=02\nA=encrypted:x\nFX_FAKE_RATES=encrypted:z", "portal:production": "DOTENV_PUBLIC_KEY_PRODUCTION=03\nA=encrypted:x" };
-  const read = (app: string, env: ReleaseEnv) => files[`${app}:${env}`] ?? `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02\nK=encrypted:k`;
+  const read = (app: string, env: ReleaseEnv) => files[`${app}:${env}`] ?? `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02\nK=encrypted:k${app === "portal-chat" ? "\nCHAT_SIGNING_KEY=encrypted:c" : ""}`;
   const base = (run: Runner, overrides: Partial<PreflightDeps> = {}): PreflightDeps =>
     ({ run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "production", appUrl: PORTAL_APP_URL.production }) } }), readEnvFile: read, openSettings: () => null, sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS, ...overrides });
   assert.equal((await preflight("production", base(fakeAccount("production").run))).code, 0, "everything there");
   assert.equal((await preflight("production", base(fakeAccount("production").run, { readEnvFile: (app, env) => app === "portal" && env === "production" ? "DOTENV_PUBLIC_KEY_PRODUCTION=03" : read(app, env) }))).code, 1, "A is missing");
+  const noChatKey = await preflight("production", base(fakeAccount("production").run, { readEnvFile: (app, env) => app === "portal-chat" ? `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02` : read(app, env) }));
+  assert.equal(noChatKey.code, 1, "issue #527: production without CHAT_SIGNING_KEY fails");
+  assert.match(noChatKey.markdown, /\| portal-chat CHAT_SIGNING_KEY \| FAIL \| missing: live messages are off/);
   assert.equal((await preflight("production", base(fakeAccount("production").run, { sources: app => app === "portal" ? { code: ['envValue("SUPPORT_CONTACT")'], types: [] } : noSources() }))).code, 1, "a key the code reads is in neither file");
   const noBucket = await preflight("production", base(fakeAccount("production", { dropBucket: true }).run));
   assert.equal(noBucket.code, 1);

@@ -227,5 +227,17 @@ export const groupAddedTitle = (groupName: string) => `You were added to the gro
 /** The socket's reconnect wait: 1 s, then doubling, at most 30 s. `previous` null: the first try after a drop. */
 export const RECONNECT_MIN_MS = 1000, RECONNECT_MAX_MS = 30_000;
 export const reconnectDelay = (previous: number | null) => previous === null ? RECONNECT_MIN_MS : Math.min(RECONNECT_MAX_MS, previous * 2);
+
+/** Issue #527 (AC6): the 30-second reload runs whenever the live socket is not open, so a page keeps updating while portal-chat is down, refuses the socket or is not there. */
+export const reloadsWithSocket = (socket: "off" | "connecting" | "open" | "closed") => socket !== "open";
+/**
+ * The loop behind the pages' `usePoll`: calls `load` every `every` ms and when the page becomes visible again, but only while `active()` and the page is visible.
+ * `listen` subscribes to visibility changes and answers the unsubscribe. Answers stop. Plain timers, so the tests run it with mocked ones.
+ */
+export function startPoll(load: () => void, active: () => boolean, page: { visible: () => boolean; listen: (tick: () => void) => () => void }, every: number): () => void {
+  const tick = () => { if (active() && page.visible()) load(); };
+  const timer = setInterval(tick, every), unlisten = page.listen(tick);
+  return () => { clearInterval(timer); unlisten(); };
+}
 /** The close code the chat room sends a player removed from a group: the client stops reconnecting. */
 export const SOCKET_CLOSE_REMOVED = 4003;

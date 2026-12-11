@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/router";
 import { ActionMenu, Alert, AnnouncementCard, Button, ChatHeader, ChatPane, Dropdown, FormField, MessageComposer, MessageThread, TextareaField, useToast } from "@fxp/design-system";
 import type { ActionMenuItem, ThreadItem } from "@fxp/design-system";
-import { MESSAGE_MAX, messageTime, staffChatItems } from "@/lib/messages";
+import { MESSAGE_MAX, messageTime, reloadsWithSocket, staffChatItems, startPoll } from "@/lib/messages";
 import { POLL_MS } from "@/lib/notice-alerts";
 import { failureMessage } from "@/lib/http";
 import { useCrumbTitle } from "./crumb-title";
@@ -35,12 +35,10 @@ export function usePoll(load: () => Promise<void>, active = true) {
   const latest = useRef(load), on = useRef(active), first = useRef(true);
   latest.current = load;
   on.current = active;
-  useEffect(() => {
-    const tick = () => { if (on.current && document.visibilityState === "visible") void latest.current(); };
-    const timer = setInterval(tick, POLL_MS);
-    document.addEventListener("visibilitychange", tick);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
-  }, []);
+  useEffect(() => startPoll(() => void latest.current(), () => on.current, {
+    visible: () => document.visibilityState === "visible",
+    listen: tick => { document.addEventListener("visibilitychange", tick); return () => document.removeEventListener("visibilitychange", tick); },
+  }, POLL_MS), []);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     if (!active) void latest.current();
@@ -145,7 +143,7 @@ export function StaffThreadView({ initial, playerHref, live = false }: { initial
     newest.current = event.id;
     if (event.side === "player") void read();
   });
-  usePoll(load, socket !== "open");
+  usePoll(load, reloadsWithSocket(socket));
   async function send() {
     setSending(true); setError("");
     const result = await post(`/api/messages/${encodeURIComponent(id)}`, { body: draft });
