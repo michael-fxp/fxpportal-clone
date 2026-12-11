@@ -73,7 +73,7 @@ const snap = (path: string) => `CASE WHEN json_valid(list_json) THEN json_extrac
 const SEARCH = `((first_name || ' ' || last_name) LIKE ?1 ESCAPE '\\' OR last_name LIKE ?1 ESCAPE '\\' OR email LIKE ?1 ESCAPE '\\'
   OR ${snap("$.club")} LIKE ?1 ESCAPE '\\' OR ${snap("$.passportCountry")} LIKE ?1 ESCAPE '\\')`;
 
-type ContactRow = Row & { status: PlayerTab; created_at: string; manager_account_id: string | null; manager_name: string | null };
+type ContactRow = Row & { status: PlayerTab; created_at: string; manager_account_id: string | null; manager_name: string | null; vsl_only: number };
 /** Tab counts (issue #153): the whole tab, whatever the search and filters; All is the four tabs together (they do not overlap). */
 export type TabCounts = Record<ViewTab, number>;
 /** Rows of the filtered set by passport region. Rows with no passport (every registration, and contacts with none) are `unknown`, in neither badge. */
@@ -91,14 +91,14 @@ async function contactRows(database: D1Database, tab: ViewTab, q: string): Promi
   const binds = [...(q ? [likePattern(q)] : []), ...(tab === "all" ? [] : [tab])];
   const where = [q ? SEARCH : "", tab === "all" ? "" : `status = ?${binds.length}`].filter(Boolean).join(" AND ");
   // Issue #356: the manager's name from `account` (a subquery, so the search's bare column names stay unambiguous). A manager whose account is gone shows by ID.
-  const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, status, created_at, list_json, manager_account_id,
+  const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, status, created_at, list_json, manager_account_id, vsl_only,
       (SELECT m.name FROM account m WHERE m.id = player_contacts.manager_account_id) AS manager_name FROM player_contacts${where ? ` WHERE ${where}` : ""}`)
     .bind(...binds).all<ContactRow>();
   // Issue #501: the GHL balance shows only on migrated contacts. Read apart, so a failure there hides the balances and still lists everyone.
   const migrated = await migratedContactIds(database).catch(() => { console.error(JSON.stringify({ event: "players_migrated_lookup_failed" })); return new Set<string>(); });
   return results.map(row => {
     const manager = row.manager_account_id ? { id: row.manager_account_id, name: row.manager_name?.trim() || row.manager_account_id } : null;
-    const player = { ...rowToPlayer({ ...row, migrated: migrated.has(row.contact_id) ? 1 : 0 }), status: row.status, manager };
+    const player = { ...rowToPlayer({ ...row, migrated: migrated.has(row.contact_id) ? 1 : 0 }), status: row.status, manager, ...(row.vsl_only === 1 ? { vslOnly: true } : {}) };
     return { player, added: row.created_at, firstName: row.first_name, lastName: row.last_name, level: rankOf(player) };
   });
 }
@@ -145,6 +145,8 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
   }
   if (hasAdvanced(filters)) rows = rows.filter(row => matchesAdvanced(row.player, filters));
   const manager = managerKnown ? query.manager : "";
+  // Issue #532: the "VSL only" filter; a registration never has the mark.
+  if (query.vsl) rows = rows.filter(row => row.player.vslOnly);
   if (manager) rows = rows.filter(row => !row.player.registration && (manager === "none" ? !row.player.manager : row.player.manager?.id === (manager === "me" ? context.viewerId : manager)));
   const facts = await listFacts(database, rows.map(row => row.player), context);
   rows = rows.map(row => ({ ...row, player: withFacts(row.player, facts) }));

@@ -10,8 +10,9 @@ export const SYNC_ERRORS = ["not_seeded", "ghl_unconfigured", "ghl_denied", "ghl
 export type SyncError = typeof SYNC_ERRORS[number];
 
 /**
- * One finished run. `seen`: player-type contacts read; `added`: rows this run inserted (counted in SQL); `refreshed`: players whose names, list columns and GHL copy
- * the run rewrote, the ones it added included (plan 0084); `skipped`: contacts the GHL rule puts in no tab.
+ * One finished run. `seen`: player-type contacts read; `added`: rows the run inserted (counted in SQL; always 0 since issue #532, kept for older runs); `refreshed`:
+ * players whose name or email the run changed (issue #532; before it, names, list columns and the GHL copy); `skipped`: contacts that are not players in D1 (before
+ * issue #532: contacts the GHL rule put in no tab).
  */
 export type SyncRun = { id: string; trigger: SyncTrigger; startedAt: string; finishedAt: string; status: SyncStatus; seen: number; added: number; refreshed: number; skipped: number; error: SyncError | null };
 

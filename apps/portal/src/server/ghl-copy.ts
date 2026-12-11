@@ -41,10 +41,10 @@ const field = (name: string) => `json_extract(j.value, '$.${name}')`;
 export const refreshStatement = (database: D1Database, json: string, now: string) =>
   database.prepare(`UPDATE player_contacts SET first_name = ${field("first")}, last_name = ${field("last")}, email = ${field("email")}, list_json = ${field("list")},
     contact_json = ${field("contact")}, contact_copied_at = ?, updated_at = ? FROM json_each(?) AS j WHERE player_contacts.contact_id = ${field("id")}`).bind(now, now, json);
-/** Only the copy of every player in the JSON (one chunk of an import apply, decision 6). */
-export const copyStatement = (database: D1Database, json: string, now: string) =>
-  database.prepare(`UPDATE player_contacts SET contact_json = ${field("contact")}, contact_copied_at = ? FROM json_each(?) AS j WHERE player_contacts.contact_id = ${field("id")}`).bind(now, json);
-
+/** Issue #532 (decision 6): only the names and email of every player in the JSON (one sync chunk), and only where one changed, so `refreshed` counts real changes. */
+export const identityStatement = (database: D1Database, json: string, now: string) =>
+  database.prepare(`UPDATE player_contacts SET first_name = ${field("first")}, last_name = ${field("last")}, email = ${field("email")}, updated_at = ? FROM json_each(?) AS j
+    WHERE player_contacts.contact_id = ${field("id")} AND (first_name IS NOT ${field("first")} OR last_name IS NOT ${field("last")} OR email IS NOT ${field("email")})`).bind(now, json);
 export type ChunkedWrite = { written: number; total: number; tooLarge: number; failed: boolean };
 
 /**

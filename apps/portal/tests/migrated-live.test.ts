@@ -13,11 +13,10 @@ import { PaidHomeView } from "../src/components/paid-home";
 import { paidHome } from "../src/server/paid-home";
 import { adminStage, playerIsLive, readLiveState } from "../src/server/player-stage";
 import { playerMarket } from "../src/server/market";
-import { applyImport } from "../src/server/player-import";
 import { applyEmailImport } from "../src/server/player-import-email";
 import { runSync } from "../src/server/player-sync";
 import { MIGRATED_CONTACT_ID, seedStatements } from "../scripts/lib/staging-seed-data";
-import { ACTIVE, COMPLETED, ONBOARDING, configFor, fakeGhl, ghlFetch, importWorld, person } from "./player-import-fixtures";
+import { ACTIVE, COMPLETED, ONBOARDING, configFor, fakeGhl, ghlFetch, importWorld, person, seedPlayers } from "./player-import-fixtures";
 import type { FakeGhl } from "./player-import-fixtures";
 import { applyMigrationFile, openPortalDb } from "./portal-db";
 
@@ -142,26 +141,26 @@ test("imports set the flag on contacts they add with any status (Onboarding sinc
   const { proxy, database } = await importWorld();
   try {
     ghl = fakeGhl([person("c-a", "Ann", "Act", { tags: ACTIVE }), person("c-c", "Cal", "Comp", { tags: COMPLETED }), person("c-p", "Pia", "Pause", { tags: ACTIVE, ps: "Pause" }), person("c-o", "Oli", "Onb", { tags: ONBOARDING })]);
-    const report = await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-a", status: "active" }, { contactId: "c-c", status: "completed" }, { contactId: "c-p", status: "paused" }, { contactId: "c-o", status: "onboarding" }], refreshIds: [] });
+    const report = await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-a", status: "active" }, { contactId: "c-c", status: "completed" }, { contactId: "c-p", status: "paused" }, { contactId: "c-o", status: "onboarding" }]);
     assert.equal(report.added, 4);
     assert.deepEqual(await flagOf(database), { "c-a": true, "c-c": true, "c-o": true, "c-p": true }, "issue #502: Onboarding too");
     const before = await database.prepare("SELECT migrated_live_at FROM player_contacts WHERE contact_id = 'c-a'").first<{ migrated_live_at: string }>();
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: false, newRows: [], refreshIds: ["c-a", "c-o"] });
+    await runSync(database, "cron", async () => configFor(ghl));
     await database.prepare("UPDATE player_contacts SET status = 'paused' WHERE contact_id = 'c-a'").run();
     const after = await database.prepare("SELECT migrated_live_at FROM player_contacts WHERE contact_id = 'c-a'").first<{ migrated_live_at: string }>();
-    assert.equal(after?.migrated_live_at, before?.migrated_live_at, "a refresh and a status change keep it");
-    assert.equal((await flagOf(database))["c-o"], true, "an Onboarding contact refreshed keeps the flag");
+    assert.equal(after?.migrated_live_at, before?.migrated_live_at, "a sync and a status change keep it");
+    assert.equal((await flagOf(database))["c-o"], true, "an Onboarding contact synced keeps the flag");
 
-    // The single-email import and the nightly sync add with the same rule; a contact with a new-flow registration is never flagged.
+    // Import by email adds with the same rule; a contact with a new-flow registration is never flagged. Issue #532: the sync adds nobody.
     await database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,flow_version)
       VALUES ('s-new', 't', 't', 't', 'nf@example.test', 'c-nf', '{}', '[]', 'approved', 1, 'admin-1', 'admin-1@example.test', 2)`).run();
-    ghl.contacts.push(person("c-e", "Eve", "Email", { tags: ACTIVE }), person("c-nf", "New", "Flow", { tags: ACTIVE }), person("c-s", "Sam", "Sync", { tags: COMPLETED }), person("c-so", "Sol", "Sync", { tags: ONBOARDING }));
+    ghl.contacts.push(person("c-e", "Eve", "Email", { tags: ACTIVE }), person("c-nf", "New", "Flow", { tags: ACTIVE }), person("c-s", "Sam", "Sync", { tags: COMPLETED }));
     await applyEmailImport(configFor(ghl), database, { id: "admin-1" }, { contactId: "c-e", status: "active" });
     await applyEmailImport(configFor(ghl), database, { id: "admin-1" }, { contactId: "c-nf", status: "active" });
     const run = await runSync(database, "cron", async () => configFor(ghl));
     assert.equal(run.status, "done");
     const flags = await flagOf(database);
-    assert.deepEqual([flags["c-e"], flags["c-nf"], flags["c-s"], flags["c-so"]], [true, false, true, true], "issue #502: an Onboarding add is migrated too; a new-flow contact never");
+    assert.deepEqual([flags["c-e"], flags["c-nf"], flags["c-s"]], [true, false, undefined], "a new-flow contact is never migrated; the sync added no one");
   } finally { await proxy.dispose(); }
 });
 

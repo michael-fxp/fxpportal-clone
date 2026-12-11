@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { applyEmailImport } from "../src/server/player-import-email";
 import test from "node:test";
 import { activatePlan } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
@@ -9,7 +10,6 @@ import { contactBalance, migratedBalance, migratedContactIds, migratedContactSql
 import { migratedLiveSql } from "../src/lib/player-stage";
 import { playerIsLive, readLiveState, readMigratedLiveAt } from "../src/server/player-stage";
 import { runSync, syncGhlStatuses } from "../src/server/player-sync";
-import { applyImport } from "../src/server/player-import";
 import { runCheckinJobs } from "../src/server/checkins";
 import { launchAccount, launchCounts, launchPilotList, PilotError, setLaunchPilot } from "../src/server/launch";
 import { readinessPlayers, readinessSummary } from "../src/server/launch-readiness";
@@ -18,7 +18,7 @@ import { WHATSAPP_TEMPLATES, whatsappFieldName } from "../src/server/payment-flo
 import { ghlConfig, resetFieldCache } from "../src/server/ghl";
 import { GET as videoCard } from "../src/app/api/player/video/route";
 import { openPortalDb, sessionCookieFor } from "./portal-db";
-import { ACTIVE, configFor, fakeGhl, importWorld, person, statuses } from "./player-import-fixtures";
+import { ACTIVE, configFor, fakeGhl, importWorld, person, statuses, seedPlayers } from "./player-import-fixtures";
 
 /*
  * Issue #516: a new-flow player gets their `player_contacts` row and GHL contact copy when setup creates their account and links their real GHL contact, so their Home and
@@ -212,17 +212,16 @@ test("QA F1: a new-flow player whose GHL contact says Paused or Completed at set
   }
 });
 
-test("QA F1: the sync's first insert uses the same rule: a new-flow contact Paused in GHL is added as Onboarding; a migrated one still takes GHL's status", async () => {
+test("issue #532: the sync adds no contact, new-flow or migrated, whatever GHL says", async () => {
   const { proxy, database } = await importWorld();
   try {
     const world = fakeGhl([person("c-seed", "Sid", "Seed", { tags: ACTIVE })]);
-    await applyImport(configFor(world), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-seed", status: "active" }], refreshIds: [] });
+    await seedPlayers(configFor(world), database, { id: "admin-1" }, [{ contactId: "c-seed", status: "active" }]);
     await database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,flow_version)
       VALUES ('s-nf', 't', 't', 't', 'nf@example.test', 'c-nf', '{}', '[]', 'funds_received', 1, 'admin-1', 'admin-1@example.test', 2)`).run();
     world.contacts.push(person("c-nf", "New", "Flow", { tags: ACTIVE, ps: "Pause" }), person("c-m", "Mig", "Rated", { tags: ACTIVE, ps: "Pause" }), person("c-mc", "Mia", "Done", { tags: ["program_completed"] }));
     assert.equal((await quietly(() => runSync(database, "cron", async () => configFor(world)))).status, "done");
-    const after = await statuses(database);
-    assert.deepEqual([after["c-nf"], after["c-m"], after["c-mc"]], ["onboarding", "paused", "completed"]);
+    assert.deepEqual(await statuses(database), { "c-seed": "active" });
   } finally { await proxy.dispose(); }
 });
 
@@ -276,16 +275,16 @@ test("QA round 2: an account-linked flow-2 player is never migrated and the sync
     await addAccount(database, "acc-al");
     await accountOnlyFlow2(database, "s-al", "acc-al");
     await link(database, "acc-al", "c-al");
-    // The seed first (the sync skips a run until the seed exists), then the two contacts arrive in GHL Paused.
-    const world = fakeGhl([person("c-seed", "Sid", "Seed", { tags: ACTIVE })]);
-    await applyImport(configFor(world), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-seed", status: "active" }], refreshIds: [] });
-    world.contacts.push(person("c-al", "Acc", "Linked", { tags: ACTIVE, ps: "Pause" }), person("c-m", "Mig", "Rated", { tags: ACTIVE, ps: "Pause" }));
+    // The seed adds the migrated control Paused; the account-linked player comes in by Import by email as Onboarding (issue #532: the sync adds nobody).
+    const world = fakeGhl([person("c-seed", "Sid", "Seed", { tags: ACTIVE }), person("c-m", "Mig", "Rated", { tags: ACTIVE, ps: "Pause" }), person("c-al", "Acc", "Linked", { tags: ACTIVE, ps: "Pause" })]);
+    await seedPlayers(configFor(world), database, { id: "admin-1" }, [{ contactId: "c-seed", status: "active" }, { contactId: "c-m", status: "paused" }]);
+    await quietly(() => applyEmailImport(configFor(world), database, { id: "admin-1" }, { contactId: "c-al", status: "onboarding" }));
     const sync = async () => assert.equal((await quietly(() => runSync(database, "cron", async () => configFor(world)))).status, "done");
     const row = (id: string) => database.prepare("SELECT status, ghl_status, migrated_live_at FROM player_contacts WHERE contact_id = ?").bind(id).first<{ status: string; ghl_status: string | null; migrated_live_at: string | null }>();
     const events = (id: string) => database.prepare("SELECT COUNT(*) AS n FROM player_status_events WHERE contact_id = ?").bind(id).first("n");
     await sync();
-    assert.equal((await row("c-al"))?.status, "onboarding", "first insert: Onboarding");
-    assert.equal((await row("c-al"))?.migrated_live_at, null, "first insert: never migrated (migratedLiveSql through the account link)");
+    assert.equal((await row("c-al"))?.status, "onboarding", "added as Onboarding");
+    assert.equal((await row("c-al"))?.migrated_live_at, null, "never migrated (migratedLiveSql through the account link)");
     assert.equal((await row("c-m"))?.status, "paused");
     assert.ok((await row("c-m"))?.migrated_live_at, "the control is migrated");
     for (const [label, change, ghlStatus] of [["Completed", { tags: ["program_completed"], customFields: [] }, "completed"], ["Paused", { tags: ACTIVE, customFields: [{ id: "ps", value: "Paused" }] }, "paused"], ["Active", { tags: ACTIVE, customFields: [] }, "active"]] as const) {

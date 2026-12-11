@@ -3,16 +3,16 @@ import test from "node:test";
 import { GET as importState } from "../src/app/api/players/import/route";
 import { POST as applyRoute } from "../src/app/api/players/import/apply/route";
 import { POST as previewRoute } from "../src/app/api/players/import/preview/route";
-import type { ApplyRequest, ImportPreview, LarkInput } from "../src/lib/player-import";
-import { APPLY_JSON_LIMIT, applyImport, ImportError, previewImport, SEED_RACE } from "../src/server/player-import";
+import type { ImportPreview, LarkInput } from "../src/lib/player-import";
+import { APPLY_JSON_LIMIT, applyImport, ImportError, previewImport, SEED_PAUSE_REASON, SEED_RACE } from "../src/server/player-import";
 import { ghlStubAnswer, stubRoster } from "../scripts/verify/ghl-read-stub-answer";
-import { ACTIVE, audits, configFor, cookieFor, COMPLETED, count, fakeGhl, ghlFetch, importWorld, ONBOARDING, openPauses, person, portalPause, routeRequest, statuses, withBindings } from "./player-import-fixtures";
+import { audits, cookieFor, configFor, count, fakeGhl, ghlFetch, importWorld, openPauses, portalPause, routeRequest, statuses, withBindings } from "./player-import-fixtures";
 import type { FakeGhl } from "./player-import-fixtures";
 import { TEST_SECRET } from "./portal-db";
 
 /*
- * Plan 0083 PR A: the manual import through its routes and its service, with a local D1 and a fake GHL. Every check reads the rows in D1 after the call,
- * and the GHL calls are recorded to prove the import only reads.
+ * Plan 0083; issue #532: the seed from the workbook only, through its routes and its service, with a local D1 and a fake GHL. Every check reads the rows in D1 after
+ * the call; the GHL calls are recorded to prove no player data is read from GHL (only the field list, while ghl_fields is empty). Names are made up; emails are @example.test.
  */
 let ghl: FakeGhl = fakeGhl();
 const realFetch = globalThis.fetch;
@@ -20,230 +20,183 @@ test.before(() => { globalThis.fetch = ((input: unknown, init?: RequestInit) => 
 test.after(() => { globalThis.fetch = realFetch; });
 
 const ADMIN = { id: "admin-1" };
-const seedLark = (rows: LarkInput["rows"], sheet1: LarkInput["sheet1"]): LarkInput => ({ sheet1, rows });
+/** The GHL field list the headers map to. */
+const SEED_FIELDS = [
+  { id: "ps", name: "Program Status", fieldKey: "contact.program_status" }, { id: "pp", name: "Primary Position", fieldKey: "contact.primary_position" },
+  { id: "cvl", name: "CV Link", fieldKey: "contact.cv_link" }, { id: "pps", name: "Payment Status", fieldKey: "contact.payment_status" },
+  { id: "tm", name: "Transfermarkt Link", fieldKey: "contact.transfermarkt_link" }, { id: "wk", name: "Weight (kg)", fieldKey: "contact.weight_kg" },
+];
+const HEADERS = ["Contact Id", "First Name", "Last Name", "Email", "Phone", "Date of Birth", "Tags", "Program Status", "Primary Position", "CV Link", "Payment Status", "Transfermarkt Link", "Weight (kg)", "Shoe Size"];
+/** A Sheet1 contact as the browser sends it; the ID is a GHL-like ID. */
+const contact = (id: string, first: string, last: string, values: Record<string, string> = {}): LarkInput["sheet1"][number] => ({
+  contactId: id, firstName: first, lastName: last,
+  values: { Email: `${first.toLowerCase()}@example.test`, Phone: "+63 917 000 0000", "Date of Birth": "Mar 04 2007", Tags: "pro_pathway", "Primary Position": "ST", "CV Link": `https://cv.example.test/${id}`, "Payment Status": "FULL", "Transfermarkt Link": "www.transfermarkt.test/p", "Weight (kg)": "75", "Shoe Size": "42", ...values },
+});
+const ANN = "aAnnAct0000000000001", BO = "aBoPaus0000000000002", CY = "aCyComp0000000000003", DEE = "aDeeOnb0000000000004", EVE = "aEveVsl0000000000005", FLO = "aFloOff0000000000006";
+const SHEET1 = [contact(ANN, "Ann", "Act"), contact(BO, "Bo", "Paus", { "Program Status": "Pause" }), contact(CY, "Cy", "Comp", { Tags: "program_completed" }), contact(DEE, "Dee", "Onb"), contact(EVE, "Eve", "Vsl"), contact(FLO, "Flo", "Off")];
+const LARK: LarkInput = { headers: HEADERS, sheet1: SHEET1, rows: [
+  { tab: "apc", name: "Ann Act", status: "active", details: "Window: Single" }, { tab: "apc", name: "Bo Paus", status: "paused" }, { tab: "apc", name: "Cy Comp", status: "completed" },
+  { tab: "onboarding", name: "Dee Onb", status: "onboarding", details: "Payment Status: FULL · CV Status: Pending" }, { tab: "onboarding", name: "Ann Act", status: "onboarding" },
+  { tab: "onboarding", name: "Eve Vsl", status: "onboarding", vslOnly: true }, { tab: "onboarding", name: "Blank Status", status: null }, { tab: "apc", name: "Nobody Known", status: "active" },
+] };
+const ALL = [ANN, BO, CY, DEE, EVE];
 const writes = (state: FakeGhl) => state.calls.filter(call => !(call.method === "GET" || (call.method === "POST" && call.path === "/contacts/search")));
-const fail = (promise: Promise<unknown>) => promise.then(() => assert.fail("expected a refusal"), (error: unknown) => { assert.ok(error instanceof ImportError || (error as { status?: number }).status, String(error)); return error as ImportError; });
-const seedNow = async (database: D1Database, state: FakeGhl, newRows: ApplyRequest["newRows"] = []) => applyImport(configFor(state), database, ADMIN, { seed: true, newRows, refreshIds: [] });
+const fail = (promise: Promise<unknown>) => promise.then(() => assert.fail("expected a refusal"), (error: unknown) => { assert.ok(error instanceof ImportError, String(error)); return error as ImportError; });
+const world = () => { ghl = { ...fakeGhl(), fields: SEED_FIELDS }; return ghl; };
+const seed = (database: D1Database, contactIds = ALL, lark = LARK) => applyImport(configFor(ghl), database, ADMIN, { lark, contactIds });
 
-test("the seed gate: before the seed only a seed; after it no Lark rows and no seed flag (409, preview and apply)", async () => {
+test("the seed preview: tab rows only, statuses from the tabs, VSL only, not-imported rows with reasons, unmapped headers; no GHL read but the field list (AC 3 to 6)", async () => {
   const { proxy, database } = await importWorld();
   try {
-    const state = fakeGhl([person("c1", "Ann", "One", { tags: ACTIVE })]), config = configFor(state), lark = seedLark([], [{ contactId: "c1", firstName: "Ann", lastName: "One" }]);
-    assert.equal((await fail(previewImport(config, database))).status, 409);
-    assert.equal((await fail(applyImport(config, database, ADMIN, { seed: false, newRows: [{ contactId: "c1", status: "active" }], refreshIds: [] }))).status, 409);
-    assert.equal(await count(database, "player_contacts"), 0);
-    assert.equal((await previewImport(config, database, lark)).seed, true);
-    await seedNow(database, state, [{ contactId: "c1", status: "active" }]);
-    assert.equal((await fail(previewImport(config, database, lark))).status, 409);
-    assert.equal((await fail(seedNow(database, state))).status, 409);
-    assert.equal((await previewImport(config, database)).seed, false);
-    assert.deepEqual(writes(state), [], "only reads reach GHL");
+    world();
+    const preview = await previewImport(configFor(ghl), database, LARK), row = (id: string) => preview.rows.find(entry => entry.contactId === id)!;
+    assert.deepEqual(Object.fromEntries(preview.rows.map(entry => [entry.contactId, entry.status])), { [ANN]: "active", [BO]: "paused", [CY]: "completed", [DEE]: "onboarding", [EVE]: "onboarding" });
+    assert.deepEqual([row(ANN).bothTabs, row(EVE).vslOnly, row(ANN).vslOnly], [true, true, false], "Active, Paused & Completed wins for a name on both tabs");
+    assert.deepEqual(preview.unapplied.map(entry => [entry.name, entry.reason]), [["Blank Status", "blank_status"], ["Nobody Known", "none"]]);
+    assert.deepEqual(preview.notOnTab.map(entry => [entry.contactId, entry.name]), [[FLO, "Flo Off"]], "a Sheet1 contact on no tab is listed as not imported");
+    assert.deepEqual(preview.unmapped, [{ header: "Shoe Size", reason: "no_field" }]);
+    assert.deepEqual(ghl.calls.map(call => `${call.method} ${call.path.split("?")[0]}`), ["GET /locations/loc/customFields"], "only the field list, never a contact");
+    assert.equal(await count(database, "player_contacts") + await count(database, "player_seed") + await count(database, "ghl_fields"), 0, "the preview writes nothing");
   } finally { await proxy.dispose(); }
 });
 
-test("seed then later imports: statuses never change, only names, email and list columns; re-apply adds nothing; audit counts match", async () => {
+test("the seed apply writes every status exactly, the Paused pause, the VSL only mark and the sheet's profile into D1 (AC 2, 3, 5a, 7)", async () => {
   const { proxy, database } = await importWorld();
   try {
-    const state = fakeGhl([person("c-ann", "Ann", "One", { tags: ACTIVE }), person("c-bo", "Bo", "Two", { tags: ONBOARDING }), person("c-cy", "Cy", "Three", { tags: COMPLETED }), person("c-hal", "Hal", "Nolist")]);
-    const config = configFor(state);
-    const lark = seedLark([{ tab: "apc", name: "Ann One", status: "paused" }, { tab: "apc", name: "Zed Unknown", status: "active" }], [{ contactId: "c-ann", firstName: "Ann", lastName: "One" }]);
-    const preview = await previewImport(config, database, lark);
-    assert.deepEqual(preview.unapplied.map(row => row.reason), ["none"], "an unmatched Lark row lands in the panel");
-    const report = await seedNow(database, state, [{ contactId: "c-ann", status: "paused" }, { contactId: "c-bo", status: "onboarding" }, { contactId: "c-cy", status: "completed" }]);
-    assert.deepEqual([report.added, report.refreshed, report.alreadyAdded, report.skipped], [3, 0, [], 1]);
-    assert.deepEqual(await statuses(database), { "c-ann": "paused", "c-bo": "onboarding", "c-cy": "completed" });
-    assert.deepEqual(await openPauses(database), { "c-ann": "Imported (Lark)" });
-    const [seedAudit] = await audits(database, "players.seed");
-    assert.deepEqual([seedAudit.actor_user_id, seedAudit.affected_user_id, seedAudit.metadata.added, (seedAudit.metadata.addedIds as string[]).sort(), seedAudit.metadata.applyId], ["admin-1", "admin-1", 3, ["c-ann", "c-bo", "c-cy"], report.applyId]);
-    assert.equal(await count(database, "player_seed"), 1);
-
-    // GHL changes: Ann is now completed there and renamed, Bo leaves every list (no tags). A later import keeps both statuses and refreshes them.
-    state.contacts[0] = person("c-ann", "Ann", "Renamed", { tags: COMPLETED });
-    state.contacts[1] = person("c-bo", "Bo", "Two", { email: "bo.new@example.test", position: "GK" });
-    const later = await previewImport(config, database), row = (id: string) => later.rows.find(entry => entry.contactId === id)!;
-    assert.deepEqual([row("c-ann").action, row("c-ann").currentStatus, row("c-bo").action, row("c-bo").warnings, row("c-cy").action, row("c-hal").action], ["refresh", "paused", "refresh", ["not_in_list"], "no_change", "skip"]);
-    // A skipped contact is included with the admin's status.
-    const second = await applyImport(config, database, ADMIN, { seed: false, newRows: [{ contactId: "c-hal", status: "active" }], refreshIds: ["c-ann", "c-bo"] });
-    assert.deepEqual([second.added, second.refreshed], [1, 2]);
-    assert.deepEqual(await statuses(database), { "c-ann": "paused", "c-bo": "onboarding", "c-cy": "completed", "c-hal": "active" });
-    const ann = await database.prepare("SELECT last_name, list_json FROM player_contacts WHERE contact_id = 'c-ann'").first<{ last_name: string; list_json: string }>();
-    assert.equal(ann?.last_name, "Renamed");
-    assert.equal((JSON.parse(String(ann?.list_json)) as { name: string }).name, "Ann Renamed");
-    const bo = await database.prepare("SELECT email, list_json FROM player_contacts WHERE contact_id = 'c-bo'").first<{ email: string; list_json: string }>();
-    assert.deepEqual([bo?.email, (JSON.parse(String(bo?.list_json)) as { positions: string[] }).positions], ["bo.new@example.test", ["GK"]]);
-    assert.deepEqual(await openPauses(database), { "c-ann": "Imported (Lark)" }, "an import never opens or closes an existing player's pause");
-    const [importAudit] = await audits(database, "players.import");
-    assert.deepEqual([importAudit.metadata.added, importAudit.metadata.addedIds, importAudit.metadata.refreshed, importAudit.metadata.requestedNew], [1, ["c-hal"], 2, 1]);
-
-    // The same choices again: nothing added, the new row is reported as already added and keeps its status.
-    const again = await applyImport(config, database, ADMIN, { seed: false, newRows: [{ contactId: "c-hal", status: "completed" }], refreshIds: [] });
-    assert.deepEqual([again.added, again.alreadyAdded], [0, ["c-hal"]]);
-    assert.equal((await statuses(database))["c-hal"], "active");
-    assert.equal((await previewImport(config, database)).rows.filter(entry => entry.action === "new").length, 0, "a preview after the apply has nothing new");
-    assert.deepEqual(writes(state), []);
+    world();
+    const report = await seed(database);
+    assert.deepEqual([report.added, report.alreadyAdded, report.skipped], [5, [], 0]);
+    assert.deepEqual(await statuses(database), { [ANN]: "active", [BO]: "paused", [CY]: "completed", [DEE]: "onboarding", [EVE]: "onboarding" });
+    assert.deepEqual(await openPauses(database), { [BO]: SEED_PAUSE_REASON }, "AC 2: Paused gets a player_pause row 'Imported (sheet)'");
+    const rows = (await database.prepare("SELECT contact_id, first_name, email, vsl_only, ghl_status, contact_json, list_json, contact_copied_at, migrated_live_at FROM player_contacts ORDER BY contact_id").all<Record<string, string | number | null>>()).results;
+    const of = (id: string) => rows.find(entry => entry.contact_id === id)!;
+    assert.deepEqual(rows.map(entry => [entry.contact_id, entry.vsl_only]), [[ANN, 0], [BO, 0], [CY, 0], [DEE, 0], [EVE, 1]], "AC 5a: VSL only is Onboarding with vsl_only = 1");
+    const copy = JSON.parse(String(of(ANN).contact_json)) as Record<string, unknown> & { custom: Record<string, unknown> };
+    assert.deepEqual([copy.id, copy.firstName, copy.email, copy.phone, copy.dateOfBirth, copy.tags], [ANN, "Ann", "ann@example.test", "+63 917 000 0000", "2007-03-04", ["pro_pathway"]]);
+    assert.deepEqual(copy.custom, { "contact.primary_position": "ST", "contact.cv_link": `https://cv.example.test/${ANN}`, "contact.payment_status": "FULL", "contact.transfermarkt_link": "https://www.transfermarkt.test/p", "contact.weight_kg": 75 }, "AC 7: every mapped column under its GHL field key; Shoe Size skipped");
+    const list = JSON.parse(String(of(ANN).list_json)) as Record<string, unknown>;
+    assert.deepEqual([list.name, list.cvUrl, list.tmUrl, list.positions, list.dateOfBirth, list.details], ["Ann Act", `https://cv.example.test/${ANN}`, "https://www.transfermarkt.test/p", ["ST"], "2007-03-04", "Window: Single"], "the tab's note in list_json.details");
+    assert.ok(of(ANN).contact_copied_at && of(ANN).migrated_live_at);
+    assert.deepEqual([of(ANN).ghl_status, of(BO).ghl_status, of(CY).ghl_status], ["onboarding", "paused", "completed"], "the GHL rule over the sheet's Tags and Program Status is the sync's baseline");
+    assert.equal(await count(database, "ghl_fields"), SEED_FIELDS.length, "the field list read live is stored");
+    assert.equal(await count(database, "player_numbers"), 3, "Active, Paused and Completed get a player number");
+    const [audit] = await audits(database, "players.seed");
+    assert.deepEqual([audit.metadata.added, audit.metadata.vslOnly, audit.metadata.source, (audit.metadata.addedIds as string[]).sort()], [5, 1, "sheet", [...ALL].sort()]);
+    assert.deepEqual(writes(ghl), [], "no GHL write");
+    assert.equal(ghl.calls.filter(call => call.path.startsWith("/contacts")).length, 0, "no GHL contact read");
   } finally { await proxy.dispose(); }
 });
 
-test("pauses: a paused add keeps an open portal pause and its reason; a non-paused add closes one; a row added by someone else gets no pause change", async () => {
+test("the seed gate: once applied, the preview and the apply answer 409; a second seed writes nothing", async () => {
   const { proxy, database } = await importWorld();
   try {
-    const state = fakeGhl([person("c-p", "Pat", "Paused", { tags: ACTIVE }), person("c-q", "Quin", "Open", { tags: ACTIVE }), person("c-r", "Ray", "Race", { tags: ACTIVE }), person("c-s", "Sam", "New", { tags: ACTIVE, ps: "Pause" })]);
-    await portalPause(database, "c-p", "Portal reason");
-    await portalPause(database, "c-q", "Old pause");
-    await portalPause(database, "c-r", "Race pause");
-    // Someone else adds Ray between this admin's preview and apply.
-    await database.prepare("INSERT INTO player_contacts(contact_id,status,added_by,created_at,updated_at) VALUES ('c-r','paused','other-apply','t','t')").run();
-    const report = await seedNow(database, state, [{ contactId: "c-p", status: "paused" }, { contactId: "c-q", status: "active" }, { contactId: "c-r", status: "active" }, { contactId: "c-s", status: "paused" }]);
-    assert.deepEqual([report.added, report.alreadyAdded], [3, ["c-r"]]);
-    assert.deepEqual(await openPauses(database), { "c-p": "Portal reason", "c-r": "Race pause", "c-s": "Imported (Lark)" });
-    assert.equal((await statuses(database))["c-r"], "paused", "already added: its status is kept");
-    const closed = await database.prepare("SELECT resumed_by_user_id FROM player_pause WHERE contact_id = 'c-q'").first<{ resumed_by_user_id: string }>();
-    assert.equal(closed?.resumed_by_user_id, "admin-1");
+    world();
+    await seed(database, [ANN]);
+    assert.equal((await fail(previewImport(configFor(ghl), database, LARK))).status, 409);
+    assert.equal((await fail(seed(database, [BO]))).status, 409);
+    assert.deepEqual(Object.keys(await statuses(database)), [ANN]);
   } finally { await proxy.dispose(); }
 });
 
-test("a failing statement rolls the whole apply back, the seed marker included, and a retry succeeds", async () => {
+test("AC 1 on the server: a Sheet1 column whose values fail its type refuses the preview and the apply (422, the column named); nothing is written", async () => {
   const { proxy, database } = await importWorld();
   try {
-    const state = fakeGhl([person("c1", "Ann", "One", { tags: ACTIVE }), person("c2", "Bo", "Two", { tags: ACTIVE, ps: "Pause" })]);
+    world();
+    const shifted: LarkInput = { ...LARK, sheet1: LARK.sheet1.map(row => ({ ...row, values: { ...row.values, "Payment Status": row.values.Email } })) };
+    const refused = await fail(previewImport(configFor(ghl), database, shifted));
+    assert.equal(refused.status, 422);
+    assert.match(refused.message, /Column "Payment Status" should hold text, not an email address, but 6 values do not/);
+    assert.equal((await fail(seed(database, ALL, shifted))).status, 422);
+    const badId = await fail(previewImport(configFor(ghl), database, { ...LARK, sheet1: [{ ...SHEET1[0], contactId: "17" }] }));
+    assert.match(badId.message, /Column "Contact Id" should hold a GHL contact ID/);
+    assert.equal(await count(database, "player_contacts") + await count(database, "player_seed") + await count(database, "audit_events"), 0);
+  } finally { await proxy.dispose(); }
+});
+
+test("a ticked contact the preview cannot write refuses with 409; an existing player is kept as it is; a paused add keeps an open portal pause", async () => {
+  const { proxy, database } = await importWorld();
+  try {
+    world();
+    await database.prepare("INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at) VALUES (?, 'Old', 'Name', 'old@example.test', 'completed', '{}', 'x', 't', 't')").bind(DEE).run();
+    await portalPause(database, BO, "Injured");
+    assert.equal((await fail(seed(database, [ANN, FLO]))).status, 409, "Flo is on no tab");
+    assert.equal((await fail(seed(database, [DEE]))).status, 409, "Dee is a player already");
+    const preview = await previewImport(configFor(ghl), database, LARK);
+    assert.deepEqual([preview.rows.find(row => row.contactId === DEE)?.currentStatus, preview.counts.existing], ["completed", 1]);
+    const report = await seed(database, [ANN, BO]);
+    assert.deepEqual([report.added, report.skipped], [2, 2], "Cy and Eve were left out");
+    assert.deepEqual(await statuses(database), { [ANN]: "active", [BO]: "paused", [DEE]: "completed" });
+    assert.equal((await database.prepare("SELECT first_name FROM player_contacts WHERE contact_id = ?").bind(DEE).first<string>("first_name")), "Old", "never overwritten");
+    assert.deepEqual(await openPauses(database), { [BO]: "Injured" }, "the portal's own pause and reason stand");
+  } finally { await proxy.dispose(); }
+});
+
+test("a failing statement rolls the whole seed back, the marker included; a retry succeeds", async () => {
+  const { proxy, database } = await importWorld();
+  try {
+    world();
     const broken = new Proxy(database, { get: (target, key) => key === "batch"
       ? (statements: D1PreparedStatement[]) => target.batch([...statements.slice(0, -1), target.prepare("INSERT INTO no_such_table VALUES (1)"), statements.at(-1)!])
       : (Reflect.get(target, key) as (...args: unknown[]) => unknown).bind(target) });
-    const rows: ApplyRequest["newRows"] = [{ contactId: "c1", status: "active" }, { contactId: "c2", status: "paused" }];
-    assert.equal((await fail(applyImport(configFor(state), broken, ADMIN, { seed: true, newRows: rows, refreshIds: [] }))).status, 500);
-    assert.equal(await count(database, "player_seed") + await count(database, "player_contacts") + await count(database, "player_pause") + await count(database, "audit_events"), 0);
-    const retry = await seedNow(database, state, rows);
-    assert.equal(retry.added, 2);
-    assert.equal(await count(database, "player_seed"), 1);
+    assert.equal((await fail(applyImport(configFor(ghl), broken, ADMIN, { lark: LARK, contactIds: [ANN, BO] }))).status, 500);
+    assert.equal(await count(database, "player_seed") + await count(database, "player_contacts") + await count(database, "player_pause") + await count(database, "audit_events") + await count(database, "ghl_fields"), 0);
+    assert.equal((await seed(database, [ANN, BO])).added, 2);
   } finally { await proxy.dispose(); }
 });
 
 test("two seed applies at once: both pass the seed check, one batch wins, the other hits the marker's primary key, gets 409 and writes nothing", async () => {
   const { proxy, database } = await importWorld();
   try {
-    const state = fakeGhl([person("c1", "Ann", "One", { tags: ACTIVE }), person("c2", "Bo", "Two", { tags: ONBOARDING })]);
-    // A latch: no batch runs until both applies have reached it, so both seed-state checks have passed and only the primary key can stop the second.
+    world();
     let arrived = 0, release!: () => void;
     const bothThere = new Promise<void>(resolve => { release = resolve; });
     const latched = new Proxy(database, { get: (target, key) => key === "batch"
       ? async (statements: D1PreparedStatement[]) => { if (++arrived === 2) release(); await bothThere; return target.batch(statements); }
       : (Reflect.get(target, key) as (...args: unknown[]) => unknown).bind(target) });
-    const seedWith = (newRows: ApplyRequest["newRows"]) => applyImport(configFor(state), latched, ADMIN, { seed: true, newRows, refreshIds: [] });
-    const outcomes = await Promise.allSettled([seedWith([{ contactId: "c1", status: "active" }]), seedWith([{ contactId: "c2", status: "onboarding" }])]);
-    // At least 2: the winner then writes `ghl_fields` and the copies in batches of their own (plan 0084).
-    assert.ok(arrived >= 2, "both reached the batch");
+    const outcomes = await Promise.allSettled([applyImport(configFor(ghl), latched, ADMIN, { lark: LARK, contactIds: [ANN] }), applyImport(configFor(ghl), latched, ADMIN, { lark: LARK, contactIds: [BO] })]);
     assert.deepEqual(outcomes.map(outcome => outcome.status).sort(), ["fulfilled", "rejected"]);
     const refused = (outcomes.find(outcome => outcome.status === "rejected") as PromiseRejectedResult).reason as ImportError;
-    assert.deepEqual([refused.status, refused.message], [409, SEED_RACE], "the primary-key path, not the seed-state check");
+    assert.deepEqual([refused.status, refused.message], [409, SEED_RACE]);
     assert.equal(await count(database, "player_seed"), 1);
-    assert.equal(await count(database, "audit_events WHERE action = 'players.seed'"), 1);
     assert.equal(await count(database, "player_contacts"), 1, "the loser's row rolled back");
   } finally { await proxy.dispose(); }
 });
 
-test("an apply whose rows are too large to bind refuses with 413 before the batch and writes nothing", async () => {
+test("a seed whose rows are too large to bind refuses with 413 before the batch and writes nothing", async () => {
   const { proxy, database } = await importWorld();
   try {
-    const long = "x".repeat(20_000);
-    const state = fakeGhl(Array.from({ length: 50 }, (_, index) => person(`c${index}`, long, `N${index}`, { tags: ACTIVE })));
-    const error = await fail(seedNow(database, state, state.contacts.map(contact => ({ contactId: contact.id, status: "active" as const }))));
+    world();
+    const long = "x".repeat(1999), ids = Array.from({ length: 700 }, (_, index) => `aBig${String(index).padStart(16, "0")}`);
+    const sheet1 = ids.map((id, index) => contact(id, "Big", `N${index}`, { "Payment Status": long, "Shoe Size": long }));
+    const lark: LarkInput = { headers: HEADERS, sheet1, rows: sheet1.map(row => ({ tab: "apc" as const, name: `${row.firstName} ${row.lastName}`, status: "active" as const, details: long.slice(0, 1000) })) };
+    const error = await fail(seed(database, ids, lark));
     assert.deepEqual([error.status, /too large/.test(error.message)], [413, true]);
-    assert.ok(50 * 2 * long.length > APPLY_JSON_LIMIT, "each row carries the name twice (columns and list), so 50 rows pass the limit");
+    assert.ok(700 * 3000 > APPLY_JSON_LIMIT, "each row carries a 2,000-character field and a 1,000-character note");
     assert.equal(await count(database, "player_seed") + await count(database, "player_contacts") + await count(database, "audit_events"), 0);
-    assert.equal((await seedNow(database, state, state.contacts.slice(0, 10).map(contact => ({ contactId: contact.id, status: "active" as const })))).added, 10, "fewer rows go through");
   } finally { await proxy.dispose(); }
 });
 
-test("an incomplete GHL read refuses the preview and the apply, even when the raw row count equals the total; no seed marker is written", async () => {
-  const { proxy, database } = await importWorld();
-  try {
-    const contacts = Array.from({ length: 150 }, (_, index) => person(`c${index}`, "Player", `N${index}`, { tags: ACTIVE }));
-    const state = fakeGhl(contacts), config = configFor(state);
-    // Page 2 repeats a contact of page 1 instead of the Lark-matched c149: 150 rows read, 149 distinct.
-    state.pages = (page, rows) => page === 2 ? [...rows.slice(0, -1), contacts[0]] : rows;
-    const lark = seedLark([{ tab: "apc", name: "Player N149", status: "completed" }], [{ contactId: "c149", firstName: "Player", lastName: "N149" }]);
-    assert.equal((await fail(previewImport(config, database, lark))).status, 503);
-    assert.equal((await fail(seedNow(database, state, [{ contactId: "c1", status: "active" }]))).status, 503);
-    state.pages = undefined; state.total = 151;
-    assert.equal((await fail(previewImport(config, database, lark))).status, 503, "fewer distinct ids than the total");
-    // GHL leaving the total out would stop the read after page 1 (100 of 150) and pass the distinct-id check: refused instead.
-    state.total = undefined; state.omitTotal = true;
-    assert.equal((await fail(previewImport(config, database, lark))).status, 503, "no total");
-    assert.equal((await fail(seedNow(database, state, [{ contactId: "c1", status: "active" }]))).status, 503, "no total on apply");
-    assert.equal(await count(database, "player_seed") + await count(database, "player_contacts"), 0);
-  } finally { await proxy.dispose(); }
-});
-
-test("a contact of another type that GHL's filter lets through is not read as a player", async () => {
-  const { proxy, database } = await importWorld();
-  try {
-    const player = person("p1", "Real", "Player", { tags: ACTIVE }), parent = person("x1", "A", "Parent", { tags: ACTIVE, type: "lead" });
-    const state = fakeGhl([player]);
-    state.pages = (_page, rows) => [...rows, parent]; state.total = 2;
-    const preview = await previewImport(configFor(state), database, seedLark([], []));
-    assert.deepEqual(preview.rows.map(row => row.contactId), ["p1"]);
-  } finally { await proxy.dispose(); }
-});
-
-test("more than 100 contacts (the D1 parameter limit) preview and apply in one batch; a selected contact missing from the fresh read refuses the apply", async () => {
-  const { proxy, database } = await importWorld();
-  try {
-    const state = fakeGhl(Array.from({ length: 260 }, (_, index) => person(`c${String(index).padStart(3, "0")}`, "Player", `N${index}`, { tags: index % 2 ? ACTIVE : ONBOARDING })));
-    const config = configFor(state), preview = await previewImport(config, database, seedLark([], []));
-    assert.equal(preview.rows.length, 260);
-    assert.equal(state.calls.filter(call => call.path === "/contacts/search").length, 3, "three pages of 100");
-    assert.deepEqual(state.calls.find(call => call.path === "/contacts/search")?.body?.sort, [{ field: "dateAdded", direction: "asc" }], "a stable sort");
-    const newRows = preview.rows.map(row => ({ contactId: row.contactId, status: row.proposedStatus! }));
-    const gone = state.contacts.pop()!;
-    assert.equal((await fail(seedNow(database, state, newRows))).status, 409);
-    assert.equal(await count(database, "player_seed"), 0);
-    state.contacts.push(gone);
-    assert.equal((await seedNow(database, state, newRows)).added, 260);
-    assert.equal(await count(database, "player_contacts WHERE status = 'active'"), 130);
-    assert.equal((await audits(database, "players.seed"))[0].metadata.added, 260);
-  } finally { await proxy.dispose(); }
-});
-
-test("routes: 401 signed out, 403 for staff and cross-origin, staging allowed (owner decision 3), 400 for an id both new and refreshed, 503 when GHL refuses the token", async () => {
+test("routes: 401 signed out, 403 for staff and cross-origin, 400 for a bad body, staging allowed (owner decision 3); the apply answers the report and the state shows the seed", async () => {
   const { proxy, database, files } = await importWorld();
   try {
-    ghl = fakeGhl([person("c1", "Ann", "One", { tags: ACTIVE })]);
+    world();
     await withBindings(database, files, async () => {
       const admin = await cookieFor(database, "admin-1"), staff = await cookieFor(database, "staff-1");
-      const lark = seedLark([], [{ contactId: "c1", firstName: "Ann", lastName: "One" }]);
-      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", { lark }))).status, 401);
-      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", { lark }, staff))).status, 403);
+      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", { lark: LARK }))).status, 401);
+      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", { lark: LARK }, staff))).status, 403);
       assert.equal((await importState(routeRequest("/api/players/import", undefined, staff, "GET"))).status, 403);
-      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", { lark }, admin, "POST", "https://evil.test"))).status, 403);
-      assert.equal((await applyRoute(routeRequest("/api/players/import/apply", { seed: true, newRows: [{ contactId: "c1", status: "active" }], refreshIds: ["c1"] }, admin))).status, 400);
-      assert.equal((await applyRoute(routeRequest("/api/players/import/apply", { seed: true, newRows: [], refreshIds: [], extra: 1 }, admin))).status, 400);
-      const state = await (await importState(routeRequest("/api/players/import", undefined, admin, "GET"))).json() as { seeded: boolean };
-      assert.deepEqual(state, { seeded: false, seed: null });
-      ghl.failSearch = 401;
-      const denied = await previewRoute(routeRequest("/api/players/import/preview", { lark }, admin));
-      assert.equal(denied.status, 503);
-      assert.doesNotMatch(await denied.text(), /upstream/);
-      ghl.failSearch = undefined;
-      const preview = await previewRoute(routeRequest("/api/players/import/preview", { lark }, admin));
+      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", { lark: LARK }, admin, "POST", "https://evil.test"))).status, 403);
+      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", {}, admin))).status, 400, "Import without Lark is gone: the preview needs the workbook");
+      assert.equal((await applyRoute(routeRequest("/api/players/import/apply", { lark: LARK, contactIds: [ANN, ANN] }, admin))).status, 400);
+      assert.equal((await applyRoute(routeRequest("/api/players/import/apply", { seed: true, newRows: [], refreshIds: [] }, admin))).status, 400, "the old body is refused");
+      const preview = await previewRoute(routeRequest("/api/players/import/preview", { lark: LARK }, admin));
       assert.equal(preview.status, 200);
-      assert.equal(((await preview.json()) as ImportPreview).rows[0].proposedStatus, "active");
-      const applied = await applyRoute(routeRequest("/api/players/import/apply", { seed: true, newRows: [{ contactId: "c1", status: "active" }], refreshIds: [] }, admin));
+      assert.equal(((await preview.json()) as ImportPreview).rows.length, 5);
+      const applied = await applyRoute(routeRequest("/api/players/import/apply", { lark: LARK, contactIds: [ANN, EVE] }, admin));
       assert.equal(applied.status, 200);
+      assert.equal(((await applied.json()) as { added: number }).added, 2);
       const after = await (await importState(routeRequest("/api/players/import", undefined, admin, "GET"))).json() as { seeded: boolean; seed: { appliedBy: string } };
       assert.deepEqual([after.seeded, after.seed.appliedBy], [true, "admin-1 name"]);
-    });
-    ghl.contacts.push(person("c2", "Ben", "Two", { tags: ACTIVE }));
-    await withBindings(database, files, async () => {
-      const admin = await cookieFor(database, "admin-1"), staff = await cookieFor(database, "staff-1");
-      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", {}, staff))).status, 403, "staff are refused on staging too");
-      assert.equal((await previewRoute(routeRequest("/api/players/import/preview", {}, admin, "POST", "https://evil.test"))).status, 403, "cross-origin is refused on staging too");
-      const preview = await previewRoute(routeRequest("/api/players/import/preview", {}, admin));
-      assert.equal(preview.status, 200, "imports run on staging (owner decision 3)");
-      assert.deepEqual(((await preview.json()) as ImportPreview).rows.filter(row => row.action === "new").map(row => row.contactId), ["c2"]);
-      const applied = await applyRoute(routeRequest("/api/players/import/apply", { seed: false, newRows: [{ contactId: "c2", status: "active" }], refreshIds: [] }, admin));
-      assert.equal(applied.status, 200);
-      assert.equal(await count(database, "player_contacts"), 2);
-      assert.deepEqual(Object.keys(await (await importState(routeRequest("/api/players/import", undefined, admin, "GET"))).json() as object), ["seeded", "seed"], "no staging flag in the page state");
     }, { APP_ENV: "staging", BETTER_AUTH_SECRET: TEST_SECRET });
     assert.deepEqual(writes(ghl), []);
   } finally { await proxy.dispose(); }

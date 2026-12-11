@@ -91,7 +91,8 @@ test("a GHL sync run neither removes nor overwrites a portal-only player", async
     const run = await runSync(database, "cron", async () => configFor(state));
     assert.equal(run.status, "done");
     assert.deepEqual(await database.prepare("SELECT * FROM player_contacts WHERE contact_id = 'skipped-1'").first(), before);
-    assert.deepEqual(await playerCounts(database), { onboarding: 1, active: 1, paused: 0, completed: 0 });
+    // Issue #532: the sync adds no player, so the GHL contact c-act is not added.
+    assert.deepEqual(await playerCounts(database), { onboarding: 1, active: 0, paused: 0, completed: 0 });
   } finally { globalThis.fetch = realFetch; await proxy.dispose(); }
 });
 

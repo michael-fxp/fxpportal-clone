@@ -18,7 +18,7 @@ const when = (iso: string) => { const date = new Date(iso); return Number.isNaN(
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What a run did, in one sentence. */
 export const runSummary = (run: SyncRun) => run.status === "done"
-  ? `${plural(run.added, "player")} added and ${plural(run.refreshed, "player")} refreshed from ${plural(run.seen, "player-type contact")} read (${run.skipped} not in a GHL list, current players included). A status is copied only where GHL changed it since the last sync.`
+  ? `${plural(run.refreshed, "player")} got a new name or email from ${plural(run.seen, "player-type contact")} read (${run.skipped} not players in the portal, never added). A status is copied only where GHL changed it since the last sync.`
   : (run.error ? syncErrorText[run.error] : "Nothing was written.");
 
 /** `onRun` is called after Sync now records a run, so the page can reload its Sync history. */
@@ -54,14 +54,14 @@ export function PlayerSyncCard({ seeded, onRun }: { seeded: boolean; onRun?: () 
     <Card>
       <CardHeader title="Last sync" />
       <div className="fxp-stack">
-        <p className="muted">The sync adds the GHL players that the GHL rule puts in a tab and that are not in the portal yet, and refreshes every player's GHL details (names, list columns and the full GHL contact). It copies a player's GHL status only when GHL changed it since the last sync, so a status set in the portal stands until then. Each player it adds gets an invited account; no email is sent.</p>
+        <p className="muted">The sync never adds players: add a new one with Import by email. For players already in the portal it refreshes the name and email from GHL, and copies the GHL status only when GHL changed it since the last sync, so a status set in the portal stands until then. Profile details are not copied from GHL; they change only in the portal.</p>
         {state && <p className="muted">{state.scheduled ? "Every 15 minutes." : "No schedule in this environment."}</p>}
         {loadError && <Alert tone="error">{loadError}</Alert>}
         {!state && !loadError && <p className="muted" role="status">Loading…</p>}
         {state && !run && <p>No sync has run yet.</p>}
         {run && <>
           <p><StatusBadge tone={STATUS_TONES[run.status]}>{syncStatusLabels[run.status]}</StatusBadge> {syncTriggerLabels[run.trigger]}, {when(run.finishedAt)}</p>
-          {run.status !== "skipped" && <StatBand items={[{ label: "Read", value: String(run.seen) }, { label: "Added", value: String(run.added) }, { label: "Refreshed", value: String(run.refreshed) }, { label: "Not in a GHL list (current players included)", value: String(run.skipped) }]} />}
+          {run.status !== "skipped" && <StatBand items={[{ label: "Read", value: String(run.seen) }, { label: "Name or email refreshed", value: String(run.refreshed) }, { label: "Not players (not added)", value: String(run.skipped) }]} />}
         </>}
         {state && <ActionStack notice={<>
           {!seeded && <p className="muted">Available after the seed.</p>}

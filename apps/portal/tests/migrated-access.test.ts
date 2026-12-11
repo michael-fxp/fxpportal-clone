@@ -18,9 +18,8 @@ import { adminPlayerRequests, fitContext, playerOpportunities, playerRequestRout
 import { playerIsLive } from "../src/server/player-stage";
 import { planGhlStatus, runSync } from "../src/server/player-sync";
 import { GHL_CHANGE_REASON, runPlayerWorkflow } from "../src/server/player-workflow";
-import { applyImport } from "../src/server/player-import";
 import { wizardSteps } from "../src/lib/player-wizard";
-import { ACTIVE, COMPLETED, FIELDS, configFor, cookieFor, fakeGhl, ghlFetch, importWorld, ONBOARDING, openPauses, person, routeRequest, statuses, withBindings } from "./player-import-fixtures";
+import { ACTIVE, COMPLETED, FIELDS, configFor, cookieFor, fakeGhl, ghlFetch, importWorld, ONBOARDING, openPauses, person, routeRequest, statuses, withBindings, seedPlayers } from "./player-import-fixtures";
 import { PATCH as editRoute } from "../src/app/api/players/[id]/route";
 import { resetFieldCache } from "../src/server/ghl";
 import type { FakeGhl } from "./player-import-fixtures";
@@ -204,15 +203,16 @@ test("status sync: GHL Active → Paused pauses the portal ('Changed in GHL', au
   const { proxy, database } = await importWorld();
   try {
     ghl = fakeGhl([person("c-a", "Ann", "Act", { tags: ACTIVE }), person("c-nf", "New", "Flow", { tags: ACTIVE }), person("c-o", "Oli", "Onb", { tags: ONBOARDING })]);
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-a", status: "active" }, { contactId: "c-o", status: "onboarding" }], refreshIds: [] });
     await database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,version,submitted_by_user_id,submitted_by_email,flow_version)
       VALUES ('s-nf', 't', 't', 't', 'nf@example.test', 'c-nf', '{}', '[]', 'approved', 1, 'admin-1', 'admin-1@example.test', 2)`).run();
+    // Issue #532: the sync adds nobody, so the flow-2 contact is in D1 as Onboarding already (as #516 leaves it at account creation).
+    await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-a", status: "active" }, { contactId: "c-nf", status: "onboarding" }, { contactId: "c-o", status: "onboarding" }]);
     const sync = () => runSync(database, "cron", async () => configFor(ghl));
     assert.equal((await sync()).status, "done");
-    // #516 QA F1: the flow-2 contact is added as Onboarding (the portal's own status), never with GHL's; GHL's is only recorded as seen.
+    // #516 QA F1: the flow-2 contact keeps Onboarding (the portal's own status), never GHL's; GHL's is only recorded as seen.
     assert.deepEqual(await statuses(database), { "c-a": "active", "c-nf": "onboarding", "c-o": "onboarding" });
     const seen = async () => Object.fromEntries((await database.prepare("SELECT contact_id, ghl_status FROM player_contacts ORDER BY contact_id").all<{ contact_id: string; ghl_status: string | null }>()).results.map(row => [row.contact_id, row.ghl_status]));
-    assert.deepEqual(await seen(), { "c-a": "active", "c-nf": "active", "c-o": "onboarding" }, "the import and the sync record GHL's status on add");
+    assert.deepEqual(await seen(), { "c-a": "active", "c-nf": "active", "c-o": "onboarding" }, "the seed records GHL's status");
     const migratedFlag = await database.prepare("SELECT migrated_live_at FROM player_contacts WHERE contact_id = 'c-nf'").first<string | null>("migrated_live_at");
     assert.equal(migratedFlag, null, "the new rule leaves a flow-2 contact out");
 
@@ -263,7 +263,7 @@ test("status sync, every from/to pair among Onboarding, Active, Paused and Compl
   try {
     const pairs = TABS.flatMap(from => TABS.filter(to => to !== from).map(to => ({ from, to, id: `c-${from}-${to}` })));
     ghl = fakeGhl(pairs.map(({ from, id }) => person(id, "Pat", id, tagsOf(from))));
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: pairs.map(({ from, id }) => ({ contactId: id, status: from })), refreshIds: [] });
+    await seedPlayers(configFor(ghl), database, { id: "admin-1" }, pairs.map(({ from, id }) => ({ contactId: id, status: from })));
     const sync = () => runSync(database, "cron", async () => configFor(ghl));
     await sync();
     for (const { from, id } of pairs) if (from === "paused") await database.prepare("INSERT OR IGNORE INTO player_pause(id, contact_id, reason, started_at, actor_user_id) VALUES (?, ?, 'Imported', 't', 'admin-1')").bind(`pause-${id}`, id).run();
@@ -285,7 +285,7 @@ test("status sync: a contact with no GHL status seen yet (before migration 0105)
   const { proxy, database } = await importWorld();
   try {
     ghl = fakeGhl([person("c-a", "Ann", "Act", { tags: ACTIVE })]);
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-a", status: "paused" }], refreshIds: [] });
+    await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-a", status: "paused" }]);
     // A row from before 0105 is also from before 0106, so it has no `ghl_status_rule` marker (#526 QA fix 2: on a marked row NULL means "in no list", a real state).
     await database.prepare("UPDATE player_contacts SET ghl_status = NULL, ghl_status_rule = NULL").run();
     await runSync(database, "cron", async () => configFor(ghl));
@@ -341,7 +341,7 @@ test("tier (#502 QA fix): staff set Application Playing Level on Player Detail (
   try {
     ghl = { ...fakeGhl([{ ...person("c-l", "Lee", "Level", { tags: ACTIVE }), customFields: [{ id: "pp", value: ["ST"] }] }]),
       fields: [...FIELDS, { id: "pp", name: "Primary Position", fieldKey: "contact.primary_position", dataType: "MULTIPLE_OPTIONS" }, { id: PLAYING_LEVEL_FIELD_ID, name: "What level are you currently playing?", fieldKey: "contact.application_playing_level", dataType: "SINGLE_OPTIONS" }] };
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-l", status: "active" }], refreshIds: [] }, { database, environment: "production", testRecipients: [] });
+    await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-l", status: "active" }], { database, environment: "production", testRecipients: [] });
     const accountId = (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = 'c-l'").first<{ account_id: string }>())!.account_id;
     await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,created_at,updated_at) VALUES ('c-l',?,'Lee Level','own','approved','t','t')").bind(accountId).run();
     await database.prepare("INSERT INTO player_videos(id,ghl_contact_id,player_name,status,created_at,updated_at) VALUES ('v-l','c-l','Lee Level','done','t','t')").run();

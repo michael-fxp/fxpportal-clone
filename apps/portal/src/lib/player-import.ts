@@ -1,11 +1,13 @@
-import { parseCopy, sameCopy, toCopy } from "./ghl-contact";
+import { fromCopy, toCopy } from "./ghl-contact";
 import type { ContactCopy } from "./ghl-contact";
 import { birthDate, customValue, mapPlayer, PLAYER_TABS, playerList } from "./players";
+import { columnType, headerKey, sheetValue, STANDARD_HEADERS } from "./sheet-profile";
+import type { HeaderMap, UnmappedHeader } from "./sheet-profile";
 import type { FieldDefs, GhlContact, GhlField, Player, PlayerTab } from "./players";
 
 /**
- * Pure part of the manual import (plan 0083): name matching of the Lark sheet against Sheet1, the status and action rules (decisions 4 to 6), the list snapshot,
- * and what the browser sends on Confirm. No I/O: src/server/player-import.ts reads GHL and D1 and writes.
+ * Pure part of the seed (plan 0083; issue #532): name matching of the status tabs against Sheet1, the preview, the list snapshot, and what the browser sends on Confirm.
+ * No I/O: src/server/player-import.ts reads D1 and writes.
  */
 export type PlayerStatus = PlayerTab;
 export const PLAYER_STATUSES = PLAYER_TABS;
@@ -36,6 +38,25 @@ export function importContact(contact: GhlContact, defs: FieldDefs, fields: read
 /** The columns an apply writes for one contact: one item of the JSON parameter the batch reads with `json_each`. */
 export const contactRow = (contact: ImportContact) => ({ id: contact.contactId, first: contact.firstName, last: contact.lastName, email: contact.email, list: contact.listJson });
 
+/**
+ * Issue #532 (mapping table): one Sheet1 row as the GHL contact it stands for, then through `importContact`, so `contact_json`, `list_json` and the GHL rule's
+ * `ghl_status` are built exactly as from a GHL read. Standard headers go to their own keys (`email`, `phone`, `dateOfBirth`, `tags`); every other header goes to
+ * `custom["<GHL field key>"]` through `headers` (a header with no field is skipped). Empty cells write nothing. `contactType` is the portal's GHL contact type.
+ * Values are typed by `sheetValue`; the caller has already refused a file with a failing value, and a value that fails here anyway is left out.
+ */
+export function sheetContactCopy(row: SheetContact, headers: HeaderMap, fields: readonly GhlField[], defs: FieldDefs, contactType: string): ImportContact {
+  const copy: ContactCopy = { id: row.contactId, type: contactType, firstName: row.firstName, lastName: row.lastName, custom: {} };
+  for (const [header, raw] of Object.entries(row.values)) {
+    const value = sheetValue(columnType(header), raw);
+    if (value === undefined || value === null) continue;
+    const standard = STANDARD_HEADERS[headerKey(header) as keyof typeof STANDARD_HEADERS];
+    if (standard === "tags") copy.tags = String(value).split(",").map(tag => tag.trim()).filter(Boolean);
+    else if (standard === "email" || standard === "phone" || standard === "dateOfBirth") copy[standard] = value;
+    else if (!standard && headers.fields.has(header)) copy.custom[headers.fields.get(header)!] = value;
+  }
+  return importContact(fromCopy(copy, fields), defs, fields);
+}
+
 /** Accents, case, punctuation and extra spaces removed (decision 6). Apostrophes and dots are dropped; other separators become one space. */
 export const normalizeName = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/['’`.]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 /** The first and the last word of a normalised name: the looser key for a "possible" match. */
@@ -44,17 +65,24 @@ const firstLast = (name: string) => { const words = name.split(" ").filter(Boole
 export const LARK_TABS = ["apc", "onboarding"] as const;
 export type LarkTab = typeof LARK_TABS[number];
 export const larkTabLabels: Record<LarkTab, string> = { apc: "Active, Paused & Completed", onboarding: "Onboarding" };
-/** A Sheet1 row: the only place the sheet has contact ids. */
-export type SheetContact = { contactId: string; firstName: string; lastName: string };
-/** A status-tab row, by name only. `details` carries the Onboarding columns shown in the preview only (payment, CV, video, window). */
-export type LarkRow = { tab: LarkTab; name: string; status: PlayerStatus; details?: string };
-export type LarkInput = { sheet1: SheetContact[]; rows: LarkRow[] };
+/**
+ * A Sheet1 row (issue #532): the contact ID, the names, and every other non-empty cell as text keyed by its header (`values`), checked by `checkColumns` and mapped by
+ * `sheetContactCopy`. Sheet1 is the only place the sheet has contact IDs and the only source of profile data.
+ */
+export type SheetContact = { contactId: string; firstName: string; lastName: string; values: Record<string, string> };
+/**
+ * A status-tab row, by name only. `status` is null for a blank or unknown Status (`statusText` keeps the unknown text); "VSL only" is Onboarding with `vslOnly`
+ * (decision 8). `details` carries the tab's other columns, for the import detail note.
+ */
+export type LarkRow = { tab: LarkTab; name: string; status: PlayerStatus | null; vslOnly?: boolean; statusText?: string; details?: string };
+/** `headers`: Sheet1's non-blank headers, in sheet order. */
+export type LarkInput = { headers: string[]; sheet1: SheetContact[]; rows: LarkRow[] };
 export const MATCH_KINDS = ["exact", "possible", "ambiguous", "none"] as const;
 export type MatchKind = typeof MATCH_KINDS[number];
 export type LarkMatch = { row: LarkRow; match: MatchKind; contactIds: string[] };
 
 /** Joins each status-tab row to Sheet1 by normalised name: one full-name hit is exact, several are ambiguous; with none, one first-and-last-word hit is possible. */
-export function matchLarkRows(input: LarkInput): LarkMatch[] {
+export function matchLarkRows(input: Pick<LarkInput, "sheet1" | "rows">): LarkMatch[] {
   const exact = new Map<string, string[]>(), loose = new Map<string, string[]>();
   const add = (map: Map<string, string[]>, key: string, id: string) => { if (!key) return; const ids = map.get(key) ?? []; if (!ids.includes(id)) ids.push(id); map.set(key, ids); };
   for (const contact of input.sheet1) { const full = normalizeName(`${contact.firstName} ${contact.lastName}`); add(exact, full, contact.contactId); add(loose, firstLast(full), contact.contactId); }
@@ -66,123 +94,84 @@ export function matchLarkRows(input: LarkInput): LarkMatch[] {
   });
 }
 
-export const PREVIEW_ACTIONS = ["new", "refresh", "no_change", "skip"] as const;
-export type PreviewAction = typeof PREVIEW_ACTIONS[number];
-export type PreviewWarning = "not_in_ghl" | "not_in_list" | "both_tabs" | "lark_disagrees";
-export const warningLabels: Record<PreviewWarning, string> = { not_in_ghl: "Not in GHL", not_in_list: "Not in a list", both_tabs: "In both Lark tabs", lark_disagrees: "Lark and GHL disagree" };
-/** A `player_contacts` row as the preview compares it. `contactJson` is the stored copy ('{}' when there is none, plan 0084). */
-export type ExistingPlayer = { contactId: string; firstName: string; lastName: string; email: string; status: PlayerStatus; listJson: string; contactJson: string };
-
+/**
+ * One seed preview row (issue #532): a Sheet1 contact that a status-tab row resolved to. `status` and `vslOnly` come from the tab only (decision 1). `currentStatus` is
+ * set for a contact that is a player already: it is shown, never written. Only an exact match is ticked; a possible match is listed unticked (decision 7).
+ */
 export type PreviewRow = {
-  contactId: string; name: string; email: string;
-  /** The status in D1, or null for a contact that is not a player yet. */
-  currentStatus: PlayerStatus | null;
-  ghlStatus: PlayerStatus | null;
-  /** What a new row is added as unless the admin changes it; an existing player's own status. Null: skipped, not in a list. */
-  proposedStatus: PlayerStatus | null;
-  action: PreviewAction; selected: boolean; warnings: PreviewWarning[];
-  lark?: { name: string; tab: LarkTab; status: PlayerStatus; match: "exact" | "possible"; details?: string };
+  contactId: string; name: string; email: string; status: PlayerStatus; vslOnly: boolean; currentStatus: PlayerStatus | null; selected: boolean; bothTabs: boolean;
+  lark: { name: string; tab: LarkTab; match: "exact" | "possible"; details?: string };
 };
-export type UnappliedReason = "ambiguous" | "none" | "not_in_ghl" | "duplicate";
-export const unappliedLabels: Record<UnappliedReason, string> = { ambiguous: "Same name on several contacts", none: "No match in Sheet1", not_in_ghl: "Sheet1 contact not returned by GHL", duplicate: "Another Lark row matched this contact" };
-export type UnappliedLarkRow = { name: string; tab: LarkTab; status: PlayerStatus; details?: string; reason: UnappliedReason; candidates: { contactId: string; name: string; email: string }[] };
+export type UnappliedReason = "ambiguous" | "none" | "duplicate" | "blank_status" | "unknown_status";
+export const unappliedLabels: Record<UnappliedReason, string> = {
+  ambiguous: "Same name on several Sheet1 contacts", none: "No match in Sheet1", duplicate: "Another row of this tab matched this contact", blank_status: "Status is blank", unknown_status: "Status not recognised",
+};
+export type UnappliedLarkRow = { name: string; tab: LarkTab; status: PlayerStatus | null; statusText?: string; details?: string; reason: UnappliedReason; candidates: { contactId: string; name: string; email: string }[] };
+/** A Sheet1 contact that no status-tab row names: not imported (decision 1, AC 4). */
+export type NotOnTab = { contactId: string; name: string; email: string };
 export type MatchCounts = Record<LarkTab, Record<MatchKind, number>>;
-export type ImportPreview = { seed: boolean; rows: PreviewRow[]; unapplied: UnappliedLarkRow[]; counts: { actions: Record<PreviewAction, number>; matches?: MatchCounts } };
+export type ImportPreview = {
+  rows: PreviewRow[]; unapplied: UnappliedLarkRow[]; notOnTab: NotOnTab[];
+  /** Sheet1 headers with no GHL field: their values are not written. */
+  unmapped: UnmappedHeader[];
+  counts: { new: number; existing: number; matches: MatchCounts };
+};
 
 const zero = <K extends string>(keys: readonly K[]) => Object.fromEntries(keys.map(key => [key, 0])) as Record<K, number>;
-const byName = (a: { name: string; contactId: string }, b: { name: string; contactId: string }) => a.name.localeCompare(b.name) || a.contactId.localeCompare(b.contactId);
+
+/** What the preview needs of each Sheet1 contact: its name and email as the sheet gives them. */
+export type SheetPerson = { contactId: string; name: string; email: string };
 
 /**
- * The preview (decisions 4 to 6, 8): one row per GHL contact and per D1 player GHL did not return, the Lark rows that did not resolve, and the counts.
- * - An existing player keeps its status; it is a refresh when its name, email, list columns or GHL copy changed (the copy ignoring `dateUpdated`, `lastActivity`
- *   and `followers`, plan 0084 decision 8; a player with no copy yet is a refresh), else no change.
- * - A new contact is proposed with its Lark status (seed), else the GHL rule's; with neither it is skipped (not in a list) until the admin picks a status.
- * - Only exact Lark matches are pre-selected; a possible match is proposed but not selected. Active, Paused & Completed wins over Onboarding.
+ * The seed preview (issue #532), pure. One row per Sheet1 contact a status-tab row resolved to; the Active, Paused & Completed tab wins over Onboarding (decision 8); two rows
+ * of one tab on one contact list the loser as a duplicate. Rows with a blank or unknown status, and names that match no contact or several, are listed with the reason.
+ * Sheet1 contacts on no tab are listed as not imported. Nothing reads GHL.
  */
-export function buildPreview(contacts: readonly ImportContact[], existing: readonly ExistingPlayer[], lark?: LarkInput): ImportPreview {
-  const inGhl = new Map(contacts.map(contact => [contact.contactId, contact])), stored = new Map(existing.map(player => [player.contactId, player]));
-  const sheetNames = new Map((lark?.sheet1 ?? []).map(row => [row.contactId, `${row.firstName} ${row.lastName}`.trim()]));
+export function buildPreview(input: LarkInput, people: ReadonlyMap<string, SheetPerson>, existing: ReadonlyMap<string, PlayerStatus>, unmapped: UnmappedHeader[] = []): ImportPreview {
   const chosen = new Map<string, LarkMatch & { tabs: Set<LarkTab> }>(), unapplied: UnappliedLarkRow[] = [];
-  const matches = lark ? matchLarkRows(lark) : [];
+  const candidates = (ids: string[]) => ids.map(id => people.get(id) ?? { contactId: id, name: "", email: "" });
+  const rowOf = (row: LarkRow) => ({ name: row.name, tab: row.tab, status: row.status, ...(row.statusText ? { statusText: row.statusText } : {}), ...(row.details ? { details: row.details } : {}) });
+  const matches = matchLarkRows(input), counts = { new: 0, existing: 0, matches: { apc: zero(MATCH_KINDS), onboarding: zero(MATCH_KINDS) } };
   for (const found of matches) {
     const { row } = found;
-    if (found.match === "exact" || found.match === "possible") {
-      const id = found.contactIds[0];
-      if (!inGhl.has(id)) { unapplied.push({ ...rowOf(row), reason: "not_in_ghl", candidates: candidatesOf(found.contactIds, inGhl, sheetNames) }); continue; }
-      const current = chosen.get(id), tabs = new Set([...(current?.tabs ?? []), row.tab]);
-      const better = !current || (current.row.tab !== "apc" && row.tab === "apc") || (current.row.tab === row.tab && current.match === "possible" && found.match === "exact");
-      // Two rows of the same tab on one contact: the loser is listed, never dropped silently. Across tabs the winner carries the "both tabs" flag instead.
-      const loser = current && current.row.tab === row.tab ? (better ? current : found) : undefined;
-      if (loser) unapplied.push({ ...rowOf(loser.row), reason: "duplicate", candidates: candidatesOf([id], inGhl, sheetNames) });
-      chosen.set(id, { ...(better ? found : current!), tabs });
-    } else unapplied.push({ ...rowOf(row), reason: found.match, candidates: candidatesOf(found.contactIds, inGhl, sheetNames) });
+    counts.matches[row.tab][found.match]++;
+    if (!row.status) { unapplied.push({ ...rowOf(row), reason: row.statusText ? "unknown_status" : "blank_status", candidates: candidates(found.contactIds) }); continue; }
+    if (found.match !== "exact" && found.match !== "possible") { unapplied.push({ ...rowOf(row), reason: found.match, candidates: candidates(found.contactIds) }); continue; }
+    const id = found.contactIds[0], current = chosen.get(id), tabs = new Set([...(current?.tabs ?? []), row.tab]);
+    const better = !current || (current.row.tab !== "apc" && row.tab === "apc") || (current.row.tab === row.tab && current.match === "possible" && found.match === "exact");
+    // Two rows of the same tab on one contact: the loser is listed, never dropped silently. Across tabs the winner carries the "both tabs" flag instead.
+    const loser = current && current.row.tab === row.tab ? (better ? current : found) : undefined;
+    if (loser) unapplied.push({ ...rowOf(loser.row), reason: "duplicate", candidates: candidates([id]) });
+    chosen.set(id, { ...(better ? found : current!), tabs });
   }
-  const rows: PreviewRow[] = contacts.map(contact => {
-    const player = stored.get(contact.contactId), found = chosen.get(contact.contactId);
-    const larkPart = found && { name: found.row.name, tab: found.row.tab, status: found.row.status, match: found.match as "exact" | "possible", ...(found.row.details ? { details: found.row.details } : {}) };
-    const warnings: PreviewWarning[] = [];
-    if (!contact.ghlStatus) warnings.push("not_in_list");
-    if (found && found.tabs.size > 1) warnings.push("both_tabs");
-    if (larkPart && larkPart.status !== contact.ghlStatus) warnings.push("lark_disagrees");
-    const base = { contactId: contact.contactId, name: contact.name, email: contact.email, ghlStatus: contact.ghlStatus, warnings, ...(larkPart ? { lark: larkPart } : {}) };
-    if (player) {
-      const changed = player.firstName !== contact.firstName || player.lastName !== contact.lastName || player.email !== contact.email || player.listJson !== contact.listJson
-        || !sameCopy(parseCopy(player.contactJson), contact.copy);
-      return { ...base, currentStatus: player.status, proposedStatus: player.status, action: changed ? "refresh" : "no_change", selected: changed };
-    }
-    const action: PreviewAction = contact.ghlStatus || larkPart?.match === "exact" ? "new" : "skip";
-    return { ...base, currentStatus: null, proposedStatus: larkPart?.status ?? contact.ghlStatus, action, selected: action === "new" && larkPart?.match !== "possible" };
+  const rows: PreviewRow[] = [...chosen.entries()].map(([id, found]) => {
+    const person = people.get(id) ?? { contactId: id, name: found.row.name, email: "" }, currentStatus = existing.get(id) ?? null;
+    if (currentStatus) counts.existing++; else counts.new++;
+    return {
+      contactId: id, name: person.name || found.row.name, email: person.email, status: found.row.status!, vslOnly: !!found.row.vslOnly, currentStatus,
+      selected: !currentStatus && found.match === "exact", bothTabs: found.tabs.size > 1,
+      lark: { name: found.row.name, tab: found.row.tab, match: found.match as "exact" | "possible", ...(found.row.details ? { details: found.row.details } : {}) },
+    };
   });
-  for (const player of existing) if (!inGhl.has(player.contactId)) {
-    const name = `${player.firstName} ${player.lastName}`.trim() || "Unnamed player";
-    rows.push({ contactId: player.contactId, name, email: player.email, currentStatus: player.status, ghlStatus: null, proposedStatus: player.status, action: "no_change", selected: false, warnings: ["not_in_ghl"] });
-  }
-  rows.sort(byName);
-  const actions = zero(PREVIEW_ACTIONS);
-  for (const row of rows) actions[row.action]++;
-  const counts: ImportPreview["counts"] = { actions };
-  if (lark) {
-    counts.matches = { apc: zero(MATCH_KINDS), onboarding: zero(MATCH_KINDS) };
-    for (const found of matches) counts.matches[found.row.tab][found.match]++;
-  }
-  return { seed: !!lark, rows, unapplied: unapplied.sort((a, b) => a.name.localeCompare(b.name)), counts };
+  const notOnTab = [...people.values()].filter(person => !chosen.has(person.contactId)).map(person => ({ contactId: person.contactId, name: person.name, email: person.email }));
+  const byName = (a: { name: string; contactId?: string }, b: { name: string; contactId?: string }) => a.name.localeCompare(b.name) || (a.contactId ?? "").localeCompare(b.contactId ?? "");
+  return { rows: rows.sort(byName), unapplied: unapplied.sort(byName), notOnTab: notOnTab.sort(byName), unmapped, counts };
 }
 
-const rowOf = (row: LarkRow) => ({ name: row.name, tab: row.tab, status: row.status, ...(row.details ? { details: row.details } : {}) });
-const candidatesOf = (ids: string[], inGhl: Map<string, ImportContact>, sheetNames: Map<string, string>) =>
-  ids.map(id => ({ contactId: id, name: inGhl.get(id)?.name ?? sheetNames.get(id) ?? "", email: inGhl.get(id)?.email ?? "" }));
+/** A row the seed can write: a contact that is not a player yet. A player already in D1 keeps its row as it is. */
+export const isWritable = (row: PreviewRow) => row.currentStatus === null;
+/** The admin's ticks in the browser, keyed by contact ID; a row with none keeps the preview's default. */
+export const isSelected = (row: PreviewRow, choices: ReadonlyMap<string, boolean>) => isWritable(row) && (choices.get(row.contactId) ?? row.selected);
+/** The contact IDs Confirm sends: the ticked rows that can be written. Statuses are not sent: the server reads them from the tabs again. */
+export const selectedIds = (preview: ImportPreview, choices: ReadonlyMap<string, boolean>) => preview.rows.filter(row => isSelected(row, choices)).map(row => row.contactId);
 
-/** What the admin decided in the browser for one row: included or not, and the status of a new row. */
-export type RowChoice = { selected: boolean; status: PlayerStatus | null };
-export type ApplyRequest = { seed: boolean; newRows: { contactId: string; status: PlayerStatus }[]; refreshIds: string[] };
-
-/** The row's choice: the admin's when made, else the preview's default. A new or skipped row is only included with a status. */
-export const choiceOf = (row: PreviewRow, choices: ReadonlyMap<string, RowChoice>): RowChoice => choices.get(row.contactId) ?? { selected: row.selected, status: row.currentStatus ? null : row.proposedStatus };
-/** Rows that can be written: a contact that is not a player yet, or a player whose name, email or list columns changed. */
-export const isWritable = (row: PreviewRow) => (row.currentStatus === null && !row.warnings.includes("not_in_ghl")) || row.action === "refresh";
-
-/** The body of Confirm: new rows with their status, refresh ids. An excluded row, a row with no status and an unchanged player send nothing. */
-export function applyRequest(preview: ImportPreview, choices: ReadonlyMap<string, RowChoice>): ApplyRequest {
-  const request: ApplyRequest = { seed: preview.seed, newRows: [], refreshIds: [] };
-  for (const row of preview.rows) {
-    const choice = choiceOf(row, choices);
-    if (!choice.selected || !isWritable(row)) continue;
-    if (row.currentStatus === null) { if (choice.status) request.newRows.push({ contactId: row.contactId, status: choice.status }); }
-    else request.refreshIds.push(row.contactId);
-  }
-  return request;
-}
-
-/** The numbers in the confirm dialog (decision 8 and Risks): included and excluded rows, excluded new rows the nightly sync will add anyway, Lark rows not applied. */
-export function confirmSummary(preview: ImportPreview, choices: ReadonlyMap<string, RowChoice>) {
-  const request = applyRequest(preview, choices), included = new Set([...request.newRows.map(row => row.contactId), ...request.refreshIds]);
-  const writable = preview.rows.filter(isWritable), excluded = writable.filter(row => !included.has(row.contactId));
-  return { added: request.newRows.length, refreshed: request.refreshIds.length, excluded: excluded.length, syncWillAdd: excluded.filter(syncWillAdd).length, unapplied: preview.unapplied.length };
+/** The numbers in the confirm dialog: added, left out, and the rows that will not be imported. */
+export function confirmSummary(preview: ImportPreview, choices: ReadonlyMap<string, boolean>) {
+  const added = selectedIds(preview, choices).length, writable = preview.rows.filter(isWritable).length;
+  return { added, excluded: writable - added, unapplied: preview.unapplied.length, notOnTab: preview.notOnTab.length };
 }
 
 /** Import by email (decision 14): what the admin reads when no player-type contact has the email. */
 export const EMAIL_OTHER_TYPE = "No player-type contact was found for this email. Another GHL contact uses it, often a parent. If that contact is the player, change its type in GHL, then try again.";
 export const EMAIL_NO_CONTACT = "No GHL contact has this email.";
 
-/** An excluded new contact that the GHL rule puts in a tab: the nightly sync adds it anyway (decision 8). */
-export const syncWillAdd = (row: PreviewRow) => row.currentStatus === null && row.ghlStatus !== null && !row.warnings.includes("not_in_ghl");

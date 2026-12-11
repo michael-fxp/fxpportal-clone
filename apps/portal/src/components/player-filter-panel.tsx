@@ -20,7 +20,7 @@ const REGIONS = [{ value: "all", label: "All" }, { value: "EU", label: "EU" }, {
  * row: passport and preferred countries, partners, Transfermarkt link and club. Every change goes straight to the URL through `onChange`.
  * PR B adds Level to the first row and "Include secondary" after the position chips (positions match the main position only without it). `folded` hides the panel at
  * 700px and under, where the page's Filters button opens it.
- * Issue #356: More filters adds Issues (any issue, critical) and Manager (None, Me, then each active admin or staff account; `managers` from the page).
+ * Issue #356: More filters adds Issues (any issue, critical) and Manager (None, Me, then each active admin or staff account; `managers` from the page). Issue #532 adds VSL only.
  */
 export function PlayerFilterPanel({ id: panelId, folded = false, managers = null, query, search, searchRef, onSearch, onChange, onClear }: {
   id?: string; folded?: boolean; managers?: readonly PlayerManager[] | null; query: PlayerQuery; search: string; searchRef?: Ref<HTMLInputElement>; onSearch: (value: string) => void;
@@ -87,6 +87,9 @@ export function PlayerFilterPanel({ id: panelId, folded = false, managers = null
         </div>
         <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">Issues</span>
           <SegmentedControl label="Issues" options={[{ value: "any", label: "Any issue" }, { value: "critical", label: "Critical" }]} value={query.issues} onChange={issues => onChange({ issues: issues as IssuesFilter })} />
+        </div>
+        <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">VSL only</span>
+          <SegmentedControl label="VSL only" options={[{ value: "1", label: "VSL only" }]} value={query.vsl} onChange={vsl => onChange({ vsl: vsl === "1" ? "1" : "" })} />
         </div>
         <div className="players-filters__field"><span className="players-filters__label" id={`${id}-manager`}>Manager</span>
           <Dropdown aria-labelledby={`${id}-manager`} size="sm" options={managerChoices} value={query.manager} onChange={manager => onChange({ manager })} />

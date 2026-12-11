@@ -23,11 +23,10 @@ import { readSelfService } from "../src/server/live-self-service";
 import { MIGRATED_LOCKS } from "../src/lib/migrated-access";
 import { playerIsLive } from "../src/server/player-stage";
 import { doneVideoLink, listAdminVideos, listEditingVideos, submitPlayerVideo, videoSummary } from "../src/server/videos";
-import { applyImport } from "../src/server/player-import";
 import { runSync } from "../src/server/player-sync";
 import { GHL_CHANGE_REASON } from "../src/server/player-workflow";
 import type { FakeContact } from "./player-import-fixtures";
-import { ACTIVE, ONBOARDING, ORIGIN, STUB, configFor, cookieFor, count, fakeGhl, ghlFetch, importWorld, person, routeRequest, withBindings } from "./player-import-fixtures";
+import { ACTIVE, ONBOARDING, ORIGIN, STUB, configFor, cookieFor, count, fakeGhl, ghlFetch, importWorld, person, routeRequest, withBindings, seedPlayers } from "./player-import-fixtures";
 import type { FakeGhl } from "./player-import-fixtures";
 
 /*
@@ -72,7 +71,7 @@ async function world(contacts: FakeContact[] = [person("c-ann", "Ann", "One", { 
   const made = await importWorld();
   const { database, files } = made;
   ghl = fakeGhl(contacts);
-  await applyImport(configFor(ghl), database, ADMIN, { seed: true, newRows: contacts.map(contact => ({ contactId: contact.id, status: contact.tags === ONBOARDING ? "onboarding" as const : "active" as const })), refreshIds: [] }, { database, environment: "production", testRecipients: [] });
+  await seedPlayers(configFor(ghl), database, ADMIN, contacts.map(contact => ({ contactId: contact.id, status: contact.tags === ONBOARDING ? "onboarding" as const : "active" as const })), { database, environment: "production", testRecipients: [] });
   await database.prepare("UPDATE account SET status = 'active', password_reset_required = 0, emailVerified = 1 WHERE role = 'player'").run();
   await database.prepare("UPDATE player_contacts SET migrated_live_at = NULL WHERE status = 'onboarding'").run();
   for (const contact of contacts) {

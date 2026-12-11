@@ -12,8 +12,10 @@ import { assignMissingNumbers } from "./player-numbers";
 /**
  * Import by email (plan 0083, decision 14): one player-type GHL contact by its exact email, whatever its tags, added with the status the admin chooses, or only
  * refreshed when it is a player already. Player type only, so a parent's or a lead's contact sharing the email is never picked. Anytime after the seed.
+ * Issue #532 (decision 3): after the one seed this is the only way a player is added; the admin always picks the status (no GHL-rule default).
  */
-export type EmailMatch = { contactId: string; name: string; email: string; tags: string[]; ghlStatus: PlayerStatus | null; currentStatus: PlayerStatus | null };
+/** Issue #532: no GHL-rule status is proposed; the admin picks the status of a new player. */
+export type EmailMatch = { contactId: string; name: string; email: string; tags: string[]; currentStatus: PlayerStatus | null };
 export type EmailPreview = { matches: EmailMatch[]; outcome?: "other_type" | "none" };
 
 async function afterSeed(database: D1Database) {
@@ -41,7 +43,7 @@ export async function previewEmailImport(config: GhlConfig, database: D1Database
     const found = await database.prepare("SELECT status FROM player_contacts WHERE contact_id = ?").bind(row.contactId).first<{ status: PlayerStatus }>();
     if (found) stored.set(row.contactId, found.status);
   }
-  return { matches: rows.map(row => ({ contactId: row.contactId, name: row.name, email: row.email, tags: row.tags, ghlStatus: row.ghlStatus, currentStatus: stored.get(row.contactId) ?? null })), ...(outcome ? { outcome } : {}) };
+  return { matches: rows.map(row => ({ contactId: row.contactId, name: row.name, email: row.email, tags: row.tags, currentStatus: stored.get(row.contactId) ?? null })), ...(outcome ? { outcome } : {}) };
 }
 
 export type EmailApplyResult = { contactId: string; name: string; outcome: "added" | "refreshed" | "already_added"; status: PlayerStatus; message: string } & Partial<AccountReport>;

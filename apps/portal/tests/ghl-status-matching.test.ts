@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyRequest, buildPreview, importContact } from "../src/lib/player-import";
-import type { PlayerStatus } from "../src/lib/player-import";
-import { matchFieldDefs, playerList } from "../src/lib/players";
+import { playerList } from "../src/lib/players";
 import type { PlayerTab } from "../src/lib/players";
-import { applyImport } from "../src/server/player-import";
 import type { AccountDeps } from "../src/server/player-accounts";
 import { planGhlStatus, runSync } from "../src/server/player-sync";
-import { configFor, count, fakeGhl, FIELDS, ghlFetch, importWorld, person, statuses } from "./player-import-fixtures";
+import { configFor, count, fakeGhl, ghlFetch, importWorld, person, statuses, seedPlayers } from "./player-import-fixtures";
 import type { FakeGhl } from "./player-import-fixtures";
 
 /*
- * Issue #526 (epic #500): ONE case-insensitive GHL status rule for the seed and the sync, pinned row by row; the sync creates an invited account with no email for each
- * player it adds (the seed's code path, #486); an existing player's status never moves only because the matching got looser (decision 5). Every contact is made up.
+ * Issue #526 (epic #500): ONE case-insensitive GHL status rule for the seed's baseline and the sync, pinned row by row; an existing player's status never moves only
+ * because the matching got looser (decision 5). Issue #532: the sync never adds a player. Every contact is made up.
  */
-const defs = matchFieldDefs(FIELDS);
 
 /** The PRD table, one row each, in the order the checks run. `ps` is the Program Status. */
 const TABLE: { row: string; tags: string[]; ps: string; status: PlayerTab | null }[] = [
@@ -63,30 +59,6 @@ const ROW_CONTACTS = [
   person("c-cap4", "Cal", "Mixed", { tags: ["Program_Completed"] }),
   person("c-cap5", "Pru", "Upper", { tags: ["PRO_PATHWAY"] }),
 ];
-const EXPECTED: Record<string, PlayerTab | null> = {
-  "c-row1": "completed", "c-row2": "paused", "c-row3": null, "c-row4": "active", "c-row5": "onboarding", "c-row6": null,
-  "c-ovl": "active", "c-cap1": "paused", "c-cap2": "paused", "c-cap3": "paused", "c-cap4": "completed", "c-cap5": "onboarding",
-};
-
-test("seed preview (criteria 1 to 5): a contact with no Lark row gets the table's status and is ticked; a skipped one is unticked with 'not in list' and an admin may still pick a status", () => {
-  const contacts = ROW_CONTACTS.map(contact => importContact(contact, defs));
-  const preview = buildPreview(contacts, [], { sheet1: [], rows: [] }), row = (id: string) => preview.rows.find(entry => entry.contactId === id)!;
-  assert.equal(preview.seed, true);
-  for (const [id, status] of Object.entries(EXPECTED)) {
-    const entry = row(id);
-    assert.equal(entry.ghlStatus, status, `${id}: GHL rule`);
-    assert.equal(entry.proposedStatus, status, `${id}: proposed`);
-    assert.equal(entry.selected, status !== null, `${id}: ticked only with a status`);
-    assert.equal(entry.warnings.includes("not_in_list"), status === null, `${id}: 'not in list' only when skipped`);
-    assert.equal(entry.action, status === null ? "skip" : "new", id);
-  }
-  // Criterion 5: an admin picks Onboarding for the Extended contact; the rest of the request is the ticked rows.
-  const request = applyRequest(preview, new Map([["c-row6", { selected: true, status: "onboarding" as PlayerStatus }]]));
-  assert.deepEqual(Object.fromEntries(request.newRows.map(entry => [entry.contactId, entry.status])), {
-    "c-row1": "completed", "c-row2": "paused", "c-row4": "active", "c-row5": "onboarding", "c-row6": "onboarding",
-    "c-ovl": "active", "c-cap1": "paused", "c-cap2": "paused", "c-cap3": "paused", "c-cap4": "completed", "c-cap5": "onboarding",
-  });
-});
 
 let ghl: FakeGhl = fakeGhl();
 const realFetch = globalThis.fetch;
@@ -95,66 +67,18 @@ test.after(() => { globalThis.fetch = realFetch; });
 
 /** Account settings as production has them, and no mailer at all: the type has no place for one (issue #486). */
 const accountDeps = (database: D1Database): AccountDeps => ({ database, environment: "production", testRecipients: ["delivered@resend.dev"] });
-const sync = (database: D1Database, accounts?: AccountDeps) => runSync(database, "cron", async () => configFor(ghl), accounts);
-const accountOf = (database: D1Database, contactId: string) => database.prepare(`SELECT a.id, a.email, a.role, a.status, a.password_hash, a.must_change_password, p.created_by
-  FROM player_account_contacts p JOIN account a ON a.id = p.account_id WHERE p.contact_id = ?`).bind(contactId).first<Record<string, unknown>>();
+const sync = (database: D1Database) => runSync(database, "cron", async () => configFor(ghl));
 
-test("sync (criteria 1, 3, 4, 6): adds every listed contact with the same rule as the seed, case variants included; each added player gets an invited account and no email; a second run creates nothing", async () => {
+test("issue #532 (AC 8): the sync never adds a contact, whatever the GHL rule says, and makes no account; the seed's players are refreshed", async () => {
   const { proxy, database } = await importWorld();
   try {
-    // The seed adds nobody: every contact is unticked, so the sync adds all the listed ones (decision 4: "including players an admin unticked at seed").
     ghl = fakeGhl(ROW_CONTACTS);
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [], refreshIds: [] }, accountDeps(database));
-    const run = await sync(database, accountDeps(database));
-    assert.equal(run.status, "done");
-    const listed = Object.fromEntries(Object.entries(EXPECTED).filter(([, status]) => status !== null));
-    assert.deepEqual(await statuses(database), Object.fromEntries(Object.entries(listed).sort(([a], [b]) => a.localeCompare(b))), "the sync adds with the seed's rule");
-    assert.equal(run.added, Object.keys(listed).length);
-    for (const id of Object.keys(listed)) {
-      const account = await accountOf(database, id);
-      assert.deepEqual([account?.email, account?.role, account?.status, account?.password_hash, account?.must_change_password, account?.created_by],
-        [`${id}@example.test`, "player", "invited", null, 0, "sync"], `${id}: a password-less invited account`);
-    }
-    assert.equal(await count(database, "invitations"), 0, "no invitation, so no email");
-    assert.equal(await count(database, "account WHERE role = 'player'"), Object.keys(listed).length);
-    // Idempotent: a rerun adds nobody and creates no second account.
-    const again = await sync(database, accountDeps(database));
-    assert.deepEqual([again.status, again.added], ["done", 0]);
-    assert.equal(await count(database, "account WHERE role = 'player'"), Object.keys(listed).length);
-    assert.equal(await count(database, "player_account_contacts"), Object.keys(listed).length);
-  } finally { await proxy.dispose(); }
-});
-
-test("sync accounts follow the seed's email rule: no, invalid or shared email gets none; an email that already has an account is never duplicated", async () => {
-  const { proxy, database } = await importWorld();
-  try {
-    ghl = fakeGhl([]);
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [], refreshIds: [] });
-    await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('p-old','Old Login','taken@example.test','player','active',1)").run();
-    const onb = ["pro_pathway"];
-    ghl.contacts = [
-      person("c-ok", "Okay", "Email", { tags: onb }), person("c-none", "No", "Email", { tags: onb, email: "" }), person("c-bad", "Bad", "Email", { tags: onb, email: "not-an-email" }),
-      person("c-sh1", "Shared", "One", { tags: onb, email: "shared@example.test" }), person("c-sh2", "Shared", "Two", { tags: onb, email: "shared@example.test" }),
-      person("c-taken", "Taken", "Email", { tags: onb, email: "TAKEN@example.test" }),
-    ];
-    assert.equal((await sync(database, accountDeps(database))).added, 6);
-    assert.ok(await accountOf(database, "c-ok"));
-    for (const id of ["c-none", "c-bad", "c-sh1", "c-sh2", "c-taken"]) assert.equal(await accountOf(database, id), null, id);
-    assert.equal(await count(database, "account WHERE lower(email) = 'taken@example.test'"), 1, "the existing account is not duplicated");
-    const old = await database.prepare("SELECT status, role FROM account WHERE id = 'p-old'").first<Record<string, unknown>>();
-    assert.deepEqual([old?.status, old?.role], ["active", "player"], "and not changed");
+    await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-row4", status: "active" }], accountDeps(database));
+    const run = await sync(database);
+    assert.deepEqual([run.status, run.added, run.seen, run.skipped], ["done", 0, ROW_CONTACTS.length, ROW_CONTACTS.length - 1]);
+    assert.deepEqual(await statuses(database), { "c-row4": "active" }, "every listed contact GHL returned stays out");
+    assert.equal(await count(database, "account WHERE role = 'player'"), 1, "only the seeded player has an account");
     assert.equal(await count(database, "invitations"), 0);
-  } finally { await proxy.dispose(); }
-});
-
-test("sync without account settings adds players and makes no account (Create accounts finishes it)", async () => {
-  const { proxy, database } = await importWorld();
-  try {
-    ghl = fakeGhl([]);
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [], refreshIds: [] });
-    ghl.contacts = [person("c-ok", "Okay", "Email", { tags: ["pro_pathway"] })];
-    assert.equal((await sync(database)).added, 1);
-    assert.equal(await count(database, "player_account_contacts"), 0);
   } finally { await proxy.dispose(); }
 });
 
@@ -171,16 +95,14 @@ test("planGhlStatus (decision 5): an unmarked row (before migration 0106) is rec
   assert.equal(planGhlStatus(row("active", null, false), null)?.change, false, "unmarked, no list: recorded so it gets the marker");
 });
 
-test("migration 0106: every row added by the seed, the sync or import by email is marked", async () => {
+test("migration 0106: every row added by the seed or another path is marked", async () => {
   const { proxy, database } = await importWorld();
   try {
     ghl = fakeGhl([person("c-seed", "Sid", "Seed", { tags: ["pro_pathway"] })]);
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-seed", status: "onboarding" }], refreshIds: [] });
-    ghl.contacts.push(person("c-sync", "Syd", "Sync", { tags: ["pro_pathway"] }));
-    await sync(database);
+    await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-seed", status: "onboarding" }]);
     await database.prepare("INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at) VALUES ('c-other','O','P','o@example.test','onboarding','{}','x','t','t')").run();
     const rules = (await database.prepare("SELECT contact_id, ghl_status_rule FROM player_contacts ORDER BY contact_id").all<{ contact_id: string; ghl_status_rule: number | null }>()).results;
-    assert.deepEqual(rules, [{ contact_id: "c-other", ghl_status_rule: 1 }, { contact_id: "c-seed", ghl_status_rule: 1 }, { contact_id: "c-sync", ghl_status_rule: 1 }]);
+    assert.deepEqual(rules, [{ contact_id: "c-other", ghl_status_rule: 1 }, { contact_id: "c-seed", ghl_status_rule: 1 }]);
   } finally { await proxy.dispose(); }
 });
 
@@ -189,7 +111,7 @@ test("sync (criterion 7): a row from before this release whose value changes onl
   try {
     ghl = fakeGhl([person("c-ex", "Exi", "Sting", { tags: ["pro_pathway", "shortlist_completed"], ps: "Paused" }), person("c-cap", "Cap", "Sting", { tags: ["PRO_PATHWAY"] }),
       person("c-pau", "Pau", "Exact", { tags: ["pro_pathway", "shortlist_completed"] })]);
-    await applyImport(configFor(ghl), database, { id: "admin-1" }, { seed: true, newRows: [{ contactId: "c-ex", status: "active" }, { contactId: "c-cap", status: "onboarding" }, { contactId: "c-pau", status: "active" }], refreshIds: [] });
+    await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-ex", status: "active" }, { contactId: "c-cap", status: "onboarding" }, { contactId: "c-pau", status: "active" }]);
     // As the code before #526 left them: Exi Active ("Paused" was not "Pause"), Cap not in a list ("PRO_PATHWAY" was not "pro_pathway"); no marker.
     await database.prepare("UPDATE player_contacts SET ghl_status = CASE contact_id WHEN 'c-cap' THEN NULL ELSE 'active' END, ghl_status_rule = NULL").run();
     const seen = async () => Object.fromEntries((await database.prepare("SELECT contact_id, ghl_status, ghl_status_rule FROM player_contacts ORDER BY contact_id").all<{ contact_id: string; ghl_status: string | null; ghl_status_rule: number | null }>()).results.map(row => [row.contact_id, `${row.ghl_status}/${row.ghl_status_rule}`]));

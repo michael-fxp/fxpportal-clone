@@ -139,6 +139,8 @@ export type Player = {
   manager?: PlayerManager | null;
   /** Issue #501: the balance from GHL's three fields (`lib/ghl-balance.ts`), kept in the snapshot. Unset on a registration and on a snapshot written before #501. */
   balance?: GhlBalance;
+  /** Issue #532: the "VSL only" mark (`player_contacts.vsl_only`), an Onboarding player imported from a "VSL only" row. Unset on a registration. */
+  vslOnly?: boolean;
 };
 /** Issue #356: a manager as the list shows it. */
 export type PlayerManager = { id: string; name: string };
