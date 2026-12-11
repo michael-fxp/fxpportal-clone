@@ -5,14 +5,14 @@ import { ActionStack, Alert, BackHeader, BankAccountTabs, Button, ChoiceGroup, D
 import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
 import { CurrencyChoice, SENT_TICK_MISSING, SentTick, sendProof } from "./payment-forms";
-import { PAY_HREF } from "./unpaid-home";
+import { usePaymentTarget } from "./payment-target";
+import { DUE_HELP, PARENT_DUE_HELP } from "@/lib/payment-target";
 import { TroublePanel } from "./payment-help";
 import { PAYMENT_WIZARD_STEPS } from "@/lib/journey-tracker";
 import type { PaymentWizardKey } from "@/lib/journey-tracker";
 import { useJourneyLive } from "./journey-live";
 
 type StepKey = PaymentWizardKey;
-const HOME = "/player/home";
 /** Screen 02: the eyebrow beside the back tile, the rate line under the price and the send button (was "Send proof"). */
 export const SECURE_EYEBROW = "Secure your spot";
 export const RATE_LOCKED = "Rate locked on your offer";
@@ -79,6 +79,8 @@ export function PaidActions({ busy, ready, onBack, onSend }: { busy: boolean; re
 
 export function PaymentWizard(props: PaymentWizardProps) {
   const { accounts, canUpload } = props;
+  // Issue #502 (PR B): the player's routes, or the parent's on /parent.
+  const target = usePaymentTarget();
   const [index, setIndex] = useState(0);
   const offer = (accounts.find(account => account.primary) ?? accounts[0])?.currency ?? "";
   const [currency, setCurrency] = useState(offer), [switching, setSwitching] = useState(false);
@@ -131,8 +133,8 @@ export function PaymentWizard(props: PaymentWizardProps) {
     if (!ticked) { setSendError(SENT_TICK_MISSING); return; }
     if (picking && !dueOn) { setSendError(PICK_MISSING); return; }
     setBusy(true); setSendError("");
-    const problem = await sendProof(file, currency, full && !!props.payInFull, picking ? dueOn : undefined);
-    if (!problem) { window.location.replace(PAY_HREF); return; }
+    const problem = await sendProof(file, currency, full && !!props.payInFull, picking ? dueOn : undefined, target.proofUrl);
+    if (!problem) { window.location.replace(target.doneHref); return; }
     setSendError(problem); setBusy(false);
   }
 
@@ -152,7 +154,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
     <div className="pay-wizard">
       <div className="pay-wizard__card">
         {/* Screen 02: the back tile (Home on the first step, else the step before) and "Secure your spot"; the page title stays the step card's one h1. */}
-        <BackHeader className="pay-wizard__back" eyebrow={SECURE_EYEBROW} {...(index === 0 ? { href: HOME } : { onBack: () => go(index - 1), backLabel: "Back to the step before" })} />
+        <BackHeader className="pay-wizard__back" eyebrow={SECURE_EYEBROW} {...(index === 0 ? { href: target.homeHref } : { onBack: () => go(index - 1), backLabel: "Back to the step before" })} />
         {props.title && <h1 className="pay-wizard__heading ds-display">{props.title}</h1>}
         {panel("plan", <>
           {props.notice}
@@ -179,7 +181,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
                 placeholder="Choose a date" required aria-invalid={stepError === PICK_MISSING || undefined} onChange={value => { setDueOn(value); setStepError(""); }} />
             </FormField>
             <button type="button" className="link" aria-expanded={dueHelp} onClick={() => setDueHelp(!dueHelp)}>Need a different date?</button>
-            {dueHelp && <p className="muted">Choose the closest date you can for now. Once we confirm your first payment, you can ask us for a different date from your payment screen.</p>}
+            {dueHelp && <p className="muted">{target.parent ? PARENT_DUE_HELP : DUE_HELP}</p>}
           </div>}
           <TroublePanel onOtherCurrency={otherCurrency} canSwitch={accounts.length > 1} />
           <UploadDropzone id="proof" label="Proof of payment *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}

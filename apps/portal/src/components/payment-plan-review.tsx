@@ -10,7 +10,7 @@ import type { CardDeclineReason } from "@/lib/card-decline";
 import { longDate, longDateTime } from "@/lib/dates";
 import { STAFF_LOCK_LINE } from "@/lib/opportunities";
 import { ONBOARDING_OVERDUE, STAFF_ONBOARDING_BODY } from "@/lib/onboard-by";
-import type { PlanReview } from "@/server/payment-flow";
+import type { PlanReview, ProofSender } from "@/server/payment-flow";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { journeyProgress } from "@/lib/onboarding-progress";
 import { OnboardingSteps } from "./onboarding-steps";
@@ -139,7 +139,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     { label: "Price", value: review.price, figure: true }, { label: "Full price (card)", value: review.standardPrice, figure: true },
     ...(review.priceList ? [{ label: "Price list", value: `${review.priceList}${review.priceOverride ? " · custom amount, needs approval" : ""}` }] : []),
     ...(review.split?.schedule.length ? review.split.schedule.map(item => ({ label: `Instalment ${item.seq}`, value: `${item.amount} by ${longDate(item.dueOn)}` }))
-      : review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: review.split.dueText }] : []),
+      : review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: `${review.split.dueText}${review.duePickedBy ? ` (date picked by ${review.duePickedBy})` : ""}` }] : []),
     { label: "Offer expiry", value: review.offerDeadlineText ?? longDate(review.offerExpiresOn) },
     // Issue #185: the player's one reopen request and the reopen it led to.
     ...(review.reopenRequestedAt ? [{ label: "Reopen", value: `Reopen requested at ${when(review.reopenRequestedAt)}${review.reopenedAt ? `. Reopened at ${when(review.reopenedAt)} (player request)` : ""}` }] : []),
@@ -149,7 +149,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
     // Issue #186: the date the plan became fully paid (stored as `club_outreach_started_at`). Issue #391 (R2): outreach starts once the CV and video are approved, so the row says "Fully paid".
     ...(review.clubOutreachStartedAt ? [{ label: "Fully paid", value: `Fully paid ${when(review.clubOutreachStartedAt)}` }] : []),
-    { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})` : "Not yet" },
+    { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})${review.termsAcceptedBy ? ` by ${review.termsAcceptedBy}` : ""}` : "Not yet" },
   ];
   const recordable = reviewer && ["proof_uploaded", "card_link_sent"].includes(review.status);
   // Issue #180: the locked quote of what is due now in the chosen currency, and whether the amount typed is below it (staff can still record it).
@@ -389,7 +389,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {review.payments.map(payment => (
               <div key={payment.id} className="plan-review__payment">
                 <p><strong>{payment.seq === 1 ? "First payment" : review.split?.schedule.length ? `Instalment ${payment.seq}` : "Second payment"}</strong>{payment.uploadedAt ? ` · proof uploaded ${when(payment.uploadedAt)}` : ""}{payment.voidedAt ? ` · voided: ${payment.voidReason}` : payment.rejectedAt ? ` · rejected: ${payment.rejectReason}` : ""}{payment.checkedAt && !payment.rejectedAt ? ` · checked ${when(payment.checkedAt)}` : ""}</p>
-                {payment.declared && <p className="muted">Player ticked they sent {payment.declared} ({payment.declaredCurrency})</p>}
+                {payment.declared && <p className="muted">{proofSenderLabel(payment.sentBy)} ticked they sent {payment.declared} ({payment.declaredCurrency})</p>}
                 {payment.recordedAt && <p className="muted">{payment.methodLabel} · {payment.received ? `${payment.received} (${payment.amount}${payment.paidRate ? " at the locked rate" : ""})` : payment.amount} received {payment.receivedOn ? longDate(payment.receivedOn) : ""}{payment.shopifyOrder ? ` · Shopify order ${payment.shopifyOrder}` : ""}</p>}
                 {reviewer && voidable(payment) && (
                   <ButtonGroup label="Recorded part actions">
@@ -400,12 +400,12 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
                   <ButtonGroup label="Proof actions">
                     <ButtonGroupItem onClick={() => window.open(`/api/approvals/${encodeURIComponent(review.id)}/plan/proof/${encodeURIComponent(payment.id)}`, "_blank", "noopener")}>Open proof</ButtonGroupItem>
                     {!payment.checkedAt && <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "proof_checked", paymentId: payment.id }, "Proof checked.", "proof")}>Proof checked</ButtonGroupItem>}
-                    {!payment.recordedAt && <ButtonGroupItem disabled={busy || !reason.trim()} onClick={() => void act({ action: "reject_proof", paymentId: payment.id, reason }, "Proof rejected. The player was told why.", "proof")}>Reject proof</ButtonGroupItem>}
+                    {!payment.recordedAt && <ButtonGroupItem disabled={busy || !reason.trim()} onClick={() => void act({ action: "reject_proof", paymentId: payment.id, reason }, rejectedNotice(payment.sentBy), "proof")}>Reject proof</ButtonGroupItem>}
                   </ButtonGroup>
                 )}
               </div>
             ))}
-            {reviewer && (rejectable || anyVoidable) && <FormField label="Reason (to reject a proof or void a recorded part)" help="The player reads a proof rejection. A void reason stays in the evidence log."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>}
+            {reviewer && (rejectable || anyVoidable) && <FormField label="Reason (to reject a proof or void a recorded part)" help="The player reads a proof rejection, and so does the parent who sent it. A void reason stays in the evidence log."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>}
             {notice("proof")}
           </div>
           {recordable && (
@@ -567,6 +567,10 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
 }
 
 type PlanEvent = PlanReview["events"][number];
+/** Issue #502 (PR B): who sent a proof, as the payment line says it ("Parent ticked they sent …"). */
+export const proofSenderLabel = (sentBy: ProofSender) => sentBy === "parent" ? "Parent" : "Player";
+/** Issue #502 (PR B): the reject notice names who was told. A parent's proof: the parent who sent it, and the player. */
+export const rejectedNotice = (sentBy: ProofSender) => sentBy === "parent" ? "Proof rejected. The parent who sent it and the player were told why." : "Proof rejected. The player was told why.";
 type EmailAlertItem = PlanReview["emailAlerts"][number];
 
 /** Issue #188: the player-facing emails not sent and not sent since, at the top of the review. Real failures in the error style; test-environment skips (mail guard, no mailer) muted. */
@@ -601,7 +605,7 @@ export function EvidenceEvent({ event, airwallex = null }: { event: PlanEvent; a
 }
 
 function EvidenceLog({ id, events, reviewer, airwallex }: { id: string; events: readonly PlanEvent[]; reviewer: boolean; airwallex: AirwallexWeb | null }) {
-  const text = useCallback((event: PlanEvent) => `${eventLabel(event.kind)} ${when(event.at)} ${eventSummary(event) ?? ""}`, []);
+  const text = useCallback((event: PlanEvent) => `${eventLabel(event.kind)} ${when(event.at)} ${eventSummary(event) ?? ""} ${event.actor ?? ""}`, []);
   const matches = useCallback((event: PlanEvent, filter: string) => event.kind === filter, []);
   const table = useLocalTable(events, { text, matches });
   const kinds = [...new Set(events.map(event => event.kind))].sort();
@@ -612,6 +616,7 @@ function EvidenceLog({ id, events, reviewer, airwallex }: { id: string; events: 
       </div>
       <RecordDataTable label="Evidence log" columns={[
         { key: "event", header: "Event", render: (event: PlanEvent) => <EvidenceEvent event={event} airwallex={airwallex} /> },
+        { key: "by", header: "By", render: (event: PlanEvent) => event.actor ?? <span className="muted">System</span> },
         { key: "at", header: "When", render: (event: PlanEvent) => when(event.at) },
       ]} rows={table.rows} rowKey={event => `${event.kind}-${event.at}-${events.indexOf(event)}`}
         search={table.search} onSearchChange={table.onSearchChange} searchPlaceholder="Search events"

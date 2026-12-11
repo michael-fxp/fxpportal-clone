@@ -268,13 +268,14 @@ export function welcomePackMail(input: { to: string; playerName: string; parent:
 export const PROOF_REJECTED_SUBJECT = "We need a new proof of payment";
 /** The reviewer's reason as a sentence (a full stop added when it has none). */
 const sentence = (value: string) => { const line = bodyLine(value); return line && !/[.!?]$/.test(line) ? `${line}.` : line; };
-export function proofRejectedMail(input: { to: string; playerName: string; reason: string; baseUrl: string }): Mail {
-  const link = new URL("/player/payment", input.baseUrl).href;
+/** Issue #502 (PR B): `parent` is the mail to the linked parent who sent the proof on /parent: the same reason, the parent page as the link. */
+export function proofRejectedMail(input: { to: string; playerName: string; reason: string; baseUrl: string; parent?: boolean }): Mail {
+  const link = new URL(input.parent ? "/parent" : "/player/payment", input.baseUrl).href;
   const reason = sentence(input.reason);
   const blocks = [
     emailParagraph(`We checked the proof you sent and couldn't confirm your payment.${reason ? ` ${reason}` : ""}`),
-    emailParagraph(`Upload a new proof in your portal. If anything about your payment looks wrong, email ${EMAIL_SUPPORT_ADDRESS} before contacting your bank.`),
-    emailButton(link, "Open your payment screen"),
+    emailParagraph(`Upload a new proof in your ${input.parent ? "parent page" : "portal"}. If anything about your payment looks wrong, email ${EMAIL_SUPPORT_ADDRESS} before contacting your bank.`),
+    emailButton(link, input.parent ? "Open your parent page" : "Open your payment screen"),
   ];
   return { to: input.to, subject: subjectFor(input.playerName, "we need a new proof of payment"), ...renderEmail({ preheader: "We could not confirm your payment.", logoUrl: emailLogoUrl(link), label: "Payment check", headline: headlineFor(input.playerName, "we need a new proof of payment"), blocks }) };
 }

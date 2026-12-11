@@ -15,6 +15,12 @@ import type { Readiness, ReadinessRowId, ReadinessState } from "./readiness";
 export const PARENT_COPY = {
   title: "Your child's progress",
   readOnly: "This page is read only.",
+  /** Issue #502 (PR B): the line while the parent can pay on a linked child's unpaid plan here (`parentOpenLine` adds the Terms and the date when those are open too). */
+  payOpen: "You can pay for your child's place below. Everything else on this page is read only.",
+  /** QA F1: the line while only the Terms are open to the parent (a payment matched before any proof). */
+  termsOpen: "You can agree to the Terms of Service for your child below. Everything else on this page is read only.",
+  termsTitle: "Terms of Service",
+  termsLine: "Your child's payment is in. Agree to the Terms of Service for your child to finish the agreement.",
   noChild: "No player is linked to your login yet. Contact the FUTXPERFORM team.",
   payments: "Payments",
   noPlan: "The payment plan shows here once the team has set it up.",
@@ -93,4 +99,25 @@ export function parentDocuments(childId: string, input: { letterStored: boolean;
 }
 
 /** One linked child as the parent sees it. `readiness` before the profile is live; `stage` once it is. */
-export type ParentChildView = { id: string; name: string; payment: ParentPayment; readiness: ParentReadiness | null; stage: ParentStage | null; documents: ParentDocuments };
+export type ParentChildView = { id: string; name: string; payment: ParentPayment; readiness: ParentReadiness | null; stage: ParentStage | null; documents: ParentDocuments;
+  /** Owner decision (11 Dec 2026): the done state of the Terms and the second payment date, with who did it ("Terms of Service accepted by you on 11/12/2026."). Null when neither is done. */
+  agreed?: string | null;
+  /** QA F1: the parent can agree to the Terms of Service here (the payment matched before any proof). */
+  termsOpen?: boolean };
+
+/** Owner decision (11 Dec 2026): what the parent can do on /parent now, over every linked child: pay (a proof, or an open card link), and with the proof accept the Terms or pick the date. */
+export type ParentActions = { pay: boolean; terms: boolean; pick: boolean };
+/** The line under the greeting: the actions open now, in order, or the read-only line when none is. */
+export function parentOpenLine(actions: ParentActions | null): string {
+  if (!actions?.pay) return actions?.terms ? PARENT_COPY.termsOpen : PARENT_COPY.readOnly;
+  const extra = [actions.terms && "agree to the Terms of Service", actions.pick && "pick the date of the second payment"].filter(Boolean) as string[];
+  if (!extra.length) return PARENT_COPY.payOpen;
+  return `You can pay for your child's place below, and with it ${extra.join(" and ")}. Everything else on this page is read only.`;
+}
+/** The done state for the parent: who accepted the Terms and who picked the second payment date ("you" or "your child"), with the dates. */
+export function parentAgreedLine(input: { termsAt: string | null; termsByParent: boolean; pickedOn: string | null; pickedByParent: boolean }, zone?: string): string | null {
+  const parts: string[] = [];
+  if (input.termsAt) parts.push(`Terms of Service accepted by ${input.termsByParent ? "you" : "your child"} on ${playerDate(input.termsAt, zone)}.`);
+  if (input.pickedOn) parts.push(`Second payment date ${playerDate(input.pickedOn)}, picked by ${input.pickedByParent ? "you" : "your child"}.`);
+  return parts.length ? parts.join(" ") : null;
+}

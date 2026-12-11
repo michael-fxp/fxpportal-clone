@@ -12,9 +12,10 @@ import { PREVIEW_AREAS, PREVIEW_BACK, PREVIEW_BANNER, PREVIEW_CARD_LINE, PREVIEW
 import type { PreviewAreaId } from "@/lib/portal-preview";
 import type { DraftCv, UnpaidHome } from "@/server/unpaid-home";
 import { WelcomeVideo } from "./welcome-video";
+import { PAY_HREF } from "@/lib/payment-target";
 
 /** Where the payment wizard opens: step 1 on Home, inside the shell (issue #179). */
-export const PAY_HREF = "/player/home?step=onboarding";
+export { PAY_HREF };
 export const PAY_LABEL = "Complete your payment";
 export const LOCKED_TITLE = "Unlocks when your payment lands";
 export const APPLY_TITLE = "Complete your payment to apply";
