@@ -1,4 +1,4 @@
-import { migratedLiveSql } from "@/lib/player-stage";
+import { migratedLiveSql, newContactStatusSql, newFlowContactSql } from "@/lib/player-stage";
 import { contactRow, importContact } from "@/lib/player-import";
 import { syncRunOf } from "@/lib/player-sync";
 import type { SyncError, SyncRun, SyncRunRow, SyncTrigger } from "@/lib/player-sync";
@@ -87,8 +87,9 @@ export async function runSync(database: D1Database, trigger: SyncTrigger, config
     await database.batch([
       // SQLite needs the WHERE before an upsert on a SELECT.
       // Issue #487, widened by #502: a contact added with any status (no new-flow registration) is a migrated live player. `ghl_status` starts as the GHL status it was added with.
+      // Issue #516 (QA F1): a new-flow contact is added as Onboarding, never with GHL's status (`newContactStatusSql`).
       database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at, migrated_live_at, ghl_status)
-        SELECT ${field("id")}, ${field("first")}, ${field("last")}, ${field("email")}, ${field("status")}, ${field("list")}, ?, ?, ?, ${migratedLiveSql(field("status"), field("id"))}, ${field("status")} FROM json_each(?) AS j WHERE true
+        SELECT ${field("id")}, ${field("first")}, ${field("last")}, ${field("email")}, ${newContactStatusSql(field("status"), field("id"))}, ${field("list")}, ?, ?, ?, ${migratedLiveSql(field("status"), field("id"))}, ${field("status")} FROM json_each(?) AS j WHERE true
         ON CONFLICT (contact_id) DO NOTHING`).bind(base.id, now, now, now, rowsJson),
       database.prepare(`UPDATE player_pause SET resumed_at = ? WHERE resumed_at IS NULL
         AND contact_id IN (SELECT contact_id FROM player_contacts WHERE added_by = ? AND status <> 'paused')`).bind(now, base.id),
@@ -124,7 +125,7 @@ async function addedAccounts(database: D1Database, accounts: AccountDeps, runId:
 
 export type GhlStatusPlan = { contactId: string; from: PlayerTab; seen: PlayerTab | null; ghl: PlayerTab | null; change: boolean };
 /**
- * What the sync does with one contact's GHL status, pure. Null: nothing (no change in GHL since the last sync, or a contact with a new-flow registration). `change` false:
+ * What the sync does with one contact's GHL status, pure. Null: nothing (no change in GHL since the last sync). `change` false:
  * only `ghl_status` is recorded (the first sync after migration 0105, or the portal already has GHL's status). Decision 2 copies ANY change, Onboarding included (QA fix on
  * PR #513): a move to Onboarding closes an open pause and writes the event like any other; the player stays live (`migrated_live_at` is kept).
  * Issue #526 decision 5 (no backfill): `marked` is false for a row whose `ghl_status` the exact-case rule computed before this release (`ghl_status_rule` NULL, migration
@@ -132,10 +133,12 @@ export type GhlStatusPlan = { contactId: string; from: PlayerTab; seen: PlayerTa
  * absorbed that once. Every row added since 0106 is marked, and every marked row was written from a GHL read, so on it `ghl_status` NULL means "GHL put it in no list"
  * (for example a skipped contact an admin gave a status at seed), never "not seen yet": a GHL move from no list to a status is a change and applies (QA fix 2 on PR #528).
  * `ghl` null (GHL puts the contact in no list now) is only recorded: no list is not a status to copy.
+ * Issue #516 QA: a new-flow contact (`newFlowContactSql`, on the contact or a linked account) is checked first and is only ever recorded, whatever `marked` says: its status
+ * is the portal's own (#502 decision 2), so GHL never changes it, opens a pause or writes a status event.
  */
 export function planGhlStatus(row: { contactId: string; status: PlayerTab; seen: PlayerTab | null; newFlow: boolean; marked: boolean }, ghl: PlayerTab | null): GhlStatusPlan | null {
-  if (row.newFlow || (row.marked && row.seen === ghl)) return null;
-  const change = row.marked && ghl !== null && row.status !== ghl;
+  if (row.marked && row.seen === ghl) return null;
+  const change = !row.newFlow && row.marked && ghl !== null && row.status !== ghl;
   return { contactId: row.contactId, from: row.status, seen: row.seen, ghl, change };
 }
 
@@ -148,7 +151,7 @@ export async function syncGhlStatuses(database: D1Database, contacts: readonly {
   if (!contacts.length) return { changed: 0, recorded: 0 };
   const ghlOf = new Map(contacts.map(contact => [contact.contactId, contact.ghl]));
   const { results } = await database.prepare(`SELECT c.contact_id, c.status, c.ghl_status, c.ghl_status_rule,
-      EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.contact_id AND s.flow_version = 2) AS new_flow
+      ${newFlowContactSql("c.contact_id")} AS new_flow
     FROM player_contacts c WHERE c.contact_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...ghlOf.keys()]))
     .all<{ contact_id: string; status: PlayerTab; ghl_status: PlayerTab | null; ghl_status_rule: number | null; new_flow: number }>();
   const plans = results.flatMap(row => planGhlStatus({ contactId: row.contact_id, status: row.status, seen: row.ghl_status, newFlow: row.new_flow === 1, marked: row.ghl_status_rule === 1 }, ghlOf.get(row.contact_id) ?? null) ?? []);

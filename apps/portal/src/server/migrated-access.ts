@@ -1,3 +1,4 @@
+import { migratedContactSql } from "@/lib/player-stage";
 import { MIGRATED_LOCKS, isReadOnlyMembership, migratedLockReasons, readOnlyLine } from "@/lib/migrated-access";
 import type { MigratedLockReason, ReadOnlyMembership } from "@/lib/migrated-access";
 import { profileHasVideo } from "./staff-readiness";
@@ -7,8 +8,9 @@ import { storedBalance } from "@/lib/ghl-balance";
 import type { GhlBalance } from "@/lib/ghl-balance";
 
 /**
- * Issue #502 PR A (epic #500): the server side of a migrated player's access. A migrated player is an account whose linked contact has `migrated_live_at` and no new-flow
- * (`flow_version = 2`) registration; a new-flow player never takes part. Reads only; logs carry an event name only.
+ * Issue #502 PR A (epic #500): the server side of a migrated player's access. A migrated player is an account whose linked contact is migrated (`migratedContactSql`:
+ * `migrated_live_at` set and not new-flow by `newFlowContactSql`, on the contact or a linked account, #516 QA); a new-flow player never takes part. Reads only; logs carry an
+ * event name only.
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
 
@@ -20,9 +22,7 @@ async function migratedFacts(database: D1Database, accountId: string): Promise<{
       EXISTS (SELECT 1 FROM player_cvs v WHERE v.contact_id = c.contact_id AND v.status = 'approved') AS cv_approved,
       EXISTS (SELECT 1 FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = c.contact_id) AS youtube
     FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
-    WHERE l.account_id = ? AND c.migrated_live_at IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.contact_id AND s.flow_version = 2)
-      AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.player_account_id = l.account_id AND s.flow_version = 2)`).bind(accountId).first<MigratedRow>();
+    WHERE l.account_id = ? AND ${migratedContactSql("c")}`).bind(accountId).first<MigratedRow>();
   if (!row) return null;
   // Decision 1 of the build notes: a GHL highlight video link in the contact copy counts as linked, as it counts as done for the video step (#474).
   const videoLinked = row.youtube === 1 || await profileHasVideo(database, row.contact_id).catch(() => { log("migrated_video_read_failed"); return false; });
@@ -37,7 +37,7 @@ const LEVEL_SQL = "CASE WHEN json_valid(c.list_json) THEN json_extract(c.list_js
  */
 export async function migratedTier(database: D1Database, accountId: string): Promise<LevelTier | null> {
   const row = await database.prepare(`SELECT ${LEVEL_SQL} AS level FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
-    WHERE l.account_id = ? AND c.migrated_live_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.contact_id AND s.flow_version = 2)`)
+    WHERE l.account_id = ? AND ${migratedContactSql("c")}`)
     .bind(accountId).first<{ level: string | null }>();
   return levelTier(row?.level);
 }
@@ -65,9 +65,7 @@ export async function readOnlyRefusal(database: D1Database, accountId: string | 
 export async function readOnlyAccount(database: D1Database, accountId: string | undefined): Promise<ReadOnlyMembership | null> {
   if (!accountId) return null;
   const row = await database.prepare(`SELECT c.status FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
-      WHERE l.account_id = ? AND c.migrated_live_at IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.contact_id AND s.flow_version = 2)
-      AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.player_account_id = l.account_id AND s.flow_version = 2)`).bind(accountId).first<{ status: string }>()
+      WHERE l.account_id = ? AND ${migratedContactSql("c")}`).bind(accountId).first<{ status: string }>()
     .catch(() => { log("membership_read_failed"); return null; });
   return isReadOnlyMembership(row?.status) ? row.status : null;
 }
@@ -77,20 +75,13 @@ export async function readOnlyAccount(database: D1Database, accountId: string | 
  * Messages never reads it. A failed read is not read-only (the actions keep their own checks).
  */
 export async function readOnlyMembership(database: D1Database, contactId: string): Promise<ReadOnlyMembership | null> {
-  const row = await database.prepare(`SELECT status FROM player_contacts c WHERE c.contact_id = ? AND c.migrated_live_at IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.contact_id AND s.flow_version = 2)`).bind(contactId).first<{ status: string }>()
+  const row = await database.prepare(`SELECT status FROM player_contacts c WHERE c.contact_id = ? AND ${migratedContactSql("c")}`).bind(contactId).first<{ status: string }>()
     .catch(() => { log("membership_read_failed"); return null; });
   return isReadOnlyMembership(row?.status) ? row.status : null;
 }
 
-/**
- * Issue #501 (QA fix): THE rule for "a migrated contact", whose balance comes from GHL. `migrated_live_at` set and no new-flow (`flow_version = 2`) registration, neither
- * on the contact nor on an account linked to it. The balance lock, Sent to club, Player Detail and the Players list all use this one condition, so the staff display and the
- * lock cannot disagree: a new-flow player's money always comes from their plan, never from the GHL fields. `c` is the `player_contacts` table or alias.
- */
-export const migratedContactSql = (c: string) => `(${c}.migrated_live_at IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM onboarding_submissions ms WHERE ms.ghl_contact_id = ${c}.contact_id AND ms.flow_version = 2)
-  AND NOT EXISTS (SELECT 1 FROM player_account_contacts ml JOIN onboarding_submissions ms ON ms.player_account_id = ml.account_id WHERE ml.contact_id = ${c}.contact_id AND ms.flow_version = 2))`;
+/** Issue #501 (QA fix): THE rule for "a migrated contact" (lib/player-stage, so the live rule shares it without an import cycle). */
+export { migratedContactSql };
 const BALANCE_SQL = (c: string) => `CASE WHEN json_valid(${c}.list_json) THEN json_extract(${c}.list_json, '$.balance') END`;
 const parseBalance = (json: string | null) => { try { return storedBalance(json ? JSON.parse(json) : null); } catch { return storedBalance(null); } };
 

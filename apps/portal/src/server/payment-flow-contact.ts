@@ -9,6 +9,7 @@ import { CONTACT_LINK_MAX_TRIES, CONTACT_LINK_RESET_KINDS, CONTACT_LINK_RETRY_MS
 import { applicantName } from "@/lib/player-approvals";
 import { isPortalOnly } from "./own-contact";
 import { addPortalOnlyFlowPlayer } from "./portal-only-players";
+import { copyNewFlowContact, resetNewFlowRow } from "./ghl-copy";
 
 /**
  * Plan 0108, phase 3: the new-flow player's contact and the WhatsApp messages the portal asks GHL to send.
@@ -184,12 +185,40 @@ async function linkContact(deps: ContactDeps, submissionId: string): Promise<{ i
       return stored ? { id: stored } : none;
     }
     if (isPortalOnly(contactId)) await addPortalOnlyFlowPlayer(database, submissionId).run();
+    else {
+      // Issue #516 QA round 2 (O1): a row the sync added in the race before this link (as migrated) becomes a new-flow player's row again, even when GHL is down for the copy.
+      // A long-standing migrated player's row is kept; the warning (with the contact ID) lets staff look.
+      await resetNewFlowRow(database, contactId, submissionId, iso(deps)).then(outcome => {
+        if (outcome === "reset") log("new_flow_row_reset");
+        else if (outcome === "kept") console.warn(JSON.stringify({ event: "new_flow_on_migrated_row", contactId }));
+      }, () => log("new_flow_row_reset_failed"));
+      // Issue #516: a real contact gets its D1 copy now, so the player's pages never read GHL live. Never blocks setup: a failure is logged and the nightly sync copies it.
+      if (config !== "stub") await copyFlowContact(deps, config, contactId);
+    }
     await event(deps, submissionId, "contact_linked", { portalOnly: isPortalOnly(contactId), ...(phoneOnOtherContact ? { phoneOnOtherContact: true, summary: `Linked without the phone: ${PHONE_ELSEWHERE}` } : {}) });
     // Criterion 6: the first duplicate phone tells the funds reviewers once (this link happens once: the update above changed one row).
     if (phoneOnOtherContact) await notifyReviewers(deps, submissionId, "payment_contact_phone_elsewhere", name => `WhatsApp off for ${name}`,
       `${PHONE_ELSEWHERE} (for example a parent or an agent). The player's contact is linked without it, so CV and Video work, but the portal skips the player's WhatsApp messages. The emails still go.`);
     return { id: contactId };
   } catch { log("payment_contact_link_failed"); return none; }
+}
+
+/**
+ * Issue #516 QA F2: the contact the copy just read, kept for every WhatsApp recipient check of the same setup run (`deps`: the set-password and the acceptance-letter
+ * messages), so setup reads the contact once. It lives as long as that run's `deps` (a WeakMap); a later run reads GHL again. Held in memory only, never logged.
+ */
+const justRead = new WeakMap<ContactDeps, Map<string, { email: string; phone: string }>>();
+const takeJustRead = (deps: ContactDeps, contactId: string) => justRead.get(deps)?.get(contactId);
+
+/** Issue #516: the new-flow player's `player_contacts` row and copy (`copyNewFlowContact`). Never throws; GHL with no player-type contact or a failure logs an event name only. */
+async function copyFlowContact(deps: ContactDeps, config: GhlConfig, contactId: string) {
+  try {
+    const contact = await copyNewFlowContact(config, deps.database, contactId, iso(deps));
+    if (!contact) { log("new_flow_copy_missing"); return; }
+    const held = justRead.get(deps) ?? new Map<string, { email: string; phone: string }>();
+    held.set(contactId, { email: contact.email ?? "", phone: contact.phone ?? "" });
+    justRead.set(deps, held);
+  } catch { log("new_flow_copy_failed"); }
 }
 
 /** Issue #355: true when the player's contact was linked without the phone, because another GHL contact holds the number. */
@@ -256,7 +285,7 @@ async function playerRecipient(deps: ContactDeps, config: GhlConfig, submissionI
   let answers: Partial<OnboardingAnswers> = {};
   try { answers = JSON.parse(row.answers_json) as Partial<OnboardingAnswers>; } catch { /* no phone */ }
   const phone = whatsappNumber({ phoneCountry: answers.phoneCountry ?? "", whatsappNational: answers.whatsappNational ?? "" });
-  const contact = await getContactIdentity(config, contactId);
+  const contact = takeJustRead(deps, contactId) ?? await getContactIdentity(config, contactId);
   if (!contact) return "missing";
   return contact.email.trim().toLowerCase() === row.player_email.trim().toLowerCase() && digits(contact.phone) === digits(phone) ? "ok" : "wrong";
 }
