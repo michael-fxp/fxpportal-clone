@@ -566,15 +566,18 @@ export function validatePlanChange(input: unknown, today: string, book: readonly
  * Issue #186: a plan that needs the player's pick (`pickRequired`) has no 28-day default: before the pick it says the player chooses the date in the portal.
  */
 /** Issue #359: `money` writes the amount in the agreed currency (the letter email); euros without it. */
-export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }, dateText: (iso: string) => string = longDate, money: (minor: number) => string = euro): string {
+/** Issue #502 (PR B, QA F4): `pickWhen` is the parent's wording on /parent (`PARENT_PICK_WHEN`). */
+export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }, dateText: (iso: string) => string = longDate, money: (minor: number) => string = euro, pickWhen = PICK_WHEN): string {
   const amount = money(plan.splitSecondMinor);
   if (plan.splitDueDate) return `${amount} by ${dateText(plan.splitDueDate)}`;
-  if (plan.pickRequired) return `${amount} ${PICK_WHEN}`;
+  if (plan.pickRequired) return `${amount} ${pickWhen}`;
   if (plan.firstFundsOn) return `${amount} by ${dateText(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
   return `${amount} due 28 days after we receive your first payment`;
 }
 /** Issue #186: the second payment line of a plan whose date the player picks (letter and screens, before the pick). */
 export const PICK_WHEN = "due on a date you choose in your portal, within 6 weeks";
+/** Issue #502 (PR B, QA F4): the same line for a parent paying on /parent, who picks the date with the first payment. */
+export const PARENT_PICK_WHEN = "due on a date you pick with the first payment, within 6 weeks";
 /** The second due date as a date, once known. Issue #186: a plan that needs the player's pick has no fallback (null until a date is stored). */
 export const secondDueOn = (plan: { splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }) =>
   plan.splitDueDate ?? (plan.firstFundsOn && !plan.pickRequired ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null);

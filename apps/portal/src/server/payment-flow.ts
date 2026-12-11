@@ -10,7 +10,7 @@ import type { AppEnvironment } from "@/lib/version";
 import {
   BANK_CURRENCIES, EUR_SWIFT, PAYMENT_ONLY, PLAN_STATUSES, TERMS_PATH, isBankKey, bankDetailsSchema, cardLinkPriceMinor, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
   fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, methodLabel, moneyMinor, receivedInLabel, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
-  publicCode, quoteMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays,
+  publicCode, quoteMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PARENT_PICK_WHEN, PICK_WHEN,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, BankKey, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { PARENT_PACK_LINE, SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
@@ -322,7 +322,7 @@ type PlanRow = {
   public_code: string; reference: string; package: string; windows: string; payment_option: string; bt_price_minor: number; standard_price_minor: number; saving_minor: number;
   split_first_minor: number | null; split_second_minor: number | null; split_due_date: string | null; split_custom: number; offer_expires_on: string; country: string; settlement_currency: string;
   payer_name: string; payer_email: string; payer_whatsapp: string; split_approved_at: string | null; split_declined_at: string | null; split_decline_reason: string | null; activated_at: string | null;
-  letter_sent_at: string | null; invite_sent_at: string | null; terms_accepted_at: string | null; terms_version: string | null; fx_currency: string | null; fx_rate: string | null; fx_fixed_at: string | null;
+  letter_sent_at: string | null; invite_sent_at: string | null; terms_accepted_at: string | null; terms_version: string | null; terms_accepted_by: string | null; fx_currency: string | null; fx_rate: string | null; fx_fixed_at: string | null;
   funds_received_at: string | null; first_funds_on: string | null; paid_in_full_card: number; paid_in_full_at: string | null; welcome_sent_at: string | null; activation_failed_at: string | null; welcome_failed_at: string | null;
   parent_account_id: string | null; parent_invite_sent_at: string | null;
   // Issue #152: the letter fields, the timed deadline and the letter snapshot (NULL on a legacy plan).
@@ -338,7 +338,7 @@ type PlanRow = {
   // Issue #185: the player's one reopen request and the reopen it led to.
   reopen_requested_at: string | null; reopened_at: string | null;
   // Issue #186: the player picks the second date (1 on new plain Split offers), when they picked it, and when the plan became fully paid (`club_outreach_started_at`).
-  second_due_pick_required: number; second_due_picked_at: string | null; club_outreach_started_at: string | null;
+  second_due_pick_required: number; second_due_picked_at: string | null; second_due_picked_by: string | null; club_outreach_started_at: string | null;
   // Issue #200: the saved letter opening (player_goals; NULL before #200 or with no goal row).
   letter_opening: string | null;
   // Issue #224: the ticked regions and struggles (player_goals) and the closer form's lead profile (passports), read for the letter snapshot. NULL on older plans.
@@ -351,13 +351,13 @@ type PlanRow = {
 };
 const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.player_email, s.answers_json, s.player_account_id, s.submitted_by_user_id, s.version, p.public_code, p.reference, p.package, p.windows,
   p.payment_option, p.bt_price_minor, p.standard_price_minor, p.saving_minor, p.split_first_minor, p.split_second_minor, p.split_due_date, p.split_custom, p.offer_expires_on, p.country, p.settlement_currency,
-  p.payer_name, p.payer_email, p.payer_whatsapp, p.split_approved_at, p.split_declined_at, p.split_decline_reason, p.activated_at, p.letter_sent_at, p.invite_sent_at, p.terms_accepted_at, p.terms_version,
+  p.payer_name, p.payer_email, p.payer_whatsapp, p.split_approved_at, p.split_declined_at, p.split_decline_reason, p.activated_at, p.letter_sent_at, p.invite_sent_at, p.terms_accepted_at, p.terms_version, x.terms_accepted_by,
   p.fx_currency, p.fx_rate, p.fx_fixed_at, p.funds_received_at, p.first_funds_on, p.paid_in_full_card, p.paid_in_full_at, p.welcome_sent_at, p.activation_failed_at, p.welcome_failed_at,
   p.parent_account_id, p.parent_invite_sent_at,
   p.strategy_call_on, p.letter_goal, p.playing_level, p.playing_level_detail, p.target_level, p.first_move, p.pathway_text, p.route_key, p.case_study_choice, p.case_study_name, p.case_study_text,
   p.case_study_url, p.case_study_match, p.offer_expires_time, p.offer_zone, p.offer_deadline_at, p.letter_issued_on, p.letter_snapshot_json, p.fx_rates_json, p.card_price_minor,
   p.price_row_id, p.price_list_name, p.price_override, p.schedule_json, p.next_seq, p.next_due_minor, COALESCE(p.next_due_allowance_minor, 0) AS next_due_allowance_minor, p.reopen_requested_at, p.reopened_at,
-  COALESCE(x.second_due_pick_required, 0) AS second_due_pick_required, x.second_due_picked_at, x.club_outreach_started_at, g.letter_opening,
+  COALESCE(x.second_due_pick_required, 0) AS second_due_pick_required, x.second_due_picked_at, x.second_due_picked_by, x.club_outreach_started_at, g.letter_opening,
   g.regions_json AS goal_regions_json, g.struggles_json AS goal_struggles_json, p.profile_json,
   w.commitment AS pw_commitment, w.proven_spender AS pw_proven_spender, w.window1 AS pw_window1, w.window1_level AS pw_window1_level, w.window1_why AS pw_window1_why,
   w.window2_months AS pw_window2_months, w.window2_level AS pw_window2_level, w.window2_why AS pw_window2_why, w.letter_version AS pw_letter_version,
@@ -1092,6 +1092,8 @@ export type PaymentScreen = {
    */
   banks: BankBlock[]; reference: string;
   canUpload: boolean;
+  /** Owner decision (11 Dec 2026): the Terms of Service are not accepted yet, so the proof's "I sent it" tick accepts them (the first acceptance is kept). */
+  termsOpen: boolean;
   /**
    * Issue #178: "I paid in full" on a split offer: the full bank transfer price the proof is sent against, null when not offered. Issue #180: `amounts` is that price in each
    * currency the player can pay in, at the locked rate, for the tick.
@@ -1189,16 +1191,27 @@ const openCardLink = (database: D1Database, id: string) => database.prepare("SEL
  * instructions show (item 17), conditionally, so two tabs agree. The first view is logged either way. Null when the account has no new-flow registration.
  */
 export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promise<PaymentScreen | null> {
+  const plan = await playerPlan(deps.database, user.id);
+  return plan ? planPaymentScreen(deps, plan, user.id) : null;
+}
+
+/**
+ * Issue #502 (PR B): the payment screen of one plan, for the player (`paymentScreen`) or for the plan's linked parent (`parentPaymentScreen` in parent-view.ts, which checks the
+ * link first). `viewerId` is the signed-in account; it is the actor of the one write here (the rate fixed on first sight).
+ */
+export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId: string, audience: "player" | "parent" = "player"): Promise<PaymentScreen | null> {
+  // QA F4: the parent picks the date with the first payment (no portal of the player's).
+  const pickWhen = audience === "parent" ? PARENT_PICK_WHEN : PICK_WHEN;
   const database = deps.database, nowMs = (deps.now ?? Date.now)();
-  let plan = await playerPlan(database, user.id);
-  if (!plan || !isPlanStatus(plan.status)) return null;
+  let plan = found;
+  if (!isPlanStatus(plan.status)) return null;
   const settings = await readPaymentSettings(database);
   if (!plan.fx_fixed_at) {
     const legacy = !plan.fx_rates_json, at = iso(nowMs);
     const currency = legacy ? fxCurrencyFor(plan.settlement_currency, settings.banks, settings.rates) : null;
     const fixed = await database.prepare("UPDATE payment_plans SET fx_currency = ?, fx_rate = ?, fx_fixed_at = ?, updated_at = ? WHERE submission_id = ? AND fx_fixed_at IS NULL")
       .bind(currency, currency ? settings.rates[currency]! : null, at, at, plan.submission_id).run();
-    if (fixed.meta.changes === 1) await record(deps, plan.submission_id, "payment_screen_shown", legacy ? { fxCurrency: currency ?? "EUR" } : { fxCurrency: offerCurrencyOf(plan.settlement_currency, settings.banks, lockedRatesOf(plan)), locked: true }, user.id);
+    if (fixed.meta.changes === 1) await record(deps, plan.submission_id, "payment_screen_shown", legacy ? { fxCurrency: currency ?? "EUR" } : { fxCurrency: offerCurrencyOf(plan.settlement_currency, settings.banks, lockedRatesOf(plan)), locked: true }, viewerId);
     plan = (await loadPlan(database, plan.submission_id))!;
   }
   const rates = lockedRatesOf(plan), fixed = fixedQuotesOf(plan);
@@ -1211,7 +1224,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
   const schedule = plan.paid_in_full_card !== 1 ? scheduleOf(plan) : null;
   // Issue #174: a Custom plan lists its later instalments with their dates.
   const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor && plan.paid_in_full_card !== 1 && !plan.paid_in_full_at
-    ? { first: euro(plan.split_first_minor), secondText: schedule ? scheduleText(schedule.slice(1), playerDate) : secondDueText({ splitSecondMinor: plan.split_second_minor, ...dueInput(plan) }, playerDate) } : null;
+    ? { first: euro(plan.split_first_minor), secondText: schedule ? scheduleText(schedule.slice(1), playerDate) : secondDueText({ splitSecondMinor: plan.split_second_minor, ...dueInput(plan) }, playerDate, euro, pickWhen) } : null;
   const due = dueOf(plan, 1), received = recordedMinor(payments.results, 1);
   // Review round 3, item 5: after a short recorded part the instructions ask for the remaining balance (EUR, and each other currency at the locked rate, rounded up), not the full instalment.
   const firstLeft = Math.max(due - received, 0);
@@ -1242,6 +1255,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: amounts, fixed, country: plan.country }), reference: plan.reference,
     // Review round 4, item 4: a short first payment in Proof uploaded takes another proof (the rest) once no proof waits; the bank block shows the remaining balance.
     canUpload: (status === "awaiting_payment" && !expired && !firstPending) || (status === "proof_uploaded" && firstShort(payments.results, due)),
+    termsOpen: !plan.terms_accepted_at,
     // Issue #178: on a 2-payment split the first proof may be sent against the full-price quote ("I paid in full"); issue #180: quoted in every currency the player can pay in.
     // Issue #174: the full price is the Price Book's (`fullPriceMinor`); a Custom schedule has no pay-in-full choice (as its letter has no pay-in-full line).
     payInFull: split && !schedule && status === "awaiting_payment" && !expired && !firstPending ? {
@@ -1262,7 +1276,7 @@ export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promis
     },
     termsPath: TERMS_PATH,
     second: second ? {
-      amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate),
+      amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate, euro, pickWhen),
       banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)], fixed, country: plan.country }),
       canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
       balance: second.seq === second.of && second.canUpload ? euro(Math.max(second.amountMinor - second.recordedMinor, 0)) : null,
@@ -1353,6 +1367,55 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     if (!user || user.status !== "active" || !can(user, "player.self")) return json({ error: "Sign in required." }, 401);
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
+    return await planProofUpload(request, deps, plan, { id: user.id, parent: false });
+  } catch { log("payment_proof_unhandled"); return json({ error: "Your proof could not be sent. Try again later." }, 500); }
+}
+
+/**
+ * The first acceptance of the Terms of Service, kept and logged once (issue #180 proof tick, issue #442 invoice tick, #502 PR B parent tick): the `terms_accepted` event, the
+ * time and version, and who (`termsByStatement`), in this order in the caller's batch. Each holds only while `where` (with `binds`) holds and the Terms are still open, so a
+ * second acceptance (by the player or the parent) writes nothing.
+ */
+export const termsAcceptance = (database: D1Database, input: { submissionId: string; actorId: string; at: string; detail: Record<string, unknown>; where: string; binds: unknown[] }) => [
+  database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'terms_accepted',?,? WHERE ${input.where} AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND terms_accepted_at IS NULL)`)
+    .bind(crypto.randomUUID(), input.submissionId, input.at, input.actorId, JSON.stringify({ version: TERMS_VERSION, ...input.detail }), ...input.binds, input.submissionId),
+  database.prepare(`UPDATE payment_plans SET terms_accepted_at = ?, terms_version = ?, updated_at = ? WHERE submission_id = ? AND terms_accepted_at IS NULL AND ${input.where}`)
+    .bind(input.at, TERMS_VERSION, input.at, input.submissionId, ...input.binds),
+  termsByStatement(database, input.submissionId, input.actorId, input.at, input.where, input.binds),
+];
+
+/**
+ * Owner decision (11 Dec 2026): who accepted the Terms (`payment_plan_extras.terms_accepted_by`), written in the acceptance's own batch, after its UPDATE: only when that UPDATE
+ * set this request's time (`terms_accepted_at = at`) and `where` (the request's own row) holds, so a plan accepted before keeps its first actor.
+ */
+export const termsByStatement = (database: D1Database, submissionId: string, actorId: string, at: string, where: string, binds: unknown[]) => database.prepare(`INSERT INTO payment_plan_extras(submission_id, terms_accepted_by)
+  SELECT ?, ? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND terms_accepted_at = ?) AND ${where}
+  ON CONFLICT(submission_id) DO UPDATE SET terms_accepted_by = excluded.terms_accepted_by WHERE payment_plan_extras.terms_accepted_by IS NULL`).bind(submissionId, actorId, submissionId, at, ...binds);
+
+/** Owner decision (11 Dec 2026): the player's notice when their linked parent sent the proof (and with it accepted the Terms or picked the second payment date). */
+export const PARENT_PROOF_NOTICE_TITLE = "Your parent sent your proof of payment";
+/** QA F1: the player's notice when their linked parent agreed to the Terms of Service on its own (a payment matched before any proof). */
+export const PARENT_TERMS_NOTICE_TITLE = "Your parent agreed to the Terms of Service";
+export const PARENT_TERMS_NOTICE = "Your parent agreed to the Terms of Service for you. Nothing else changes on your payment.";
+export function parentProofNotice(input: { termsAccepted: boolean; pickedOn: string | null }): string {
+  const parts = ["The team will check it with the bank."];
+  if (input.termsAccepted) parts.push("Your parent accepted the Terms of Service for you.");
+  if (input.pickedOn) parts.push(`Your parent picked ${playerDate(input.pickedOn)} for your second payment.`);
+  return parts.join(" ");
+}
+const PAY_PATH = "/player/home?step=onboarding";
+
+/**
+ * Issue #502 (PR B): who sends a proof. The player, or the plan's linked parent (`parentUploadProof` in parent-view.ts checks the session, the link and the plan before this runs).
+ * A parent sends only the first payment's proof in Awaiting payment: never a top-up or a later instalment (those are after the parent page went back to read only).
+ */
+export type ProofActor = { id: string; parent: boolean };
+
+/** The proof upload of one plan, after the caller's gate. Every event it writes names `actor.id`; a parent's carry `by: "parent"`. */
+export async function planProofUpload(request: Request, deps: FlowDeps, plan: PlanRow, actor: ProofActor): Promise<Response> {
+  try {
+    const user = { id: actor.id }, by = actor.parent ? { by: "parent" } : {};
+    if (actor.parent && plan.status !== "awaiting_payment") return json({ error: "A proof of payment cannot be sent now." }, 409);
     const nowMs = (deps.now ?? Date.now)();
     // Phase 3 (item 9): at Funds received a split takes its second proof here; the status stays and the offer expiry does not apply (the second payment stays payable).
     const second = plan.status === "funds_received" ? await secondPayment(deps.database, plan) : null, seq = second ? second.seq : 1;
@@ -1406,15 +1469,11 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     try { await deps.files.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: type.mime } }); } catch { log("payment_proof_storage_failed"); return json({ error: "Your proof could not be sent. Try again later." }, 500); }
     const at = iso(nowMs), paymentId = (deps.newId ?? (() => crypto.randomUUID()))(), next = second ? "funds_received" : topUp ? "proof_uploaded" : nextPlanStatus(plan.status, "upload_first_proof")!;
     const db = deps.database, went = "EXISTS (SELECT 1 FROM plan_payments WHERE id = ?)";
-    const proofDetail = (more: Record<string, unknown>) => JSON.stringify({ seq, type: type.mime, size: file.size, ...more, currency: declared, amount: moneyMinor(declaredMinor, declared), terms: TERMS_VERSION });
+    const proofDetail = (more: Record<string, unknown>) => JSON.stringify({ seq, type: type.mime, size: file.size, ...more, currency: declared, amount: moneyMinor(declaredMinor, declared), terms: TERMS_VERSION, ...by });
     // Issue #180: the tick accepts the Terms of Service. The first acceptance is kept (time and version) and logged once; every proof's event carries the version ticked.
-    const termsStatements = [
-      db.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE ${went} AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND terms_accepted_at IS NULL)`)
-        .bind(crypto.randomUUID(), plan.submission_id, at, "terms_accepted", user.id, JSON.stringify({ version: TERMS_VERSION, via: "proof_tick" }), paymentId, plan.submission_id),
-      db.prepare(`UPDATE payment_plans SET terms_accepted_at = ?, terms_version = ?, updated_at = ? WHERE submission_id = ? AND terms_accepted_at IS NULL AND ${went}`).bind(at, TERMS_VERSION, at, plan.submission_id, paymentId),
-    ];
-    const insertProof = (seqValue: number, where: string, binds: unknown[]) => db.prepare(`INSERT INTO plan_payments(id, submission_id, seq, file_key, file_type, file_size, uploaded_at, created_at, declared_currency, declared_amount_minor)
-      SELECT ?,?,${seqValue},?,?,?,?,?,?,? WHERE ${where}`).bind(paymentId, plan.submission_id, key, type.mime, file.size, at, at, declared, declaredMinor, ...binds);
+    const termsStatements = termsAcceptance(db, { submissionId: plan.submission_id, actorId: user.id, at, detail: { via: "proof_tick", ...by }, where: went, binds: [paymentId] });
+    const insertProof = (seqValue: number, where: string, binds: unknown[]) => db.prepare(`INSERT INTO plan_payments(id, submission_id, seq, file_key, file_type, file_size, uploaded_at, created_at, declared_currency, declared_amount_minor, uploaded_by)
+      SELECT ?,?,${seqValue},?,?,?,?,?,?,?,? WHERE ${where}`).bind(paymentId, plan.submission_id, key, type.mime, file.size, at, at, declared, declaredMinor, actor.id, ...binds);
     let done = false;
     if (topUp) {
       try {
@@ -1462,15 +1521,21 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
         ...(picking ? [
           db.prepare(`UPDATE payment_plans SET split_due_date = ?, updated_at = ? WHERE submission_id = ? AND schedule_json IS NULL AND ${went}
               AND EXISTS (SELECT 1 FROM payment_plan_extras WHERE submission_id = payment_plans.submission_id AND second_due_pick_required = 1)`).bind(pickedOn, at, plan.submission_id, paymentId),
-          db.prepare(`UPDATE payment_plan_extras SET second_due_picked_at = ? WHERE submission_id = ? AND second_due_pick_required = 1 AND ${went}`).bind(at, plan.submission_id, paymentId),
+          db.prepare(`UPDATE payment_plan_extras SET second_due_picked_at = ?, second_due_picked_by = ? WHERE submission_id = ? AND second_due_pick_required = 1 AND ${went}`).bind(at, actor.id, plan.submission_id, paymentId),
           db.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE ${went}`)
-            .bind(crypto.randomUUID(), plan.submission_id, at, "instalment_due_set", user.id, JSON.stringify({ seq: 2, of: 2, amount: euro(plan.split_second_minor!), dueOn: pickedOn, source: "player_pick" }), paymentId),
+            .bind(crypto.randomUUID(), plan.submission_id, at, "instalment_due_set", user.id, JSON.stringify({ seq: 2, of: 2, amount: euro(plan.split_second_minor!), dueOn: pickedOn, source: actor.parent ? "parent_pick" : "player_pick" }), paymentId),
         ] : []),
       ]);
       done = results[0].meta.changes === 1 && results[1].meta.changes === 1;
     } catch { log("payment_proof_database_failed"); }
     if (!done) { await deps.files.delete(key).catch(() => log("payment_proof_cleanup_failed")); return json({ error: "A proof of payment cannot be sent now." }, 409); }
-    await later(deps, alertReviewers(deps, (await loadPlan(deps.database, plan.submission_id))!, "proof", undefined, seq));
+    const saved = (await loadPlan(deps.database, plan.submission_id))!;
+    await later(deps, alertReviewers(deps, saved, "proof", undefined, seq));
+    // Owner decision (11 Dec 2026): what a parent did on the child's plan is told to the player, in the words the reviewers' proof alert uses, with the terms and the date when the parent did those.
+    if (actor.parent && saved.player_account_id) await deps.database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(), saved.player_account_id, "payment_parent_proof", PARENT_PROOF_NOTICE_TITLE,
+        parentProofNotice({ termsAccepted: saved.terms_accepted_by === actor.id, pickedOn: picking && saved.second_due_picked_by === actor.id ? pickedOn : null }), PAY_PATH, at)
+      .run().catch(() => log("payment_notice_failed"));
     return json({ ok: true, status: next, ...(second ? { seq } : {}), playerText: second ? (second.of > 2 ? `Instalment ${seq} sent, we're verifying` : "Second payment sent, we're verifying") : PLAYER_STATUS_TEXT[next] });
   } catch { log("payment_proof_unhandled"); return json({ error: "Your proof could not be sent. Try again later." }, 500); }
 }
@@ -1486,7 +1551,15 @@ export type PlanPayment = { id: string; seq: number; fileType: string | null; fi
    * invoice and, issue #180, the transfer as recorded in its own currency), when it is not euros; `receivedCurrency` is that currency; `paidRate` the locked rate its euro value
    * was worked out at (EUR per unit), null when staff entered both amounts.
    */
-  declaredCurrency: string | null; declared: string | null; receivedCurrency: string | null; received: string | null; paidRate: string | null };
+  declaredCurrency: string | null; declared: string | null; receivedCurrency: string | null; received: string | null; paidRate: string | null;
+  /** Issue #502 (PR B): who sent the proof. "parent" when the child's linked parent uploaded it on /parent; "player" otherwise (and for rows from before `uploaded_by`). */
+  sentBy: ProofSender };
+/** Issue #502 (PR B): the sender of a proof, from `plan_payments.uploaded_by`'s account role. */
+export type ProofSender = "player" | "parent";
+const isParentRole = (role: string | null | undefined) => !!role && can({ role }, "parent.self");
+export const proofSender = (role: string | null | undefined): ProofSender => isParentRole(role) ? "parent" : "player";
+/** Issue #502 (PR B): an evidence line's actor as staff read it. A parent is named as such; a system event (no actor) is null. */
+export const eventActor = (name: string | null | undefined, role: string | null | undefined): string | null => isParentRole(role) ? `Parent · ${name ?? ""}`.trim() : name || null;
 export type PlanReview = {
   id: string; status: string; statusLabel: string; playerName: string; playerEmail: string; reference: string;
   package: string; windows: string; paymentOption: string; price: string; standardPrice: string; saving: string; priceLine: string;
@@ -1499,6 +1572,8 @@ export type PlanReview = {
   offerDeadlineText: string | null; offerExpiresTime: string | null; offerZone: string | null;
   payer: { name: string; email: string; whatsapp: string; separate: boolean };
   activatedAt: string | null; termsAcceptedAt: string | null; termsVersion: string | null; fundsReceivedAt: string | null;
+  /** Owner decision (11 Dec 2026): who accepted the Terms and who picked the second payment date, as staff read it ("Parent · Gina Guardian", or the player's name); null when unknown or not done. */
+  termsAcceptedBy: string | null; duePickedBy: string | null;
   payments: PlanPayment[]; amountDue: string; amountStillDue: string | null; canFundsReceived: boolean;
   /**
    * Issue #344: the recorded first payment is within the tolerance but not exact ("Accept as paid in full"); whether the viewer is the funds approver; the tolerance; what is still
@@ -1511,7 +1586,8 @@ export type PlanReview = {
   /** Issue #506: the GHL writes of this plan's payments that failed for good (funds reviewers only), each with Retry GHL update. */ ghlFailed: FailedGhlWrite[];
   /** QA F1: while the approver can adjust, the agreed first payment and how far from it the amount due may go in total (`agreedFirstDue`, the effective tolerance). */
   adjustDue: { agreed: string; tolerance: string } | null;
-  events: { at: string; kind: string; detail: Record<string, unknown> }[];
+  /** Issue #502 (PR B): `actor` is who did it as staff read it ("Parent · Gina Guardian" for a parent), null for a system event. */
+  events: { at: string; kind: string; detail: Record<string, unknown>; actor?: string | null }[];
   /** Issue #188: the player-facing emails that were skipped or failed and not sent since (derived from `events`), oldest first. */
   emailAlerts: EmailAlert[];
   /** Issue #355: why the player's GHL contact is not linked (or was linked without the phone), from `events`; null when nothing is wrong. */
@@ -1603,10 +1679,11 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   const plan = await loadPlan(database, id);
   if (!plan || (viewer.owner && plan.submitted_by_user_id !== viewer.owner)) return null;
   const [{ results: payments }, { results: events }, card, flags, second, assets, invoicing, { results: links }, settings] = await Promise.all([
-    database.prepare("SELECT * FROM plan_payments WHERE submission_id = ? ORDER BY seq, created_at").bind(id).all<{ id: string; seq: number; file_type: string | null; file_size: number | null; uploaded_at: string | null; checked_at: string | null;
+    database.prepare("SELECT p.*, a.role AS uploader_role FROM plan_payments p LEFT JOIN account a ON a.id = p.uploaded_by WHERE p.submission_id = ? ORDER BY p.seq, p.created_at").bind(id).all<{ uploader_role: string | null; id: string; seq: number; file_type: string | null; file_size: number | null; uploaded_at: string | null; checked_at: string | null;
       rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null;
       voided_at: string | null; void_reason: string | null; currency: string | null; received_minor: number | null; paid_rate: string | null; declared_currency: string | null; declared_amount_minor: number | null; received_in?: string | null }>(),
-    database.prepare(`SELECT at, kind, detail_json FROM plan_events WHERE submission_id = ? AND kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY at, rowid`).bind(id).all<{ at: string; kind: string; detail_json: string }>(),
+    database.prepare(`SELECT e.at, e.kind, e.detail_json, a.name AS actor_name, a.role AS actor_role FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id
+      WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; detail_json: string; actor_name: string | null; actor_role: string | null }>(),
     database.prepare("SELECT * FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<CardRow>(),
     database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ overdue_flag_at: string | null; overdue_cleared_at: string | null }>(),
     secondPayment(database, plan),
@@ -1624,7 +1701,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   const [sends, packVersion] = await Promise.all([packSends(database, id), currentPackVersion(database)]);
   const welcomePack = { sends, missing: (["player", "parent"] as const).some(who => sends.some(row => row.recipient === who && row.status === "missing") && !sends.some(row => row.recipient === who && row.status === "attached")), noVersion: !packVersion,
     canResend: !!viewer.welcomePack && !!plan.funds_received_at, parent: !!plan.parent_account_id };
-  const logged = events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail }; });
+  const logged = events.map(row => { let detail: Record<string, unknown> = {}; try { detail = JSON.parse(row.detail_json) as Record<string, unknown>; } catch { /* kept empty */ } return { at: row.at, kind: row.kind, detail, actor: eventActor(row.actor_name, row.actor_role) }; });
   const due = dueOf(plan, 1);
   const canAdjustDue = approver && plan.status === "awaiting_payment" && !payments.some(row => !row.rejected_at) && !plan.funds_received_at && plan.paid_in_full_card !== 1 && !plan.paid_in_full_at;
   // Review round 2, item 9: in Card link sent only card parts count toward the first payment.
@@ -1654,10 +1731,12 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     priceLine: priceLine(letterPlan(plan)), priceList: plan.price_list_name, priceOverride: plan.price_override === 1, priceRowId: plan.price_row_id, split, offerExpiresOn: plan.offer_expires_on, offerDeadlineText: timedDeadlineText(plan), offerExpiresTime: plan.offer_expires_time, offerZone: plan.offer_zone, country: plan.country, settlementCurrency: plan.settlement_currency, fxCurrency: plan.fx_currency, fxRate: plan.fx_rate,
     payer: { name: plan.payer_name, email: plan.payer_email, whatsapp: plan.payer_whatsapp, separate: payerIsSeparate(plan) },
     activatedAt: plan.activated_at, termsAcceptedAt: plan.terms_accepted_at, termsVersion: plan.terms_version, fundsReceivedAt: plan.funds_received_at,
+    termsAcceptedBy: logged.find(event => event.kind === "terms_accepted")?.actor ?? null,
+    duePickedBy: logged.filter(event => event.kind === "instalment_due_set" && typeof event.detail.source === "string" && event.detail.source.endsWith("_pick")).at(-1)?.actor ?? null,
     payments: payments.map(row => ({ id: row.id, seq: row.seq, fileType: row.file_type, fileSize: row.file_size, uploadedAt: row.uploaded_at, checkedAt: row.checked_at, rejectedAt: row.rejected_at, rejectReason: row.reject_reason,
       method: row.method, methodLabel: `${methodLabel(row.method)}${row.received_in ? ` (${receivedInLabel(row.received_in)})` : ""}`, amount: row.amount_minor ? euro(row.amount_minor) : null, amountMinor: row.amount_minor, receivedOn: row.received_on, shopifyOrder: row.shopify_order, recordedAt: row.recorded_at,
       voidedAt: row.voided_at, voidReason: row.void_reason,
-      declaredCurrency: row.declared_currency, declared: row.declared_currency && row.declared_amount_minor !== null ? moneyMinor(row.declared_amount_minor, row.declared_currency) : null,
+      declaredCurrency: row.declared_currency, declared: row.declared_currency && row.declared_amount_minor !== null ? moneyMinor(row.declared_amount_minor, row.declared_currency) : null, sentBy: proofSender(row.uploader_role),
       receivedCurrency: row.currency && row.currency !== "EUR" && row.received_minor ? row.currency : null,
       received: row.currency && row.currency !== "EUR" && row.received_minor ? moneyMinor(row.received_minor, row.currency) : null, paidRate: row.paid_rate })),
     amountDue: euro(due), amountStillDue: recordedFirst.length && received < due ? euro(due - received) : null,
@@ -1867,7 +1946,9 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
     }
     if (body.action === "reject_proof") {
       // Review round 2, item 2: only a proof not yet recorded. Recorded money is corrected with Void recorded part, never rejected.
-      const payment = await database.prepare("SELECT seq FROM plan_payments WHERE id = ? AND submission_id = ? AND rejected_at IS NULL AND recorded_at IS NULL AND uploaded_at IS NOT NULL").bind(body.paymentId, id).first<{ seq: number }>();
+      // Issue #502 (PR B): with the sender, so a parent who sent the proof is told too (an active parent account only).
+      const payment = await database.prepare(`SELECT p.seq, a.email AS parent_email FROM plan_payments p LEFT JOIN account a ON a.id = p.uploaded_by AND a.role = 'parent' AND a.status = 'active'
+        WHERE p.id = ? AND p.submission_id = ? AND p.rejected_at IS NULL AND p.recorded_at IS NULL AND p.uploaded_at IS NOT NULL`).bind(body.paymentId, id).first<{ seq: number; parent_email: string | null }>();
       if (!payment) return stale();
       // A first-payment proof sends the player back to Awaiting payment (Steps 1 to 5 lock again; what they sent stays stored). A second-payment proof leaves the status (item 9, plan 3).
       const first = payment.seq === 1, from = first ? "proof_uploaded" : "funds_received", eventId = crypto.randomUUID();
@@ -1886,6 +1967,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       await later(deps, (async () => {
         await sendLogged(deps, id, "player", mail, "proof_rejected");
         if (payerIsSeparate(plan)) await sendLogged(deps, id, "payer", { ...mail, to: plan.payer_email }, "proof_rejected_copy");
+        if (payment.parent_email) await sendLogged(deps, id, "parent", proofRejectedMail({ to: payment.parent_email, playerName: nameOf(plan), reason: body.reason, baseUrl: deps.baseUrl, parent: true }), "proof_rejected_parent");
         if (plan.player_account_id) await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
           .bind(crypto.randomUUID(), plan.player_account_id, "payment_proof_rejected", "We could not confirm your payment", body.reason, "/player/payment", at).run().catch(() => log("payment_notice_failed"));
       })());
@@ -2760,7 +2842,7 @@ export async function evidenceRows(database: D1Database, id: string): Promise<Ev
   const account = plan.player_account_id ?? "";
   const contacts = `SELECT contact_id FROM player_cvs WHERE player_account_id = ?1 UNION SELECT contact_id FROM player_account_contacts WHERE account_id = ?1 UNION SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?1 AND ghl_contact_id IS NOT NULL`;
   const [events, decisions, cv, video] = await Promise.all([
-    database.prepare(`SELECT e.at, e.kind, COALESCE(a.name, '') AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
+    database.prepare(`SELECT e.at, e.kind, CASE WHEN a.role = 'parent' THEN 'Parent · ' || COALESCE(a.name, '') ELSE COALESCE(a.name, '') END AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     database.prepare("SELECT d.decided_at AS at, d.decision AS kind, COALESCE(a.name, '') AS actor, COALESCE(d.reason, '') AS detail FROM onboarding_decisions d LEFT JOIN account a ON a.id = d.actor_user_id WHERE d.submission_id = ?").bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     // Review round 2, item 6: besides the approvals, the player-visible portal messages with their text, actor and time: a CV rejection note (own_failed), changes or a revision
     // requested on a CV, the video's missing-files message and the player's video revision request.

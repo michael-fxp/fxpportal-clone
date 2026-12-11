@@ -5,6 +5,8 @@ import { ActionStack, Alert, Button, Checkbox, ChoiceGroup, DatePicker, FormActi
 import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile } from "@/lib/receipt";
 import { TERMS_VERSION, sentTickLabel } from "@/lib/payment-plan";
+import { PLAYER_PAYMENT_TARGET } from "@/lib/payment-target";
+import { usePaymentTarget } from "./payment-target";
 
 /** The message when the final tick is missing (the server answers the same). */
 export const SENT_TICK_MISSING = "Tick the box to confirm you sent the payment and agree to the Terms of Service.";
@@ -29,8 +31,8 @@ export function CurrencyChoice({ accounts, value, onChange, label = "Pay in anot
     options={accounts.map(account => ({ value: account.currency, label: !segmented && account.amounts?.[0] ? `${account.currency} · ${account.amounts[0]}` : account.currency }))} />;
 }
 
-/** Sends a proof with the tick's Terms version and the chosen currency. Answers the error to show, or "" when it went in. */
-export async function sendProof(file: File, currency: string, payInFull = false, secondDueOn?: string): Promise<string> {
+/** Sends a proof with the tick's Terms version and the chosen currency. Answers the error to show, or "" when it went in. Issue #502 (PR B): `url` is the parent's route on /parent. */
+export async function sendProof(file: File, currency: string, payInFull = false, secondDueOn?: string, url = PLAYER_PAYMENT_TARGET.proofUrl): Promise<string> {
   try {
     const body = new FormData();
     body.set("proof", file, file.name);
@@ -40,7 +42,7 @@ export async function sendProof(file: File, currency: string, payInFull = false,
     if (payInFull) body.set("payInFull", "1");
     // Issue #186: the picked second payment date (first proof of a Split that needs it).
     if (secondDueOn) body.set("secondDueOn", secondDueOn);
-    const response = await fetch("/api/player/payment/proof", { method: "POST", body });
+    const response = await fetch(url, { method: "POST", body });
     if (response.ok) return "";
     return ((await response.json().catch(() => ({}))) as { error?: string }).error || "Your proof could not be sent. Try again.";
   } catch { return "We could not reach the server. Check your connection and try again."; }
@@ -54,6 +56,7 @@ export function ProofForm({ submitLabel = "Upload proof of payment", title = "Up
   submitLabel?: string; title?: string | null; accounts: readonly BankAccountBlock[]; reference: string; termsPath: string;
   /** Issue #300: an outlined submit where another button is the screen's one primary action (the second payment under "You're in"). */ secondary?: boolean;
 }) {
+  const target = usePaymentTarget();
   const [file, setFile] = useState<File | undefined>(), [error, setError] = useState(""), [sendError, setSendError] = useState(""), [busy, setBusy] = useState(false);
   const [currency, setCurrency] = useState((accounts.find(account => account.primary) ?? accounts[0])?.currency ?? ""), [ticked, setTicked] = useState(false);
   const amount = accounts.find(account => account.currency === currency)?.amounts?.[0] ?? "";
@@ -68,7 +71,7 @@ export function ProofForm({ submitLabel = "Upload proof of payment", title = "Up
     if (!file) { setSendError(RECEIPT_MESSAGES.missing.replace("payment receipt", "proof of payment")); return; }
     if (!ticked) { setSendError(SENT_TICK_MISSING); return; }
     setBusy(true); setSendError("");
-    const problem = await sendProof(file, currency);
+    const problem = await sendProof(file, currency, false, undefined, target.proofUrl);
     if (!problem) { location.reload(); return; }
     setSendError(problem); setBusy(false);
   }

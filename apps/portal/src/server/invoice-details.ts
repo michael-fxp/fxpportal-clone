@@ -1,3 +1,4 @@
+import { termsAcceptance } from "./payment-flow";
 import { type EuHome, INVOICE_CONFIRM_TEXT, INVOICE_GATE_STATUSES, INVOICE_TERMS_REQUIRED, invoiceDetailsSchema, invoiceGhlFill, vatState, workOpen } from "@/lib/invoice";
 import type { InvoiceGhlValues, InvoicePrefill } from "@/lib/invoice";
 import { fieldOfRow, fromCopy, parseCopy } from "@/lib/ghl-contact";
@@ -134,12 +135,7 @@ export async function submitInvoiceDetails(request: Request, deps: FlowDeps, use
       database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'invoice_details_submitted',?,? WHERE ${inserted}`)
         .bind(crypto.randomUUID(), row.id, at, user.id, JSON.stringify({ confirm: INVOICE_CONFIRM_TEXT, country: details.country, potentialVat: potential }), row.id, at, user.id),
       // Issue #442: the first acceptance of the Terms of Service, kept and logged once, as the proof tick does.
-      ...(acceptTerms ? [
-        database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'terms_accepted',?,? WHERE ${inserted} AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND terms_accepted_at IS NULL)`)
-          .bind(crypto.randomUUID(), row.id, at, user.id, JSON.stringify({ version: TERMS_VERSION, via: "invoice_tick" }), row.id, at, user.id, row.id),
-        database.prepare(`UPDATE payment_plans SET terms_accepted_at = ?, terms_version = ?, updated_at = ? WHERE submission_id = ? AND terms_accepted_at IS NULL AND ${inserted}`)
-          .bind(at, TERMS_VERSION, at, row.id, row.id, at, user.id),
-      ] : []),
+      ...(acceptTerms ? termsAcceptance(database, { submissionId: row.id, actorId: user.id, at, detail: { via: "invoice_tick" }, where: inserted, binds: [row.id, at, user.id] }) : []),
     ]);
     if (results[0].meta.changes !== 1) return json({ error: "Your invoice details are already sent. Contact FXP to change them." }, 409);
     const work = processInvoices(deps, row.id);

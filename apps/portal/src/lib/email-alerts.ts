@@ -10,7 +10,7 @@ const RECIPIENTS: readonly string[] = ["player", "payer", "parent"];
 const TEMPLATE_LABEL: Record<string, string> = {
   acceptance_letter: "Acceptance letter", acceptance_letter_copy: "Acceptance letter (copy)", acceptance_letter_parent: "Acceptance letter (parent)",
   youre_in: "You're in", youre_in_copy: "You're in (copy)", youre_in_parent: "You're in (parent)",
-  proof_rejected: "Proof rejected", proof_rejected_copy: "Proof rejected (copy)", set_password: "Set-password link", cv_ready: "CV ready", cv_failed: "CV not accepted", invoice: "Invoice",
+  proof_rejected: "Proof rejected", proof_rejected_copy: "Proof rejected (copy)", proof_rejected_parent: "Proof rejected (parent who sent it)", set_password: "Set-password link", cv_ready: "CV ready", cv_failed: "CV not accepted", invoice: "Invoice",
 };
 const RECIPIENT_LABEL: Record<EmailAlertRecipient, string> = { player: "Player", payer: "Payer", parent: "Parent" };
 export const recipientLabel = (recipient: EmailAlertRecipient) => RECIPIENT_LABEL[recipient];
