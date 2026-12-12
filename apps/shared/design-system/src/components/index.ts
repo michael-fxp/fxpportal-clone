@@ -123,3 +123,6 @@ export { Popover, PopoverTrigger, PopoverContent, PopoverAnchor } from "./ui/pop
 // Issue #542: links found inside a text value, shown in place as an icon and a host label.
 export { LinkText, findLinks, linkHost, KNOWN_TLDS, LINK_SCAN_LIMIT } from "./link-text";
 export type { FoundLink, LinkHost } from "./link-text";
+// Issue #536 (PRD #535): the loading placeholder (block, line, circle, table rows) fitted to the section it stands in for.
+export { Skeleton } from "./skeleton";
+export type { SkeletonProps, SkeletonVariant } from "./skeleton";

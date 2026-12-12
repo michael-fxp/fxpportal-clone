@@ -39,7 +39,9 @@ const OWN_ACCOUNT = [/^player\/check-in\//, /^player\/letter\//, /^player\/marke
   // Issue #375: the live-messages socket ticket is for players and staff alike; a player gets only their own rooms (their thread, their groups, their inbox): tested in group-messages.
   /^chat\/socket\//,
   // Issue #533: the live badge's count is the signed-in account's own (a player's unread messages only): tested in inbox-live-533.
-  /^chat\/unread\//];
+  /^chat\/unread\//,
+  // Issue #536: every signed-in role on the 10 PRD #535 pages (four are player pages) reports its page load's web-vitals; the row holds no user id: tested in web-vitals.
+  /^web-vitals\//];
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, run: () => Promise<T>) {

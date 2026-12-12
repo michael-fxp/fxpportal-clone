@@ -39,6 +39,8 @@ import { appEnvironment } from "@/server/environment";
 import { readGhlSync } from "@/server/ghl-sync";
 import { upgradePrompt } from "@/server/upgrade-offers";
 import { UpgradeOfferPrompt } from "@/components/upgrade-offer-prompt";
+import { WebVitalsReporter } from "@/components/web-vitals-reporter";
+import { markGate } from "@/server/server-timing";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +64,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Issue #285: its copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
   const invoicing = invoice ? await invoicingOn() : false;
   const locked = !!screen || !!invoice;
+  // Issue #536: the session, role and redirect gates are done; the Worker reports this time as `gate` in the Server-Timing header (src/server/server-timing.ts).
+  markGate();
   const { user } = current, collapsed = (await cookies()).get("fxp_sidebar")?.value === "1";
   // The approvals badge is the admins' work queue: it is not counted for closers, who can open the queue read only (plan 0053).
   const pendingApprovals = canView(user) ? await pendingApprovalCount(await db()) : undefined;
@@ -92,6 +96,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // holds the pages: `locked`). A failure shows nothing.
   const upgrade = !locked && can(user, "player.self") ? await upgradePrompt(await db(), user.id, Date.now()) : null;
   const page = upgrade ? <><UpgradeOfferPrompt price={upgrade.price} closesAt={upgrade.closesAt} popup={upgrade.popup} />{body}</> : body;
+  // Issue #536: <WebVitalsReporter /> sends this page load's web-vitals for the 10 pages of PRD #535 (route, metric and value only).
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
   // Issue #181: the contacts card is part of the player frame, so it shows on every player screen, before payment (the gate) and after. Issue #364: the closer before funds are
   // confirmed, the onboarding email after. A failure only hides it.
@@ -99,9 +104,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     const contacts = await ownContacts(await db(), user).catch(() => { console.error(JSON.stringify({ event: "player_contacts_failed" })); return null; });
     // Issue #368: the one journey tracker, at the top of every player screen: the payment's parts while a gate holds the pages, else the player's own statuses.
     const tracker = frameJourney(screen ? "wizard" : invoice ? "invoice" : null, journey, live);
-    return <InboxLiveProvider live={liveMessages} unread={playerMessages?.unread ?? 0}><PlayerPortalShell tracker={tracker} name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{page}</PlayerPortalShell></InboxLiveProvider>;
+    return <InboxLiveProvider live={liveMessages} unread={playerMessages?.unread ?? 0}><PlayerPortalShell tracker={tracker} name={user.name} countries={await ownPlayerCountries()} position={await ownPlayerPosition()} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} steps={steps} payment={locked} live={live} contacts={contacts}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider>;
   }
   // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL. A failed read shows no tag (it counts as off).
   const ghlSync = (await appEnvironment()) === "staging" ? await (async () => (await readGhlSync(await db(), Date.now())).state)().catch(() => ({ on: false as const })) : undefined;
-  return <InboxLiveProvider live={liveMessages} unread={unreadMessages ?? 0}><PortalShell ghlSyncUntil={ghlSync?.on ? ghlSync.until : undefined} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell></InboxLiveProvider>;
+  return <InboxLiveProvider live={liveMessages} unread={unreadMessages ?? 0}><PortalShell ghlSyncUntil={ghlSync?.on ? ghlSync.until : undefined} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={steps}>{body}</PortalShell><WebVitalsReporter /></InboxLiveProvider>;
 }
