@@ -100,14 +100,15 @@ test("partner session isolation: only the partner pages, the partner APIs and th
   for (const page of files("src/app/(partner)").filter(path => path.endsWith("page.tsx"))) assert.match(readFileSync(page, "utf8"), /await partnerPage\(\)/, page);
   // A partner session is no session for any caller that does not pass allowPartner (tested in partner-logins.test.ts). These are the only ones that pass it.
   const passing = files("src").filter(path => /allowPartner: true/.test(readFileSync(path, "utf8"))).sort();
-  assert.deepEqual(passing, ["src/app/(app)/layout.tsx", "src/server/partner-page.ts", "src/server/partner-session.ts"]);
+  assert.deepEqual(passing, ["src/server/app-gate.ts", "src/server/partner-page.ts", "src/server/partner-session.ts"]);
   const apiUsers = files("src/app").filter(path => /partnerSessionUser/.test(readFileSync(path, "utf8")));
   assert.ok(apiUsers.length > 0 && apiUsers.every(path => path.startsWith("src/app/api/partner/")), apiUsers.join(", "));
   const pageUsers = files("src/app").filter(path => /partnerPage\(/.test(readFileSync(path, "utf8")));
   assert.ok(pageUsers.every(path => path.startsWith("src/app/(partner)/")), pageUsers.join(", "));
-  const appLayout = readFileSync("src/app/(app)/layout.tsx", "utf8");
-  assert.match(appLayout, /if \(can\(current\.user, "partner\.self"\)\) redirect\("\/partner"\);/, "a partner on /players or /settings goes to /partner");
-  assert.ok(appLayout.indexOf('redirect("/partner")') < appLayout.indexOf("buildNav("), "before any staff navigation is built");
+  // Issue #537: the gates live in appGate (cached per request); the layout redirects on its answer before any staff navigation is built.
+  const appGate = readFileSync("src/server/app-gate.ts", "utf8"), appLayout = readFileSync("src/app/(app)/layout.tsx", "utf8");
+  assert.match(appGate, /if \(can\(user, "partner\.self"\)\) return \{ kind: "redirect", to: "\/partner" \};/, "a partner on /players or /settings goes to /partner");
+  assert.ok(appLayout.indexOf("redirect(gate.to)") > 0 && appLayout.indexOf("redirect(gate.to)") < appLayout.indexOf("buildNav("), "before any staff navigation is built");
   assert.match(readFileSync("src/app/(app)/partners/layout.tsx", "utf8"), /can\(current\.user, "partners\.manage"\)\) redirect\("\/forbidden"\)/, "/partners stays admins only");
 });
 

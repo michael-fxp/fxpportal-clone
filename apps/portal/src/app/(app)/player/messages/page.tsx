@@ -9,6 +9,7 @@ import { db } from "@/server/db";
 import { groupViewer, playerConversations } from "@/server/group-messages";
 import { playerMessages } from "@/server/messages";
 import { can } from "@/lib/permissions";
+import { pageHeld } from "@/server/app-gate";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Messages · FUTXPERFORM" };
@@ -19,6 +20,8 @@ export const metadata: Metadata = { title: "Messages · FUTXPERFORM" };
  * Issue #375 (messages_v2 on): the announcements above one list of their thread with the FXP team and their groups; each opens on its own page.
  */
 export default async function PlayerMessages() {
+  // Issue #537 (PRD #535, decision 11): while a gate holds the pages the layout shows the gate, not this page, and Next.js still renders it into the payload: read nothing.
+  if (await pageHeld()) return null;
   const current = await session();
   if (!current || !can(current.user, "player.self")) redirect("/");
   const database = await db(), live = await messagesV2Enabled(database);
