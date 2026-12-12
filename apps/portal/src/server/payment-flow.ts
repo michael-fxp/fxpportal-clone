@@ -42,6 +42,7 @@ import { failedGhlWrites, resolveGhlPaymentWrite, retryGhlPaymentWrite } from ".
 import type { FailedGhlWrite } from "./ghl-payment-writes";
 import type { LockedRates } from "@/lib/fx";
 import { takeRates } from "./fx-rates";
+import { FLOW_SETTING, newFlowEnabled } from "./payment-flow-switch";
 import { lockWithFixedPrices } from "./fixed-prices";
 import type { FxSource } from "./fx-rates";
 import { PHONE_ON_OTHER_CONTACT, SEND, linkFlowContact, noteWhatsapp, requestWhatsapp, skipWhatsapp, whatsappReadiness } from "./payment-flow-contact";
@@ -134,13 +135,8 @@ const later = (deps: Pick<FlowDeps, "defer">, work: Promise<unknown>) => deps.de
 
 /* ---------- Settings (item 12, item 13, item 17) ---------- */
 
-export const FLOW_SETTING = "payment_flow_v2";
-/** The switch (item 13): the D1 setting or the env value `PAYMENT_FLOW_V2`; either one "on" turns new records to the new flow. Off on any read failure. */
-export async function newFlowEnabled(database: D1Database, envFlag: string | undefined): Promise<boolean> {
-  if (envFlag?.trim().toLowerCase() === "on") return true;
-  try { return (await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(FLOW_SETTING).first<{ value: string }>())?.value === "on"; }
-  catch { log("payment_flow_setting_failed"); return false; }
-}
+// Issue #545: the switch lives in payment-flow-switch.ts (light, for callers that need only the switch); re-exported here for the flow's own callers.
+export { FLOW_SETTING, newFlowEnabled } from "./payment-flow-switch";
 /**
  * Issue #179: `welcomeVideoUrl` is the welcome video's embed link (https), or "" while it is not set. Issue #428: `banks` holds `bank:<CUR>` by currency and the optional EUR SWIFT
  * account (`bank:EUR:swift`) under `EUR:swift`; the Revolut tag (issue #180) is no longer read (its `revolut:tag` row stays, unused).

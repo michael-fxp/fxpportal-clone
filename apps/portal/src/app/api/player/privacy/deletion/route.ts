@@ -1,5 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 import { deletionRequestRoute } from "@/server/privacy";
 
 /** Issue #279: "Ask to delete my account". One open request per player; the admins are told in-app. Nothing is deleted here. */

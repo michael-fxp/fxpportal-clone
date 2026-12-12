@@ -1,6 +1,7 @@
 import { alertNewOpportunity } from "@/server/opportunity-responses";
 import { staffPartnerOpportunitiesRoute } from "@/server/partner-opportunities";
-import { flowDeps, sessionUser } from "@/server/payment-flow-runtime";
+import { flowDeps } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /**
  * Issue #268, slice C: Publish or Decline one partner submission (`opportunities.manage`). Publish makes an open Opportunities log row and, as opening a staff row

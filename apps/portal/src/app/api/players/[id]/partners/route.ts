@@ -1,6 +1,6 @@
 import { db } from "@/server/db";
 import { playerPartnersRoute } from "@/server/partners";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /** A player's partners (issue #140), admins only: GET them and every partner, PUT `{ partnerIds }` replaces them. D1 only, never GHL. */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {

@@ -1,6 +1,6 @@
 import { db } from "@/server/db";
 import { partnerCountriesRoute } from "@/server/partners";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /** The countries a partner covers (issue #268), admins only: PUT `{ countries }` replaces them. */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {

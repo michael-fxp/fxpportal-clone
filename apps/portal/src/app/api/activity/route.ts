@@ -1,6 +1,6 @@
 import { activityRoute } from "@/server/activity-log";
 import { db } from "@/server/db";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 import { envValue } from "@/server/runtime-env";
 
 export const dynamic = "force-dynamic";

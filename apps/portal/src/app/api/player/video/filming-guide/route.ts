@@ -1,6 +1,6 @@
 import { db } from "@/server/db";
 import { recordFilmingGuide } from "@/server/filming-guide";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 import { readOnlyRefusal } from "@/server/migrated-access";
 
 /** Issue #228: the player ticked "I've watched this and understand what to send" after the filming guide played to the end. Own account only; idempotent. */

@@ -1,6 +1,6 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { db } from "@/server/db";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 import { packFileRoute } from "@/server/welcome-pack";
 
 /** Issue #307: one stored Welcome Pack version for admins, inline (preview) or as a download (`?download=1`). Anyone else gets 404. */

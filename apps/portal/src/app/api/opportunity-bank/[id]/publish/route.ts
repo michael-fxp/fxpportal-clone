@@ -1,6 +1,7 @@
 import { alertNewOpportunity } from "@/server/opportunity-responses";
 import { bankPublishRoute } from "@/server/opportunity-bank";
-import { flowDeps, sessionUser } from "@/server/payment-flow-runtime";
+import { flowDeps } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /**
  * Issue #482: "Publish to players" on one Opportunity Bank row (`opportunities.manage`, gated in the server module). It makes a normal Opportunities log row (pay never

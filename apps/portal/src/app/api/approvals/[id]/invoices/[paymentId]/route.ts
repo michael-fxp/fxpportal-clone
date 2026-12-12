@@ -1,5 +1,6 @@
 import { invoicePdfFile } from "@/server/invoices";
-import { flowDeps, sessionUser } from "@/server/payment-flow-runtime";
+import { flowDeps } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /** A stored Confirmed Payment Invoice PDF, for a funds reviewer (issue #176). */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string; paymentId: string }> }) {

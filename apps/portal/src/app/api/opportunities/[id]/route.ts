@@ -1,5 +1,6 @@
 import { opportunityRoute } from "@/server/journey-admin";
-import { flowDeps, sessionUser } from "@/server/payment-flow-runtime";
+import { flowDeps } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 import { alertNewOpportunity } from "@/server/opportunity-responses";
 
 /**

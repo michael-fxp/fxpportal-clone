@@ -1,6 +1,6 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { db } from "@/server/db";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 import { packListRoute, packUploadRoute } from "@/server/welcome-pack";
 
 /** Issue #307: the Welcome Pack versions (GET) and a new version (POST, multipart `file` and `label`), admins only (`welcomePack.manage`). */
