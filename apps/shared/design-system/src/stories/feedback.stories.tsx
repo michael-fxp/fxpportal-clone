@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { ActionStack, Alert, Badge, Button, EmptyState, ErrorState, LoadingState, Pagination, Progress, StatusBadge, Toast, ToastProvider, useToast } from "@fxp/design-system";
+import { ActionStack, Alert, Badge, Button, EmptyState, ErrorState, LoadingState, Pagination, Progress, Skeleton, StatusBadge, Toast, ToastProvider, useToast } from "@fxp/design-system";
 
 const meta = {
   title: "Feedback",
@@ -53,6 +53,21 @@ export const States: Story = {
       <EmptyState>No players match these filters.</EmptyState>
       <LoadingState />
       <ErrorState>Players could not be loaded. Try again.</ErrorState>
+    </div>
+  ),
+};
+
+// Issue #536: Skeleton placeholders, each fitted to the section it stands in for.
+export const Skeletons: Story = {
+  name: "Skeleton",
+  render: () => (
+    <div className="story-stack">
+      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        <Skeleton variant="circle" size={40} />
+        <Skeleton variant="line" lines={2} width={220} />
+      </div>
+      <Skeleton variant="block" height={120} />
+      <Skeleton variant="table-rows" rows={4} columns={5} label="Loading players" />
     </div>
   ),
 };
