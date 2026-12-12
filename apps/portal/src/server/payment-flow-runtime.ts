@@ -1,7 +1,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runtime";
 import { envValue } from "./runtime-env";
-import { newFlowEnabled } from "./payment-flow";
+import { newFlowEnabled } from "./payment-flow-switch";
 import type { FlowDeps } from "./payment-flow";
 import { createLetterPdf } from "./letter-pdf";
 import { ghlConfig } from "./ghl";
@@ -74,13 +74,4 @@ export async function flowEnabled(database: D1Database): Promise<boolean> {
   return newFlowEnabled(database, await envValue("PAYMENT_FLOW_V2").catch(() => undefined));
 }
 
-/** The signed-in account for a route handler, as the payment flow needs it. */
-export async function sessionUser(request: Request) {
-  const { getAuth } = await import("./auth");
-  return (await (await getAuth()).api.getSession({ headers: request.headers }))?.user ?? null;
-}
-/** Issue #270: the signed-in parent of a parent-only route (/api/parent/...). Every other route uses `sessionUser`, which sees no session for a parent. */
-export async function parentSessionUser(request: Request) {
-  const { getAuth } = await import("./auth");
-  return (await (await getAuth()).api.getSession({ headers: request.headers, allowParent: true }))?.user ?? null;
-}
+// Issue #545: sessionUser and parentSessionUser moved to session-user.ts (no heavy imports).

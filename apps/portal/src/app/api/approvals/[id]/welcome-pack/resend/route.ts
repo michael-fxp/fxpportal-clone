@@ -1,4 +1,5 @@
-import { flowDeps, sessionUser } from "@/server/payment-flow-runtime";
+import { flowDeps } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 import { packResendRoute } from "@/server/welcome-pack-route";
 
 /** Issue #307: "Resend Welcome Pack" to the player or the parent on a new-flow registration, admins only. */

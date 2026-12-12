@@ -1,6 +1,6 @@
 import { bankRowRoute } from "@/server/opportunity-bank";
 import { db } from "@/server/db";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /** Issue #462: one Opportunity Bank row (`opportunities.manage`): PATCH the fields, or `{ archived }` to archive or restore. There is no delete. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {

@@ -1,6 +1,6 @@
 import { lineRoute } from "@/server/line-library";
 import { db } from "@/server/db";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /** One Line library row (issue #199), admins only: PATCH the problem line, fix line, group, sort order and active. There is no delete. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ key: string }> }) {

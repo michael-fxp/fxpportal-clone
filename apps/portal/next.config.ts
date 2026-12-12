@@ -19,6 +19,17 @@ const config: NextConfig = {
   // No Next.js dev indicator badge in local runs (it shows in demo recordings and screenshots).
   devIndicators: false,
   env: { ENCRYPTED_ENV: JSON.stringify(encryptedEnv) },
+  // Issue #545: the Worker is one bundle (OpenNext's handler.mjs) and its isolate must stay under Cloudflare's 128 MB. The build uses webpack (`next build --webpack` in
+  // package.json): Turbopack copied the shared server code into each route (27 copies of a 770 KB chunk, handler.mjs 46 MB, heap 144 MB after startup).
+  // Next splits the server code with `chunks: "all", minChunks: 2` and webpack's default limit of 30 chunks per route; a route over the limit gets shared modules copied
+  // back in. No limit here: every shared module is in one chunk, once.
+  // `next dev` stays on Turbopack (fast reloads); Next refuses a webpack hook without this key there. Production builds are webpack only.
+  turbopack: {},
+  webpack: (webpackConfig, { isServer, dev, nextRuntime }) => {
+    const split = webpackConfig.optimization?.splitChunks;
+    if (isServer && !dev && nextRuntime === "nodejs" && split) webpackConfig.optimization.splitChunks = { ...split, maxInitialRequests: Infinity, maxAsyncRequests: Infinity };
+    return webpackConfig;
+  },
 };
 
 export default config;

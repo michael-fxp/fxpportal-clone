@@ -1,6 +1,6 @@
 import { db } from "@/server/db";
 import { partnerRoute } from "@/server/partners";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /** One partner (issue #140), admins only: PATCH renames, archives or restores it. There is no delete. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {

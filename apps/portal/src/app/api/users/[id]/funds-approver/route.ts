@@ -1,6 +1,6 @@
 import { db } from "@/server/db";
 import { setFundsApprover } from "@/server/payment-flow";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /** Issue #344: the funds approver grants or removes the funds approver permission of another funds reviewer. */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {

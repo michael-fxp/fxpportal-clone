@@ -1,5 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 import { anonymiseRoute } from "@/server/privacy";
 
 /** Issue #279: an admin anonymises the player of an open deletion request, by hand, after a confirm dialog. */

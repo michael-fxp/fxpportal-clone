@@ -1,6 +1,6 @@
 import { db } from "@/server/db";
 import { setFundsReviewer } from "@/server/payment-flow";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /** An admin grants or removes the funds reviewer permission (plan 0108, item 23: Head of Ops and Lore). */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {

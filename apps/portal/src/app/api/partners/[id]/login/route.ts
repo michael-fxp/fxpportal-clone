@@ -1,6 +1,6 @@
 import { db } from "@/server/db";
 import { partnerLoginRoute } from "@/server/partners";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 import { playerInviteDeps } from "@/server/player-invite-runtime";
 
 /** A partner's portal login (issue #268), admins only: POST `{ action: "invite", name, email }` makes it and emails its link; `{ action: "resend" }` sends a new link. */

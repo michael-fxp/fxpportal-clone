@@ -1,4 +1,5 @@
-import { flowDeps, parentSessionUser } from "@/server/payment-flow-runtime";
+import { flowDeps } from "@/server/payment-flow-runtime";
+import { parentSessionUser } from "@/server/session-user";
 import { parentLetterFile } from "@/server/parent-view";
 
 /** Issue #270: a parent opens their linked child's stored Acceptance Letter PDF. A child not linked to this parent answers 404. */

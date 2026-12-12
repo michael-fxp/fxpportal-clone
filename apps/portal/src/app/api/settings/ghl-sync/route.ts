@@ -1,7 +1,7 @@
 import { db } from "@/server/db";
 import { appEnvironment } from "@/server/environment";
 import { ghlSyncRoute } from "@/server/ghl-sync";
-import { sessionUser } from "@/server/payment-flow-runtime";
+import { sessionUser } from "@/server/session-user";
 
 /** Issue #329: the GHL sync switch on staging, for admins (404 on any other environment). */
 async function handle(request: Request) {

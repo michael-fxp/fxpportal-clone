@@ -1,4 +1,5 @@
-import { findLinks, linkHost } from "@fxp/design-system";
+// Issue #545: the pure helpers only, not the design-system barrel (which would bring every client component into the API routes).
+import { findLinks, linkHost } from "@fxp/design-system/links";
 import type { PlayerIssues } from "./player-issues";
 import { getPassportRegion, parsePassportCountries } from "./passport-region";
 import { asTier } from "./levels";
