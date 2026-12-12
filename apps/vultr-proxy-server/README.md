@@ -2,7 +2,7 @@
 
 OpenTofu project for one small Vultr server in front of the production portal Worker:
 
-`portal.futxperform.dev` (GoDaddy A record) -> Vultr server, Caddy (HTTPS from Let's Encrypt, 256 requests a minute per client IP, 429 over the limit) -> `portal-production.futxperform1.workers.dev`
+`portal.futxperform.dev` (GoDaddy A record) -> Vultr server, Caddy (HTTPS from Let's Encrypt, 3000 requests a minute per client IP, `/_next/static/*` not counted, 429 over the limit) -> `portal-production.futxperform1.workers.dev`
 
 - Server: plan `vc2-1c-1gb`, Alpine Linux x64, region `tlv` (Tel Aviv, closest to Cyprus), backups off, no IPv6, no DDoS add-on. About 5 USD a month plus tax.
 - Firewall: deny by default. Port 22 only from `admin_cidrs`. Ports 80 and 443 open to all. IPv4 only.
@@ -50,7 +50,7 @@ Run from `apps/vultr-proxy-server/`.
 9. **Check that the server can reach the Worker:** `ssh root@<proxy_ip> curl -sI https://portal-production.futxperform1.workers.dev/`. A portal answer (200 or a redirect to the sign-in page) means no Access policy blocks it yet. A redirect to `cloudflareaccess.com` means an Access policy is already in front of the Worker: add the Bypass policy (Go-live order, step 2) before the next steps, but keep the `APP_URL` order in mind.
 10. **DNS.** GoDaddy: My Products > `futxperform.dev` > DNS. Add type `A`, name `portal`, value `<proxy_ip>`, TTL 600. Delete any other `portal` A, AAAA or CNAME record. Add no AAAA record (IPv6 is off). If the domain has a CAA record, it must allow `letsencrypt.org`. **Check:** `dig +short portal.futxperform.dev` returns `<proxy_ip>`.
 11. **HTTPS and the portal.** `curl -I https://portal.futxperform.dev/` returns the portal. Caddy gets the certificate on the first HTTPS request; the first call can take a few seconds.
-12. **Rate limit.** `for i in $(seq 1 300); do curl -s -o /dev/null -w '%{http_code}\n' https://portal.futxperform.dev/; done | sort | uniq -c` shows about 256 answers of `200` (or `3xx`) and the rest `429`. The limit then clears within a minute.
+12. **Rate limit.** `for i in $(seq 1 3050); do curl -s -o /dev/null -w '%{http_code}\n' https://portal.futxperform.dev/robots.txt; done | sort | uniq -c` shows about 3000 answers of `200` (or `3xx`) and the rest `429`; it must finish inside one minute, so run it with `xargs -P 20` if it is slower. The limit then clears within a minute. Requests to `/_next/static/*` never get 429.
 13. **Portal QA through the proxy**, before any Access restriction: sign in, check cookies stay set, open a payment link and an email link.
 14. **Go live** in the order below.
 
@@ -101,7 +101,7 @@ That API always builds the **latest** Caddy release; it ignores a version parame
 - **Single point of failure:** production depends on one 1 GB server. See Rollback.
 - **Alpine and cloud-init:** `user_data` may be ignored. See "Bootstrap did not run".
 - **IP changes** when the server is replaced. The Access policy and DNS must follow.
-- **Rate limit** is per IP and in memory, so it resets when Caddy restarts. Many players behind one network (one public IP) share the limit: raise `rate_limit_per_minute` if they get 429. It is not DDoS protection.
+- **Rate limit** is per IP and in memory, so it resets when Caddy restarts. Everyone behind one network (one public IP: an office of staff, a club's Wi-Fi, a mobile carrier) shares the limit. One page load is about 40 requests, most of them `/_next/static/*`, which is not counted; two staff screens on one IP made 442 requests in a minute (#533), so the old default of 256 gave staff 429s on message sends. The default is now 3000. Raise `rate_limit_per_minute` if people still get 429. It is not DDoS protection.
 - **Plan availability:** `vc2-1c-1gb` may not be orderable in `tlv`; sources disagree, and one says the VC2 25 GB plan was discontinued on 3 Oct 2025. Steps 3 and 4 check it.
 - **Cloudflare Access** in front of the Worker blocks the server until the Bypass policy exists (spin-up step 9 checks it).
 

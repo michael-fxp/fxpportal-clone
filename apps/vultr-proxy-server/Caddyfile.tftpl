@@ -5,8 +5,12 @@
 
 ${proxy_domain} {
 	# Per client IP, sliding window, in memory (resets on restart). Over the limit: 429 with Retry-After.
+	# /_next/static/* is skipped: immutable build files, about 85% of a page load's requests (#533).
 	rate_limit {
 		zone per_ip {
+			match {
+				not path /_next/static/*
+			}
 			key {http.request.remote.host}
 			events ${rate_limit_per_minute}
 			window 1m
