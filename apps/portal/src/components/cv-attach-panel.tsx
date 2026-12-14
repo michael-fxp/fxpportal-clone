@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { useRouter } from "@/lib/router";
 import { ActionStack, Alert, Button, Card, StatusBadge } from "@fxp/design-system";
 import { CV_IMPORT_FAILURE_LABEL } from "@/lib/cv-ghl-import";
@@ -59,7 +59,7 @@ export function CvAttachPanel({ target }: { target: CvAttachTarget }) {
           {target.canAttach && target.blocked && <Alert tone="info">{target.blocked}</Alert>}
           {!target.canAttach && <Alert tone="info">Only an admin can attach an approved CV.</Alert>}
           {done && <Alert tone="success">Attached. The CV is approved. No email was sent.</Alert>}
-          <Link className="player-link" href={`/players/${encodeURIComponent(target.contactId)}`}>Open Player Detail</Link>
+          <NavLink className="player-link" href={`/players/${encodeURIComponent(target.contactId)}`}>Open Player Detail</NavLink>
         </div>
       </Card>
     </div>

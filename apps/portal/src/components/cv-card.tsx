@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL } from "@/lib/cv";
 import type { CvStatus, PlayerCv } from "@/lib/cv";
@@ -153,7 +153,7 @@ export function CvAdminSummary({ cv, contactId }: { cv: PlayerCv | null; contact
         <StatusBadge tone={CV_STATUS_TONE[cv?.status ?? "not_started"]}>{CV_STATUS_LABEL[cv?.status ?? "not_started"]}</StatusBadge>
       </div>
       <CvSteps bare progress={cvProgress(cv?.status ?? "not_started", cv?.source ?? "own", "admin")} />
-      {cv?.held ? <p className="cv-card__text">CV Review opens once the player's payment proof and invoice details are in.</p> : cv?.contactId ? <Link className="player-link" href={`/cv-review/${encodeURIComponent(cv.contactId)}`}>Open in CV Review <Icon name="arrow-right" size={16} /></Link> : <><p className="cv-card__text">The player has not chosen how to add a CV.</p>{contactId && <Link className="player-link" href={`/cv-review/${encodeURIComponent(contactId)}`}>Attach approved CV <Icon name="arrow-right" size={16} /></Link>}</>}
+      {cv?.held ? <p className="cv-card__text">CV Review opens once the player's payment proof and invoice details are in.</p> : cv?.contactId ? <NavLink className="player-link" href={`/cv-review/${encodeURIComponent(cv.contactId)}`}>Open in CV Review <Icon name="arrow-right" size={16} /></NavLink> : <><p className="cv-card__text">The player has not chosen how to add a CV.</p>{contactId && <NavLink className="player-link" href={`/cv-review/${encodeURIComponent(contactId)}`}>Attach approved CV <Icon name="arrow-right" size={16} /></NavLink>}</>}
     </section>
   );
 }

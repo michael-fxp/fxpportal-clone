@@ -107,7 +107,7 @@ test("partner session isolation: only the partner pages, the partner APIs and th
   assert.ok(pageUsers.every(path => path.startsWith("src/app/(partner)/")), pageUsers.join(", "));
   // Issue #537: the gates live in appGate (cached per request); the layout redirects on its answer before any staff navigation is built.
   const appGate = readFileSync("src/server/app-gate.ts", "utf8"), appLayout = readFileSync("src/app/(app)/layout.tsx", "utf8");
-  assert.match(appGate, /if \(can\(user, "partner\.self"\)\) return \{ kind: "redirect", to: "\/partner" \};/, "a partner on /players or /settings goes to /partner");
+  assert.match(appGate, /if \(can\(user, "partner\.self"\)\) return "\/partner";/, "a partner on /players or /settings goes to /partner");
   assert.ok(appLayout.indexOf("redirect(gate.to)") > 0 && appLayout.indexOf("redirect(gate.to)") < appLayout.indexOf("buildNav("), "before any staff navigation is built");
   assert.match(readFileSync("src/app/(app)/partners/layout.tsx", "utf8"), /can\(current\.user, "partners\.manage"\)\) redirect\("\/forbidden"\)/, "/partners stays admins only");
 });

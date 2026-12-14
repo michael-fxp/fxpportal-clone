@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { useRouter } from "@/lib/router";
 import { Alert, ButtonGroup, ButtonGroupItem, Card, Checkbox, ConfirmModal, DecisionHistory, DetailColumns, DetailHeader, DetailHeaderContact, DetailHeaderMeta, Figure, FileThumbnail, FileViewerModal, Item, ItemGroup, ReasonModal, ReviewSections, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
@@ -132,7 +132,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
           )}
           {pending && detail.parentEmailMissing && <Alert tone="warning" title="No Parent Email field in GHL">The parent's email stays in the portal only.</Alert>}
           {awaiting && !detail.readOnly && <Alert tone="info" title="Waiting for payment receipt">Send the payment link. Decisions open once the receipt is in.</Alert>}
-          {awaiting && detail.readOnly && <Alert tone="info" title="Waiting for payment receipt">To send the payment link, open the player in <Link className="link" href={`/closers/${encodeURIComponent(detail.id)}`}>My Players</Link>.</Alert>}
+          {awaiting && detail.readOnly && <Alert tone="info" title="Waiting for payment receipt">To send the payment link, open the player in <NavLink className="link" href={`/closers/${encodeURIComponent(detail.id)}`}>My Players</NavLink>.</Alert>}
           {detail.paymentLink.latest && hasLink && <p className="muted">Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? <> · sent <Figure>{submittedText(detail.paymentLink.latest.sentAt)}</Figure></> : ""}{detail.paymentLink.latest.state === "sent" ? <> · expires <Figure>{submittedText(detail.paymentLink.latest.expiresAt)}</Figure></> : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</p>}
           <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog}
             before={detail.paymentLink.canSend ? (

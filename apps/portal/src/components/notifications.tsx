@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { usePathname } from "next/navigation";
 import { Alert, Button, NotificationBell, NotificationGroups, NotificationsEmpty, Tabs, useToast } from "@fxp/design-system";
 import { alertText, detectNew, NO_SEEN, NoticeFeed, POLL_MS, type Seen } from "@/lib/notice-alerts";
@@ -127,7 +127,7 @@ export function NotificationsBell({ cardClassName }: { cardClassName?: string } 
     setMarking(false);
     if (!ok) setProblem(MARK_PROBLEM);
   }
-  return <NotificationBell unread={list.unread} items={list.items} open={open} loading={feed.loading} Link={Link as ShellLink} seeAllHref="/notifications" cardClassName={cardClassName}
+  return <NotificationBell unread={list.unread} items={list.items} open={open} loading={feed.loading} Link={NavLink as ShellLink} seeAllHref="/notifications" cardClassName={cardClassName}
     onOpenChange={next => { setOpen(next); if (next) { setProblem(""); reload(false); } }}
     onOpenItem={openItem} onMarkAll={() => void markAll()} markingAll={marking} problem={problem} />;
 }
@@ -162,7 +162,7 @@ export function NotificationsView({ list, problem, busy = false, tab = "all", on
       <Tabs id="notices" panelId="notices-panel" label="Notifications" variant="underline" active={tab} onChange={value => onTab?.(value as NoticeTab)}
         tabs={[{ value: "all", label: "All" }, { value: "unread", label: unread ? `Unread (${unread})` : "Unread" }]} />
       <div id="notices-panel" role="tabpanel" aria-labelledby={`notices-tab-${tab}`}>
-        {list ? <NotificationGroups items={noticesForTab(list.items, tab)} Link={Link as ShellLink} onOpen={onOpen} now={now}
+        {list ? <NotificationGroups items={noticesForTab(list.items, tab)} Link={NavLink as ShellLink} onOpen={onOpen} now={now}
           empty={tab === "unread" ? <NotificationsEmpty title="No unread notifications" text={null} /> : <NotificationsEmpty />} />
           : !problem && <p role="status">Loading…</p>}
       </div>

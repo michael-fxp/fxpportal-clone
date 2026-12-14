@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { useRouter } from "@/lib/router";
 import { ButtonGroup, buttonGroupItemClass, Card, FormField, RecordDataTable, Select, StatusBadge, Tabs } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
@@ -16,7 +16,7 @@ const dash = <span className="muted">—</span>;
 
 function columns(isAdmin: boolean): DataTableColumn<CloserPlayerRow>[] {
   return [
-    { key: "name", header: "Player name", render: row => <Link className="link" href={`/closers/${row.id}`}><strong>{row.playerName || row.playerEmail}</strong></Link> },
+    { key: "name", header: "Player name", render: row => <NavLink className="link" href={`/closers/${row.id}`}><strong>{row.playerName || row.playerEmail}</strong></NavLink> },
     ...(isAdmin ? [{ key: "closer", header: "Closer", render: (row: CloserPlayerRow) => row.closerName || dash }] : []),
     { key: "program", header: "Program", render: row => row.program || dash },
     { key: "total", header: "Total price", render: row => formatMoney(row.totalPrice, row.currency) ?? dash },
@@ -28,8 +28,8 @@ function columns(isAdmin: boolean): DataTableColumn<CloserPlayerRow>[] {
     { key: "submitted", header: "Submitted", render: row => submittedDate(row.submittedAt) },
     { key: "actions", header: "Actions", render: row => (
       <ButtonGroup label={`Actions for ${row.playerName || row.playerEmail}`} size="sm">
-        <Link className={buttonGroupItemClass()} href={`/closers/${row.id}`} aria-label={`View ${row.playerName || row.playerEmail}`}>View</Link>
-        {row.status === "changes_requested" && !isAdmin && <Link className={buttonGroupItemClass()} href={`/onboarding?from=${row.id}`} aria-label={`Edit and resubmit ${row.playerName || row.playerEmail}`}>Edit</Link>}
+        <NavLink className={buttonGroupItemClass()} href={`/closers/${row.id}`} aria-label={`View ${row.playerName || row.playerEmail}`}>View</NavLink>
+        {row.status === "changes_requested" && !isAdmin && <NavLink className={buttonGroupItemClass()} href={`/onboarding?from=${row.id}`} aria-label={`Edit and resubmit ${row.playerName || row.playerEmail}`}>Edit</NavLink>}
       </ButtonGroup>
     ) },
   ];

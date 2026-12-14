@@ -25,14 +25,26 @@ export type AppGate =
   | { kind: "redirect"; to: string }
   | { kind: "open"; user: SessionUser; deps: FlowDeps | null; screen: PaymentScreen | null; home: UnpaidHome | null; invoice: boolean; locked: boolean };
 
-export const appGate = cache(async (): Promise<AppGate> => {
-  const current = await session({ allowParent: true, allowPartner: true });
-  if (!current?.user || current.user.status === "disabled") return { kind: "redirect", to: "/login" };
-  const user = current.user;
+export const appGate = cache(async (): Promise<AppGate> => gateFor(await session({ allowParent: true, allowPartner: true })));
+
+/**
+ * Where a session that may not see an `(app)` page goes, or null when it may (the gates below still run). No read: the session alone decides it, so a client navigation
+ * of such a user is refused before any page or section reads anything.
+ */
+export function gateRedirect(user: SessionUser | null | undefined): string | null {
+  if (!user || user.status === "disabled") return "/login";
   // Plan 0109: a parent's only page is /parent (read only). Issue #268: a placement partner's pages are under /partner only.
-  if (can(user, "parent.self")) return { kind: "redirect", to: "/parent" };
-  if (can(user, "partner.self")) return { kind: "redirect", to: "/partner" };
-  if (user.mustChangePassword) return { kind: "redirect", to: "/change-password" };
+  if (can(user, "parent.self")) return "/parent";
+  if (can(user, "partner.self")) return "/partner";
+  if (user.mustChangePassword) return "/change-password";
+  return null;
+}
+
+/** The gates for this session (see `AppGate`). */
+export async function gateFor(current: { user?: SessionUser | null } | null | undefined): Promise<AppGate> {
+  const to = gateRedirect(current?.user);
+  if (to || !current?.user) return { kind: "redirect", to: to ?? "/login" };
+  const user = current.user;
   // Plan 0108: a new-flow player who has not paid sees the unpaid Home (issue #179) and the payment as step 1, in place of any page here. The contact read for the unpaid
   // Home runs beside the payment screen's read.
   const gate = await playerRedirect(await db(), user);
@@ -42,14 +54,18 @@ export const appGate = cache(async (): Promise<AppGate> => {
   // Issue #176: after the payment, the compulsory invoice details screen, in place of any page, until it is sent. Its prefill streams (InvoiceSection).
   const invoice = gate === INVOICE_DETAILS_GATE;
   return { kind: "open", user, deps, screen, home, invoice, locked: !!screen || invoice };
-});
+}
 
-/** The signed-in user of a streamed section, or null: signed out, sent elsewhere, or (with `unlocked`) while a gate holds the pages. Cached with the gates. */
-export async function sectionUser({ unlocked = false }: { unlocked?: boolean } = {}): Promise<SessionUser | null> {
-  const gate = await appGate();
+export type SectionGuard = (options?: { unlocked?: boolean }) => Promise<SessionUser | null>;
+
+/** The user a section may render for under these gates, or null: signed out, sent elsewhere, or (with `unlocked`) while a gate holds the pages. */
+export function userOfGate(gate: AppGate, { unlocked = false }: { unlocked?: boolean } = {}): SessionUser | null {
   if (gate.kind !== "open" || (unlocked && gate.locked)) return null;
   return gate.user;
 }
+
+/** The signed-in user of a streamed section, or null (see `userOfGate`). Cached with the gates. */
+export const sectionUser: SectionGuard = async (options = {}) => userOfGate(await appGate(), options);
 
 /** True while a page must render nothing: signed out, sent elsewhere, or a gate holds every page (the layout shows the gate). */
 export async function pageHeld(): Promise<boolean> {

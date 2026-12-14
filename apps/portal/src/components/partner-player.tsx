@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { Icon } from "@fxp/design-system";
 import { useCrumbTitle } from "./crumb-title";
 import { PartnerFrame, PartnerPlayerDetail } from "./partner-home";
@@ -16,7 +16,7 @@ export function PartnerPlayerView({ player }: { player: PartnerPlayer }) {
   useCrumbTitle(player.name);
   return (
     <PartnerFrame>
-      <p><Link href="/partner" className="partner-page__back"><Icon name="arrow-left" size={16} /> {PARTNER_COPY.back}</Link></p>
+      <p><NavLink href="/partner" className="partner-page__back"><Icon name="arrow-left" size={16} /> {PARTNER_COPY.back}</NavLink></p>
       <h1 className="ds-home-section__title">{player.name}</h1>
       <PartnerPlayerDetail player={player} />
     </PartnerFrame>

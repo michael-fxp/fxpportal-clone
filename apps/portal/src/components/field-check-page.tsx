@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { Alert, Card, CardHeader, EmptyState, Item, buttonClass } from "@fxp/design-system";
 import type { FieldCheckRow } from "@/lib/field-check";
 
@@ -20,7 +20,7 @@ export function FieldCheckPage({ rows, checked }: { rows: readonly FieldCheckRow
               {rows.map(row => (
                 <Item key={row.id} role="listitem" variant="outline" icon="warning-circle" title={row.name}
                   description={[row.list, row.positions.length ? `Positions: ${row.positions.join(", ")}` : "", row.passports.length ? `Passports: ${row.passports.join(", ")}` : ""].filter(Boolean).join(" · ")}
-                  actions={<Link className={buttonClass({ variant: "secondary", size: "small" })} href={`/players/${encodeURIComponent(row.id)}`}>Open player</Link>} />
+                  actions={<NavLink className={buttonClass({ variant: "secondary", size: "small" })} href={`/players/${encodeURIComponent(row.id)}`}>Open player</NavLink>} />
               ))}
             </div>
           </>

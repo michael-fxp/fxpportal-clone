@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { ActionMenu, Alert, Avatar, Card, FormField, Icon, Modal, RecordDataTable, Select } from "@fxp/design-system";
 import type { DataTableColumn, TableSort } from "@fxp/design-system";
 import { canUseCloserDashboard, hubLabel, roleLabels, STAFF_HUB_KEYS } from "@/lib/hubs";
@@ -18,7 +18,7 @@ function hubSummary(row: Row) {
   return <span className="ds-hub-chips">{row.hubs.slice(0, 2).map(key => <span className="ds-hub-chip" key={key}>{hubLabel(key)}</span>)}{row.hubs.length > 2 && <span className="ds-hub-chip" title={row.hubs.slice(2).map(hubLabel).join(", ")}>+{row.hubs.length - 2}</span>}</span>;
 }
 const columns: DataTableColumn<Row>[] = [
-  { key: "name", header: "User", sortable: true, render: row => <Link className="ds-table-person" href={`/users/${row.id}`}><Avatar name={row.name} seed={row.email} size="sm" className="ds-table-avatar" decorative /><span>{row.name}<small>{row.email}</small></span></Link> },
+  { key: "name", header: "User", sortable: true, render: row => <NavLink className="ds-table-person" href={`/users/${row.id}`}><Avatar name={row.name} seed={row.email} size="sm" className="ds-table-avatar" decorative /><span>{row.name}<small>{row.email}</small></span></NavLink> },
   { key: "role", header: "Role", sortable: true, render: row => roleNames[row.role] ?? row.role },
   { key: "hubs", header: "Workspace access", render: hubSummary },
   { key: "closerDashboard", header: "Closer Dashboard", render: row => canUseCloserDashboard(row.role) ? "Yes" : <span className="muted">No</span> },

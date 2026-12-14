@@ -306,7 +306,7 @@ test("roles: Creatives, Recruitment, a highlight editor, funds review and the re
     for (const user of [ADMIN, CREATIVE, RECRUITER]) assert.equal(dashboardRedirect(user), null);
     // Editor Portal (portal 0.147.1): editor-only staff land on the Editor's Task Board.
     assert.equal(dashboardRedirect(EDITOR), "/video/editing");
-    assert.match(readFileSync("src/server/app-gate.ts", "utf8"), /if \(can\(user, "partner\.self"\)\) return \{ kind: "redirect", to: "\/partner" \};/, "the layout sends partners to /partner before the page");
+    assert.match(readFileSync("src/server/app-gate.ts", "utf8"), /if \(can\(user, "partner\.self"\)\) return "\/partner";/, "the layout sends partners to /partner before the page");
   } finally { await proxy.dispose(); }
 });
 

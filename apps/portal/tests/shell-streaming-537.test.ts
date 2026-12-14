@@ -7,6 +7,10 @@ import type { IdleHost } from "../src/lib/after-idle";
 import { prefetchTarget } from "../src/lib/prefetch";
 import { withMessagesBadge } from "../src/lib/inbox-live";
 import { COUNTS_PENDING, buildNav } from "../src/lib/nav";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { NavLink } from "../src/components/nav-link";
 
 /*
  * Issue #537 (PRD #535, slice 2): the (app) layout streams. Only the gates run before the shell; counts, badges, the journey, prompts, the invoice prefill, the contacts and
@@ -44,11 +48,16 @@ test("each streamed part has its own Suspense or Promise with a fitted placehold
 
 test("every streamed section runs the per-request guard itself, and the guard is cached with React cache()", () => {
   const gate = read("src/server/app-gate.ts"), sections = read("src/server/shell-sections.ts"), components = read("src/components/layout-sections.tsx");
-  assert.match(gate, /export const appGate = cache\(async \(\): Promise<AppGate> =>/);
+  assert.match(gate, /export const appGate = cache\(async \(\): Promise<AppGate> => gateFor\(await session\(/);
+  assert.match(gate, /export const sectionUser: SectionGuard = async \(options = \{\}\) => userOfGate\(await appGate\(\), options\);/);
   for (const source of [sections, components]) {
     const bodies = source.split(/export async function /).slice(1);
     assert.ok(bodies.length >= 2);
-    for (const body of bodies) assert.match(body.slice(0, 400), /await sectionUser\(/, `${body.slice(0, 30)} calls sectionUser first`);
+    for (const body of bodies) {
+      // The guard is sectionUser unless a test passes its own (tests/section-guard-537.test.ts runs each section against refused sessions).
+      assert.match(body.slice(0, 200), /guard(\??: SectionGuard)? = sectionUser/, `${body.slice(0, 30)} defaults its guard to sectionUser`);
+      assert.match(body.slice(0, 400), /\{\n\s+(const none = [^\n]+\n\s+)?const user = await guard\(/, `${body.slice(0, 30)} calls the guard first`);
+    }
   }
 });
 
@@ -129,6 +138,23 @@ test("links prefetch on hover or focus only, once, and only an in-app page", () 
   assert.equal(prefetchTarget("mailto:a@example.test", "https://portal.example/"), null);
   assert.equal(prefetchTarget("/api/chat/unread", "https://portal.example/"), null);
   assert.equal(prefetchTarget(undefined, "https://portal.example/"), null);
+});
+
+test("AC 8: no link in the portal prefetches on load: every link is NavLink (prefetch={false}, hover or focus only), and NavLink prefetches nothing when it renders", () => {
+  const files = (dir: string): string[] => readdirSync(new URL(`../${dir}`, import.meta.url)).flatMap(name => {
+    const path = `${dir}/${name}`;
+    return statSync(new URL(`../${path}`, import.meta.url)).isDirectory() ? files(path) : /\.tsx?$/.test(name) ? [path] : [];
+  });
+  const direct = files("src").filter(path => path !== "src/components/nav-link.tsx" && /from "next\/link"/.test(read(path)));
+  assert.deepEqual(direct, [], "only NavLink may use next/link: a plain Link prefetches when it scrolls into view");
+  for (const path of ["src/components/player-approvals-page.tsx", "src/components/player-detail.tsx", "src/components/notifications.tsx", "src/components/unpaid-home.tsx", "src/components/players-page.tsx"]) {
+    assert.match(read(path), /import \{ NavLink \} from "\.\/nav-link";/, path);
+  }
+  const prefetched: string[] = [];
+  const router = { prefetch: (href: string) => { prefetched.push(href); }, push() {}, replace() {}, refresh() {}, back() {}, forward() {}, hmrRefresh() {} };
+  const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: router as never }, createElement(NavLink, { href: "/players/abc", className: "player-name-link" }, "Name")));
+  assert.match(html, /<a class="player-name-link" href="\/players\/abc">Name<\/a>/);
+  assert.deepEqual(prefetched, [], "nothing prefetches when the link renders");
 });
 
 test("the (app) group has a loading.tsx built from the design-system Skeleton", () => {

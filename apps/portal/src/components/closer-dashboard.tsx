@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { Button, buttonClass, DataTable, EmptyState, Panel, StatCard, StatGrid, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { RECENT_REGISTRATIONS, REGISTRATION_LABEL, REGISTRATION_TONE, dashboardCards, formatMoney, submittedDate } from "@/lib/closers";
@@ -22,7 +22,7 @@ export function RegistrationStats({ counts }: { counts?: CloserListing["counts"]
 /** The latest registrations in a compact table, with View all to My Players. */
 export function RecentRegistrations({ rows, loading, error, onRetry }: { rows?: CloserPlayerRow[]; loading: boolean; error: string; onRetry: () => void }) {
   return (
-    <Panel title="Recent Registrations" action={<Link className={buttonClass({ variant: "clear", size: "small" })} href="/closers/players">View all</Link>}>
+    <Panel title="Recent Registrations" action={<NavLink className={buttonClass({ variant: "clear", size: "small" })} href="/closers/players">View all</NavLink>}>
       {error ? <div role="alert">{error} <Button type="button" variant="clear" size="small" onClick={onRetry}>Try again</Button></div>
         : !rows ? (loading ? <p className="muted" role="status">Loading registrations…</p> : null)
         : !rows.length ? <EmptyState>No registrations yet.</EmptyState>
@@ -32,7 +32,7 @@ export function RecentRegistrations({ rows, loading, error, onRetry }: { rows?: 
             <tbody>
               {rows.map(row => (
                 <tr key={row.id}>
-                  <td><Link className="link" href={`/closers/${row.id}`}><strong>{row.playerName || row.playerEmail}</strong></Link></td>
+                  <td><NavLink className="link" href={`/closers/${row.id}`}><strong>{row.playerName || row.playerEmail}</strong></NavLink></td>
                   <td>{row.program || dash}</td>
                   <td>{formatMoney(row.totalPrice, row.currency) ?? dash}</td>
                   <td><StatusBadge tone={REGISTRATION_TONE[row.status]}>{REGISTRATION_LABEL[row.status]}</StatusBadge></td>
