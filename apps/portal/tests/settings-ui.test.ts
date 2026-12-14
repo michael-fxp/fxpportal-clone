@@ -101,7 +101,9 @@ test("SettingsView (admin on staging): visible header, Preferences card, default
   // Header badges on collapsed sections.
   assert.match(html, /Welcome Pack[\s\S]*?Not uploaded/);
   assert.match(html, /GHL sync[\s\S]*?OFF/);
-  assert.match(html, /Sign in Sessions[\s\S]*?0 attempts/);
+  // Issue #539 (AC 7): the sign-in history (and its count) is read only when its section first opens, so the closed header has no count yet.
+  assert.match(html, /Sign in Sessions/);
+  assert.doesNotMatch(html, /\d+ attempts?</);
 
   // Expanded view flips button to Collapse all and renders all section bodies.
   const allOpen = renderSettings({

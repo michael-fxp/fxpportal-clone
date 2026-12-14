@@ -119,7 +119,8 @@ export function SettingsView({
         {payment && <PaymentSettingsCard initial={payment} approver={approver} sectionValue="payment" />}
         {packs && <WelcomePackCard initial={packs} sectionValue="welcome-pack" />}
         {ghlSync && <GhlSyncCard initial={ghlSync} sectionValue="ghl-sync" />}
-        <SignInSessions sectionValue="sessions" />
+        {/* Issue #539 (AC 7): the sign-in history is read when the section first opens. */}
+        <SignInSessions sectionValue="sessions" open={open.includes("sessions")} />
       </SectionCards>
 
       {privacy}
