@@ -15,7 +15,9 @@ export function tabTarget(current: number, key: string, length: number) {
 /** A disabled tab is shown but cannot be chosen (for a section that is not built yet). `hint` explains why on hover. */
 type Tab = { label: string; value: string; disabled?: boolean; hint?: string;
   /** Issue #153: a number after the label (for example the players in a list). Screen readers hear `countLabel` when given ("Active, 149 players"), else "Active, 149". */
-  count?: number; countLabel?: string };
+  count?: number; countLabel?: string;
+  /** Issue #540: a count that arrives later (a Suspense with a count-sized placeholder). Its pill holds its place, and screen readers hear the label and the number. */
+  countSlot?: ReactNode };
 
 /**
  * Pill tabs with roving tabindex and arrow, Home and End key navigation. `variant="underline"` is the flat strip of a detail page (plan 0068):
@@ -40,7 +42,7 @@ export function Tabs({ tabs, active, onChange, children, id = "fxp-tabs", panelI
             event.preventDefault();
             onChange?.(tabs[next].value);
             buttons.current[next]?.focus();
-          }} aria-label={tab.count === undefined ? undefined : `${tab.label}, ${tab.countLabel ?? tab.count}`}>{tab.label}{tab.count !== undefined && <span className="tab__count" aria-hidden="true">{tab.count}</span>}</button>
+          }} aria-label={tab.count === undefined ? undefined : `${tab.label}, ${tab.countLabel ?? tab.count}`}>{tab.label}{tab.count !== undefined ? <span className="tab__count" aria-hidden="true">{tab.count}</span> : tab.countSlot !== undefined && <span className="tab__count tab__count--slot">{tab.countSlot}</span>}</button>
       ))}
     </div>
   );
@@ -55,22 +57,27 @@ export function Progress({ value, label = "Progress" }: { value: number; label?:
 /**
  * Tabs that each show their own panel (portal UI refresh: Approvals has Table and Monthly Report). The chosen tab is kept in the address as `?{param}=value`, so a reload or a shared
  * link opens the same tab; the first tab leaves the address clean. Every panel is rendered on the server and only the chosen one is shown.
+ * Issue #540 (PRD #535, decision 7): with `lazy`, a panel mounts the first time its tab opens and stays mounted after, so a panel that reads its own data reads nothing
+ * until it is opened. A tab's `count` or `countSlot` shows after its label (see `Tabs`).
  */
-export function PanelTabs({ panels, initial, param = "tab", label = "Sections", id = "fxp-panel-tabs", variant = "underline" }: {
-  panels: { value: string; label: string; content: ReactNode }[]; initial?: string; param?: string; label?: string; id?: string; variant?: "pill" | "underline";
+export function PanelTabs({ panels, initial, param = "tab", label = "Sections", id = "fxp-panel-tabs", variant = "underline", lazy = false }: {
+  panels: { value: string; label: string; content: ReactNode; count?: number; countLabel?: string; countSlot?: ReactNode }[]; initial?: string; param?: string; label?: string; id?: string;
+  variant?: "pill" | "underline"; lazy?: boolean;
 }) {
   const [active, setActive] = useState(panels.some(panel => panel.value === initial) ? initial! : panels[0]?.value);
+  const [opened, setOpened] = useState<ReadonlySet<string | undefined>>(() => new Set([active]));
   function choose(value: string) {
     setActive(value);
+    setOpened(seen => seen.has(value) ? seen : new Set([...seen, value]));
     const url = new URL(window.location.href);
     if (value === panels[0]?.value) url.searchParams.delete(param); else url.searchParams.set(param, value);
     window.history.replaceState(window.history.state, "", url);
   }
   return (
     <div className="ds-panel-tabs">
-      <Tabs tabs={panels.map(({ value, label: text }) => ({ value, label: text }))} active={active} onChange={choose} id={id} panelId={`${id}-panel`} label={label} variant={variant} />
+      <Tabs tabs={panels.map(({ value, label: text, count, countLabel, countSlot }) => ({ value, label: text, count, countLabel, countSlot }))} active={active} onChange={choose} id={id} panelId={`${id}-panel`} label={label} variant={variant} />
       {panels.map(panel => (
-        <div key={panel.value} id={panel.value === active ? `${id}-panel` : undefined} role="tabpanel" aria-labelledby={`${id}-tab-${panel.value}`} hidden={panel.value !== active} className="ds-panel-tabs__panel">{panel.content}</div>
+        <div key={panel.value} id={panel.value === active ? `${id}-panel` : undefined} role="tabpanel" aria-labelledby={`${id}-tab-${panel.value}`} hidden={panel.value !== active} className="ds-panel-tabs__panel">{!lazy || opened.has(panel.value) ? panel.content : null}</div>
       ))}
     </div>
   );

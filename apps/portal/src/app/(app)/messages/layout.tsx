@@ -14,16 +14,16 @@ export const dynamic = "force-dynamic";
 /**
  * Issue #419: the team's Messages pages share one two-pane frame: the conversation list beside the open conversation (/messages, /messages/<player>,
  * /messages/groups/<group>, /messages/announcements). Anyone without the inbox (a player, a closer) gets the page alone, which answers forbidden or not found as before (#266).
- * With messages_v2 on, the list holds the groups too, and the archived groups are loaded for ?archived=1 (a layout does not see the query).
+ * With messages_v2 on, the list holds the groups too; the archived groups load in the browser when ?archived=1 opens (a layout does not see the query).
+ * Issue #540 (PRD #535): only the session, the role and the messages_v2 switch run before the frame paints. The conversations and the newest announcement stream in (the
+ * shell shows a placeholder shaped like the list); a failed read shows an empty list, and the 30-second reload fills it.
  */
 export default async function MessagesLayout({ children }: { children: ReactNode }) {
   const current = await session();
   if (!canUseInbox(current?.user) || can(current?.user, "player.self")) return children;
   const database = await db(), user = current!.user, live = await messagesV2Enabled(database), viewer = groupViewer(user)!;
-  const [initial, archived, latest] = await Promise.all([
-    live ? staffConversations(database, viewer) : inbox(database).then(rows => rows.map(directConversation)),
-    live ? staffConversations(database, viewer, { archived: true }) : Promise.resolve([]),
-    latestAnnouncement(database),
-  ]);
-  return <StaffMessagesShell initial={initial} archivedInitial={archived} live={live} canManage={live && canManageGroups(user)} latest={latest}>{children}</StaffMessagesShell>;
+  const failed = (event: string) => () => { console.error(JSON.stringify({ event })); return null; };
+  const initial = (live ? staffConversations(database, viewer) : inbox(database).then(rows => rows.map(directConversation))).catch(() => (failed("messages_list_failed")(), []));
+  const latest = latestAnnouncement(database).catch(failed("messages_latest_failed"));
+  return <StaffMessagesShell initial={initial} live={live} canManage={live && canManageGroups(user)} latest={latest}>{children}</StaffMessagesShell>;
 }
