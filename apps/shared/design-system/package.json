@@ -1,6 +1,6 @@
 {
   "name": "@fxp/design-system",
-  "version": "0.48.0",
+  "version": "0.49.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -35,7 +35,7 @@
     "build": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test tests/*.test.tsx"
+    "test": "tsx --test --test-concurrency=${FXP_TEST_CONCURRENCY:-2} tests/*.test.tsx"
   },
   "peerDependencies": {
     "react": "19.3.1",

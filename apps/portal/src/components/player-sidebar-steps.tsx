@@ -8,8 +8,10 @@ import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 
 export const PLAYER_HOME = "/player/home";
 
+/** Issue #537: the layout's steps are still streaming (Home waits before it compares). */
+export const STEPS_PENDING = "pending" as const;
 /** The sidebar's steps (from the layout), so Home can see that they are out of date. */
-export const SidebarStepsContext = createContext<readonly WizardStep[] | undefined>(undefined);
+export const SidebarStepsContext = createContext<readonly WizardStep[] | undefined | typeof STEPS_PENDING>(undefined);
 
 /** Set to the step id before a step opens Home from another page: the wizard focuses that step's heading once on mount, only if it is the step on screen. */
 export const FOCUS_STEP_KEY = "fxp-wizard-focus";

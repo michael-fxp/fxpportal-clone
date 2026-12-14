@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { Card, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
 import { CV_STATUS_LABEL, CV_STATUS_TONE, cvNeedsAdmin } from "@/lib/cv";
@@ -15,7 +15,7 @@ const reviewHref = (row: CvQueueRow) => `/cv-review/${encodeURIComponent(row.con
 
 /** The queue's columns. A `form_sent` row stays visible even though its form may never be filled: the portal gets no signal from GHL (plan 0075, Risks). */
 export const cvQueueColumns = (now: number): DataTableColumn<CvQueueRow>[] => [
-  { key: "name", header: "Player name", render: row => <Link className="player-name-link" href={reviewHref(row)}>{row.playerName || "Unnamed player"}</Link> },
+  { key: "name", header: "Player name", render: row => <NavLink className="player-name-link" href={reviewHref(row)}>{row.playerName || "Unnamed player"}</NavLink> },
   // Issue #490: a live player's open update request shows beside the status, which stays Approved.
   { key: "status", header: "Status", render: row => <span className="cv-queue__status"><StatusBadge tone={CV_STATUS_TONE[row.status]}>{CV_STATUS_LABEL[row.status]}</StatusBadge>{row.updateRequested && <StatusBadge tone="warning">{CV_UPDATE_REQUESTED}</StatusBadge>}</span> },
   { key: "source", header: "Source", render: row => (row.source === "own" ? "Own CV" : "CV form") },

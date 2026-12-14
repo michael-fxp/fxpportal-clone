@@ -18,9 +18,12 @@ import { readPaymentSettings } from "@/server/payment-flow";
 import { canWithSettings } from "@/server/permissions";
 import { openDeletionRequest } from "@/server/privacy";
 import { listPackVersions } from "@/server/welcome-pack";
+import { pageHeld } from "@/server/app-gate";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await refusePasswordInUrl("/settings", searchParams);
+  // Issue #537 (PRD #535, decision 11): while a gate holds the pages the layout shows the gate, not this page, and Next.js still renders it into the payload: read nothing.
+  if (await pageHeld()) return null;
   const environment = await appEnvironment();
   // Plan 0073: only a player's Settings reads GHL, for the guardian card. Other roles make no new read and see the same page.
   const user = (await session())?.user;

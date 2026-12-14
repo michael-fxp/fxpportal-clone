@@ -91,3 +91,11 @@ test("AppShell inset: the page area becomes a card beside the sidebar on wide sc
   assert.match(css, /@media\(min-width:901px\)\{\n \.app-shell\.app-shell--inset\{background:var\(--sidebar\)\}/);
   assert.match(css, /\.app-shell--inset \.app-main\{[^}]*border-radius:16px/);
 });
+
+test("issue #537: a loading badge holds its place with a badge-sized skeleton, and the count replaces it", () => {
+  const loading = render({ items: [{ label: "Approvals", icon: "players", href: "/approvals", badge: 4, badgeLoading: true }] });
+  assert.match(loading, /class="ds-skeleton-shape app-badge-skeleton" data-variant="block" style="width:20px;height:18px"/);
+  assert.match(loading, /aria-hidden="true"/);
+  assert.doesNotMatch(loading, /class="app-badge">4</);
+  assert.match(render({ items: [{ label: "Approvals", icon: "players", href: "/approvals", badge: 4 }] }), /class="app-badge">4</);
+});

@@ -8,6 +8,7 @@ import { flowDeps } from "@/server/payment-flow-runtime";
 import { membershipState } from "@/server/membership";
 import { invoicingOn } from "@/server/zoho-books";
 import { can } from "@/lib/permissions";
+import { pageHeld } from "@/server/app-gate";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Membership · FUTXPERFORM" };
@@ -18,6 +19,8 @@ export const metadata: Metadata = { title: "Membership · FUTXPERFORM" };
  * A failed read shows an error, never another player's data.
  */
 export default async function PlayerMembership() {
+  // Issue #537 (PRD #535, decision 11): while a gate holds the pages the layout shows the gate, not this page, and Next.js still renders it into the payload: read nothing.
+  if (await pageHeld()) return null;
   const current = await session();
   if (!current || !can(current.user, "player.self")) redirect("/");
   const state = await membershipState(await flowDeps(), current.user).catch(() => { console.error(JSON.stringify({ event: "membership_failed" })); return null; });

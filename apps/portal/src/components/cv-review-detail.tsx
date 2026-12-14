@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { useRouter } from "@/lib/router";
 import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, Card, Checkbox, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
@@ -275,7 +275,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
           <div><dt>Source</dt><dd>{cvSourceLabel(review)}</dd></div>
           <div><dt>CV review link</dt><dd>{review.reviewUrl ? <a className="player-link" href={review.reviewUrl} target="_blank" rel="noopener noreferrer">Open link <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">Not recorded</span>}</dd></div>
           <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={fileHref} {...pdfLink}><Icon name="file-pdf" size={16} /> {review.fileName || "Open PDF"}</a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
-          <div><dt>Player</dt><dd><Link className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></Link></dd></div>
+          <div><dt>Player</dt><dd><NavLink className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></NavLink></dd></div>
         </dl>
       </Card>
       <CvAnswersPanel answers={review.answers} latestNote={review.latestNote} generated={review.source === "generated" && !portal} />

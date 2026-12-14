@@ -153,11 +153,12 @@ test("no inbox event, message or read refreshes the page: badge and lists update
   // One provider per page around each shell: the page's one inbox socket.
   assert.equal(layout.match(/<InboxLiveProvider /g)?.length, 2);
   assert.equal(provider.match(/useChatSocket\(/g)?.length, 2, "the provider's socket, and a fallback that opens only without a provider");
-  assert.match(provider, /useChatSocket\(enabled && !hub \? "inbox" : null/);
+  // Issue #537: a page opens its own only without a provider, or once the provider's streamed state says messages_v2 is off; never while it is streaming.
+  assert.match(provider, /useChatSocket\(own \? "inbox" : null/);
 });
 
 test("shell and list links do not prefetch", () => {
-  assert.match(read("src/components/nav-link.tsx"), /<Link prefetch=\{false\} \{\.\.\.props\}/);
+  assert.match(read("src/components/nav-link.tsx"), /<Link prefetch=\{false\} \{\.\.\.props\} ref=\{ref\}/);
   const shell = read("src/components/portal-shell.tsx"), player = read("src/components/player-portal-shell.tsx");
   assert.match(shell, /Link=\{NavLink as ShellLink\}/);
   assert.doesNotMatch(shell + player, /from "next\/link"/);

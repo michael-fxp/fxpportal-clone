@@ -30,6 +30,7 @@
 .app-nav-item.is-disabled{color:#a3a6b1;cursor:default}
 .app-nav-item:focus-visible,.app-user__trigger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .app-badge{margin-left:auto;min-width:20px;padding:1px 6px;border-radius:999px;background:#f5365c;color:#fff;font-size:11px;font-weight:700;text-align:center}
+.app-badge-skeleton.ds-skeleton-shape{flex:none;margin-left:auto;border-radius:999px}
 .app-sidebar__hint{margin-left:auto;font-size:10px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#b6b9c3}
 .app-nav-title{display:flex;align-items:center;justify-content:space-between;padding:8px 12px 4px;color:#6b7080;font-size:14px}.app-nav-title a{display:inline-flex;color:#6b7080}
 .app-nav-toggle{width:100%;justify-content:flex-start;gap:6px;border:0;background:none;font:inherit;font-size:14px;text-align:left;cursor:pointer;border-radius:8px}.app-nav-toggle:hover{color:var(--ink)}.app-nav-toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
@@ -67,6 +68,7 @@
  .app-shell[data-collapsed] .app-nav-item{justify-content:center;margin-left:0;padding:9px 0}
  .app-shell[data-collapsed] .app-nav-item--nested::before,.app-shell[data-collapsed] .app-nav-item--nested::after{display:none}
  .app-shell[data-collapsed] .app-user__trigger{justify-content:center;padding:4px 0;border-color:transparent;background:transparent}
+ .app-shell[data-collapsed] .app-badge-skeleton{display:none}
  .app-shell[data-collapsed] .app-badge{position:absolute;top:2px;right:8px;min-width:16px;padding:0 4px;font-size:10px}
 }
 @media(max-width:900px){

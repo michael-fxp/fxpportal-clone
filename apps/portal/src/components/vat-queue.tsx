@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { useCallback, useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Alert, ButtonGroup, ButtonGroupItem, Card, RecordDataTable, StatusBadge } from "@fxp/design-system";
@@ -31,7 +31,7 @@ export function VatQueue({ rows, canDecide }: { rows: readonly VatQueueRow[]; ca
     finally { setBusy(""); }
   }
   const columns: DataTableColumn<VatQueueRow>[] = [
-    { key: "player", header: "Player", render: row => <><Link className="player-name-link" href={`/approvals/${encodeURIComponent(row.id)}`}>{row.playerName || row.playerEmail}</Link>{row.playerName && <><br /><span className="muted approval-email">{row.playerEmail}</span></>}</> },
+    { key: "player", header: "Player", render: row => <><NavLink className="player-name-link" href={`/approvals/${encodeURIComponent(row.id)}`}>{row.playerName || row.playerEmail}</NavLink>{row.playerName && <><br /><span className="muted approval-email">{row.playerEmail}</span></>}</> },
     { key: "status", header: "Status", render: row => <span className="approval-status"><StatusBadge tone="info">{row.statusLabel}</StatusBadge>{row.waiting > 0 && <StatusBadge tone="warning">{row.waiting === 1 ? "Invoice waiting" : `${row.waiting} invoices waiting`}</StatusBadge>}</span> },
     { key: "country", header: "Offer country", render: row => row.country },
     { key: "billing", header: "Billing country", render: row => row.billingCountry ?? <span className="muted">Not sent yet</span> },

@@ -8,6 +8,7 @@ import { ownPlayerSteps } from "@/server/own-player-page";
 import { playerMarket } from "@/server/market";
 import { playerIsLive } from "@/server/player-stage";
 import { can } from "@/lib/permissions";
+import { pageHeld } from "@/server/app-gate";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Market · FUTXPERFORM" };
@@ -17,6 +18,8 @@ export const metadata: Metadata = { title: "Market · FUTXPERFORM" };
  * Players only; a player whose profile is not live yet goes to Home (the tab shows only once live, #229). A failed read shows an error, never another player's data.
  */
 export default async function PlayerMarket() {
+  // Issue #537 (PRD #535, decision 11): while a gate holds the pages the layout shows the gate, not this page, and Next.js still renders it into the payload: read nothing.
+  if (await pageHeld()) return null;
   const current = await session();
   if (!current || !can(current.user, "player.self")) redirect("/");
   const deps = await flowDeps();

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
 import { Alert, Avatar, Button, ClubCard, buttonClass, Card, DetailHeader, DetailHeaderAction, DetailHeaderDot, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, LinkText, findLinks, NextActionCard, Pagination, ProgressStepsPopover, SectionCard, SectionCards, StatusBadge, Tabs, Timeline } from "@fxp/design-system";
@@ -248,7 +248,7 @@ function Overview({ detail, now, onTabChange }: { detail: Detail; now: number; o
  */
 function NextAction({ detail, locked, onTabChange }: { detail: Detail; locked: boolean; onTabChange: (tab: DetailTab) => void }) {
   const { nextAction } = detail, action = nextAction.action;
-  const button = action?.href ? <Link className={buttonClass({ className: "player-next__button" })} href={action.href}>{action.label} <Icon name="arrow-right" size={18} /></Link>
+  const button = action?.href ? <NavLink className={buttonClass({ className: "player-next__button" })} href={action.href}>{action.label} <Icon name="arrow-right" size={18} /></NavLink>
     : action?.tab ? <Button type="button" className="player-next__button" onClick={() => onTabChange(action.tab!)}>{action.label} <Icon name="arrow-right" size={18} /></Button> : undefined;
   return <NextActionCard className="player-next" variant="banner" done={nextAction.kind === "none"} title={nextAction.title} description={nextAction.description} action={button} locked={locked ? NEXT_ACTION_LOCKED : undefined} />;
 }
