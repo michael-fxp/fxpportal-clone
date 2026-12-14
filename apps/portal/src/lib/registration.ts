@@ -3,7 +3,7 @@ import { COUNTRY_ZONES } from "./country-zones";
 import { isEuPassportCountry, parsePassportCountries } from "./passport-region";
 import { customValue, customValues } from "./players";
 import { LEVEL_TIERS, tierOf } from "./levels";
-import { MAX_PASSPORTS, fitPositions, normalizePassport, normalizePassports, normalizePositions } from "./field-lists";
+import { MAX_PASSPORTS, fitPositions, normalizePassport, normalizePassports, prefillPositions } from "./field-lists";
 import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
 import { settlementCurrency } from "./payment-plan";
@@ -237,8 +237,8 @@ export function callDayDate(value: unknown, today: string): string {
 export function leadPrefill(contact: GhlContact & { country?: string }, fields: readonly GhlField[], activeStruggles?: readonly string[], options: { today?: string; regions?: RegionMapping } = {}): LeadPrefill {
   // Issue #455: every GHL name comes from the one table (`prefill-sources.ts`), by ID first where #334 confirmed one.
   const defs = fieldsFor(fields, slotsOf("closer"));
-  // Issue #277: known answers become list values; the rest are returned as unmapped, never typed into the form.
-  const mapped = normalizePositions([...customValues(contact, defs.primaryPosition), ...customValues(contact, defs.secondaryPosition), ...customValues(contact, defs.positions)]);
+  // Issue #277: known answers become list values; the rest are returned as unmapped, never typed into the form. "Winger" and "Full back" fill both sides (`prefillPositions`).
+  const mapped = prefillPositions([...customValues(contact, defs.primaryPosition), ...customValues(contact, defs.secondaryPosition), ...customValues(contact, defs.positions)]);
   const passports = normalizePassports(customValues(contact, defs.passports));
   const level = text(customValue(contact, defs.level)).slice(0, 200);
   // Issue #455: Goal Move, Goal Purpose, Target Regions and Struggles are not GHL fields (`REMOVED_READS`); the move, purposes and regions come from their real sources.

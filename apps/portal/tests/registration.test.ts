@@ -84,12 +84,12 @@ test("lead prefill: names, email, WhatsApp, country, nationality, passports, up 
   }, fields);
   assert.deepEqual(lead, {
     id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "2025550147", country: "US", nationality: "",
-    // Issue #277: known answers become list codes (passports ISO, positions in GHL order); "Winger" (left or right?) and "Full back" do not map to one position, so they are
-    // returned for the closer to fix, never typed into the form.
-    passports: "US, IT", positions: "ST, CAM", level: "Semi pro", levelDetail: "", dateOfBirth: "2004-05-06",
+    // Issue #277: known answers become list codes (passports ISO, positions in GHL order). Owner decision 15 Dec 2026: "Winger" fills LW and RW (one slot together),
+    // "Full back" LB and RB; the slots are full after CAM, so the fullbacks are left out.
+    passports: "US, IT", positions: "ST, LW, RW, CAM", level: "Semi pro", levelDetail: "", dateOfBirth: "2004-05-06",
     // Issue #198: Application Motivation only fills the move as "Other" with its words (no "Goal Move" field on this location). Issue #455: no Nationality field either.
     goals: { goalMove: "other", goalMoveOther: "Play abroad in Europe", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "" },
-    unmapped: { positions: ["Winger", "Full back"], passports: [], purposes: [], regions: [], parentEmail: [], parentPhone: [] },
+    unmapped: { positions: [], passports: [], purposes: [], regions: [], parentEmail: [], parentPhone: [] },
     // Issue #455 PR 2: no Parent fields on this location, so the parent payer is empty.
     parent: { payerName: "", payerEmail: "", payerPhoneCountry: "", payerWhatsappNational: "" },
     // Issue #334: the pre-call answers, empty on a location without those fields.
