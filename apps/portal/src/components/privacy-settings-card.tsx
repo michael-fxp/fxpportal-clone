@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { ActionGroup, Alert, Button, Card, ConfirmModal } from "@fxp/design-system";
+import { ActionGroup, Alert, Button, Card } from "@fxp/design-system";
+import { LazyConfirmModal } from "./lazy-confirm-modal";
 import { playerDate } from "@/lib/dates";
 import { failureMessage } from "@/lib/http";
 import { PRIVACY_COPY, PRIVACY_PATH, exportFileName } from "@/lib/privacy";
@@ -53,7 +54,7 @@ export function PrivacySettingsCard({ requestedAt: initialRequestedAt }: { reque
         {downloadError && <Alert tone="error">{downloadError}</Alert>}
         {requestedAt && <Alert tone="info" title={PRIVACY_COPY.deleteSent}>{PRIVACY_COPY.deleteSentLine(playerDate(requestedAt))}</Alert>}
       </div>
-      {confirming && <ConfirmModal open tone="danger" title={PRIVACY_COPY.deleteConfirmTitle} description={PRIVACY_COPY.deleteConfirmBody} confirmLabel={PRIVACY_COPY.deleteConfirm}
+      {confirming && <LazyConfirmModal open tone="danger" title={PRIVACY_COPY.deleteConfirmTitle} description={PRIVACY_COPY.deleteConfirmBody} confirmLabel={PRIVACY_COPY.deleteConfirm}
         busy={sending} error={sendError} onConfirm={() => void ask()} onClose={() => setConfirming(false)} />}
     </Card>
   );

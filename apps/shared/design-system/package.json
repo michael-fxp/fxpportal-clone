@@ -1,12 +1,16 @@
 {
   "name": "@fxp/design-system",
-  "version": "0.50.0",
+  "version": "0.51.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./modal": {
+      "types": "./src/components/modal.tsx",
+      "default": "./src/components/modal.tsx"
     },
     "./links": {
       "types": "./src/components/links.ts",
