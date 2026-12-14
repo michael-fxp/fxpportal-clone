@@ -3,7 +3,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PlayerDetailView } from "../src/components/player-detail";
+import { EagerPlayerDetailView as PlayerDetailView } from "./player-detail-eager-parts";
 import { INTAKE_MAP, intakeSections, unresolvedIntake } from "../src/lib/intake-fields";
 import type { IntakeCollection } from "../src/lib/intake-fields";
 import type { PlayerDetail } from "../src/lib/player-detail";

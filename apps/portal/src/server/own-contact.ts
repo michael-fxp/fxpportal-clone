@@ -5,8 +5,8 @@ import { registrationRow } from "@/lib/players";
 import type { GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import type { GhlConfig } from "./ghl";
 import { parseCopy } from "@/lib/ghl-contact";
-import { playerProfile } from "./ghl-copy";
-import type { PlayerProfile } from "./ghl-copy";
+import { playerCopyFirst, playerProfile } from "./ghl-copy";
+import type { Defer, PlayerProfile } from "./ghl-copy";
 
 /** A GHL contact ID as the Players table has it. Anything else is answered as not found without asking GHL. */
 export const CONTACT_ID = /^[A-Za-z0-9_-]{1,120}$/;
@@ -21,13 +21,14 @@ export type OwnContact = { status: "ready"; contactId: string; player: GhlPlayer
  * Plan 0084 decision 4: the contact (and its email) comes from the D1 copy; with no `player_contacts` row or no copy yet, GHL is read live as before. So a GHL
  * email change reaches this check after a sync or a Refresh. GHL failures throw `GhlError`.
  */
-export async function resolveOwnContact(config: GhlConfig, database: D1Database, account: OwnAccount, options: { quiet?: boolean } = {}): Promise<OwnContact> {
+export async function resolveOwnContact(config: GhlConfig, database: D1Database, account: OwnAccount, options: { quiet?: boolean; profile?: (contactId: string) => Promise<PlayerProfile | undefined> } = {}): Promise<OwnContact> {
   // `quiet`: no event; the caller logs it once (the player pages resolve once per request for the sidebar and the page, issue #143).
   const refuse = (status: "not_linked" | "not_ready" | "mismatch", event: string): OwnContact => { if (!options.quiet) console.warn(JSON.stringify({ event })); return { status }; };
   const contactId = await ownContactId(database, account.id);
   if (!contactId) return refuse("not_linked", "player_home_not_linked");
   if (!CONTACT_ID.test(contactId)) return refuse("not_ready", "player_home_not_ready");
-  const profile = isPortalOnly(contactId) ? undefined : await playerProfile(config, database, contactId);
+  // `profile`: how the contact is read (issue #538: the copy-first read); by default the D1 copy, else GHL live.
+  const profile = isPortalOnly(contactId) ? undefined : await (options.profile ?? (id => playerProfile(config, database, id)))(contactId);
   if (!profile) {
     // No GHL contact to read (a `skipped-` ID on read-only GHL, or the contact is gone): the account's own approved registration for this contact, whose player email is the account's.
     const portal = await portalProfile(database, contactId, account);
@@ -37,6 +38,22 @@ export async function resolveOwnContact(config: GhlConfig, database: D1Database,
   const { player, copiedAt, contact, fields } = profile;
   if (!player.email || player.email.toLowerCase() !== account.email.trim().toLowerCase()) return refuse("mismatch", "player_home_contact_mismatch");
   return { status: "ready", contactId, player, copiedAt, contact, fields };
+}
+
+/**
+ * Issue #538 (PRD #535, AC 6): `resolveOwnContact` from D1 alone, for the render path: the same link, gate and email check on the D1 copy (`playerCopyFirst`; a copy older
+ * than 15 minutes is refreshed after the response). `no_copy`: the contact is a GHL contact with no copy yet, so only GHL can answer; the caller then reads it in a streamed
+ * section (`resolveOwnContact`), never before the shell. Quiet, as the player pages' per-request read.
+ */
+export async function ownContactFromCopy(config: GhlConfig, database: D1Database, account: OwnAccount, defer: Defer): Promise<OwnContact | { status: "no_copy" }> {
+  let noCopy = false;
+  const own = await resolveOwnContact(config, database, account, { quiet: true, profile: async contactId => {
+    const read = await playerCopyFirst(config, database, contactId, defer);
+    if (read.status === "copy") return read.value;
+    noCopy = true;
+    return undefined;
+  } });
+  return noCopy ? { status: "no_copy" } : own;
 }
 
 /** What D1 alone says about the account's own contact (issue #510): owned, refused (the same refusal `resolveOwnContact` gives), or undecided (only GHL can tell). */

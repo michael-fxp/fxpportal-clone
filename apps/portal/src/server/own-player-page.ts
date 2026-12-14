@@ -6,15 +6,31 @@ import type { PlayerDetail } from "@/lib/player-detail";
 import { session } from "./auth";
 import { db } from "./db";
 import { GhlError, ghlConfig } from "./ghl";
-import { OWN_CONTACT_EVENTS, resolveOwnContact } from "./own-contact";
+import { OWN_CONTACT_EVENTS, ownContactFromCopy, resolveOwnContact } from "./own-contact";
+import type { OwnContact } from "./own-contact";
+import { afterResponse } from "./ghl-copy-runtime";
 import { getOwnPlayerDetail, getOwnPlayerJourney } from "./player-detail";
 import type { OwnJourney } from "./player-detail";
 import type { WizardStep } from "@/lib/player-wizard";
 import { can } from "@/lib/permissions";
 
-/** The signed-in player's contact, resolved once per request for the sidebar's steps and the page (one profile read). Quiet: the page (Home or My profile) logs a refusal once; the layout alone (Settings and other pages) does not. */
+/**
+ * Issue #538 (PRD #535, AC 6): the signed-in player's contact from D1 alone, once per request (`ownContactFromCopy`: the D1 copy, a stale one refreshed after the response).
+ * The only contact read before the shell. `no_copy`: only GHL can answer, so it waits for a streamed section (`ownContact`).
+ */
 // Keyed by plain values: React's cache compares arguments by identity, and each session() call may answer a new object.
-const resolveOnce = cache(async (id: string, email: string, name: string) => resolveOwnContact(await ghlConfig(), await db(), { id, email, name }, { quiet: true }));
+const copyOnce = cache(async (id: string, email: string, name: string) => ownContactFromCopy(await ghlConfig(), await db(), { id, email, name }, afterResponse));
+const ownContactCopy = (account: { id: string; email: string; name: string }) => copyOnce(account.id, account.email, account.name);
+
+/**
+ * The signed-in player's contact, resolved once per request for the sidebar's steps and the page (one profile read). Quiet: the page (Home or My profile) logs a refusal once;
+ * the layout alone (Settings and other pages) does not. Issue #538: D1 first (`copyOnce`); only a contact with no copy is read from GHL live, and only from the page body or a
+ * streamed section, never before the shell.
+ */
+const resolveOnce = cache(async (id: string, email: string, name: string): Promise<OwnContact> => {
+  const fast = await copyOnce(id, email, name);
+  return fast.status === "no_copy" ? resolveOwnContact(await ghlConfig(), await db(), { id, email, name }, { quiet: true }) : fast;
+});
 const ownContact = (account: { id: string; email: string; name: string }) => resolveOnce(account.id, account.email, account.name);
 
 /**
@@ -51,6 +67,36 @@ export const ownPlayerJourney = cache(async (): Promise<OwnJourney | undefined> 
     // As ownPlayerPage: a GHL failure (a player with no D1 copy while GHL is down) is not logged; Home shows it.
     if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_sidebar_steps_failed" }));
     return undefined;
+  }
+});
+
+/**
+ * Issue #538 (PRD #535, AC 6): the wizard steps for the layout's live check before the shell (`playerLiveNow`), from D1 only: the same steps as `ownPlayerSteps` when the
+ * contact has a D1 copy (one shared read), else undefined, so the live check falls back to the D1 migration date (`playerIsLive`). Never GHL.
+ */
+export const ownPlayerStepsFromCopy = cache(async (): Promise<WizardStep[] | undefined> => {
+  const current = await session();
+  if (!current || !can(current.user, "player.self")) return undefined;
+  try {
+    if ((await ownContactCopy(current.user)).status === "no_copy") return undefined;
+    return await ownPlayerSteps();
+  } catch {
+    console.error(JSON.stringify({ event: "player_live_steps_failed" }));
+    return undefined;
+  }
+});
+
+/**
+ * Issue #538: `ownPlayerProfile` from D1 only, for the unpaid Home the gate builds before the shell (`gateFor`). With no D1 copy: the empty profile (as a read failure).
+ */
+export const ownPlayerProfileFromCopy = cache(async (): Promise<{ positions: string[]; passports: string[]; passportRegion: "EU" | "Non-EU" | "" }> => {
+  const current = await session(), none = { positions: [], passports: [], passportRegion: "" as const };
+  if (!current || !can(current.user, "player.self")) return none;
+  try {
+    const own = await ownContactCopy(current.user);
+    return own.status === "ready" ? { positions: own.player.positions, passports: own.player.passportCountry, passportRegion: getPassportRegion(own.player.passportCountry) } : none;
+  } catch {
+    return none;
   }
 });
 
