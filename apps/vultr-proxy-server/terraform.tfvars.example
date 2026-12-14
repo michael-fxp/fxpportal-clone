@@ -6,5 +6,5 @@ admin_cidrs    = ["203.0.113.7/32"] # replace with your public IPv4 + /32 (203.0
 # region                = "tlv"   # fra = Frankfurt fallback
 # proxy_domain          = "portal.futxperform.dev"
 # upstream_host         = "portal-production.futxperform1.workers.dev"
-# rate_limit_per_minute = 256
+# rate_limit_per_minute = 3000
 # caddy_version         = "v2.11.9"

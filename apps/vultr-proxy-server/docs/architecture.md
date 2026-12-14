@@ -9,7 +9,7 @@ flowchart LR
     user["Browser"]
     dns["GoDaddy DNS<br/>A record: portal.futxperform.dev"]
     fw["Vultr firewall<br/>22 admin IPs only<br/>80, 443 open"]
-    caddy["Caddy on vc2-1c-1gb (Alpine Linux)<br/>Let's Encrypt HTTPS<br/>rate limit 256 req/min per IP"]
+    caddy["Caddy on vc2-1c-1gb (Alpine Linux)<br/>Let's Encrypt HTTPS<br/>rate limit 3000 req/min per IP<br/>(/_next/static not counted)"]
     access["Cloudflare Access<br/>Bypass for VM IP only"]
     worker["Production Worker<br/>portal-production.futxperform1.workers.dev"]
 

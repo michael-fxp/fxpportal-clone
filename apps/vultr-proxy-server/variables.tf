@@ -39,9 +39,9 @@ variable "upstream_host" {
 }
 
 variable "rate_limit_per_minute" {
-  description = "Requests per minute allowed per client IP before Caddy answers 429."
+  description = "Requests per minute allowed per client IP before Caddy answers 429. /_next/static/* does not count. Sized for an office of staff behind one IP (#533)."
   type        = number
-  default     = 256
+  default     = 3000
 
   validation {
     condition     = var.rate_limit_per_minute >= 1 && floor(var.rate_limit_per_minute) == var.rate_limit_per_minute
