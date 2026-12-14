@@ -8,6 +8,7 @@ import { Icon } from "./icons";
 import { Navbar } from "./navbar";
 import type { IconName } from "./icons";
 import { Logo } from "./logo";
+import { Skeleton } from "./skeleton";
 import { activeHref, cx, initials } from "./utils";
 import { avatarArt } from "./avatar-art";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
@@ -18,6 +19,8 @@ const Shell = createContext<ShellContext>({ collapsed: false, pathname: "/", Lin
 
 export type SidebarItemData = {
   label: string; icon: IconName; href?: string; badge?: number | string; disabled?: boolean; hint?: string;
+  /** Portal issue #537: the badge's count is still loading. A badge-sized `Skeleton` holds its place (and width) until the count arrives; `badge` is ignored meanwhile. */
+  badgeLoading?: boolean;
   /** Show this item under the item before it, indented and joined by a tree line. */
   nested?: boolean;
 };
@@ -114,7 +117,7 @@ function SidebarItem({ item, current }: { item: SidebarItemData; current?: strin
   const body = <>
     <Icon name={item.icon} />
     <span className="app-sidebar__label">{item.label}</span>
-    {item.badge !== undefined && <span className="app-badge">{item.badge}</span>}
+    {item.badgeLoading ? <Skeleton className="app-badge-skeleton" width={20} height={18} /> : item.badge !== undefined && <span className="app-badge">{item.badge}</span>}
     {item.disabled && item.hint && <span className="app-sidebar__hint app-sidebar__label">{item.hint}</span>}
   </>;
   const title = collapsed ? item.label : item.disabled ? item.hint : undefined;

@@ -11,6 +11,7 @@ import { NO_SELF_SERVICE } from "@/lib/live-self-service";
 import { readSelfService } from "@/server/live-self-service";
 import { ownPlayerSteps } from "@/server/own-player-page";
 import { playerIsLive } from "@/server/player-stage";
+import { pageHeld } from "@/server/app-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,8 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
   const { tab } = await searchParams;
   if (tab === "cv" || tab === "assets") redirect("/player/home?step=cv");
   if (tab === "video") redirect("/player/home?step=video");
+  // Issue #537 (PRD #535, decision 11): while a gate holds the pages the layout shows the gate, not this page, and Next.js still renders it into the payload: read nothing.
+  if (await pageHeld()) return null;
   const { detail, accountId, failure } = await ownPlayerPage();
   if (detail) {
     const view = await ownClubCardView(detail, accountId);

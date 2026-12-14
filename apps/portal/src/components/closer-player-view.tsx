@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { Alert, buttonClass, Card, ReviewSections, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { longDateTime } from "@/lib/dates";
@@ -47,7 +47,7 @@ export function CloserPlayerView({ id }: { id: string }) {
         <div className="approval-head"><StatusBadge tone={REGISTRATION_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
         {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "warning"} title={detail.status === "rejected" ? "On hold" : "Changes requested"}>{detail.decisionReason}</Alert>}
         {detail.status === "awaiting_payment" && <Alert tone="info" title="Waiting for payment receipt">Send the payment link. It goes to Approvals once the receipt is in.</Alert>}
-        {detail.canResubmit && <p><Link className={buttonClass()} href={`/onboarding?from=${detail.id}`}>Edit and resubmit</Link></p>}
+        {detail.canResubmit && <p><NavLink className={buttonClass()} href={`/onboarding?from=${detail.id}`}>Edit and resubmit</NavLink></p>}
         {detail.paymentLink.latest && <p className="muted">Payment link: {PAYMENT_LINK_STATE_LABEL[detail.paymentLink.latest.state]}{detail.paymentLink.latest.sentAt ? ` · sent ${when(detail.paymentLink.latest.sentAt)}` : ""}{detail.paymentLink.latest.state === "sent" ? ` · expires ${when(detail.paymentLink.latest.expiresAt)}` : ""}{detail.paymentLink.latest.paymentUrl ? " · includes a Pay now link" : ""}</p>}
         {detail.paymentLink.canSend && (
           <div className="approval-actions">

@@ -75,19 +75,23 @@ const visible = (item: NavSpec, user: PermissionUser) => !item.action || can(use
 /** Where an editor-only staff member lands from `/` (the Dashboard is not theirs); null for everyone else. */
 export const editorLanding = (user: PermissionUser): string | null => (isEditorOnly(user) ? EDITOR_HOME : null);
 
-export function buildNav(user: PermissionUser & { hubs: readonly string[] }, counts: Partial<Record<Count, number | null>> = {}): SidebarGroupData[] {
+/** Issue #537: the counts are still streaming. Every item that would carry a count gets a badge-sized placeholder (`badgeLoading`) in its place. */
+export const COUNTS_PENDING = "pending" as const;
+type Counts = Partial<Record<Count, number | null>> | typeof COUNTS_PENDING;
+
+export function buildNav(user: PermissionUser & { hubs: readonly string[] }, counts: Counts = {}): SidebarGroupData[] {
   // Editor Portal (portal 0.147.1): staff with only the Highlight Editors hub get exactly two items, then the pinned groups (Workspaces, Settings) as everyone does. No Dashboard.
   if (isEditorOnly(user)) {
-    const unread = can(user, COUNT_ACTIONS.unreadMessages) ? counts.unreadMessages : undefined;
+    const counted = can(user, COUNT_ACTIONS.unreadMessages), unread = counted && counts !== COUNTS_PENDING ? counts.unreadMessages : undefined;
     return [
-      { items: [{ label: EDITOR_BOARD_LABEL, icon: "scissors", href: EDITOR_HOME }, { label: "Messages", icon: "messages", href: "/messages", badge: unread ? unread : undefined }] },
+      { items: [{ label: EDITOR_BOARD_LABEL, icon: "scissors", href: EDITOR_HOME }, { label: "Messages", icon: "messages", href: "/messages", badge: unread ? unread : undefined, ...(counted && counts === COUNTS_PENDING ? { badgeLoading: true } : {}) }] },
       ...staffNav(user, counts).filter(group => group.pinned),
     ];
   }
   return staffNav(user, counts);
 }
 
-function staffNav(user: PermissionUser & { hubs: readonly string[] }, counts: Partial<Record<Count, number | null>>): SidebarGroupData[] {
+function staffNav(user: PermissionUser & { hubs: readonly string[] }, counts: Counts): SidebarGroupData[] {
   return GROUPS
     .filter(group => !group.hideWhen || !can(user, group.hideWhen))
     .map(({ pinned, items }) => {
@@ -96,8 +100,9 @@ function staffNav(user: PermissionUser & { hubs: readonly string[] }, counts: Pa
       return {
         pinned,
         items: items.filter(item => visible(item, user)).map(item => {
-          const count = item.count && can(user, COUNT_ACTIONS[item.count]) ? counts[item.count] : undefined;
-          return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint, nested: item.nested && parentShown ? true : undefined };
+          const counted = !!item.count && can(user, COUNT_ACTIONS[item.count]), count = counted && counts !== COUNTS_PENDING ? counts[item.count!] : undefined;
+          const loading = counted && counts === COUNTS_PENDING && item.badge === undefined;
+          return { label: item.label, icon: item.icon, href: item.href, badge: item.badge ?? (count ? count : undefined), disabled: item.disabled, hint: item.hint, nested: item.nested && parentShown ? true : undefined, ...(loading ? { badgeLoading: true } : {}) };
         }),
       };
     })

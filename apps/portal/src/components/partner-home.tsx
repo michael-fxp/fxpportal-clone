@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { ClubHighlight, EmptyPanel, FactStrip, Icon, Modal, RecordDataTable, SearchField, StatusBadge, ToneChip, buttonClass } from "@fxp/design-system";
@@ -85,7 +85,7 @@ export function PartnerHome({ players }: { name?: string; players: PartnerPlayer
           { key: "player", header: "Player", render: player => (
             <span className="partner-person">
               <span className="partner-person__avatar" aria-hidden="true"><Icon name="user" size={18} /></span>
-              <span className="partner-person__text"><Link href={partnerPlayerPath(player.ref)}>{player.name}</Link><small>{player.position || PARTNER_COPY.unknown}</small></span>
+              <span className="partner-person__text"><NavLink href={partnerPlayerPath(player.ref)}>{player.name}</NavLink><small>{player.position || PARTNER_COPY.unknown}</small></span>
             </span>
           ) },
           { key: "age", header: PARTNER_COPY.age, className: "fxp-figure", render: player => player.age ?? PARTNER_COPY.unknown },

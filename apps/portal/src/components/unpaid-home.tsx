@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
 import { BlurredPreview, Button, ButtonIcon, CountdownStrip, FeatureVideo, GoldBanner, Icon, Item, ItemGroup, LockedGrid, LockedGridTile, Logo, LogoMark, Modal, PreviewAreaLinks, PreviewFrame, PrimaryAction, PropertyList, PropertyRow, StatusDot, buttonClass } from "@fxp/design-system";
@@ -39,7 +39,7 @@ export const PATHWAY_CARD = "Your pathway";
 export function PaymentPromptModal({ title, children, onClose }: { title: string; children?: ReactNode; onClose: () => void }) {
   return (
     <Modal open onClose={onClose} title={title} description={children}
-      footer={<><Button type="button" variant="secondary" onClick={onClose}>Not now</Button><Link className={buttonClass()} href={PAY_HREF} onClick={onClose}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></>} />
+      footer={<><Button type="button" variant="secondary" onClick={onClose}>Not now</Button><NavLink className={buttonClass()} href={PAY_HREF} onClick={onClose}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</NavLink></>} />
   );
 }
 
@@ -108,7 +108,7 @@ export function UnpaidHomeView({ home, name }: { home: UnpaidHome; /** The accou
         <p className="unpaid-home__preview-line">{PREVIEW_CARD_LINE}</p>
         <PreviewAreaLinks label={PREVIEW_CARD_TITLE} areas={PREVIEW_AREAS} wrap linkPrefix="Preview " />
       </nav>
-      <PrimaryAction note={windowLine || undefined}><Link className={buttonClass()} href={PAY_HREF}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></PrimaryAction>
+      <PrimaryAction note={windowLine || undefined}><NavLink className={buttonClass()} href={PAY_HREF}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</NavLink></PrimaryAction>
       {prompt && <PaymentPromptModal title={prompt.title} onClose={() => setPrompt(null)}>{prompt.cv ? <span className="fxp-stack unpaid-home__cv-prompt"><span>{prompt.text}</span><DraftCvPreview cv={home.cv} /></span> : prompt.text}</PaymentPromptModal>}
       {marketOpen && <MarketModal market={home.market} onClose={() => setMarketOpen(false)} />}
       {open === "like-you" && <Modal open onClose={() => setOpen(null)} title={LIKE_YOU_CARD.title} description={LIKE_YOU_CARD.line} footer={<Button type="button" variant="secondary" onClick={() => setOpen(null)}>Close</Button>}>
@@ -149,7 +149,7 @@ export function ResultVideo({ url, title }: { url: string; title: string }) {
 export function MarketModal({ market, onClose }: { market: UnpaidHome["market"]; onClose: () => void }) {
   return (
     <Modal open onClose={onClose} title={opportunitiesLine(market.count, market.regionsText)} description="Opportunities FXP players were offered. Complete onboarding to request ones like these."
-      footer={<><Button type="button" variant="secondary" onClick={onClose}>Not now</Button><Link className={buttonClass()} href={PAY_HREF} onClick={onClose}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></>}>
+      footer={<><Button type="button" variant="secondary" onClick={onClose}>Not now</Button><NavLink className={buttonClass()} href={PAY_HREF} onClick={onClose}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</NavLink></>}>
       <div className="fxp-stack unpaid-home__market-cards">
         {market.cards.map(card => (
           <BlurredPreview key={card.id} message={REQUEST_LOCKED}>
@@ -172,10 +172,10 @@ export function PortalPreview({ area, children }: { area: PreviewAreaId; childre
     <div className="admin-grid unpaid-home portal-preview">
       <h1 className="sr-only">{`Preview: ${label}`}</h1>
       <PreviewFrame banner={PREVIEW_BANNER} areas={PREVIEW_AREAS} current={area} onLockedTap={() => setOpen(true)}
-        back={<Link className={buttonClass({ variant: "secondary", size: "small" })} href="/player/home"><Icon name="arrow-left" size={16} />{PREVIEW_BACK}</Link>}>
+        back={<NavLink className={buttonClass({ variant: "secondary", size: "small" })} href="/player/home"><Icon name="arrow-left" size={16} />{PREVIEW_BACK}</NavLink>}>
         {children}
       </PreviewFrame>
-      <PrimaryAction><Link className={buttonClass()} href={PAY_HREF}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</Link></PrimaryAction>
+      <PrimaryAction><NavLink className={buttonClass()} href={PAY_HREF}><ButtonIcon name="bolt" motion="zap" />{SECURE_LABEL}</NavLink></PrimaryAction>
       {open && <PaymentPromptModal title={LOCKED_TITLE} onClose={() => setOpen(false)}>{PREVIEW_PROMPT[area]}</PaymentPromptModal>}
     </div>
   );

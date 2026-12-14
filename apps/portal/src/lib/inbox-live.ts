@@ -55,9 +55,18 @@ export function createInboxHub({ initialUnread, fetchCount, delay = INBOX_COUNT_
   };
 }
 
-/** The Messages item's badge from the live count: the same groups, with that one item's badge replaced (0 removes it). Other items are untouched. */
-export function withMessagesBadge<G extends { items: readonly { href?: string; badge?: unknown }[] }>(groups: readonly G[], href: string, unread: number): G[] {
+/**
+ * The Messages item's badge from the live count: the same groups, with that one item's badge replaced (0 removes it). Other items are untouched.
+ * Issue #537: `unread` null (the count is still streaming): the item gets the badge placeholder (`badgeLoading`) instead.
+ */
+export function withMessagesBadge<G extends { items: readonly { href?: string; badge?: unknown; badgeLoading?: boolean }[] }>(groups: readonly G[], href: string, unread: number | null): G[] {
   return groups.map(group => group.items.some(item => item.href === href)
-    ? { ...group, items: group.items.map(item => item.href === href ? { ...item, badge: unread > 0 ? unread : undefined } : item) }
+    ? { ...group, items: group.items.map(item => {
+      if (item.href !== href) return item;
+      if (unread === null) return { ...item, badge: undefined, badgeLoading: true };
+      const rest = { ...item, badge: unread > 0 ? unread : undefined };
+      delete rest.badgeLoading;
+      return rest;
+    }) }
     : group);
 }
