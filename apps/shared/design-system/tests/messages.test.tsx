@@ -248,3 +248,12 @@ test("inline chat composer renders a single-row textarea and icon send button, h
   assert.match(errored, /class="ds-message-composer__bar" data-invalid="true"/);
   assert.match(errored, /<p class="ds-message-composer__error" role="alert">Could not send.<\/p>/);
 });
+
+test("issue #540: ThreadListSkeleton has rows shaped like the list's (avatar circle, name and preview lines), announced once and hidden row by row", async () => {
+  const { ThreadListSkeleton } = await import("../src/components/messages");
+  const html = renderToStaticMarkup(createElement(ThreadListSkeleton, { rows: 3 }));
+  assert.match(html, /^<div class="ds-thread-list ds-thread-list--skeleton" role="status" aria-live="polite"><span class="ds-skeleton-label">Loading conversations<\/span>/);
+  assert.equal(html.match(/class="ds-thread-list__link ds-thread-list__skeleton-row" aria-hidden="true"/g)?.length, 3);
+  assert.equal(html.match(/data-variant="circle" style="width:36px;height:36px"/g)?.length, 3);
+  assert.equal(renderToStaticMarkup(createElement(ThreadListSkeleton, { rows: 999 })).match(/__skeleton-row/g)?.length, 50, "at most 50 rows");
+});

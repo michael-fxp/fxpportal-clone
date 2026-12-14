@@ -53,7 +53,7 @@ test("3: branded not-found pages from the design system; Open Player Detail is a
   assert.match(panel, /class="ds-not-found"/); assert.match(panel, /Page not found/); assert.match(panel, /href="\/"[^>]*>.*Back to the portal/); assert.match(panel, /<svg/, "a Phosphor icon");
   for (const file of ["src/app/not-found.tsx", "src/app/(app)/not-found.tsx"]) assert.match(await readFile(file, "utf8"), /NotFoundPanel/, file);
   const detail = await readFile("src/components/cv-review-detail.tsx", "utf8");
-  assert.match(detail, /<dd><Link className="player-link" href=\{`\/players\/\$\{id\}`\}>Open Player Detail/); assert.doesNotMatch(detail, /hasContact/);
+  assert.match(detail, /<dd><NavLink className="player-link" href=\{`\/players\/\$\{id\}`\}>Open Player Detail/); assert.doesNotMatch(detail, /hasContact/);
   assert.doesNotMatch(await readFile("src/app/(app)/not-found.tsx", "utf8"), /player/i, "generic copy");
 });
 

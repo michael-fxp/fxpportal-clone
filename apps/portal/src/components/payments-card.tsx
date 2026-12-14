@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardHeader, CardNotices, ConfirmModal, DataTable, DatePicker, Divider, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
 import type { ReceiptLine, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
@@ -41,7 +41,7 @@ function receiptLines(detail: PaymentsDetail, id: string, onVerify?: (row: Payme
   uploads.forEach((upload, index) => lines.push({
     id: `upload-${index}`, at: upload.at, date: recordedDay(upload.at), entry: UPLOAD_LINE,
     status: <StatusBadge tone={allVerified ? "success" : "warning"}>{allVerified ? "Verified" : "Needs verification"}</StatusBadge>,
-    hint: onVerify && can.admin && can.add === "yes" && summary.reportedMinor === 0 && index === uploads.length - 1 ? <>No amount reported. <Link className="link" href={`/closers/${encodeURIComponent(id)}`}>Add it on the player's page</Link></> : undefined,
+    hint: onVerify && can.admin && can.add === "yes" && summary.reportedMinor === 0 && index === uploads.length - 1 ? <>No amount reported. <NavLink className="link" href={`/closers/${encodeURIComponent(id)}`}>Add it on the player's page</NavLink></> : undefined,
   }));
   return lines.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }

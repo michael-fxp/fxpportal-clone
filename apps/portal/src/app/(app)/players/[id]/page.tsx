@@ -29,9 +29,13 @@ import { vslOnly } from "@/server/player-vsl";
 
 export const dynamic = "force-dynamic";
 
-/** One read per request, shared by the page and its title. A GHL failure is passed back, not thrown, so the page shows its error. */
+/**
+ * One read per request, shared by the page and its title. A GHL failure is passed back, not thrown, so the page shows its error.
+ * Issue #538 (PRD #535, AC 6 and 7): the profile is the D1 copy (a stale one refreshed after the response; GHL live only with no copy, in this page's own Suspense,
+ * `loading.tsx`), and the activity feed is not read here: the Activity tab and the Recent Activity card fetch it when they open.
+ */
 const loadDetail = cache(async (id: string): Promise<{ detail?: Detail; failure: string }> => {
-  try { return { detail: await getPlayerDetail(await ghlConfig(), await db(), id), failure: "" }; }
+  try { return { detail: await getPlayerDetail(await ghlConfig(), await db(), id, { activity: false }), failure: "" }; }
   catch (error) {
     if (!(error instanceof GhlError)) console.error(JSON.stringify({ event: "player_detail_page_failed" }));
     return { failure: error instanceof GhlError ? error.message : "The player could not be loaded. Try again." };
@@ -89,5 +93,5 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   // Issue #394: the Next Action's locked note while the player is held (#366) or the registration is not approved yet. A failed read leaves the note out.
   const held = await isHeld(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_held_read_failed" })); return false; });
   // Issue #266: Message opens the player's thread (a player with no portal account has none).
-  return <PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} playerId={playerId} slots={slots} summaries={summaries} locked={nextActionLocked({ held, registration: detail.registration?.status })} />;
+  return <PlayerDetail detail={detail} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} playerId={playerId} slots={slots} summaries={summaries} locked={nextActionLocked({ held, registration: detail.registration?.status })} activityHref={`/api/players/${encodeURIComponent(contactId)}/activity`} />;
 }

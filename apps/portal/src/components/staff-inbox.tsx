@@ -1,8 +1,8 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Button, Icon, MemberPicker, Modal, SearchField, ThreadList, TwoPaneLayout } from "@fxp/design-system";
+import { Button, Icon, MemberPicker, Modal, SearchField, ThreadList, ThreadListSkeleton, TwoPaneLayout } from "@fxp/design-system";
 import type { ThreadListItem } from "@fxp/design-system";
 import { useRouter } from "@/lib/router";
 import { directConversation } from "@/lib/inbox-rows";
@@ -20,7 +20,8 @@ import { usePoll, useZone } from "./messages";
  * the conversations with an unread count each) sits beside the open conversation: /messages (nothing open), /messages/<player>, /messages/groups/<group> and
  * /messages/announcements. From 1024 px the list takes one third; below, one pane at a time with a back link. The list reloads every 30 s (#266); with messages_v2 on it
  * also reloads on a live "changed" or "unread" event (#375; #533: from the page's shared inbox socket, with no page refresh) and lists groups, and ?archived=1 lists the archived
- * groups. Its links do not prefetch (#533).
+ * groups. Its links do not prefetch (#533). Issue #540: the list and the newest announcement stream in (a placeholder shaped like the list holds their place), and the
+ * archived groups load when ?archived=1 opens.
  */
 export const ANNOUNCEMENTS_HREF = `${STAFF_MESSAGES_HREF}/announcements`;
 type Latest = { body: string; createdAt: string } | null;
@@ -28,50 +29,15 @@ type Latest = { body: string; createdAt: string } | null;
 const decoded = (path: string) => { try { return decodeURIComponent(path); } catch { return path; } };
 const matches = (item: ThreadListItem, text: string) => !text || `${item.name}\n${item.preview}`.toLocaleLowerCase().includes(text);
 
-export function StaffMessagesShell({ initial, archivedInitial, live, canManage, latest, children }: {
-  /** The conversations (messages_v2 off: the player threads only). */ initial: ConversationRow[]; /** messages_v2 on: the archived groups, for ?archived=1. */ archivedInitial: ConversationRow[];
+export function StaffMessagesShell({ initial, live, canManage, latest, children }: {
+  /** The conversations (messages_v2 off: the player threads only), streamed. */ initial: Promise<ConversationRow[]>;
   /** messages_v2 on: groups and the live socket. */ live: boolean; /** Admins with messages.groups (messages_v2 on): New group. */ canManage: boolean;
-  /** The newest announcement, for the Announcements row. */ latest: Latest; children: ReactNode;
+  /** The newest announcement, for the Announcements row, streamed. */ latest: Promise<Latest>; children: ReactNode;
 }) {
-  const pathname = decoded(usePathname() ?? STAFF_MESSAGES_HREF), params = useSearchParams(), zone = useZone();
+  const pathname = decoded(usePathname() ?? STAFF_MESSAGES_HREF), params = useSearchParams();
   const archived = live && params?.get("archived") === "1";
   const active = pathname.replace(/\/$/, "") !== STAFF_MESSAGES_HREF;
-  const [rows, setRows] = useState(archived ? archivedInitial : initial), [query, setQuery] = useState(""), [dialog, setDialog] = useState<null | "message" | "group">(null);
-  // A server refresh (after a read, a new announcement) or moving between /messages and ?archived=1: take the server's rows at once.
-  useEffect(() => setRows(archived ? archivedInitial : initial), [archived, archivedInitial, initial]);
-  const hub = useRef<InboxHub | null>(null);
-  const load = useCallback(async () => {
-    const response = await fetch(live ? `/api/messages/conversations${archived ? "?archived=1" : ""}` : "/api/messages", { cache: "no-store" }).catch(() => null);
-    if (!response?.ok) return;
-    const body = await response.json() as { conversations?: ConversationRow[]; threads?: InboxRow[]; unread?: number };
-    setRows(live ? body.conversations ?? [] : (body.threads ?? []).map(directConversation));
-    // Issue #533: the answer carries the team's unread count, so the badge follows it without a request of its own.
-    if (typeof body.unread === "number") hub.current?.setUnread(body.unread);
-  }, [live, archived]);
-  // Issue #375, #533: the page's shared inbox socket. An event reloads this list only (one JSON request), never the whole page; for "changed" this list's answer is the count.
-  hub.current = useInboxEvents(live, event => {
-    if (event.type !== "unread" && event.type !== "changed") return;
-    void load();
-    return event.type === "changed";
-  });
-  usePoll(load);
-
-  const items = useMemo(() => {
-    const listed: ThreadListItem[] = rows.map(row => {
-      const href = archived ? `${row.href}?archived=1` : row.href;
-      return {
-        key: row.key, name: row.name, preview: row.preview, time: row.lastAt ? messageTime(row.lastAt, zone) : "", dateTime: row.lastAt, unreadCount: row.unread ? Math.max(1, row.unreadCount) : 0,
-        href, current: decoded(row.href) === pathname, archived: row.archived,
-        ...(row.kind === "group" ? { icon: "group" as const, iconLabel: "Group" } : {}),
-      };
-    });
-    const announcements: ThreadListItem = {
-      key: "announcements", name: "Announcements", preview: latest?.body.replace(/\s+/g, " ") ?? "No announcements yet.", time: latest ? messageTime(latest.createdAt, zone) : "", dateTime: latest?.createdAt ?? "",
-      unreadCount: 0, href: ANNOUNCEMENTS_HREF, current: pathname === ANNOUNCEMENTS_HREF, icon: "megaphone", iconLabel: "Announcements",
-    };
-    return archived ? listed : [announcements, ...listed];
-  }, [rows, archived, zone, pathname, latest]);
-  const text = query.trim().toLocaleLowerCase(), shown = items.filter(item => matches(item, text));
+  const [query, setQuery] = useState(""), [dialog, setDialog] = useState<null | "message" | "group">(null);
   const listHref = archived ? `${STAFF_MESSAGES_HREF}?archived=1` : STAFF_MESSAGES_HREF;
 
   const listHeader = (
@@ -93,12 +59,13 @@ export function StaffMessagesShell({ initial, archivedInitial, live, canManage, 
       <Icon name={archived ? "arrow-left" : "archive"} size={16} />{archived ? "Active conversations" : "Archived groups"}
     </NavLink>
   ) : undefined;
+  // Issue #540 (PRD #535): the header, the search and the buttons paint at once; the list streams in behind a placeholder shaped like it.
   const list = (
     <>
       {archived && <p className="staff-inbox__hint">Archived groups are read only.</p>}
-      <ThreadList items={shown} label={archived ? "Archived groups" : "Conversations"}
-        empty={text ? `No conversation matches “${query.trim()}”.` : archived ? "No archived groups." : "No conversations yet. Start one with New message."}
-        link={(item, content, props) => <NavLink href={item.href} {...props}>{content}</NavLink>} />
+      <Suspense fallback={<ThreadListSkeleton label="Loading conversations" />}>
+        <ConversationList initial={initial} latest={latest} live={live} archived={archived} pathname={pathname} query={query} />
+      </Suspense>
     </>
   );
   return (
@@ -110,6 +77,64 @@ export function StaffMessagesShell({ initial, archivedInitial, live, canManage, 
       {dialog === "message" && <NewMessageModal onClose={() => setDialog(null)} />}
       {dialog === "group" && <NewGroupModal onClose={() => setDialog(null)} />}
     </>
+  );
+}
+
+/**
+ * The conversation list, once the server's rows arrive. Issue #540 (PRD #535, decision 7): the archived groups (?archived=1, messages_v2 on) are not read with the page; they
+ * load when that view opens, behind the same placeholder. The list reloads every 30 s (#266) and on a live event (#375, #533) for the view it shows.
+ */
+function ConversationList({ initial, latest, live, archived, pathname, query }: {
+  initial: Promise<ConversationRow[]>; latest: Promise<Latest>; live: boolean; archived: boolean; pathname: string; query: string;
+}) {
+  const initialRows = use(initial), latestRow = use(latest), zone = useZone();
+  const [rows, setRows] = useState<ConversationRow[] | null>(archived ? null : initialRows);
+  // The view on screen, so an answer for the other view (the user moved on) is dropped.
+  const view = useRef(archived);
+  view.current = archived;
+  // A server refresh (after a read, a new announcement) or back from ?archived=1: take the server's rows at once.
+  useEffect(() => { if (!archived) setRows(initialRows); }, [archived, initialRows]);
+  const hub = useRef<InboxHub | null>(null);
+  const load = useCallback(async () => {
+    const response = await fetch(live ? `/api/messages/conversations${archived ? "?archived=1" : ""}` : "/api/messages", { cache: "no-store" }).catch(() => null);
+    if (!response?.ok || view.current !== archived) return;
+    const body = await response.json() as { conversations?: ConversationRow[]; threads?: InboxRow[]; unread?: number };
+    if (view.current !== archived) return;
+    setRows(live ? body.conversations ?? [] : (body.threads ?? []).map(directConversation));
+    // Issue #533: the answer carries the team's unread count, so the badge follows it without a request of its own.
+    if (typeof body.unread === "number") hub.current?.setUnread(body.unread);
+  }, [live, archived]);
+  // Opening ?archived=1: read the archived groups now (they are not in the page).
+  useEffect(() => { if (archived) { setRows(null); void load(); } }, [archived, load]);
+  // Issue #375, #533: the page's shared inbox socket. An event reloads this list only (one JSON request), never the whole page; for "changed" this list's answer is the count.
+  hub.current = useInboxEvents(live, event => {
+    if (event.type !== "unread" && event.type !== "changed") return;
+    void load();
+    return event.type === "changed";
+  });
+  usePoll(load);
+
+  const items = useMemo(() => {
+    const listed: ThreadListItem[] = (rows ?? []).map(row => {
+      const href = archived ? `${row.href}?archived=1` : row.href;
+      return {
+        key: row.key, name: row.name, preview: row.preview, time: row.lastAt ? messageTime(row.lastAt, zone) : "", dateTime: row.lastAt, unreadCount: row.unread ? Math.max(1, row.unreadCount) : 0,
+        href, current: decoded(row.href) === pathname, archived: row.archived,
+        ...(row.kind === "group" ? { icon: "group" as const, iconLabel: "Group" } : {}),
+      };
+    });
+    const announcements: ThreadListItem = {
+      key: "announcements", name: "Announcements", preview: latestRow?.body.replace(/\s+/g, " ") ?? "No announcements yet.", time: latestRow ? messageTime(latestRow.createdAt, zone) : "",
+      dateTime: latestRow?.createdAt ?? "", unreadCount: 0, href: ANNOUNCEMENTS_HREF, current: pathname === ANNOUNCEMENTS_HREF, icon: "megaphone", iconLabel: "Announcements",
+    };
+    return archived ? listed : [announcements, ...listed];
+  }, [rows, archived, zone, pathname, latestRow]);
+  if (rows === null) return <ThreadListSkeleton label="Loading archived groups" />;
+  const text = query.trim().toLocaleLowerCase(), shown = items.filter(item => matches(item, text));
+  return (
+    <ThreadList items={shown} label={archived ? "Archived groups" : "Conversations"}
+      empty={text ? `No conversation matches “${query.trim()}”.` : archived ? "No archived groups." : "No conversations yet. Start one with New message."}
+      link={(item, content, props) => <NavLink href={item.href} {...props}>{content}</NavLink>} />
   );
 }
 

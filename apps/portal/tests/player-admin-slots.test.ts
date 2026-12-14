@@ -70,7 +70,7 @@ test("the page builds the cards through the slots, keeps the reduced view for pl
   const page = readFileSync("src/app/(app)/players/[id]/page.tsx", "utf8");
   assert.match(page, /const \{ slots, summaries \} = playerAdminSlots\(\{ user, contactId,/);
   assert.match(page, /const cards = stage && <div className="admin-grid">\{slots\.stage\}\{slots\.market\}\{slots\.requests\}\{slots\.shortlist\}\{slots\.checkins\}\{slots\.holds\}<\/div>;/);
-  assert.match(page, /<PlayerDetail [^>]*slots=\{slots\} summaries=\{summaries\} locked=\{nextActionLocked\(\{ held, registration: detail\.registration\?\.status \}\)\} \/>/);
+  assert.match(page, /<PlayerDetail [^>]*slots=\{slots\} summaries=\{summaries\} locked=\{nextActionLocked\(\{ held, registration: detail\.registration\?\.status \}\)\} activityHref=\{`\/api\/players\/\$\{encodeURIComponent\(contactId\)\}\/activity`\} \/>/, "issue #538: and the activity feed's address");
   assert.doesNotMatch(page, /<(PlayerStageCard|MarketAdminCard|OpportunityRequestsAdminCard|ShortlistAdminCard|CheckinsAdminCard|WindowsAdminCard|PlayerManagerCard)\b/, "no card is rendered outside the slots any more");
 });
 

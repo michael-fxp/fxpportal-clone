@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PlayerDetailView } from "../src/components/player-detail";
+import { EagerPlayerDetailView as PlayerDetailView } from "./player-detail-eager-parts";
 import { ADMIN_DROPS, EDITOR_DROPS, VideoAdminBoardView, VideoEditorBoardView, dropFor } from "../src/components/video-boards";
 import { EditorTaskView, VideoActivityPane, VideoDetail } from "../src/components/video-card-modal";
 import type { VideoActivityState } from "../src/components/video-card-modal";

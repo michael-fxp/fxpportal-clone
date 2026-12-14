@@ -23,6 +23,7 @@ import { canUseNotifications } from "@/server/notifications";
 import { ReadOnlyNotice } from "@/components/read-only-notice";
 import { readOnlyAccount } from "@/server/migrated-access";
 import { readOnlyLine } from "@/lib/migrated-access";
+import { pageHeld } from "@/server/app-gate";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
@@ -40,6 +41,8 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   // The old Home's Overview, Intake and Activity tabs are on My profile; a valid ?step= wins over an old ?tab=.
   const query = await searchParams, target = homeRedirect(query);
   if (target) redirect(target);
+  // Issue #537 (PRD #535, decision 11): while a gate holds the pages the layout shows the gate, not this page, and Next.js still renders it into the payload: read nothing.
+  if (await pageHeld()) return null;
   // Issue #502 decision 4 (QA fix): a Paused or Completed migrated player's steps (the CV and footage forms the unlock card used to link) are read-only: the notice replaces them.
   const viewer = await session(), readOnly = query.step && viewer && can(viewer.user, "player.self") ? await readOnlyAccount(await db(), viewer.user.id) : null;
   if (readOnly) return <ReadOnlyNotice title={query.step === "video" ? "Your highlight video" : query.step === "cv" ? "Your CV" : "Your profile"} line={readOnlyLine(readOnly)} />;

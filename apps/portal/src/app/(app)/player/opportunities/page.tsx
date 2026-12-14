@@ -8,6 +8,7 @@ import { ownPlayerProfile, ownPlayerSteps } from "@/server/own-player-page";
 import { fitContext, playerOpportunities } from "@/server/opportunity-requests";
 import { playerIsLive } from "@/server/player-stage";
 import { can } from "@/lib/permissions";
+import { pageHeld } from "@/server/app-gate";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Opportunities · FUTXPERFORM" };
@@ -18,6 +19,8 @@ export const metadata: Metadata = { title: "Opportunities · FUTXPERFORM" };
  * A failed read shows an error, never another player's data.
  */
 export default async function PlayerOpportunities({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  // Issue #537 (PRD #535, decision 11): while a gate holds the pages the layout shows the gate, not this page, and Next.js still renders it into the payload: read nothing.
+  if (await pageHeld()) return null;
   const current = await session();
   if (!current || !can(current.user, "player.self")) redirect("/");
   const deps = await flowDeps();

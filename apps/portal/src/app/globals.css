@@ -23,7 +23,7 @@
 .players-head__eyebrow{margin:0 0 2px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
 .players-head h1{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em}
 /* Issue #356: the role line under the title, and the Manager cell and card. */
-.players-head__role{margin:4px 0 0;font-size:14px;line-height:1.4}
+.players-head__role{margin:4px 0 0;font-size:14px;line-height:1.4;min-height:1.4em}.players-head__role>.ds-skeleton-lines{padding:.2em 0}
 .players-manager{white-space:nowrap}
 .player-manager-card{display:grid;gap:8px;justify-items:start}.player-manager-card__value{margin:0;font-weight:600}
 .players-head__tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -115,6 +115,8 @@
 }
 
 .settings-password-card.form-card{width:100%;grid-column:1 / -1;box-sizing:border-box}.settings-password-card h2,.settings-guardian-card h2{margin-top:0}
+/* Issue #539: the guardian card's streamed placeholder, one label line over each 44 px field. */
+.settings-guardian-loading__field{display:grid;gap:8px}
 
 .sign-in-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:16px}.sign-in-heading h2{margin:0}.sign-in-heading .sign-in-range{width:140px;flex-shrink:0}.sign-in-card .ds-table-toolbar{display:none}.sign-in-status[data-status="success"]{color:#32a65c}.sign-in-status[data-status="failure"]{color:#85878d}
 
@@ -615,3 +617,10 @@
 .request-row__error{flex-basis:100%}
 /* Issue #507: the request opened from the admins' new-request notice (?request=<id> on /opportunities). */
 .request-highlight{border-radius:10px;padding:8px 12px;margin-inline:-12px;box-shadow:inset 0 0 0 2px var(--accent);scroll-margin-block:96px}
+
+/* Issue #537: the (app) loading placeholder (loading.tsx): the title, an actions line and the main section, spaced like a page. */
+.app-loading{display:grid;gap:var(--space-4);padding-block:var(--space-2)}
+/* Issue #538: Player Detail's fitted placeholder (players/[id]/loading.tsx). */
+.player-detail-loading{display:grid;gap:var(--space-4)}
+.player-detail-loading__header{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-5);border:1px solid var(--line);border-radius:var(--card-radius)}
+.player-detail-loading__identity{display:grid;gap:var(--space-2);flex:1}

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { useRouter } from "@/lib/router";
 import { ActionMenu, Badge, Card, FileViewerModal, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
 import type { ActionMenuItem, DataTableColumn } from "@fxp/design-system";
@@ -34,7 +34,7 @@ export const rowMenuItems = (row: ApprovalRow, onDetails: (row: ApprovalRow) => 
 
 /** The queue's columns (plan 0039; one Action menu per row since plan 0042; the name links to the review page since plan 0079, with the email as the text when there is no name). Money is shown as the rest of the portal shows it (`formatMoney`). */
 export const approvalColumns = (onDetails: (row: ApprovalRow) => void, onProof: (row: ApprovalRow) => void, onResubmit?: (row: ApprovalRow) => void): DataTableColumn<ApprovalRow>[] => [
-  { key: "name", header: "Player name", render: row => <><Link className="player-name-link" href={`/approvals/${encodeURIComponent(row.id)}`}>{row.playerName || row.playerEmail}</Link>{row.playerName && <><br /><span className="muted approval-email">{row.playerEmail}</span></>}</> },
+  { key: "name", header: "Player name", render: row => <><NavLink className="player-name-link" href={`/approvals/${encodeURIComponent(row.id)}`}>{row.playerName || row.playerEmail}</NavLink>{row.playerName && <><br /><span className="muted approval-email">{row.playerEmail}</span></>}</> },
   { key: "program", header: "Program", render: row => row.program || dash },
   { key: "price", header: "Program price", render: row => formatMoney(row.totalPrice, row.currency) ?? dash },
   { key: "reported", header: "Amount reported", render: row => formatMoney(row.amountReported, row.currency) ?? dash },
