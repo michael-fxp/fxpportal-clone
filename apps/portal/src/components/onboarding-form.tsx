@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Button, Checkbox, ConfirmModal, DashboardHeader, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
+import { Button, Checkbox, DashboardHeader, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
+import { LazyConfirmModal } from "./lazy-confirm-modal";
 import type { EmailMatch } from "@fxp/design-system";
 import { CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
 import type { FieldErrors, OnboardingAnswers } from "@/lib/onboarding";
@@ -22,7 +23,7 @@ import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { PRIVACY_COPY, PRIVACY_PATH } from "@/lib/privacy";
-import { DEFAULT_OPEN, allOpen, openForErrors, setAll } from "@/lib/onboarding-sections";
+import { DEFAULT_OPEN, ONBOARDING_TITLE, allOpen, openForErrors, setAll } from "@/lib/onboarding-sections";
 import type { OpenSections, SectionKey } from "@/lib/onboarding-sections";
 
 /** Quick-add chips under the amounts. */
@@ -335,7 +336,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
 
   return (
     <div ref={root} className="admin-grid onboarding-page">
-      <DashboardHeader title="Onboard Player" subtitle="Register a new player, configure payment terms, and prepare their acceptance letter."
+      <DashboardHeader {...ONBOARDING_TITLE}
         aside={newFlow && <Button type="button" variant="secondary" icon={expanded ? "collapse-all" : "expand-all"} aria-controls="contact setup pathway letter"
           onClick={() => setOpen(setAll(!expanded))}>{expanded ? "Collapse all sections" : "Expand all sections"}</Button>} />
       {journey}
@@ -389,7 +390,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
         </FormSection>
       </form>
       {confirmClear && (
-        <ConfirmModal open tone="danger" title="Clear form?" confirmLabel="Clear form"
+        <LazyConfirmModal open tone="danger" title="Clear form?" confirmLabel="Clear form"
           description={replaces ? "This resets every field on this page." : "This resets every field on this page and removes any draft saved on this device."}
           onConfirm={clearForm} onClose={() => setConfirmClear(false)} />
       )}

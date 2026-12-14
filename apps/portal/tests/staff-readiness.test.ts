@@ -5,7 +5,7 @@ import * as React from "react";
 import { createElement } from "react";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PlayerDetailView } from "../src/components/player-detail";
+import { EagerPlayerDetailView as PlayerDetailView } from "./player-detail-eager-parts";
 import { playerAdminSlots } from "../src/components/player-admin-slots";
 import { StaffReadinessCard, StaffReadinessSummary, staffReadinessSummary } from "../src/components/staff-readiness";
 import { playerWizardInput } from "../src/lib/player-wizard";

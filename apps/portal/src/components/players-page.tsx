@@ -201,8 +201,11 @@ function useNarrow() {
 /** The part of the query a selection belongs to: a tab, filter, search or sort change clears it; a page, page size, view or column change keeps it (PR C sends it). */
 const selectionScope = (query: PlayerQuery) => playerQueryString({ ...query, page: 1, pageSize: 20, view: "table", cols: null });
 
-/** Issue #356: `roleLine` is the "what you can do here" line under the header (lib/role-line.ts, worked out on the server). */
-export function PlayersPage({ roleLine = "" }: { roleLine?: string } = {}) {
+/**
+ * Issue #356: `roleLine` is the "what you can do here" line under the header (lib/role-line.ts, worked out on the server). Issue #540: it may be a streamed section (a
+ * Suspense with a one-line placeholder), so the header paints before the role read; the line keeps one line of height either way.
+ */
+export function PlayersPage({ roleLine = "" }: { roleLine?: ReactNode } = {}) {
   const router = useRouter(), params = useSearchParams(), { toast } = useToast();
   const query = useMemo(() => parsePlayerQuery(params.toString()), [params]);
   const apiQuery = playerQueryString(query);

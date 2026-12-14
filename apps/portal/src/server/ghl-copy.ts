@@ -72,15 +72,17 @@ function storedDefs(fields: readonly GhlField[]): FieldDefs {
 
 /**
  * The player's profile from the D1 copy, rehydrated to GHL's shape and mapped as before (decision 9), with when it was copied; undefined when there is no row or no copy.
- * With an empty `ghl_fields` the field list is read live (only before the first import or sync).
+ * With an empty `ghl_fields` the field list is read live (only before the first import or sync), unless `d1Only` (issue #538: the render path never asks GHL), which then
+ * answers undefined, as with no copy.
  */
-export async function storedProfile(config: GhlConfig, database: D1Database, contactId: string): Promise<{ player: GhlPlayerDetail; copiedAt: string; contact: GhlContact; fields: GhlField[] } | undefined> {
+export async function storedProfile(config: GhlConfig, database: D1Database, contactId: string, { d1Only = false }: { d1Only?: boolean } = {}): Promise<{ player: GhlPlayerDetail; copiedAt: string; contact: GhlContact; fields: GhlField[] } | undefined> {
   const [row, rows] = await Promise.all([
     database.prepare("SELECT contact_json, contact_copied_at FROM player_contacts WHERE contact_id = ?").bind(contactId).first<{ contact_json: string; contact_copied_at: string | null }>(),
     database.prepare("SELECT id, field_key, name, data_type FROM ghl_fields ORDER BY id").all<GhlFieldRow>().then(result => result.results),
   ]);
   const copy = row?.contact_copied_at ? parseCopy(row.contact_json) : null;
   if (!copy || !row?.contact_copied_at) return undefined;
+  if (!rows.length && d1Only) return undefined;
   const [fields, defs] = rows.length ? [rows.map(fieldOfRow), undefined] : [await getContactFields(config), await getFieldDefs(config)];
   const contact = fromCopy(copy, fields);
   return { player: mapPlayerDetail(contact, defs ?? storedDefs(fields)), copiedAt: row.contact_copied_at, contact, fields };
@@ -116,6 +118,78 @@ export async function refreshPlayer(config: GhlConfig, database: D1Database, con
   const results = await database.batch([...fieldStatements(database, found.fields, now), refreshStatement(database, json, now), ...audit]);
   if (!(results.at(actor ? -2 : -1)?.meta.changes)) return "missing";
   return { copiedAt: now };
+}
+
+/** Issue #538 (PRD #535, decision 6): how old a D1 copy may be before a read starts a refresh from GHL in the background. */
+export const COPY_MAX_AGE_MS = 15 * 60 * 1000;
+/** No second background refresh of one copy starts within this time of the last one in this isolate, so a GHL outage does not cost one call per page view. */
+export const REFRESH_RETRY_MS = 60 * 1000;
+
+/** Keeps work alive after the response (`ctx.waitUntil` on Workers, see `ghl-copy-runtime.ts`). The work is never awaited by the render. */
+export type Defer = (work: Promise<unknown>) => void;
+
+/**
+ * What a copy-first read found: the copy (`stale` when it is older than `COPY_MAX_AGE_MS`; a refresh was then started in the background), or none (`status: "none"`):
+ * the caller renders the part that needs GHL in its own Suspense, never before the shell.
+ */
+export type CopyFirst<T> = { status: "copy"; value: T; copiedAt: string; stale: boolean } | { status: "none" };
+
+/** The refreshes this isolate started, by key: the running one (one at a time) and when the last one started. Keys hold IDs only; they are never logged. */
+const refreshes = new Map<string, { running?: Promise<unknown>; startedAt: number }>();
+const REFRESH_KEYS = 500;
+
+/**
+ * Issue #538 (PRD #535, AC 6): the shared copy-first read. `read` answers the D1 copy and when it was taken; it must not call GHL. A copy older than `maxAgeMs` is answered
+ * as it is, and `refresh` (GHL to D1) is handed to `defer` without being awaited: the next render shows the new copy. One refresh per key at a time in this isolate, and none
+ * again within `REFRESH_RETRY_MS`. A failed refresh never reaches the page: it logs `<event>_refresh_failed` with the GHL status only (no ID, name or email).
+ * With no copy the answer is `none`, and nothing is started: the caller's streamed section reads GHL (or another source) itself.
+ * #539 reuses this for the guardian card (the player's own contact) and the onboarding lead contact.
+ */
+export async function copyFirst<T>(options: {
+  key: string; read: () => Promise<{ value: T; copiedAt: string } | undefined>; refresh: () => Promise<unknown>; defer: Defer; event: string; now?: number; maxAgeMs?: number;
+}): Promise<CopyFirst<T>> {
+  const found = await options.read();
+  if (!found) return { status: "none" };
+  const now = options.now ?? Date.now(), copied = Date.parse(found.copiedAt);
+  const stale = !Number.isFinite(copied) || now - copied > (options.maxAgeMs ?? COPY_MAX_AGE_MS);
+  if (stale) startRefresh(options.key, options.refresh, options.defer, options.event, now);
+  return { status: "copy", value: found.value, copiedAt: found.copiedAt, stale };
+}
+
+function startRefresh(key: string, refresh: () => Promise<unknown>, defer: Defer, event: string, now: number) {
+  const last = refreshes.get(key);
+  if (last?.running || (last && now - last.startedAt < REFRESH_RETRY_MS)) return;
+  if (refreshes.size >= REFRESH_KEYS) refreshes.delete(refreshes.keys().next().value!);
+  const entry: { running?: Promise<unknown>; startedAt: number } = { startedAt: now };
+  const running = Promise.resolve().then(refresh).then(result => {
+    if (result === "missing") console.warn(JSON.stringify({ event: `${event}_refresh_missing` }));
+  }, (error: unknown) => {
+    console.error(JSON.stringify({ event: `${event}_refresh_failed`, ...(error instanceof GhlError ? { status: error.status, ...(error.upstream ? { upstream: error.upstream } : {}) } : {}) }));
+  }).finally(() => { entry.running = undefined; });
+  entry.running = running;
+  refreshes.set(key, entry);
+  defer(running);
+}
+
+/** For tests: forget every refresh this isolate started. */
+export const resetCopyRefreshes = () => refreshes.clear();
+
+/**
+ * Issue #538: one player's profile, copy first (`copyFirst`): the D1 copy with no GHL call (`storedProfile` with `d1Only`), and a stale copy refreshed with `refreshPlayer`
+ * after the response. `none`: no copy (or no `ghl_fields` yet); `playerProfile` (GHL live) is then the caller's, in a streamed section.
+ */
+export function playerCopyFirst(config: GhlConfig, database: D1Database, contactId: string, defer: Defer, now?: number): Promise<CopyFirst<PlayerProfile>> {
+  return copyFirst<PlayerProfile>({
+    key: `player:${contactId}`, event: "player_copy", defer, now,
+    read: async () => { const stored = await storedProfile(config, database, contactId, { d1Only: true }); return stored && { value: stored, copiedAt: stored.copiedAt }; },
+    refresh: () => refreshPlayer(config, database, contactId),
+  });
+}
+
+/** Issue #538: `playerProfile` through `playerCopyFirst`: the copy (a stale one refreshed in the background); with no copy, GHL live as before. For streamed sections only. */
+export async function playerProfileCopyFirst(config: GhlConfig, database: D1Database, contactId: string, defer: Defer): Promise<PlayerProfile | undefined> {
+  const read = await playerCopyFirst(config, database, contactId, defer);
+  return read.status === "copy" ? read.value : playerProfile(config, database, contactId);
 }
 
 /** `player_contacts.added_by` of a row written when a new-flow player's contact was linked (issue #516). */
