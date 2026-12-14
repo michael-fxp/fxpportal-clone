@@ -4,24 +4,21 @@ import type { ReactNode } from "react";
 import { NavLink } from "./nav-link";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Alert, Avatar, Button, ClubCard, buttonClass, Card, DetailHeader, DetailHeaderAction, DetailHeaderDot, DetailHeaderMeta, Dropdown, EmptyState, FormField, Icon, FieldSheet, LinkText, findLinks, NextActionCard, Pagination, ProgressStepsPopover, SectionCard, SectionCards, StatusBadge, Tabs, Timeline } from "@fxp/design-system";
+import { Alert, Avatar, Button, ClubCard, buttonClass, Card, DetailHeader, DetailHeaderAction, DetailHeaderDot, DetailHeaderMeta, EmptyState, Icon, LinkText, findLinks, NextActionCard, ProgressStepsPopover, SectionCard, SectionCards, StatusBadge, Tabs, Timeline } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile, hostedCvPage, publicCvPage } from "@/lib/cv";
-import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
+import type { IntakeCollection } from "@/lib/intake-fields";
 import { journeyProgress } from "@/lib/onboarding-progress";
 import { NEXT_ACTION_LOCKED, NOT_RECORDED, birthLabel, cardPosition, detailTab, detailTabs, eligibleCountries, eventDate, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
-import { ACTIVITY_TYPES, ACTIVITY_TYPE_LABEL, activityTime } from "@/lib/activity-log";
 import { manilaTime } from "@/lib/player-sync";
 import { VIDEO_STATUS_LABEL } from "@/lib/video";
 import { GUIDE_STAFF_LABEL, filmingGuideText } from "@/lib/filming-guide";
 import { useCrumbTitle } from "./crumb-title";
-import { CvAdminSummary, CvCard } from "./cv-card";
-import { PaymentsCard } from "./payments-card";
-import { PlayerEditModal } from "./player-edit-modal";
-import { PlayerPartnersEditor } from "./player-partners-editor";
-import { PlayerVideoBoard } from "./player-video-board";
+// Issue #538 (AC 7): the parts behind a click load on open (`next/dynamic`, see player-detail-parts.tsx); this file never imports them.
+import { useDetailParts } from "./player-detail-parts";
+import type { DetailParts as DetailPartsOf } from "./player-detail-parts";
 import { PLAYER_ID_LABEL, PLAYER_ID_PENDING } from "@/lib/player-id";
 import type { PlayerSlots, PlayerSummaries } from "./player-admin-slots";
 import { STAFF_READINESS_TITLE } from "./staff-readiness";
@@ -37,35 +34,6 @@ const tabsFor = (audience: DetailAudience) => detailTabs(audience).map(tab => ({
 const missing = <span className="player-info__empty">{NOT_RECORDED}</span>;
 const orMissing = (value: ReactNode) => (value === "" || value === null || value === undefined ? missing : value);
 const timeline = (events: readonly ActivityEvent[], now: number, dmy = false): TimelineItem[] => events.map(event => ({ id: event.id, title: event.title, tone: event.tone, date: eventDate(event.at, undefined, dmy), dateTime: event.at, time: relativeTime(event.at, now) }));
-
-/** How many events one page of the staff Activity tab shows (issue #275). */
-export const ACTIVITY_PAGE = 20;
-const ACTIVITY_TYPE_OPTIONS = [{ value: "", label: "All types" }, ...ACTIVITY_TYPES.map(type => ({ value: type, label: ACTIVITY_TYPE_LABEL[type] }))];
-
-/**
- * The staff Activity tab (issue #275): every source in one list, newest first, with the time (DD/MM/YYYY HH:mm in the business time zone), who did it and a link to the
- * related page; filtered by type and paged. A link back to this same player page is left out. The player's own view keeps the plain timeline.
- */
-export function ActivityLog({ events, now, zone = "Asia/Manila", contactId, titled = true }: { events: readonly ActivityEvent[]; now: number; zone?: string; contactId: string; /** Issue #394: false inside the Activity section card, whose header is the title. */ titled?: boolean }) {
-  const [type, setType] = useState(""), [page, setPage] = useState(1);
-  const shown = type ? events.filter(event => event.type === type) : events;
-  const pages = Math.max(1, Math.ceil(shown.length / ACTIVITY_PAGE)), current = Math.min(page, pages), self = `/players/${encodeURIComponent(contactId)}`;
-  const items: TimelineItem[] = shown.slice((current - 1) * ACTIVITY_PAGE, current * ACTIVITY_PAGE).map(event => ({
-    id: event.id, title: event.title, tone: event.tone, date: activityTime(event.at, zone), dateTime: event.at, time: relativeTime(event.at, now),
-    ...(event.actor ? { actor: event.actor } : {}), ...(event.href && event.href !== self ? { href: event.href } : {}),
-  }));
-  const body = (
-    <>
-      <div className={titled ? "player-activity__head" : "player-activity__head player-activity__head--filter"}>
-        {titled && <h2 id="player-activity-all" className="section-title">Activity</h2>}
-        <FormField label="Type"><Dropdown name="activityType" options={ACTIVITY_TYPE_OPTIONS} value={type} onChange={value => { setType(value); setPage(1); }} /></FormField>
-      </div>
-      <Timeline items={items} label="All activity" empty={type ? "No activity of this type." : "No recent activity."} />
-      {pages > 1 && <Pagination page={current} pages={pages} onPageChange={setPage} />}
-    </>
-  );
-  return titled ? <section aria-labelledby="player-activity-all" className="player-activity">{body}</section> : <div className="player-activity">{body}</div>;
-}
 
 /** A disabled icon-only header button with a tooltip saying why (plans 0068 and 0088; issue #266: Message needs the player's portal account; issue #414: icon only). */
 function Soon({ label, icon, why = "Coming soon" }: { label: string; icon: "paper-plane"; why?: string }) {
@@ -92,8 +60,8 @@ function Soon({ label, icon, why = "Coming soon" }: { label: string; icon: "pape
  * Issue #414 (the mockup): the meta line marks "Not in GHL" with a warning dot; Message and Edit are icon-only buttons with tooltips (Sync with GHL keeps its label); the Next Action
  * is one full-width banner under the header (and its alerts) on every tab, so the sections take the full width; Player Information is a label-over-value grid of up to four columns.
  */
-export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true, messagesHref, zone, playerId, slots = {}, summaries = {}, locked = false, closedAtStart = OVERVIEW_CLOSED }: { detail: Detail; now: number; tab: DetailTab; /** Issue #297: "00350", null (pending) or missing (the Shortlist is off: nothing shown). */ playerId?: string | null; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #266: the player's thread for the team; null or missing: no portal account. */ messagesHref?: string | null; /** Issue #232: false on Me, where the club card above leads; true shows the card's face (#384). The age, pathway and list line stays. */ identity?: boolean; /** BUSINESS_TIME_ZONE, for the Activity tab's times (issue #275). */ zone?: string; /** Issue #394: the admin cards for the section cards, built on the server. */ slots?: PlayerSlots; summaries?: PlayerSummaries; /** Issue #394: the Next Action's locked note. */ locked?: boolean; /** The section cards closed at first (the Stitch container card: the Overview's cards after Profile & Status). */ closedAtStart?: readonly string[] }) {
-  const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience);
+export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audience = "admin", onCvChanged, onRefreshed, avatarSeed, editing: editingAtStart = false, identity = true, messagesHref, zone, playerId, slots = {}, summaries = {}, locked = false, closedAtStart = OVERVIEW_CLOSED, activityHref }: { detail: Detail; /** Issue #538 (AC 7): where the staff activity feed is fetched when the Activity tab or the Recent Activity card opens; missing: `detail.activity` is shown. */ activityHref?: string; now: number; tab: DetailTab; /** Issue #297: "00350", null (pending) or missing (the Shortlist is off: nothing shown). */ playerId?: string | null; onTabChange: (tab: DetailTab) => void; audience?: DetailAudience; onCvChanged?: () => void; onRefreshed?: () => void; avatarSeed?: string; editing?: boolean; /** Issue #266: the player's thread for the team; null or missing: no portal account. */ messagesHref?: string | null; /** Issue #232: false on Me, where the club card above leads; true shows the card's face (#384). The age, pathway and list line stays. */ identity?: boolean; /** BUSINESS_TIME_ZONE, for the Activity tab's times (issue #275). */ zone?: string; /** Issue #394: the admin cards for the section cards, built on the server. */ slots?: PlayerSlots; summaries?: PlayerSummaries; /** Issue #394: the Next Action's locked note. */ locked?: boolean; /** The section cards closed at first (the Stitch container card: the Overview's cards after Profile & Status). */ closedAtStart?: readonly string[] }) {
+  const { player } = detail, admin = audience === "admin", tab = detailTab(asked, audience), { PlayerEditModal, CvCard, PlayerVideoBoard } = useDetailParts();
   const [editing, setEditing] = useState(editingAtStart), [notice, setNotice] = useState<Notice>(null), [syncing, setSyncing] = useState(false);
   // Issue #394: the section cards a user closed, on any tab. Stitch container card (portal 0.118.0): on the Overview only Profile & Status starts open; every other card starts open.
   const [closed, setClosed] = useState<readonly string[]>(closedAtStart);
@@ -155,7 +123,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         <div className="player-detail__body player-detail__body--sections">
           <Tabs variant="folder" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value, audience))} id="player-tabs" panelId="player-panel" label="Player sections" />
           <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
-            <AdminSections tab={tab} detail={detail} now={now} zone={zone} slots={slots} summaries={summaries} onTabChange={onTabChange} onRefreshed={onRefreshed} closed={closed} onClosedChange={setClosed} />
+            <AdminSections tab={tab} detail={detail} now={now} zone={zone} slots={slots} summaries={summaries} onTabChange={onTabChange} onRefreshed={onRefreshed} closed={closed} onClosedChange={setClosed} activityHref={activityHref} />
           </div>
         </div>
       ) : (
@@ -265,10 +233,11 @@ const cardsOr = (cards: ReactNode[], empty: string) => (cards.some(Boolean) ? <>
  * Issue #394: the section cards of one staff tab, with the same data and actions the tab had before. Each card's `value` is its key in `closed`, so a card that shows on two tabs
  * (Player Information on Overview and Payments) is open or closed on both.
  */
-function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, onRefreshed, closed, onClosedChange }: {
+function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, onRefreshed, closed, onClosedChange, activityHref }: {
   tab: DetailTab; detail: Detail; now: number; zone?: string; slots: PlayerSlots; summaries: PlayerSummaries; onTabChange: (tab: DetailTab) => void; onRefreshed?: () => void;
-  closed: readonly string[]; onClosedChange: (closed: readonly string[]) => void;
+  closed: readonly string[]; onClosedChange: (closed: readonly string[]) => void; activityHref?: string;
 }) {
+  const { ActivityLog, GhlDetails, PaymentsCard, StaffActivity, StaffRecentActivity } = useDetailParts();
   const info: Section = { value: "info", title: "Player Information", description: "Details from GHL and the portal registration.", body: <PlayerInformation detail={detail} audience="admin" titled={false} /> };
   const sections: Section[] = tab === "overview" ? [
     // The mockup (issue #414): Player Information full width (up to four columns), then the stage card the admin sets. The Next Action is the banner above the tabs.
@@ -293,14 +262,17 @@ function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, 
         {slots.holds && <div className="player-section__card">{slots.holds}</div>}
       </> : none("Nothing here yet: the player has no portal account.") },
     // The Stitch container card: a "Latest events" line with View all (the Activity tab) above the compact feed.
-    { value: "recent", title: "Recent Activity", summary: entries(detail.activity.length), description: "Latest portal, WhatsApp, and onboarding events.", body: <>
-      <div className="player-recent__bar">
-        <span className="player-recent__label">Latest events</span>
-        {detail.activity.length > 0 && <Button type="button" variant="clear" size="small" onClick={() => onTabChange("activity")}>View all <Icon name="arrow-right" size={16} /></Button>}
-      </div>
-      <Timeline items={timeline(detail.activity.slice(0, RECENT_ACTIVITY), now)} label="Recent activity" />
-    </> },
-  ] : tab === "ghl" ? [ghlSection(detail.intake ?? [])]
+    // Issue #538 (AC 7): with `activityHref` (the page), the events are fetched when the card opens (it starts closed).
+    { value: "recent", title: "Recent Activity", summary: activityHref ? undefined : entries(detail.activity.length), description: "Latest portal, WhatsApp, and onboarding events.", body: activityHref
+      ? <StaffRecentActivity href={activityHref} now={now} onViewAll={() => onTabChange("activity")} />
+      : <>
+        <div className="player-recent__bar">
+          <span className="player-recent__label">Latest events</span>
+          {detail.activity.length > 0 && <Button type="button" variant="clear" size="small" onClick={() => onTabChange("activity")}>View all <Icon name="arrow-right" size={16} /></Button>}
+        </div>
+        <Timeline items={timeline(detail.activity.slice(0, RECENT_ACTIVITY), now)} label="Recent activity" />
+      </> },
+  ] : tab === "ghl" ? [ghlSection(detail.intake ?? [], GhlDetails)]
     : tab === "assets" ? [
       { value: "assets", title: "Assets", description: "The CV, highlight video and Transfermarkt links, and where the CV is in its workflow.", body: <Assets detail={detail} zone={zone} /> },
       ...(detail.video ? [{ value: "video", title: "Video workflow", summary: VIDEO_STATUS_LABEL[detail.video.status], description: "The highlight video in the portal: its status and final link.", body: <VideoWorkflow video={detail.video} /> }] : []),
@@ -308,7 +280,8 @@ function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, 
       { value: "partners", title: "Partner access", summary: detail.player.partners.length ? `${detail.player.partners.length} partner${detail.player.partners.length === 1 ? "" : "s"}` : "No partners", description: "The partners recorded for this player.",
         body: <Opportunities detail={detail} editable={detail.player.list !== null} onSaved={onRefreshed} /> },
     ] : tab === "activity" ? [
-      { value: "activity", title: "Activity", summary: entries(detail.activity.length), description: "Every event from the portal, payments, CV, video and the account, newest first.", body: <ActivityLog events={detail.activity} now={now} zone={zone} contactId={detail.player.id} titled={false} /> },
+      { value: "activity", title: "Activity", summary: activityHref ? undefined : entries(detail.activity.length), description: "Every event from the portal, payments, CV, video and the account, newest first.",
+        body: activityHref ? <StaffActivity href={activityHref} now={now} zone={zone} contactId={detail.player.id} /> : <ActivityLog events={detail.activity} now={now} zone={zone} contactId={detail.player.id} titled={false} /> },
     ] : tab === "social" ? [
       { value: "social", title: "Social Media", summary: "Coming soon", description: "The player's social media accounts.", body: <ComingSoon title="Social Media" /> },
     ] : tab === "payments" ? [
@@ -342,6 +315,7 @@ function assetRows(detail: Detail, withCv: boolean): [string, ReactNode][] {
 
 /** The admin's Assets tab: the link rows and the CV workflow, in the Assets section card (issue #394). The player's own Home has CV Upload and Video Highlights instead (plan 0091). */
 function Assets({ detail, zone }: { detail: Detail; zone?: string }) {
+  const { CvAdminSummary } = useDetailParts();
   return (
     <div className="player-assets">
       <dl className="player-info">{assetRows(detail, true).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
@@ -363,41 +337,19 @@ function VideoWorkflow({ video }: { video: NonNullable<Detail["video"]> }) {
   );
 }
 
-/** A file opens by its name; any other value is its text, with each link in it shown in place (issue #542). */
-const intakeValue = (value: IntakeValue): ReactNode =>
-  value?.href ? <a className="player-link" href={value.href} target="_blank" rel="noopener noreferrer">{value.text} <Icon name="external-link" size={16} /></a> : value?.text ? <LinkText text={value.text} /> : value?.text;
-
-const SHARED_KEYS = ["First Name", "Last Name", "Phone", "Email", "Instagram Handle"];
-const WIDE_GROUPS = new Set(["Playing evaluation"]);
-
 /**
  * Plan 0086: the football intake field map as a field sheet, one collection at a time (only those the server built for this audience).
  * The shared contact keys show once above the groups; long free-text groups span the sheet. Missing values read "Not recorded".
  * Issue #394: the tab is GHL Details, in one section card whose summary counts the recorded fields.
  */
-function ghlSection(collections: readonly IntakeCollection[]): Section {
+function ghlSection(collections: readonly IntakeCollection[], GhlDetails: DetailPartsOf["GhlDetails"]): Section {
   const rows = collections.flatMap(collection => collection.sections.flatMap(section => section.rows)), recorded = rows.filter(row => row.value).length;
   return { value: "ghl", title: "GHL fields", summary: rows.length ? `${recorded} of ${rows.length} recorded` : undefined, description: "The player's fields as GoHighLevel has them, one collection at a time.", body: <GhlDetails collections={collections} /> };
 }
 
-function GhlDetails({ collections }: { collections: readonly IntakeCollection[] }) {
-  const rows = collections.flatMap(collection => collection.sections.flatMap(section => section.rows));
-  const shared = SHARED_KEYS.map(label => ({ label, value: intakeValue(rows.find(row => row.label === label && row.value)?.value ?? null) }));
-  const sheet = collections.map(collection => ({
-    key: collection.key, title: collection.title, description: collection.subtitle.replace(/^\d+ fields · /, ""),
-    groups: collection.sections.map(section => ({ title: section.title, wide: WIDE_GROUPS.has(section.title), rows: section.rows.filter(row => !SHARED_KEYS.includes(row.label)).map(row => ({ label: row.label, value: intakeValue(row.value) })) })).filter(group => group.rows.length),
-  }));
-  return (
-    <section aria-labelledby="player-intake-title" className="player-intake">
-      <h3 id="player-intake-title" className="sr-only">GHL Details</h3>
-      <FieldSheet collections={sheet} shared={shared} emptyText={NOT_RECORDED} label="GHL Details collections" />
-    </section>
-  );
-}
-
 /** Issue #140: the player's partners from D1. An admin edits them here (a player on a Players list only), as on the Players table. */
 function Opportunities({ detail, editable = false, onSaved }: { detail: Detail; editable?: boolean; onSaved?: () => void }) {
-  const { partners } = detail.player, [editing, setEditing] = useState(false), [saved, setSaved] = useState<string[] | null>(null);
+  const { partners } = detail.player, [editing, setEditing] = useState(false), [saved, setSaved] = useState<string[] | null>(null), { PlayerPartnersEditor } = useDetailParts();
   const shown = saved ?? partners;
   return (
     <div className="player-partners-panel">
@@ -415,7 +367,7 @@ function ComingSoon({ title }: { title: string }) {
 
 /** The page's client part: keeps the tab in `?tab=` (the browser's back button returns to the previous tab) and names the breadcrumb after the player. A player's own Home sets no title: the crumb stays Home. */
 /** Issue #356: `?edit=1` (an Issues fix link) opens the Edit player modal at once, for an admin. */
-export function PlayerDetail({ detail, now, audience = "admin", avatarSeed, identity = true, messagesHref, zone, playerId, slots, summaries, locked }: { detail: Detail; now: number; audience?: DetailAudience; avatarSeed?: string; identity?: boolean; messagesHref?: string | null; zone?: string; playerId?: string | null; /** Issue #394: the admin cards and their sections' summaries, built on the server, and the Next Action's locked note. */ slots?: PlayerSlots; summaries?: PlayerSummaries; locked?: boolean }) {
+export function PlayerDetail({ detail, now, audience = "admin", avatarSeed, identity = true, messagesHref, zone, playerId, slots, summaries, locked, activityHref }: { detail: Detail; activityHref?: string; now: number; audience?: DetailAudience; avatarSeed?: string; identity?: boolean; messagesHref?: string | null; zone?: string; playerId?: string | null; /** Issue #394: the admin cards and their sections' summaries, built on the server, and the Next Action's locked note. */ slots?: PlayerSlots; summaries?: PlayerSummaries; locked?: boolean }) {
   const params = useSearchParams(), tab = detailTab(params.get("tab"), audience), router = useRouter();
   useCrumbTitle(audience === "admin" ? detail.player.name : "");
   function select(next: DetailTab) {
@@ -424,5 +376,5 @@ export function PlayerDetail({ detail, now, audience = "admin", avatarSeed, iden
     query.set("tab", next);
     window.history.pushState(null, "", `?${query}`);
   }
-  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} editing={audience === "admin" && params.get("edit") === "1"} avatarSeed={avatarSeed} identity={identity} messagesHref={messagesHref} zone={zone} playerId={playerId} slots={slots} summaries={summaries} locked={locked} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
+  return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} editing={audience === "admin" && params.get("edit") === "1"} avatarSeed={avatarSeed} identity={identity} messagesHref={messagesHref} zone={zone} playerId={playerId} slots={slots} summaries={summaries} locked={locked} activityHref={activityHref} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
 }

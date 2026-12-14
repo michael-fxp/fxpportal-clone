@@ -3,7 +3,7 @@ import { can } from "@/lib/permissions";
 import { INVOICE_DETAILS_GATE } from "@/lib/invoice";
 import { session } from "./auth";
 import { db } from "./db";
-import { ownPlayerProfile, ownPlayerSteps } from "./own-player-page";
+import { ownPlayerProfileFromCopy, ownPlayerStepsFromCopy } from "./own-player-page";
 import { paymentScreen, playerRedirect } from "./payment-flow";
 import type { FlowDeps, PaymentScreen } from "./payment-flow";
 import { flowDeps } from "./payment-flow-runtime";
@@ -46,10 +46,10 @@ export async function gateFor(current: { user?: SessionUser | null } | null | un
   if (to || !current?.user) return { kind: "redirect", to: to ?? "/login" };
   const user = current.user;
   // Plan 0108: a new-flow player who has not paid sees the unpaid Home (issue #179) and the payment as step 1, in place of any page here. The contact read for the unpaid
-  // Home runs beside the payment screen's read.
+  // Home runs beside the payment screen's read: from D1 only (issue #538), never GHL before the shell.
   const gate = await playerRedirect(await db(), user);
   const deps = gate === "/player/payment" ? await flowDeps() : null;
-  const [screen, profile] = deps ? await Promise.all([paymentScreen(deps, user), ownPlayerProfile()]) : [null, null];
+  const [screen, profile] = deps ? await Promise.all([paymentScreen(deps, user), ownPlayerProfileFromCopy()]) : [null, null];
   const home = deps && screen && profile ? await unpaidHome(deps, user, profile, screen).catch(() => null) : null;
   // Issue #176: after the payment, the compulsory invoice details screen, in place of any page, until it is sent. Its prefill streams (InvoiceSection).
   const invoice = gate === INVOICE_DETAILS_GATE;
@@ -75,10 +75,12 @@ export async function pageHeld(): Promise<boolean> {
 /**
  * Issue #229: a player's tabs (Market and Opportunities once the profile is live) are part of the first paint, so the live check runs before the shell. A new-flow player is
  * live once `profile_live_at` is set (one D1 row); only an old-flow player needs the wizard steps (`playerIsLive`). Cached per request.
+ * Issue #538 (PRD #535, AC 6): D1 only. The steps come from the D1 contact copy (`ownPlayerStepsFromCopy`); with no copy yet the check is the D1 migration date alone
+ * (a migrated player is live), and GHL is never read before the shell.
  */
 export const playerLiveNow = cache(async (accountId: string): Promise<boolean> => {
   const database = await db();
   const state = await readLiveState(database, accountId).catch(() => null);
   if (state?.newFlow) return !!state.liveAt;
-  return playerIsLive(database, accountId, await ownPlayerSteps());
+  return playerIsLive(database, accountId, await ownPlayerStepsFromCopy());
 });
