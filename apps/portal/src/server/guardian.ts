@@ -4,7 +4,9 @@ import { missingSources, prefillLogLines, slotText } from "@/lib/prefill-sources
 import type { GuardianCardState, GuardianDetails } from "@/lib/guardian";
 import { GhlError } from "./ghl";
 import type { GhlConfig } from "./ghl";
-import { resolveOwnContact } from "./own-contact";
+import { afterResponse } from "./ghl-copy-runtime";
+import type { Defer } from "./ghl-copy";
+import { OWN_CONTACT_EVENTS, ownContactFromCopy, resolveOwnContact } from "./own-contact";
 import { consentStatement } from "./privacy-consent";
 import type { OwnAccount } from "./own-contact";
 
@@ -38,12 +40,20 @@ export function withGhlPhone(prefill: GuardianCardState["prefill"], contact: Ghl
   return { name: prefill?.name ?? "", email: prefill?.email ?? "", ...("phone" in phone ? { phone: phone.phone } : { phoneHint: true }) };
 }
 
-/** The Settings card. A failure stays inside the card: the rest of Settings still works. */
-export async function guardianCardState(database: D1Database, account: OwnAccount, getConfig: () => Promise<GhlConfig>): Promise<GuardianCardState> {
+/**
+ * The Settings card. A failure stays inside the card: the rest of Settings still works.
+ * Issue #539 (PRD #535, decision 6): the player's contact comes copy first (`ownContactFromCopy`: the D1 copy, one older than 15 minutes refreshed from GHL after the
+ * response through `defer`). Only a contact with no D1 copy is read from GHL live (`resolveOwnContact`), and Settings calls this only inside the card's own Suspense
+ * (`GuardianSection`), never before the shell.
+ */
+export async function guardianCardState(database: D1Database, account: OwnAccount, getConfig: () => Promise<GhlConfig>, defer: Defer = afterResponse): Promise<GuardianCardState> {
   let saved: GuardianDetails | null = null;
   try {
     saved = await readGuardian(database, account.id);
-    const own = await resolveOwnContact(await getConfig(), database, account);
+    const config = await getConfig(), fast = await ownContactFromCopy(config, database, account, defer);
+    // The copy read is quiet; a refusal logs its event here, as `resolveOwnContact` does.
+    if (fast.status !== "ready" && fast.status !== "no_copy") console.warn(JSON.stringify({ event: OWN_CONTACT_EVENTS[fast.status] }));
+    const own = fast.status === "no_copy" ? await resolveOwnContact(config, database, account) : fast;
     if (own.status !== "ready") return { access: "unavailable", saved, prefill: null, error: GUARDIAN_MESSAGES.not_ready };
     const access = guardianAccess(own.player.age);
     return { access, saved, prefill: access === "eligible" && !saved ? withGhlPhone(await guardianPrefill(database, account.id), own.contact, own.fields) : null };

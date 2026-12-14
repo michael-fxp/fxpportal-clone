@@ -46,3 +46,6 @@ export function openForErrors(open: OpenSections, errorKeys: Iterable<string>): 
 
 /** The Pathway section's tag: the letter version the verbal commitment gives, live. */
 export const pathwayTag = (version: LetterVersion) => `Letter: ${LETTER_VERSION_LABEL[version]}`;
+
+/** The form's page header (issue #371: the form draws it). Issue #539: its streamed placeholder draws the same, so the title does not move when the form arrives. */
+export const ONBOARDING_TITLE = { title: "Onboard Player", subtitle: "Register a new player, configure payment terms, and prepare their acceptance letter." } as const;
