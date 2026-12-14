@@ -44,7 +44,8 @@ const nowOf = (deps: MessageDeps) => (deps.now ?? Date.now)();
 export type ThreadMessage = { id: string; side: "player" | "staff"; /** The player sees "FXP team" for staff; the team sees the staff member's name. */ sender: string; body: string; createdAt: string;
   /** Issue #420, the team's view only: a team message the viewing staff member sent (their name is not shown on it). */ mine?: boolean };
 export type PlayerAnnouncement = { id: string; body: string; createdAt: string; read: boolean };
-export type PlayerMessages = { messages: ThreadMessage[]; announcements: PlayerAnnouncement[]; unread: number };
+export type PlayerMessages = { messages: ThreadMessage[]; announcements: PlayerAnnouncement[]; unread: number;
+  /** Issue #563: when the team last read the thread (the "Seen" receipt on the player's screen), or null. Read only. */ staffReadAt: string | null };
 type MessageRow = { id: string; sender_side: "player" | "staff"; sender_account_id: string | null; sender_name: string | null; body: string; created_at: string };
 const THREAD_LIMIT = 500;
 
@@ -54,16 +55,18 @@ const threadRows = (database: D1Database, accountId: string) =>
 
 /** The player's own thread and announcements, newest announcement first. Only the session's account is read. */
 export async function playerMessages(database: D1Database, accountId: string, { groups = false }: { groups?: boolean } = {}): Promise<PlayerMessages> {
-  const [rows, announcements, unread] = await Promise.all([
+  const [rows, announcements, unread, thread] = await Promise.all([
     threadRows(database, accountId),
     database.prepare(`SELECT a.id, a.body, a.created_at, r.read_at FROM announcement_recipients r JOIN announcements a ON a.id = r.announcement_id WHERE r.account_id = ?
       ORDER BY a.created_at DESC LIMIT 50`).bind(accountId).all<{ id: string; body: string; created_at: string; read_at: string | null }>().then(result => result.results),
     playerUnread(database, accountId, { groups }),
+    database.prepare("SELECT staff_read_at FROM message_threads WHERE player_account_id = ?").bind(accountId).first<{ staff_read_at: string | null }>(),
   ]);
   return {
     messages: rows.map(row => ({ id: row.id, side: row.sender_side, sender: row.sender_side === "staff" ? TEAM_NAME : "You", body: row.body, createdAt: row.created_at })),
     announcements: announcements.map(row => ({ id: row.id, body: row.body, createdAt: row.created_at, read: !!row.read_at })),
     unread,
+    staffReadAt: thread?.staff_read_at ?? null,
   };
 }
 

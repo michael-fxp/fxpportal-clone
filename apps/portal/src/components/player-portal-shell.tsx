@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Avatar, JourneyTracker, PlayerContactsCard, PlayerShell, PlayerTabBar, Skeleton, ToastProvider } from "@fxp/design-system";
+import { Avatar, Icon, JourneyTracker, PlayerContactsCard, PlayerShell, PlayerTabBar, Skeleton, ToastProvider } from "@fxp/design-system";
 import type { JourneyStep, JourneySubStep, PlayerContact, PlayerCountry, PlayerPosition, PlayerTab, SidebarGroupData } from "@fxp/design-system";
 import { NotificationsBell } from "./notifications";
 import { useInboxUnread } from "./inbox-live";
@@ -89,6 +89,13 @@ export function isLeanFrame({ liveFrame, payment, pathname }: { liveFrame: boole
 export function showsContacts(has: boolean, liveFrame: boolean, pathname: string): boolean {
   return has && (!liveFrame || pathname === PLAYER_PROFILE);
 }
+
+/**
+ * Issue #563: the Messages pages (the list and each conversation) keep the top bar in the live frame: the round logo to Home and the bell. A conversation (any page under
+ * the list) puts "< All messages" on its left.
+ */
+export const isMessagesPage = (pathname: string) => pathname === PLAYER_MESSAGES || pathname.startsWith(`${PLAYER_MESSAGES}/`);
+export const isConversationPage = (pathname: string) => pathname.startsWith(`${PLAYER_MESSAGES}/`);
 
 /** The player's pages (the tab island): every open page in the navigation (Home first), never a locked one. The profile tab is labelled "Me". */
 export function playerMenuPages(groups: readonly SidebarGroupData[]): { label: string; href: string }[] {
@@ -181,6 +188,8 @@ export function PlayerPortalShell({ name, accountId, email, identity, groups, no
     <ToastProvider>
       <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} brand={logo => <NavLink href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</NavLink>}
         actions={notifications ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined}
+        topBar={isMessagesPage(pathname)}
+        back={isConversationPage(pathname) ? <NavLink href={PLAYER_MESSAGES}><Icon name="left" size={18} weight="bold" />All messages</NavLink> : undefined}
         tracker={trackerSlot}
         contacts={contactsCard} live={liveFrame} lean={leanFrame}
         tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <NavLink href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</NavLink>} />}>

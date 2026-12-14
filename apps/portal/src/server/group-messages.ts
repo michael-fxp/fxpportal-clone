@@ -58,11 +58,11 @@ export function groupViewer(user: Viewer | null | undefined): GroupViewer | null
   return null;
 }
 
-type GroupRow = { id: string; name: string; created_at: string; archived_at: string | null; last_message_at: string | null; member_count: number };
+type GroupRow = { id: string; name: string; created_at: string; archived_at: string | null; last_message_at: string | null; member_count: number; staff_read_at: string | null };
 type MemberRow = { account_id: string; added_at: string; read_at: string | null; muted_at: string | null; notified_at: string | null };
 export type GroupAccess = { group: GroupRow; member: MemberRow | null };
 
-const GROUP_SQL = "SELECT g.id, g.name, g.created_at, g.archived_at, g.last_message_at, (SELECT COUNT(*) FROM message_group_members m WHERE m.group_id = g.id) AS member_count FROM message_groups g";
+const GROUP_SQL = "SELECT g.id, g.name, g.created_at, g.archived_at, g.last_message_at, g.staff_read_at, (SELECT COUNT(*) FROM message_group_members m WHERE m.group_id = g.id) AS member_count FROM message_groups g";
 /** The group as this viewer may see it: staff see every group; a player only a group they are an active member of. Null: not found (404), whatever the reason. */
 export async function groupAccess(database: D1Database, groupId: string, viewer: GroupViewer): Promise<GroupAccess | null> {
   if (!ID.test(groupId)) return null;
@@ -78,7 +78,7 @@ export async function groupAccess(database: D1Database, groupId: string, viewer:
 
 export type GroupMessage = { id: string; side: "player" | "staff"; sender: string; team: boolean; body: string; createdAt: string; mine: boolean; deleted: boolean };
 export type GroupInfo = { id: string; name: string; archived: boolean; memberCount: number; muted: boolean };
-export type GroupThread = { group: GroupInfo; messages: GroupMessage[] };
+export type GroupThread = { group: GroupInfo; messages: GroupMessage[]; /** Issue #563: when the team last read the group (the "Seen" receipt on the player's screen), or null. Read only. */ staffReadAt: string | null };
 type MessageRow = { id: string; sender_side: "player" | "staff"; sender_account_id: string | null; sender_name: string | null; player_name: string | null; body: string; created_at: string; deleted_at: string | null };
 
 const MESSAGE_SQL = `SELECT gm.id, gm.sender_side, gm.sender_account_id, gm.sender_name, a.name AS player_name, gm.body, gm.created_at, gm.deleted_at
@@ -94,7 +94,7 @@ const info = (access: GroupAccess): GroupInfo => ({ id: access.group.id, name: a
 export async function groupThread(database: D1Database, access: GroupAccess, viewer: GroupViewer): Promise<GroupThread> {
   const { results } = await database.prepare(`SELECT * FROM (${MESSAGE_SQL.replace("SELECT gm.id", "SELECT gm.rowid AS r, gm.id")} WHERE gm.group_id = ? ORDER BY gm.created_at DESC, gm.rowid DESC LIMIT ${THREAD_LIMIT})
     ORDER BY created_at ASC, r ASC`).bind(access.group.id).all<MessageRow>();
-  return { group: info(access), messages: results.map(row => viewMessage(viewer, row)) };
+  return { group: info(access), messages: results.map(row => viewMessage(viewer, row)), staffReadAt: access.group.staff_read_at ?? null };
 }
 
 export type GroupMemberRow = { accountId: string; name: string; email: string; muted: boolean; addedAt: string };
