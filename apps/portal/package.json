@@ -67,7 +67,7 @@
     "@cloudflare/workers-types": "5.20261019.1",
     "@dotenvx/dotenvx": "2.38.1",
     "@faker-js/faker": "^9.9.0",
-    "@playwright/test": "^1.64.1",
+    "@playwright/test": "npm:flashwright-test@1.64.1-flashwright.14",
     "@types/node": "24.10.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",

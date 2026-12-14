@@ -14,6 +14,7 @@ description: Check a FutXPerform portal change like a user, driven by Playwright
 - Sign in only as throwaway local admin. Never read or print `.env.keys`, `.env*` values, tokens, cookies, headers. Never type real credentials.
 - Report only. Outward writes: PR comments + GitHub `user-attachments` (run steps 6, 7). No fix, commit, push, merge, deploy.
 - Helium = separate throwaway profile (no logins, no extensions). User's Helium untouched; stop only the helper's process.
+- Playwright = **Flashwright** (`flashwright-test`, a faster drop-in fork of Playwright 1.64.1). The portal's `@playwright/test` dependency is an alias to it, so import from `@playwright/test` as before and run on **Node 22** (`node -v`; never Bun). Missing browser → `pnpm --filter @fxp/portal exec playwright install chromium`.
 - Dark mode only, unless request asks dark and light. Then finish whole walk dark, then light.
 
 ## Pick role
