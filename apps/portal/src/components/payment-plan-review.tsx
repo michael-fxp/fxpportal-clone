@@ -20,6 +20,9 @@ import { PlanChangeCard } from "./plan-change-card";
 import type { PlanChangeStart } from "./plan-change-card";
 import type { PriceRow } from "@/lib/price-book";
 
+/** A locked FX rate as the approval page shows it: 2 decimals (0.839337 reads 0.84). The stored rate keeps its full precision. */
+export const rateLabel = (rate: string) => { const value = Number(rate); return Number.isFinite(value) ? value.toFixed(2) : rate; };
+
 /** Issue #442: the payment plan total reads "Amount due now" until the first funds are received; then it names what was paid, never a sum still owed. */
 export const amountLabel = (review: Pick<PlanReview, "fundsReceivedAt" | "clubOutreachStartedAt">) =>
   review.clubOutreachStartedAt ? "Paid in full" : review.fundsReceivedAt ? "First payment received" : "Amount due now";
@@ -144,7 +147,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     // Issue #185: the player's one reopen request and the reopen it led to.
     ...(review.reopenRequestedAt ? [{ label: "Reopen", value: `Reopen requested at ${when(review.reopenRequestedAt)}${review.reopenedAt ? `. Reopened at ${when(review.reopenedAt)} (player request)` : ""}` }] : []),
     { label: "Country", value: countryName(review.country) }, { label: "Settlement currency", value: review.settlementCurrency },
-    { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rate.rate} ${rate.currency}${rate.fixed ? " (fixed price)" : ""}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)}${review.ratesSource === "airwallex" ? ", Airwallex" : ""})` : ""}` : "EUR only" },
+    { label: "Locked rates", value: review.lockedRates.length ? `${review.lockedRates.map(rate => `${rateLabel(rate.rate)} ${rate.currency}${rate.fixed ? " (fixed price)" : ""}`).join(", ")} per EUR${review.ratesLockedAt ? ` (${when(review.ratesLockedAt)}${review.ratesSource === "airwallex" ? ", Airwallex" : ""})` : ""}` : "EUR only" },
     { label: "Reference", value: review.reference, figure: true },
     { label: "Payer", value: `${review.payer.name} · ${review.payer.email} · ${review.payer.whatsapp}` },
     // Issue #186: the date the plan became fully paid (stored as `club_outreach_started_at`). Issue #391 (R2): outreach starts once the CV and video are approved, so the row says "Fully paid".
