@@ -2,6 +2,7 @@ import { db } from "@/server/db";
 import { cronAuthorized, runSync } from "@/server/player-sync";
 import { purgeOnHold } from "@/server/on-hold-purge";
 import { cvFiles } from "@/server/cv-routes";
+import { readContactSyncCron } from "@/server/contact-sync-cron";
 
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -16,7 +17,10 @@ export async function POST(request: Request) {
   if (!(await cronAuthorized(request))) return Response.json({ error: "Unauthorized." }, { status: 401, headers: NO_STORE });
   try {
     const database = await db();
-    const run = await runSync(database, "cron");
+    // The Settings switch: while it is off, the scheduled run skips the sync (200, so the cron Worker logs no failure). The on-hold purge below still runs.
+    const off = !(await readContactSyncCron(database)).on;
+    if (off) console.log(JSON.stringify({ event: "player_sync_cron_switched_off" }));
+    const run = off ? { status: "skipped", reason: "switched_off" } : await runSync(database, "cron");
     // Issue #85: every run also anonymises on-hold registrations older than 180 days. A failure is logged and never fails the sync.
     try { console.log(JSON.stringify({ event: "on_hold_purged", count: await purgeOnHold(database, await cvFiles()) })); }
     catch { console.error(JSON.stringify({ event: "on_hold_purge_failed" })); }
