@@ -111,7 +111,7 @@ test("issue #364: after funds are confirmed, the card has only the onboarding li
   // and are not one of the unpaid Home's blocks.
   assert.match(layout, /const body = payment \? home \? <UnpaidGate [^\n]*\n\s*: invoice \? <PlayerPaymentStep>.*: children;/);
   // Issue #537: the contacts stream (contactsSection, with the guard but not the gate's lock).
-  assert.match(readFileSync(new URL("../src/server/shell-sections.ts", import.meta.url), "utf8"), /export async function contactsSection\(\)[\s\S]*?const user = await sectionUser\(\);[\s\S]*?ownContacts\(await db\(\), user\)/);
+  assert.match(readFileSync(new URL("../src/server/shell-sections.ts", import.meta.url), "utf8"), /export async function contactsSection\(guard: SectionGuard = sectionUser\)[\s\S]*?const user = await guard\(\);[\s\S]*?ownContacts\(await db\(\), user\)/);
   // Issue #363: `page` is `body` with the streamed upgrade banner above it (none while a gate holds the pages).
   assert.match(layout, /const page = !locked && player \? <><Suspense fallback=\{null\}><UpgradeSection \/><\/Suspense>\{body\}<\/> : body;/);
   assert.match(layout, /<PlayerPortalShell [^>]*contacts=\{contactsSection\(\)\}>\{page\}<\/PlayerPortalShell>/);
