@@ -1,5 +1,8 @@
-import { readdir, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { rmSync } from "node:fs";
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { serializeSignedCookie } from "better-call";
 import { getPlatformProxy } from "wrangler";
 import { librarySecret } from "../src/server/better-auth";
@@ -32,7 +35,7 @@ export async function applyMigrationFile(database: D1Database, filename: string)
 /**
  * A local D1 database and R2 bucket from wrangler's simulator, with the migrations applied in order.
  * `upTo` stops after that migration file (for example "0007_onboarding_submissions.sql") so a test can seed the older shape first.
- * Each call gets a fresh, non-persistent database.
+ * Each call gets its own fresh database: a copy of a migrated template (see `template`), so a test never sees another test's rows.
  */
 type PortalProxy = Awaited<ReturnType<typeof getPlatformProxy<{ DB: D1Database; PORTAL_FILES: R2Bucket }>>>;
 
@@ -46,9 +49,9 @@ const withLimit = <T>(work: Promise<T>, ms: number, label: string) => new Promis
  * with no pending handle, and node:test then waits forever on that promise. A stalled start is abandoned (disposed when it settles).
  * `dispose` is bounded too, because a workerd that already exited can leave it pending.
  */
-async function startProxy(): Promise<PortalProxy> {
+async function startProxy(path: string): Promise<PortalProxy> {
   for (let attempt = 1; ; attempt++) {
-    const start = getPlatformProxy<{ DB: D1Database; PORTAL_FILES: R2Bucket }>({ configPath: resolve("wrangler.jsonc"), persist: false });
+    const start = getPlatformProxy<{ DB: D1Database; PORTAL_FILES: R2Bucket }>({ configPath: resolve("wrangler.jsonc"), persist: { path } });
     try {
       const proxy = await withLimit(start, 30_000, "wrangler simulator start");
       const dispose = proxy.dispose.bind(proxy);
@@ -60,11 +63,53 @@ async function startProxy(): Promise<PortalProxy> {
   }
 }
 
+const migrationNames = async (upTo?: string) => (await readdir(resolve("migrations"))).filter(name => name.endsWith(".sql")).sort().filter(name => !upTo || name <= upTo);
+
+/** Every database directory this process made, removed on exit in case a test never disposed its proxy. */
+const runDirs = new Set<string>();
+process.on("exit", () => { for (const dir of runDirs) rmSync(dir, { recursive: true, force: true }); });
+
+/**
+ * Running the 107 migrations takes about 2.7 s and starting workerd about 0.4 s, so applying them for every test made the D1 test files take
+ * over 2 minutes. The migrations now run once into a template directory in the temp folder, keyed by a hash of the wrangler config and every
+ * migration file up to `upTo`, and each test starts workerd on its own copy. Test files run in separate processes: the template is built in a
+ * private directory and renamed into place, so a process that loses the race uses the winner's copy. A changed migration gets a new key.
+ */
+const templates = new Map<string, Promise<string>>();
+const template = (upTo?: string) => {
+  const key = upTo ?? "";
+  if (!templates.has(key)) templates.set(key, buildTemplate(upTo));
+  return templates.get(key)!;
+};
+
+async function buildTemplate(upTo?: string) {
+  const names = await migrationNames(upTo);
+  const hash = createHash("sha256").update(await readFile(resolve("wrangler.jsonc")));
+  for (const name of names) hash.update(name).update(await readFile(resolve("migrations", name)));
+  const root = join(tmpdir(), "fxp-portal-db"), dir = join(root, hash.digest("hex").slice(0, 24));
+  if (await stat(join(dir, ".ready")).then(() => true, () => false)) return dir;
+  await mkdir(root, { recursive: true });
+  const building = await mkdtemp(join(root, "build-"));
+  try {
+    const proxy = await startProxy(building);
+    try { for (const filename of names) await applyMigrationFile(proxy.env.DB, filename); } finally { await proxy.dispose(); }
+    await writeFile(join(building, ".ready"), "");
+    await rename(building, dir).catch(() => undefined);
+  } finally {
+    await rm(building, { recursive: true, force: true });
+  }
+  return dir;
+}
+
 export async function openPortalDb(upTo?: string) {
-  const proxy = await startProxy();
+  const source = await template(upTo);
+  const path = await mkdtemp(join(tmpdir(), "fxp-portal-db-run-"));
+  runDirs.add(path);
+  await cp(source, path, { recursive: true });
+  const proxy = await startProxy(path);
+  const dispose = proxy.dispose.bind(proxy);
+  Object.assign(proxy, { dispose: async () => { await dispose(); runDirs.delete(path); await rm(path, { recursive: true, force: true }); } });
   const database = proxy.env.DB;
-  const names = (await readdir(resolve("migrations"))).filter(name => name.endsWith(".sql")).sort().filter(name => !upTo || name <= upTo);
-  for (const filename of names) await applyMigrationFile(database, filename);
   return { proxy, database, files: proxy.env.PORTAL_FILES };
 }
 
