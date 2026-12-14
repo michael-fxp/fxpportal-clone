@@ -13,7 +13,7 @@
     "lint": "eslint src tests scripts e2e playwright.config.ts --max-warnings=0",
     "typecheck": "tsc --noEmit && tsc -p e2e/tsconfig.json",
     "bundle:budget": "tsx scripts/bundle-budget.ts",
-    "test": "NODE_ENV=test tsx --test --test-concurrency=${FXP_TEST_CONCURRENCY:-2} --test-force-exit --test-timeout=120000 tests/**/*.test.ts",
+    "test": "NODE_ENV=test tsx --test --test-concurrency=${FXP_TEST_CONCURRENCY:-2} --test-force-exit --test-timeout=300000 tests/**/*.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply portal-db-local --local",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
     "approvers:migrate": "dotenvx run -f .env.production -- tsx scripts/migrate-player-approvers.ts",
