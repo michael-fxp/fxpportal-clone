@@ -3,6 +3,7 @@ import { Button } from "./button";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { Avatar } from "./people";
+import { Skeleton } from "./skeleton";
 import { cx } from "./utils";
 export { MessageComposer } from "./message-composer";
 
@@ -358,5 +359,23 @@ export function ThreadList({ items, link, empty = "No conversations yet.", label
         return <li key={item.key} data-unread={item.unreadCount > 0 || undefined} data-archived={item.archived || undefined}>{link ? link(item, content, props) : <a href={item.href} {...props}>{content}</a>}</li>;
       })}
     </ul>
+  );
+}
+
+/**
+ * Issue #540 (PRD #535, decision 4): the placeholder of a `ThreadList` while its conversations stream in: rows as tall as the real ones (a round avatar, the name line and
+ * the preview line), so the list does not move when they arrive. Announced once as `label`.
+ */
+export function ThreadListSkeleton({ rows = 8, label = "Loading conversations", className }: { rows?: number; label?: string; className?: string }) {
+  return (
+    <div className={cx("ds-thread-list ds-thread-list--skeleton", className)} role="status" aria-live="polite">
+      <span className="ds-skeleton-label">{label}</span>
+      {Array.from({ length: Math.min(50, Math.max(1, Math.floor(rows))) }, (_, row) => (
+        <div key={row} className="ds-thread-list__link ds-thread-list__skeleton-row" aria-hidden="true">
+          <Skeleton variant="circle" size={36} />
+          <span className="ds-thread-list__text"><Skeleton variant="line" width="45%" /><Skeleton variant="line" width="80%" /></span>
+        </div>
+      ))}
+    </div>
   );
 }
