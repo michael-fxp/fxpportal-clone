@@ -5,7 +5,7 @@ import { phoneCountries } from "@fxp/design-system/phone";
 import { GUARDIAN_MESSAGES, GUARDIAN_PHONE_HINT, GUARDIAN_RELATIONSHIPS, guardianProblem, guardianSchema, splitPhone } from "@/lib/guardian";
 import type { GuardianCardState } from "@/lib/guardian";
 import { failureMessage } from "@/lib/http";
-import { PRIVACY_COPY, PRIVACY_PATH } from "@/lib/privacy";
+import { PRIVACY_COPY, PRIVACY_URL } from "@/lib/privacy";
 
 const DEFAULT_COUNTRY = "ph";
 
@@ -56,7 +56,7 @@ export function GuardianCard({ state }: { state: GuardianCardState }) {
         <FormField label="Relationship" required><Dropdown name="guardianRelationship" options={GUARDIAN_RELATIONSHIPS} placeholder="Select a relationship" disabled={disabled} value={relationship} onChange={value => { setRelationship(value); touch(); }} /></FormField>
         {editable && <div>
           <Checkbox name="guardianPrivacyConsent" label={PRIVACY_COPY.guardianTick} disabled={busy} checked={agreed} onChange={event => { setAgreed(event.target.checked); touch(); }} />
-          <p className="field-help"><a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
+          <p className="field-help"><a className="link" href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
         </div>}
         {editable && <div><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>}
         {(error || state.error) && <Alert tone="error">{error || state.error}</Alert>}
