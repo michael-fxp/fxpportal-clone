@@ -1,6 +1,7 @@
 // Markup checks for the collapsible, numbered FormSection, FormGroup and FormDisclosure (issue #371). Run with `pnpm test` in this package. Opening and closing in a browser is
 // the portal's QA run on the Onboard Player form.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -84,6 +85,19 @@ test("ChoiceGroup variant=segmented adds the compact segmented pill tray class",
     label: "Onboard by", name: "expiryPreset", options: [{ value: "48h", label: "48 hours" }],
   }));
   assert.doesNotMatch(plain, /choice-field--segmented/);
+});
+
+test("ChoiceGroup variant=chips (issue #576): every option is its own chip in a grid that wraps, each at least 44px tall", () => {
+  const codes = ["EUR", "GBP", "USD", "CAD", "AUD", "NZD", "SGD", "AED", "ILS", "MXN"];
+  const html = renderToStaticMarkup(h(ChoiceGroup, { label: "Pay in another currency", name: "payCurrency", variant: "chips", value: "MXN", options: codes.map(code => ({ value: code, label: code })) }));
+  assert.match(html, /class="choice-field choice-field--chips"/);
+  assert.deepEqual([...html.matchAll(/<span class="choice-content">([A-Z]{3})<\/span>/g)].map(match => match[1]), codes, "all 10, in order");
+  assert.match(html, /<button[^>]*aria-checked="true"[^>]*value="MXN"|<button[^>]*value="MXN"[^>]*aria-checked="true"/, "the last one can be the chosen one");
+  const css = readFileSync(new URL("../src/styles/form-section.css", import.meta.url), "utf8");
+  const rule = (selector: string) => css.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{([^}]*)\\}"))?.[1] ?? "";
+  assert.match(rule(".choice-field--chips .choice-options"), /display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(4rem,100%\),1fr\)\)/, "as many per row as fit, never wider than the card");
+  assert.match(rule(".choice-field--chips .choice-item .choice-option"), /min-height:44px/, "44px tap target");
+  assert.match(rule(".choice-field--chips .choice-item"), /min-width:0/, "a chip can shrink with its cell");
 });
 
 test("CheckboxGroup columns adds fixed multi-column classes (2, 3, 4) and omits them by default", () => {

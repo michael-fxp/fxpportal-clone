@@ -578,7 +578,7 @@
 .video-deliverable__dropzone .upload-label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .modal--panel .ds-column-grid>.video-deliverable{padding-top:0;border-top:0}
 /* Screen 02 Payment (proposal screens, the lean player frame): no outer card; the back tile and "Secure your spot", the program over the display price, the rate line, the
-   segmented currency picker, the bank card, the dashed gold dropzone; the page title stays for assistive technology. The step's own name is a small mono label. */
+   currency chips (wrapping, issue #576), the bank card, the dashed gold dropzone; the page title stays for assistive technology. The step's own name is a small mono label. */
 .ds-player-shell--lean[data-theme] .pay-wizard__card{gap:var(--space-4);padding:0;border:0;background:transparent;box-shadow:none}
 .ds-player-shell--lean[data-theme] .pay-wizard .pay-wizard__heading{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .ds-player-shell--lean[data-theme] .pay-wizard .pay-wizard__title{font-family:"Geist Mono",var(--font-mono);font-size:11px;font-weight:500;line-height:1.4;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
@@ -587,8 +587,6 @@
 .ds-player-shell--lean[data-theme] .pay-wizard .ds-price__value{font-size:34px;line-height:1}
 .ds-player-shell--lean[data-theme] .pay-wizard .pay-wizard__locked{display:flex;align-items:center;gap:6px;margin:-8px 0 0;color:var(--muted);font-size:12px}
 .ds-player-shell--lean[data-theme] .pay-wizard__locked>svg{color:var(--gold-text)}
-.ds-player-shell--lean[data-theme] .pay-currency .choice-options{display:flex;width:100%;padding:0;gap:6px;background:transparent;box-shadow:none}
-.ds-player-shell--lean[data-theme] .pay-currency .choice-options>*{flex:1 1 0;min-width:0}
 .ds-player-shell--lean[data-theme] .upload-component .fxp-dropzone{border:1px dashed var(--hairline-gold);border-radius:var(--card-radius);background:transparent}
 .ds-player-shell--lean[data-theme] .pay-wizard__nav{padding-top:0;border-top:0}
 .ds-player-shell--lean[data-theme] .pay-currency .choice-item{border:1px solid var(--control-line);border-radius:var(--card-radius);background:var(--surface);color:var(--text-secondary)}
@@ -596,7 +594,7 @@
 .ds-player-shell--lean[data-theme] .pay-currency .choice-item .choice-content{justify-content:center;min-height:44px;font-size:14px;text-align:center}
 .ds-player-shell--lean[data-theme] .pay-currency .choice-item:has(>.choice-option[data-state=checked]) .choice-content{font-weight:600}
 .ds-player-shell--lean[data-theme] .pay-wizard .pay-wizard__title:focus{outline:none}
-.ds-player-shell--lean[data-theme] .pay-currency .choice-item .choice-content{width:100%;background:transparent}
+.ds-player-shell--lean[data-theme] .pay-currency .choice-item .choice-content{width:100%;border:0;background:transparent;box-shadow:none}
 .ds-player-shell--lean[data-theme] .pay-currency .choice-option{display:flex;justify-content:center;width:100%;min-height:44px;padding:0;border:0;border-radius:inherit;background:transparent;box-shadow:none;color:inherit}
 .ds-player-shell--lean[data-theme] .pay-currency legend{color:var(--muted);font-size:12px;font-weight:400}
 /* Screen 03 Released (proposal screens): the lead, the "If reopened" panel, then the two actions stacked full width (pinned on a phone while a reopen can be asked for). */
