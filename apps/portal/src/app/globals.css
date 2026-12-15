@@ -594,7 +594,7 @@
 .ds-player-shell--lean[data-theme] .pay-currency .choice-item .choice-content{justify-content:center;min-height:44px;font-size:14px;text-align:center}
 .ds-player-shell--lean[data-theme] .pay-currency .choice-item:has(>.choice-option[data-state=checked]) .choice-content{font-weight:600}
 .ds-player-shell--lean[data-theme] .pay-wizard .pay-wizard__title:focus{outline:none}
-.ds-player-shell--lean[data-theme] .pay-currency .choice-item .choice-content{width:100%;background:transparent}
+.ds-player-shell--lean[data-theme] .pay-currency .choice-item .choice-content{width:100%;border:0;background:transparent;box-shadow:none}
 .ds-player-shell--lean[data-theme] .pay-currency .choice-option{display:flex;justify-content:center;width:100%;min-height:44px;padding:0;border:0;border-radius:inherit;background:transparent;box-shadow:none;color:inherit}
 .ds-player-shell--lean[data-theme] .pay-currency legend{color:var(--muted);font-size:12px;font-weight:400}
 /* Screen 03 Released (proposal screens): the lead, the "If reopened" panel, then the two actions stacked full width (pinned on a phone while a reopen can be asked for). */
