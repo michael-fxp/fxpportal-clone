@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { BankAccountBlock } from "@fxp/design-system";
 import { CurrencyChoice } from "../src/components/payment-forms";
+import { RECEIVABLE_CURRENCIES } from "../src/lib/fx";
 import { PAID_LABEL, PaidActions, canSendPaid } from "../src/components/payment-wizard";
 
 // tsx compiles the design-system sources with the classic JSX runtime, which looks up a global React (see payment-link-ui.test.ts).
@@ -30,17 +31,18 @@ test("screen 02: the currency chips list only the offer's currencies, code only,
   assert.equal(picker([EUR]), "", "one currency: no picker");
 });
 
-test("screen 02, issue #576: an offer with 10 currencies shows all 10 as wrapping chips, and choosing one tells the wizard", () => {
-  const codes = ["EUR", "USD", "GBP", "AUD", "CAD", "CHF", "SEK", "NOK", "DKK", "PLN"];
+test("screen 02, issue #576: an offer with all 10 receivable currencies shows all 10 as wrapping chips, and choosing one tells the wizard", () => {
+  const codes = [...RECEIVABLE_CURRENCIES];
+  assert.equal(codes.length, 10);
   const ten = codes.map((code, index) => account(code, `${code} 1,250.00`, index === 0));
-  const html = picker(ten, "PLN");
+  const html = picker(ten, "MXN");
   assert.deepEqual(options(html), codes, "every currency, in the offer's order");
   assert.ok(html.includes("choice-field--chips") && !html.includes("choice-field--segmented"), "chips that wrap, not the one-row segmented tray");
-  assert.match(html, /<input[^>]*value="PLN"[^>]*checked=""|<input[^>]*checked=""[^>]*value="PLN"/, "the last currency can be the chosen one");
+  assert.match(html, /<input[^>]*value="MXN"[^>]*checked=""|<input[^>]*checked=""[^>]*value="MXN"/, "the last currency can be the chosen one");
   let chosen = "";
   const element = CurrencyChoice({ accounts: ten, value: "EUR", onChange: value => { chosen = value; }, chips: true }) as React.ReactElement<{ onChange: (value: string) => void }>;
-  element.props.onChange("DKK");
-  assert.equal(chosen, "DKK", "the choice goes to the wizard, which shows that currency's amount and bank details");
+  element.props.onChange("NZD");
+  assert.equal(chosen, "NZD", "the choice goes to the wizard, which shows that currency's amount and bank details");
 });
 
 test("screen 02: I have paid is off until the proof is chosen and the Terms tick is ticked, and while it sends", () => {

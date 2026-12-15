@@ -88,11 +88,11 @@ test("ChoiceGroup variant=segmented adds the compact segmented pill tray class",
 });
 
 test("ChoiceGroup variant=chips (issue #576): every option is its own chip in a grid that wraps, each at least 44px tall", () => {
-  const codes = ["EUR", "USD", "GBP", "AUD", "CAD", "CHF", "SEK", "NOK", "DKK", "PLN"];
-  const html = renderToStaticMarkup(h(ChoiceGroup, { label: "Pay in another currency", name: "payCurrency", variant: "chips", value: "PLN", options: codes.map(code => ({ value: code, label: code })) }));
+  const codes = ["EUR", "GBP", "USD", "CAD", "AUD", "NZD", "SGD", "AED", "ILS", "MXN"];
+  const html = renderToStaticMarkup(h(ChoiceGroup, { label: "Pay in another currency", name: "payCurrency", variant: "chips", value: "MXN", options: codes.map(code => ({ value: code, label: code })) }));
   assert.match(html, /class="choice-field choice-field--chips"/);
   assert.deepEqual([...html.matchAll(/<span class="choice-content">([A-Z]{3})<\/span>/g)].map(match => match[1]), codes, "all 10, in order");
-  assert.match(html, /<button[^>]*aria-checked="true"[^>]*value="PLN"|<button[^>]*value="PLN"[^>]*aria-checked="true"/, "the last one can be the chosen one");
+  assert.match(html, /<button[^>]*aria-checked="true"[^>]*value="MXN"|<button[^>]*value="MXN"[^>]*aria-checked="true"/, "the last one can be the chosen one");
   const css = readFileSync(new URL("../src/styles/form-section.css", import.meta.url), "utf8");
   const rule = (selector: string) => css.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{([^}]*)\\}"))?.[1] ?? "";
   assert.match(rule(".choice-field--chips .choice-options"), /display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(4rem,100%\),1fr\)\)/, "as many per row as fit, never wider than the card");
