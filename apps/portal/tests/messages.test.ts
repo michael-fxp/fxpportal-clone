@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  MESSAGE_ERRORS, MESSAGE_MAX, audienceLabel, canAnnounce, canUseInbox, dayIn, dayLabel, isPlayer, messageClock, messageText, messageTime, parseAudience, readReceipt, staffChatItems,
-  staffGroupChatItems, withDayLines,
+  MESSAGE_ERRORS, MESSAGE_MAX, PLAYER_TEAM_NAME, TEAM_NAME, audienceLabel, canAnnounce, canUseInbox, dayIn, dayLabel, isPlayer, messageClock, messageText, messageTime, parseAudience,
+  playerChatItems, playerMessageClock, playerMessageTime, playerPreview, playerReceipt, readReceipt, staffChatItems, staffGroupChatItems, withDayLines,
 } from "../src/lib/messages";
 import { breadcrumbsFor, buildNav } from "../src/lib/nav";
 import { playerNav } from "../src/lib/player-stage";
-import { playerTabs } from "../src/components/player-portal-shell";
+import { isConversationPage, isMessagesPage, playerTabs } from "../src/components/player-portal-shell";
+import { playerConversationItems } from "../src/components/group-messages";
 import {
   UNREAD_MAIL_SUBJECT, announcementsRoute, audienceOptions, inbox, inboxRoute, markPlayerRead, playerMessages, playerMessagesRoute, playerReadRoute, playerUnread, postAnnouncement,
   runMessageEmails, sendPlayerMessage, sendStaffMessage, staffReadRoute, staffThread, staffThreadRoute, staffUnread,
@@ -347,5 +348,74 @@ test("issue #420: the staff thread carries the player's read time, marks the vie
     assert.equal(routed.body.playerReadAt, new Date(T0 + 2 * MIN).toISOString());
     const player = await json(await playerMessagesRoute(request("/api/player/messages"), { database }, ALICE));
     assert.doesNotMatch(JSON.stringify(player.body), /playerReadAt|"mine"|staff-1 name|admin-1 name/, "the player's own view is unchanged: no read receipt, no staff name");
+  } finally { await proxy.dispose(); }
+});
+
+/* ---------- Issue #563: the player's Messages screens ---------- */
+
+test("issue #563: player times read \"Dec 15, 05:51 AM\" in the viewer's zone (the clock \"05:51 AM\" over a bubble); the team keeps \"15 Dec, 05:51\"", () => {
+  assert.equal(playerMessageTime("2026-12-15T05:51:00Z", "UTC"), "Dec 15, 05:51 AM");
+  assert.equal(playerMessageTime("2026-12-15T17:05:00Z", "UTC"), "Dec 15, 05:05 PM");
+  assert.equal(playerMessageTime("2026-12-15T23:30:00Z", "Asia/Manila"), "Dec 16, 07:30 AM", "the viewer's zone moves the day");
+  assert.equal(playerMessageClock("2026-12-15T05:51:00Z", "UTC"), "05:51 AM");
+  assert.doesNotMatch(playerMessageTime("2026-12-15T05:51:00Z", "UTC"), /[\u202f\u00a0]/, "a plain space before AM/PM");
+  assert.equal(playerMessageTime("not a date"), "");
+  assert.equal(playerMessageTime("2026-12-15T05:51:00Z", "Not/AZone"), "Dec 15, 05:51 AM", "a bad zone falls back to UTC");
+  assert.equal(messageTime("2026-12-15T05:51:00Z", "UTC"), "15 Dec, 05:51", "the staff format does not change");
+});
+
+test("issue #563: the player sees the team as FUTXPERFORM Team; staff screens keep FXP team", () => {
+  assert.equal(PLAYER_TEAM_NAME, "FUTXPERFORM Team");
+  assert.equal(TEAM_NAME, "FXP team");
+  assert.equal(playerPreview("FXP team: Welcome aboard"), "FUTXPERFORM Team: Welcome aboard");
+  assert.equal(playerPreview("You: Thanks"), "You: Thanks");
+  assert.equal(playerPreview("Ask the team anything about your journey."), "Ask the team anything about your journey.");
+  const rows = playerConversationItems([
+    { key: "team", kind: "direct", id: "player-a", name: TEAM_NAME, preview: "FXP team: Hi", lastAt: "2026-12-15T05:51:00Z", unread: true, unreadCount: 1, href: "/player/messages/team" },
+    { key: "group:g", kind: "group", id: "g", name: "Trial squad", preview: "FXP team: Welcome", lastAt: "2026-12-14T21:10:00Z", unread: false, unreadCount: 0, memberCount: 3, href: "/player/messages/groups/g" },
+  ], "UTC");
+  assert.deepEqual(rows.map(row => [row.kind, row.name, row.preview, row.time, row.meta]), [
+    ["direct", "FUTXPERFORM Team", "FUTXPERFORM Team: Hi", "Dec 15, 05:51 AM", undefined],
+    ["group", "Trial squad", "FUTXPERFORM Team: Welcome", "Dec 14, 09:10 PM", undefined],
+  ]);
+});
+
+test("issue #563: the player's thread: day lines, the team as FUTXPERFORM Team, You on the right, and Seen or Sent under the player's newest message", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  const messages = [
+    { id: "1", mine: true, sender: "You", team: false, body: "Hi", createdAt: "2026-12-14T09:00:00Z" },
+    { id: "2", mine: false, sender: "FXP team", team: true, body: "Hello", createdAt: "2026-12-14T09:30:00Z" },
+    { id: "3", mine: true, sender: "You", team: false, body: "Thanks", createdAt: "2026-12-15T05:51:00Z", canDelete: true },
+  ];
+  const sent = playerChatItems(messages, "2026-12-14T09:30:00Z", "UTC", now);
+  assert.deepEqual(sent.map(item => "divider" in item ? item.divider : [item.sender, item.mine, item.time, "receipt" in item ? item.receipt : null]), [
+    "Yesterday", ["You", true, "09:00 AM", null], ["FUTXPERFORM Team", false, "09:30 AM", null], "Today", ["You", true, "05:51 AM", { seen: false }],
+  ], "the team read before the newest message: Sent");
+  const seen = playerChatItems(messages, "2026-12-15T05:53:00Z", "UTC", now).at(-1) as { receipt: unknown; canDelete?: boolean };
+  assert.deepEqual(seen.receipt, { seen: true, time: "05:53 AM", dateTime: "2026-12-15T05:53:00Z" });
+  assert.equal(seen.canDelete, true);
+  const earlier = playerChatItems(messages.slice(0, 1), "2026-12-14T09:10:00Z", "UTC", now)[1] as { receipt: unknown };
+  assert.deepEqual(earlier.receipt, { seen: true, time: "Dec 14, 09:10 AM", dateTime: "2026-12-14T09:10:00Z" }, "an earlier day names the day");
+  assert.deepEqual(playerReceipt(messages.slice(0, 2), null), { id: "1", seen: true, at: "2026-12-14T09:30:00Z" }, "a team reply after it counts as seen (live, before a reload)");
+  assert.deepEqual(playerReceipt([{ ...messages[0], deleted: true }], "2026-12-15T00:00:00Z"), null, "a deleted message has no receipt");
+  assert.equal(playerReceipt(messages.slice(1, 2), null), null, "no message of the player's: no receipt");
+});
+
+test("issue #563: the Messages list and its conversations keep the top bar; only a conversation has the back link", () => {
+  assert.ok(isMessagesPage("/player/messages") && isMessagesPage("/player/messages/team") && isMessagesPage("/player/messages/groups/g1"));
+  assert.ok(!isMessagesPage("/player/home") && !isMessagesPage("/player/messages-old"));
+  assert.ok(!isConversationPage("/player/messages") && isConversationPage("/player/messages/team") && isConversationPage("/player/messages/groups/g1"));
+});
+
+test("issue #563: the player's thread carries the team's read time (null until the team reads it), read only", async () => {
+  const { proxy, database } = await seeded();
+  try {
+    await sendPlayerMessage({ database, now: () => T0 }, ALICE, { body: "Hi team" });
+    assert.equal((await playerMessages(database, "player-a")).staffReadAt, null, "not read by the team yet");
+    assert.equal((await staffReadRoute(request("/api/messages/player-a/read", "POST", {}), { database, now: () => T0 + 5 * MIN }, STAFF, "player-a")).status, 200);
+    assert.equal((await playerMessages(database, "player-a")).staffReadAt, new Date(T0 + 5 * MIN).toISOString());
+    const body = await json(await playerMessagesRoute(request("/api/player/messages"), { database, now: () => T0 + 6 * MIN }, ALICE));
+    assert.equal(body.body.staffReadAt, new Date(T0 + 5 * MIN).toISOString(), "the GET answer has it");
+    assert.equal((await playerMessages(database, "player-b")).staffReadAt, null, "no thread: null");
   } finally { await proxy.dispose(); }
 });

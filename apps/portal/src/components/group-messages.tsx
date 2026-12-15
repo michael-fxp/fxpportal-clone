@@ -2,12 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/router";
 import {
-  Alert, AnnouncementCard, Badge, Button, buttonClass, ChatHeader, ChatPane, ConfirmModal, ConversationList, Dropdown, FormField, GroupMemberList, Input, MemberPicker, MessageComposer, MessageThread, Modal,
-  ModalFooter, PromptModal, useToast,
+  Alert, AnnouncementCard, Badge, Button, ChatHeader, ChatPane, ConfirmModal, ConversationList, ConversationTitle, Dropdown, FormField, GroupMemberList, Input, MemberPicker, MessageBox, MessageComposer,
+  MessageThread, Modal, ModalFooter, PromptModal, useToast,
 } from "@fxp/design-system";
-import type { ActionMenuItem, ConversationItem, PickerPerson, ThreadItem } from "@fxp/design-system";
+import type { ActionMenuItem, ConversationItem, PickerPerson } from "@fxp/design-system";
 import type { ChatEvent } from "@fxp/portal-chat/protocol";
-import { GROUP_MAX_MEMBERS, GROUP_NAME_MAX, MESSAGE_MAX, TEAM_NAME, messageTime, reloadsWithSocket, staffGroupChatItems, staffGroupHref } from "@/lib/messages";
+import {
+  GROUP_MAX_MEMBERS, GROUP_NAME_MAX, MESSAGE_MAX, PLAYER_TEAM_NAME, TEAM_NAME, playerChatItems, playerMessageTime, playerPreview, reloadsWithSocket, staffGroupChatItems, staffGroupHref,
+} from "@/lib/messages";
 import { failureMessage } from "@/lib/http";
 import { windowLabel } from "@/lib/pathway";
 import { stageName } from "@/lib/player-stage";
@@ -18,7 +20,7 @@ import { useChatSocket } from "./chat-socket";
 import { useCrumbTitle } from "./crumb-title";
 import { useAfterRead, useInboxEvents } from "./inbox-live";
 import { NavLink } from "./nav-link";
-import { ChatMenu, OFFLINE, markRead, players, post, threadItems, useBottom, useNow, usePoll, useZone } from "./messages";
+import { ChatMenu, OFFLINE, markRead, players, post, useBottom, useNow, usePoll, useZone } from "./messages";
 
 /**
  * Issue #375: the messaging screens with the messages_v2 switch on. One mixed list of 1:1 threads and groups for the team and for each player, the player's thread with the
@@ -26,6 +28,8 @@ import { ChatMenu, OFFLINE, markRead, players, post, threadItems, useBottom, use
  * only while the socket is closed. Lists keep their 30 s reload and also reload on a live "changed" or "unread" event (issue #533: from the page's shared inbox socket, with
  * no page refresh). Names: a player sees staff as "FXP team" (gold
  * badge) and other players by first name; the team sees real names.
+ * Issue #563: the player's screens in the dark-and-gold look (the DS `player` variants): the team as "FUTXPERFORM Team" with its seal, times as "Dec 15, 05:51 AM", the
+ * thread in its own scrolling box with day lines and the "Seen" receipt (the team's read time, `staffReadAt`).
  */
 const json = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 async function send(url: string, init: RequestInit, fallback: string): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; error: string }> {
@@ -35,10 +39,17 @@ async function send(url: string, init: RequestInit, fallback: string): Promise<{
     return { ok: true, body: await response.json() as Record<string, unknown> };
   } catch { return { ok: false, error: OFFLINE }; }
 }
-const conversationItems = (rows: readonly ConversationRow[], zone: string): ConversationItem[] => rows.map(row => ({
-  key: row.key, kind: row.kind, name: row.name, preview: row.preview, time: row.lastAt ? messageTime(row.lastAt, zone) : "", dateTime: row.lastAt, unread: row.unread, href: row.href, archived: row.archived,
-  meta: row.kind === "group" ? `${players(row.memberCount ?? 0)} + ${TEAM_NAME}${row.archived ? " · Archived" : ""}` : undefined,
+/** Issue #563: the player's list rows: the team thread as "FUTXPERFORM Team", the player's time format, no meta line. */
+export const playerConversationItems = (rows: readonly ConversationRow[], zone: string): ConversationItem[] => rows.map(row => ({
+  key: row.key, kind: row.kind, name: row.kind === "direct" ? PLAYER_TEAM_NAME : row.name, preview: playerPreview(row.preview), time: row.lastAt ? playerMessageTime(row.lastAt, zone) : "",
+  dateTime: row.lastAt, unread: row.unread, href: row.href, archived: row.archived,
 }));
+/** Keeps the newest message in view inside the thread's own box (`MessageBox`): on open and whenever a message is added. The page itself does not scroll. */
+function useBoxEnd(count: number) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { const element = box.current; if (element) element.scrollTop = element.scrollHeight; }, [count]);
+  return box;
+}
 /** A throttled server refresh: only the fallback of `useAfterRead` when the page has no shared inbox socket (issue #533: never on a live event). */
 function useRefreshSoon() {
   const router = useRouter(), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -65,16 +76,16 @@ export function PlayerConversationsView({ initial, data }: { initial: Conversati
   useInboxEvents(true, event => { if (event.type === "unread" || event.type === "changed") void load(); });
   usePoll(load);
   return (
-    <div className="admin-grid ds-messages-page">
-      <h1 className="ds-messages-page__title ds-display">Messages</h1>
+    <div className="admin-grid ds-messages-page ds-messages-page--player">
       {data.announcements.length > 0 && (
-        <section aria-label="Announcements" className="ds-messages-page__announcements">
-          {data.announcements.map(item => <AnnouncementCard key={item.id} body={item.body} time={messageTime(item.createdAt, zone)} dateTime={item.createdAt} unread={!item.read} />)}
+        <section aria-labelledby="announcements-title" className="ds-messages-page__announcements">
+          <h2 id="announcements-title" className="ds-messages-page__eyebrow">Announcements</h2>
+          {data.announcements.map(item => <AnnouncementCard key={item.id} compact body={item.body} time={playerMessageTime(item.createdAt, zone)} dateTime={item.createdAt} unread={!item.read} />)}
         </section>
       )}
       <section aria-labelledby="conversations-title" className="ds-messages-page__section">
-        <h2 id="conversations-title" className="ds-messages-page__subtitle">Conversations</h2>
-        <ConversationList items={conversationItems(rows, zone)} label="Your conversations" link={(item, content, props) => <NavLink href={item.href} {...props}>{content}</NavLink>} />
+        <h1 id="conversations-title" className="ds-messages-page__title ds-display">Messages</h1>
+        <ConversationList variant="player" items={playerConversationItems(rows, zone)} label="Your conversations" link={(item, content, props) => <NavLink href={item.href} {...props}>{content}</NavLink>} />
       </section>
     </div>
   );
@@ -85,6 +96,7 @@ export function PlayerConversationsView({ initial, data }: { initial: Conversati
 export function PlayerTeamThreadView({ initial, accountId }: { initial: PlayerMessages; accountId: string }) {
   const zone = useZone(), refresh = useBadgeAfterRead();
   const [messages, setMessages] = useState(initial.messages), [draft, setDraft] = useState(""), [error, setError] = useState(""), [sending, setSending] = useState(false);
+  const [staffReadAt, setStaffReadAt] = useState(initial.staffReadAt);
   const read = useCallback(async () => { if (await markRead("/api/player/messages/read")) refresh(); }, [refresh]);
   useEffect(() => { void read(); }, [read]);
   const add = (message: ThreadMessage) => setMessages(current => current.some(item => item.id === message.id) ? current : [...current, message]);
@@ -97,6 +109,7 @@ export function PlayerTeamThreadView({ initial, accountId }: { initial: PlayerMe
     const response = await fetch("/api/player/messages", { cache: "no-store" }).catch(() => null);
     if (!response?.ok) return;
     const next = await response.json() as PlayerMessages;
+    setStaffReadAt(next.staffReadAt ?? null);
     if (next.messages.at(-1)?.id !== messages.at(-1)?.id) { setMessages(next.messages); void read(); }
   }, reloadsWithSocket(socket));
   async function submit() {
@@ -106,28 +119,21 @@ export function PlayerTeamThreadView({ initial, accountId }: { initial: PlayerMe
     if (!result.ok) { setError(result.error); return; }
     setDraft(""); add(result.message);
   }
-  const end = useBottom(messages.length);
-  const items = threadItems(messages, "player", zone).map(item => ({ ...item, team: !item.mine }));
+  const box = useBoxEnd(messages.length), now = useNow(messages);
+  const items = playerChatItems(messages.map(message => ({ ...message, mine: message.side === "player", team: message.side === "staff" })), staffReadAt, zone, now);
   return (
-    <div className="admin-grid ds-messages-page">
-      <div className="ds-messages-page__head">
-        <h1 className="ds-messages-page__title ds-display">{TEAM_NAME}</h1>
-        <NavLink href="/player/messages" className={buttonClass({ variant: "secondary", size: "small" })}>All messages</NavLink>
-      </div>
-      <p className="ds-messages-page__hint">Ask the team anything about your journey. We reply within 2 business days.</p>
-      <MessageThread items={items} label="Your messages with the FXP team" empty="No messages yet. Write to the FXP team below." />
-      <div ref={end} />
-      <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX} label="Message to the FXP team" placeholder="Write to the FXP team" />
+    <div className="admin-grid ds-messages-page ds-messages-page--player">
+      <ConversationTitle name={PLAYER_TEAM_NAME} verified />
+      <MessageBox ref={box} label={`Your messages with the ${PLAYER_TEAM_NAME}`}>
+        <MessageThread variant="player" items={items} label={`Your messages with the ${PLAYER_TEAM_NAME}`} empty={`No messages yet. Ask the ${PLAYER_TEAM_NAME} anything about your journey.`} />
+      </MessageBox>
+      <MessageComposer variant="player" value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
+        label={`Message to the ${PLAYER_TEAM_NAME}`} placeholder={`Write to the ${PLAYER_TEAM_NAME}`} />
     </div>
   );
 }
 
 /* ---------- One group, for the team and for its players ---------- */
-
-const groupItems = (messages: readonly GroupMessage[], side: "player" | "staff", zone: string): ThreadItem[] => messages.map(message => ({
-  id: message.id, mine: message.mine, sender: message.mine && side === "player" ? "You" : message.sender, body: message.body, time: messageTime(message.createdAt, zone), dateTime: message.createdAt,
-  deleted: message.deleted, team: side === "player" && message.team, canDelete: side === "staff" || message.mine,
-}));
 
 export function GroupThreadView({ initial, side, members: initialMembers = [], canManage = false, options = null }: {
   initial: GroupThread; side: "player" | "staff"; /** Staff: the members. */ members?: GroupMemberRow[]; /** Admins with messages.groups. */ canManage?: boolean; options?: AudienceOptions | null;
@@ -145,7 +151,7 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
     if (response?.status === 404) { setGone(true); return; }
     if (!response?.ok) return;
     const next = await response.json() as GroupThread & { members?: GroupMemberRow[] };
-    setThread({ group: next.group, messages: next.messages });
+    setThread({ group: next.group, messages: next.messages, staffReadAt: next.staffReadAt ?? null });
     if (next.members) setMembers(next.members);
   }, [base]);
   const onEvent = (event: ChatEvent) => {
@@ -181,8 +187,7 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
     if (ok) setThread(current => ({ ...current, messages: current.messages.map(message => message.id === messageId ? { ...message, body: "", deleted: true } : message) }));
   }
 
-  const end = useBottom(thread.messages.length), group = thread.group, now = useNow(thread);
-  const listHref = side === "staff" ? "/messages" : "/player/messages";
+  const end = useBottom(side === "staff" ? thread.messages.length : 0), box = useBoxEnd(thread.messages.length), group = thread.group, now = useNow(thread);
   const open = (next: "members" | "rename" | "archive") => () => { setDialogError(""); setDialog(next); };
   const dialogs = (
     <>
@@ -231,27 +236,20 @@ export function GroupThreadView({ initial, side, members: initialMembers = [], c
       </>
     );
   }
+  // Issue #563: the player's group in the dark-and-gold look: the name in capitals (no seal), the thread in its own box, the composer or the reason it is not there.
   return (
-    <div className="admin-grid ds-messages-page">
-      <div className="ds-messages-page__head">
-        <h1 className="ds-messages-page__title">{group.name}</h1>
-        <div className="ds-messages-page__links">
-          <NavLink href={listHref} className={buttonClass({ variant: "secondary", size: "small" })}>All messages</NavLink>
-        </div>
-      </div>
-      <p className="ds-messages-page__hint">
-        {players(group.memberCount)} + {TEAM_NAME}{group.archived && <> · <Badge muted>Archived</Badge></>}
-        {" · The FXP team reads every group. Phone numbers, emails and social media handles cannot be shared here."}
-      </p>
-      <MessageThread items={groupItems(thread.messages, side, zone)} label={`Messages in ${group.name}`} empty="No messages yet. Say hello below."
-        onDelete={onDelete} />
-      <div ref={end} />
+    <div className="admin-grid ds-messages-page ds-messages-page--player ds-messages-page--group">
+      <ConversationTitle name={group.name} meta={<>{players(group.memberCount)} + {PLAYER_TEAM_NAME}{group.archived && <Badge muted>Archived</Badge>}</>} />
+      <MessageBox ref={box} label={`Messages in ${group.name}`}>
+        <MessageThread variant="player" items={playerChatItems(thread.messages.map(message => ({ ...message, canDelete: message.mine })), thread.staffReadAt, zone, now)}
+          label={`Messages in ${group.name}`} empty="No messages yet. Say hello below." onDelete={onDelete} />
+      </MessageBox>
       {gone ? <Alert tone="info">You are no longer in this group.</Alert>
         : group.archived ? <Alert tone="info">This group is archived, so it is read only.</Alert>
           : group.muted ? <Alert tone="info">You are muted in this group, so you can read but not post.</Alert>
-            : <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
-              label={`Message to ${group.name}`} placeholder="Write to the group" />}
-
+            : <MessageComposer variant="player" value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
+              label={`Message to ${group.name}`} placeholder={`Write to ${group.name}`} />}
+      <p className="ds-messages-page__hint">The {PLAYER_TEAM_NAME} reads every group. No phone numbers, emails or social media handles here.</p>
       {dialogs}
     </div>
   );

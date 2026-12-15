@@ -1,7 +1,8 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { ActionMenu, AnnouncementCard, Badge, Button, ChatHeader, ChatPane, DateDivider, Icon, InboxList, MessageComposer, MessageThread, ReadReceipt, SearchField, ThreadList, TwoPaneEmpty, TwoPaneLayout } from "@fxp/design-system";
-import type { ThreadEntry, ThreadListItem } from "@fxp/design-system";
+import { ActionMenu, AnnouncementCard, Badge, Button, ChatHeader, ChatPane, ConversationList, ConversationTitle, DateDivider, Icon, InboxList, MessageBox, MessageComposer, MessageThread, ReadReceipt, SearchField, ThreadList, TwoPaneEmpty, TwoPaneLayout, VerifiedSeal } from "@fxp/design-system";
+import type { ConversationItem, ThreadEntry, ThreadListItem } from "@fxp/design-system";
 
 /** Portal issue #266: messaging between a player and the FXP team, and one-way announcements. */
 const meta = {
@@ -177,4 +178,76 @@ export const ChatPieces: Story = {
       <ReadReceipt seen time="11:45" dateTime="2026-12-04T11:45:00Z" />
     </div>
   ),
+};
+
+/* ---------- Issue #563: the player's Messages redesign (dark and gold, phone width) ---------- */
+
+const PlayerPhone = ({ children }: { children: ReactNode }) => <div className="ds-player-theme ds-messages-page ds-messages-page--player" data-theme="dark" style={{ display: "grid", gap: 16, maxWidth: 393, padding: 16, background: "var(--canvas)" }}>{children}</div>;
+const playerRows: ConversationItem[] = [
+  { key: "team", kind: "direct", name: "FUTXPERFORM Team", preview: "FUTXPERFORM Team: Welcome aboard. Your profile is live and clubs can now see it.", time: "Dec 15, 05:51 AM", dateTime: "2026-12-15T05:51:00Z", unread: true, href: "#team" },
+  { key: "g1", kind: "group", name: "January 2027 intake", preview: "Maya: Who else is travelling to the Malmö trial next week?", time: "Dec 14, 09:10 PM", dateTime: "2026-12-14T21:10:00Z", unread: true, href: "#g1" },
+  { key: "g2", kind: "group", name: "Goalkeepers", preview: "You: Thanks, see you there", time: "Dec 2, 11:00 AM", dateTime: "2026-12-02T11:00:00Z", unread: false, href: "#g2" },
+];
+const playerThread: ThreadEntry[] = [
+  { divider: "Yesterday", key: "2026-12-14", dateTime: "2026-12-14" },
+  { id: "1", mine: true, sender: "You", body: "Hi, when will my highlight video be ready?", time: "09:02 AM", dateTime: "2026-12-14T09:02:00Z" },
+  { id: "2", mine: false, sender: "FUTXPERFORM Team", body: "Hi Jordan, the editor is on it. You will get a notice when it is ready.", time: "09:20 AM", dateTime: "2026-12-14T09:20:00Z", team: true },
+  { divider: "Today", key: "2026-12-15", dateTime: "2026-12-15" },
+  { id: "3", mine: false, sender: "Maya", body: "", time: "05:40 AM", dateTime: "2026-12-15T05:40:00Z", deleted: true },
+  { id: "4", mine: true, sender: "You", body: "Great, thank you!", time: "05:51 AM", dateTime: "2026-12-15T05:51:00Z", canDelete: true, receipt: { seen: true, time: "05:53 AM", dateTime: "2026-12-15T05:53:00Z" } },
+];
+
+export const PlayerConversationList: Story = {
+  name: "Player: conversation list (variant player)",
+  render: () => (
+    <PlayerPhone>
+      <section className="ds-messages-page__announcements">
+        <h2 className="ds-messages-page__eyebrow">Announcements</h2>
+        <AnnouncementCard compact body="Trials in Sweden open next week. Check your Opportunities tab." time="Dec 15, 05:00 AM" dateTime="2026-12-15T05:00:00Z" unread />
+      </section>
+      <h1 className="ds-messages-page__title ds-display">Messages</h1>
+      <ConversationList variant="player" items={playerRows} label="Your conversations" />
+    </PlayerPhone>
+  ),
+};
+
+export const PlayerConversation: Story = {
+  name: "Player: conversation (thread and composer, variant player)",
+  render: function Render() {
+    const [value, setValue] = useState("");
+    return (
+      <PlayerPhone>
+        <ConversationTitle name="FUTXPERFORM Team" verified />
+        <MessageBox label="Your messages with the FUTXPERFORM Team">
+          <MessageThread variant="player" items={playerThread} onDelete={() => undefined} label="Your messages with the FUTXPERFORM Team" />
+        </MessageBox>
+        <MessageComposer variant="player" value={value} onChange={setValue} onSend={() => setValue("")} label="Message to the FUTXPERFORM Team" placeholder="Write to the FUTXPERFORM Team" />
+      </PlayerPhone>
+    );
+  },
+};
+
+export const PlayerGroupReadOnly: Story = {
+  name: "Player: muted in a group (no composer)",
+  render: () => (
+    <PlayerPhone>
+      <ConversationTitle name="January 2027 intake" meta="24 players + FUTXPERFORM Team" />
+      <MessageBox label="Messages in January 2027 intake"><MessageThread variant="player" items={playerThread.slice(0, 3)} /></MessageBox>
+      <p className="ds-messages-page__hint">You are muted in this group, so you can read but not post.</p>
+    </PlayerPhone>
+  ),
+};
+
+export const PlayerPieces: Story = {
+  name: "Player: seal, empty thread and composer near the limit",
+  render: function Render() {
+    const [value, setValue] = useState("x".repeat(1990));
+    return (
+      <PlayerPhone>
+        <p style={{ display: "flex", gap: 8, alignItems: "center", margin: 0 }}>FUTXPERFORM Team <VerifiedSeal /></p>
+        <MessageBox><MessageThread variant="player" items={[]} empty="No messages yet. Say hello below." /></MessageBox>
+        <MessageComposer variant="player" value={value} onChange={setValue} onSend={() => setValue("")} />
+      </PlayerPhone>
+    );
+  },
 };

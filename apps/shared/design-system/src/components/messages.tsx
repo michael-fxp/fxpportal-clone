@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button } from "./button";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
@@ -19,26 +19,30 @@ export { MessageComposer } from "./message-composer";
  * Issue #420 (the staff chat pane): `ChatPane`, `ChatHeader`, `DateDivider`, `ReadReceipt` and `MessageThread`'s `chat` variant (bubbles, day lines, read receipts).
  * Issue #419 (the two-pane staff inbox): `TwoPaneLayout` puts the list beside the open conversation (one third and two thirds from 1024 px; one pane at a time below, with
  * a back link), and `ThreadList` is the list with an avatar, the name, the newest message, its time and an unread count per row.
+ * Issue #563 (the player's Messages redesign, dark and gold): the `player` variants of `ConversationList`, `MessageThread` and `MessageComposer`, the compact
+ * `AnnouncementCard`, `VerifiedSeal`, `ConversationTitle` and `MessageBox` (the thread's own scrolling box). The staff `default` and `chat` variants do not change.
  */
 export type ThreadItem = { id: string; mine: boolean; sender: string; body: string; time: string; dateTime: string; /** A deleted message: the row stays, the text is gone. */ deleted?: boolean;
   /** The FXP team's message as a player sees it: a gold team badge by the sender. */ team?: boolean; /** Shows Delete (with `onDelete` on the thread). */ canDelete?: boolean;
   /** Issue #420, `variant="chat"` only: show the sender's name over the bubble (else it is read to screen readers only). */ showSender?: boolean;
-  /** Issue #420, `variant="chat"` only: "Sent" or "Seen <time>" under the message. */ receipt?: ReadReceiptState };
+  /** Issue #420, `variant="chat"` and issue #563, `variant="player"`: "Sent" or "Seen <time>" under the message. */ receipt?: ReadReceiptState };
 /** Issue #420: a day line between messages ("Today", "Yesterday", "Dec 1, 2026"). */
 export type ThreadDivider = { divider: string; key: string; dateTime?: string };
 export type ThreadEntry = ThreadItem | ThreadDivider;
 const isDivider = (entry: ThreadEntry): entry is ThreadDivider => "divider" in entry;
 
 /**
- * The conversation, oldest first. `variant="default"` (the player's screens): every message with its sender and time over a bordered card, mine on the right.
+ * The conversation, oldest first. `variant="default"`: every message with its sender and time over a bordered card, mine on the right.
+ * Issue #563, `variant="player"` (the player's dark-and-gold screens): the sender and the time over each bubble, the other side's on the left in a dark surface with a subtle
+ * border, mine on the right in a raised surface with a gold border; day lines between days; the read receipt and Delete under the bubble.
  * Issue #420, `variant="chat"` (the team's chat pane): bubbles, the other side's on the left in the subtle surface with a small avatar, mine on the right in the inverse
  * colours; the sender's name only where `showSender`; the time and the read receipt under the bubble; day lines between days.
  */
 export function MessageThread({ items, empty = "No messages yet.", label = "Messages", deletedLabel = "Message deleted", onDelete, variant = "default", className }: {
   items: readonly ThreadEntry[]; empty?: ReactNode; label?: string; deletedLabel?: string; /** Called with the message id when its Delete button is pressed. */ onDelete?: (id: string) => void;
-  variant?: "default" | "chat"; className?: string;
+  variant?: "default" | "chat" | "player"; className?: string;
 }) {
-  if (!items.some(entry => !isDivider(entry))) return <p className={cx("ds-message-thread__empty", className)}>{empty}</p>;
+  if (!items.some(entry => !isDivider(entry))) return <p className={cx("ds-message-thread__empty", variant === "player" && "ds-message-thread__empty--player", className)}>{empty}</p>;
   const remove = (item: ThreadItem) => onDelete && item.canDelete && !item.deleted
     ? <button type="button" className="ds-message__delete" onClick={() => onDelete(item.id)} aria-label={`Delete message from ${item.time}`}><Icon name="trash" size={14} /> Delete</button> : null;
   if (variant === "chat") return (
@@ -55,6 +59,19 @@ export function MessageThread({ items, empty = "No messages yet.", label = "Mess
               {entry.deleted ? <p className="ds-message__bubble ds-message__bubble--deleted">{deletedLabel}</p> : <p className="ds-message__bubble">{entry.body}</p>}
             </div>
             <p className="ds-message__meta"><time dateTime={entry.dateTime}>{entry.time}</time>{entry.receipt && <ReadReceipt {...entry.receipt} />}{remove(entry)}</p>
+          </li>
+        ))}
+    </ol>
+  );
+  if (variant === "player") return (
+    <ol className={cx("ds-message-thread ds-message-thread--player", className)} aria-label={label}>
+      {items.map(entry => isDivider(entry)
+        ? <li key={`divider-${entry.key}`} className="ds-message-thread__divider"><DateDivider label={entry.divider} dateTime={entry.dateTime} /></li>
+        : (
+          <li key={entry.id} className="ds-message ds-message--player" data-side={entry.mine ? "mine" : "theirs"} data-deleted={entry.deleted || undefined}>
+            <p className="ds-message__meta"><span className="ds-message__sender">{entry.sender}</span><time dateTime={entry.dateTime}>{entry.time}</time></p>
+            {entry.deleted ? <p className="ds-message__bubble ds-message__bubble--deleted">{deletedLabel}</p> : <p className="ds-message__bubble">{entry.body}</p>}
+            {(entry.receipt || remove(entry)) && <p className="ds-message__foot">{entry.receipt && <ReadReceipt {...entry.receipt} />}{remove(entry)}</p>}
           </li>
         ))}
     </ol>
@@ -129,11 +146,12 @@ export function ChatPane({ header, children, footer, label = "Messages", classNa
   );
 }
 
-export function AnnouncementCard({ body, time, dateTime, unread = false, label = "Announcement", from, className }: { body: string; time: string; dateTime: string; unread?: boolean; label?: string; /** A line under the label, for example the group it went to. */ from?: ReactNode; className?: string }) {
+/** Issue #563: `compact` (the player's Messages list): a tighter card with a smaller icon, for the read-only Announcements section above the conversations. */
+export function AnnouncementCard({ body, time, dateTime, unread = false, label = "Announcement", from, compact = false, className }: { body: string; time: string; dateTime: string; unread?: boolean; label?: string; /** A line under the label, for example the group it went to. */ from?: ReactNode; compact?: boolean; className?: string }) {
   return (
-    <article className={cx("ds-announcement", className)} data-unread={unread || undefined}>
+    <article className={cx("ds-announcement", compact && "ds-announcement--compact", className)} data-unread={unread || undefined}>
       <header className="ds-announcement__head">
-        <Icon name="megaphone" size={20} />
+        <Icon name="megaphone" size={compact ? 16 : 20} />
         <span className="ds-announcement__label">{label}</span>
         {unread && <span className="ds-announcement__dot"><span className="sr-only">Unread</span></span>}
         <time className="ds-announcement__time" dateTime={dateTime}>{time}</time>
@@ -169,21 +187,62 @@ export function InboxList({ items, link, empty = "No conversations yet.", label 
   );
 }
 
+/* ---------- Issue #563: the player's Messages pieces ---------- */
+
+/** The gold seal by the FUTXPERFORM Team (a Phosphor `seal-check`), read as "Verified". */
+export function VerifiedSeal({ label = "Verified", size = 16, className }: { label?: string; size?: number; className?: string }) {
+  return <span className={cx("ds-verified-seal", className)} role="img" aria-label={label}><Icon name="seal-check" size={size} weight="fill" /></span>;
+}
+
+/** The open conversation's title on the player's screens: the name in capitals, with the `VerifiedSeal` when `verified` (the team thread), and an optional line under it. */
+export function ConversationTitle({ name, verified = false, meta, className }: { name: string; verified?: boolean; meta?: ReactNode; className?: string }) {
+  return (
+    <header className={cx("ds-conversation-title", className)}>
+      <h1 className="ds-conversation-title__name"><span className="ds-conversation-title__text">{name}</span>{verified && <VerifiedSeal size={18} />}</h1>
+      {meta && <p className="ds-conversation-title__meta">{meta}</p>}
+    </header>
+  );
+}
+
+/**
+ * The thread's own box on the player's screens: bordered, a fixed height, and it scrolls by itself (the page does not). It takes keyboard focus, so it scrolls with the arrow
+ * keys too. `ref` reaches the scrolling element, so the page can keep the newest message in view.
+ */
+export function MessageBox({ children, label = "Messages", ref, className }: { children: ReactNode; label?: string; ref?: Ref<HTMLDivElement>; className?: string }) {
+  return <div ref={ref} className={cx("ds-message-box", className)} role="region" aria-label={label} tabIndex={0}>{children}</div>;
+}
+
 /* ---------- Issue #375: the mixed conversation list, the member picker and the member list ---------- */
 
 export type ConversationItem = {
   key: string; kind: "direct" | "group"; name: string; preview: string; time: string; dateTime: string; unread: boolean; href: string;
   /** A short line after the name, for example "12 members" or "Archived". */ meta?: string; archived?: boolean; current?: boolean;
 };
-/** 1:1 threads and groups in one list (the caller sorts: unread first, then newest). A Phosphor icon says which is which; the icon's label is read by screen readers. */
-export function ConversationList({ items, link, empty = "No conversations yet.", label = "Conversations", className }: {
-  items: readonly ConversationItem[]; link?: (item: ConversationItem, content: ReactNode, props: { className: string; "aria-current"?: "page" }) => ReactNode; empty?: ReactNode; label?: string; className?: string;
+/**
+ * 1:1 threads and groups in one list (the caller sorts: unread first, then newest). A Phosphor icon says which is which; the icon's label is read by screen readers.
+ * Issue #563, `variant="player"`: no icon and no card per row; hairlines above, below and between the rows; the name (with the gold `VerifiedSeal` on the 1:1 thread with the
+ * team, never on a group) and a gold dot when unread, the time in mono on the right, and the preview on one line, brighter while unread.
+ */
+export function ConversationList({ items, link, empty = "No conversations yet.", label = "Conversations", variant = "default", className }: {
+  items: readonly ConversationItem[]; link?: (item: ConversationItem, content: ReactNode, props: { className: string; "aria-current"?: "page" }) => ReactNode; empty?: ReactNode; label?: string;
+  variant?: "default" | "player"; className?: string;
 }) {
   if (!items.length) return <p className={cx("ds-inbox__empty", className)}>{empty}</p>;
+  const player = variant === "player";
   return (
-    <ul className={cx("ds-inbox ds-conversations", className)} aria-label={label}>
+    <ul className={cx("ds-inbox ds-conversations", player && "ds-conversations--player", className)} aria-label={label}>
       {items.map(item => {
-        const content = (
+        const content = player ? (
+          <>
+            <span className="ds-inbox__top">
+              <span className="ds-inbox__name">{item.name}</span>
+              {item.kind === "direct" && <VerifiedSeal />}
+              {item.unread && <span className="ds-inbox__dot"><span className="sr-only">Unread</span></span>}
+              <time className="ds-inbox__time" dateTime={item.dateTime}>{item.time}</time>
+            </span>
+            <span className="ds-inbox__preview">{item.preview}</span>
+          </>
+        ) : (
           <>
             <span className="ds-conversations__icon" data-kind={item.kind}><Icon name={item.kind === "group" ? "group" : "messages"} size={20} aria-label={item.kind === "group" ? "Group" : "Direct message"} /></span>
             <span className="ds-conversations__text">
@@ -197,7 +256,7 @@ export function ConversationList({ items, link, empty = "No conversations yet.",
             </span>
           </>
         );
-        const props = { className: "ds-inbox__link ds-conversations__link", "aria-current": item.current ? "page" as const : undefined };
+        const props = { className: player ? "ds-inbox__link" : "ds-inbox__link ds-conversations__link", "aria-current": item.current ? "page" as const : undefined };
         return <li key={item.key} data-unread={item.unread || undefined} data-kind={item.kind} data-archived={item.archived || undefined}>{link ? link(item, content, props) : <a href={item.href} {...props}>{content}</a>}</li>;
       })}
     </ul>

@@ -14,10 +14,12 @@ const counterThreshold = (maxLength: number) => Math.max(1, maxLength - Math.min
  * - `variant="default"` (player screens): bordered textarea, always-visible counter and Send button; Ctrl/Cmd+Enter sends.
  * - `variant="chat"` (staff chat pane): compact single-row rounded bar with an auto-growing textarea and an inline paper-plane send button;
  *   Enter sends, Shift+Enter inserts a newline, and the character counter shows only when near or over the limit.
+ * - Issue #563, `variant="player"` (the player's dark-and-gold screens): two columns, the textarea and a flush square gold send button (paper plane, named `sendLabel`),
+ *   with the counter always shown in mono under them on the right. Input stops at `maxLength`; Ctrl/Cmd+Enter sends.
  */
 export function MessageComposer({ value, onChange, onSend, maxLength = 2000, sending = false, disabled = false, error, label = "Message", placeholder = "Write a message", sendLabel = "Send", variant = "default", className }: {
   value: string; onChange: (value: string) => void; onSend: () => void; maxLength?: number; sending?: boolean; disabled?: boolean; error?: ReactNode; label?: string; placeholder?: string; sendLabel?: string;
-  variant?: "default" | "chat"; className?: string;
+  variant?: "default" | "chat" | "player"; className?: string;
 }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const blank = !value.trim();
@@ -72,6 +74,34 @@ export function MessageComposer({ value, onChange, onSend, maxLength = 2000, sen
             {showCounter && <span className={cx("ds-message-composer__counter", overLimit && "is-over")}>{value.length}/{maxLength}</span>}
           </div>
         )}
+      </form>
+    );
+  }
+
+  if (variant === "player") {
+    return (
+      <form className={cx("ds-message-composer ds-message-composer--player", className)} onSubmit={submit}>
+        <div className="ds-message-composer__row" data-invalid={error || overLimit ? true : undefined}>
+          <textarea
+            className="ds-message-composer__input"
+            aria-label={label}
+            placeholder={placeholder}
+            value={value}
+            maxLength={maxLength > 0 ? maxLength : undefined}
+            rows={2}
+            disabled={disabled}
+            aria-invalid={!!error || overLimit || undefined}
+            onChange={event => onChange(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit(event); }}
+          />
+          <button type="submit" className="ds-message-composer__send" aria-label={sendLabel} disabled={blank || sending || disabled || overLimit} aria-busy={sending || undefined}>
+            <Icon name="paper-plane" size={20} weight="fill" />
+          </button>
+        </div>
+        <div className="ds-message-composer__foot">
+          {error ? <p className="ds-message-composer__error" role="alert">{error}</p> : <span />}
+          {maxLength > 0 && <span className={cx("ds-message-composer__counter", overLimit && "is-over")}>{value.length}/{maxLength}</span>}
+        </div>
       </form>
     );
   }
