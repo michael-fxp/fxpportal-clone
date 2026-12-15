@@ -10,6 +10,7 @@ import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { appEnvironment } from "@/server/environment";
 import { readGhlSync, showsGhlSync } from "@/server/ghl-sync";
+import { managesContactSyncCron, readContactSyncCron } from "@/server/contact-sync-cron";
 import { canUseNotifications, readNotificationSound } from "@/server/notifications";
 import { refusePasswordInUrl } from "@/server/password-url";
 import { readPaymentSettings } from "@/server/payment-flow";
@@ -39,6 +40,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const packs = user && user.status === "active" && can(user, "welcomePack.manage") ? await listPackVersions(await db()) : null;
   // Issue #329: the GHL sync switch, for admins on staging only (the API checks again). A failed read shows it as off.
   const ghlSync = showsGhlSync(user, environment) ? (await readGhlSync(await db(), Date.now())).state : null;
+  // The scheduled contact sync switch, for admins on every environment (the API checks again).
+  const contactSyncCron = managesContactSyncCron(user) ? await readContactSyncCron(await db()) : null;
   const privacy = user && can(user, "player.self") ? { requestedAt: (await openDeletionRequest(await db(), user.id))?.requested_at ?? null } : null;
   return (
     <div className="settings-page">
@@ -48,6 +51,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         approver={approver}
         packs={packs}
         ghlSync={ghlSync}
+        contactSyncCron={contactSyncCron}
         guardian={guardian ? <Suspense fallback={GUARDIAN_PLACEHOLDER}><GuardianSection /></Suspense> : null}
         privacy={privacy ? <PrivacySettingsCard requestedAt={privacy.requestedAt} /> : null}
       />
