@@ -20,7 +20,7 @@ Maintained source for fxp-qa walks. Read before writing a walk; use the matching
 | parent | `/parent` | read-only view of linked children |
 | partner | `/partner` | opportunities, player cards `/partner/players/[ref]`, settings |
 
-Public: `/login`, `/accept-invite`, `/reset-password`, `/change-password`, `/launch`, `/pay/[token]`, `/privacy`, `/terms`, `/cv/[slug]`, `/card/[id]`.
+Public: `/login`, `/accept-invite`, `/reset-password`, `/change-password`, `/launch`, `/pay/[token]`, `/privacy` (redirects to futxperform.com/pages/privacy-policy), `/terms`, `/cv/[slug]`, `/card/[id]`.
 
 ## Driving conventions
 

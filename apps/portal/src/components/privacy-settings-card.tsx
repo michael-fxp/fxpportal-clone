@@ -4,7 +4,7 @@ import { ActionGroup, Alert, Button, Card } from "@fxp/design-system";
 import { LazyConfirmModal } from "./lazy-confirm-modal";
 import { playerDate } from "@/lib/dates";
 import { failureMessage } from "@/lib/http";
-import { PRIVACY_COPY, PRIVACY_PATH, exportFileName } from "@/lib/privacy";
+import { PRIVACY_COPY, PRIVACY_URL, exportFileName } from "@/lib/privacy";
 
 const DOWNLOAD_PROBLEM = "Your data could not be downloaded. Try again.";
 
@@ -44,7 +44,7 @@ export function PrivacySettingsCard({ requestedAt: initialRequestedAt }: { reque
   return (
     <Card className="settings-privacy-card">
       <h2 id="privacy-title">{PRIVACY_COPY.settingsTitle}</h2>
-      <p className="muted">{PRIVACY_COPY.settingsLine} <a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
+      <p className="muted">{PRIVACY_COPY.settingsLine} <a className="link" href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
       <div className="fxp-stack">
         <p className="field-help">{PRIVACY_COPY.downloadHelp}</p>
         <ActionGroup label={PRIVACY_COPY.settingsTitle}>

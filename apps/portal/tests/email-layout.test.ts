@@ -25,7 +25,7 @@ test("the layout: black in light and dark mode, 600 px with an Outlook wrapper, 
   assert.match(html, /<h1 style="[^"]*font-family:Georgia,'Times New Roman',serif;font-weight:normal[^"]*">Your payment page is ready\.<\/h1>/);
   assert.ok(html.includes(">The FUTXPERFORM Team</div>"));
   assert.ok(html.includes('Questions about the portal? <a href="mailto:onboarding@futxperform.com"') && html.includes("FUTXPERFORM LTD, Limassol, Cyprus"));
-  assert.ok(html.includes('href="https://portal.example/privacy"') && html.includes(">Privacy Policy</a>"));
+  assert.ok(html.includes('href="https://futxperform.com/pages/privacy-policy"') && html.includes(">Privacy Policy</a>"));
   assert.ok(html.includes(escaped) && !html.includes(hostile), "the preheader is escaped");
   assert.doesNotMatch(html, /<style|<script|<link /i, "inline styles only, no web font");
   assert.doesNotMatch(html, /wa\.me|whatsapp/i);
@@ -42,7 +42,7 @@ test("the text part comes from the same blocks: headline, each block, sign-off, 
   const parts = renderEmail({ ...doc, blocks: [emailParagraph("Pay now."), emailButton("https://p.example/pay", "Open your payment page"), emailNote("Expires in 24 hours."), emailRows([["Amount", "€2,500.00"], ["Pay before", "30/11/2026", true]]), emailSteps(["One", "Two"]), emailLink("https://p.example/guide", "Open the Welcome Guide")] });
   assert.equal(parts.text, [
     "Your payment page is ready.", "Pay now.", "Open your payment page: https://p.example/pay", "Expires in 24 hours.", "Amount: €2,500.00\nPay before: 30/11/2026", "01. One\n02. Two",
-    "Open the Welcome Guide: https://p.example/guide", "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://portal.example/privacy",
+    "Open the Welcome Guide: https://p.example/guide", "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
 });
 
@@ -69,11 +69,11 @@ test("staff invite and reset (designs 33 and 34): the design subjects and wordin
   assert.equal(reset.subject, STAFF_RESET_SUBJECT); assert.equal(reset.subject, "Reset your FUTXPERFORM password");
   assert.equal(invite.text, [
     "You've been invited to the portal.", "Activate your account to sign in to the FUTXPERFORM portal.", `Activate your account: ${inviteLink}`,
-    "This link works once and expires in 7 days. If you did not expect this message, you can ignore it.", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://portal.example/privacy",
+    "This link works once and expires in 7 days. If you did not expect this message, you can ignore it.", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
   assert.equal(reset.text, [
     "Reset your password.", "Someone asked to reset the password for your FUTXPERFORM account.", `Reset your password here: ${resetLink}`,
-    "This link works once and expires in 1 hour. If you did not ask for this, ignore this email. Nothing changes until the link is used.", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://portal.example/privacy",
+    "This link works once and expires in 1 hour. If you did not ask for this, ignore this email. Nothing changes until the link is used.", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
   for (const [mail, link, label, eyebrow] of [[invite, inviteLink, "Activate your account", "Team access"], [reset, resetLink, "Reset your password", "Password reset"]] as const) {
     assert.ok(mail.html.includes(`href="${link}"`) && mail.html.includes(`>${label}</a>`) && mail.html.includes(`>${eyebrow}</div>`) && !mail.html.includes("The FUTXPERFORM Team"));
