@@ -6,7 +6,7 @@
 # Usage (from repo root): .agent/skills/fxp-qa/scripts/dev-no-key.sh   (foreground; run it detached)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)/apps/portal"
-if [ -n "${DOTENV_PRIVATE_KEY_PRODUCTION:-}" ] || [ -f .env.keys ]; then
+if [ -n "${DOTENV_PRIVATE_KEY_PRODUCTION:-}" ] || [ -n "${DOTENV_PRIVATE_KEY:-}" ] || [ -f .env.keys ]; then
   echo "Key present: use 'pnpm dev' instead (live integrations, see SKILL.md Rules)." >&2; exit 1
 fi
 fake=fxp-qa-local-$(openssl rand -hex 16)
@@ -16,5 +16,5 @@ export APP_URL=http://localhost:3000 BUSINESS_TIME_ZONE=Asia/Manila GHL_READ_ONL
   BETTER_AUTH_SECRET=$(openssl rand -hex 32) BETTER_AUTH_API_KEY=$fake BETTER_AUTH_SENTINEL=off \
   CV_FORM_URL=http://localhost:3000/ CV_GENERATOR_URL=http://localhost:3000/ CV_PHOTO_SIGNING_KEY=$(openssl rand -hex 32) \
   ZOHO_BOOKS_ENABLED=false AIRWALLEX_CLIENT_ID=$fake AIRWALLEX_API_KEY=$fake AIRWALLEX_WEBHOOK_SECRET=$fake \
-  SUPPORT_CONTACT=qa@localhost CHAT_SIGNING_KEY=$(openssl rand -hex 32) NEXT_TELEMETRY_DISABLED=1 CI=1
+  SUPPORT_CONTACT=qa@localhost CHAT_SIGNING_KEY=$(openssl rand -hex 32) MESSAGES_V2=false NEXT_TELEMETRY_DISABLED=1 CI=1
 exec pnpm dev </dev/null

@@ -9,7 +9,7 @@ Maintained source for fxp-qa walks. Read before writing a walk; use the matching
 - Browser on CDP `127.0.0.1:9222`, dark mode (`page.emulateMedia({ colorScheme: "dark" })`).
 - Fresh DB has no players, closers, partners or parents: create them through the UI as admin (Users → Invite user) or the repo's `verify:*-seed` scripts; say which in the report.
 
-## Roles (`src/lib/hubs.ts`)
+## Roles (`src/lib/hubs.ts`; landings: `src/server/dashboard.ts` `dashboardRedirect`, `src/server/account-auth.ts`)
 
 | Role | Lands on | Reaches |
 |---|---|---|
