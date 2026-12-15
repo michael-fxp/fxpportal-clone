@@ -167,9 +167,9 @@ export function PaymentWizard(props: PaymentWizardProps) {
           {props.planChange && <div className="pay-plan-change">{props.planChange}</div>}
         </>)}
         {panel("pay", <>
-          {/* Screen 02: the currencies the offer has as a segmented picker, then the chosen currency only: its amount, its bank details and the reference, each with a copy
+          {/* Screen 02: the currencies the offer has as wrapping chips, then the chosen currency only: its amount, its bank details and the reference, each with a copy
               button, and Copy all details. */}
-          {accounts.length > 1 && <div className="pay-switch" ref={switcher}><CurrencyChoice accounts={accounts} value={currency} onChange={setCurrency} segmented />
+          {accounts.length > 1 && <div className="pay-switch" ref={switcher}><CurrencyChoice accounts={accounts} value={currency} onChange={setCurrency} chips />
             {switching && <p className="pay-help__note">The amounts are locked on your offer, so they will not change.</p>}</div>}
           <PayBankDetails account={account} reference={props.reference} split={props.split} />
           {props.payInFull && <ChoiceGroup label="What did you pay?" name="payAmount" value={full ? "full" : "first"} onChange={value => { setFull(value === "full"); setTicked(false); }}
