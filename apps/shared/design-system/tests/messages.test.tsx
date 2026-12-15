@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AnnouncementCard, ChatHeader, ChatPane, DateDivider, InboxList, MessageComposer, MessageThread, ReadReceipt } from "../src/components/messages";
+import { AnnouncementCard, ChatHeader, ChatPane, ConversationTitle, DateDivider, InboxList, MessageBox, MessageComposer, MessageThread, ReadReceipt, VerifiedSeal } from "../src/components/messages";
+import { Icon } from "../src/components/icons";
 import { PlayerTabBar } from "../src/components/player-shell";
 
 test("the thread lists messages oldest first, mine on the right side, each with sender and time; empty shows the empty line", () => {
@@ -256,4 +257,89 @@ test("issue #540: ThreadListSkeleton has rows shaped like the list's (avatar cir
   assert.equal(html.match(/class="ds-thread-list__link ds-thread-list__skeleton-row" aria-hidden="true"/g)?.length, 3);
   assert.equal(html.match(/data-variant="circle" style="width:36px;height:36px"/g)?.length, 3);
   assert.equal(renderToStaticMarkup(createElement(ThreadListSkeleton, { rows: 999 })).match(/__skeleton-row/g)?.length, 50, "at most 50 rows");
+});
+
+/* ---------- Issue #563: the player's Messages redesign (the `player` variants) ---------- */
+
+const playerRows = [
+  { key: "team", kind: "direct" as const, name: "FUTXPERFORM Team", preview: "FUTXPERFORM Team: Welcome aboard, your profile is live and clubs can now see it", time: "Dec 15, 05:51 AM", dateTime: "2026-12-15T05:51:00Z", unread: true, href: "/player/messages/team" },
+  { key: "group:g", kind: "group" as const, name: "January intake", preview: "Maya: see you there", time: "Dec 14, 09:10 PM", dateTime: "2026-12-14T21:10:00Z", unread: false, href: "/player/messages/groups/g" },
+];
+
+test("issue #563: <Icon name=\"seal-check\" /> renders a Phosphor glyph; the seal is read as Verified", () => {
+  assert.match(renderToStaticMarkup(createElement(Icon, { name: "seal-check" })), /^<svg[^>]*aria-hidden="true"/);
+  assert.match(renderToStaticMarkup(createElement(VerifiedSeal)), /^<span class="ds-verified-seal" role="img" aria-label="Verified"><svg/);
+});
+
+test("issue #563: the player list has no kind icon, the seal only on the team (direct) row, the unread dot with its screen-reader text and the time", () => {
+  const html = renderToStaticMarkup(createElement(ConversationList, { variant: "player", items: playerRows, label: "Your conversations" }));
+  assert.match(html, /^<ul class="ds-inbox ds-conversations ds-conversations--player" aria-label="Your conversations">/);
+  assert.doesNotMatch(html, /ds-conversations__icon|Direct message|aria-label="Group"/, "no kind icon on the player variant");
+  assert.equal(html.match(/ds-verified-seal/g)?.length, 1, "one seal in the list");
+  const [team, group] = html.split("</li>");
+  assert.match(team, /<span class="ds-inbox__name">FUTXPERFORM Team<\/span><span class="ds-verified-seal" role="img" aria-label="Verified">/);
+  assert.match(team, /<span class="ds-inbox__dot"><span class="sr-only">Unread<\/span><\/span><time class="ds-inbox__time" dateTime="2026-12-15T05:51:00Z">Dec 15, 05:51 AM<\/time>/);
+  assert.doesNotMatch(group, /ds-verified-seal|ds-inbox__dot/, "a group row never shows the seal; a read row shows no dot");
+  assert.match(group, /<span class="ds-inbox__preview">Maya: see you there<\/span>/);
+  // A group named like the team still gets no seal: the seal follows the kind.
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ConversationList, { variant: "player", items: [{ ...playerRows[1], name: "FUTXPERFORM Team" }] })), /ds-verified-seal/);
+});
+
+test("issue #563: the player list CSS: hairlines above, below and between rows, a one-line preview, a mono time, a brighter unread preview; tokens only", () => {
+  const css = readFileSync(new URL("../src/styles/messages.css", import.meta.url), "utf8"), part = css.slice(css.indexOf("Portal issue 563"));
+  assert.match(part, /\.ds-conversations--player\{border-top:1px solid var\(--line\);border-bottom:1px solid var\(--line\)\}/);
+  assert.match(part, /\.ds-conversations--player>li\+li\{border-top:1px solid var\(--line\)\}/);
+  assert.match(css, /\.ds-inbox__preview\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);
+  assert.match(part, /\.ds-conversations--player \.ds-inbox__time\{[^}]*font-family:"Geist Mono"/);
+  assert.match(part, /\.ds-conversations--player>li\[data-unread\] \.ds-inbox__preview\{color:var\(--text-secondary\)\}/);
+  assert.match(part, /\.ds-message-box\{height:clamp\([^}]*overflow-y:auto/, "the thread box has a fixed height and scrolls by itself");
+  assert.doesNotMatch(part, /#[0-9a-f]{3,8}\b/i, "no hex colours");
+});
+
+test("issue #563: the player thread: sender and time over each bubble, mine on the right, day lines, the receipt and Delete under the bubble, tombstones kept", () => {
+  const html = renderToStaticMarkup(createElement(MessageThread, { variant: "player", onDelete: () => undefined, items: [
+    { divider: "Today", key: "2026-12-15", dateTime: "2026-12-15" },
+    { id: "1", mine: false, sender: "FUTXPERFORM Team", body: "Hi <you>", time: "05:51 AM", dateTime: "2026-12-15T05:51:00Z", team: true },
+    { id: "2", mine: true, sender: "You", body: "Thanks", time: "05:53 AM", dateTime: "2026-12-15T05:53:00Z", canDelete: true, receipt: { seen: true, time: "05:54 AM", dateTime: "2026-12-15T05:54:00Z" } },
+    { id: "3", mine: false, sender: "Maya", body: "", time: "05:55 AM", dateTime: "2026-12-15T05:55:00Z", deleted: true },
+  ] }));
+  assert.match(html, /^<ol class="ds-message-thread ds-message-thread--player" aria-label="Messages"><li class="ds-message-thread__divider"><div class="ds-date-divider"><span class="ds-date-divider__label"><time dateTime="2026-12-15">Today<\/time>/);
+  assert.match(html, /<li class="ds-message ds-message--player" data-side="theirs"><p class="ds-message__meta"><span class="ds-message__sender">FUTXPERFORM Team<\/span><time dateTime="2026-12-15T05:51:00Z">05:51 AM<\/time><\/p><p class="ds-message__bubble">Hi &lt;you&gt;<\/p><\/li>/);
+  assert.match(html, /data-side="mine">.*<p class="ds-message__bubble">Thanks<\/p><p class="ds-message__foot"><span class="ds-read-receipt" data-seen="true"><svg[^]*?Seen <time dateTime="2026-12-15T05:54:00Z">05:54 AM<\/time><\/span><button type="button" class="ds-message__delete"/);
+  assert.match(html, /data-deleted="true">.*<p class="ds-message__bubble ds-message__bubble--deleted">Message deleted<\/p><\/li>/);
+  assert.doesNotMatch(html, /ds-message__team/, "no Team badge: the name says it");
+  assert.match(renderToStaticMarkup(createElement(MessageThread, { variant: "player", items: [{ id: "1", mine: true, sender: "You", body: "x", time: "t", dateTime: "d", receipt: { seen: false } }] })), /<span class="ds-read-receipt"><svg[^]*?Sent<\/span>/);
+  assert.equal(renderToStaticMarkup(createElement(MessageThread, { variant: "player", items: [], empty: "No messages yet." })), '<p class="ds-message-thread__empty ds-message-thread__empty--player">No messages yet.</p>');
+});
+
+test("issue #563: the player composer: textarea and a flush square Send (paper plane), the counter always shown, input capped, Send off while blank or sending", () => {
+  const props = { onChange: () => undefined, onSend: () => undefined, label: "Message to the FUTXPERFORM Team", placeholder: "Write to the FUTXPERFORM Team", variant: "player" as const };
+  const blank = renderToStaticMarkup(createElement(MessageComposer, { ...props, value: "" }));
+  assert.match(blank, /^<form class="ds-message-composer ds-message-composer--player"><div class="ds-message-composer__row"><textarea class="ds-message-composer__input" aria-label="Message to the FUTXPERFORM Team" placeholder="Write to the FUTXPERFORM Team" maxLength="2000" rows="2"/);
+  assert.match(blank, /<button type="submit" class="ds-message-composer__send" aria-label="Send" disabled=""><svg/);
+  assert.match(blank, /<span class="ds-message-composer__counter">0\/2000<\/span>/, "the counter shows at 0");
+  const typed = renderToStaticMarkup(createElement(MessageComposer, { ...props, value: "Hello" }));
+  assert.match(typed, /<span class="ds-message-composer__counter">5\/2000<\/span>/);
+  assert.doesNotMatch(typed, /disabled=""/);
+  assert.match(renderToStaticMarkup(createElement(MessageComposer, { ...props, value: "Hello", sending: true })), /aria-label="Send" disabled="" aria-busy="true"/);
+  assert.match(renderToStaticMarkup(createElement(MessageComposer, { ...props, value: "Hi", error: "Could not send." })), /data-invalid="true"[^]*<p class="ds-message-composer__error" role="alert">Could not send.<\/p>/);
+});
+
+test("issue #563: the compact announcement, the conversation title (seal only when verified) and the thread's scrolling box", () => {
+  assert.match(renderToStaticMarkup(createElement(AnnouncementCard, { compact: true, body: "Trials", time: "Dec 15, 05:51 AM", dateTime: "d" })), /^<article class="ds-announcement ds-announcement--compact">/);
+  assert.match(renderToStaticMarkup(createElement(AnnouncementCard, { body: "Trials", time: "t", dateTime: "d" })), /^<article class="ds-announcement">/, "the staff card keeps its class");
+  assert.equal(renderToStaticMarkup(createElement(ConversationTitle, { name: "FUTXPERFORM Team", verified: true })).match(/ds-verified-seal/g)?.length, 1);
+  const group = renderToStaticMarkup(createElement(ConversationTitle, { name: "January intake", meta: "12 players" }));
+  assert.equal(group, '<header class="ds-conversation-title"><h1 class="ds-conversation-title__name"><span class="ds-conversation-title__text">January intake</span></h1><p class="ds-conversation-title__meta">12 players</p></header>');
+  assert.equal(renderToStaticMarkup(createElement(MessageBox, { label: "Messages in X", children: "x" })), '<div class="ds-message-box" role="region" aria-label="Messages in X" tabindex="0">x</div>');
+});
+
+test("issue #563: the staff variants do not change: the default and chat threads and composers keep their classes, the list keeps its icons", () => {
+  const list = renderToStaticMarkup(createElement(ConversationList, { items: playerRows }));
+  assert.match(list, /^<ul class="ds-inbox ds-conversations" aria-label="Conversations">/);
+  assert.match(list, /ds-conversations__icon/);
+  assert.doesNotMatch(list, /ds-verified-seal|ds-conversations--player/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(MessageThread, { variant: "chat", items: [{ id: "1", mine: true, sender: "A", body: "b", time: "t", dateTime: "d" }] })), /--player/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(MessageComposer, { variant: "chat", value: "", onChange: () => undefined, onSend: () => undefined })), /--player|ds-message-composer__row/);
+  assert.match(renderToStaticMarkup(createElement(MessageComposer, { value: "", onChange: () => undefined, onSend: () => undefined })), /^<form class="ds-message-composer">/);
 });
