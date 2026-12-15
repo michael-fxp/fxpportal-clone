@@ -22,7 +22,7 @@ import { LeadSession, PARENT_PAYER_KEYS, leadAnswers, leadFilled, leadSetup, nex
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
-import { PRIVACY_COPY, PRIVACY_PATH } from "@/lib/privacy";
+import { PRIVACY_COPY, PRIVACY_URL } from "@/lib/privacy";
 import { DEFAULT_OPEN, ONBOARDING_TITLE, allOpen, openForErrors, setAll } from "@/lib/onboarding-sections";
 import type { OpenSections, SectionKey } from "@/lib/onboarding-sections";
 
@@ -382,7 +382,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
               checked={answers.consent} aria-invalid={err("consent") ? true : undefined} onChange={event => update({ consent: event.target.checked })} />
             {err("consent") && <p className="field-error" role="alert">{err("consent")}</p>}
             {/* Issue #279: the tick's policy. */}
-            <p className="field-help onboarding-consent__link"><a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
+            <p className="field-help onboarding-consent__link"><a className="link" href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
           </div>
           <FormActions align="start" divided submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored}
             aside={<><DraftStatus>{draftStatus}</DraftStatus><Button type="button" variant="clear" size="small" disabled={busy} onClick={() => setConfirmClear(true)}>Clear form</Button></>} />

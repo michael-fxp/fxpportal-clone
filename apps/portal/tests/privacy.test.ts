@@ -3,9 +3,9 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EXPORT_RATE_LIMIT, PRIVACY_DRAFT_HEADING, PRIVACY_POLICY, PRIVACY_VERSION, anonymisedEmail, playerAnswers, privacyContact, receiptNames } from "../src/lib/privacy";
+import { EXPORT_RATE_LIMIT, PRIVACY_URL, PRIVACY_VERSION, anonymisedEmail, playerAnswers, receiptNames } from "../src/lib/privacy";
 import { RETENTION_RULES, retentionDue, retentionRule } from "../src/lib/retention";
-import { emailLayout, emailLogoUrl, emailPrivacyUrl, emailParagraph } from "../src/lib/email-layout";
+import { emailLayout, emailLogoUrl, emailParagraph, emailText } from "../src/lib/email-layout";
 import { breadcrumbsFor, buildNav } from "../src/lib/nav";
 import { anonymiseRoute, deletionRequestRoute, exportPlayerData, exportRoute, listDeletionRequests, personalPrefixes } from "../src/server/privacy";
 import { handleOnboarding } from "../src/server/onboarding";
@@ -81,12 +81,9 @@ async function seeded() {
 const getExport = (headers: Record<string, string> = { "sec-fetch-site": "same-origin" }) => new Request(`${ORIGIN}/api/player/privacy/export`, { headers: { host: "portal.test", ...headers } });
 const post = (path: string, origin = ORIGIN) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { host: "portal.test", origin } });
 
-test("the policy module: draft version and marked placeholder with neutral headings only; the contact falls back to SUPPORT_CONTACT's first email, else to be confirmed", () => {
+test("the policy module: the published policy on futxperform.com; player answers, receipts and the anonymised address", () => {
+  assert.equal(PRIVACY_URL, "https://futxperform.com/pages/privacy-policy");
   assert.equal(PRIVACY_VERSION, "draft");
-  assert.equal(PRIVACY_DRAFT_HEADING, "Draft — to be replaced with FXP's privacy policy");
-  assert.ok(PRIVACY_POLICY.length > 0 && PRIVACY_POLICY.every(section => section.body === "Text to be supplied by FUTXPERFORM."), "no invented legal wording");
-  assert.equal(privacyContact("Email help@futx.example or call +44 20"), "help@futx.example");
-  assert.equal(privacyContact(undefined), null);
   assert.deepEqual(playerAnswers(JSON.stringify({ firstName: "Ana", paymentNotes: "internal" })), { firstName: "Ana" }, "the closer's payment notes are not the player's data");
   assert.deepEqual(playerAnswers("not json"), {});
   assert.deepEqual(receiptNames(JSON.stringify([{ key: "submissions/x/a.pdf", name: "a.pdf" }, { key: "k" }])), ["a.pdf"]);
@@ -100,13 +97,12 @@ test("retention: every period but On hold is to confirm, and a to-confirm rule i
   assert.equal(retentionDue({ days: 180 }, "2026-11-01T00:00:00Z", NOW), false);
 });
 
-test("every email footer links the Privacy Policy on the portal's origin, the staff card too", () => {
+test("every email footer links the published Privacy Policy, the staff card and the plain-text part too", () => {
   const logoUrl = emailLogoUrl("https://portal.example/pay/abc");
-  assert.equal(emailPrivacyUrl(logoUrl), "https://portal.example/privacy");
   for (const html of [emailLayout({ preheader: "p", logoUrl, headline: "Hi", blocks: [emailParagraph("Hi")] }), emailLayout({ preheader: "p", logoUrl, headline: "Hi", blocks: [], staff: true })]) {
-    assert.match(html, /<a href="https:\/\/portal\.example\/privacy"[^>]*>Privacy Policy<\/a>/);
+    assert.match(html, /<a href="https:\/\/futxperform\.com\/pages\/privacy-policy"[^>]*>Privacy Policy<\/a>/);
   }
-  assert.equal(emailPrivacyUrl("not a url"), null);
+  assert.ok(emailText({ preheader: "p", logoUrl: "not a url", headline: "Hi", blocks: [] }).endsWith(`Privacy Policy: ${PRIVACY_URL}`));
 });
 
 test("the admin nav and breadcrumbs carry Privacy requests; other roles never see it", () => {
@@ -288,7 +284,7 @@ test("consent: the closer's tick and the payment link's tick each write a row wi
 
 test("the Settings card and the admin page: download and ask buttons, the policy link, Request sent once asked; the anonymise button only on an open request", () => {
   const card = renderToStaticMarkup(createElement(PrivacySettingsCard, { requestedAt: null }));
-  assert.match(card, /Download my data/); assert.match(card, /Ask to delete my account/); assert.match(card, /href="\/privacy"/);
+  assert.match(card, /Download my data/); assert.match(card, /Ask to delete my account/); assert.ok(card.includes(`href="${PRIVACY_URL}"`));
   const sentCard = renderToStaticMarkup(createElement(PrivacySettingsCard, { requestedAt: AT }));
   assert.match(sentCard, /Deletion request sent/); assert.doesNotMatch(sentCard, /Ask to delete my account/);
   const page = renderToStaticMarkup(createElement(PrivacyRequestsView, { onChanged: () => undefined, rows: [

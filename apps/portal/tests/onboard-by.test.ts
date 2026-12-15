@@ -8,7 +8,7 @@ import { PlayerOpportunitiesView } from "../src/components/player-opportunities"
 import { ReadinessHomeView } from "../src/components/readiness-home";
 import { ONBOARDING_HREF, ONBOARDING_LOCK_MESSAGE, ONBOARDING_OVERDUE, ONBOARDING_PAUSED_LINE, STAFF_ONBOARDING_LOCK_LINE, daysToOnboard, onboardCountdownText, onboardReminderKind, onboardingOverdue } from "../src/lib/onboard-by";
 import { overdueLockMessage } from "../src/lib/opportunities";
-import { PRIVACY_PATH } from "../src/lib/privacy";
+import { PRIVACY_URL } from "../src/lib/privacy";
 import type { Readiness } from "../src/lib/readiness";
 import type { Mail } from "../src/lib/approval-notice";
 import { adminPlayerRequests, fitContext, playerRequestRoute, requestLock, lockOf } from "../src/server/opportunity-requests";
@@ -132,7 +132,7 @@ test("reminders: 7 days, 2 days and on the day, an in-app notice and an email ea
       assert.equal((await s.jobs()).onboardReminders, 0, `${day}: the next run sends nothing`);
       assert.equal(s.sent.at(-1)?.subject, subject);
       assert.equal(s.sent.at(-1)?.to, "pay-funds-received@example.test");
-      assert.ok(s.sent.at(-1)?.html?.includes(`href="${ORIGIN}${PRIVACY_PATH}"`), `${day}: the shared footer with the Privacy Policy link (issue #279)`);
+      assert.ok(s.sent.at(-1)?.html?.includes(`href="${PRIVACY_URL}"`), `${day}: the shared footer with the Privacy Policy link (issue #279)`);
     }
     s.setClock(at("2026-11-26"));
     assert.equal((await s.jobs()).onboardReminders, 0, "the 2-day reminder went already");

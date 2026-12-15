@@ -1,4 +1,4 @@
-import { PRIVACY_PATH, PRIVACY_TITLE } from "./privacy";
+import { PRIVACY_TITLE, PRIVACY_URL } from "./privacy";
 
 /**
  * Issue #337 (PRD "Email redesign (Black Card)", PR A): the ONE look of every portal email, player, parent, payer, partner and staff. It replaces the light staff layout of plan 0069
@@ -99,14 +99,6 @@ export const emailSteps = (items: readonly string[]) => block(
   items.map((item, index) => `${String(index + 1).padStart(2, "0")}. ${item}`).join("\n"),
 );
 
-/**
- * Issue #279: the Privacy Policy link in every email footer. The portal origin is the logo's (every mail's logo URL is absolute on the portal, `emailLogoUrl`); without a usable
- * origin the link is left out.
- */
-export function emailPrivacyUrl(logoUrl: string): string | null {
-  try { const origin = new URL(logoUrl).origin; return origin && origin !== "null" ? new URL(PRIVACY_PATH, origin).href : null; } catch { return null; }
-}
-
 /** What an email says: the preheader, the small gold label (left out on the emails the design does not show), the headline and the blocks. `staff`: no sign-off, no support line. */
 export type EmailDoc = { preheader: string; logoUrl: string; label?: string; headline: string; blocks: readonly EmailBlock[]; staff?: boolean };
 
@@ -115,11 +107,10 @@ const rule = (width: number, colour: string, margin: string) =>
 
 /** The full HTML document of an email. */
 export function emailLayout(doc: EmailDoc): string {
-  const privacy = emailPrivacyUrl(doc.logoUrl);
   const footer = [
     ...(doc.staff ? [] : [`Questions about the portal? <a href="mailto:${EMAIL_SUPPORT_ADDRESS}" style="color:${color.brand};text-decoration:underline">${EMAIL_SUPPORT_ADDRESS}</a><br>`]),
     escapeHtml(EMAIL_COMPANY_LINE),
-    ...(privacy ? [` &nbsp;&middot;&nbsp; <a href="${escapeHtml(privacy)}" target="_blank" style="color:${color.footer};text-decoration:underline">${PRIVACY_TITLE}</a>`] : []),
+    ` &nbsp;&middot;&nbsp; <a href="${PRIVACY_URL}" target="_blank" style="color:${color.footer};text-decoration:underline">${PRIVACY_TITLE}</a>`,
   ].join("");
   return `<!doctype html><html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta charset="utf-8">`
     + `<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="x-apple-disable-message-reformatting">`
@@ -147,10 +138,9 @@ export function emailLayout(doc: EmailDoc): string {
 
 /** The plain-text part, from the same blocks: the headline, each block's line, the sign-off and the footer (support address, company line, Privacy Policy link). */
 export function emailText(doc: EmailDoc): string {
-  const privacy = emailPrivacyUrl(doc.logoUrl);
   return [
     doc.headline, ...doc.blocks.map(item => item.text), ...(doc.staff ? [] : [EMAIL_SIGN_OFF, EMAIL_SUPPORT_LINE]),
-    [EMAIL_COMPANY_LINE, ...(privacy ? [`${PRIVACY_TITLE}: ${privacy}`] : [])].join("\n"),
+    `${EMAIL_COMPANY_LINE}\n${PRIVACY_TITLE}: ${PRIVACY_URL}`,
   ].join("\n\n");
 }
 
