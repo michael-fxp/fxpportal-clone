@@ -196,8 +196,8 @@ test("PublicLayout playerTheme: dark only, no theme switch, the player palette o
   const plain = renderToStaticMarkup(h(PublicLayout, { brandLabel: "Player card", themeToggle: false }, h("p", null, "Body")));
   assert.match(plain, /(^|\/>)<div class="public-screen"><div class="public-frame">/);
   assert.match(bare(theme), /\.public-screen\.ds-player-theme\{background:var\(--canvas\);color:var\(--ink\)\}/);
-  // Issue #310: /privacy and /terms opt in too (they moved out of the default list on purpose). Issue #384: the public player card too.
-  for (const path of ["../../../portal/src/app/card/[id]/page.tsx", "../../../portal/src/app/(payment)/player/agreement/page.tsx", "../../../portal/src/app/(auth)/pay/[token]/page.tsx", "../../../portal/src/app/(auth)/privacy/page.tsx", "../../../portal/src/app/(auth)/terms/page.tsx"]) {
+  // Issue #310: /terms opts in too (moved out of the default list on purpose; /privacy now redirects to futxperform.com). Issue #384: the public player card too.
+  for (const path of ["../../../portal/src/app/card/[id]/page.tsx", "../../../portal/src/app/(payment)/player/agreement/page.tsx", "../../../portal/src/app/(auth)/pay/[token]/page.tsx", "../../../portal/src/app/(auth)/terms/page.tsx"]) {
     const page = readFileSync(new URL(path, import.meta.url), "utf8");
     const layouts = [...page.matchAll(/<PublicLayout [^>]*>/g)].map(match => match[0]);
     assert.ok(layouts.length > 0 && layouts.every(tag => / playerTheme>$/.test(tag)), `${path} opts in`);
