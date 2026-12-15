@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITIONS, POSITION_FAMILIES, POSITION_PICKER_OPTIONS, normalizePassport, normalizePassports, normalizePosition, normalizePositions,
-  POSITION_RULE_REASONS, blockedPair, fitPositions, passportName, passportRegionOf, passportsText, positionChoices, positionFamily, positionProblem, positionSlots, strictPassports, strictPositions,
+  POSITION_RULE_REASONS, blockedPair, fitPositions, passportName, passportRegionOf, passportsText, positionChoices, positionFamily, positionProblem, positionSlots, prefillPositions, strictPassports, strictPositions,
 } from "../src/lib/field-lists";
 import { POSITIONS as PLAYER_POSITIONS } from "../src/lib/players";
 import { countryCode, positionCode } from "../src/lib/player-detail";
@@ -265,4 +265,15 @@ test("the CV form's Send to team: the position and passports must come from the 
   for (const [a, b, reason] of BLOCKED) assert.equal(cvSubmitErrors(answers({ position: `${a}, ${b}` })).position, `${a} and ${b} cannot go together. ${reason}`, `${a} + ${b}`);
   for (const [a, b] of ALLOWED) assert.equal(cvSubmitErrors(answers({ position: `${a}, ${b}` })).position, undefined, `${a} + ${b}`);
   assert.equal(cvSubmitErrors(answers({}, "Filipino-American dual"))["personal.passport"], "Pick up to 5 passport countries from the list.");
+});
+
+test("prefillPositions (owner decision 15 Dec 2026): a GHL answer that names no side fills both sides; typed answers stay strict", () => {
+  // The GHL "Position/s" answers as the location has them (sample of 15 Dec 2026).
+  assert.deepEqual(prefillPositions("winger"), { codes: ["LW", "RW"], unknown: [] });
+  assert.deepEqual(prefillPositions("full back"), { codes: ["LB", "RB"], unknown: [] });
+  assert.deepEqual(prefillPositions(["Full-back", "Wing back"]), { codes: ["LB", "RB", "LWB", "RWB"], unknown: [] });
+  assert.deepEqual(prefillPositions(["ST (9)", "winger", "striker"]), { codes: ["ST", "LW", "RW"], unknown: [] });
+  assert.deepEqual(prefillPositions("πλήρης μπακ"), { codes: [], unknown: ["πλήρης μπακ"] });
+  assert.deepEqual(normalizePositions("winger"), { codes: [], unknown: ["winger"] }, "a typed answer is not guessed");
+  assert.deepEqual(fitPositions(prefillPositions("winger, defensive midfielder").codes), ["LW", "RW", "CDM"], "slots fit; the CDM and winger rule shows on the form");
 });
