@@ -10,7 +10,7 @@
 .ds-message[data-side=mine] .ds-message__body{border-color:var(--fxp-gold,#c9a050);background:color-mix(in srgb,var(--fxp-gold,#c9a050) 14%,transparent)}
 
 .ds-message-composer{display:grid;gap:var(--space-2)}
-.ds-message-composer:not(.ds-message-composer--chat) textarea{min-height:88px;resize:vertical}
+.ds-message-composer:not(.ds-message-composer--chat,.ds-message-composer--player) textarea{min-height:88px;resize:vertical}
 .ds-message-composer__error{margin:0;font-size:14px;color:var(--danger,#d92d20)}
 .ds-message-composer__actions{display:flex;justify-content:flex-end}
 @media (max-width:640px){.ds-message-composer__actions>button{flex:1;justify-content:center;min-height:48px}}
@@ -197,3 +197,65 @@
 
 .ds-action-menu button:has(>.ds-action-menu__icon){display:flex;align-items:center;gap:var(--space-2)}
 .ds-action-menu__icon{flex:none}
+
+/* Portal issue 563: the player's Messages redesign (dark and gold). Opt in through the `player` variants and classes only, so the staff screens keep their look.
+   Theme tokens from player-shell.css / player-theme.css; no hex colours. */
+.ds-verified-seal{display:inline-flex;flex:none;align-items:center;color:var(--fxp-gold)}
+.ds-messages-page--player{gap:var(--space-4)}
+.ds-messages-page--player .ds-messages-page__title{font-size:22px;letter-spacing:-.01em}
+.ds-messages-page__eyebrow,:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-messages-page h2.ds-messages-page__eyebrow{margin:0;font-family:"Geist Mono",var(--font-mono,monospace);font-size:11px;font-weight:500;letter-spacing:.18em;text-transform:uppercase;color:var(--gold-text)}
+.ds-messages-page--player .ds-messages-page__announcements{gap:var(--space-2)}
+.ds-announcement--compact{gap:var(--space-1);padding:var(--space-3)}
+.ds-announcement--compact .ds-announcement__label{font-size:11px}
+.ds-announcement--compact .ds-announcement__time{font-family:"Geist Mono",var(--font-mono,monospace);font-variant-numeric:tabular-nums;font-size:11px}
+.ds-announcement--compact .ds-announcement__body{font-size:14px;line-height:1.4}
+
+/* The list: hairlines above, below and between the rows; no icon, no card per row. */
+.ds-conversations--player{border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.ds-conversations--player>li{border-bottom:0}
+.ds-conversations--player>li+li{border-top:1px solid var(--line)}
+.ds-conversations--player .ds-inbox__link{gap:2px;min-height:64px;padding:var(--space-3) var(--space-1);align-content:center}
+.ds-conversations--player .ds-inbox__top{gap:6px;min-width:0}
+.ds-conversations--player .ds-inbox__name{font-size:15px;font-weight:600;color:var(--ink)}
+.ds-conversations--player .ds-inbox__dot{width:7px;height:7px;background:var(--fxp-gold)}
+.ds-conversations--player .ds-inbox__time{padding-left:var(--space-2);font-family:"Geist Mono",var(--font-mono,monospace);font-variant-numeric:tabular-nums;font-size:11px;color:var(--muted);white-space:nowrap}
+.ds-conversations--player .ds-inbox__preview{min-width:0;font-size:13px;color:var(--muted)}
+.ds-conversations--player>li[data-unread] .ds-inbox__preview{color:var(--text-secondary)}
+.ds-conversations--player .ds-inbox__link:hover{background:var(--gold-wash)}
+
+/* An open conversation: the title, the thread's own scrolling box, the composer. */
+.ds-conversation-title{display:grid;gap:var(--space-1);min-width:0}
+.ds-conversation-title__name,:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-conversation-title h1.ds-conversation-title__name{display:flex;align-items:center;gap:var(--space-2);min-width:0;margin:0;font-size:20px;font-weight:800;line-height:1.15;letter-spacing:.02em;text-transform:uppercase;color:var(--ink)}
+.ds-conversation-title__text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ds-conversation-title__meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1);margin:0;font-size:13px;line-height:1.35;color:var(--muted)}
+.ds-message-box{height:clamp(240px,calc(100dvh - var(--ds-message-box-offset,360px)),640px);min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:var(--space-4) var(--space-3);border:1px solid var(--line);border-radius:var(--inner-radius,6px);background:var(--canvas);box-sizing:border-box}
+/* A group page has the member line under the title and the rule line under the composer: a shorter box, so the page still fits the screen. */
+.ds-messages-page--group{--ds-message-box-offset:450px}
+:is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-messages-page--player .ds-messages-page__hint{margin:0;font-size:12px;line-height:1.4;color:var(--muted)}
+.ds-message-box:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ds-message-thread__empty--player{border:0;padding:var(--space-6) var(--space-3)}
+
+/* Bubbles: the sender and the time above, the other side's left on a dark surface, mine right on a raised surface with a gold border. */
+.ds-message-thread--player{gap:var(--space-4)}
+.ds-message--player{max-width:min(85%,480px);gap:var(--space-1);justify-items:start}
+.ds-message--player[data-side=mine]{justify-items:end;text-align:left}
+.ds-message--player .ds-message__meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-2);padding:0 var(--space-1);font-size:12px;color:var(--muted)}
+.ds-message--player .ds-message__sender{font-weight:600;color:var(--text-secondary)}
+.ds-message--player time{font-family:"Geist Mono",var(--font-mono,monospace);font-variant-numeric:tabular-nums;font-size:11px}
+.ds-message--player .ds-message__bubble{padding:var(--space-2) var(--space-3);border:1px solid var(--line);border-radius:var(--inner-radius,6px);background:var(--surface);color:var(--ink);font-size:14px}
+.ds-message--player[data-side=mine] .ds-message__bubble{border-color:var(--fxp-gold);background:var(--raised)}
+.ds-message--player .ds-message__bubble--deleted,.ds-message--player[data-side=mine] .ds-message__bubble--deleted{border:1px dashed var(--line);background:none;color:var(--muted);font-style:italic}
+.ds-message__foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);margin:0;padding:0 var(--space-1);font-size:12px;color:var(--muted)}
+.ds-message-thread--player .ds-date-divider__label{font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+
+/* The composer: the textarea and a flush square gold send button in one row, the counter under it on the right. */
+.ds-message-composer--player{gap:var(--space-1)}
+.ds-message-composer__row{display:grid;grid-template-columns:minmax(0,1fr) 56px;border:1px solid var(--line);border-radius:var(--inner-radius,6px);background:var(--surface);overflow:hidden}
+.ds-message-composer__row:focus-within{border-color:var(--focus)}
+.ds-message-composer__row[data-invalid]{border-color:var(--error)}
+.ds-message-composer--player .ds-message-composer__input{min-width:0;min-height:56px;max-height:160px;margin:0;padding:var(--space-2) var(--space-3);border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:15px;line-height:1.4;resize:none;box-sizing:border-box}
+.ds-message-composer--player .ds-message-composer__send{display:inline-flex;align-items:center;justify-content:center;width:56px;height:100%;min-height:56px;padding:0;border:0;border-radius:0;background:var(--action);color:var(--btn-primary-ink,var(--canvas));cursor:pointer}
+.ds-message-composer--player .ds-message-composer__send:hover:not(:disabled){background:var(--pressed)}
+.ds-message-composer--player .ds-message-composer__send:focus-visible{outline:2px solid var(--focus);outline-offset:-4px}
+.ds-message-composer--player .ds-message-composer__send:disabled{background:var(--surface-subtle);color:var(--muted);opacity:1;cursor:not-allowed}
+.ds-message-composer--player .ds-message-composer__foot{padding:0}

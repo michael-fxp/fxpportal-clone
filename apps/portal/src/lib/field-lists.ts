@@ -79,6 +79,27 @@ export function normalizePositions(value: unknown): { codes: PositionCode[]; unk
   return { codes, unknown };
 }
 
+/**
+ * A GHL answer that names a role but not a side, mapped to both sides (owner decision, 15 Dec 2026). Only the onboarding prefill from GHL reads it (`prefillPositions`):
+ * the closer removes the side the player does not play. Typed answers stay strict (`normalizePositions`).
+ */
+const BOTH_SIDES: ReadonlyMap<string, readonly PositionCode[]> = new Map([
+  ["winger", ["LW", "RW"]], ["wingers", ["LW", "RW"]], ["wide forward", ["LW", "RW"]],
+  ["full back", ["LB", "RB"]], ["fullback", ["LB", "RB"]], ["wing back", ["LWB", "RWB"]], ["wingback", ["LWB", "RWB"]],
+].map(([word, codes]) => [fold(word as string), codes as readonly PositionCode[]]));
+
+/** `normalizePositions` for a GHL answer: "Winger" fills LW and RW, "Full back" LB and RB; anything else as `normalizePositions`. */
+export function prefillPositions(value: unknown): { codes: PositionCode[]; unknown: string[] } {
+  const codes: PositionCode[] = [], unknown: string[] = [];
+  for (const part of positionParts(value)) {
+    const found = normalizePosition(part), text = fold(part.replace(/-/g, " "));
+    const parts = found ? [found] : BOTH_SIDES.get(text) ?? BOTH_SIDES.get(text.replace(/ /g, "")) ?? [];
+    if (!parts.length) { if (!unknown.includes(part)) unknown.push(part); continue; }
+    for (const code of parts) if (!codes.includes(code)) codes.push(code);
+  }
+  return { codes, unknown };
+}
+
 /* ---------- Position rules (issue #360, R2 §2.3 and §6.3) ---------- */
 
 /**
