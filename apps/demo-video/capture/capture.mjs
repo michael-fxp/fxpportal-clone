@@ -2,13 +2,14 @@
  * Phase A: capture the whole player onboarding flow on STAGING, from the closer's setup through Profile live, the live portal and an opportunity request, to What's next
  * (see ../README.md, Phase A).
  *
- * One headless Helium profile per role (closer, admin, editor: desktop 1480x832 @1x; player: iPhone 11, 414x896 @2x), each in a throwaway --user-data-dir under WORK_DIR.
+ * One headless Chromium-family profile per role (BROWSER: Helium on macOS by default; on Linux, for example /usr/bin/google-chrome) (closer, admin, editor: desktop 1480x832 @1x; player: iPhone 11, 414x896 @2x), each in a throwaway --user-data-dir under WORK_DIR.
  * Each contiguous device segment is encoded to assets/seg-<n>.mp4 at once (raw JPEG frames deleted), and capture/marks.json is written at the end.
  *
- * Off camera: staff sign-in (auth API), the player's lead lookup for its WhatsApp number (read only), the GHL sync switch (Settings, as the admin), the
- * Airwallex demo deposit (simulation endpoint only), the letter PDF download and the email frames (the portal's own templates, built by a temporary script).
- * On screen: every page shows as the portal renders it, with no masks, blurs or redactions (owner decision, issue #460): staging emails, bank details,
- * Airwallex and GHL IDs are readable. Only the Next.js dev overlay is hidden. The address bar is not recorded (the build draws its own from the captured URL).
+ * No GHL and no Airwallex (owner decision, demo-video 0.8.0): the closer types the player in by hand (no lead pick), the capture stops unless Settings > GHL sync is off, and the admin
+ * records the bank transfer and ticks Funds received by hand on /approvals/<id>.
+ * Off camera: staff sign-in (auth API), the letter PDF download and the email frames (the portal's own templates, built by a temporary script).
+ * On screen: every page shows as the portal renders it, with no masks, blurs or redactions (owner decision, issue #460): staging emails and bank details are readable.
+ * Only the Next.js dev overlay is hidden. The address bar is not recorded (the build draws its own from the captured URL).
  *
  * Phases (each a checkpoint): closer, letter, password, unpaid, payment, proof, ready, cv, footage, footage2, videos, funds, youre, review, editdone, playerreview, live, portal, request, next.
  * Off camera before the live portal: the admin creates one open opportunity that fits the player (API, made-up details, no club name, no salary). It is closed and
@@ -30,14 +31,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(H
 const B = process.env.PORTAL_URL ?? "https://portal-staging.futxperform1.workers.dev", HOST = new URL(B).host;
 const WORK = process.env.WORK_DIR ?? "/tmp/demo", MAIL_DIR = path.join(WORK, "mail"), FRAMES = path.join(WORK, "frames"), SAMPLES_DIR = path.join(WORK, "samples"), SHOTS = path.join(WORK, "shots");
 const PORTAL = process.env.PORTAL_DIR ?? path.resolve(ROOT, "../portal");
-const HELIUM = process.env.BROWSER ?? "/Applications/Helium.app/Contents/MacOS/Helium";
+const HELIUM = process.env.BROWSER ?? (process.platform === "darwin" ? "/Applications/Helium.app/Contents/MacOS/Helium" : "/usr/bin/google-chrome");
 const MAIL_PORT = Number(process.env.MAIL_PORT ?? 8765), MAILB = `http://127.0.0.1:${MAIL_PORT}`;
 const need = k => { const v = process.env[k]; if (!v) throw new Error(`${k} is required`); return v; };
 const EMAILS = { closer: need("CLOSER_EMAIL"), admin: need("ADMIN_EMAIL"), editor: need("EDITOR_EMAIL") }, PLAYER_EMAIL = need("PLAYER_EMAIL");
-// Secrets are read in this process only and never printed: the staff password and the Airwallex demo keys (STAFF_ENV, KEY=value lines).
+// The staff password is read in this process only and never printed (STAFF_ENV, KEY=value lines).
 const SECRETS = Object.fromEntries(fs.readFileSync(need("STAFF_ENV").replace(/^~/, os.homedir()), "utf8").split("\n").map(l => l.replace(/^export\s+/, "").match(/^([A-Z0-9_]+)=(.*)$/)).filter(Boolean).map(([, k, v]) => [k, v.trim().replace(/^(['"])(.*)\1$/, "$2")]));
 const STAFF_PASS = SECRETS.DEMO_STAFF_PASSWORD;
-const GHL_SYNC = process.env.GHL_SYNC !== "off";
 const DESKTOP = { w: 1480, h: 832, dpr: 1 }, PHONE = { w: 414, h: 896, dpr: 2 };
 for (const d of [WORK, MAIL_DIR, SHOTS]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 
@@ -46,7 +46,9 @@ const PHASES = ["closer", "letter", "password", "unpaid", "payment", "proof", "r
 const STATE_FILE = path.join(WORK, "state.json"), PARTIAL = path.join(WORK, "marks-partial.json");
 const RESUME = !!process.env.RESUME, FROM = RESUME ? PHASES.indexOf(process.env.FROM ?? "closer") : 0;
 if (FROM < 0) throw new Error(`FROM must be one of ${PHASES.join(", ")}`);
-const state = RESUME ? JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) : { id: "", reference: "", contactId: "", first: "", last: "", checkpoints: {}, verified: {}, blocked: {}, ghl: [] };
+// The player is typed in by hand (no GHL lead): a made-up name, Philippines, and a made-up WhatsApp number.
+const PLAYER = { first: process.env.PLAYER_FIRST ?? "Mateo", last: process.env.PLAYER_LAST ?? "Varga", country: "Philippines", countryCode: "PH", nationality: "Filipino", whatsapp: "917 555 0142" };
+const state = RESUME ? JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) : { id: "", reference: "", contactId: "", first: PLAYER.first, last: PLAYER.last, checkpoints: {}, verified: {}, blocked: {} };
 const save = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
 const passFile = path.join(WORK, "player-pass");
 if (!fs.existsSync(passFile)) fs.writeFileSync(passFile, `Fxp-${crypto.randomBytes(9).toString("base64url")}-26!`, { mode: 0o600 });
@@ -138,7 +140,7 @@ async function ctxFor(name, phone = false) {
     ...(phone ? { isMobile: true, hasTouch: true, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1" } : {}),
   });
 }
-const ctx = { closer: await ctxFor("closer"), admin: await ctxFor("admin"), editor: await ctxFor("editor"), player: await ctxFor("player", true), settings: await ctxFor("settings") };
+const ctx = { closer: await ctxFor("closer"), admin: await ctxFor("admin"), editor: await ctxFor("editor"), player: await ctxFor("player", true) };
 const isPhone = page => page.context() === ctx.player;
 async function prep(page) {
   page.setDefaultTimeout(30000);
@@ -359,66 +361,11 @@ async function showMail(key, attach, chromeInfo) {
   await showPage(`${key}.html`, m.subject, 420, chromeInfo);
 }
 
-// ---------- GHL sync switch (off camera: Settings > GHL sync, as the admin) ----------
-const settingsPage = pages.settings;
-async function ghlSyncRead() {
-  const r = await ctx.settings.request.get(`${B}/api/settings/ghl-sync`, { headers: { origin: B, "sec-fetch-site": "same-origin" } });
+// ---------- No GHL: the capture runs only while Settings > GHL sync is off (read as the admin, off camera). Staging's GHL is read-only, so nothing reaches GHL. ----------
+async function ghlSyncOff() {
+  const r = await ctx.admin.request.get(`${B}/api/settings/ghl-sync`, { headers: { origin: B, "sec-fetch-site": "same-origin" } });
   if (!r.ok()) throw new Error(`ghl-sync read ${r.status()}`);
-  return (await r.json()).sync;
-}
-async function ghlSyncSet(on) {
-  const before = await ghlSyncRead();
-  if (before.on === on) return before;
-  // The same admin endpoint the Settings switch calls (PUT { enabled }); the server sets the expiry. Off camera, as the admin.
-  const r = await ctx.settings.request.put(`${B}/api/settings/ghl-sync`, { headers: { origin: B, "content-type": "application/json", "sec-fetch-site": "same-origin" }, data: { enabled: on } });
-  if (!r.ok()) throw new Error(`ghl-sync ${on ? "on" : "off"} answered ${r.status()}`);
-  for (let i = 0; i < 20; i++) { const s = await ghlSyncRead(); if (s.on === on) return s; await sleep(500); }
-  throw new Error(`GHL sync did not turn ${on ? "on" : "off"}`);
-}
-async function ensureSync(stepName) {
-  if (!GHL_SYNC) return;
-  let s = await ghlSyncRead();
-  if (s.on && Date.parse(s.until) - Date.now() < 10 * 60_000) { await ghlSyncSet(false); s = await ghlSyncSet(true); console.error(`GHL sync renewed before ${stepName} until ${s.until}`); }
-  else if (!s.on) { s = await ghlSyncSet(true); console.error(`GHL sync on before ${stepName} until ${s.until}`); }
-  state.ghl.push({ step: stepName, at: new Date().toISOString(), syncUntil: s.until }); save();
-}
-async function tagShown(page) { await page.goto(`${B}/settings`); await page.waitForLoadState("load"); await sleep(2500); return await page.locator(".ghl-sync-tag").count() > 0; }
-
-// ---------- GHL write audit: `wrangler tail --env staging --format json` writes TAIL_FILE (private); every write sent must name the player's contact or none ----------
-const TAIL_FILE = process.env.TAIL_FILE ?? path.join(WORK, "tail.jsonl");
-function ghlWrites() {
-  if (!fs.existsSync(TAIL_FILE)) return [];
-  const text = fs.readFileSync(TAIL_FILE, "utf8"), out = [];
-  for (const m of text.matchAll(/\{\\?"event\\?":\\?"(ghl_write_sent_staging|ghl_request_failed|ghl_write_skipped)\\?"[^}]*\}/g)) {
-    try { out.push(JSON.parse(m[0].replace(/\\"/g, '"'))); } catch { out.push({ event: m[1], raw: true }); }
-  }
-  return out;
-}
-let audited = state.ghl.filter(g => g.event).length; // a resume does not count the earlier writes again
-function ghlAudit(phase) {
-  const all = ghlWrites(), fresh = all.slice(audited); audited = all.length;
-  for (const w of fresh) {
-    const segs = (w.path ?? "").split("/"), ids = segs.filter((x, i) => segs[i - 1] === "contacts" && /^[A-Za-z0-9]{15,}$/.test(x));
-    const target = !ids.length ? "no contact id in path" : ids.every(x => x === state.contactId) ? "player" : "OTHER";
-    const safePath = (w.path ?? "").split("/").map(x => x === state.contactId ? "<player>" : /^[A-Za-z0-9]{15,}$/.test(x) ? "<id>" : x).join("/");
-    state.ghl.push({ phase, event: w.event, method: w.method ?? null, path: safePath, status: w.status ?? null, code: w.code ?? null, target, at: new Date().toISOString() });
-    if (target === "OTHER" && w.event === "ghl_write_sent_staging") { save(); throw new Error(`a GHL write named another contact (${w.method} ${safePath}): stopped`); }
-  }
-  save();
-  return fresh.length;
-}
-
-// ---------- Airwallex demo: simulation endpoint only ----------
-async function simulateDeposit({ amount, reference, payer }) {
-  const base = (SECRETS.AIRWALLEX_DEMO_BASE_URL || "").replace(/\/$/, "");
-  if (!/^https:\/\/api-demo\.airwallex\.com$/.test(base)) throw new Error("AIRWALLEX_DEMO_BASE_URL is not the Airwallex demo API");
-  const login = await fetch(`${base}/api/v1/authentication/login`, { method: "POST", headers: { "content-type": "application/json", "x-client-id": SECRETS.AIRWALLEX_DEMO_CLIENT_ID, "x-api-key": SECRETS.AIRWALLEX_DEMO_API_KEY } });
-  if (!login.ok) return { status: login.status, error: "login failed" };
-  const { token } = await login.json();
-  const res = await fetch(`${base}/api/v1/simulation/deposit/create`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-    body: JSON.stringify({ global_account_id: SECRETS.AIRWALLEX_DEMO_EUR_GLOBAL_ACCOUNT_ID, amount, reference, statement_ref: reference, payer_name: payer }) });
-  const text = await res.text(); let body = {}; try { body = JSON.parse(text); } catch {}
-  return { status: res.status, state: body.status ?? null, error: res.ok ? null : String(body.message ?? text).slice(0, 160).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, "<id>") };
+  if ((await r.json()).sync?.on) throw new Error("GHL sync is on in Settings: turn it off before the capture (no GHL writes)");
 }
 
 // ---------- The staff-created opportunity (decision 5): off camera, as the admin, made-up details, no club name (no division), no salary ----------
@@ -462,7 +409,7 @@ function writeMarks(partial = true) {
 async function run(name, fn) {
   if (PHASES.indexOf(name) < FROM || process.env.CLEANUP) return;
   await flushSegment(); active = null; checkpoint(name);
-  try { await fn(); await sleep(4000); ghlAudit(name); state.verified[name] = true; delete state.blocked[name]; save(); await flushSegment(); active = null; writeMarks(); }
+  try { await fn(); await sleep(4000); state.verified[name] = true; delete state.blocked[name]; save(); await flushSegment(); active = null; writeMarks(); }
   catch (e) {
     const why = e.message.split("\n")[0].slice(0, 200);
     fails.push(`${name}: ${why}`); state.blocked[name] = why; save();
@@ -475,53 +422,39 @@ const portal = (pathname, title) => ({ url: `${HOST}${pathname}`, title });
 const NAME = () => `${state.first} ${state.last}`.trim();
 
 try {
-  await signIn(ctx.settings, EMAILS.admin, STAFF_PASS);
   await signIn(ctx.admin, EMAILS.admin, STAFF_PASS);
+  await ghlSyncOff();
   await signIn(ctx.closer, EMAILS.closer, STAFF_PASS);
   await signIn(ctx.editor, EMAILS.editor, STAFF_PASS);
   if (RESUME && FROM >= PHASES.indexOf("password")) await signIn(ctx.player, PLAYER_EMAIL, PLAYER_PASS).catch(() => {});
 
-  // 1. Closer setup: lead lookup by WhatsApp number (GHL), the prefill, date of birth, the position rules, the letter fields, then Save (GHL write).
+  // 1. Closer setup: no GHL lead (owner decision): the closer types the player in by hand, then the date of birth, the position rules, the letter fields, and Save.
   await run("closer", async () => {
     const p = closer;
-    // Off camera, read only: the lead's WhatsApp number (the staging search copy is a partial GHL load; the number search asks GHL directly).
-    const h = { origin: B, accept: "application/json", "sec-fetch-site": "same-origin" };
-    const match = (await (await ctx.closer.request.get(`${B}/api/onboarding/contacts?email=${encodeURIComponent(PLAYER_EMAIL)}`, { headers: h })).json()).matches?.find(m => m.email?.toLowerCase() === PLAYER_EMAIL.toLowerCase());
-    if (!match) throw new Error("the player's lead is not in GHL");
-    const lead = (await (await ctx.closer.request.get(`${B}/api/onboarding/contacts/lead?id=${encodeURIComponent(match.id)}`, { headers: h })).json()).lead;
-    state.contactId = match.id; state.first = lead.firstName; state.last = lead.lastName; save();
     await go(p, "/onboarding");
     const expand = p.getByRole("button", { name: "Expand all sections" });
     if (await expand.count()) { await expand.click(); await sleep(800); }
     await p.evaluate(() => scrollTo(0, 0));
     await focus(p, portal("/onboarding", "Onboard player · FUTXPERFORM"));
-    step(1, "Closer", "Register the player on the call: lead from GHL, date of birth, positions, Pay in full, the letter fields");
+    step(1, "Closer", "Register the player on the call: typed in by hand, date of birth, positions, Pay in full, the letter fields");
     await hover(p, p.locator("h1").first(), "Onboard player", 1100);
     await hoverIf(p, p.getByText(/Onboarding\s*Details being entered/).first(), "Journey tracker", 700);
-    // The staging search engine holds a partial GHL load and GHL's phone search misses this lead, so the name/email suggest answer comes from the portal's own read-only
-    // GHL email lookup (the same matches the email field would find). Picking it then loads the lead for real (contacts/lead).
-    const suggest = u => u.pathname === "/api/onboarding/contacts/suggest";
-    await p.route(suggest, async route => {
-      const r = await ctx.closer.request.get(`${B}/api/onboarding/contacts?email=${encodeURIComponent(PLAYER_EMAIL)}`, { headers: h });
-      await route.fulfill({ status: 200, contentType: "application/json", headers: { "cache-control": "no-store" }, body: JSON.stringify({ matches: (await r.json()).matches ?? [] }) });
-    });
-    await type(p, p.locator("input[name=leadSearch]"), PLAYER_EMAIL, "Find the lead");
-    const opt = p.getByRole("option").filter({ hasText: lead.lastName }).first();
-    await wait("lead search", () => opt.waitFor({ timeout: 20000 }));
-    await pause(500);
-    await click(p, opt, "Lead prefill");
-    await p.unroute(suggest).catch(() => {});
-    await wait("prefill", () => p.waitForFunction(e => document.querySelector("input[name=playerEmail]")?.value?.toLowerCase() === e, PLAYER_EMAIL.toLowerCase(), { timeout: 30000 }));
-    await hover(p, p.getByText(/^Filled from /).first(), "Filled from GHL", 1300);
-    // Issue #455: each filled field carries a "from application" source label; the WhatsApp number comes first from the WhatsApp Number field.
-    await hoverIf(p, p.locator("input[name=whatsapp_national]"), "Prefilled WhatsApp", 1100);
-    await hoverIf(p, p.getByText("from application", { exact: true }).first(), "Source label", 1300);
-    await hover(p, p.locator("input[name=firstName]"), "Prefilled name", 700);
+    await type(p, p.locator("input[name=firstName]"), PLAYER.first, "First name");
+    await type(p, p.locator("input[name=lastName]"), PLAYER.last, "Last name");
+    await type(p, p.locator("input[name=playerEmail]"), PLAYER_EMAIL, "Player email");
     tempo = 0.5;
-    await hoverIf(p, p.locator("button#passports"), "Prefilled passport", 600);
+    await click(p, p.locator("button.phone-country").first(), "WhatsApp country"); await pause(300);
+    await p.keyboard.type(PLAYER.country, { delay: 30 }); await pause(300);
+    await click(p, p.locator(`button.phone-country-option[aria-label^="${PLAYER.country} "]`).first(), PLAYER.country);
+    tempo = 1;
+    await type(p, p.locator("input[name=whatsapp_national]"), PLAYER.whatsapp, "WhatsApp");
+    tempo = 0.5;
+    await choose(p, "country", PLAYER.country, "Country", true);
     await pickDate(p, p.locator('button:has(.ds-date-picker__value)').first(), "2004-05-14", "Date of birth");
     await hover(p, p.getByText("Under 18: a parent pays.").first(), "Date of birth required", 700);
-    if (!(await p.locator("input[name=nationality]").inputValue()).trim()) await type(p, p.locator("input[name=nationality]"), "Filipino", "Nationality");
+    await type(p, p.locator("input[name=nationality]"), PLAYER.nationality, "Nationality");
+    await pickValues(p, "button#passports", [PLAYER.countryCode], "Passports", PLAYER.country);
+    await p.keyboard.press("Escape"); await pause(300);
     tempo = 1;
     await pickValues(p, "button#positions", ["ST"], "Positions");
     const blocked = p.locator('label.fxp-selection__option.is-blocked:has(input[value="RB"])').first();
@@ -570,7 +503,6 @@ try {
     tempo = 1;
     if (process.env.REHEARSE === "save") {
       // Rehearsal of the save with every write from the closer page aborted: shows what the form refuses, and nothing reaches staging.
-      if (GHL_SYNC) { await offCamera(() => ensureSync("rehearsal")); await focus(p, portal("/onboarding", "Onboard player · FUTXPERFORM")); }
       await p.route(() => true, route => { const q = route.request(); if (q.method() === "GET") return route.continue(); console.error("REHEARSE aborted:", q.method(), q.url().replace(B, ""), (q.postData() || "").length, "bytes"); return route.abort(); });
       await click(p, p.getByRole("button", { name: "Save registration" }), "Save registration (rehearsal)"); await sleep(5000);
       const notes = await p.evaluate(() => [...document.querySelectorAll('[role=alert], [aria-invalid=true], .ds-field__error, .fxp-field__error, [class*=error]')].map(e => `${e.tagName}#${e.id || e.getAttribute("name") || ""}: ${(e.textContent || "").trim().slice(0, 160)}`).filter(Boolean));
@@ -578,8 +510,6 @@ try {
       console.error("REHEARSE save notes:", JSON.stringify(notes, null, 1));
     }
     if (process.env.REHEARSE) throw new Error("rehearsal: stopped before the save");
-    await offCamera(() => ensureSync("closer save"));
-    await focus(p, portal("/onboarding", "Onboard player · FUTXPERFORM"));
     await click(p, p.getByRole("button", { name: "Save registration" }), "Save registration");
     await wait("save", async () => {
       await p.waitForURL(u => /^\/closers\/.+/.test(u.pathname), { timeout: 120000 }).catch(async e => {
@@ -589,12 +519,13 @@ try {
       await settle(p, 1200);
       state.id = decodeURIComponent(new URL(p.url()).pathname.split("/").pop()); save();
       for (let i = 0; i < 40; i++) {
-        const r = sql(`SELECT reference, invite_link IS NOT NULL AS inv, letter_snapshot_json IS NOT NULL AS snap FROM payment_plans WHERE submission_id = '${state.id}'`)[0];
-        if (r?.reference && r.inv && r.snap) { state.reference = r.reference; save(); break; }
+        // No GHL lead: staging's read-only GHL gives the player a portal-only contact ID (`skipped-…`), which the video boards key on.
+        const r = sql(`SELECT p.reference, p.invite_link IS NOT NULL AS inv, p.letter_snapshot_json IS NOT NULL AS snap, s.ghl_contact_id AS cid FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE p.submission_id = '${state.id}'`)[0];
+        if (r?.reference && r.inv && r.snap && r.cid) { state.reference = r.reference; state.contactId = r.cid; save(); break; }
         await sleep(1500);
       }
     });
-    if (!state.reference) throw new Error("no plan row with an invite link and a letter snapshot");
+    if (!state.reference) throw new Error("no plan row with an invite link, a letter snapshot and a contact ID");
     setChrome(`${HOST}${new URL(p.url()).pathname}`, `${NAME()} · FUTXPERFORM`);
     await hover(p, p.getByText("Awaiting payment").first(), "Saved", 1800);
     await hoverIf(p, p.getByText("Registration summary").first(), "Registration summary", 1400);
@@ -617,7 +548,6 @@ try {
     await mailTab.evaluate(y => window.__smooth(null, y), Math.round(pageH * 2 + 120 + 260)); await pause(500);
     marker("hover", "Letter amounts"); await pause(4200);
     await wheel(mailTab, 300); marker("hover", "Letter bank details"); await pause(3000);
-    state.ghl.push({ step: "letter sent", at: new Date().toISOString(), note: "letter email sent by the setup after the save" }); save();
   });
 
   // 3. Set password, then the unpaid Home.
@@ -685,13 +615,11 @@ try {
     await hover(p, rv.locator(".pay-review__total").first(), "You send", 1200);
   });
 
-  // 5. Proof sent: the tick, Send proof (GHL write), the invoice details, then CV and footage open at once; staff see Waiting for funds later.
+  // 5. Proof sent: the tick, Send proof, the invoice details, then CV and footage open at once; staff see Waiting for funds later.
   await run("proof", async () => {
     const p = player; await focus(p);
     step(5, "Player", "Proof sent: invoice details, then CV and footage open at once");
     await tick(p, p.locator("input[name=sentTick]"), "I sent and agree"); await pause(800);
-    await offCamera(() => ensureSync("proof uploaded"));
-    await focus(p);
     await click(p, p.getByRole("button", { name: /I have paid|Send proof/i }), "I have paid");
     await wait("send proof", async () => { await p.locator("input[name=street]").waitFor({ timeout: 45000 }); await settle(p, 800); });
     await hover(p, p.getByRole("heading", { name: /invoice details|Confirmed Payment Invoice/i }).first(), "Invoice screen", 1700);
@@ -785,7 +713,7 @@ try {
   });
   const STAMPS = ["0:05 - 0:20 Run in behind, 0:40 - 0:55 Near-post header", "0:10 - 0:25 Hold-up play, 0:45 - 1:00 Finish"];
 
-  // 7. Footage: the filming guide gate, the running total to 2:00, the label from the CV, In review (GHL write); the Videos card waits for funds.
+  // 7. Footage: the filming guide gate, the running total to 2:00, the label from the CV, In review; the Videos card waits for funds.
   await run("footage", async () => {
     const p = player; await focus(p);
     step(7, "Player", "Footage: the filming guide, two clips past 2:00, the label from the CV");
@@ -822,7 +750,7 @@ try {
     await type(p, part().locator("textarea").first(), "White shirt, number 9", "Clip note");
   });
 
-  // 7 (cont.). The on-screen label from the CV, Review and send (GHL write), In review; the Videos card waits for funds. A resume here (the guide counts as watched
+  // 7 (cont.). The on-screen label from the CV, Review and send, In review; the Videos card waits for funds. A resume here (the guide counts as watched
   // once, so the gate cannot be filmed twice) fills the photos, clips and note again off camera first; the form keeps no draft.
   await run("footage2", async () => {
     const p = player, { part, next, quiet } = footageKit(p);
@@ -844,8 +772,6 @@ try {
     await hover(p, part().getByLabel("On-screen label"), "On-screen label", 2200);
     await click(p, next(/Next: Review/i), "Next: Review & send"); await pause(1000);
     for (const c of (await part().locator("h3").all()).slice(0, 4)) await hoverIf(p, c, "Review card", 600);
-    await offCamera(() => ensureSync("footage sent"));
-    await focus(p);
     await click(p, next(/Send for review/i), "Send for review");
     await wait("send footage", async () => { await p.getByText("In review", { exact: true }).first().waitFor({ timeout: 90000 }); await settle(p, 1000); });
     await hover(p, p.getByText("In review", { exact: true }).first(), "In review", 2000);
@@ -867,47 +793,48 @@ try {
     await a.keyboard.press("Escape"); await pause(500);
   });
 
-  // 8. Funds received: the Airwallex demo deposit (simulation), matched by reference; the admin view.
+  // 8. Funds received, by hand (no Airwallex, owner decision): the admin checks the proof, records the bank transfer (method, full amount, date), then ticks Funds received.
+  const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Nicosia" }).format(new Date());
   await run("funds", async () => {
     const a = admin;
+    const plan = () => sql(`SELECT s.status, p.funds_received_at FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE p.submission_id = '${state.id}'`)[0] ?? {};
     await offCamera(() => go(a, `/approvals/${encodeURIComponent(state.id)}`));
     await focus(a, portal(`/approvals/${encodeURIComponent(state.id)}`, "Approvals · FUTXPERFORM"));
-    step(8, "Admin", `Funds received: the bank transfer arrives in Airwallex with reference ${state.reference}`);
+    step(8, "Admin", `Funds received: the admin records the bank transfer, reference ${state.reference}`);
     await hover(a, a.locator("h1").first(), "Approvals before", 1200);
     await hoverIf(a, a.getByText(/Amount due now/).first(), "Amount due now", 1400);
     await hoverIf(a, a.getByRole("button", { name: "Funds received" }).first(), "Funds not received yet", 1300);
-    await offCamera(() => ensureSync("funds received"));
-    await focus(a);
-    role("Airwallex demo", `Simulated deposit: €2,500.00 · reference ${state.reference}`);
-    const t0 = Date.now(); let sim = null, dep = null, plan = null;
-    beat(true);
-    sim = await simulateDeposit({ amount: 2500, reference: state.reference, payer: `${NAME()} (test payer)` });
-    state.deposit = { api: sim.status, error: sim.error }; save();
-    if (sim.status >= 300) throw new Error(`Airwallex simulation answered ${sim.status}: ${sim.error}`);
-    await wait("deposit match", async () => {
-      for (let i = 0; i < 40; i++) {
-        dep = sql(`SELECT state, amount_minor, currency FROM airwallex_deposits WHERE reference = '${state.reference}' ORDER BY updated_at DESC LIMIT 1`)[0] ?? null;
-        plan = sql(`SELECT funds_received_at FROM payment_plans WHERE submission_id = '${state.id}'`)[0];
-        if (dep?.state === "recorded" && plan?.funds_received_at) break;
-        if (Date.now() - t0 > 120_000) break;
-        await sleep(3000);
+    if (!plan().funds_received_at) {
+      const proofChecked = a.getByRole("button", { name: "Proof checked" }).first();
+      if (await proofChecked.count()) { await click(a, proofChecked, "Proof checked"); await wait("proof checked", () => a.getByText("Proof checked.").first().waitFor({ timeout: 30000 }).catch(() => {})); }
+      const form = a.locator('form[aria-label="Record payment"]');
+      if (await form.count()) {
+        await hover(a, form.getByRole("heading", { name: "Record payment" }), "Record payment", 1400);
+        await hoverIf(a, await trigger(a, "method"), "Method: Bank transfer", 1100);
+        await type(a, form.locator("input[name=amount]"), "2500.00", "Amount received");
+        const [, , d] = today().split("-").map(Number);
+        await click(a, form.locator('button:has(.ds-date-picker__value)').first(), "Date received"); await pause(400);
+        await click(a, a.locator(".ds-date-picker__popover").last().locator("button").filter({ hasText: new RegExp(`^${d}$`) }).first(), `Date received: ${d}`);
+        await click(a, form.getByRole("button", { name: "Record payment" }), "Record the payment");
+        await wait("recorded", () => a.getByText("Payment recorded.").first().waitFor({ timeout: 45000 }));
+        await hoverIf(a, a.getByText(/received \d/).first(), "Payment recorded", 1600);
       }
-    });
-    beat(false);
-    state.deposit = { ...state.deposit, state: dep?.state ?? null, matchSeconds: Math.round((Date.now() - t0) / 1000), fundsReceivedAt: plan?.funds_received_at ?? null }; save();
-    if (!(dep?.state === "recorded" && plan?.funds_received_at)) throw new Error(`the deposit was not matched in 2 minutes (state ${dep?.state ?? "none"})`);
-    role("Admin", "Funds received, set by the Airwallex match");
+      const funds = a.getByRole("button", { name: /^(Funds received|Accept as paid in full)$/ }).first();
+      await wait("funds enabled", () => a.waitForFunction(() => [...document.querySelectorAll("button")].some(b => /^(Funds received|Accept as paid in full)$/.test(b.textContent.trim()) && !b.disabled), null, { timeout: 30000 }));
+      await click(a, funds, "Tick Funds received");
+      await wait("funds", async () => { for (let i = 0; i < 30 && !plan().funds_received_at; i++) await sleep(2000); });
+    }
+    const after = plan();
+    state.funds = { by: "hand", status: after.status ?? null, fundsReceivedAt: after.funds_received_at ?? null }; save();
+    if (!after.funds_received_at) throw new Error(`Funds received was not set (status ${after.status ?? "none"})`);
+    role("Admin", "Funds received, ticked by the admin");
     await wait("reload", () => go(a, `/approvals/${encodeURIComponent(state.id)}`));
     await hover(a, a.getByText("Funds received").first(), "Funds received", 1800);
     await hoverIf(a, a.getByText(/Fully paid/).first(), "Fully paid", 1400);
-    await hoverIf(a, a.getByText(/€2,500\.00 received/).first(), "Payment recorded", 1600);
-    const search = a.getByPlaceholder(/Search Evidence log/i).or(a.locator('input[type=search]').nth(1)).first();
-    await type(a, search, "Airwallex", "Search the evidence log");
-    await wait("filter", () => sleep(1200));
-    await hoverIf(a, a.locator("table").getByText(/Airwallex/).first(), "Airwallex evidence", 2600);
+    await hoverIf(a, a.getByText(/€2,500\.00 received/).first(), "Amount recorded", 1600);
   });
 
-  // 9. You're in: the email, then the player's screen (GHL write with the funds).
+  // 9. You're in: the email, then the player's screen.
   await run("youre", async () => {
     step(9, "Email", "You're in: the email, then the portal");
     if (!mails) { startMailServer(); buildMails(); }
@@ -920,13 +847,12 @@ try {
     await hover(p, p.getByText(/You're in,/i).first(), "You're in screen", 2200);
     await hoverIf(p, p.getByRole("heading", { name: /next 2 business days/i }), "Next 2 business days", 1800);
     await hoverIf(p, p.getByRole("button", { name: /Highlight video.*Current step/ }), "Highlight video current", 1500);
-    state.ghl.push({ step: "you're in", at: new Date().toISOString(), note: "with Funds received" }); save();
   });
 
-  // 10. Team review: the admin approves the CV (GHL write) and sends the footage to an editor; the editor starts editing.
+  // 10. Team review: the admin approves the CV and sends the footage to an editor; the editor starts editing.
   await run("review", async () => {
     const a = admin;
-    await offCamera(async () => { await ensureSync("cv approved"); await go(a, "/cv-review"); });
+    await offCamera(() => go(a, "/cv-review"));
     await focus(a, portal("/cv-review", "CV Review · FUTXPERFORM"));
     step(10, "Admin", "CV Review: open the PDF, then Approve");
     const row = a.getByRole("link", { name: NAME(), exact: true }).first();
@@ -1025,7 +951,7 @@ try {
   // 11 (continued). The admin's Final Check passes the edit to the player.
   await run("finalcheck", async () => {
     const a = admin;
-    await offCamera(async () => { await ensureSync("final check"); await go(a, "/video"); });
+    await offCamera(() => go(a, "/video"));
     await focus(a, portal("/video", "Videos · FUTXPERFORM"));
     role("Admin", "Final Check: the admin watches the edit and passes it to the player");
     const card = a.getByRole("button", { name: NAME(), exact: true }).first();
@@ -1044,7 +970,24 @@ try {
     await hoverIf(a, a.getByRole("button", { name: NAME(), exact: true }).first(), "Player Review column", 1600);
   });
 
-  // 12. Player review: Home's Window ready score (the video is the last row), the final video, Approve video (GHL sync checked); the editor's card moves to Done.
+  // 12. Player review: Home's Window ready score (the video is the last row), the final video, Approve video.
+  // 13. Profile live: the approval takes the score to 100 and "You are live to clubs" (pack screen 07) shows at once, ONE time per player (the next render claims it as seen),
+  // so it is filmed right after the approval, before any other page; then Enter the portal, the live Home, and the editor's card in Done.
+  const liveScreen = async p => {
+    const done = p.getByText("You are live to clubs").first();
+    await done.waitFor({ timeout: 20000 }).catch(() => {});
+    if (!await done.count()) return false;
+    step(13, "Player", "Profile live: the player is live to clubs");
+    // On staging 0.186.1 the screen can show for only about a second after Approve video before the video step page reloads in its place: it is filmed while it
+    // shows, with Enter the portal when it is still there, else Home opens on camera.
+    marker("hover", "You are live"); beat(true);
+    await p.waitForFunction(() => !document.body.textContent.includes("You are live to clubs"), null, { timeout: 4000 }).catch(() => {}); beat(false);
+    if (await done.count()) { await click(p, p.getByRole("link", { name: /Enter the portal/ }).first(), "Enter the portal"); await wait("live home", () => settle(p, 1000)); }
+    else await wait("live home", () => go(p, "/player/home"));
+    await p.getByText("Your status").first().waitFor({ timeout: 30000 }).catch(() => {});
+    await hoverIf(p, p.getByText("Your status").first(), "Live Home", 1800);
+    return true;
+  };
   await run("playerreview", async () => {
     const p = player;
     await offCamera(() => go(p, "/player/home"));
@@ -1060,38 +1003,27 @@ try {
     if (await p.getByRole("dialog").count()) { await p.keyboard.press("Escape"); await pause(600); }
     await hover(p, p.getByRole("heading", { name: "Your review" }).first(), "Your review", 1400);
     if (videoStatus() === "player_review") {
-      await offCamera(() => ensureSync("video approved"));
-      await focus(p);
       await click(p, p.getByRole("button", { name: "Approve video" }), "Approve video");
+      marker("hover", "Video approved");
+      state.youAreLive = await liveScreen(p) ? "shown" : "not shown after the approval"; save();
     }
-    await wait("approved", () => p.getByText("You approved this video.").first().waitFor({ timeout: 60000 }));
-    await hover(p, p.getByText("You approved this video.").first(), "You approved this video", 1800);
-    state.upgradeDialog = await p.getByRole("dialog").count(); save();
+  });
+
+  // 13 (cont.). Without the screen after the approval (a resume), the first Home load may still open it; then the editor's card in Done.
+  await run("live", async () => {
+    const p = player;
+    if (state.youAreLive !== "shown") {
+      await offCamera(() => go(p, "/player/home"));
+      await focus(p);
+      if (await liveScreen(p)) state.youAreLive = "shown";
+      else { step(13, "Player", "Profile live: the player is live to clubs"); state.youAreLive = "already seen"; await hoverIf(p, p.getByText("Your status").first(), "Live Home", 1800); }
+      save();
+    }
     const e = editor;
     await offCamera(() => go(e, "/video/editing"));
     await focus(e, portal("/video/editing", "Editor's Task Board · FUTXPERFORM"));
     role("Editor", "The editor's card moves to Done");
     await hoverIf(e, e.getByRole("button", { name: NAME(), exact: true }).first(), "Done column", 2200);
-  });
-
-  // 13. Profile live: the first Home load at 100 opens "You are live to clubs" (pack screen 07) once, then Enter the portal.
-  await run("live", async () => {
-    const p = player;
-    await focus(p);
-    step(13, "Player", "Profile live: the player is live to clubs");
-    // The screen may already be up from the approval in step 12 (it is a full page, not a dialog); otherwise the first Home load opens it.
-    const done = p.locator("main, body").filter({ has: p.getByText("You are live to clubs") }).first();
-    if (!await done.count()) await wait("home", () => go(p, "/player/home"));
-    state.youAreLive = await done.count() > 0 ? "shown" : "already seen"; save();
-    if (state.youAreLive === "shown") {
-      await hover(p, done.getByText("You are live to clubs").first(), "You are live", 2400);
-      await hoverIf(p, done.getByText("Onboarding complete").first(), "Onboarding complete", 1200);
-      await hoverIf(p, done.getByText(/window|transfer/i).first(), "Live window line", 1600);
-      await hoverIf(p, done.getByText("Request any opportunity that fits you").first(), "Live lines", 1600);
-      await click(p, done.getByRole("link", { name: /Enter the portal/ }), "Enter the portal");
-      await wait("live home", () => settle(p, 1000));
-    }
-    await hoverIf(p, p.getByText("Your status").first(), "Live Home", 1800);
   });
 
   // 14. The live portal: Home, Market, Opportunities (the fitting opportunity under Fits me, Strong fit), Me (club card, Download CV, Share card), Membership.
@@ -1107,17 +1039,17 @@ try {
     await hoverIf(p, p.getByText(/Days (to|until) the/).first(), "Window countdown", 1700);
     await hoverIf(p, p.getByText("New opportunities that fit you").first(), "New opportunities", 1700);
     await click(p, tab(p, "Market"), "Market");
-    await wait("market", () => settle(p, 800));
+    await wait("market", async () => { await p.waitForURL(/\/player\/market/, { timeout: 30000 }).catch(() => {}); await settle(p, 800); });
     await hoverIf(p, p.getByText("Your market").first(), "Market", 1200);
     await hoverIf(p, p.locator("[class*=stage-timeline], [class*=timeline]").first(), "Stage timeline", 2000);
     await hoverIf(p, p.getByText("Markets we are working").first(), "Markets", 1600);
     await click(p, tab(p, "Opportunities"), "Opportunities");
-    await wait("opportunities", () => settle(p, 800));
-    await hoverIf(p, p.getByRole("tab", { name: "Fits me" }).first(), "Fits me", 1300);
+    await wait("opportunities", async () => { await p.waitForURL(/\/player\/opportunities/, { timeout: 30000 }).catch(() => {}); await p.locator("article.ds-opportunity-card").first().waitFor({ timeout: 30000 }).catch(() => {}); await settle(p, 800); });
+    await hoverIf(p, p.getByRole("tab", { name: "Fits me" }).or(p.getByRole("button", { name: "Fits me", exact: true })).first(), "Fits me", 1300);
     await hover(p, p.locator("article.ds-opportunity-card").first(), "Fitting opportunity", 2000);
     await hoverIf(p, p.locator("article.ds-opportunity-card").first().getByText("Strong fit").first(), "Strong fit", 1600);
     await click(p, tab(p, "Me"), "Me");
-    await wait("me", () => settle(p, 800));
+    await wait("me", async () => { await p.waitForURL(/\/player\/profile/, { timeout: 30000 }).catch(() => {}); await p.getByText("How clubs see you").first().waitFor({ timeout: 30000 }).catch(() => {}); await settle(p, 800); });
     await hoverIf(p, p.getByText("How clubs see you").first(), "How clubs see you", 1800);
     await hoverIf(p, p.getByRole("link", { name: /Download CV/ }).or(p.getByRole("button", { name: /Download CV/ })).first(), "Download CV", 1400);
     await hoverIf(p, p.getByRole("button", { name: /Share card/ }).or(p.getByRole("link", { name: /Share card/ })).first(), "Share card", 1400);
@@ -1140,8 +1072,6 @@ try {
       await click(p, card.getByRole("button", { name: "Request this opportunity" }), "Request this opportunity");
       await tick(p, card.getByLabel("I believe I meet the requirements"), "I believe I meet the requirements");
       await hoverIf(p, card.getByText("I believe I meet the requirements").first(), "Tick text", 1400);
-      await offCamera(() => ensureSync("opportunity request"));
-      await focus(p);
       await click(p, card.getByRole("button", { name: "Send request" }), "Send request");
     }
     await wait("requested", () => p.getByRole("button", { name: "Requested" }).first().waitFor({ timeout: 45000 }));
@@ -1194,16 +1124,12 @@ try {
   if (steps.at(-1)) steps.at(-1).tEnd ??= segBaseMs;
   writeMarks(true);
   const done = state.verified.next;
-  if (GHL_SYNC && (done || process.env.SYNC_OFF_ON_FAIL !== "no")) {
-    try { const s = await ghlSyncSet(false); state.ghlSyncEnd = { on: s.on, tagShown: await tagShown(settingsPage) }; console.error("GHL sync OFF:", JSON.stringify(state.ghlSyncEnd)); }
-    catch (e) { console.error("GHL sync off FAILED:", e.message); state.ghlSyncEnd = { error: e.message }; }
-  }
   if (done || process.env.CLEANUP) await retireOpportunity().catch(e => console.error("opportunity clean-up FAILED:", e.message));
   if (done) writeMarks(false);
   save();
   mailServer?.kill();
   fs.rmSync(FRAMES, { recursive: true, force: true });
   for (const c of Object.values(ctx)) await c.close().catch(() => {});
-  console.log(JSON.stringify({ steps: steps.length, segments: segments.length, seconds: segBaseMs / 1000, fails, verified: Object.keys(state.verified), blocked: state.blocked, deposit: state.deposit, filmingGuide: state.filmingGuide, youAreLive: state.youAreLive, opportunity: state.opportunity, opportunityRetired: state.opportunityRetired, ghlSyncEnd: state.ghlSyncEnd }));
+  console.log(JSON.stringify({ steps: steps.length, segments: segments.length, seconds: segBaseMs / 1000, fails, verified: Object.keys(state.verified), blocked: state.blocked, funds: state.funds, filmingGuide: state.filmingGuide, youAreLive: state.youAreLive, opportunity: state.opportunity, opportunityRetired: state.opportunityRetired }));
   process.exit(fails.length ? 1 : 0);
 }
