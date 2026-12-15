@@ -11,6 +11,8 @@ import { windowLabel } from "./pathway";
  */
 export const MESSAGE_MAX = 2000;
 export const TEAM_NAME = "FXP team";
+/** Issue #563 (owner decision): the team's name on the player's screens only. Staff screens, notices and emails keep `TEAM_NAME`. */
+export const PLAYER_TEAM_NAME = "FUTXPERFORM Team";
 export const PLAYER_MESSAGES_HREF = "/player/messages";
 export const STAFF_MESSAGES_HREF = "/messages";
 export const staffThreadHref = (accountId: string) => `${STAFF_MESSAGES_HREF}/${encodeURIComponent(accountId)}`;
@@ -144,6 +146,53 @@ export function staffGroupChatItems(messages: readonly (ChatMessage & { mine: bo
   return withDayLines(messages.map(message => ({
     id: message.id, mine: message.side === "staff", sender: message.sender, body: message.body, time: messageClock(message.createdAt, zone), dateTime: message.createdAt,
     deleted: message.deleted, canDelete: true, showSender: !message.mine,
+  })), zone, now);
+}
+
+/* ---------- Issue #563: the player's Messages screens (times, the team's name, the thread with day lines and the read receipt) ---------- */
+
+/** One plain space before AM/PM: some engines put a narrow or non-breaking space there. */
+const plainSpaces = (text: string) => text.replace(/[\u202f\u00a0]/g, " ");
+/** "Dec 15, 05:51 AM" in the zone (en-US, 12-hour): the player's screens. "" for a bad time. The team keeps `messageTime` ("15 Dec, 05:51"). */
+export function playerMessageTime(at: string, zone = "UTC"): string {
+  const time = Date.parse(at);
+  return Number.isNaN(time) ? "" : plainSpaces(formatIn(zone, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }, "en-US").format(new Date(time)));
+}
+/** "05:51 AM" in the zone: the clock time over a bubble on the player's screens (its day is on the day line above). "" for a bad time. */
+export function playerMessageClock(at: string, zone = "UTC"): string {
+  const time = Date.parse(at);
+  return Number.isNaN(time) ? "" : plainSpaces(formatIn(zone, { hour: "2-digit", minute: "2-digit", hour12: true }, "en-US").format(new Date(time)));
+}
+/** A list preview as the player sees it: a leading "FXP team: " becomes "FUTXPERFORM Team: ". */
+export const playerPreview = (preview: string) => (preview.startsWith(`${TEAM_NAME}: `) ? `${PLAYER_TEAM_NAME}: ${preview.slice(TEAM_NAME.length + 2)}` : preview);
+
+type PlayerChatMessage = { id: string; mine: boolean; sender: string; /** A team message: shown as "FUTXPERFORM Team". */ team: boolean; body: string; createdAt: string; deleted?: boolean; canDelete?: boolean };
+/**
+ * The read receipt on the player's screens: under the player's newest message (not deleted), "Seen" once the team has read the conversation at or after it (`staffReadAt`)
+ * or has written after it, else "Sent". Null without a message of the player's.
+ */
+export function playerReceipt(messages: readonly PlayerChatMessage[], staffReadAt: string | null): { id: string; seen: boolean; at: string | null } | null {
+  let index = messages.length - 1;
+  while (index >= 0 && !(messages[index].mine && !messages[index].deleted)) index--;
+  if (index < 0) return null;
+  const last = messages[index], sent = Date.parse(last.createdAt), read = staffReadAt ? Date.parse(staffReadAt) : Number.NaN;
+  if (!Number.isNaN(read) && !Number.isNaN(sent) && read >= sent) return { id: last.id, seen: true, at: staffReadAt };
+  const reply = messages.slice(index + 1).find(message => message.team);
+  return { id: last.id, seen: !!reply, at: reply?.createdAt ?? null };
+}
+/** "Seen 05:51 AM" today, "Seen Dec 3, 05:51 AM" on an earlier day (the player's format). */
+const playerSeenTime = (at: string, zone: string, now: number) => (dayIn(at, zone) === dayIn(now, zone) ? playerMessageClock(at, zone) : playerMessageTime(at, zone));
+/**
+ * Issue #563: a conversation on the player's screens (the team thread or a group): the team as "FUTXPERFORM Team", the player's own messages as "You" on the right, day lines
+ * before each day's first message with the clock time over each bubble, and the read receipt under the player's newest message.
+ */
+export function playerChatItems(messages: readonly PlayerChatMessage[], staffReadAt: string | null, zone: string, now: number) {
+  const receipt = playerReceipt(messages, staffReadAt);
+  return withDayLines(messages.map(message => ({
+    id: message.id, mine: message.mine, sender: message.team ? PLAYER_TEAM_NAME : message.mine ? "You" : message.sender, body: message.body, dateTime: message.createdAt,
+    time: playerMessageClock(message.createdAt, zone),
+    ...(message.deleted ? { deleted: true } : {}), ...(message.canDelete ? { canDelete: true } : {}),
+    ...(receipt?.id === message.id ? { receipt: receipt.seen && receipt.at ? { seen: true, time: playerSeenTime(receipt.at, zone, now), dateTime: receipt.at } : { seen: false } } : {}),
   })), zone, now);
 }
 

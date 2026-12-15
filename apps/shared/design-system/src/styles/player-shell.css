@@ -396,3 +396,10 @@ button.ds-journey__sub-row{cursor:pointer}button.ds-journey__sub-row:hover{backg
 .ds-player-shell--lean .ds-player-shell__main{grid-template-columns:minmax(0,1fr);padding-top:max(var(--space-5),env(safe-area-inset-top))}
 .ds-player-shell__contacts.ds-player-shell__contacts--end{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;max-width:none;margin:0;padding:var(--space-2) 0 0}
 .ds-player-shell__contacts--end :is(.ds-progress-disclosure,.ds-progress-disclosure__toggle){min-width:0;max-width:100%}
+/* Portal issue 563: the top bar on a live or lean screen (`topBar`, the Messages pages): the round logo, the back link on the left (gold caret and text), the bell on the right. */
+.ds-player-shell--top .ds-player-shell__main{padding-top:var(--space-2)}
+.ds-player-shell.ds-player-shell--top .ds-player-shell__brand :is(a,.ds-player-shell__logo,.brand-logo){border-radius:50%;corner-shape:round}
+.ds-player-shell__back{display:flex;align-items:center;min-width:0}
+.ds-player-shell__back a{display:inline-flex;align-items:center;gap:2px;min-height:44px;min-width:0;color:var(--gold-text);font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}
+.ds-player-shell__back a:hover{color:var(--fxp-gold)}
+.ds-player-shell__back a:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
