@@ -18,7 +18,7 @@ const html = (summary: DashboardSummary, onboard = true) => renderToStaticMarkup
 const plain = (markup: string) => markup.replace(/<svg[\s\S]*?<\/svg>/g, "");
 const titles = (markup: string) => [...markup.matchAll(/<h2>([^<]+)/g)].map(match => match[1].trim());
 const hidden = { state: "hidden" } as const, unavailable = { state: "unavailable" } as const;
-const card = (data: Partial<CardData> & Pick<CardData, "figures">) => ({ state: "data" as const, data: { total: 0, href: null, comingSoon: [], ...data } });
+const card = (data: Partial<CardData> & Pick<CardData, "figures">) => ({ state: "data" as const, data: { total: 0, href: null, ...data } });
 
 const FULL: DashboardSummary = {
   paymentTasks: { state: "data", data: 2 },
@@ -28,8 +28,8 @@ const FULL: DashboardSummary = {
     { key: "clips", label: "Extra clips", value: 2, tone: "gray", href: null, linkLabel: "2 extra clips to review" },
   ] }),
   requests: card({ total: 0, href: "/opportunities", caption: "None waiting", figures: [{ key: "fresh", label: "New", value: 0, tone: "red", href: "/opportunities", linkLabel: "0 new requests" }] }),
-  partners: card({ total: 2, href: "/partners", caption: "3 assigned · 1 to decide", comingSoon: ["CVs sent to partners", "partner feedback"], figures: [] }),
-  messages: card({ total: 1, href: "/messages", caption: "1 unread", comingSoon: ["urgent messages"], figures: [{ key: "unread", label: "Unread threads", value: 1, tone: "amber", href: "/messages", linkLabel: "1 unread message thread" }] }),
+  partners: card({ total: 2, href: "/partners", caption: "3 assigned · 1 to decide", note: "1 CV sent to partners · 0 opened", figures: [] }),
+  messages: card({ total: 1, href: "/messages", caption: "1 unread", note: "1 unread for over 2 days", figures: [{ key: "unread", label: "Unread threads", value: 1, tone: "amber", href: "/messages", linkLabel: "1 unread message thread" }] }),
   opportunities: unavailable,
   pathway: { state: "data", data: { bars: [{ stage: 2, label: "Presented", value: 2, href: "/players" }, { stage: 5, label: "Signed", value: 1, href: "/players" }], comingSoon: ["Profile live"] } },
   activity: { state: "data", data: { range: "Last 30 days", from: "2026-11-01", to: "2026-11-30", metrics: [
@@ -53,13 +53,13 @@ test("live cards: each count links to its list with a name that says what it cou
   assert.ok(markup.includes('<em data-direction="neutral">None before</em>'), "a previous 0 is neutral");
 });
 
-test("zero reads None waiting; a failed card shows an error line, not a 0; coming-soon figures are named", () => {
+test("zero reads None waiting; a failed card shows an error line, not a 0; Partners and Messages show their second line", () => {
   const markup = plain(html(FULL));
   assert.match(markup, /<h2>Requests<\/h2>.*?<span class="dash-breakdown__label">None waiting<\/span>/);
   assert.match(plain(html({ ...FULL, paymentTasks: { state: "data", data: 0 } })), /<h2>Payment tasks<\/h2>.*?<p class="dash-stat__caption">None waiting<\/p>/);
   assert.match(markup, /<article class="dash-stat is-unavailable"><header><h2>Opportunities<\/h2>.*?<p class="dash-error" role="status">/);
-  assert.ok(markup.includes('<p class="dash-stat__caption">3 assigned · 1 to decide</p><p class="dash-stat__note">Coming soon: CVs sent to partners and partner feedback.</p>'));
-  assert.ok(markup.includes('<p class="dash-stat__caption">1 unread</p><p class="dash-stat__note">Coming soon: urgent messages.</p>'));
+  assert.ok(markup.includes('<p class="dash-stat__caption">3 assigned · 1 to decide</p><p class="dash-stat__note">1 CV sent to partners · 0 opened</p>'));
+  assert.ok(markup.includes('<p class="dash-stat__caption">1 unread</p><p class="dash-stat__note">1 unread for over 2 days</p>'));
   assert.ok(markup.includes('<li class="dash-pathway__stage is-soon-stage"><span class="dash-pathway__label">Profile live</span><span class="dash-pathway__soon">Soon</span>'), "Profile live keeps its place, marked Soon, with no number");
   assert.match(plain(html({ ...FULL, players: unavailable, assets: unavailable })), /<article class="dash-stat dash-breakdown is-unavailable"><header><h2>Players<\/h2>.*?<p class="dash-error" role="status">/, "a failed breakdown card");
 });
