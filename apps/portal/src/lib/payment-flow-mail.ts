@@ -7,6 +7,8 @@ import { SET_PASSWORD_BUTTON, SET_PASSWORD_EXPIRY_NOTE } from "./player-invite-m
 import type { LetterPlan } from "./payment-plan";
 import { cardDeclineSentence } from "./card-decline";
 import type { CardDeclineReason } from "./card-decline";
+import { ADMIN_FLAG_BODY, ADMIN_FLAG_KINDS, ADMIN_FLAG_LABEL } from "./admin-flags";
+import type { AdminFlagKind } from "./admin-flags";
 
 /**
  * The emails of the new payment flow (issue #145, plan 0108). Pure. Every text follows the wording rule: no "extra", no "5% more", and no card mention (none of these mails is a
@@ -494,8 +496,10 @@ export function fullyPaidMail(input: { to: string; playerName: string; payer: bo
   return { to: input.to, subject: subjectFor(input.playerName, "you're fully paid"), ...renderEmail({ preheader: "Your program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: "You're fully paid.", blocks }) };
 }
 
-export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice" | "second_expiry";
+/** Issue #592: the six admin flags (lib/admin-flags.ts) use the same notice and email, titled "<spec title>: <name>". */
+export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice" | "second_expiry" | AdminFlagKind;
 export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string> = {
+  ...(Object.fromEntries(ADMIN_FLAG_KINDS.map(kind => [kind, (name: string) => `${ADMIN_FLAG_LABEL[kind]}: ${name}`])) as Record<AdminFlagKind, (name: string) => string>),
   check: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq} proof` : seq === 2 ? "Second payment proof" : "Proof"} not checked in 24 hours: ${name}`,
   funds: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq}` : seq === 2 ? "Second payment" : "Funds"} not received 3 days after the proof: ${name}`,
   card: name => `Card request not acted on in 12 hours: ${name}`,
@@ -505,6 +509,7 @@ export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string
   second_expiry: name => `Offer ended a second time: ${name}`,
 };
 export const FLAG_BODY: Record<FlagKind, string> = {
+  ...ADMIN_FLAG_BODY,
   check: "Open the proof and select Proof checked, or reject it with a reason.",
   funds: "Check the bank for the payment reference. Record the payment when it arrives, or contact the player.",
   card: "This card request is from before card payment stopped being available on request. Decline it with a reason, or approve it with a Shopify invoice link if the team agreed to it.",
@@ -517,10 +522,10 @@ export const FLAG_BODY: Record<FlagKind, string> = {
 export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string; deadline?: string }) => kind === "closer" && expiry
   ? `The offer ends ${expiry.deadline ? `on ${expiry.deadline}` : `at the end of ${expiryWhen(expiry.date, expiry.today)}`}. Contact the player, or set a new expiry date on the registration.` : FLAG_BODY[kind];
 /** Not in the issue #337 design: the staff Black Card, today's words (the subject was already the first line; now it is the headline). */
-export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string; deadline?: string } }): Mail {
+export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string; deadline?: string }; /** The button's words; "Open the registration" when not given (issue #592: "Open the flags"). */ open?: string }): Mail {
   const name = bodyLine(input.playerName) || "A player";
   const subject = FLAG_TITLE[input.kind](name, input.seq), body = flagBody(input.kind, input.expiry);
-  return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), headline: subject, staff: true, blocks: [emailParagraph(body), emailButton(input.reviewUrl, "Open the registration")] }) };
+  return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), headline: subject, staff: true, blocks: [emailParagraph(body), emailButton(input.reviewUrl, input.open ?? "Open the registration")] }) };
 }
 
 /** Issue #176: the Confirmed Payment Invoice, with the PDF from Zoho Books attached. No reference or bank details; the amount is the one received, in its currency. Issue #337: design 12. */

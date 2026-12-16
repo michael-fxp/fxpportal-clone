@@ -163,7 +163,7 @@ test("CV Review's breadcrumbs (plan 0075)", () => {
 test("issue #390: the sidebar per role is unchanged: the reference's order without the Assets and Requests placeholders, and Payment tasks with its count for funds reviewers only", () => {
   const nav = (user: Parameters<typeof buildNav>[0]) => buildNav(user, { pendingApprovals: 3, unreadMessages: 2, paymentTasks: 4 }).flatMap(group => group.items.map(item => item.badge ? `${item.label} (${item.badge})` : item.label));
   const admin = ["Dashboard", "Players", "Onboard Player", "Approvals (3)", "CV Review", "Videos", "Editing", "Partners", "Messages (2)", "Opportunities log", "Opportunity Bank", "Check-ins", "Results",
-    "Window Dates", "Line library", "Users", "Price Book", "Activity", "Privacy requests", "User Manual", "Workspaces", "Settings"];
+    "Window Dates", "Line library", "Users", "Price Book", "Activity", "Flags", "Privacy requests", "User Manual", "Workspaces", "Settings"];
   assert.deepEqual(nav({ role: "admin", hubs: [], fundsReviewer: true }), [...admin.slice(0, 4), "Payment tasks (4)", ...admin.slice(4)], "a funds reviewer: the reference's list");
   assert.deepEqual(nav({ role: "admin", hubs: [] }), admin, "an admin who is not a funds reviewer: no Payment tasks item (the Dashboard shows the card locked)");
   assert.deepEqual(nav({ role: "staff", hubs: ["creatives"] }), ["Dashboard", "CV Review", "Messages (2)", "Workspaces", "Settings"]);

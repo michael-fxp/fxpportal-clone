@@ -76,6 +76,7 @@ const EXPECTED: Record<Action, Person[]> = {
   "partners.manage": ADMINS,
   "users.manage": ADMINS,
   "activity.view": ADMINS,
+  "flags.manage": ADMINS,
   "privacy.requests": ADMINS,
   "manual.view": ADMINS,
   "search.admin": ADMINS,
@@ -113,7 +114,7 @@ test("issue #274: the sidebar shows an item only when can() allows its page", ()
     "/players": "players.list", "/cv-review": "cv.review", "/video": "videos.manage", "/video/editing": "videos.edit", "/opportunities": "opportunities.manage", "/opportunity-bank": "opportunities.manage",
     "/results": "results.manage", "/window-dates": "windowDates.manage", "/line-library": "lineLibrary.manage", "/users": "users.manage", "/price-book": "priceBook.manage",
     "/activity": "activity.view", "/privacy-requests": "privacy.requests", "/manual": "manual.view", "/partners": "partners.manage", "/messages": "messages.inbox",
-    "/checkins": "checkins.manage",
+    "/checkins": "checkins.manage", "/flags": "flags.manage",
   };
   for (const [person, user] of Object.entries(PEOPLE)) {
     const shown = items({ ...user, hubs: user.hubs ?? [] });

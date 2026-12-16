@@ -3,6 +3,7 @@
  * one (plain-text parity, no WhatsApp link, the support line). Pure: no env file, no database, no network; http://localhost:3000 links only. `design` is the email number in
  * docs/references/FXP Emails Black Card Preview (1).html, or null for an email the design does not show (Black Card look, today's words).
  */
+import { ADMIN_FLAG_KINDS } from "../src/lib/admin-flags";
 import { approvalMail } from "../src/lib/approval-notice";
 import type { Mail } from "../src/lib/approval-notice";
 import { cvApprovedMail, cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
@@ -111,6 +112,8 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "x-unread-message.html", design: null, to: "player", mail: unreadMessageMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
   ...(["proof", "split", "card", "due_date"] as const).map(kind => ({ file: `x-reviewer-${kind}.html`, design: null, to: "staff" as const, mail: reviewerAlertMail({ to: "jaden@example.test", kind, playerName: "Ana Silva", reviewUrl: review, amountMinor: 250000, reason: kind === "card" || kind === "due_date" ? "Salary date" : undefined, seq: kind === "proof" ? 2 : undefined }) })),
   ...(["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const).map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: review, expiry: kind === "closer" ? { date: "2026-11-30", today: "2026-11-29" } : undefined }) })),
+  // Issue #592: the six admin flags of the Flags list (R3 spec 7.3), the same staff email with its own button.
+  ...ADMIN_FLAG_KINDS.map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: new URL("/flags", review).href, open: "Open the flags" }) })),
   // Hostile values: a name with line breaks and markup, escaped in the body and on one line in the subject.
   { file: "z-hostile-letter.html", design: "01", to: "player", mail: letterMail({ ...letter, playerName: "<b>Ana</b>\r\nBcc: x@y.test", firstName: "<b>Ana</b>\u2028Bcc: x@y.test", to: "ana@example.test", copy: false, setPasswordUrl: invite }) },
   { file: "z-hostile-approval.html", design: "31", to: "staff", mail: approvalMail({ ...notice, answers: withDefaults({ firstName: "<img src=x onerror=alert(1)>", lastName: `O'Neil & "Sons"\nBcc: x@y.test`, program: "Two Window", currency: "", totalPrice: "", amountPaid: "" }), closer: `<script>alert("x")</script> Casey` }) },
