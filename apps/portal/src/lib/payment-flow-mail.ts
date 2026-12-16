@@ -452,20 +452,20 @@ export function offerReopenedMail(input: { to: string; playerName: string; copy:
   return { to: input.to, subject: OFFER_REOPENED_SUBJECT, ...renderEmail({ preheader: "Same program, same price.", logoUrl: emailLogoUrl(link), label: "Offer reopened", headline, blocks }) };
 }
 
-/** Issue #337, decision 10: the €15 of email 28. Issue #344: email 28 now goes only from Request balance, and the tolerance setting (`fx_tolerance_minor`, this by default) decides a short payment. */
-export const SMALL_BALANCE_THRESHOLD_MINOR = 1500;
+/** Issue #594 (R3.1 spec 5.8): the line under the body of email 28, for every recipient. */
+export const SMALL_BALANCE_TIP = "To avoid another shortfall, send it in the currency shown on your payment screen and choose the option where you pay the transfer fees (often called OUR).";
 /**
- * Email 28, small balance due. `received`: what has been recorded for this instalment (EUR value), `balance` what is still due on it. `converted`: the payment came in another
- * currency. `later`: a later instalment, whose place is already confirmed (PRD section 8: no "we'll confirm your place").
+ * Email 28, small balance due. It goes out at once when a bank transfer is short by more than the tolerance (issue #594, spec 4.3), to the player and the payer. `received`: what has
+ * been recorded for this instalment (EUR value), `balance` what is still due on it. `converted`: the payment came in another currency (the player's body says so). `later`: a later
+ * instalment, whose place is already confirmed (PRD section 8: no "we'll confirm your place").
  */
 export function smallBalanceMail(input: { to: string; playerName: string; payer: boolean; due: string; received: string; balance: string; reference?: string; converted: boolean; later: boolean; baseUrl: string }): Mail {
   const link = new URL("/player/payment", input.baseUrl).href, first = firstWord(input.playerName);
-  const came = `${input.converted ? "after currency conversion " : ""}it came to ${input.received}`;
   const lead = input.payer
-    ? `The payment for ${first || "the player"} arrived, but ${came}. Send the remaining ${input.balance} with the same reference${input.later ? "." : " and we'll confirm the place."}`
-    : `${first ? `${first}, your` : "Your"} payment arrived, but ${came}. Send the remaining ${input.balance} with the same reference${input.later ? "." : " and we'll confirm your place."}`;
+    ? `The payment for ${first || "the player"} arrived, but after currency conversion or bank fees it came to ${input.received}. Send the remaining ${input.balance} with the same reference${input.later ? "." : " and we'll confirm the place."}`
+    : `${first ? `${first}, your` : "Your"} payment arrived, but ${input.converted ? "after currency conversion " : ""}it came to ${input.received}. Send the remaining ${input.balance} with the same reference${input.later ? "." : " and we'll confirm your place."}`;
   const blocks = [
-    emailParagraph(lead), emailButton(link, "Pay the balance"),
+    emailParagraph(lead), emailParagraph(SMALL_BALANCE_TIP), emailButton(link, "Pay the balance"),
     emailRows([["Due", input.due], ["Received", input.received], ["Balance due", input.balance, true], ...(input.reference ? [["Reference", input.reference] as EmailRow] : [])]),
   ];
   const subject = input.payer ? (first ? `A small balance is due for ${first}` : "A small balance is due") : subjectFor(input.playerName, "a small balance is due");

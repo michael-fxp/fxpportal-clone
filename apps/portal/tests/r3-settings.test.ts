@@ -131,7 +131,7 @@ test("the tolerance cap is the old flat tolerance: the funds approver saves perc
     assert.equal(saved.status, 200);
     assert.equal((saved.body.settings as R3Settings).short_payment_tolerance_percent, 2.5);
     assert.equal(await w.stored("fx_tolerance_minor"), "1000");
-    assert.equal(await readTolerance(w.database), 1000, "the code that still reads the flat tolerance sees the cap");
+    assert.equal((await readTolerance(w.database)).short_payment_tolerance_cap_minor, 1000, "the payment code reads the cap");
     assert.equal((await w.call("jaden", "PUT", { short_payment_tolerance_cap_minor: 10001 })).status, 400, "the cap is at most 100.00");
 
     const response = await quietly(() => paymentSettingsRoute(request("PUT", { tolerance: "12.00" }, "/api/settings/payment"), w.flow, STAFF.jaden));

@@ -2,8 +2,9 @@ import { addDays, euro, secondDueOn } from "@/lib/payment-plan";
 import type { PlanActionBody } from "@/lib/payment-plan";
 import { deadlinePassed } from "@/lib/letter-fields";
 import { signatureOf } from "@/lib/airwallex-signature";
-import { AUTO_CONVERT_SETTING, dueInput, dueOf, effectiveTolerance, hasSecondPayment, loadPlan, nameOf, offerToday, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
+import { AUTO_CONVERT_SETTING, dueInput, dueOf, eurTolerance, hasSecondPayment, loadPlan, nameOf, offerToday, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
+import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { AirwallexConversion } from "./airwallex";
 import { paymentFacts, queueStatements, runGhlPaymentWrite, runGhlPaymentWrites } from "./ghl-payment-writes";
 import { claimMail } from "./mail-once";
@@ -151,7 +152,7 @@ const dueFor = (plan: PlanRow, seq: number) => seq >= 2 ? plan.next_due_minor ??
  * The payment a deposit for `plan` pays: the first payment while it is not covered (within the tolerance), or the later instalment now payable while it is not covered. Null: the
  * plan has no payment due.
  */
-export async function payableSeq(database: D1Database, plan: PlanRow, toleranceSetting: number): Promise<number | null> {
+export async function payableSeq(database: D1Database, plan: PlanRow, toleranceSetting: ToleranceRule): Promise<number | null> {
   if (FIRST_PAYMENT.includes(plan.status)) {
     if (awaitsApproval(plan)) return null;
     const due = dueOf(plan, 1);
@@ -169,7 +170,7 @@ export const awaitsApproval = (plan: Pick<PlanRow, "split_custom" | "split_appro
 const AWAITS_APPROVAL_NOTE = "The player's Custom plan is not approved and activated yet, so this deposit was not recorded.";
 
 /** The new-flow plans with one of these references and a payment due. */
-async function matchPlans(database: D1Database, references: readonly string[], toleranceSetting: number): Promise<{ plan: PlanRow; seq: number }[]> {
+async function matchPlans(database: D1Database, references: readonly string[], toleranceSetting: ToleranceRule): Promise<{ plan: PlanRow; seq: number }[]> {
   if (!references.length) return [];
   const list = references.slice(0, 5);
   const { results } = await database.prepare(`SELECT s.id FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE s.flow_version = 2 AND UPPER(REPLACE(p.reference, ' ', '')) IN (${list.map(() => "?").join(", ")})`)
@@ -384,7 +385,7 @@ export async function record(deps: FlowDeps, row: DepositRow, plan: PlanRow, seq
   // The tolerance check on the instalment's recorded total (as record_payment did), then Funds received for an accepted first payment.
   // A later instalment may have advanced already (the next one is payable now), so its amount due is the one read before (or the task's).
   const after = await loadPlan(database, plan.submission_id) ?? plan, due = input.dueMinor ?? dueFor(seq >= 2 ? plan : after, seq), total = await recordedOf(database, plan.submission_id, seq);
-  const tolerance = effectiveTolerance(await readTolerance(database), due), accepted = toleranceAccepts(total, due, tolerance), variance = total - due;
+  const rule = await readTolerance(database), tolerance = eurTolerance(due, rule), accepted = toleranceAccepts(total, due, rule), variance = total - due;
   let fundsError: string | null = null;
   if (auto && seq === 1 && accepted && after.status === "proof_uploaded" && !after.funds_received_at) {
     const funds = await runPlanAction(deps, AIRWALLEX_ACTOR, after, { action: "funds_received" }, { source: "airwallex" });

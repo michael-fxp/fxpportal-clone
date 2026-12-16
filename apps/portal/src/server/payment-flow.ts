@@ -1,7 +1,10 @@
 import { FIRST_WEEK_VIDEO_SETTING, WELCOME_VIDEO_SETTING, welcomeVideoUrl } from "@/lib/player-tasks";
 import { FILMING_GUIDE_SETTING, FILMING_GUIDE_URL_ERROR, FILMING_GUIDE_URL_MAX, filmingGuideUrl } from "@/lib/filming-guide";
 import { playerDate } from "@/lib/dates";
+import { readR3Settings } from "@/lib/r3-settings";
 import type { R3Key } from "@/lib/r3-settings";
+import { eurTolerance, toleranceAccepts } from "@/lib/payment-tolerance";
+import type { ToleranceRule } from "@/lib/payment-tolerance";
 import { applicantName } from "@/lib/player-approvals";
 import { fundsReceivedCvNotice } from "./cv-answers";
 import { mailAllowed } from "@/lib/mail-guard";
@@ -29,7 +32,7 @@ import { OFFER_END_TIME, countryZone } from "@/lib/registration";
 import { issueInvitation } from "./player-invite";
 import { getOrMintInvitation, isLoginEligible, sendLoginLink } from "./login-link";
 import { PARENT_FLAG_TEXT, ensureParentAccount, guardianOf } from "./parent-accounts";
-import { offerReopenedMails, paymentRecordedMails } from "./event-mails";
+import { offerReopenedMails, paymentRecordedMails, shortPaymentNotices } from "./event-mails";
 import type { Guardian } from "./parent-accounts";
 import { NEW_FLOW_INVITE_HOURS } from "@/lib/player-invite-mail";
 import { extendInvitations } from "./invite-landing";
@@ -143,39 +146,28 @@ export { FLOW_SETTING, newFlowEnabled } from "./payment-flow-switch";
  * account (`bank:EUR:swift`) under `EUR:swift`; the Revolut tag (issue #180) is no longer read (its `revolut:tag` row stays, unused).
  */
 /** Issue #227: `firstWeekVideoUrl` is the "Your first week, from Jay" video's embed link (https), or "" while it is not set. */
-/**
- * Issue #344: `toleranceMinor` is how far (EUR minor units) a payment may be over or under the amount due and still count as paid in full (`fx_tolerance_minor`, €15 when unset);
- * `autoConvert` is "Auto convert foreign payments" (`airwallex_auto_convert`, off when unset; stored only until PR B). Only the funds approver changes either.
- */
 /** Issue #228: `filmingGuideVideoUrl` is the filming guide video file's link (https, or a path on the portal), or "" while it is not set (the footage gate is off). */
-export type PaymentSettings = { flow: boolean; banks: Partial<Record<BankKey, BankDetails>>; rates: Partial<Record<string, string>>; welcomeVideoUrl: string; firstWeekVideoUrl: string; filmingGuideVideoUrl: string;
-  toleranceMinor: number; autoConvert: boolean };
-export const TOLERANCE_SETTING = "fx_tolerance_minor", TOLERANCE_CAP_SETTING: R3Key = "short_payment_tolerance_cap_minor", AUTO_CONVERT_SETTING = "airwallex_auto_convert";
-/** Issue #344: €15 when the setting is unset or unreadable; the funds approver may set €0 to €100. */
-export const DEFAULT_TOLERANCE_MINOR = 1500, MAX_TOLERANCE_MINOR = 10000;
-const toleranceOf = (value: string | null | undefined) => {
-  const minor = value !== null && value !== undefined && /^\d{1,6}$/.test(value) ? Number(value) : NaN;
-  return Number.isInteger(minor) && minor >= 0 && minor <= MAX_TOLERANCE_MINOR ? minor : DEFAULT_TOLERANCE_MINOR;
-};
-/** The tolerance now (EUR minor units). A failed read is the default, so a payment is never judged on no setting. */
-export async function readTolerance(database: D1Database): Promise<number> {
-  try { return toleranceOf((await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(TOLERANCE_SETTING).first<{ value: string }>())?.value); }
-  catch { log("payment_tolerance_read_failed"); return DEFAULT_TOLERANCE_MINOR; }
-}
 /**
- * Issue #344, QA F3: the tolerance that applies to one payment: the setting, but never more than half of that payment's amount due, so a €100 tolerance cannot accept €0.01 on a
- * €50 instalment. A payment of €0 or less is never accepted (`toleranceAccepts`).
+ * Issue #344: `autoConvert` is "Auto convert foreign payments" (`airwallex_auto_convert`, off when unset; stored only until PR B). Only the funds approver changes it, and the tolerance.
+ * Issue #594: `tolerance` is the short payment tolerance rule (percent of the amount due and the cap in euros; `lib/payment-tolerance.ts`).
  */
-export const effectiveTolerance = (toleranceMinor: number, dueMinor: number) => Math.max(0, Math.min(Math.trunc(toleranceMinor), Math.floor(Math.max(dueMinor, 0) / 2)));
-/** Whether `receivedMinor` counts as paying `dueMinor` in full under the effective tolerance. */
-export const toleranceAccepts = (receivedMinor: number, dueMinor: number, toleranceMinor: number) => receivedMinor > 0 && receivedMinor >= dueMinor - effectiveTolerance(toleranceMinor, dueMinor);
+export type PaymentSettings = { flow: boolean; banks: Partial<Record<BankKey, BankDetails>>; rates: Partial<Record<string, string>>; welcomeVideoUrl: string; firstWeekVideoUrl: string; filmingGuideVideoUrl: string;
+  tolerance: ToleranceRule; autoConvert: boolean };
+export const TOLERANCE_SETTING = "fx_tolerance_minor", TOLERANCE_CAP_SETTING: R3Key = "short_payment_tolerance_cap_minor", AUTO_CONVERT_SETTING = "airwallex_auto_convert";
+/** Issue #344: the funds approver may set the cap from €0 to €100 (the Settings card and the payment route). */
+export const MAX_TOLERANCE_MINOR = 10000;
+/** The tolerance rule now (issue #594). A failed read is the defaults, so a payment is never judged on no setting. */
+export const readTolerance = (database: D1Database): Promise<ToleranceRule> => readR3Settings(database);
+export { eurTolerance, toleranceAccepts };
 export async function readPaymentSettings(database: D1Database): Promise<PaymentSettings> {
-  const { results } = await database.prepare("SELECT key, value FROM portal_settings WHERE key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key LIKE 'bank:%' OR key LIKE 'fx:%'")
-    .bind(FLOW_SETTING, WELCOME_VIDEO_SETTING, FIRST_WEEK_VIDEO_SETTING, FILMING_GUIDE_SETTING, TOLERANCE_SETTING, AUTO_CONVERT_SETTING).all<{ key: string; value: string }>();
-  const settings: PaymentSettings = { flow: false, banks: {}, rates: {}, welcomeVideoUrl: "", firstWeekVideoUrl: "", filmingGuideVideoUrl: "", toleranceMinor: DEFAULT_TOLERANCE_MINOR, autoConvert: false };
+  const [{ results }, tolerance] = await Promise.all([
+    database.prepare("SELECT key, value FROM portal_settings WHERE key = ? OR key = ? OR key = ? OR key = ? OR key = ? OR key LIKE 'bank:%' OR key LIKE 'fx:%'")
+      .bind(FLOW_SETTING, WELCOME_VIDEO_SETTING, FIRST_WEEK_VIDEO_SETTING, FILMING_GUIDE_SETTING, AUTO_CONVERT_SETTING).all<{ key: string; value: string }>(),
+    readTolerance(database),
+  ]);
+  const settings: PaymentSettings = { flow: false, banks: {}, rates: {}, welcomeVideoUrl: "", firstWeekVideoUrl: "", filmingGuideVideoUrl: "", tolerance, autoConvert: false };
   for (const row of results) {
     if (row.key === FLOW_SETTING) settings.flow = row.value === "on";
-    else if (row.key === TOLERANCE_SETTING) settings.toleranceMinor = toleranceOf(row.value);
     else if (row.key === AUTO_CONVERT_SETTING) settings.autoConvert = row.value === "on";
     else if (row.key === WELCOME_VIDEO_SETTING) settings.welcomeVideoUrl = welcomeVideoUrl(row.value) ?? "";
     else if (row.key === FIRST_WEEK_VIDEO_SETTING) settings.firstWeekVideoUrl = welcomeVideoUrl(row.value) ?? "";
@@ -1236,8 +1228,8 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
   // In Proof uploaded the block is only for the rest of the first payment (round 4, item 4).
   const amounts = split && plan.status !== "proof_uploaded" ? [firstLeft, ...(schedule ? schedule.slice(1).map(item => item.amountMinor) : [plan.split_second_minor!])] : [firstLeft];
   const second = await secondPayment(database, plan), today = offerToday(plan, deps.zone, nowMs);
-  // Issue #344: the balances a funds reviewer requested ("<seq>:<recorded EUR total>"), from Request balance on a short payment task.
-  const requested = new Set((await database.prepare("SELECT seq, eur_minor FROM payment_tasks WHERE submission_id = ? AND kind = 'short_payment' AND outcome = 'balance_requested'").bind(plan.submission_id)
+  // Issue #344, #594: the balances asked of the player ("<seq>:<recorded EUR total>"): a short payment over the tolerance has its email 28 sent at once, so its open task counts (and a task closed by the old Request balance).
+  const requested = new Set((await database.prepare("SELECT seq, eur_minor FROM payment_tasks WHERE submission_id = ? AND kind = 'short_payment' AND (status = 'open' OR outcome = 'balance_requested')").bind(plan.submission_id)
     .all<{ seq: number; eur_minor: number }>().catch(() => ({ results: [] as { seq: number; eur_minor: number }[] }))).results.map(row => `${row.seq}:${row.eur_minor}`));
   const dateRequest = second ? dueRequestView(await latestDueRequest(database, plan.submission_id)) : null;
   const [lastCard, link] = await Promise.all([
@@ -1557,6 +1549,8 @@ export type PlanPayment = { id: string; seq: number; fileType: string | null; fi
    * was worked out at (EUR per unit), null when staff entered both amounts.
    */
   declaredCurrency: string | null; declared: string | null; receivedCurrency: string | null; received: string | null; paidRate: string | null;
+  /** Issue #594: the shortfall written off (accepted within the tolerance), so it can be booked in Zoho. */
+  writtenOff: string | null;
   /** Issue #502 (PR B): who sent the proof. "parent" when the child's linked parent uploaded it on /parent; "player" otherwise (and for rows from before `uploaded_by`). */
   sentBy: ProofSender };
 /** Issue #502 (PR B): the sender of a proof, from `plan_payments.uploaded_by`'s account role. */
@@ -1686,7 +1680,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
   const [{ results: payments }, { results: events }, card, flags, second, assets, invoicing, { results: links }, settings] = await Promise.all([
     database.prepare("SELECT p.*, a.role AS uploader_role FROM plan_payments p LEFT JOIN account a ON a.id = p.uploaded_by WHERE p.submission_id = ? ORDER BY p.seq, p.created_at").bind(id).all<{ uploader_role: string | null; id: string; seq: number; file_type: string | null; file_size: number | null; uploaded_at: string | null; checked_at: string | null;
       rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null;
-      voided_at: string | null; void_reason: string | null; currency: string | null; received_minor: number | null; paid_rate: string | null; declared_currency: string | null; declared_amount_minor: number | null; received_in?: string | null }>(),
+      voided_at: string | null; void_reason: string | null; currency: string | null; received_minor: number | null; paid_rate: string | null; declared_currency: string | null; declared_amount_minor: number | null; received_in?: string | null; written_off_minor: number | null }>(),
     database.prepare(`SELECT e.at, e.kind, e.detail_json, a.name AS actor_name, a.role AS actor_role FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id
       WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; detail_json: string; actor_name: string | null; actor_role: string | null }>(),
     database.prepare("SELECT * FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<CardRow>(),
@@ -1743,21 +1737,22 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
       voidedAt: row.voided_at, voidReason: row.void_reason,
       declaredCurrency: row.declared_currency, declared: row.declared_currency && row.declared_amount_minor !== null ? moneyMinor(row.declared_amount_minor, row.declared_currency) : null, sentBy: proofSender(row.uploader_role),
       receivedCurrency: row.currency && row.currency !== "EUR" && row.received_minor ? row.currency : null,
-      received: row.currency && row.currency !== "EUR" && row.received_minor ? moneyMinor(row.received_minor, row.currency) : null, paidRate: row.paid_rate })),
+      received: row.currency && row.currency !== "EUR" && row.received_minor ? moneyMinor(row.received_minor, row.currency) : null, paidRate: row.paid_rate,
+      writtenOff: row.written_off_minor && !row.rejected_at ? euro(row.written_off_minor) : null })),
     amountDue: euro(due), amountStillDue: recordedFirst.length && received < due ? euro(due - received) : null,
     // Issue #344: within the tolerance short counts as paid in full; the button then reads "Accept as paid in full" (and so does an over payment within it).
     // Issue #452: while Revolut money of the first payment waits for its EUR amount, Funds received waits too (the convert task runs the check on the real figure).
-    canFundsReceived: viewer.reviewer && !revolutPending && (plan.status === "proof_uploaded" || (plan.status === "card_link_sent" && cardPaid)) && recordedFirst.length > 0 && toleranceAccepts(received, due, settings.toleranceMinor),
-    acceptAsPaid: !revolutPending && recordedFirst.length > 0 && received !== due && toleranceAccepts(received, due, settings.toleranceMinor) && received - due <= effectiveTolerance(settings.toleranceMinor, due),
+    canFundsReceived: viewer.reviewer && !revolutPending && (plan.status === "proof_uploaded" || (plan.status === "card_link_sent" && cardPaid)) && recordedFirst.length > 0 && toleranceAccepts(received, due, settings.tolerance),
+    acceptAsPaid: !revolutPending && recordedFirst.length > 0 && received !== due && toleranceAccepts(received, due, settings.tolerance) && received - due <= eurTolerance(due, settings.tolerance),
     revolutPending,
     // QA F3: the tolerance shown and used per payment is the effective one (never more than half that payment's amount due).
-    approver, toleranceMinor: settings.toleranceMinor, tolerance: euro(effectiveTolerance(settings.toleranceMinor, due)),
-    remaining: [{ seq: 1 as const, eurMinor: Math.max(due - received, 0), toleranceMinor: effectiveTolerance(settings.toleranceMinor, due) },
-      ...(second ? [{ seq: 2 as const, eurMinor: secondLeft, toleranceMinor: effectiveTolerance(settings.toleranceMinor, second.amountMinor) }] : [])],
+    approver, toleranceMinor: eurTolerance(due, settings.tolerance), tolerance: euro(eurTolerance(due, settings.tolerance)),
+    remaining: [{ seq: 1 as const, eurMinor: Math.max(due - received, 0), toleranceMinor: eurTolerance(due, settings.tolerance) },
+      ...(second ? [{ seq: 2 as const, eurMinor: secondLeft, toleranceMinor: eurTolerance(second.amountMinor, settings.tolerance) }] : [])],
     tasks: viewer.reviewer ? await tasksForPlan(database, id) : [],
     ghlFailed: viewer.reviewer ? await failedGhlWrites(database, id) : [],
     canAdjustDue,
-    adjustDue: canAdjustDue ? await agreedFirstDue(database, plan).then(agreed => ({ agreed: euro(agreed), tolerance: euro(effectiveTolerance(settings.toleranceMinor, agreed)) }), () => null) : null,
+    adjustDue: canAdjustDue ? await agreedFirstDue(database, plan).then(agreed => ({ agreed: euro(agreed), tolerance: euro(eurTolerance(agreed, settings.tolerance)) }), () => null) : null,
     events: logged, emailAlerts: emailAlerts(logged, { player: plan.player_email, payer: plan.payer_email, parent: guardianOf(plan.answers_json)?.email }),
     contactNotice: contactLinkNotice(logged, !!(await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(id).first<{ ghl_contact_id: string | null }>().catch(() => null))?.ghl_contact_id),
     reviewer: viewer.reviewer,
@@ -2006,7 +2001,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
           ? database.prepare(`UPDATE onboarding_submissions SET status = CASE WHEN ${recordedSql(1)} = 0 AND NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND seq = 1 AND rejected_at IS NULL AND recorded_at IS NULL)
               THEN '${nextPlanStatus("proof_uploaded", "reject_first_proof")}' ELSE status END, version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(id, id, at, id, eventId)
           : database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, id, eventId),
-        ...(payment.seq === 1 ? [firstFundsStatement(from === "card_link_sent", eventId, effectiveTolerance(await readTolerance(database), dueOf(plan, 1)))] : []),
+        ...(payment.seq === 1 ? [firstFundsStatement(from === "card_link_sent", eventId, eurTolerance(dueOf(plan, 1), await readTolerance(database)))] : []),
         // Issue #344: the recorded total changed, so an allowance given on the instalment now payable (accepted within the tolerance, or overridden) no longer stands.
         ...(payment.seq >= 2 ? [database.prepare(`UPDATE payment_plans SET next_due_allowance_minor = 0, updated_at = ? WHERE submission_id = ? AND next_seq = ? AND next_due_allowance_minor > 0 AND ${claimed}`).bind(at, id, payment.seq, eventId)] : []),
         ...(payment.seq === 1 && from === "proof_uploaded" ? [restoreSplit(eventId)] : []),
@@ -2096,6 +2091,8 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       if (results[0].meta.changes !== 1) return stale();
       // Issue #337 (PR B): email 30 (the last instalment paid in full), once. Issue #344: email 28 no longer goes here; a funds reviewer sends it with Request balance.
       await later(deps, paymentRecordedMails(deps, plan, { seq, accepted }));
+      // Issue #594: a bank transfer short by more than the tolerance: email 28 to the player and the payer, and the admin flag, at once.
+      if (task === "short_payment") await later(deps, shortPaymentNotices(deps, plan, { seq, dueMinor: due, eurMinor: total, currency }));
       // Issue #176: a second payment is a confirmed receipt at once (the first waits for Funds received): its invoice.
       if (seq >= 2) await later(deps, processInvoices(deps, id));
       return json({ ok: true, review: (await planReview(database, id, { id: actor, reviewer: true, welcomePack: true, approver: await isFundsApprover(database, actor) }, clock)),
@@ -2133,8 +2130,8 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
     const received = parts.reduce((sum, row) => sum + row.amount_minor, 0), last = parts[parts.length - 1], earliest = parts[0];
     // Issue #344: within the tolerance short (or over) counts as paid in full ("Accept as paid in full"), logged as FX variance. More than it short is blocked unless the funds
     // approver overrides the short payment task (`options.override`, with the reason).
-    const tolerance = effectiveTolerance(await readTolerance(database), due), variance = received - due, override = options.override;
-    if (!toleranceAccepts(received, due, tolerance) && !override)
+    const rule = await readTolerance(database), tolerance = eurTolerance(due, rule), variance = received - due, override = options.override;
+    if (!toleranceAccepts(received, due, rule) && !override)
       return json({ error: `The amount received is ${euro(due - received)} short, more than the ${euro(tolerance)} tolerance. Request the balance, or ask the funds approver to override.`, amountStillDue: euro(due - received) }, 409);
     // Card (PDF): a confirmed Shopify payment, recorded as card with the order number.
     let shopify: string | null = null;
@@ -2224,7 +2221,7 @@ export const REVOLUT_PENDING = "Revolut money in another currency is waiting for
 export async function toleranceCheck(database: D1Database, plan: PlanRow, input: { seq: number; due: number; total: number; method: string; currency: string; amountMinor: number; paymentId: string | null;
   depositId: string | null; at: string; actor: string; cardOnly: boolean }, eventId: string) {
   const id = plan.submission_id, { seq, due, total, at, actor } = input, claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
-  const tolerance = effectiveTolerance(await readTolerance(database), due), accepted = toleranceAccepts(total, due, tolerance), variance = total - due;
+  const rule = await readTolerance(database), tolerance = eurTolerance(due, rule), accepted = toleranceAccepts(total, due, rule), variance = total - due;
   const task: "short_payment" | "over_payment" | null = input.method !== "bank_transfer" ? null : !accepted ? "short_payment" : variance > tolerance ? "over_payment" : null;
   const varianceDetail = { seq, due: euro(due), received: euro(total), variance: signedEuro(variance), varianceMinor: variance, toleranceMinor: tolerance };
   const statements: D1PreparedStatement[] = [
@@ -2238,6 +2235,12 @@ export async function toleranceCheck(database: D1Database, plan: PlanRow, input:
     ...(task ? [taskStatement(database, { kind: task, submissionId: id, seq, paymentId: input.paymentId, currency: input.currency, amountMinor: input.amountMinor, eurMinor: total, dueMinor: due, at, depositId: input.depositId }, eventId),
       database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'payment_task_opened',?,? WHERE ${claimed}`)
         .bind(crypto.randomUUID(), id, at, actor, JSON.stringify({ task, seq, due: euro(due), received: euro(total), [task === "short_payment" ? "short" : "over"]: euro(Math.abs(variance)) }), eventId)] : []),
+    // Issue #594: a bank transfer short by no more than the tolerance is paid in full with the shortfall written off, on the payment that completed it, so it can be booked in Zoho. The
+    // instalment's earlier write-off is cleared first (a later part may have made up the difference).
+    ...(input.method === "bank_transfer" && input.paymentId ? [
+      database.prepare(`UPDATE plan_payments SET written_off_minor = NULL, written_off_currency = NULL WHERE submission_id = ? AND seq = ? AND written_off_minor IS NOT NULL AND ${claimed}`).bind(id, seq, eventId),
+      ...(accepted && variance < 0 ? [database.prepare(`UPDATE plan_payments SET written_off_minor = ?, written_off_currency = 'EUR' WHERE id = ? AND ${claimed}`).bind(-variance, input.paymentId, eventId)] : []),
+    ] : []),
     ...(accepted ? [database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'paid', eur_minor = ?, done_by = ?, done_at = ? WHERE kind = 'short_payment' AND submission_id = ? AND seq = ? AND status = 'open' AND ${claimed}`)
       .bind(total, actor, at, id, seq, eventId)] : []),
   ];

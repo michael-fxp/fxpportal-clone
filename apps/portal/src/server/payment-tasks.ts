@@ -2,8 +2,9 @@ import { z } from "zod";
 import { euro, moneyMinor } from "@/lib/payment-plan";
 import type { PlanActionBody } from "@/lib/payment-plan";
 import { amountOk, normalizeAmount } from "@/lib/onboarding";
-import { paymentRecordedMails, requestBalanceMails } from "./event-mails";
-import { APPROVER_ONLY, dueOf, effectiveTolerance, isFundsApprover, loadPlan, nameOf, paidInFullStatements, planReview, readTolerance, reviewerGate, runPlanAction, toleranceAccepts, toleranceCheck } from "./payment-flow";
+import { paymentRecordedMails, shortPaymentNotices } from "./event-mails";
+import { APPROVER_ONLY, dueOf, eurTolerance, isFundsApprover, loadPlan, nameOf, paidInFullStatements, planReview, readTolerance, reviewerGate, runPlanAction, toleranceCheck } from "./payment-flow";
+import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import { canWithSettings } from "./permissions";
 import { depositRecordedByHand, matchByHand } from "./airwallex-deposits";
@@ -12,7 +13,7 @@ import { depositRecordedByHand, matchByHand } from "./airwallex-deposits";
  * Issue #344, PR A (PRD "Airwallex payment automation and the €15 tolerance", sections 7 and 8): the payment tasks, payments the portal could not finish by itself. They stay
  * open until a person does them, and every action is logged on the player's evidence log.
  *
- * - `short_payment` (more than the tolerance short): Request balance (funds reviewers) sends email 28 once; Override (the funds approver, with a reason) accepts the payment as
+ * - `short_payment` (more than the tolerance short): email 28 and the admin flag go out at once (`shortPaymentNotices`); Override (the funds approver, with a reason) accepts the payment as
  *   paid in full (the first payment: Funds received; a later one: the instalment closes as paid).
  * - `over_payment` (more than the tolerance over; the player is already paid in full): Refund or Keep as credit (the funds approver, with a reason). This records the choice only:
  *   no money moves, a refund is sent by hand.
@@ -69,7 +70,7 @@ const isKind = (kind: string): kind is PaymentTaskKind => kind in TASK_KIND_LABE
 const instalment = (seq: number | null) => !seq || seq === 1 ? "the first payment" : `instalment ${seq}`;
 
 /** What to do, in one line, from the task's numbers and the tolerance. */
-function todoOf(row: TaskRow, tolerance: number): string {
+function todoOf(row: TaskRow, tolerance: ToleranceRule): string {
   const due = row.due_minor ?? 0, eur = row.eur_minor ?? 0, money = row.amount_minor !== null && row.currency ? moneyMinor(row.amount_minor, row.currency) : "The deposit";
   if (row.kind === "plan_change_request") return "The player asked to change their plan. Contact them, then change the plan on the registration (Change plan closes this task), or mark it handled with a note.";
   if (row.kind === "unmatched") return `${money} arrived with an FXP reference that matches no player with a payment due, or several. It is not converted. Match it to a player's payment reference, or mark it handled.`;
@@ -77,7 +78,7 @@ function todoOf(row: TaskRow, tolerance: number): string {
   if (row.kind === "card_link") return `${money} arrived by bank transfer, but this player pays by card link. Return them to bank transfer and record it, or mark it handled.`;
   if (row.kind === "not_due") return `${money} arrived for ${instalment(row.seq)}, which is not due yet, so it was not accepted. Record it now with the EUR amount, or mark it handled.`;
   if (row.kind === "check_deposit") return `${money} could not be finished automatically. Check it in Airwallex, then record it with the EUR amount, or mark it handled.`;
-  if (row.kind === "short_payment") return `${euro(Math.max(due - eur, 0))} short on ${instalment(row.seq)}, more than the ${euro(effectiveTolerance(tolerance, due))} tolerance. Request the balance, or the funds approver overrides it.`;
+  if (row.kind === "short_payment") return `${euro(Math.max(due - eur, 0))} short on ${instalment(row.seq)}, more than the ${euro(eurTolerance(due, tolerance))} tolerance. The player and the payer were emailed the balance (email 28) and the flag is raised. The funds approver can override it.`;
   if (row.kind === "over_payment") return `${euro(Math.max(eur - due, 0))} over on ${instalment(row.seq)}. The player is paid in full. The funds approver records a refund or keeps it as credit.`;
   // Issue #363: a convert task with no deposit is money staff recorded as landed in Revolut (counted at the locked rate for now). Issue #452: the EUR amount entered replaces that
   // estimate and the tolerance check runs on it; until then Funds received (or the instalment advance) waits.
@@ -86,7 +87,7 @@ function todoOf(row: TaskRow, tolerance: number): string {
   return "Check this payment.";
 }
 
-function viewOf(row: ListedRow, tolerance: number): PaymentTaskView {
+function viewOf(row: ListedRow, tolerance: ToleranceRule): PaymentTaskView {
   const kind = isKind(row.kind) ? row.kind : "short_payment";
   let playerName = "";
   if (row.answers_json) { try { playerName = nameOf({ answers_json: row.answers_json }); } catch { playerName = ""; } }
@@ -132,7 +133,6 @@ export async function openTaskCount(database: D1Database): Promise<number | null
 
 const reason = z.string().trim().min(1, "Give the reason.").max(1000, "Keep this under 1,000 characters.");
 export const paymentTaskActionSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("request_balance") }),
   z.strictObject({ action: z.literal("override"), reason }),
   z.strictObject({ action: z.literal("refund"), reason }),
   z.strictObject({ action: z.literal("credit"), reason }),
@@ -143,7 +143,7 @@ export const paymentTaskActionSchema = z.discriminatedUnion("action", [
 export type PaymentTaskAction = z.infer<typeof paymentTaskActionSchema>;
 /** Which kinds each action works on, and whether only the funds approver may do it. */
 const ACTIONS: Record<PaymentTaskAction["action"], { kinds: readonly PaymentTaskKind[]; approver: boolean }> = {
-  request_balance: { kinds: ["short_payment"], approver: false }, override: { kinds: ["short_payment"], approver: true },
+  override: { kinds: ["short_payment"], approver: true },
   refund: { kinds: ["over_payment"], approver: true }, credit: { kinds: ["over_payment"], approver: true }, convert: { kinds: RECORD_TASK_KINDS, approver: false },
   match: { kinds: ["unmatched"], approver: false }, resolve: { kinds: RESOLVE_TASK_KINDS, approver: false },
 };
@@ -187,7 +187,6 @@ export async function paymentTaskAction(request: Request, deps: FlowDeps, user: 
     if (!plan) return json({ error: "This task has no player to act on." }, 409);
     const answer = async (message: string, extra: Record<string, unknown> = {}) => json({ ok: true, message, ...extra, tasks: await listPaymentTasks(database, "open"),
       review: await planReview(database, plan.submission_id, { id: actor.id, reviewer: true, welcomePack: true, approver }, { zone: deps.zone, nowMs: (deps.now ?? Date.now)() }) });
-    if (body.action === "request_balance") return await requestBalance(deps, actor.id, plan, task, answer);
     if (body.action === "override") return await override(deps, actor.id, plan, task, body.reason, answer);
     if (body.action === "refund" || body.action === "credit") return await overpaymentDecision(deps, actor.id, plan, task, body.action, body.reason, answer);
     if (task.kind === "convert" && !task.deposit_id) return await revolutConverted(deps, actor.id, plan, task, toMinor(body.eurAmount), answer);
@@ -217,25 +216,6 @@ const openTask = "EXISTS (SELECT 1 FROM payment_tasks WHERE id = ? AND status = 
 const closeTask = (database: D1Database, input: { taskId: string; outcome: string; reason?: string | null; eurMinor?: number | null; actor: string; at: string }, eventId: string) =>
   database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = ?, reason = COALESCE(?, reason), eur_minor = COALESCE(?, eur_minor), done_by = ?, done_at = ? WHERE id = ? AND status = 'open' AND ${claimed}`)
     .bind(input.outcome, input.reason ?? null, input.eurMinor ?? null, input.actor, input.at, input.taskId, eventId);
-
-/**
- * Request balance: email 28 with the balance on the recorded total now. If later recordings brought the instalment within the tolerance, nothing is sent and the task closes as
- * paid. Otherwise the task closes as "balance requested" (the state diagram's end for a reviewer), the event is logged, and email 28 goes once.
- */
-async function requestBalance(deps: FlowDeps, actor: string, plan: PlanRow, task: TaskRow, answer: Answer): Promise<Response> {
-  const database = deps.database, at = iso((deps.now ?? Date.now)()), seq = task.seq ?? 1, due = task.due_minor ?? 0, id = plan.submission_id;
-  const recorded = (await database.prepare(`SELECT ${recordedSql(seq)} AS n`).bind(id).first<{ n: number }>())?.n ?? 0, tolerance = await readTolerance(database);
-  const eventId = crypto.randomUUID(), balance = due - recorded, settled = toleranceAccepts(recorded, due, tolerance);
-  const results = await database.batch([
-    claimEvent(database, { eventId, submissionId: id, at, kind: settled ? "payment_task_closed" : "balance_requested", actor,
-      detail: { taskId: task.id, seq, due: euro(due), received: euro(recorded), ...(settled ? { outcome: "paid" } : { balance: euro(balance) }) } }, `${openTask} AND ${recordedSql(seq)} = ?`, [task.id, id, recorded]),
-    closeTask(database, { taskId: task.id, outcome: settled ? "paid" : "balance_requested", eurMinor: recorded, actor, at }, eventId),
-  ]);
-  if (results[0].meta.changes !== 1) return json({ error: TASK_STALE }, 409);
-  if (settled) return answer("Nothing to request: the recorded payment is now within the tolerance. The task is done.");
-  await later(deps, requestBalanceMails(deps, plan, { id: task.id, seq, dueMinor: due, eurMinor: recorded, currency: task.currency }));
-  return answer(`Balance requested. Email 28 asks for ${euro(balance)} with the same reference.`, { balance: euro(balance) });
-}
 
 /**
  * Override (the funds approver, with a reason): the short payment counts as paid in full. The first payment: Funds received now, with no amount check (the player is in). A later
@@ -308,7 +288,7 @@ async function convert(deps: FlowDeps, actor: string, plan: PlanRow, task: TaskR
     return answer(`${euro(eurMinor)} recorded. Funds received could not be ticked; open the player and tick it.`);
   }
   await evidence();
-  return answer(result.task === "short_payment" ? `${euro(eurMinor)} recorded. It is short by more than the tolerance, so a short payment task is open.` : `${euro(eurMinor)} recorded.`);
+  return answer(result.task === "short_payment" ? `${euro(eurMinor)} recorded. It is short by more than the tolerance: email 28 went to the player and the payer, the flag is raised and a short payment task is open.` : `${euro(eurMinor)} recorded.`);
 }
 
 /**
@@ -365,6 +345,7 @@ async function revolutConverted(deps: FlowDeps, actor: string, plan: PlanRow, ta
   ]);
   if (results[0].meta.changes !== 1) return json({ error: TASK_STALE }, 409);
   await later(deps, paymentRecordedMails(deps, plan, { seq, accepted: check.accepted }));
+  if (check.task === "short_payment") await later(deps, shortPaymentNotices(deps, plan, { seq, dueMinor: due, eurMinor: total, currency: task.currency }));
   if (seq === 1 && check.accepted) {
     const fresh = await loadPlan(database, id);
     const funds = fresh ? await runPlanAction(deps, actor, fresh, { action: "funds_received" }) : null;
@@ -372,7 +353,7 @@ async function revolutConverted(deps: FlowDeps, actor: string, plan: PlanRow, ta
     if (funds?.ok) return answer(`${euro(eurMinor)} entered and accepted as paid in full. Funds received: the player is in.${over}`, { accepted: true, ...(check.task ? { task: check.task } : {}) });
     return answer(`${euro(eurMinor)} entered and within the tolerance. Funds received could not be ticked; open the player and tick it.${over}`, { accepted: true, ...(check.task ? { task: check.task } : {}) });
   }
-  if (!check.accepted) return answer(`${euro(eurMinor)} entered. It is short by more than the tolerance, so a short payment task is open.`, { accepted: false, task: "short_payment" });
+  if (!check.accepted) return answer(`${euro(eurMinor)} entered. It is short by more than the tolerance: email 28 went to the player and the payer, the flag is raised and a short payment task is open.`, { accepted: false, task: "short_payment" });
   return answer(`${euro(eurMinor)} entered and accepted as paid in full.${check.task === "over_payment" ? " It is over by more than the tolerance, so an over payment task is open for the funds approver." : ""}`, { accepted: true, ...(check.task ? { task: check.task } : {}) });
 }
 

@@ -12,7 +12,7 @@ import { offerTargets } from "./event-mails";
 import { lockWithFixedPrices } from "./fixed-prices";
 import { sendOnce } from "./mail-once";
 import type { MailGuard } from "./mail-once";
-import { APPROVER_ONLY, agreedFirstDue, isFundsApprover, dueOf, effectiveTolerance, fullToSplitChange, letterSender, loadPlan, nameOf, planReview, readTolerance, scheduleOf, sendLogged, signedEuro, versionLetter } from "./payment-flow";
+import { APPROVER_ONLY, agreedFirstDue, isFundsApprover, dueOf, eurTolerance, fullToSplitChange, letterSender, loadPlan, nameOf, planReview, readTolerance, scheduleOf, sendLogged, signedEuro, versionLetter } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { bookFor } from "./price-book";
 import { canWithSettings } from "./permissions";
@@ -434,7 +434,7 @@ export async function adjustAmountDue(request: Request, deps: FlowDeps, user: St
     if (body.planVersion !== undefined && body.planVersion !== (latest?.version ?? 1)) return json({ error: PLAN_CHANGE_STALE }, 409);
     // QA F1: the limit is cumulative. The new amount is checked against the agreed amount (`agreedFirstDue`), not the amount due now, so repeated adjustments cannot add up past
     // the tolerance (QA F3: the effective tolerance, never more than half the agreed amount). The claim below checks the price this read, so two adjustments at once cannot both pass.
-    const due = dueOf(plan, 1), delta = newDue - due, agreed = await agreedFirstDue(database, plan), tolerance = effectiveTolerance(await readTolerance(database), agreed);
+    const due = dueOf(plan, 1), delta = newDue - due, agreed = await agreedFirstDue(database, plan), tolerance = eurTolerance(agreed, await readTolerance(database));
     if (delta === 0) return json({ error: ADJUST_SAME, fields: { amount: ADJUST_SAME } }, 400);
     if (Math.abs(newDue - agreed) > tolerance) return json({ error: ADJUST_TOO_BIG(euro(tolerance), euro(agreed)), fields: { amount: ADJUST_TOO_BIG(euro(tolerance), euro(agreed)) } }, 400);
     const before = valuesOfPlan(plan), schedule = before.schedule ? before.schedule.map((item, index) => index === 0 ? { ...item, amountMinor: item.amountMinor + delta } : item) : null;
