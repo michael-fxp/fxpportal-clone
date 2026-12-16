@@ -19,7 +19,8 @@ import { entryStatements, linkPaymentEntry, loadLedger } from "./payments-ledger
 import { randomToken, tokenHash } from "./password";
 import { requireSameOrigin } from "./security";
 import { consentStatement } from "./privacy-consent";
-import { DEFAULT_BUSINESS_ZONE, heldDateOf, linkExpiryMs } from "@/lib/link-expiry";
+import { DEFAULT_BUSINESS_ZONE, linkExpiryMs, liveHeldDate } from "@/lib/link-expiry";
+import type { LinkPlan } from "@/lib/link-expiry";
 import { zoneCity } from "@/lib/letter-fields";
 import { playerDate } from "@/lib/dates";
 import { readR3Settings } from "@/lib/r3-settings";
@@ -86,9 +87,9 @@ export async function issuePaymentLink(deps: IssueDeps, input: { submissionId: s
   }
   const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs);
   // Issue #595 (R3 4.4, 5.3): the link works to the place held date at 23:59 in the player's zone (never under 72 hours), or 30 days with no held date; the email says the same.
-  const [settings, plan] = await Promise.all([readR3Settings(database), database.prepare("SELECT reference, offer_expires_on, offer_deadline_at, offer_zone FROM payment_plans WHERE submission_id = ?").bind(input.submissionId)
-    .first<{ reference: string; offer_expires_on: string; offer_deadline_at: string | null; offer_zone: string | null }>().catch(() => null)]);
-  const held = plan ? heldDateOf(plan, DEFAULT_BUSINESS_ZONE) : null, expires = iso(linkExpiryMs({ sentAtMs: nowMs, held, settings }));
+  const [settings, plan] = await Promise.all([readR3Settings(database), database.prepare("SELECT p.reference, p.offer_expires_on, p.offer_deadline_at, p.offer_zone, s.status FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE p.submission_id = ?").bind(input.submissionId)
+    .first<LinkPlan & { reference: string }>().catch(() => null)]);
+  const held = plan ? liveHeldDate(plan, nowMs, DEFAULT_BUSINESS_ZONE) : null, expires = iso(linkExpiryMs({ sentAtMs: nowMs, held, settings }));
   const token = randomToken(), hash = await tokenHash(token), id = (deps.newId ?? crypto.randomUUID.bind(crypto))();
   await database.batch([
     database.prepare("UPDATE payment_links SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL").bind(at, input.submissionId),

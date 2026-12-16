@@ -155,11 +155,10 @@ export async function runCheckinJobs(deps: CheckinDeps): Promise<CheckinJobCount
           event(database, { accountId: row.id, checkinId: id, kind: "final_notice_sent", at, detail: { channels: ["in_app", "email"], automatic: true } }),
         ]);
       }
-      if (row.email && !(row.prev_outcome === "missed" && !final)) {
-        const status = await mailPlayer(deps, row.submission_id, checkinMail({ to: row.email, name: row.name, kind: final ? "final" : "due", baseUrl: deps.baseUrl, guaranteeLine: settings.checkin_guarantee_line }), final ? "checkin_final_notice" : "checkin_due");
-        if (final) await database.prepare("UPDATE checkin_final_notices SET email_status = ? WHERE id = ?").bind(status, final).run();
-        if (status === "sent") counts.checkinEmails++;
-      }
+      // Staff may already have sent the final notice for this miss (no final claimed here): the new check-in's own due email still goes.
+      const status = row.email ? await mailPlayer(deps, row.submission_id, checkinMail({ to: row.email, name: row.name, kind: final ? "final" : "due", baseUrl: deps.baseUrl, guaranteeLine: settings.checkin_guarantee_line }), final ? "checkin_final_notice" : "checkin_due") : "skipped";
+      if (final) await database.prepare("UPDATE checkin_final_notices SET email_status = ? WHERE id = ?").bind(status, final).run();
+      if (status === "sent") counts.checkinEmails++;
     } catch { log("checkin_cycle_failed"); }
   }
 

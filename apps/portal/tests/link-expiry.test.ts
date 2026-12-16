@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_BUSINESS_ZONE, heldDateOf, heldEndMs, linkExpiryMs } from "../src/lib/link-expiry";
+import { DEFAULT_BUSINESS_ZONE, heldDateOf, heldEndMs, linkExpiryMs, liveHeldDate } from "../src/lib/link-expiry";
 import { zoneCity } from "../src/lib/letter-fields";
 import { R3_DEFAULTS } from "../src/lib/r3-settings";
 
@@ -48,4 +48,14 @@ test("the city of a zone: never the raw zone", () => {
   assert.equal(zoneCity("America/Argentina/Buenos_Aires"), "Buenos Aires");
   assert.equal(zoneCity("America/New_York"), "New York");
   assert.equal(zoneCity("UTC"), "UTC");
+});
+
+test("a held date counts only while the plan waits for payment and its end is still ahead", () => {
+  const plan = { offer_expires_on: "2026-11-30", offer_deadline_at: "2026-11-30T23:59:00Z", offer_zone: "Europe/Lisbon" };
+  const before = Date.parse("2026-11-28T12:00:00Z"), after = Date.parse("2026-12-17T10:00:00Z");
+  for (const status of ["awaiting_payment", "card_requested", "card_link_sent"]) assert.deepEqual(liveHeldDate({ ...plan, status }, before), held, status);
+  for (const status of ["proof_uploaded", "funds_received", "approved"]) assert.equal(liveHeldDate({ ...plan, status }, before), null, `${status}: nothing is waiting`);
+  assert.equal(liveHeldDate({ ...plan, status: "awaiting_payment" }, after), null, "the deadline has passed");
+  assert.equal(liveHeldDate({ ...plan, status: "awaiting_payment" }, heldEndMs(held)), null, "at the held end itself");
+  assert.equal(linkExpiryMs({ sentAtMs: after, held: liveHeldDate({ ...plan, status: "funds_received" }, after), settings }), after + 30 * DAY, "a parent invite after payment lasts 30 days");
 });

@@ -109,6 +109,10 @@ test("R3 4.4: a link with a held date works to that date at 23:59 in the player'
     assert.ok(!far.text.includes("Europe/Lisbon"));
     const near = await issue("2026-10-30");
     assert.equal(Date.parse(near.expires) - NOW, 72 * HOUR, "the held date is under 72 hours away: the link works 72 hours");
+    // A link sent after the deadline has no held date left: 30 days, the 30-day line and no "Pay before" row (never a date in the past).
+    const late = await issue("2026-10-20");
+    assert.equal(Date.parse(late.expires) - NOW, 30 * 24 * HOUR, "the held date has passed: 30 days");
+    assert.match(late.text, /This link works for 30 days and stops working once the receipt is uploaded\./); assert.ok(!late.text.includes("Pay before") && !late.text.includes("20/10/2026"));
   } finally { await proxy.dispose(); }
 });
 

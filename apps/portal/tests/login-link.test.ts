@@ -246,6 +246,33 @@ test("Gap 5: a second child with an invited parent links it and sends a fresh li
   } finally { await proxy.dispose(); }
 });
 
+test("R3 4.4: a parent invite after payment lasts 30 days and says so; a resend after the held date lasts 30 days; before the date an unpaid player's link still ends on it", async () => {
+  const { proxy, database, sent, flow, inviteDeps, setClock } = await setup({ states: ["awaiting_payment", "funds_received"] });
+  try {
+    await database.batch([
+      database.prepare("INSERT INTO account(id,name,email,role,status) VALUES ('pt3','Pat Parent','pat3@example.test','parent','invited')"),
+      database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES ('pt3', 'seed-pay-funds_received')"),
+      database.prepare("UPDATE payment_plans SET parent_account_id = 'pt3' WHERE submission_id = ?").bind(seedSubmissionId("funds_received")),
+    ]);
+    const expiry = async (account: string) => ((await database.prepare("SELECT expires_at FROM auth_tokens WHERE account_id = ? AND kind = 'invite' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(account).first<{ expires_at: number }>())?.expires_at ?? 0) * 1000;
+    // The spec's own example: the parent is invited after the payment. The held date is in the future, but nothing is waiting for it.
+    assert.equal(await quietly(() => sendLoginLink(inviteDeps, "pt3", "parent_setup", { skipCooldown: true, submissionId: seedSubmissionId("funds_received") })), "sent");
+    assert.equal(await expiry("pt3"), NOW + 30 * 86_400_000, "30 days from when it was sent");
+    const parentMail = sent.find(item => item.to === "pat3@example.test")!;
+    assert.match(parentMail.text, /This link works for 30 days\./); assert.doesNotMatch(parentMail.text, /works until/);
+    // The unpaid player before the held date: unchanged, to the held date.
+    assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
+    assert.equal(await expiry(PLAYER), await heldEnd(database));
+    // The same player after the deadline: a resend works 30 days, and the email does not name a past date.
+    const late = NOW + 20 * 86_400_000;
+    setClock(late); sent.length = 0;
+    assert.equal(await quietly(() => resendPlayerInvitation(inviteDeps, PLAYER, "lore")), "sent");
+    assert.equal(await expiry(PLAYER), late + 30 * 86_400_000);
+    const resent = sent.find(item => item.to === PLAYER_EMAIL)!;
+    assert.match(resent.text, /This link works for 30 days\./); assert.doesNotMatch(resent.text, /works until/);
+  } finally { await proxy.dispose(); }
+});
+
 test("a parent of two siblings: the set-password email names the child of the registration being set up, not the oldest one", async () => {
   const { proxy, database, sent, inviteDeps } = await setup({ states: ["awaiting_payment", "funds_received"] });
   try {

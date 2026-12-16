@@ -382,6 +382,39 @@ test("the final notice goes when the next check-in falls due after a miss, once;
   } finally { await s.proxy.dispose(); }
 });
 
+test("staff already sent the final notice for the miss: the next check-in's own due email still goes (none is lost)", async () => {
+  const s = await seeded();
+  try {
+    await runCheckinJobs({ ...s.flow, now: () => at("2026-11-15") });
+    s.setClock(at("2026-11-18"));
+    await runCheckinJobs(s.flow);
+    assert.equal(s.mailsTo("a").length, 2, "due, then missed");
+    const missed = (await s.database.prepare("SELECT id FROM checkins WHERE account_id = ? AND outcome = 'missed'").bind(s.account("a")).first<{ id: string }>())!.id;
+    await s.database.prepare("INSERT INTO checkin_final_notices (id, account_id, sent_at, sent_by, email_status) VALUES (?,?,?,?,'sent')").bind(`final:${missed}`, s.account("a"), new Date(at("2026-11-19")).toISOString(), RECRUITER.id).run();
+    s.setClock(at("2026-11-29"));
+    await runCheckinJobs(s.flow);
+    assert.equal(s.mailsTo("a").length, 3, "the new cycle's email went");
+    assert.match(s.mailsTo("a")[2].text, /your check-in is due\./);
+    assert.doesNotMatch(s.mailsTo("a")[2].text, /you missed your last check-in/);
+    assert.equal((await s.database.prepare("SELECT count(*) AS n FROM checkin_final_notices WHERE account_id = ?").bind(s.account("a")).first<{ n: number }>())?.n, 1);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a player with no email still gets the automatic final notice in the app, and its email status is skipped, not pending", async () => {
+  const s = await seeded();
+  try {
+    await s.database.prepare("UPDATE account SET email = '' WHERE id = ?").bind(s.account("a")).run();
+    await runCheckinJobs({ ...s.flow, now: () => at("2026-11-15") });
+    s.setClock(at("2026-11-18"));
+    await runCheckinJobs(s.flow);
+    s.setClock(at("2026-11-29"));
+    await runCheckinJobs(s.flow);
+    assert.equal(s.mailsTo("a").length, 0);
+    assert.deepEqual((await s.notices("a")).map(row => row.kind).slice(-1), ["checkin_final_notice"]);
+    assert.deepEqual((await s.database.prepare("SELECT email_status FROM checkin_final_notices WHERE account_id = ?").bind(s.account("a")).all<{ email_status: string }>()).results.map(row => row.email_status), ["skipped"]);
+  } finally { await s.proxy.dispose(); }
+});
+
 test("two misses in a row raise the admin flag once per streak, whatever the 30-day request rule says; nothing changes on the account", async () => {
   const s = await seeded();
   try {

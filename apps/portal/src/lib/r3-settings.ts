@@ -88,15 +88,21 @@ export function r3SettingsFrom(rows: readonly { key: string; value: string }[]):
 /** The reminder must come before the reply window. */
 export const reminderBeforeReply = (settings: Pick<R3Settings, "opportunity_reply_hours" | "opportunity_reminder_hours">) => settings.opportunity_reminder_hours < settings.opportunity_reply_hours;
 
+/** A check-in must come round after the time to answer it: the interval is longer than the missed-after days (else a new check-in falls due before the old one can be missed). */
+export const intervalAfterMissed = (settings: Pick<R3Settings, "checkin_interval_days" | "checkin_missed_after_days">) => settings.checkin_interval_days > settings.checkin_missed_after_days;
+
 /**
  * The R3 settings now. A failed read is the defaults, so a rule is never judged on no setting.
- * When the stored reminder does not come before the reply window, both are the defaults.
+ * When the stored reminder does not come before the reply window, both are the defaults; so are the check-in interval and missed-after days when the interval is not longer.
  */
 export async function readR3Settings(database: D1Database): Promise<R3Settings> {
   try {
     const { results } = await database.prepare(`SELECT key, value FROM portal_settings WHERE key IN (${R3_KEYS.map(() => "?").join(",")})`).bind(...R3_KEYS).all<{ key: string; value: string }>();
     const settings = r3SettingsFrom(results);
-    return reminderBeforeReply(settings) ? settings
-      : { ...settings, opportunity_reply_hours: R3_DEFAULTS.opportunity_reply_hours, opportunity_reminder_hours: R3_DEFAULTS.opportunity_reminder_hours };
+    return {
+      ...settings,
+      ...(reminderBeforeReply(settings) ? {} : { opportunity_reply_hours: R3_DEFAULTS.opportunity_reply_hours, opportunity_reminder_hours: R3_DEFAULTS.opportunity_reminder_hours }),
+      ...(intervalAfterMissed(settings) ? {} : { checkin_interval_days: R3_DEFAULTS.checkin_interval_days, checkin_missed_after_days: R3_DEFAULTS.checkin_missed_after_days }),
+    };
   } catch { console.error(JSON.stringify({ event: "r3_settings_read_failed" })); return { ...R3_DEFAULTS }; }
 }

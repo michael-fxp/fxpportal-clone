@@ -90,6 +90,11 @@ test("readR3Settings reads portal_settings: defaults on a fresh database, stored
     const reset = await readR3Settings(w.database);
     assert.equal(reset.opportunity_reply_hours, 48); assert.equal(reset.opportunity_reminder_hours, 42);
     await w.store("opportunity_reminder_hours", "20");
+    await w.store("checkin_interval_days", "3"); await w.store("checkin_missed_after_days", "3");
+    const checkins = await readR3Settings(w.database);
+    assert.equal(checkins.checkin_interval_days, 14); assert.equal(checkins.checkin_missed_after_days, 3, "an interval not longer than the missed-after days resets both");
+    await w.store("checkin_interval_days", "7"); await w.store("checkin_missed_after_days", "2");
+    assert.equal((await readR3Settings(w.database)).checkin_interval_days, 7);
     assert.equal((await readR3Settings(w.database)).opportunity_reminder_hours, 20);
   } finally { await w.proxy.dispose(); }
 });
@@ -121,6 +126,14 @@ test("the route: a funds reviewer reads and saves the rules; the tolerance is th
     const reminder = await w.call("lore", "PUT", { opportunity_reminder_hours: 48 });
     assert.equal(reminder.status, 400, "the reminder must come before the reply window");
     assert.equal((await w.call("lore", "PUT", { opportunity_reply_hours: 24, opportunity_reminder_hours: 20 })).status, 200);
+    // The check-in interval must be longer than the days before a miss (the interval is 10 here).
+    for (const body of [{ checkin_missed_after_days: 10 }, { checkin_missed_after_days: 11 }, { checkin_interval_days: 3 }, { checkin_interval_days: 5, checkin_missed_after_days: 5 }]) {
+      const refused = await w.call("lore", "PUT", body);
+      assert.equal(refused.status, 400, JSON.stringify(body));
+      assert.ok((refused.body as { fields?: Record<string, string> }).fields?.checkin_interval_days, "names the interval field");
+    }
+    assert.equal(await w.stored("checkin_missed_after_days"), null, "a refused pair saves nothing");
+    assert.equal((await w.call("lore", "PUT", { checkin_interval_days: 7, checkin_missed_after_days: 6 })).status, 200);
   } finally { await w.proxy.dispose(); }
 });
 
