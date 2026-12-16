@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   deploy-search-engine:
-    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
+    runs-on: blacksmith-16vcpu-ubuntu-2404-arm
     timeout-minutes: 15
     # One deploy at a time; a newer release waits instead of cancelling a deploy halfway.
     concurrency:
@@ -78,7 +78,7 @@ jobs:
         run: pnpm exec wrangler deployments list --env staging
 
   deploy-welcome-pdf:
-    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
+    runs-on: blacksmith-16vcpu-ubuntu-2404-arm
     timeout-minutes: 15
     # One deploy at a time; a newer release waits instead of cancelling a deploy halfway.
     concurrency:
@@ -130,7 +130,7 @@ jobs:
 
 
   deploy-cv-redact:
-    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
+    runs-on: blacksmith-16vcpu-ubuntu-2404-arm
     timeout-minutes: 15
     # One deploy at a time; a newer release waits instead of cancelling a deploy halfway.
     concurrency:
@@ -182,7 +182,7 @@ jobs:
 
 
   deploy-portal-chat:
-    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
+    runs-on: blacksmith-16vcpu-ubuntu-2404-arm
     timeout-minutes: 15
     # One deploy at a time; a newer release waits instead of cancelling a deploy halfway.
     concurrency:
@@ -235,7 +235,7 @@ jobs:
 
   deploy-portal:
     needs: [deploy-search-engine, deploy-welcome-pdf, deploy-cv-redact, deploy-portal-chat]
-    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
+    runs-on: blacksmith-16vcpu-ubuntu-2404-arm
     timeout-minutes: 20
     concurrency:
       group: deploy-staging
@@ -308,7 +308,7 @@ jobs:
   deploy-contact-sync:
     # After the portal: this Worker's only job is to call portal-staging (service binding PORTAL), so the portal and its cron route must be live first.
     needs: [deploy-portal]
-    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
+    runs-on: blacksmith-16vcpu-ubuntu-2404-arm
     timeout-minutes: 15
     # One deploy at a time; a newer release waits instead of cancelling a deploy halfway.
     concurrency:
@@ -363,7 +363,7 @@ jobs:
     # Issue #349: the release smoke check, LAST, after every Worker is deployed. It checks /api/health (ready, environment staging, the released version, appUrl), the sign-in page (200)
     # and the Airwallex webhook without a signature (401). It needs no app secret (no encrypted-env key, no webhook secret); on staging it sends the Cloudflare Access service token, like the health check. The signed test event and the cron checks stay manual (apps/portal/README.md, Deployment and operations).
     needs: [deploy-contact-sync]
-    runs-on: blacksmith-2vcpu-ubuntu-2404-arm
+    runs-on: blacksmith-16vcpu-ubuntu-2404-arm
     timeout-minutes: 10
     env:
       # Staging sits behind Cloudflare Access once the two repository secrets exist; the smoke check sends the service token then (never printed).
