@@ -1,12 +1,12 @@
 import {
-  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, STAFF_PLAN_NOT_PAID_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
+  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
 } from "@/lib/opportunities";
 import type { FitPlayer, LiveOpportunityCard, RequestStatus } from "@/lib/opportunities";
 import { ageOn, levelTier } from "@/lib/registration";
 import { getPassportRegion } from "@/lib/passport-region";
 import { savedRegions } from "@/lib/player-goals";
-import { countryName, todayIn } from "@/lib/payment-plan";
+import { addDays, countryName, todayIn } from "@/lib/payment-plan";
 import { regionOf } from "@/lib/regions";
 import type { RegionMapping } from "@/lib/regions";
 import { countryRegions, openOpportunityRows } from "./journey-admin";
@@ -78,7 +78,7 @@ export async function readPause(database: D1Database, accountId: string): Promis
  * Why requests are locked; `requestLock` is the one place that decides. Issue #276 adds the onboarding lock as the second reason; issue #297 the balance as the third;
  * issue #502 the migrated player's four (membership paused or completed, no approved CV, no linked video).
  */
-export type LockReason = "payment_overdue" | "onboarding_overdue" | "balance_outstanding" | "plan_not_paid" | MigratedLockReason;
+export type LockReason = "payment_overdue" | "onboarding_overdue" | "balance_outstanding" | "plan_not_paid" | "program_paused" | MigratedLockReason;
 export type LockItem = { reason: LockReason; message: string; title: string; href: string };
 /** Issue #502: `reasons` is every reason that holds, in the order the player reads them; the item's own fields are the first one (what Home's one thing today shows). */
 export type RequestLock = { locked: false } | (LockItem & { locked: true; reasons: LockItem[] });
@@ -129,12 +129,14 @@ export async function requestLock(deps: { database: D1Database; zone?: string; n
     WHERE NOT EXISTS (SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'opportunity_requests_locked' AND json_extract(detail_json, '$.seq') = ?)`)
     .bind(crypto.randomUUID(), plan.submission_id, new Date(nowMs).toISOString(), JSON.stringify({ reason: "payment_overdue", seq: second.seq, dueOn: second.dueOn }), plan.submission_id, second.seq)
     .run().catch(() => log("opportunity_lock_log_failed"));
-  return lockOf([{ reason: "payment_overdue", message: overdueLockMessage(title), title: `${title} overdue`, href: PAYMENT_HREF }]);
+  const overdue: LockItem = { reason: "payment_overdue", message: overdueLockMessage(title), title: `${title} overdue`, href: PAYMENT_HREF };
+  // Issue #599 (spec 4.8): 28 days late the whole program is paused (computed from the due date, so recording the balance lifts it); it leads, the overdue line follows.
+  return lockOf(second.dueOn && today >= addDays(second.dueOn, PROGRAM_PAUSE_DAYS) ? [{ reason: "program_paused", message: PROGRAM_PAUSED_MESSAGE, title: PROGRAM_PAUSED_TITLE, href: PAYMENT_HREF }, overdue] : [overdue]);
 }
 
 /** The staff line per reason (/approvals/<id> and the player record). Issue #502 adds the migrated player's four. */
 export const STAFF_LOCK_LINES: Record<LockReason, string> = {
-  payment_overdue: STAFF_LOCK_LINE, onboarding_overdue: STAFF_ONBOARDING_LOCK_LINE, balance_outstanding: STAFF_BALANCE_LOCK_LINE, plan_not_paid: STAFF_PLAN_NOT_PAID_LINE,
+  payment_overdue: STAFF_LOCK_LINE, onboarding_overdue: STAFF_ONBOARDING_LOCK_LINE, balance_outstanding: STAFF_BALANCE_LOCK_LINE, plan_not_paid: STAFF_PLAN_NOT_PAID_LINE, program_paused: STAFF_PROGRAM_PAUSED_LINE,
   membership_paused: MIGRATED_LOCKS.membership_paused.staff, membership_completed: MIGRATED_LOCKS.membership_completed.staff,
   level_missing: MIGRATED_LOCKS.level_missing.staff, cv_missing: MIGRATED_LOCKS.cv_missing.staff, video_missing: MIGRATED_LOCKS.video_missing.staff,
 };

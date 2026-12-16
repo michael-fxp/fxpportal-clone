@@ -406,6 +406,22 @@ export function payerReminderMail(input: { to: string; kind: ReminderKind; playe
   return { to: input.to, subject, ...renderEmail({ preheader: "Complete the payment to secure the place.", logoUrl: emailLogoUrl(link), label: "Payment reminder", headline: `${capital(whose)} place is waiting.`, blocks }) };
 }
 
+/**
+ * Issue #599 (R3.1 spec 8.2): the second payment overdue email, the day after its due date, to the player and the payer (the payer's copy only when someone else pays). Spec
+ * copy word for word. `amount` is what is still due on the payment, `dueOn` its due date (YYYY-MM-DD). Opportunity requests are already paused: this tells them why.
+ */
+export function secondPaymentOverdueMail(input: { to: string; playerName: string; payer: boolean; amount: string; dueOn: string; reference?: string; baseUrl: string }): Mail {
+  const link = new URL("/player/payment", input.baseUrl).href, due = playerDate(input.dueOn);
+  const rows: EmailRow[] = [["Amount", input.amount], ...(input.reference ? [["Reference", input.reference] as EmailRow] : []), ["Was due", due, true]];
+  const body = input.payer
+    ? `${capital(possessive(input.playerName))} second payment of ${input.amount} was due on ${due}. Opportunity requests are paused until it's paid. Pay by bank transfer with the same reference as the first payment and upload the proof on the payment screen.`
+    : `Your second payment of ${input.amount} was due on ${due}. Opportunity requests are paused until it's paid. Pay by bank transfer with your reference and upload the proof in your portal.`;
+  const headline = input.payer ? `${capital(possessive(input.playerName))} second payment is overdue.` : headlineFor(input.playerName, "your second payment is overdue");
+  const subject = input.payer ? `${capital(possessive(input.playerName))} second payment is overdue` : subjectFor(input.playerName, "your second payment is overdue");
+  return { to: input.to, subject, ...renderEmail({ preheader: "Opportunity requests are paused until it's paid.", logoUrl: emailLogoUrl(link), label: "Second payment", headline,
+    blocks: [emailParagraph(body), emailButton(link, input.payer ? "Open the payment screen" : "Open your payment screen"), emailRows(rows)] }) };
+}
+
 /*
  * Issue #337, PR B (PRD section 8): the offer and payment emails the portal sends from this release. Each goes once per event and recipient (server/mail-once.ts). `copy` is
  * the payer's or the parent's version: it names the player ("Ana's offer") where the player's own version says "your".
@@ -497,14 +513,13 @@ export function fullyPaidMail(input: { to: string; playerName: string; payer: bo
 }
 
 /** Issue #592: the six admin flags (lib/admin-flags.ts) use the same notice and email, titled "<spec title>: <name>". */
-export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice" | "second_expiry" | AdminFlagKind;
+export type FlagKind = "check" | "funds" | "card" | "closer" | "expired_invoice" | "second_expiry" | AdminFlagKind;
 export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string> = {
   ...(Object.fromEntries(ADMIN_FLAG_KINDS.map(kind => [kind, (name: string) => `${ADMIN_FLAG_LABEL[kind]}: ${name}`])) as Record<AdminFlagKind, (name: string) => string>),
   check: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq} proof` : seq === 2 ? "Second payment proof" : "Proof"} not checked in 24 hours: ${name}`,
   funds: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq}` : seq === 2 ? "Second payment" : "Funds"} not received 3 days after the proof: ${name}`,
   card: name => `Card request not acted on in 12 hours: ${name}`,
   closer: name => `Offer ends in 24 hours with no payment: ${name}`,
-  overdue: name => `Second payment 4 days overdue: ${name}`,
   expired_invoice: name => `Offer expired with an open card link: ${name}`,
   second_expiry: name => `Offer ended a second time: ${name}`,
 };
@@ -514,7 +529,6 @@ export const FLAG_BODY: Record<FlagKind, string> = {
   funds: "Check the bank for the payment reference. Record the payment when it arrives, or contact the player.",
   card: "This card request is from before card payment stopped being available on request. Decline it with a reason, or approve it with a Shopify invoice link if the team agreed to it.",
   closer: "The offer ends within 24 hours. Contact the player, or set a new expiry date on the registration.",
-  overdue: "The player is flagged as payment overdue. The flag clears when the second payment is recorded.",
   expired_invoice: "Cancel the unpaid Shopify invoice, then record Invoice cancelled. The portal removes the link.",
   second_expiry: "The reopened offer ended with no payment. The player cannot reopen it again. Contact the player, or set a new expiry date on the registration.",
 };

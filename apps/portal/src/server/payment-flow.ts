@@ -2015,6 +2015,10 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
             AND ${recordedSql(payment.seq)} < ${nextDueSql("payment_plans")} AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, id, id, eventId),
           database.prepare(`UPDATE payment_plans SET overdue_cleared_at = NULL, updated_at = ? WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NOT NULL
             AND ${recordedSql(payment.seq)} < ${nextDueSql("payment_plans")} AND ${claimed}`).bind(at, id, id, eventId),
+          // Issue #599: the instalment is short again, so the late-payment flags that the recording had resolved are open again (the pause is computed and returns by itself).
+          database.prepare(`UPDATE admin_flags SET resolved_at = NULL, resolved_by = NULL WHERE submission_id = ? AND resolved_by = 'system' AND kind IN ('second_payment_overdue', 'payment_28_days_overdue')
+            AND (once_key LIKE ? OR once_key LIKE ?) AND ${recordedSql(payment.seq)} < (SELECT ${nextDueSql("p")} FROM payment_plans p WHERE p.submission_id = ?) AND ${claimed}`)
+            .bind(id, `second_payment_overdue:${id}:${payment.seq}:%`, `payment_28_days_overdue:${id}:${payment.seq}:%`, id, id, eventId),
         ] : []),
         // Issue #176 (decision Q11): an invoice already made (or maybe made: a try ran) for this payment is marked for a void in Zoho Books by hand; one not started is dropped.
         database.prepare(`UPDATE plan_invoices SET status = 'void_pending', void_requested_at = ?, updated_at = ? WHERE payment_id = ? AND status != 'void_pending'
@@ -2259,6 +2263,13 @@ export function paidInFullStatements(database: D1Database, plan: PlanRow, seq: n
       AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, id, id, eventId),
     database.prepare(`UPDATE payment_plans SET overdue_cleared_at = ?, updated_at = ? WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NULL
       AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`).bind(at, at, id, id, eventId),
+    // Issue #599 (spec 4.8): paying the balance lifts the program pause (computed, so nothing to clear) and resolves the team's two late-payment flags of this instalment.
+    database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'program_pause_lifted',?,? FROM payment_plans WHERE submission_id = ?
+      AND EXISTS (SELECT 1 FROM admin_flags WHERE submission_id = ? AND kind = 'payment_28_days_overdue' AND resolved_at IS NULL AND once_key LIKE ?)
+      AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, JSON.stringify({ seq }), id, id, `payment_28_days_overdue:${id}:${seq}:%`, id, eventId),
+    database.prepare(`UPDATE admin_flags SET resolved_at = ?, resolved_by = 'system' WHERE submission_id = ? AND kind IN ('second_payment_overdue', 'payment_28_days_overdue') AND resolved_at IS NULL
+      AND (once_key LIKE ? OR once_key LIKE ?) AND ${recordedSql(seq)} >= (SELECT ${nextDueSql("p")} FROM payment_plans p WHERE p.submission_id = ?) AND ${claimed}`)
+      .bind(at, id, `second_payment_overdue:${id}:${seq}:%`, `payment_28_days_overdue:${id}:${seq}:%`, id, id, eventId),
     ...advanceStatements(database, plan, seq, at, eventId),
     // Issue #186: the last payment recorded in full: the plan is fully paid, stamp it (once).
     ...(seq === (scheduleOf(plan)?.length ?? 2) ? outreachStatements(database, id, at, actor, eventId, `next_seq = ${seq} AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")}`, [id], { via: "last_payment", seq }) : []),

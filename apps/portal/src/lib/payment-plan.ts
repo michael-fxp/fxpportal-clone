@@ -603,7 +603,7 @@ export const dueDateRequestSchema = z.strictObject({
 });
 /**
  * Issue #186: the second payment is overdue from the day after its due date until it is recorded in full. Pure: `second` is the payment now payable (null when there is none: paid
- * in full, not yet Funds received), `today` the day to judge on (YYYY-MM-DD). The due day itself is not overdue. The 4-day admin flag (`overdue_flag_at`) is separate.
+ * in full, not yet Funds received), `today` the day to judge on (YYYY-MM-DD). The due day itself is not overdue. The day-after flag and email (issue #599: `overdue_flag_at`, `second_payment_overdue`) are separate.
  * Opportunities Apply, when it is built, must use this in the UI and in the API.
  */
 export const secondPaymentOverdue = (plan: { second: { dueOn: string | null; recorded: boolean } | null }, today: string) =>

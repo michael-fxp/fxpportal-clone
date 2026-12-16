@@ -535,10 +535,11 @@ test("a decline whose flag was never raised gets it from the cron, once: both ki
     const all = await quietly(() => runScheduledJobs(s.flow));
     assert.equal(all.declineFlags, 2, "the cron raised the two that wait; the decided one needs none");
     const flags = await listAdminFlags(s.database);
-    assert.deepEqual(flags.open.map(flag => flag.kind).sort(), ["decline_reason_review", "matched_opportunity_declined"]);
+    // Issue #599: the scheduled jobs also raise the overdue player's own flag (the day after the due date).
+    assert.deepEqual(flags.open.map(flag => flag.kind).sort(), ["decline_reason_review", "matched_opportunity_declined", "second_payment_overdue"]);
     assert.deepEqual(flags.open.find(flag => flag.kind === "decline_reason_review")?.details, ["Opportunity: Sweden · Division 2: Striker · Trial", "Reason: Injury", "Note: Knee."]);
     assert.deepEqual(await quietly(() => raiseMissingDeclineFlags(s.flow)), { declineFlags: 0 }, "a second run raises nothing");
-    assert.equal((await listAdminFlags(s.database)).open.length, 2);
+    assert.equal((await listAdminFlags(s.database)).open.length, 3);
   } finally { await s.proxy.dispose(); }
 });
 

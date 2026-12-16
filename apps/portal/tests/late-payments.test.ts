@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Mail } from "../src/lib/approval-notice";
+import { PROGRAM_PAUSED_MESSAGE, STAFF_PROGRAM_PAUSED_LINE } from "../src/lib/opportunities";
+import { secondPaymentOverdueMail } from "../src/lib/payment-flow-mail";
+import { MAIL_SAMPLES } from "../scripts/mail-samples";
+import { listAdminFlags } from "../src/server/admin-flags";
+import { matchOpportunity } from "../src/server/opportunity-matches";
+import { adminPlayerRequests, requestLock } from "../src/server/opportunity-requests";
+import { planAction } from "../src/server/payment-flow";
+import type { FlowDeps } from "../src/server/payment-flow";
+import { runPaymentJobs } from "../src/server/payment-flow-jobs";
+import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
+import { openPortalDb } from "./portal-db";
+
+/*
+ * Issue #599 (R3.1 spec 4.8 and 8.2): the day after a payment's due date the team gets the flag and the player and the payer get "Your second payment is overdue" (requests are already
+ * paused); 28 days late the program pauses fully and the team gets "Payment 28 days overdue: send written end notice"; nothing ends by itself; paying the balance lifts the pause and
+ * resolves both flags. Seed: a split whose second payment of €1,250.00 was due on 13/11/2026. Local D1, a recording mailer and a clock that the test moves.
+ */
+const ORIGIN = "https://portal.test", STATE = "overdue" as const, SUB = seedSubmissionId(STATE), ACCOUNT = `seed-pay-${STATE}`, CONTACT = seedContactId(STATE);
+const NOW = Date.parse("2026-11-18T02:00:00Z"), DUE = "2026-11-13", at = (day: string) => Date.parse(`${day}T10:00:00Z`);
+const REVIEWER = { id: "lore", role: "admin", status: "active", mustChangePassword: false };
+const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
+const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error; console.log = () => undefined; console.error = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; } };
+
+async function world() {
+  const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
+  await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)").run();
+  await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
+  await run(database, seedPlayerSql(STATE, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-25" }));
+  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), SUB).run();
+  await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?)").bind(SUB, "2026-11-10T00:00:00Z").run();
+  await database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
+    VALUES ('se','SE','Semi pro','ST','trial','2026-12-20','any','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','Division 2',?,'open')`).bind(JSON.stringify(["ST"])).run();
+  let clock = at("2026-11-13");
+  const flow: FlowDeps = { database, files: opened.files, mailer: async mail => { sent.push(mail); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => clock };
+  const jobs = () => quietly(() => runPaymentJobs(flow));
+  const lock = () => requestLock({ database, zone: "UTC", now: () => clock }, ACCOUNT);
+  const overdueMails = () => sent.filter(mail => /second payment is overdue/.test(mail.subject));
+  const flags = async (kind: string) => (await database.prepare("SELECT resolved_at, resolved_by FROM admin_flags WHERE kind = ? AND submission_id = ?").bind(kind, SUB).all<{ resolved_at: string | null; resolved_by: string | null }>()).results;
+  const events = async (kind: string) => (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = ?").bind(SUB, kind).all<{ detail_json: string }>()).results;
+  const pay = (amount: string) => planAction(new Request(`${ORIGIN}/api/approvals/${SUB}/plan`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" },
+    body: JSON.stringify({ action: "record_payment", seq: 2, method: "bank_transfer", amount, receivedOn: "2026-11-13" }) }), flow, REVIEWER, SUB);
+  return { ...opened, database, sent, flow, jobs, lock, overdueMails, flags, events, pay, setDay: (day: string) => { clock = at(day); } };
+}
+
+test("spec 8.2 copy, word for word: player and payer, rows Amount, Reference, Was due", () => {
+  const player = secondPaymentOverdueMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, amount: "€1,250.00", dueOn: DUE, reference: "FXP-TRGYT4", baseUrl: ORIGIN });
+  assert.equal(player.subject, "Ana, your second payment is overdue");
+  for (const line of ["Ana, your second payment is overdue.", "Your second payment of €1,250.00 was due on 13/11/2026. Opportunity requests are paused until it's paid. Pay by bank transfer with your reference and upload the proof in your portal.",
+    "Amount: €1,250.00", "Reference: FXP-TRGYT4", "Was due: 13/11/2026", "Open your payment screen: https://portal.test/player/payment"]) assert.ok(player.text.includes(line), line);
+  assert.ok(player.text.indexOf("Amount:") < player.text.indexOf("Reference:") && player.text.indexOf("Reference:") < player.text.indexOf("Was due:"));
+  const payer = secondPaymentOverdueMail({ to: "payer@example.test", playerName: "Ana Silva", payer: true, amount: "€1,250.00", dueOn: DUE, reference: "FXP-TRGYT4", baseUrl: ORIGIN });
+  assert.equal(payer.subject, "Ana's second payment is overdue");
+  for (const line of ["Ana's second payment is overdue.", "Ana's second payment of €1,250.00 was due on 13/11/2026. Opportunity requests are paused until it's paid. Pay by bank transfer with the same reference as the first payment and upload the proof on the payment screen.",
+    "Amount: €1,250.00", "Reference: FXP-TRGYT4", "Was due: 13/11/2026", "Open the payment screen: https://portal.test/player/payment"]) assert.ok(payer.text.includes(line), line);
+  for (const file of ["8-2-second-payment-overdue.html", "8-2-second-payment-overdue-payer.html"]) assert.ok(MAIL_SAMPLES.some(sample => sample.file === file), file);
+});
+
+test("day after the due date: requests pause (not the program), email 8.2 goes to the player and the payer once, the team gets the flag once; a second and third run change nothing", async () => {
+  const s = await world();
+  try {
+    s.setDay("2026-11-13");
+    await s.jobs();
+    assert.equal(s.overdueMails().length, 0, "the due day itself is not overdue");
+    assert.deepEqual(await s.flags("second_payment_overdue"), []);
+    assert.equal((await s.lock() as { reason?: string }).reason, "plan_not_paid", "not overdue on the due day: only the not-fully-paid lock");
+
+    s.setDay("2026-11-14");
+    const first = await s.jobs();
+    assert.equal(first.overdue, 1);
+    assert.deepEqual(s.overdueMails().map(mail => mail.to).sort(), ["pay-overdue@example.test", "payer@example.test"]);
+    const player = s.overdueMails().find(mail => mail.to === "pay-overdue@example.test")!, payer = s.overdueMails().find(mail => mail.to === "payer@example.test")!;
+    assert.ok(player.text.includes("Your second payment of €1,250.00 was due on 13/11/2026. Opportunity requests are paused until it's paid."), player.text);
+    assert.ok(payer.text.includes("second payment of €1,250.00 was due on 13/11/2026. Opportunity requests are paused until it's paid. Pay by bank transfer with the same reference as the first payment"), payer.text);
+    const flags = await s.flags("second_payment_overdue");
+    assert.equal(flags.length, 1);
+    assert.equal(flags[0]!.resolved_at, null);
+    const lock = await s.lock();
+    assert.ok(lock.locked && lock.reason === "payment_overdue" && lock.reasons.length === 1, "requests paused by the overdue payment, the program is not paused yet");
+    assert.equal((await listAdminFlags(s.database)).open.filter(flag => flag.kind === "second_payment_overdue").length, 1, "the team sees it on the Flags page");
+
+    // The cron runs every 15 minutes: nothing more is sent or raised, also with two runs at once.
+    const mails = s.sent.length;
+    s.setDay("2026-11-15");
+    assert.equal((await s.jobs()).overdue, 0);
+    await Promise.all([s.jobs(), s.jobs()]);
+    assert.equal(s.overdueMails().length, 2);
+    assert.equal(s.sent.length, mails);
+    assert.equal((await s.flags("second_payment_overdue")).length, 1);
+    assert.deepEqual(await s.flags("payment_28_days_overdue"), []);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("28 days late: the program pauses fully (requests locked, matching refused, shown to staff) and the team gets the end-notice flag once; nothing ends by itself", async () => {
+  const s = await world();
+  try {
+    s.setDay("2026-12-10");
+    await s.jobs();
+    assert.deepEqual(await s.flags("payment_28_days_overdue"), [], "27 days late: not yet");
+    assert.equal((await s.lock() as { reason?: string }).reason, "payment_overdue");
+
+    s.setDay("2026-12-11");
+    assert.equal((await s.jobs()).programPauses, 1);
+    const flags = await s.flags("payment_28_days_overdue");
+    assert.equal(flags.length, 1);
+    assert.equal(flags[0]!.resolved_at, null);
+    const open = (await listAdminFlags(s.database)).open.find(flag => flag.kind === "payment_28_days_overdue")!;
+    assert.equal(open.title, "Payment 28 days overdue: send written end notice");
+    const lock = await s.lock();
+    assert.ok(lock.locked && lock.reason === "program_paused" && lock.message === PROGRAM_PAUSED_MESSAGE && lock.reasons.map(item => item.reason).join() === "program_paused,payment_overdue");
+    const staff = await adminPlayerRequests(s.database, CONTACT, { zone: "UTC", now: () => at("2026-12-11") });
+    assert.equal(staff?.locked, STAFF_PROGRAM_PAUSED_LINE);
+    const match = await quietly(() => matchOpportunity({ ...s.flow, now: () => at("2026-12-11") }, { id: "lore" }, CONTACT, { opportunityId: "se" }));
+    assert.deepEqual([match.ok, !match.ok && match.status], [false, 409], "matching refused");
+
+    // Once: more runs, and two at once, raise nothing new, log one pause, and end nothing.
+    s.setDay("2026-12-20");
+    await s.jobs();
+    await Promise.all([s.jobs(), s.jobs()]);
+    assert.equal((await s.flags("payment_28_days_overdue")).length, 1);
+    assert.equal((await s.flags("second_payment_overdue")).length, 1);
+    assert.equal((await s.events("program_paused")).length, 1);
+    assert.equal(s.overdueMails().length, 2, "the 28-day step sends no email");
+    const plan = await s.database.prepare("SELECT s.status, p.split_declined_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ?").bind(SUB).first<{ status: string; split_declined_at: string | null }>();
+    assert.deepEqual(plan, { status: "funds_received", split_declined_at: null }, "nothing ended");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("paying the balance lifts the pause and resolves both flags; voiding that payment brings the flags and the pause back", async () => {
+  const s = await world();
+  try {
+    s.setDay("2026-12-11");
+    await s.jobs();
+    assert.equal((await s.lock() as { reason?: string }).reason, "program_paused");
+
+    assert.equal((await s.pay("600")).status, 200);
+    assert.equal((await s.lock() as { reason?: string }).reason, "program_paused", "a part does not lift it");
+    assert.deepEqual((await s.flags("payment_28_days_overdue")).map(flag => flag.resolved_at), [null]);
+
+    assert.equal((await s.pay("650")).status, 200);
+    assert.deepEqual(await s.lock(), { locked: false }, "paid in full: the pause and the lock are gone");
+    for (const kind of ["second_payment_overdue", "payment_28_days_overdue"]) {
+      const flags = await s.flags(kind);
+      assert.equal(flags.length, 1, kind);
+      assert.ok(flags[0]!.resolved_at && flags[0]!.resolved_by === "system", `${kind} resolved`);
+    }
+    assert.equal((await s.events("program_pause_lifted")).length, 1);
+    assert.equal((await listAdminFlags(s.database)).open.length, 0);
+    // The job finds nothing more to do.
+    const mails = s.sent.length;
+    assert.equal((await s.jobs()).programPauses, 0);
+    assert.equal(s.sent.length, mails);
+    assert.equal((await s.flags("payment_28_days_overdue")).length, 1);
+
+    // A void of the payment that paid it: short again, so the flags and the pause return (and no second email).
+    const part = await s.database.prepare("SELECT id FROM plan_payments WHERE submission_id = ? AND seq = 2 AND recorded_at IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(SUB).first<{ id: string }>();
+    const voided = await planAction(new Request(`${ORIGIN}/api/approvals/${SUB}/plan`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" },
+      body: JSON.stringify({ action: "void_payment", paymentId: part!.id, reason: "Wrong player" }) }), s.flow, REVIEWER, SUB);
+    assert.equal(voided.status, 200);
+    assert.equal((await s.lock() as { reason?: string }).reason, "program_paused");
+    assert.deepEqual((await s.flags("payment_28_days_overdue")).map(flag => flag.resolved_at), [null]);
+    assert.deepEqual((await s.flags("second_payment_overdue")).map(flag => flag.resolved_at), [null]);
+    await s.jobs();
+    assert.equal(s.overdueMails().length, 2, "no second email");
+  } finally { await s.proxy.dispose(); }
+});

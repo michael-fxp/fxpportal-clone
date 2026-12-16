@@ -15,7 +15,7 @@ import { PARTNER_INVITE_HOURS, PARTNER_INVITE_INTRO, PARTNER_INVITE_PREHEADER, P
 import { paymentLinkMail } from "../src/lib/payment-link";
 import {
   SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, packageUpgradedMail, payerReminderMail,
-  proofRejectedMail, reviewerAlertMail, staffFlagMail, welcomePackMail, youreInMail, offerEndedMail, offerReopenedMail, smallBalanceMail, fullyPaidMail, updatedLetterMail,
+  proofRejectedMail, reviewerAlertMail, secondPaymentOverdueMail, staffFlagMail, welcomePackMail, youreInMail, offerEndedMail, offerReopenedMail, smallBalanceMail, fullyPaidMail, updatedLetterMail,
 } from "../src/lib/payment-flow-mail";
 import { NEW_FLOW_INVITE_HOURS, parentInviteMail, playerInviteMail } from "../src/lib/player-invite-mail";
 import { staffAuthMail } from "../src/lib/staff-auth-mail";
@@ -111,6 +111,9 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "x-cv-failed.html", design: null, to: "player", mail: cvFailedMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
   { file: "x-onboard-reminder.html", design: null, to: "player", mail: onboardReminderMail({ to: "ana@example.test", playerName: "Ana Silva", days: 2, onboardBy: "2026-12-02", baseUrl: BASE }) },
   { file: "x-onboard-reminder-split.html", design: null, to: "player", mail: onboardReminderMail({ to: "ana@example.test", playerName: "Ana Silva", days: 2, onboardBy: "2026-12-02", baseUrl: BASE, notFullyPaid: true }) },
+  // Issue #599 (R3.1 spec 8.2): second payment overdue, to the player and to the payer (the day after the due date; requests are paused).
+  { file: "8-2-second-payment-overdue.html", design: null, to: "player", mail: secondPaymentOverdueMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, amount: "€1,000.00", dueOn: "2026-12-28", reference: "FXP-TRGYT4", baseUrl: BASE }) },
+  { file: "8-2-second-payment-overdue-payer.html", design: null, to: "payer", mail: secondPaymentOverdueMail({ to: "payer@example.test", playerName: "Ana Silva", payer: true, amount: "€1,000.00", dueOn: "2026-12-28", reference: "FXP-TRGYT4", baseUrl: BASE }) },
   { file: "x-checkin-due.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "due", baseUrl: BASE }) },
   { file: "x-checkin-missed.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "missed", baseUrl: BASE }) },
   { file: "x-checkin-final.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: null, kind: "final", baseUrl: BASE }) },
@@ -121,7 +124,7 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "x-opportunity-reminder.html", design: null, to: "player", mail: reminderMail({ to: "ana@example.test", name: "Ana Silva", replyBy: "18/12/2026, 14:30 your time", hoursLeft: 6, baseUrl: BASE }) },
   { file: "x-unread-message.html", design: null, to: "player", mail: unreadMessageMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
   ...(["proof", "split", "card", "due_date"] as const).map(kind => ({ file: `x-reviewer-${kind}.html`, design: null, to: "staff" as const, mail: reviewerAlertMail({ to: "jaden@example.test", kind, playerName: "Ana Silva", reviewUrl: review, amountMinor: 250000, reason: kind === "card" || kind === "due_date" ? "Salary date" : undefined, seq: kind === "proof" ? 2 : undefined }) })),
-  ...(["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const).map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: review, expiry: kind === "closer" ? { date: "2026-11-30", today: "2026-11-29" } : undefined }) })),
+  ...(["check", "funds", "card", "closer", "expired_invoice"] as const).map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: review, expiry: kind === "closer" ? { date: "2026-11-30", today: "2026-11-29" } : undefined }) })),
   // Issue #592: the six admin flags of the Flags list (R3 spec 7.3), the same staff email with its own button.
   ...ADMIN_FLAG_KINDS.map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: new URL("/flags", review).href, open: "Open the flags" }) })),
   // Hostile values: a name with line breaks and markup, escaped in the body and on one line in the subject.

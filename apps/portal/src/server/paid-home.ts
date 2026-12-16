@@ -49,7 +49,7 @@ export type PaidHome = {
 const log = (event: string) => console.error(JSON.stringify({ event }));
 /** Home's action label per lock reason. */
 const LOCK_LABEL: Record<LockReason, (href: string) => string> = {
-  payment_overdue: () => "Pay now", onboarding_overdue: () => ONBOARDING_ACTION, balance_outstanding: href => (href === PAYMENT_HREF ? "Pay now" : CONTACT_TEAM_LABEL), plan_not_paid: () => "Pay now",
+  payment_overdue: () => "Pay now", onboarding_overdue: () => ONBOARDING_ACTION, balance_outstanding: href => (href === PAYMENT_HREF ? "Pay now" : CONTACT_TEAM_LABEL), plan_not_paid: () => "Pay now", program_paused: () => "Pay now",
   membership_paused: () => MIGRATED_LOCKS.membership_paused.action, membership_completed: () => MIGRATED_LOCKS.membership_completed.action,
   level_missing: () => MIGRATED_LOCKS.level_missing.action, cv_missing: () => MIGRATED_LOCKS.cv_missing.action, video_missing: () => MIGRATED_LOCKS.video_missing.action,
 };

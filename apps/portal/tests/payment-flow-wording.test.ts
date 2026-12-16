@@ -137,13 +137,19 @@ test("wording rule on the card screens: card allowed, never extra or 5% more; th
 });
 
 test("phase 3: payer reminders never name card, extra or 5% more; staff flags never say extra or 5% more", async () => {
-  const { payerReminderMail, staffFlagMail } = await import("../src/lib/payment-flow-mail");
+  const { payerReminderMail, secondPaymentOverdueMail, staffFlagMail } = await import("../src/lib/payment-flow-mail");
   for (const kind of ["1d", "3d", "expiry", "second_7d", "second_1d", "second_2d", "second_due"] as const) for (const payer of [true, false]) {
     const mail = payerReminderMail({ to: "p@example.test", kind, playerName: "Pia", payer, amount: "€1,250.00", date: "2026-11-30", baseUrl: "https://portal.test", reference: "FXP-7K2Q9M" });
     assert.deepEqual(wordingProblems(`${mail.subject}\n${mail.text}`), [], `${kind} ${payer}`);
     assert.ok(!/FXP-/.test(mail.subject), "no reference in a subject");
   }
-  for (const kind of ["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const) {
+  // Issue #599: email 8.2 (the day-4 staff flag is replaced by the admin flag `second_payment_overdue`).
+  for (const payer of [true, false]) {
+    const mail = secondPaymentOverdueMail({ to: "p@example.test", playerName: "Pia", payer, amount: "€1,250.00", dueOn: "2026-11-30", baseUrl: "https://portal.test", reference: "FXP-7K2Q9M" });
+    assert.deepEqual(wordingProblems(`${mail.subject}\n${mail.text}`), [], `second payment overdue ${payer}`);
+    assert.ok(!/FXP-/.test(mail.subject), "no reference in a subject");
+  }
+  for (const kind of ["check", "funds", "card", "closer", "expired_invoice"] as const) {
     const mail = staffFlagMail({ to: "a@example.test", kind, playerName: "Pia", reviewUrl: "https://portal.test/approvals/x", seq: 2 });
     assert.deepEqual(wordingProblems(`${mail.subject}\n${mail.text}`, true), []);
   }
