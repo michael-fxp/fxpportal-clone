@@ -117,6 +117,26 @@ test("a failing refresh write records a write_failed run and changes no status; 
   } finally { await proxy.dispose(); }
 });
 
+test("the Settings switch: while the scheduled contact sync is off, the cron route answers skipped, records no run and calls GHL zero times; on again, it syncs", async () => {
+  const { proxy, database, files } = await importWorld();
+  try {
+    ghl = fakeGhl([person("c1", "Ann", "One", { tags: ACTIVE })]);
+    await seed(database, ghl, []);
+    await withBindings(database, files, async () => {
+      const runs = await count(database, "ghl_sync_runs");
+      await database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES ('contact_sync_cron', 'off', '2026-12-15T09:05:00Z', NULL)").run();
+      const fetches = ghl.calls.length, log = console.log; console.log = () => undefined;
+      const off = await cronRoute(cronRequest(SECRET)).finally(() => { console.log = log; });
+      assert.equal(off.status, 200);
+      assert.deepEqual(await off.json(), { status: "skipped", reason: "switched_off" });
+      assert.equal(await count(database, "ghl_sync_runs"), runs, "no run row");
+      assert.equal(ghl.calls.length, fetches, "no GHL call");
+      await database.prepare("UPDATE portal_settings SET value = 'on' WHERE key = 'contact_sync_cron'").run();
+      assert.equal(((await (await cronRoute(cronRequest(SECRET))).json()) as SyncRun).status, "done");
+    }, { SYNC_CRON_SECRET: SECRET });
+  } finally { await proxy.dispose(); }
+});
+
 test("the cron route: refuses a missing or wrong secret, refuses everything when SYNC_CRON_SECRET is unset, needs no Origin, answers the run (502 when failed), runs on staging (owner decision 3)", async () => {
   const { proxy, database, files } = await importWorld();
   try {

@@ -4,7 +4,7 @@ import type { FormEvent } from "react";
 import { Alert, Checkbox, ConfirmationPanel, FormActions, UploadDropzone } from "@fxp/design-system";
 import { PAYMENT_LINK_INVALID } from "@/lib/payment-link";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile } from "@/lib/receipt";
-import { PRIVACY_COPY, PRIVACY_PATH } from "@/lib/privacy";
+import { PRIVACY_COPY, PRIVACY_URL } from "@/lib/privacy";
 
 /**
  * The player's receipt form on /pay/<token> (plan 0067). The file is checked here with the same helper the server uses (type, size, first bytes), then sent with the consent tick.
@@ -70,7 +70,7 @@ export function PayForm({ token, replacing, bare = false }: { token: string; rep
           checked={consent} aria-invalid={errors.consent ? true : undefined} onChange={event => { setConsent(event.target.checked); setErrors(current => ({ ...current, consent: undefined })); }} />
         {errors.consent && <p className="field-error" role="alert">{errors.consent}</p>}
         {/* Issue #279: the tick's policy. */}
-        <p className="field-help"><a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
+        <p className="field-help"><a className="link" href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
       </div>
       {formError && <p className="notice" role="alert">{formError}</p>}
       <FormActions submitLabel={busy ? "Sending…" : "Send receipt"} busy={busy} />

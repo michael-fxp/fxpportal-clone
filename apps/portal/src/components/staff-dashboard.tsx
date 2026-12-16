@@ -11,7 +11,6 @@ import type { AttentionData, CardData, DashboardSummary, PathwayData, PlayersDat
  * (Players, Assets, Requests), Player Pathway beside Activity, and Needs Attention with a count badge. Payment tasks is `locked` for staff without funds review: the summary
  * carries no count for them, and the card shows only its title and icon, blurred.
  */
-const soonLine = (items: readonly string[]) => items.length ? `Coming soon: ${items.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "";
 const rowsOf = (data: CardData): StatRow[] => data.figures.map(item => ({ value: item.value, label: item.label, tone: item.tone, href: item.href ?? undefined, linkLabel: item.linkLabel }));
 
 /** The text over the locked Payment tasks card; the card is named "Payment tasks, for funds reviewers only". */
@@ -30,7 +29,7 @@ function StatRowCard({ title, icon, section }: { title: string; icon: IconName; 
   if (section.state === "hidden") return null;
   if (section.state !== "data") return <StatCard title={title} icon={icon} value="" unavailable comingSoon={section.state === "coming_soon"} />;
   const data = section.data;
-  return <StatCard title={title} icon={icon} href={data.href ?? undefined} value={data.total} caption={data.caption || undefined} note={soonLine(data.comingSoon) || undefined} />;
+  return <StatCard title={title} icon={icon} href={data.href ?? undefined} value={data.total} caption={data.caption || undefined} note={data.note} />;
 }
 
 /** A breakdown card: the big total with its label ("For review", "None waiting"), then each figure with its own link. */
@@ -39,7 +38,7 @@ function Breakdown({ title, icon, noun, section }: { title: string; icon: IconNa
   if (section.state !== "data") return <BreakdownCard title={title} icon={icon} total="" totalLabel="" unavailable />;
   const data = section.data;
   return <BreakdownCard title={title} icon={icon} href={data.href ?? undefined} total={data.total} totalLabel={data.caption ?? ""} totalLinkLabel={`${data.total} ${noun}`}
-    rows={rowsOf(data)} note={soonLine(data.comingSoon) || undefined} />;
+    rows={rowsOf(data)} note={data.note} />;
 }
 
 function PlayersCard({ section }: { section: Section<PlayersData> }) {

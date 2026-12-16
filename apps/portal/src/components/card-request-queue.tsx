@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { useCallback } from "react";
 import { Card, Dropdown, FormField, RecordDataTable, StatusBadge } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
@@ -21,7 +21,7 @@ export function CardRequestQueue({ rows, now }: { rows: readonly CardQueueRow[];
   const matches = useCallback((row: CardQueueRow, filter: string) => filter === "late" ? late(row, now) : row.status === filter, [now]);
   const table = useLocalTable(rows, { text, matches });
   const columns: DataTableColumn<CardQueueRow>[] = [
-    { key: "player", header: "Player", render: row => <><Link className="player-name-link" href={`/approvals/${encodeURIComponent(row.id)}`}>{row.playerName || row.playerEmail}</Link>{row.playerName && <><br /><span className="muted approval-email">{row.playerEmail}</span></>}</> },
+    { key: "player", header: "Player", render: row => <><NavLink className="player-name-link" href={`/approvals/${encodeURIComponent(row.id)}`}>{row.playerName || row.playerEmail}</NavLink>{row.playerName && <><br /><span className="muted approval-email">{row.playerEmail}</span></>}</> },
     { key: "status", header: "Status", render: row => <span className="approval-status"><StatusBadge tone="info">{row.statusLabel}</StatusBadge>{late(row, now) && <StatusBadge tone="warning">Over 12 hours</StatusBadge>}</span> },
     { key: "reason", header: "Reason", render: row => row.reasonLabel },
     { key: "requested", header: "Requested", render: row => when(row.requestedAt) },

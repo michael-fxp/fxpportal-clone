@@ -7,7 +7,7 @@ import { playerDate } from "@/lib/dates";
 import { PaymentWizard } from "./payment-wizard";
 import { PlanChangeRequestButton } from "./plan-change-request";
 import { YoureInView } from "./youre-in";
-import { PRIVACY_COPY, PRIVACY_PATH, PRIVACY_TITLE } from "@/lib/privacy";
+import { PRIVACY_COPY, PRIVACY_URL, PRIVACY_TITLE } from "@/lib/privacy";
 import { PLAYER_MESSAGES_HREF } from "@/lib/messages";
 import { EMAIL_SUPPORT_ADDRESS } from "@/lib/email-layout";
 import { PaymentTargetProvider } from "./payment-target";
@@ -198,7 +198,7 @@ function PaymentScreenBody({ screen, playerName, embedded, planChange }: { scree
           </> : undefined} />
       ))}
       {/* Issue #279: the Privacy Policy from the payment screen. */}
-      <p className="muted pay-privacy">{PRIVACY_COPY.paymentLine} <a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_TITLE}</a></p>
+      <p className="muted pay-privacy">{PRIVACY_COPY.paymentLine} <a className="link" href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">{PRIVACY_TITLE}</a></p>
       {!embedded && <SignOutLink />}
     </div>
   );

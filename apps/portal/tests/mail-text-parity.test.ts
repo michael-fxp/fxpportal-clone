@@ -54,7 +54,7 @@ for (const sample of MAIL_SAMPLES) {
       assert.ok(text.includes(EMAIL_SUPPORT_LINE) && html.includes(`href="mailto:${EMAIL_SUPPORT_ADDRESS}"`), "support address in both parts");
       assert.ok(html.includes(`>${EMAIL_SIGN_OFF}</div>`) && text.includes(EMAIL_SIGN_OFF));
     }
-    assert.ok(text.includes("FUTXPERFORM LTD, Limassol, Cyprus") && text.includes("Privacy Policy: http://localhost:3000/privacy"));
+    assert.ok(text.includes("FUTXPERFORM LTD, Limassol, Cyprus") && text.includes("Privacy Policy: https://futxperform.com/pages/privacy-policy"));
 
     // Criterion 9: a subject is one line; person-supplied markup is escaped in the body.
     assert.doesNotMatch(subject, /[\r\n\u2028\u2029]/);

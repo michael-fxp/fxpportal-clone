@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { Alert, Card, Checkbox } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 
@@ -25,7 +25,7 @@ export function LaunchPilotCard({ contactId, playerName, picked: initial }: { co
       <h2 className="section-title">Activation pilot</h2>
       <Checkbox label="Pilot player" description="Can get a /launch activation code while the launch mode is Pilot." checked={picked} disabled={busy} onChange={event => void save(event.currentTarget.checked)} />
       {notice && (notice.error ? <Alert tone="error">{notice.text}</Alert> : <p className="muted" role="status">{notice.text}</p>)}
-      <p className="muted"><Link className="link" href="/players/import">Launch mode and pick list</Link></p>
+      <p className="muted"><NavLink className="link" href="/players/import">Launch mode and pick list</NavLink></p>
     </Card>
   );
 }

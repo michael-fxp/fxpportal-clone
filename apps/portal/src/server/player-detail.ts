@@ -13,7 +13,9 @@ import { editForm, editSpecs } from "@/lib/player-edit";
 import { cvSummary } from "./cv";
 import { isHeld } from "./held-players";
 import type { GhlConfig } from "./ghl";
-import { playerProfile } from "./ghl-copy";
+import { playerProfileCopyFirst } from "./ghl-copy";
+import type { Defer } from "./ghl-copy";
+import { afterResponse } from "./ghl-copy-runtime";
 import { readGuardian } from "./guardian";
 import { CONTACT_ID, isPortalOnly, portalProfile, resolveOwnContact } from "./own-contact";
 import type { OwnAccount, OwnContact } from "./own-contact";
@@ -47,11 +49,16 @@ const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, 
  * The newest registration is the one the page describes; the activity covers all of them, plus pauses recorded by the portal. Nothing is written anywhere.
  * A player onboarded before the portal has no D1 rows: every D1 part is then empty.
  */
-export async function getPlayerDetail(config: GhlConfig, database: D1Database, contactId: string): Promise<PlayerDetail | undefined> {
+/**
+ * Issue #538 (PRD #535, AC 6 and 7): the profile is read copy first (`playerProfileCopyFirst`): a copy older than 15 minutes is answered as it is and refreshed from GHL after
+ * the response (`defer`); GHL is read live only with no copy. `activity: false` (the page) leaves out the staff activity feed (`activity` is then empty): the Activity tab and
+ * the Recent Activity card fetch it when they open (`playerActivityFeed`, GET /api/players/<id>/activity).
+ */
+export async function getPlayerDetail(config: GhlConfig, database: D1Database, contactId: string, options: { defer?: Defer; activity?: boolean } = {}): Promise<PlayerDetail | undefined> {
   if (!CONTACT_ID.test(contactId)) return undefined;
   // A contact approved while GHL was read-only was never in GHL: its profile comes from the approved registration, and it cannot be edited or synced.
-  const portalOnly = isPortalOnly(contactId);
-  const profile = portalOnly ? await portalProfile(database, contactId) : await playerProfile(config, database, contactId);
+  const portalOnly = isPortalOnly(contactId), withActivity = options.activity ?? true;
+  const profile = portalOnly ? await portalProfile(database, contactId) : await playerProfileCopyFirst(config, database, contactId, options.defer ?? afterResponse);
   if (!profile) return undefined;
   const { player, copiedAt, contact, fields } = profile;
   const email = player.email.toLowerCase();
@@ -59,7 +66,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
       WHERE s.ghl_contact_id = ? OR (s.ghl_contact_id IS NULL AND ? <> '' AND lower(s.player_email) = ?) ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(contactId, email, email).all<SubmissionRow>();
-  const [{ detail, activityInput }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions), playerChanges(database, contactId), playerActivity(database, contactId, submissions.map(row => row.id))]);
+  const [{ detail, activityInput }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions), withActivity ? playerChanges(database, contactId) : [], withActivity ? playerActivity(database, contactId, submissions.map(row => row.id)) : []]);
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id
     ?? (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(contactId).first<{ account_id: string }>())?.account_id;
@@ -74,9 +81,14 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const balance = portalOnly ? null : await contactBalance(database, contactId);
   detail.player = { ...detail.player, balance: balance ?? undefined };
   if (!balance) delete detail.player.balance;
-  return { ...detail, registration, activity: staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra), edit: portalOnly ? undefined : editForm(editSpecs(contact, fields)), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId),
+  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields)), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId),
     // Issue #228: the filming guide line on the Assets tab, through the same player account as the guardian.
     filmingGuide: await filmingGuideForContact(database, contactId, linked) };
+}
+
+/** Issue #538 (AC 7): the staff activity feed alone, for the Activity tab and the Recent Activity card when they open (GET /api/players/<id>/activity). Undefined: no such player. */
+export async function playerActivityFeed(config: GhlConfig, database: D1Database, contactId: string, defer?: Defer): Promise<ActivityEvent[] | undefined> {
+  return (await getPlayerDetail(config, database, contactId, { defer }))?.activity;
 }
 
 /**

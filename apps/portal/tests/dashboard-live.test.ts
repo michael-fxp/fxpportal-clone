@@ -113,18 +113,21 @@ async function seed(database: Db) {
   // Activity "player requests": day 0 (current), day 30 (previous), day 60 (neither). Closed, so the Requests card does not count them.
   for (const [index, days] of [0, 30, 60].entries()) await request(`ra-${days}`, `p${9 + index}`, "closed", dayAgo(days));
 
-  // Partners: active 2 (one archived); assigned players 2 (c-1 twice, c-2; c-3 only on the archived partner); partner opportunities waiting 2.
+  // Partners: active 2 (one archived); assigned players 3 (c-1 twice, c-2, c-4; c-3 only on the archived partner); partner opportunities waiting 2.
+  // CVs sent 1: c-4 (approved, confirmed partner copy at its version); c-5 has a copy but no approved CV and no partner. Opened 1: c-4's ref (an unknown ref counts nothing).
   const partner = (id: string, archived: string | null = null) => run(database, "INSERT INTO partners (id, name, archived_at, created_at, created_by, updated_at, updated_by) VALUES (?,?,?,?,?,?,?)", id, `Partner ${id}`, archived, OLD, ADMIN.id, OLD, ADMIN.id);
   await partner("pa"); await partner("pb"); await partner("parch", OLD);
-  for (const [contact, partnerId] of [["c-1", "pa"], ["c-1", "pb"], ["c-2", "pa"], ["c-3", "parch"]]) await run(database, "INSERT INTO player_partners (contact_id, partner_id, assigned_by, assigned_at) VALUES (?,?,?,?)", contact, partnerId, ADMIN.id, OLD);
+  for (const [contact, partnerId] of [["c-1", "pa"], ["c-1", "pb"], ["c-2", "pa"], ["c-3", "parch"], ["c-4", "pa"]]) await run(database, "INSERT INTO player_partners (contact_id, partner_id, assigned_by, assigned_at, ref) VALUES (?,?,?,?,?)", contact, partnerId, ADMIN.id, OLD, `ref-${contact}-${partnerId}`);
+  for (const contact of ["c-4", "c-5"]) await run(database, "INSERT INTO cv_partner_copies (contact_id, version, confirmation_id, stem, partner_key, sha256, confirmed_by, confirmed_at) VALUES (?,1,?,?,?,?,?,?)", contact, `conf-${contact}`, `stem-${contact}`, "k", "s", ADMIN.id, OLD);
+  for (const [id, ref] of [["ao1", "ref-c-4-pa"], ["ao2", "ref-c-4-pa"], ["ao3", "ref-gone"]]) await run(database, "INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?,?,?,?,?,?)", id, "p1", "partner.cv_opened", "p1", JSON.stringify({ ref }), OLD);
   for (const [id, status] of [["po1", "submitted"], ["po2", "submitted"], ["po3", "published"], ["po4", "declined"]]) {
     await run(database, `INSERT INTO partner_opportunities (id, partner_id, submitted_by, country, team, positions_json, passport, kind, level_tier, status, created_at)
       VALUES (?, 'pa', 'x', 'SE', 'Team', '["ST"]', 'any', 'trial', 'Semi pro', ?, ?)`, id, status, OLD);
   }
 
-  // Messages: unread threads 2; admin-1's unread notifications 2 (one read, one for someone else).
+  // Messages: unread threads 2, one of them (p2, 3 days) unread for over 2 days; admin-1's unread notifications 2 (one read, one for someone else).
   const thread = (who: string, player: string | null, staffRead: string | null) => run(database, "INSERT INTO message_threads (player_account_id, created_at, last_message_at, last_player_message_at, staff_read_at) VALUES (?,?,?,?,?)", who, OLD, OLD, player, staffRead);
-  await thread("p1", dayAgo(1), dayAgo(2)); await thread("p2", dayAgo(1), null); await thread("p3", dayAgo(2), dayAgo(1)); await thread("p4", null, null);
+  await thread("p1", dayAgo(1), dayAgo(2)); await thread("p2", dayAgo(3), null); await thread("p3", dayAgo(2), dayAgo(1)); await thread("p4", null, null);
   const notice = (id: string, who: string, read: string | null) => run(database, "INSERT INTO notifications (id, account_id, kind, title, created_at, read_at) VALUES (?,?,?,?,?,?)", id, who, "k", "T", OLD, read);
   await notice("n1", ADMIN.id, null); await notice("n2", ADMIN.id, null); await notice("n3", ADMIN.id, OLD); await notice("n4", RECRUITER.id, null);
 
@@ -176,14 +179,14 @@ test("admin: every card with the exact count of each figure; held players, other
     assert.equal(data(summary.assets).caption, "For review");
     assert.deepEqual(data(summary.requests).figures.map(item => item.label), ["New", "Awaiting club", "Awaiting player"]);
     assert.equal(data(summary.requests).caption, "Open");
-    assert.equal(data(summary.partners).caption, "2 assigned · 2 to decide");
+    assert.equal(data(summary.partners).caption, "3 assigned · 2 to decide");
     assert.equal(data(summary.messages).caption, "4 unread");
     assert.equal(data(summary.opportunities).caption, "2 in review · 1 closed");
-    assert.deepEqual(values(summary.partners), { assigned: 2, submitted: 2 });
+    assert.deepEqual(values(summary.partners), { assigned: 3, submitted: 2, cvs: 1, opened: 1 });
     assert.equal(data(summary.partners).total, 2, "active partners");
-    assert.deepEqual(data(summary.partners).comingSoon, ["CVs sent to partners", "partner feedback"]);
+    assert.equal(data(summary.partners).note, "1 CV sent to partners · 1 opened");
     assert.deepEqual(values(summary.messages), { unread: 2, notifications: 2 });
-    assert.deepEqual(data(summary.messages).comingSoon, ["urgent messages"]);
+    assert.equal(data(summary.messages).note, "1 unread for over 2 days");
     assert.deepEqual(values(summary.opportunities), { review: 2, closed: 1 });
     assert.equal(data(summary.opportunities).total, 2, "open opportunities");
     const pathway = data(summary.pathway);
@@ -306,7 +309,7 @@ test("roles: Creatives, Recruitment, a highlight editor, funds review and the re
     for (const user of [ADMIN, CREATIVE, RECRUITER]) assert.equal(dashboardRedirect(user), null);
     // Editor Portal (portal 0.147.1): editor-only staff land on the Editor's Task Board.
     assert.equal(dashboardRedirect(EDITOR), "/video/editing");
-    assert.match(readFileSync("src/app/(app)/layout.tsx", "utf8"), /if \(can\(current\.user, "partner\.self"\)\) redirect\("\/partner"\);/, "the layout sends partners to /partner before the page");
+    assert.match(readFileSync("src/server/app-gate.ts", "utf8"), /if \(can\(user, "partner\.self"\)\) return "\/partner";/, "the layout sends partners to /partner before the page");
   } finally { await proxy.dispose(); }
 });
 

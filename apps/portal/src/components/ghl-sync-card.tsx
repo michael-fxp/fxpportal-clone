@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import { ActionStack, Alert, Card, ConfirmModal, SectionCard, StatusBadge, Switch } from "@fxp/design-system";
+import { ActionStack, Alert, Card, SectionCard, StatusBadge, Switch } from "@fxp/design-system";
+import { LazyConfirmModal } from "./lazy-confirm-modal";
 import { GHL_SYNC_MINUTES } from "@/lib/ghl-write-gate";
 import type { GhlSyncState } from "@/lib/ghl-write-gate";
 import { activityTime } from "@/lib/activity-log";
@@ -45,9 +46,10 @@ export function GhlSyncCard({ initial, sectionValue }: { initial: GhlSyncState; 
     ? <StatusBadge tone="warning" icon="refresh">ON</StatusBadge>
     : <StatusBadge tone="neutral">OFF</StatusBadge>;
 
-  const modal = (
-    <ConfirmModal
-      open={confirming}
+  // Issue #539 (AC 7): mounted only while open, so its code loads on the first open.
+  const modal = confirming && (
+    <LazyConfirmModal
+      open
       tone="danger"
       title="Allow sync to GHL?"
       confirmLabel={`Turn on for ${GHL_SYNC_MINUTES} minutes`}

@@ -1,9 +1,10 @@
 "use client";
 import { useState } from "react";
-import { ActionGroup, Alert, Button, Card, ConfirmModal } from "@fxp/design-system";
+import { ActionGroup, Alert, Button, Card } from "@fxp/design-system";
+import { LazyConfirmModal } from "./lazy-confirm-modal";
 import { playerDate } from "@/lib/dates";
 import { failureMessage } from "@/lib/http";
-import { PRIVACY_COPY, PRIVACY_PATH, exportFileName } from "@/lib/privacy";
+import { PRIVACY_COPY, PRIVACY_URL, exportFileName } from "@/lib/privacy";
 
 const DOWNLOAD_PROBLEM = "Your data could not be downloaded. Try again.";
 
@@ -43,7 +44,7 @@ export function PrivacySettingsCard({ requestedAt: initialRequestedAt }: { reque
   return (
     <Card className="settings-privacy-card">
       <h2 id="privacy-title">{PRIVACY_COPY.settingsTitle}</h2>
-      <p className="muted">{PRIVACY_COPY.settingsLine} <a className="link" href={PRIVACY_PATH} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
+      <p className="muted">{PRIVACY_COPY.settingsLine} <a className="link" href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
       <div className="fxp-stack">
         <p className="field-help">{PRIVACY_COPY.downloadHelp}</p>
         <ActionGroup label={PRIVACY_COPY.settingsTitle}>
@@ -53,7 +54,7 @@ export function PrivacySettingsCard({ requestedAt: initialRequestedAt }: { reque
         {downloadError && <Alert tone="error">{downloadError}</Alert>}
         {requestedAt && <Alert tone="info" title={PRIVACY_COPY.deleteSent}>{PRIVACY_COPY.deleteSentLine(playerDate(requestedAt))}</Alert>}
       </div>
-      {confirming && <ConfirmModal open tone="danger" title={PRIVACY_COPY.deleteConfirmTitle} description={PRIVACY_COPY.deleteConfirmBody} confirmLabel={PRIVACY_COPY.deleteConfirm}
+      {confirming && <LazyConfirmModal open tone="danger" title={PRIVACY_COPY.deleteConfirmTitle} description={PRIVACY_COPY.deleteConfirmBody} confirmLabel={PRIVACY_COPY.deleteConfirm}
         busy={sending} error={sendError} onConfirm={() => void ask()} onClose={() => setConfirming(false)} />}
     </Card>
   );

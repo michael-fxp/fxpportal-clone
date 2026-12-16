@@ -6,13 +6,15 @@ import type { GhlSyncState } from "@/lib/ghl-write-gate";
 import type { WelcomePackVersion } from "@/lib/welcome-pack";
 import type { PaymentSettings } from "@/server/payment-flow";
 import { GhlSyncCard } from "./ghl-sync-card";
+import { ContactSyncCronCard } from "./contact-sync-cron-card";
+import type { ContactSyncCronState } from "@/server/contact-sync-cron";
 import { NotificationSettingsCard } from "./notification-settings-card";
 import { PaymentSettingsCard } from "./payment-settings-card";
 import { SettingsPasswordForm } from "./settings-password-form";
 import { SignInSessions } from "./sign-in-sessions";
 import { WelcomePackCard } from "./welcome-pack-card";
 
-export type SettingsSectionFlags = { payment: boolean; packs: boolean; ghlSync: boolean };
+export type SettingsSectionFlags = { payment: boolean; packs: boolean; ghlSync: boolean; contactSyncCron?: boolean };
 
 /** Ordered collapsible section keys visible on Settings for the current viewer's role and environment. */
 export function settingsSectionIds(flags: SettingsSectionFlags): string[] {
@@ -21,6 +23,7 @@ export function settingsSectionIds(flags: SettingsSectionFlags): string[] {
     ...(flags.payment ? ["payment"] : []),
     ...(flags.packs ? ["welcome-pack"] : []),
     ...(flags.ghlSync ? ["ghl-sync"] : []),
+    ...(flags.contactSyncCron ? ["contact-sync-cron"] : []),
     "sessions",
   ];
 }
@@ -41,6 +44,7 @@ const DOM_IDS: Record<string, string> = {
   payment: "settings-payment",
   "welcome-pack": "settings-welcome-pack",
   "ghl-sync": "settings-ghl-sync",
+  "contact-sync-cron": "settings-contact-sync-cron",
   sessions: "settings-sessions",
 };
 
@@ -54,6 +58,7 @@ export function SettingsView({
   approver,
   packs,
   ghlSync,
+  contactSyncCron = null,
   guardian,
   privacy,
   initialOpen,
@@ -63,17 +68,18 @@ export function SettingsView({
   approver: boolean;
   packs: WelcomePackVersion[] | null;
   ghlSync: GhlSyncState | null;
+  contactSyncCron?: ContactSyncCronState | null;
   guardian?: ReactNode;
   privacy?: ReactNode;
   /** Optional override for initial open sections (used in tests). */
   initialOpen?: string[];
 }) {
-  const flags: SettingsSectionFlags = { payment: payment !== null, packs: packs !== null, ghlSync: ghlSync !== null };
+  const flags: SettingsSectionFlags = { payment: payment !== null, packs: packs !== null, ghlSync: ghlSync !== null, contactSyncCron: contactSyncCron !== null };
   const sectionIds = settingsSectionIds(flags);
   const [open, setOpen] = useState<string[]>(() => initialOpen ?? defaultOpenSections(flags));
   const allExpanded = sectionIds.length > 0 && sectionIds.every(id => open.includes(id));
-  const subtitle = payment || packs || ghlSync
-    ? "Appearance, security, payments, assets, and staging sync."
+  const subtitle = payment || packs || ghlSync || contactSyncCron
+    ? "Appearance, security, payments, assets, and sync."
     : "Appearance, security, and account preferences.";
 
   return (
@@ -119,7 +125,9 @@ export function SettingsView({
         {payment && <PaymentSettingsCard initial={payment} approver={approver} sectionValue="payment" />}
         {packs && <WelcomePackCard initial={packs} sectionValue="welcome-pack" />}
         {ghlSync && <GhlSyncCard initial={ghlSync} sectionValue="ghl-sync" />}
-        <SignInSessions sectionValue="sessions" />
+        {contactSyncCron && <ContactSyncCronCard initial={contactSyncCron} sectionValue="contact-sync-cron" />}
+        {/* Issue #539 (AC 7): the sign-in history is read when the section first opens. */}
+        <SignInSessions sectionValue="sessions" open={open.includes("sessions")} />
       </SectionCards>
 
       {privacy}

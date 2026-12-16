@@ -130,8 +130,10 @@ test("the shell's tracker: done, current and verifying steps open their wizard s
 
 test("the frame: one tracker in the player shell, fed from the layout; the old counters are gone from player pages", () => {
   const layout = source("../src/app/(app)/layout.tsx"), shell = source("../src/components/player-portal-shell.tsx");
-  assert.match(layout, /const tracker = frameJourney\(screen \? "wizard" : invoice \? "invoice" : null, journey, live\);/);
-  assert.match(layout, /<PlayerPortalShell tracker=\{tracker\}/);
+  // Issue #537: the gate's own tracker at once; the player's statuses stream (journeySection: frameJourney(null, journey, live)).
+  assert.match(layout, /const journey = locked \? \{ steps: paymentGateSteps\(\), tracker: frameJourney\(screen \? "wizard" : "invoice", undefined, false\) \} : journeySection\(live\);/);
+  assert.match(source("../src/server/shell-sections.ts"), /tracker: frameJourney\(null, journey, live\)/);
+  assert.match(layout, /<PlayerPortalShell journey=\{journey\}/);
   assert.equal(shell.match(/<JourneyTracker /g)?.length, 1);
   for (const file of ["payment-wizard", "cv-card", "player-wizard", "player-video-board", "player-portal-shell", "readiness-home"]) {
     const code = source(`../src/components/${file}.tsx`).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");

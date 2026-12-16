@@ -1,41 +1,13 @@
 /**
- * Issue #279: the Privacy Policy and the player's data rights. This is the ONE module that holds the policy text, its version and the privacy contact, so FXP's text can be
- * swapped in here without code changes anywhere else. Until FXP supplies the text the version is `draft` and the page shows a clearly marked placeholder: the section
- * headings are neutral and no legal wording is invented. Pure: no React, no server APIs.
+ * Issue #279: the Privacy Policy and the player's data rights. This is the ONE module that holds the policy link and its version. The policy itself is published on
+ * futxperform.com; every portal link and email footer points there. Pure: no React, no server APIs.
  */
 
 /** The version stored with every consent (`privacy_consents.version`). `draft` until FXP supplies the policy text; then set a dated version such as "privacy-1.0-2026-12-01". */
 export const PRIVACY_VERSION = "draft";
-/** True while the text below is the placeholder. The page shows the draft banner while this is true. */
-export const PRIVACY_IS_DRAFT = true;
-export const PRIVACY_PATH = "/privacy";
+/** FUTXPERFORM's published Privacy Policy. `/privacy` on the portal redirects here, for links in emails sent before it moved. */
+export const PRIVACY_URL = "https://futxperform.com/pages/privacy-policy";
 export const PRIVACY_TITLE = "Privacy Policy";
-export const PRIVACY_DRAFT_HEADING = "Draft — to be replaced with FXP's privacy policy";
-export const PRIVACY_DRAFT_NOTE = "FUTXPERFORM has not published its privacy policy yet. This page is a placeholder and will be replaced with the final text.";
-
-/**
- * The privacy contact (for example a DPO or privacy email). `null` until FXP confirms one: the page then falls back to the first email in the SUPPORT_CONTACT setting,
- * and with neither it says the contact is to be confirmed.
- */
-export const PRIVACY_CONTACT_EMAIL: string | null = null;
-export const PRIVACY_CONTACT_PENDING = "Contact details to be confirmed.";
-
-/** The policy sections. Placeholder: neutral headings only, each body says the text is still to come. Replace the array with FXP's sections. */
-export const PRIVACY_POLICY: readonly { title: string; body: string }[] = [
-  "Who we are",
-  "What information we collect",
-  "How we use your information",
-  "Who we share it with",
-  "How long we keep it",
-  "Your rights",
-  "Contact",
-].map(title => ({ title, body: "Text to be supplied by FUTXPERFORM." }));
-
-/** The first email address in a plain-text contact setting (SUPPORT_CONTACT), or null. */
-export const firstEmail = (text: string | null | undefined) => /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.exec(text ?? "")?.[0] ?? null;
-/** The privacy contact shown on the page: this module's email, else the first email of SUPPORT_CONTACT, else null (the page says "to be confirmed"). */
-export const privacyContact = (supportContact: string | null | undefined) => PRIVACY_CONTACT_EMAIL ?? firstEmail(supportContact);
-
 /**
  * Where a consent was given. `closer_tick`: the closer's Onboard Player tick ("The player (or guardian) has agreed"); `pay_form_tick`: the payment link's receipt form;
  * `guardian`: the Settings guardian card of a player aged 16 or under, ticked to say the guardian agreed.

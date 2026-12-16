@@ -8,6 +8,7 @@ import { POLL_MS } from "@/lib/notice-alerts";
 import { failureMessage } from "@/lib/http";
 import { useCrumbTitle } from "./crumb-title";
 import { useChatSocket } from "./chat-socket";
+import { useAfterIdle } from "@/hooks/use-after-idle";
 import { useAfterRead } from "./inbox-live";
 import { windowLabel } from "@/lib/pathway";
 import { stageName } from "@/lib/player-stage";
@@ -31,15 +32,16 @@ export const threadItems = (messages: readonly ThreadMessage[], mine: ThreadMess
 /**
  * Reloads `load` every 30 s while visible and on return to the tab. Issue #375: `active` false (the live socket is open) stops it; when the socket opens, one reload
  * catches up on anything missed while it was closed.
+ * Issue #537: it starts after hydration, once the browser is idle (`useAfterIdle`). While the tab is hidden no reload runs; returning to it runs one.
  */
 export function usePoll(load: () => Promise<void>, active = true) {
-  const latest = useRef(load), on = useRef(active), first = useRef(true);
+  const latest = useRef(load), on = useRef(active), first = useRef(true), ready = useAfterIdle();
   latest.current = load;
   on.current = active;
-  useEffect(() => startPoll(() => void latest.current(), () => on.current, {
+  useEffect(() => ready ? startPoll(() => void latest.current(), () => on.current, {
     visible: () => document.visibilityState === "visible",
     listen: tick => { document.addEventListener("visibilitychange", tick); return () => document.removeEventListener("visibilitychange", tick); },
-  }, POLL_MS), []);
+  }, POLL_MS) : undefined, [ready]);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     if (!active) void latest.current();

@@ -17,7 +17,8 @@ test("players (and parents where it applies) get the player frame; staff keep th
   for (const role of ["admin", "staff", "closer"]) assert.equal(usesPlayerShell(role), false, role);
   assert.equal(usesPlayerShell("player"), true);
   const layout = source("../src/app/(app)/layout.tsx");
-  assert.match(layout, /if \(usesPlayerShell\(user\.role\)\) \{[\s\S]*?return <InboxLiveProvider [^>]*><PlayerPortalShell /);
+  assert.match(layout, /const playerShell = usesPlayerShell\(user\.role\)/);
+  assert.match(layout, /if \(playerShell\) \{[\s\S]*?return <InboxLiveProvider [^>]*><PlayerPortalShell /);
   assert.match(layout, /return <InboxLiveProvider [^>]*><PortalShell /);
 });
 
@@ -27,8 +28,9 @@ test("the player frame has no breadcrumbs, search box, sidebar or role label", (
   assert.match(shell, /<PlayerShell name=\{name\}/);
   // Issue #368: the one journey tracker in place of the step strip.
   assert.ok(!/PlayerStepStrip/.test(shell));
-  assert.match(shell, /tracker=\{trackerView && <JourneyTracker steps=\{trackerView\.steps\} subSteps=\{trackerView\.subSteps\}/);
-  assert.match(shell, /const tabs = playerTabs\(withMessagesBadge\(groups, PLAYER_MESSAGES, unread\), pathname\)/);
+  assert.match(shell, /return view && <JourneyTracker steps=\{view\.steps\} subSteps=\{view\.subSteps\}/);
+  assert.match(shell, /tracker=\{trackerSlot\}/);
+  assert.match(shell, /const tabs = playerTabs\(withMessagesBadge\(groups, PLAYER_MESSAGES, unread \?\? 0\), pathname\)/);
   assert.match(shell, /tabs=\{tabs\.length > 1 && <PlayerTabBar tabs=\{tabs\}/, "one tab (Home while the pages are locked) is no island");
 });
 
@@ -36,7 +38,7 @@ test("no hero (card face and journey card) on the payment step: the gate (terms,
   const shell = source("../src/components/player-portal-shell.tsx").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
   assert.match(shell, /const hero = pathname !== PLAYER_PROFILE && pathname !== PLAYER_MARKET && !payment && selected !== "onboarding" && !readinessHome && !liveHome;/);
   assert.match(shell, /card=\{hero\}/);
-  assert.match(source("../src/app/(app)/layout.tsx"), /steps=\{steps\} payment=\{locked\}[ >]/);
+  assert.match(source("../src/app/(app)/layout.tsx"), /payment=\{locked\}[ >]/);
 });
 
 test("owner review: no account menu at the top right (the bell stays); Sign out moved to Settings for the player frame; the position reaches the card", () => {
@@ -47,7 +49,9 @@ test("owner review: no account menu at the top right (the bell stays); Sign out 
   const settings = source("../src/app/(app)/settings/page.tsx");
   assert.match(settings, /\{user && usesPlayerShell\(user\.role\) && <SignOutCard \/>\}/);
   assert.match(source("../src/components/sign-out-card.tsx"), /clearFootageDraft\(\);\s*await fetch\("\/api\/auth\/sign-out"/);
-  assert.match(source("../src/app/(app)/layout.tsx"), /position=\{await ownPlayerPosition\(\)\}/);
+  // Issue #537: the flags and position stream (identitySection).
+  assert.match(source("../src/app/(app)/layout.tsx"), /identity=\{identitySection\(\)\}/);
+  assert.match(source("../src/server/shell-sections.ts"), /ownPlayerPosition\(\)/);
 });
 
 test("the card's position chip: a known code or full name maps to the short code; other text is kept; none hides the chip", () => {
@@ -137,7 +141,7 @@ test("screens 07 to 12: the live frame (its recipes) is for live screens only; s
   assert.equal(isLiveFrame({ ...base, pathname: "/player/home", tab: "cv" }), false, "an old ?tab= screen");
   const shell = source("../src/components/player-portal-shell.tsx");
   assert.match(shell, /contacts=\{contactsCard\} live=\{liveFrame\} lean=\{leanFrame\}/);
-  assert.match(shell, /tracker=\{trackerView && <JourneyTracker /, "the shell still passes the tracker; PlayerShell live and lean leave it out (DS player-live and player-onboarding tests)");
+  assert.match(shell, /tracker=\{trackerSlot\}/, "the shell still passes the tracker; PlayerShell live and lean leave it out (DS player-live and player-onboarding tests)");
 });
 
 test("screens 01 to 06: the lean frame drops the top bar, tracker and hero on Home before live (Accepted, Readiness, every ?step= screen) and under the payment gate; Me and Messages keep the chrome before live", () => {

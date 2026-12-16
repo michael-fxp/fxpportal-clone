@@ -199,3 +199,16 @@ test("the island: one --island-space (height, offset, safe area and a gap; 0 wit
   assert.match(lone, /<div class="ds-player-shell" data-theme="dark">/);
   assert.ok(!/ds-player-tabs/.test(lone));
 });
+
+test("issue #563: topBar keeps the top bar on a live screen (logo, the back slot on the left, the actions on the right) with no tracker or hero; without back the left cell stays empty", () => {
+  const live = renderToStaticMarkup(h(PlayerShell, { name: "Ada", live: true, topBar: true, tracker: h("p", null, "TRACKER"), back: h("a", { href: "/player/messages" }, "All messages"), actions: h("button", null, "Bell") }, h("p", null, "Page")));
+  assert.match(live, /class="ds-player-shell ds-player-shell--top ds-player-shell--lean ds-player-shell--live"/);
+  assert.match(live, /<header class="ds-player-shell__top"><span class="ds-player-shell__balance ds-player-shell__back"><a href="\/player\/messages">All messages<\/a><\/span><span class="ds-player-shell__brand">/);
+  assert.match(live, /<div class="ds-player-shell__actions"><button>Bell<\/button><\/div>/);
+  assert.doesNotMatch(live, /TRACKER|ds-player-shell__hero/, "no tracker or hero with the live top bar");
+  const list = renderToStaticMarkup(h(PlayerShell, { name: "Ada", live: true, topBar: true }, h("p", null, "Page")));
+  assert.match(list, /<header class="ds-player-shell__top"><span class="ds-player-shell__balance" aria-hidden="true"><\/span>/);
+  assert.doesNotMatch(renderToStaticMarkup(h(PlayerShell, { name: "Ada", live: true }, h("p", null, "Page"))), /ds-player-shell__top|--top/, "other live screens keep no top bar");
+  assert.match(css, /\.ds-player-shell\.ds-player-shell--top \.ds-player-shell__brand :is\(a,\.ds-player-shell__logo,\.brand-logo\)\{border-radius:50%;corner-shape:round\}/, "the round logo");
+  assert.match(css, /\.ds-player-shell__back a\{[^}]*color:var\(--gold-text\)/, "the gold back link");
+});

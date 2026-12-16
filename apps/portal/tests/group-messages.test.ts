@@ -415,3 +415,20 @@ test("portal-chat down: the page reloads every 30 seconds while the socket is no
     assert.equal(loads, 3, "stopped with the page");
   } finally { mock.timers.reset(); }
 });
+
+test("issue #563: a group's thread carries the team's read time for the player's Seen receipt", async () => {
+  const { proxy, database } = await seeded();
+  try {
+    const at = (minutes: number) => ({ database, now: () => T0 + minutes * MIN });
+    const created = await createGroup(at(0), viewer(ADMIN), { name: "Trial squad", accountIds: ["player-a", "player-b"] });
+    const id = created.ok ? created.id : "";
+    await sendGroupMessage(at(1), viewer(ALICE), id, { body: "Hello all" });
+    const before = await groupThread(database, (await groupAccess(database, id, viewer(ALICE)))!, viewer(ALICE));
+    assert.equal(before.staffReadAt, null);
+    await markGroupRead(at(3), viewer(STAFF), id);
+    const after = await groupThread(database, (await groupAccess(database, id, viewer(ALICE)))!, viewer(ALICE));
+    assert.equal(after.staffReadAt, new Date(T0 + 3 * MIN).toISOString());
+    await markGroupRead(at(4), viewer(ALICE), id);
+    assert.equal((await groupThread(database, (await groupAccess(database, id, viewer(ALICE)))!, viewer(ALICE))).staffReadAt, new Date(T0 + 3 * MIN).toISOString(), "a player's read is not the team's");
+  } finally { await proxy.dispose(); }
+});

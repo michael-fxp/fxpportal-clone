@@ -53,7 +53,7 @@ test("one live check: no page, route or server module decides 'live' by oldFlowC
   const allowed = new Set(["src/lib/player-stage.ts", "src/server/player-stage.ts"]);
   const offenders = files.filter(file => !allowed.has(relative(".", file)) && /\boldFlowComplete\b/.test(readFileSync(file, "utf8")));
   assert.deepEqual(offenders, [], "oldFlowComplete is read only inside the shared live rule");
-  for (const file of ["src/app/(app)/layout.tsx", "src/app/(app)/player/home/page.tsx", "src/app/(app)/player/market/page.tsx", "src/app/(app)/player/opportunities/page.tsx",
+  for (const file of ["src/server/app-gate.ts", "src/app/(app)/player/home/page.tsx", "src/app/(app)/player/market/page.tsx", "src/app/(app)/player/opportunities/page.tsx",
     "src/app/api/player/opportunities/requests/route.ts", "src/server/shortlist.ts"]) {
     assert.match(readFileSync(file, "utf8"), /\bplayerIsLive\(/, `${file} decides live through playerIsLive`);
   }

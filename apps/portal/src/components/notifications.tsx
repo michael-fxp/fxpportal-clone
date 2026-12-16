@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { usePathname } from "next/navigation";
 import { Alert, Button, NotificationBell, NotificationGroups, NotificationsEmpty, Tabs, useToast } from "@fxp/design-system";
 import { alertText, detectNew, NO_SEEN, NoticeFeed, POLL_MS, type Seen } from "@/lib/notice-alerts";
+import { useAfterIdle } from "@/hooks/use-after-idle";
 import type { IconName, NotificationItem, ShellLink, StatusTone } from "@fxp/design-system";
 
 type Notice = NotificationItem & { kind?: string };
@@ -61,6 +62,7 @@ const hidden = () => typeof document !== "undefined" && document.visibilityState
  * - Mark-read barrier: after an OK mark-read, every GET started before it is dropped and the next GET is the silent post-write one (`silent` to `onLoad`) until one applies;
  *   a failed silent GET retries after 5 s, 15 s, 30 s, then every 30 s.
  * - `sound`: each applied GET sets it, except one started before a Settings change (that event's value wins).
+ * - Issue #537: the bell's poll starts after hydration, once the browser is idle (`useAfterIdle`).
  */
 function useNoticeFeed({ limit, poll = false, onLoad, onError }: { limit?: number; poll?: boolean; onLoad?: (list: NoticeList, silent: boolean, sound: boolean) => void; onError?: (message: string) => void }) {
   const [list, setList] = useState<NoticeList | null>(null), [loading, setLoading] = useState(false);
@@ -101,7 +103,9 @@ export function NotificationsBell({ cardClassName }: { cardClassName?: string } 
   const [marking, setMarking] = useState(false), [problem, setProblem] = useState("");
   const { toast } = useToast();
   const seen = useRef<Seen>(NO_SEEN);
-  const feed = useNoticeFeed({ limit: BELL_COUNT, poll: true, onLoad: (next, silent, sound) => {
+  // Issue #537: the bell's first load and its 30-second poll wait for hydration and idle (not in the first-paint path).
+  const ready = useAfterIdle();
+  const feed = useNoticeFeed({ limit: BELL_COUNT, poll: ready, onLoad: (next, silent, sound) => {
     const result = detectNew(seen.current, next.items, silent);
     seen.current = result.seen;
     if (!result.fresh.length) return;
@@ -109,7 +113,7 @@ export function NotificationsBell({ cardClassName }: { cardClassName?: string } 
     if (sound) playChime();
   } });
   const { reload, setList } = feed, list = feed.list ?? EMPTY;
-  useEffect(() => { reload(false); }, [pathname, reload]);
+  useEffect(() => { if (ready) reload(false); }, [pathname, reload, ready]);
   // Opening an unread item lowers the count at once; the reload after the mark-read answer confirms it. A failed mark-read reloads the server's state.
   const openItem = (item: NotificationItem) => {
     if (item.readAt) return;
@@ -123,7 +127,7 @@ export function NotificationsBell({ cardClassName }: { cardClassName?: string } 
     setMarking(false);
     if (!ok) setProblem(MARK_PROBLEM);
   }
-  return <NotificationBell unread={list.unread} items={list.items} open={open} loading={feed.loading} Link={Link as ShellLink} seeAllHref="/notifications" cardClassName={cardClassName}
+  return <NotificationBell unread={list.unread} items={list.items} open={open} loading={feed.loading} Link={NavLink as ShellLink} seeAllHref="/notifications" cardClassName={cardClassName}
     onOpenChange={next => { setOpen(next); if (next) { setProblem(""); reload(false); } }}
     onOpenItem={openItem} onMarkAll={() => void markAll()} markingAll={marking} problem={problem} />;
 }
@@ -158,7 +162,7 @@ export function NotificationsView({ list, problem, busy = false, tab = "all", on
       <Tabs id="notices" panelId="notices-panel" label="Notifications" variant="underline" active={tab} onChange={value => onTab?.(value as NoticeTab)}
         tabs={[{ value: "all", label: "All" }, { value: "unread", label: unread ? `Unread (${unread})` : "Unread" }]} />
       <div id="notices-panel" role="tabpanel" aria-labelledby={`notices-tab-${tab}`}>
-        {list ? <NotificationGroups items={noticesForTab(list.items, tab)} Link={Link as ShellLink} onOpen={onOpen} now={now}
+        {list ? <NotificationGroups items={noticesForTab(list.items, tab)} Link={NavLink as ShellLink} onOpen={onOpen} now={now}
           empty={tab === "unread" ? <NotificationsEmpty title="No unread notifications" text={null} /> : <NotificationsEmpty />} />
           : !problem && <p role="status">Loading…</p>}
       </div>

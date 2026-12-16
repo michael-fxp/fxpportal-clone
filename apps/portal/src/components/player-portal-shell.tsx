@@ -3,14 +3,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Avatar, JourneyTracker, PlayerContactsCard, PlayerShell, PlayerTabBar, ToastProvider } from "@fxp/design-system";
+import { Avatar, Icon, JourneyTracker, PlayerContactsCard, PlayerShell, PlayerTabBar, Skeleton, ToastProvider } from "@fxp/design-system";
 import type { JourneyStep, JourneySubStep, PlayerContact, PlayerCountry, PlayerPosition, PlayerTab, SidebarGroupData } from "@fxp/design-system";
 import { NotificationsBell } from "./notifications";
 import { useInboxUnread } from "./inbox-live";
 import { NavLink } from "./nav-link";
 import { withMessagesBadge } from "@/lib/inbox-live";
 import { PLAYER_MESSAGES } from "@/lib/player-stage";
-import { FOCUS_STEP_KEY, PLAYER_HOME, SidebarStepsContext, focusHeading, sidebarStepTarget } from "./player-sidebar-steps";
+import { FOCUS_STEP_KEY, PLAYER_HOME, STEPS_PENDING, SidebarStepsContext, focusHeading, sidebarStepTarget } from "./player-sidebar-steps";
 import { stepFromQuery } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import { FootageDraftOwner } from "@/lib/footage-draft";
@@ -20,6 +20,15 @@ import { JourneyLiveContext } from "./journey-live";
 import type { JourneyPublish } from "./journey-live";
 import { CONTACTS_AFTER_FUNDS } from "@/lib/player-contacts";
 import type { OwnContacts } from "@/server/own-contacts";
+import { StreamedSection, useStreamed } from "./streamed";
+import type { Streamed } from "./streamed";
+
+/** Issue #537: what the layout streams for the player frame: the wizard steps and the journey tracker's input (one read), and the identity's flags and position. */
+export type PlayerJourneyFrame = { steps?: readonly WizardStep[]; tracker: JourneyInput | null };
+export type PlayerIdentityFrame = { countries: readonly PlayerCountry[]; position?: PlayerPosition };
+/** Fitted placeholders (PRD #535, decision 4): the tracker card and the folded contacts card, each at its real height. */
+const TRACKER_PLACEHOLDER = <Skeleton height={76} label="Loading your journey" />;
+const CONTACTS_PLACEHOLDER = <Skeleton height={76} />;
 
 /**
  * The contacts card's rows (issue #181, issue #364). Before funds are confirmed: the closer (photo or drawn avatar, name, an email button), or the onboarding email when there is
@@ -81,6 +90,13 @@ export function showsContacts(has: boolean, liveFrame: boolean, pathname: string
   return has && (!liveFrame || pathname === PLAYER_PROFILE);
 }
 
+/**
+ * Issue #563: the Messages pages (the list and each conversation) keep the top bar in the live frame: the round logo to Home and the bell. A conversation (any page under
+ * the list) puts "< All messages" on its left.
+ */
+export const isMessagesPage = (pathname: string) => pathname === PLAYER_MESSAGES || pathname.startsWith(`${PLAYER_MESSAGES}/`);
+export const isConversationPage = (pathname: string) => pathname.startsWith(`${PLAYER_MESSAGES}/`);
+
 /** The player's pages (the tab island): every open page in the navigation (Home first), never a locked one. The profile tab is labelled "Me". */
 export function playerMenuPages(groups: readonly SidebarGroupData[]): { label: string; href: string }[] {
   const pages = groups.flatMap(group => group.items).filter(item => item.href && !item.disabled).map(item => ({ label: item.href === PLAYER_PROFILE ? "Me" : item.label, href: item.href! }));
@@ -104,17 +120,22 @@ export function playerTabs(groups: readonly SidebarGroupData[], pathname: string
  * Screens 01 to 06 (`isLeanFrame`): before the profile is live, Home and the payment gate drop them too (`PlayerShell lean`); Contacts sits at the end of the page.
  * Compact (a step screen) when the page was opened on a `?step=` or the player picked a step here. Home's wizard writes `?step=` into the address on load,
  * so the address alone cannot tell Home from a step screen; the choice is kept in state and follows client navigation without a reload.
+ * Issue #537: the tabs, the top bar and the page paint first; the journey (the tracker and the steps), the identity, the contacts and the Messages count stream in.
  */
-export function PlayerPortalShell({ name, accountId, email, countries, position, groups, notifications, steps, tracker, payment = false, live = false, contacts, children }: { name: string; accountId: string; email: string; countries?: readonly PlayerCountry[]; position?: PlayerPosition; groups: readonly SidebarGroupData[]; notifications: boolean; steps?: readonly WizardStep[];
-  /** Issue #368: the journey tracker's input (null or absent: no tracker), shown at the top of every screen. */
-  tracker?: JourneyInput | null;
+export function PlayerPortalShell({ name, accountId, email, identity, groups, notifications, journey, payment = false, live = false, contacts, children }: { name: string; accountId: string; email: string;
+  /** The identity's flags and position (issue #171), streamed. */
+  identity?: Streamed<PlayerIdentityFrame>; groups: readonly SidebarGroupData[]; notifications: boolean;
+  /** Issue #143 and #368: the wizard steps and the journey tracker's input (tracker null: no tracker), streamed. */
+  journey?: Streamed<PlayerJourneyFrame>;
   /** The payment step (the gate before the payment is sent: terms, the payment wizard, proof sent): no hero; the tracker shows the payment's parts. */
   payment?: boolean;
   /** Issue #229: the profile is live, so plain Home is the live Home (its own greeting and status): no hero there. */
   live?: boolean;
   /** Issue #181, #364: the contacts card (the closer before funds are confirmed, the onboarding email after), loaded by the layout; part of the frame, not of the page's blocks. */
-  contacts?: OwnContacts | null; children: ReactNode }) {
+  contacts?: Streamed<OwnContacts | null>; children: ReactNode }) {
   const pathname = usePathname(), params = useSearchParams(), router = useRouter();
+  const frame = useStreamed<PlayerJourneyFrame | undefined>(journey), steps = frame.value?.steps;
+  const who = useStreamed<PlayerIdentityFrame | undefined>(identity), countries = who.value?.countries, position = who.value?.position;
   const step = pathname === PLAYER_HOME ? params.get("step") : null;
   const [stepped, setStepped] = useState(() => step !== null);
   const lastStep = useRef(step);
@@ -142,10 +163,9 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
   const hero = pathname !== PLAYER_PROFILE && pathname !== PLAYER_MARKET && !payment && selected !== "onboarding" && !readinessHome && !liveHome;
   // One tab (Home, the rest locked) is no island: the logo goes Home, and the page keeps no room for it.
   // Issue #533: the Messages tab's badge follows the page's shared inbox socket, with no server refresh.
-  const serverUnread = groups.flatMap(group => group.items).find(item => item.href === PLAYER_MESSAGES)?.badge;
-  const unread = useInboxUnread(typeof serverUnread === "number" ? serverUnread : 0);
-  const tabs = playerTabs(withMessagesBadge(groups, PLAYER_MESSAGES, unread), pathname);
-  const contactRows = playerContactRows(contacts), contactsMessage = playerContactsMessage(contacts);
+  // Issue #537: no badge until the count arrives (the tab's badge sits over its icon, so it moves nothing).
+  const unread = useInboxUnread();
+  const tabs = playerTabs(withMessagesBadge(groups, PLAYER_MESSAGES, unread ?? 0), pathname);
   // Issue #368: what the page on screen publishes into the tracker (the payment wizard's step, the CV form's sections, the footage total).
   const [published, setPublished] = useState<TrackerLive>({});
   const publish = useCallback<JourneyPublish>((key, value) => setPublished(current => {
@@ -154,19 +174,27 @@ export function PlayerPortalShell({ name, accountId, email, countries, position,
     if (value === undefined) delete next[key]; else next[key] = value;
     return next;
   }), []);
-  const trackerView = tracker ? trackerProps(tracker, published, steps, id => select(id)) : null;
+
   // Screens 07 to 12: once the profile is live, the page leads (no centred top bar, tracker or hero; Home draws its own header row with the bell), and the contacts card
   // moves to the end of Me. A step screen (`?step=`), the payment gate and every pre-live screen keep the onboarding chrome.
   const liveFrame = isLiveFrame({ live, payment, compact, pathname, step: params.get("step"), tab: params.get("tab") }), leanFrame = isLeanFrame({ liveFrame, payment, pathname });
-  const contactsCard = showsContacts(contactRows.length > 0 || !!contactsMessage, liveFrame, pathname) ? <PlayerContactsCard contacts={contactRows} message={contactsMessage} /> : null;
+  // Issue #537: the contacts card streams with a placeholder of its folded height; a player with no contacts loses the placeholder when the answer arrives.
+  const contactsCard = contacts !== undefined && showsContacts(true, liveFrame, pathname)
+    ? <StreamedSection value={contacts} fallback={CONTACTS_PLACEHOLDER}>{own => <PlayerContactsCard contacts={playerContactRows(own)} message={playerContactsMessage(own)} />}</StreamedSection> : null;
+  const trackerSlot = journey === undefined ? null : <StreamedSection value={journey} fallback={TRACKER_PLACEHOLDER}>
+    {resolved => { const view = resolved.tracker ? trackerProps(resolved.tracker, published, resolved.steps, id => select(id)) : null; return view && <JourneyTracker steps={view.steps} subSteps={view.subSteps} label="Your journey" />; }}
+  </StreamedSection>;
   return (
     <ToastProvider>
       <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} brand={logo => <NavLink href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</NavLink>}
         actions={notifications ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined}
-        tracker={trackerView && <JourneyTracker steps={trackerView.steps} subSteps={trackerView.subSteps} label="Your journey" />}
+        topBar={isMessagesPage(pathname)}
+        back={isConversationPage(pathname) ? <NavLink href={PLAYER_MESSAGES}><Icon name="left" size={18} weight="bold" />All messages</NavLink> : undefined}
+        tracker={trackerSlot}
         contacts={contactsCard} live={liveFrame} lean={leanFrame}
         tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <NavLink href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</NavLink>} />}>
-        <JourneyLiveContext.Provider value={publish}><SidebarStepsContext.Provider value={steps}><FootageDraftOwner.Provider value={email}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider></JourneyLiveContext.Provider>
+        {frame.node}{who.node}
+        <JourneyLiveContext.Provider value={publish}><SidebarStepsContext.Provider value={frame.pending ? STEPS_PENDING : steps}><FootageDraftOwner.Provider value={email}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider></JourneyLiveContext.Provider>
       </PlayerShell>
     </ToastProvider>
   );

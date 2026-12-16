@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { ActionStack, Alert, Button, Card, CardHeader, DataTable, StatBand } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { READINESS_COLUMN, READINESS_COUNTS, READINESS_HELP, READINESS_LABELS } from "@/lib/launch-readiness";
@@ -87,7 +87,7 @@ function ReadinessList({ count }: { count: ReadinessCount }) {
         <DataTable>
           <thead><tr><th scope="col">Player</th><th scope="col">Player ID</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col">{READINESS_COLUMN[count]}</th></tr></thead>
           <tbody>{rows.slice(0, limit).map(row => <tr key={row.contactId}>
-            <td><Link className="link" href={`/players/${encodeURIComponent(row.contactId)}`}>{row.name}</Link></td>
+            <td><NavLink className="link" href={`/players/${encodeURIComponent(row.contactId)}`}>{row.name}</NavLink></td>
             <td>{row.playerId || <span className="muted">Pending</span>}</td><td>{row.email || <span className="muted">No email</span>}</td><td>{row.status}</td><td>{row.value}</td>
           </tr>)}</tbody>
         </DataTable>

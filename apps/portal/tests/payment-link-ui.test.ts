@@ -119,7 +119,7 @@ test("the payment link email (issue #337, design 09): the design wording in the 
     "Check your details, make your payment and upload your receipt on your secure page.",
     `Open your payment page: ${link}`,
     "This link expires in 24 hours and stops working once your receipt is uploaded. If it has expired, email onboarding@futxperform.com. We never ask for passwords or card details by email.",
-    "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://p.example/privacy",
+    "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
   for (const sentence of mail.text.split("\n\n").slice(0, 4).filter(line => !line.includes(link))) assert.ok(mail.html.includes(sentence), sentence);
   assert.match(mail.html, /<a href="https:\/\/p\.example\/pay\/abc"[^>]*>Open your payment page<\/a>/);

@@ -20,7 +20,7 @@ import { CvCard } from "./cv-card";
 import { useCrumbTitle } from "./crumb-title";
 import { WelcomeVideo } from "./welcome-video";
 import { ExtraClipsForm, PlayerVideoStep } from "./player-video-board";
-import { FOCUS_STEP_KEY, SidebarStepsContext, focusHeading, stepsDiffer } from "./player-sidebar-steps";
+import { FOCUS_STEP_KEY, STEPS_PENDING, SidebarStepsContext, focusHeading, stepsDiffer } from "./player-sidebar-steps";
 
 const stepTitle = wizardStepTitle;
 
@@ -242,7 +242,8 @@ export function PlayerWizard({ detail, failure, steps, payment }: { detail?: Det
   const sidebarSteps = useContext(SidebarStepsContext), refreshed = useRef(false);
   useEffect(() => {
     // Not when this page's record failed to load: its steps are then only a placeholder.
-    if (refreshed.current || failure || !stepsDiffer(sidebarSteps, steps)) return;
+    // Issue #537: not while the layout's steps are still streaming.
+    if (refreshed.current || failure || sidebarSteps === STEPS_PENDING || !stepsDiffer(sidebarSteps, steps)) return;
     refreshed.current = true;
     router.refresh();
   }, [sidebarSteps, steps, failure, router]);

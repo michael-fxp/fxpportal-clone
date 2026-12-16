@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { NavLink } from "./nav-link";
 import { ActionStack, Alert, Button, Card, CardHeader, Checkbox, ConfirmModal, DataTable, Dropdown, FormField, Input, Item, ItemGroup, RecordDataTable, SearchField, SegmentedControl, StatBand, StatusBadge, UploadDropzone } from "@fxp/design-system";
 import type { DataTableColumn, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
@@ -114,7 +114,7 @@ export function PlayerImportPage() {
           </>}>
             <Button type="button" icon="eye" loading={busy} disabled={!files.length} onClick={() => void runPreview()}>Preview seed</Button>
           </ActionStack>}
-          {report && <Alert tone="success" title="Seed done">{reportText(report)} <Link className="link" href="/players">Open Players</Link></Alert>}
+          {report && <Alert tone="success" title="Seed done">{reportText(report)} <NavLink className="link" href="/players">Open Players</NavLink></Alert>}
         </div>
       </Card>
       {preview && <ImportPreviewPanel key={JSON.stringify(preview.preview.counts)} preview={preview.preview} lark={preview.lark} onApplied={applied => { setReport(applied); setPreview(null); setFiles([]); setReload(value => value + 1); }} onStale={message => { setPreview(null); setFiles([]); setError(message); setReload(value => value + 1); }} />}
@@ -292,7 +292,7 @@ function EmailImportCard() {
           {picked.currentStatus && <> · Already a player: {statusLabels[picked.currentStatus]}</>}
         </>} />
         {!picked.currentStatus && <FormField label="Status" help="Pick the status the player starts with. Nothing is proposed from GHL."><Dropdown name="status" options={STATUS_OPTIONS} placeholder="Choose a status" value={status} onChange={value => setStatus(value as PlayerStatus)} /></FormField>}
-        <ActionStack notice={<>{applyError && <Alert tone="error">{applyError}</Alert>}{result && <Alert tone="success">{result.message}{accountsText(result)} <Link className="link" href={`/players/${encodeURIComponent(result.contactId)}`}>Open Player Detail</Link></Alert>}</>}>
+        <ActionStack notice={<>{applyError && <Alert tone="error">{applyError}</Alert>}{result && <Alert tone="success">{result.message}{accountsText(result)} <NavLink className="link" href={`/players/${encodeURIComponent(result.contactId)}`}>Open Player Detail</NavLink></Alert>}</>}>
           <Button type="button" icon={picked.currentStatus ? "renew" : "user-plus"} loading={applying} disabled={!!result || (!picked.currentStatus && !status)} onClick={() => void apply()}>{picked.currentStatus ? "Refresh list columns" : "Add player"}</Button>
         </ActionStack>
       </div>}
@@ -404,7 +404,7 @@ function LaunchCard() {
     <Card>
       <CardHeader title="Account activation" />
       <div className="fxp-stack">
-        <p className="muted">Imported players activate their account at <Link className="link" href="/launch">/launch</Link>: they enter their email, get a 6-digit code (it works for {CODE_TTL_MINUTES} minutes) and set a password.</p>
+        <p className="muted">Imported players activate their account at <NavLink className="link" href="/launch">/launch</NavLink>: they enter their email, get a 6-digit code (it works for {CODE_TTL_MINUTES} minutes) and set a password.</p>
         {state && <>
           <FormField label="Launch mode" help={LAUNCH_MODE_HELP[state.mode]}>
             <SegmentedControl label="Launch mode" options={MODE_OPTIONS} value={state.mode} clearable={false} disabled={busy} onChange={next => { if (next && next !== state.mode) { setError(""); setConfirm(next); } }} />
@@ -492,7 +492,7 @@ function FailedCvList({ failures }: { failures: CvImportFailed[] }) {
     <div className="fxp-stack">
       <p className="muted">{plural(failures.length, "player")} still {failures.length === 1 ? "needs" : "need"} a CV attached by hand:</p>
       <ul className="cv-import-failures">
-        {failures.map(item => <li key={item.contactId}><Link className="link" href={`/players/${encodeURIComponent(item.contactId)}`}>{item.name}</Link> <span className="muted">{CV_IMPORT_FAILURE_LABEL[item.reason]}</span></li>)}
+        {failures.map(item => <li key={item.contactId}><NavLink className="link" href={`/players/${encodeURIComponent(item.contactId)}`}>{item.name}</NavLink> <span className="muted">{CV_IMPORT_FAILURE_LABEL[item.reason]}</span></li>)}
       </ul>
     </div>
   );
