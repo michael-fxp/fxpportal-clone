@@ -4,8 +4,9 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  CHECKIN_QUESTIONS, DUE_TITLE, MISSED_LINE, MISSED_TITLE, checkinState, cycleDecision, isEngaged, isFlagged, missesInRow, nextCycleOn, readAnswers, readHold,
+  CHECKIN_QUESTIONS, DUE_TITLE, FINAL_LINE, GUARANTEE_LINE, MISSED_LINE, MISSED_TITLE, checkinState, cycleDecision, isEngaged, isFlagged, missedRun, missesInRow, nextCycleOn, readAnswers, readHold,
 } from "../src/lib/checkins";
+import { checkinMail } from "../src/server/checkins";
 import {
   addHold, adminCheckins, answerCheckin, checkinOneThing, completeFromCheckins, endHold, listCheckins, playerCheckinRoute, runCheckinJobs, sendFinalNotice, staffCheckinRoute,
 } from "../src/server/checkins";
@@ -24,7 +25,7 @@ import { openPortalDb } from "./portal-db";
 import { seedTestPriceList } from "./onboarding-fixtures";
 
 /*
- * Issue #265: the bi-weekly check-in. Schedule (live + 14 days, then every 14 days; not live, paused or completed: none), the engaged and hold skips, the miss after 3 days
+ * Issue #265, issue #597 (R3 4.6): the bi-weekly check-in. Schedule (live + the interval setting, 14 days; not live, paused or completed: none), the engaged and hold skips, the miss after 3 days
  * with exactly one reminder, the answer (late too) resetting the count, the flag and the final notice, Mark complete, idempotent cron runs, the mail guard, can() on the routes
  * and the activity log. Fake mailer only.
  */
@@ -76,8 +77,10 @@ async function seeded(environment: FlowDeps["environment"] = "production") {
 }
 
 test("rules: the clock, the skips, misses in a row, the flag, the answers and the hold", () => {
-  assert.equal(nextCycleOn("2026-11-01", null), "2026-11-15");
-  assert.equal(nextCycleOn("2026-11-01", "2026-11-20"), "2026-12-04");
+  assert.equal(nextCycleOn("2026-11-01", null, 14), "2026-11-15");
+  assert.equal(nextCycleOn("2026-11-01", "2026-11-20", 14), "2026-12-04");
+  assert.equal(nextCycleOn("2026-11-01", "2026-11-20", 7), "2026-11-27", "the interval is a setting");
+  assert.deepEqual(missedRun([{ id: "c3", outcome: "missed" as const }, { id: "c2", outcome: "skipped_hold" as const }, { id: "c1", outcome: "missed" as const }, { id: "c0", outcome: "answered" as const }]).map(cycle => cycle.id), ["c3", "c1"]);
   assert.equal(cycleDecision({ onHold: true, engaged: true }), "skipped_hold");
   assert.equal(cycleDecision({ onHold: false, engaged: true }), "skipped_engaged");
   assert.equal(cycleDecision({ onHold: false, engaged: false }), "open");
@@ -186,7 +189,7 @@ test("miss, one reminder, late answer, the flag, final notice once, Mark complet
     assert.equal((await runCheckinJobs(s.flow)).checkinReminders, 0);
     assert.deepEqual((await s.notices("a")).map(row => row.title), [DUE_TITLE, MISSED_TITLE]);
     assert.equal(s.mailsTo("a").length, 2);
-    assert.match(s.mailsTo("a")[1].text, /Two missed check-ins in a row may affect your program status/);
+    assert.ok(s.mailsTo("a")[1].text.includes(MISSED_LINE) && !/may affect your program status/.test(s.mailsTo("a")[1].text), "R3 6.7: the missed email has the new body and not the old warning");
     const missed = await checkinOneThing(s.database, s.account("a"));
     assert.equal(missed?.alert, MISSED_LINE, "the Home line turns red after a miss");
 
@@ -196,13 +199,34 @@ test("miss, one reminder, late answer, the flag, final notice once, Mark complet
     assert.equal((await answerCheckin(s.flow, s.account("b"), { games: "x" })).ok, false);
     assert.equal((await listCheckins(s.flow)).find(row => row.accountId === s.account("b"))?.misses, 0);
 
-    // a misses the second cycle too: flagged (no request in 30 days).
+    // a misses the second cycle too. The second check-in fell due while the first was missed, so the final notice went with it (once, by itself); two misses in a row flag the player.
     s.setClock(at("2026-11-29"));
     await runCheckinJobs(s.flow);
+    assert.equal(s.mailsTo("a").length, 3, "due, missed, then the final notice instead of a second due email");
+    assert.match(s.mailsTo("a")[2].text, /you missed your last check-in\./);
+    assert.ok(s.mailsTo("a")[2].text.includes(FINAL_LINE) && !s.mailsTo("a")[2].text.includes(GUARANTEE_LINE), "R3 6.8: the final body; the guarantee line is off by default");
+    assert.equal(s.mailsTo("b").length, 3, "b answered the first one late: its second check-in is a plain due email, not a final notice");
+    assert.ok(!s.mailsTo("b")[2].text.includes(FINAL_LINE));
+    const finals = () => s.mailsTo("a").filter(mail => mail.text.includes(FINAL_LINE)).length;
+    assert.equal(await s.database.prepare("SELECT count(*) AS n FROM admin_flags").first<{ n: number }>().then(row => row!.n), 0, "one miss is no flag");
     s.setClock(at("2026-12-02"));
     await runCheckinJobs(s.flow);
+    await runCheckinJobs(s.flow);
     let a = (await listCheckins(s.flow)).find(row => row.accountId === s.account("a"))!;
-    assert.deepEqual([a.misses, a.flagged, a.state], [2, true, "final_notice_due"]);
+    assert.deepEqual([a.misses, a.flagged, a.state], [2, true, "final_notice_sent"]);
+    const flags = (await s.database.prepare("SELECT kind, account_id, details_json FROM admin_flags").all<{ kind: string; account_id: string; details_json: string }>()).results;
+    assert.deepEqual(flags.map(flag => [flag.kind, flag.account_id]), [["checkins_missed_two", s.account("a")]], "one flag for a, once");
+    assert.equal((await s.database.prepare("SELECT status FROM account WHERE id = ?").bind(s.account("a")).first<{ status: string }>())?.status, "active", "nothing changes on the player's account");
+    assert.equal(finals(), 1, "no second final notice");
+
+    // The staff click is only a fallback: with the automatic notice already sent for this streak it sends nothing.
+    const before = s.sent.length;
+    assert.equal((await sendFinalNotice(s.flow, RECRUITER, s.account("a"))).ok, false, "already sent automatically");
+    assert.equal(s.sent.length, before);
+    // Had it not gone (no email on file, say), the click works once.
+    await s.database.prepare("DELETE FROM checkin_final_notices").run();
+    a = (await listCheckins(s.flow)).find(row => row.accountId === s.account("a"))!;
+    assert.equal(a.state, "final_notice_due");
 
     // Only a flagged player; once.
     assert.equal((await sendFinalNotice(s.flow, RECRUITER, s.account("b"))).ok, false, "b is not flagged");
@@ -230,7 +254,7 @@ test("miss, one reminder, late answer, the flag, final notice once, Mark complet
     const log = await activityPage(s.database, { page: 1, size: 100 }, ZONE);
     const titles = log.entries.map(entry => `${entry.title} | ${entry.actor}`);
     for (const expected of ["Check-in sent | System", "Check-in missed | System", "Check-in reminder sent | System", "Check-in answered (late) | Player",
-      "Check-in final notice sent | staff-r", "Marked complete from Check-ins | staff-r"]) assert.ok(titles.includes(expected), `${expected} in ${titles.join("; ")}`);
+      "Check-in final notice sent | System", "Check-in final notice sent | staff-r", "Marked complete from Check-ins | staff-r"]) assert.ok(titles.includes(expected), `${expected} in ${titles.join("; ")}`);
   } finally { await s.proxy.dispose(); }
 });
 
@@ -276,7 +300,7 @@ test("UI: the Home line (normal, and red with a dot after a miss), the form and 
   assert.doesNotMatch(normal, /ds-action-card__alert/);
   const red = renderToStaticMarkup(createElement(PaidHomeView, { home: home(MISSED_LINE) }));
   assert.match(red, /ds-action-card__alert"><span class="ds-status-dot ds-status-dot--urgent"/);
-  assert.match(red, /Two missed check-ins in a row/);
+  assert.match(red, /We haven&#x27;t had your check-in yet/);
 
   const form = renderToStaticMarkup(createElement(CheckinFormView, { checkin: { id: "c1", cycleOn: "2026-11-15", sentAt: "", dueAt: "", missed: true }, onSent: () => undefined }));
   for (const question of CHECKIN_QUESTIONS) assert.ok(form.includes(question.label), question.label);
@@ -291,4 +315,103 @@ test("UI: the Home line (normal, and red with a dot after a miss), the form and 
   for (const label of ["Final notice due", "Answered", "On hold", "Missed", "Open", "Send final notice", "Send WhatsApp manually", "Mark complete", "Flagged only"]) assert.ok(list.includes(label), label);
   const flagged = renderToStaticMarkup(createElement(CheckinsView, { rows: [row("final_notice_due", true), row("answered")], onChanged: () => undefined, initialFlagged: true }));
   assert.doesNotMatch(flagged, /Player answered/);
+});
+
+/* Issue #597 (R3 4.6): the cadence, the missed time, the final notice, the guarantee line and the flag, all from settings. */
+const setting = (database: D1Database, key: string, value: string) => database.prepare("INSERT INTO portal_settings(key,value,updated_at,updated_by) VALUES (?,?,'2026-11-01T00:00:00Z','test') ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(key, value).run();
+
+test("cadence and missed time come from settings: every 7 days, missed after 1 day", async () => {
+  const s = await seeded();
+  try {
+    await setting(s.database, "checkin_interval_days", "7");
+    await setting(s.database, "checkin_missed_after_days", "1");
+    s.setClock(at("2026-11-07"));
+    assert.equal((await runCheckinJobs(s.flow)).checkinsSent, 0, "6 days after going live");
+    s.setClock(at("2026-11-08"));
+    assert.equal((await runCheckinJobs(s.flow)).checkinsSent, 2, "7 days after going live");
+    s.setClock(at("2026-11-09", "09:59:00"));
+    assert.equal((await runCheckinJobs(s.flow)).checkinsMissed, 0, "under 1 day");
+    s.setClock(at("2026-11-09"));
+    assert.equal((await runCheckinJobs(s.flow)).checkinsMissed, 2, "1 day with no answer is a miss");
+    s.setClock(at("2026-11-14"));
+    assert.equal((await runCheckinJobs(s.flow)).checkinsSent, 0, "6 days after the last cycle");
+    s.setClock(at("2026-11-15"));
+    assert.equal((await runCheckinJobs(s.flow)).checkinsSent, 2, "7 days after the last cycle");
+    assert.deepEqual((await s.cycles("a")).map(row => row.cycle_on), ["2026-11-08", "2026-11-15"]);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("the final notice goes when the next check-in falls due after a miss, once; the guarantee line shows only when the setting is on", async () => {
+  const s = await seeded();
+  try {
+    const text = (key: Key, index: number) => s.mailsTo(key)[index].text;
+    await runCheckinJobs({ ...s.flow, now: () => at("2026-11-15") });
+    assert.match(text("a", 0), /your check-in is due\./);
+    for (const expected of ["Every 2 weeks we ask how things are going", "keeps your profile accurate for clubs.", "Send your check-in: "]) assert.ok(text("a", 0).includes(expected), expected);
+    s.setClock(at("2026-11-18"));
+    await runCheckinJobs(s.flow);
+    assert.match(text("a", 1), /your check-in is overdue\./);
+    assert.ok(text("a", 1).includes("We haven't had your check-in yet. Send it now so your profile stays up to date for clubs."));
+    assert.doesNotMatch(text("a", 1), /program status/);
+
+    // The next check-in falls due while the previous was missed: the final notice, without the guarantee line (off by default).
+    s.setClock(at("2026-11-29"));
+    await runCheckinJobs(s.flow);
+    assert.match(text("a", 2), /you missed your last check-in\./);
+    assert.ok(text("a", 2).includes("Your next check-in is due now. Send it, or message us in your portal if something has changed."));
+    assert.doesNotMatch(text("a", 2), /Program Terms|guarantee/);
+    assert.equal(s.mailsTo("a").length, 3, "the final notice replaces the due email: one email for the check-in");
+    assert.deepEqual((await s.notices("a")).map(row => row.kind), ["checkin_due", "checkin_due", "checkin_due", "checkin_final_notice"]);
+    await runCheckinJobs(s.flow);
+    assert.equal(s.mailsTo("a").length, 3, "a rerun sends nothing");
+
+    // With the setting on, the line is in the next final notice (the check-in of 12-13 follows the miss of 12-02).
+    await setting(s.database, "checkin_guarantee_line", "on");
+    s.setClock(at("2026-12-02"));
+    await runCheckinJobs(s.flow);
+    s.setClock(at("2026-12-13"));
+    await runCheckinJobs(s.flow);
+    const last = s.mailsTo("a").at(-1)!;
+    assert.match(last.text, /you missed your last check-in\./);
+    assert.ok(last.text.includes(GUARANTEE_LINE) && last.text.includes("ends your program guarantee."));
+    assert.ok(last.html.includes("Under the Program Terms (clause 4)") && last.html.includes(">Final notice</div>"));
+    assert.equal(s.mailsTo("a").filter(mail => mail.text.includes(GUARANTEE_LINE)).length, 1);
+    // The mail builder: off by default, on when asked.
+    assert.ok(!checkinMail({ to: "x@example.test", name: "Ana", kind: "final", baseUrl: ORIGIN }).text.includes(GUARANTEE_LINE));
+    assert.ok(checkinMail({ to: "x@example.test", name: "Ana", kind: "final", baseUrl: ORIGIN, guaranteeLine: true }).text.includes(GUARANTEE_LINE));
+  } finally { await s.proxy.dispose(); }
+});
+
+test("two misses in a row raise the admin flag once per streak, whatever the 30-day request rule says; nothing changes on the account", async () => {
+  const s = await seeded();
+  try {
+    const flags = async () => (await s.database.prepare("SELECT kind, account_id, details_json, once_key FROM admin_flags").all<{ kind: string; account_id: string; details_json: string; once_key: string }>()).results;
+    await runCheckinJobs({ ...s.flow, now: () => at("2026-11-15") });
+    s.setClock(at("2026-11-18"));
+    await runCheckinJobs(s.flow);
+    assert.deepEqual(await flags(), [], "one miss is no flag");
+    s.setClock(at("2026-11-29"));
+    await runCheckinJobs(s.flow);
+    // An opportunity request now: the staff list drops its flag, the admin flag does not wait for the 30-day rule.
+    await s.request("a", "2026-11-30T00:00:00Z");
+    s.setClock(at("2026-12-02"));
+    await runCheckinJobs(s.flow);
+    const raised = await flags();
+    assert.deepEqual(raised.map(flag => [flag.kind, flag.account_id]), [["checkins_missed_two", s.account("a")], ["checkins_missed_two", s.account("b")]]);
+    assert.deepEqual(JSON.parse(raised[0].details_json), { missed_in_a_row: 2, first_missed_on: "15/11/2026" });
+    assert.equal((await listCheckins(s.flow)).find(row => row.accountId === s.account("a"))?.flagged, false, "the request clears the staff list's flag");
+    // A third miss in the same streak raises nothing more; the rerun raises nothing either. (The request is dropped so the third check-in is not an engaged skip.)
+    await runCheckinJobs(s.flow);
+    await s.database.prepare("DELETE FROM opportunity_requests").run();
+    s.setClock(at("2026-12-13"));
+    await runCheckinJobs(s.flow);
+    s.setClock(at("2026-12-16"));
+    await runCheckinJobs(s.flow);
+    assert.equal((await flags()).length, 2, "once per streak");
+    assert.equal((await s.database.prepare("SELECT count(*) AS n FROM account WHERE status <> 'active' AND role = 'player'").first<{ n: number }>())?.n, 0, "no account changes");
+    // An answer ends the streak; two new misses are a new flag.
+    assert.deepEqual(await answerCheckin(s.flow, s.account("a"), GOOD), { ok: true });
+    for (const [day, time] of [["2026-12-27", "10:00:00"], ["2026-12-30", "10:00:00"], ["2027-01-10", "10:00:00"], ["2027-01-13", "10:00:00"]] as const) { s.setClock(at(day, time)); await runCheckinJobs(s.flow); }
+    assert.equal((await flags()).filter(flag => flag.account_id === s.account("a")).length, 2, "a new streak is a new flag");
+  } finally { await s.proxy.dispose(); }
 });

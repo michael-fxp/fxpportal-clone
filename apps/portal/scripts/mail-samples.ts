@@ -106,7 +106,9 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "x-onboard-reminder.html", design: null, to: "player", mail: onboardReminderMail({ to: "ana@example.test", playerName: "Ana Silva", days: 2, onboardBy: "2026-12-02", baseUrl: BASE }) },
   { file: "x-checkin-due.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "due", baseUrl: BASE }) },
   { file: "x-checkin-missed.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "missed", baseUrl: BASE }) },
-  { file: "x-checkin-final.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: null, kind: "final", baseUrl: BASE }) },
+  { file: "x-checkin-final.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "final", baseUrl: BASE }) },
+  // Issue #597 (R3 4.6): the same email with the guarantee line, which shows only while the `checkin_guarantee_line` setting is on (off by default).
+  { file: "x-checkin-final-guarantee.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "final", baseUrl: BASE, guaranteeLine: true }) },
   { file: "x-opportunity-alert.html", design: null, to: "player", mail: alertMail({ to: "ana@example.test", name: "Ana Silva", line: "Sweden · Division 2: Striker · Trial", baseUrl: BASE }) },
   { file: "x-opportunity-club-responded.html", design: null, to: "player", mail: clubRespondedMail({ to: "ana@example.test", name: "Ana Silva", baseUrl: BASE }) },
   { file: "x-opportunity-reminder.html", design: null, to: "player", mail: reminderMail({ to: "ana@example.test", name: "Ana Silva", baseUrl: BASE }) },
