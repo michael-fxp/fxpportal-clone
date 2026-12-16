@@ -77,7 +77,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
       ["paul.player@example.test", playerLetterSubject("Test")], ["parent@example.test", namedLetterSubject("Test")],
     ]);
     assert.match(sent[0].text, /Open your portal: https:\/\/portal\.test\/accept-invite\?token=/); assert.doesNotMatch(sent[0].text, /approved/);
-    assert.match(sent[0].text, /works for 30 days/); assert.doesNotMatch(sent[1].text, /accept-invite/);
+    assert.match(sent[0].text, /This link works until \d{2}\/\d{2}\/\d{4}, 23:59 your time\./); assert.doesNotMatch(sent[1].text, /accept-invite/);
     assert.equal(sent[0].attachments?.[0].filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.ok(Buffer.from(sent[0].attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
     // Issue #359: the agreed currency, as the payment screen's first bank block (USD at the locked 1.0843), never "€NaN".
