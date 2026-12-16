@@ -649,16 +649,15 @@ export function priceLine(plan: LetterPlan): string {
 
 /**
  * The terms version stored with each acceptance. Change it whenever the text below changes. 1.1: renamed from "Program Terms and refund policy" to "Terms of Service" (owner, 19 Nov).
- * 2.0 (issue #180, DRAFT until JAY approves it): bank transfer, no standard-price saving, no card on request; accepted in the "I sent it" tick of the payment screen.
- * 2.1 (issue #596, #594): the payment clause states the method as "Payment is by bank transfer", with no "only" and no card, and the 1% shortfall rule (spec 4.3, 4.5, 10).
+ * 2.0 (issue #180, DRAFT until JAY approves it): bank transfer only, no standard-price saving, no card on request; accepted in the "I sent it" tick of the payment screen.
  */
-export const TERMS_VERSION = "terms-of-service-2.1-2026-12-17";
+export const TERMS_VERSION = "terms-of-service-2.0-2026-11-23";
 /** Issue #178: the public page that shows the Terms of Service (the letter's small print and, issue #180, the payment screen's "I sent it" tick link to it). */
 export const TERMS_PATH = "/terms";
-/** The Terms of Service payment clause (issue #180 draft, for JAY's approval). */
 /** Issue #596 (spec 4.5): how the letter, the payment screen and the emails state the method. No "only", no card. */
 export const PAYMENT_METHOD_LINE = "Payment is by bank transfer.";
-export const PAYMENT_CLAUSE = "Payment is by bank transfer, unless another method is agreed in writing, at the same price. You can pay in euros or in one of the other currencies on your payment screen, at the rate locked on your offer. The price on your offer is the price you pay. Payments must arrive in full in the currency on your payment screen. Shortfalls up to 1% of the amount due (maximum €15 or the equivalent) are accepted."
+/** The Terms of Service payment clause (issue #180 draft, for JAY's approval). */
+export const PAYMENT_CLAUSE = "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only.";
 /** The Terms of Service the player accepts with the "I sent it" tick (issue #180). The payment clause is the issue #180 draft; the other sections await the owner's final text. */
 export const TERMS_OF_SERVICE: readonly { title: string; body: string }[] = [
   { title: "The program", body: "FUTXPERFORM builds your player profile, CV and highlight video and presents you to clubs during the window or windows in your Acceptance Letter. Work starts once we receive your payment." },

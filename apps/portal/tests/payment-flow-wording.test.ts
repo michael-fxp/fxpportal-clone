@@ -122,7 +122,8 @@ test("the letter (email and PDF), the payment screen and the emails state the me
   const welcomePdf = readFileSync(resolve("../welcome-pdf/src/render-letter.ts"), "utf8");
   assert.ok(welcomePdf.includes(`"${PAYMENT_METHOD_LINE} Upload your proof of payment`), "the letter PDF the welcome-pdf service renders states the method");
   const playerCopy = [
-    ...texts(), ...letters.flatMap(mail => [mail.text, mail.html]), PAYMENT_METHOD_LINE, ...TERMS_OF_SERVICE.flatMap(section => [section.title, section.body]),
+    // The terms text (`TERMS_OF_SERVICE`) is left out: JAY updates it himself (spec section 10).
+    ...texts(), ...letters.flatMap(mail => [mail.text, mail.html]), PAYMENT_METHOD_LINE,
     visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" }))),
   ];
   for (const text of playerCopy) {

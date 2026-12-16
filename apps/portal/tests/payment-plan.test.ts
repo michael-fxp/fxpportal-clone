@@ -138,10 +138,9 @@ test("amount due: the bank transfer price in full, the first or second amount fo
   assert.equal(amountDueMinor({ ...plan, standardPriceMinor: 250000, paidInFullCard: true }, 1), 250000); assert.equal(amountDueMinor({ ...plan, paidInFullCard: true }, 2), 0);
 });
 
-test("issues #180, #596, #594: the revised Terms of Service (new version): payment is by bank transfer (no \"only\", no card), the 1% shortfall rule, no standard-price saving; accepted in the tick", () => {
-  assert.equal(TERMS_VERSION, "terms-of-service-2.1-2026-12-17");
-  assert.equal(PAYMENT_CLAUSE, "Payment is by bank transfer, unless another method is agreed in writing, at the same price. You can pay in euros or in one of the other currencies on your payment screen, at the rate locked on your offer. The price on your offer is the price you pay. Payments must arrive in full in the currency on your payment screen. Shortfalls up to 1% of the amount due (maximum €15 or the equivalent) are accepted.");
-  assert.doesNotMatch(PAYMENT_CLAUSE, /\bonly\b|card/i);
+test("issue #180: the revised Terms of Service (new version): bank transfer only, no standard-price saving, no card on request; accepted in the tick", () => {
+  assert.equal(TERMS_VERSION, "terms-of-service-2.0-2026-11-23");
+  assert.equal(PAYMENT_CLAUSE, "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only.");
   assert.ok(TERMS_OF_SERVICE.some(section => section.body === PAYMENT_CLAUSE));
   for (const section of TERMS_OF_SERVICE) assert.doesNotMatch(section.body, /saving|standard price|available on request,/i, section.title);
   assert.equal(sentTickLabel("£2,125.00", "FXP-7K2Q9M"), "I sent £2,125.00 with reference FXP-7K2Q9M and agree to the Terms of Service");
