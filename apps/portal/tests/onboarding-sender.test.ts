@@ -4,8 +4,8 @@ import test from "node:test";
 import { EMAIL_SUPPORT_ADDRESS } from "../src/lib/email-layout";
 import { LAUNCH_SUPPORT } from "../src/lib/launch";
 import { launchCodeMail } from "../src/lib/launch-mail";
-import { payerReminderMail, PARENT_INVITE_INTRO } from "../src/lib/payment-flow-mail";
-import { PARENT_INVITE_SUBJECT, playerInviteMail } from "../src/lib/player-invite-mail";
+import { payerReminderMail } from "../src/lib/payment-flow-mail";
+import { parentInviteMail } from "../src/lib/player-invite-mail";
 import { mailDomainOf, privateChecks } from "../src/lib/release-checks";
 import type { EnvApp, OpenedSettings } from "../src/lib/release-checks";
 
@@ -41,7 +41,7 @@ test("issue #504: with SUPPORT_CONTACT=onboarding@futxperform.com the parent inv
   assert.equal(contact, ONBOARDING, "the SUPPORT_CONTACT value staging and production carry");
   const base = "https://portal.example";
   const mails = {
-    "parent invite": playerInviteMail({ to: "parent@example.test", firstName: "Sam", link: `${base}/accept-invite?token=t`, contact, subject: PARENT_INVITE_SUBJECT, intro: PARENT_INVITE_INTRO }),
+    "parent invite": parentInviteMail({ to: "parent@example.test", parentName: "Sam", playerName: "Alex Test", link: `${base}/accept-invite?token=t` }),
     "/launch code": launchCodeMail({ code: "482913", baseUrl: base }),
     "payment reminder": payerReminderMail({ to: "payer@example.test", kind: "3d", playerName: "Alex Test", payer: true, amount: "EUR 500.00", date: "2026-12-15", baseUrl: base }),
   };
@@ -50,5 +50,4 @@ test("issue #504: with SUPPORT_CONTACT=onboarding@futxperform.com the parent inv
       assert.deepEqual(addressesIn(body), [ONBOARDING], `${name} (${part}): onboarding@ is the only address`);
     }
   }
-  assert.ok(mails["parent invite"].text?.includes(ONBOARDING), "the parent invite carries the contact line");
 });

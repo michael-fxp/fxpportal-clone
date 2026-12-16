@@ -242,6 +242,27 @@ test("Gap 5: a second child with an invited parent links it and sends a fresh li
   } finally { await proxy.dispose(); }
 });
 
+test("a parent of two siblings: the set-password email names the child of the registration being set up, not the oldest one", async () => {
+  const { proxy, database, sent, inviteDeps } = await setup({ states: ["awaiting_payment", "funds_received"] });
+  try {
+    const older = ID, newer = seedSubmissionId("funds_received");
+    await database.batch([
+      database.prepare("UPDATE account SET name = 'Olga Older' WHERE id = ?").bind(PLAYER),
+      database.prepare("UPDATE account SET name = 'Nina Newer' WHERE id = 'seed-pay-funds_received'"),
+      database.prepare("UPDATE onboarding_submissions SET submitted_at = '2026-01-01T00:00:00Z' WHERE id = ?").bind(older),
+      database.prepare("UPDATE onboarding_submissions SET submitted_at = '2026-02-01T00:00:00Z' WHERE id = ?").bind(newer),
+      database.prepare("INSERT INTO account(id,name,email,role,status) VALUES ('pt2','Pat Parent','pat@example.test','parent','invited')"),
+      database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES ('pt2', ?), ('pt2', 'seed-pay-funds_received')").bind(PLAYER),
+      database.prepare("UPDATE payment_plans SET parent_account_id = 'pt2' WHERE submission_id IN (?, ?)").bind(older, newer),
+    ]);
+    assert.equal(await quietly(() => sendLoginLink(inviteDeps, "pt2", "parent_setup", { skipCooldown: true, submissionId: newer })), "sent");
+    const mail = sent.find(item => item.to === "pat@example.test")!;
+    assert.match(mail.text, /Nina's program/); assert.doesNotMatch(mail.text, /Olga/);
+    assert.equal(await quietly(() => sendLoginLink(inviteDeps, "pt2", "parent_setup", { skipCooldown: true })), "sent");
+    assert.match(sent.filter(item => item.to === "pat@example.test").at(-1)!.text, /Olga's program/);
+  } finally { await proxy.dispose(); }
+});
+
 test("payer equal to parent: one letter email to that address (the parent's) and one You're in (the parent's, with the Welcome Pack PDF bytes attached); a failed attachment retries the parent only", async () => {
   const { proxy, database, sent, flow, files } = await setup({ guardian: "pat@example.test", payer: "Pat@Example.test" });
   try {

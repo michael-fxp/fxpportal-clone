@@ -1,5 +1,5 @@
 import { applicantName } from "@/lib/player-approvals";
-import { INVITE_HOURS, playerInviteMail } from "@/lib/player-invite-mail";
+import { INVITE_HOURS, parentInviteMail, playerInviteMail } from "@/lib/player-invite-mail";
 import { MailRefusedError, mailAllowed, mailRefusalMessage, stagingEmailAllowed } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
@@ -71,7 +71,7 @@ export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUr
  * happened; throws only when the database fails. `hours` is the link's life (24 by default, the legacy flow; 72 for the new flow, plan 0109), `newFlow` the new-flow wording.
  * Staging (and any non-local run outside production) makes no invitation at all for an address the guard refuses or without mail settings; a local run always makes it and prints the link.
  */
-export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; onLink?: (href: string, invitationId: string) => void | Promise<void>; attachments?: { filename: string; content: string }[]; packNote?: string; preheader?: string; expiry?: string }): Promise<InviteResult> {
+export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; onLink?: (href: string, invitationId: string) => void | Promise<void>; attachments?: { filename: string; content: string }[]; parentOf?: string; preheader?: string; expiry?: string }): Promise<InviteResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, account.email);
   // Issue #188: a set-password email that is not sent is written to a new-flow player's evidence log, so the admin's email alert shows it.
   const problem = (kind: "email_skipped" | "email_failed", reason?: "not_configured" | "mail_guard") => logPlayerMailProblem(database, account.email, "set_password", kind, reason, new Date((deps.now ?? Date.now)()).toISOString());
@@ -94,7 +94,9 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
   }
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
-    const mail = playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, packNote: options.attachments?.length ? options.packNote : undefined, preheader: options.preheader, expiry: options.expiry });
+    const mail = options.parentOf !== undefined
+      ? parentInviteMail({ to: account.email, parentName: account.name, playerName: options.parentOf, link: href, packAttached: !!options.attachments?.length })
+      : playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, preheader: options.preheader, expiry: options.expiry });
     // Issue #307: the parent's set-password email after Funds received carries the Welcome Pack (attachments given by the caller only).
     await deps.mailer(options.attachments?.length ? { ...mail, attachments: options.attachments } : mail);
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");

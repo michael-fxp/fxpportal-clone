@@ -1,11 +1,11 @@
 import { can } from "@/lib/permissions";
-import { euro, packageLabel, todayIn, validatePlanChange } from "@/lib/payment-plan";
+import { euro, packageLabel, planTotalMinor, todayIn, validatePlanChange } from "@/lib/payment-plan";
 import { amountOk, normalizeAmount } from "@/lib/onboarding";
 import type { PlanChange } from "@/lib/payment-plan";
 import { windowsText } from "@/lib/pathway";
 import { offerDeadlineDay } from "@/lib/letter-fields";
 import type { LetterSnapshot } from "@/lib/letter-fields";
-import { updatedLetterMail, updatedPaymentText } from "@/lib/payment-flow-mail";
+import { packageUpgradedMail, updatedLetterMail, updatedPaymentText } from "@/lib/payment-flow-mail";
 import type { LockedRates } from "@/lib/fx";
 import { pdfBase64 } from "./acceptance-letter";
 import { offerTargets } from "./event-mails";
@@ -68,7 +68,7 @@ const valuesOfChange = (change: PlanChange, windows: string): VersionValues => (
 const summary = (values: VersionValues) => ({
   program: packageLabel(values.package), windows: values.windows,
   payment: updatedPaymentText({ paymentOption: values.paymentOption, btPriceMinor: values.btPriceMinor, splitFirstMinor: values.splitFirstMinor, splitSecondMinor: values.splitSecondMinor, schedule: values.schedule }),
-  investment: euro(values.btPriceMinor), priceList: values.priceList,
+  investment: euro(planTotalMinor(values)), priceList: values.priceList,
 });
 const sameValues = (a: VersionValues, b: VersionValues) => JSON.stringify({ ...a, priceList: null }) === JSON.stringify({ ...b, priceList: null });
 
@@ -120,9 +120,21 @@ export const updatedLetterGuard = (id: string, version: number): MailGuard => ({
   binds: [id, version, id, version, id, id, id],
 });
 
+/** Issue #590: the number of windows of a program ("one_window" is 1, "two_window" is 2). */
+const windowCount = (program: string) => program === "two_window" ? 2 : 1;
+/** Issue #590: this version moved the player to a program with more windows than the version before it. */
+async function movedUp(database: D1Database, submissionId: string, version: number): Promise<boolean> {
+  const { results } = await database.prepare("SELECT version, values_json FROM plan_versions WHERE submission_id = ? AND version IN (?, ?)").bind(submissionId, version - 1, version).all<{ version: number; values_json: string }>()
+    .catch(() => ({ results: [] as { version: number; values_json: string }[] }));
+  try {
+    const program = (n: number) => (JSON.parse(results.find(row => row.version === n)?.values_json ?? "") as VersionValues).package;
+    return windowCount(program(version)) > windowCount(program(version - 1));
+  } catch { return false; }
+}
+
 /**
  * Email 27 for one plan version: the player first, then the payer and the linked parent (one copy per address), each once (`mail:27:<submission>:v<n>:<recipient hash>`), with the
- * version's letter PDF. Answers how many were claimed. Never throws. A version replaced by a newer one, or a plan paid or with a proof before the send, sends nothing.
+ * version's letter PDF (issue #590: the player gets x-package-upgraded instead when the version moved them to a higher program). Answers how many were claimed. Never throws. A version replaced by a newer one, or a plan paid or with a proof before the send, sends nothing.
  */
 export async function updatedLetterMails(deps: FlowDeps, submissionId: string, version: number, letter: { bytes: Uint8Array; snapshot: Pick<LetterSnapshot, "deadlineAt" | "zone" | "heldUntil"> }): Promise<number> {
   try {
@@ -132,10 +144,15 @@ export async function updatedLetterMails(deps: FlowDeps, submissionId: string, v
     // Issue #449: a change from paying in full to a split shows the old and the new total (from the stored versions, in the agreed currency).
     const totals = await fullToSplitChange(deps.database, plan, version);
     const attachment = { filename: `FUTXPERFORM-Acceptance-Letter-V${version}.pdf`, content: pdfBase64(letter.bytes) };
+    // Issue #590 (D1): a move to a higher program before payment sends the player x-package-upgraded with this letter instead of email 27; the payer and the parent keep 27. A full to split
+    // change keeps 27 for the player too, because only 27 shows the old and the new total (issue #449).
+    const upgraded = !totals && await movedUp(deps.database, submissionId, version);
     return await sendOnce(deps.database, {
       email: "27", event: `${submissionId}:v${version}`, targets: await offerTargets(deps.database, plan), at, guard: updatedLetterGuard(submissionId, version),
       deliver: target => sendLogged(deps, submissionId, target.audience, {
-        ...updatedLetterMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", program: values.program, payment: values.payment, investment: values.investment, heldUntilOn, baseUrl: deps.baseUrl, totals }),
+        ...(upgraded && target.audience === "player"
+          ? packageUpgradedMail({ to: target.to, playerName: nameOf(plan), program: values.program, windows: values.windows, price: values.investment, full: plan.payment_option === "full", heldUntilOn, baseUrl: deps.baseUrl })
+          : updatedLetterMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", program: values.program, payment: values.payment, investment: values.investment, heldUntilOn, baseUrl: deps.baseUrl, totals })),
         attachments: [attachment], ...letterSender(deps),
       }, target.audience === "player" ? "updated_letter" : "updated_letter_copy"),
     });
@@ -290,7 +307,7 @@ export async function openPlanChangeApproval(database: D1Database, submissionId:
  */
 async function askApproval(deps: FlowDeps, user: Staff, plan: PlanRow, proposed: Proposed & { fromVersion: number }, nowMs: number): Promise<Response> {
   const database = deps.database, id = plan.submission_id, at = iso(nowMs), approvalId = (deps.newId ?? (() => crypto.randomUUID()))();
-  const fromTotal = proposed.before.btPriceMinor, toTotal = proposed.after.btPriceMinor, name = nameOf(plan) || "A player";
+  const fromTotal = planTotalMinor(proposed.before), toTotal = planTotalMinor(proposed.after), name = nameOf(plan) || "A player";
   const { results: approvers } = await database.prepare("SELECT id FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1 AND is_funds_approver = 1").all<{ id: string }>();
   const inserted = "EXISTS (SELECT 1 FROM plan_change_approvals WHERE id = ? AND requested_at = ?)";
   const custom = !!proposed.change.schedule, what = custom ? "a Custom plan" : "a split";

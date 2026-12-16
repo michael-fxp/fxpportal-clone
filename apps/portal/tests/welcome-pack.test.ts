@@ -147,7 +147,7 @@ test("a parent invited after Funds received gets the pack on the set-password em
     const invite = sent.find(mail => mail.to === "gina@example.test")!;
     assert.equal(invite.subject, PARENT_INVITE_SUBJECT);
     assert.deepEqual(invite.attachments?.map(file => file.filename), [WELCOME_PACK_FILE_NAME]);
-    assert.match(invite.text, new RegExp(PARENT_PACK_LINE));
+    assert.match(invite.text, /Gina, your parent login is ready\./); assert.match(invite.text, /Welcome Pack is attached\./); assert.doesNotMatch(invite.text, /your child|Hi Gina/);
     assert.deepEqual(await sends(), ["player:welcome:attached", "parent:parent_invite:attached"]);
     // A welcome retry that now finds the parent: the parent's You're in goes without a second pack.
     sent.length = 0;

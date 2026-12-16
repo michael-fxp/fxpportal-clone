@@ -1,5 +1,5 @@
-import { NEW_FLOW_INVITE_HOURS, PARENT_INVITE_SUBJECT } from "@/lib/player-invite-mail";
-import { PARENT_INVITE_INTRO, SETUP_INVITE_INTRO } from "@/lib/payment-flow-mail";
+import { NEW_FLOW_INVITE_HOURS } from "@/lib/player-invite-mail";
+import { SETUP_INVITE_INTRO } from "@/lib/payment-flow-mail";
 import { issueInvitation, mintInvitation } from "./player-invite";
 import { offerDeadlineMs } from "./invite-landing";
 import type { InviteDeps, InviteResult } from "./player-invite";
@@ -45,6 +45,10 @@ export async function isLoginEligible(database: D1Database, account: Pick<Accoun
   return { kind: "legacy" };
 }
 
+/** Issue #589: the player's name on a registration, for the parent's set-password email ("" when it is not readable). */
+const playerNameOf = async (database: D1Database, submissionId: string) =>
+  (await database.prepare("SELECT a.name FROM onboarding_submissions s JOIN account a ON a.id = s.player_account_id WHERE s.id = ?").bind(submissionId).first<{ name: string }>().catch(() => null))?.name ?? "";
+
 /** The cooldown, checked and recorded in one statement (key `login_link:<account>`). `check` false (staff) records without checking. True when this call may send. */
 export async function claimCooldown(database: D1Database, accountId: string, nowMs: number, check = true): Promise<boolean> {
   const key = `login_link:${accountId}`, at = iso(nowMs);
@@ -72,8 +76,8 @@ export async function getOrMintInvitation(deps: Pick<InviteDeps, "database" | "b
  * today's behaviour); "active": the password is already set (the public routes send the normal reset email instead); "ineligible": on hold, or a parent with no open registration.
  * `skipCooldown`: a staff resend (Users, approvals) or a parent setup. `actorId`: the staff member, for the evidence log (`invite_resent`, never the link).
  */
-/** Issue #307: `attachments` (and `packNote`) go on the set-password email only: the parent setup after Funds received passes the Welcome Pack. Every other caller passes none. */
-export async function sendLoginLink(deps: InviteDeps, accountId: string, reason: LoginReason, options: { skipCooldown?: boolean; actorId?: string | null; attachments?: { filename: string; content: string }[]; packNote?: string } = {}): Promise<SendLoginLinkResult> {
+/** Issue #307: `attachments` go on the set-password email only: the parent setup after Funds received passes the Welcome Pack. Every other caller passes none. */
+export async function sendLoginLink(deps: InviteDeps, accountId: string, reason: LoginReason, options: { skipCooldown?: boolean; actorId?: string | null; attachments?: { filename: string; content: string }[]; /** The registration the parent invite is about: its player is named in the email. Without it (or when the parent has no such registration): the oldest. */ submissionId?: string } = {}): Promise<SendLoginLinkResult> {
   const { database } = deps;
   const account = await database.prepare("SELECT id, role, status, name, email FROM account WHERE id = ?").bind(accountId).first<Account>();
   if (!account) return "not_found";
@@ -85,9 +89,9 @@ export async function sendLoginLink(deps: InviteDeps, accountId: string, reason:
   const outcome = await withInviteLock(database, account.id, nowMs, async (): Promise<SendLoginLinkResult> => {
     if (!(await claimCooldown(database, account.id, nowMs, !options.skipCooldown))) return "cooldown";
     const result = await issueInvitation(deps, account, {
-      withPdf: false, hours: NEW_FLOW_INVITE_HOURS, newFlow: true, intro: parent ? PARENT_INVITE_INTRO : SETUP_INVITE_INTRO, subject: parent ? PARENT_INVITE_SUBJECT : undefined,
+      withPdf: false, hours: NEW_FLOW_INVITE_HOURS, newFlow: true, intro: SETUP_INVITE_INTRO, parentOf: parent ? await playerNameOf(database, options.submissionId && eligibility.submissionIds.includes(options.submissionId) ? options.submissionId : eligibility.submissionIds[0]!) : undefined,
       onLink: async (href, id) => { for (const submissionId of eligibility.submissionIds) await storeInviteLink(database, submissionId, href, id, eligibility.holder); },
-      ...(options.attachments?.length ? { attachments: options.attachments, packNote: options.packNote } : {}),
+      ...(options.attachments?.length ? { attachments: options.attachments } : {}),
     });
     // Plan 0108, round 13 (unchanged): a player's new link also goes by WhatsApp, the same link (best effort, recorded as usual). Parents have no WhatsApp message.
     let whatsapp: string | undefined;
