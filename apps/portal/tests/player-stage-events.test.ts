@@ -122,8 +122,11 @@ test("ceiling and overrides: staff stages 4 and 5 are never moved by events; sta
     assert.equal(await s.stage("fit"), 2);
     assert.deepEqual((await s.history("fit")).map(row => [row[0], row[2]]), [[4, null], [5, null], [1, null], [2, "sent_to_club"]]);
 
-    const split = await s.requestFor("split");
-    assert.ok((await changeRequestStatus(s.deps(NOW), ADMIN, split, "sent_to_club")).ok);
+    // Issue #598: a plan not fully paid cannot request or be sent to a club any more, so this request is one made before the rule (inserted by hand); the stage still never moves.
+    const split = "request-before-598", splitAt = new Date(NOW).toISOString();
+    await s.database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) VALUES (?, 'opp-1', ?, 'requested', ?, ?, ?)").bind(split, s.account("split"), splitAt, splitAt, s.account("split")).run();
+    assert.equal((await changeRequestStatus(s.deps(NOW), ADMIN, split, "sent_to_club")).ok, false, "refused: the plan is not fully paid");
+    await s.database.prepare("UPDATE opportunity_requests SET status = 'sent_to_club' WHERE id = ?").bind(split).run();
     assert.ok((await quietly(() => markClubResponded(s.deps(NOW + HOUR), ADMIN, split))).ok);
     assert.equal(await s.stage("split"), 1, "a split plan not fully paid stays at Profile live");
     assert.deepEqual(await s.history("split"), []);

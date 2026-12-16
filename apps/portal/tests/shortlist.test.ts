@@ -190,9 +190,9 @@ test("old flow unpaid is locked; unknown (no price) is not", async () => {
   try { assert.deepEqual(await requestLock(unknown.deps, "p-old"), { locked: false }); } finally { await unknown.proxy.dispose(); }
 });
 
-test("new flow: a split with payment 1 in and nothing overdue keeps full access; an overdue payment still comes first; unpaid locks", async () => {
+test("new flow: a split with payment 1 in and nothing overdue is locked as not fully paid (issue #598 reverses the 25 Nov rule); an overdue payment still comes first; unpaid locks", async () => {
   const split = await newFlowWorld("funds_received_split");
-  try { assert.deepEqual(await requestLock(split.deps, split.accountId), { locked: false }, "owner decision: the 25 Nov rule stands"); }
+  try { assert.equal((await requestLock(split.deps, split.accountId) as { reason?: string }).reason, "plan_not_paid", "not fully paid: no club outreach"); }
   finally { await split.proxy.dispose(); }
   const overdue = await newFlowWorld("overdue");
   try { assert.equal((await requestLock(overdue.deps, overdue.accountId) as { reason?: string }).reason, "payment_overdue", "payment_overdue before balance_outstanding"); }

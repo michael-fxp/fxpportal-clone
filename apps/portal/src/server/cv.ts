@@ -26,6 +26,7 @@ import type { OwnAccount } from "./own-contact";
 import { envValue } from "./runtime-env";
 import { logPlayerMail, logPlayerMailProblem, unconfiguredKind } from "./player-mail-evidence";
 import { recipients, sendOnce } from "./mail-once";
+import { contactNotFullyPaid } from "./plan-paid";
 import { deliverPlayerMail } from "./player-event-mail";
 
 /*
@@ -271,9 +272,11 @@ export async function cvApprovedMails(database: D1Database, deps: CvMailDeps, co
   try {
     const player = await cvPlayerAddress(database, deps, contactId);
     if (!player?.email) { console.error(JSON.stringify({ event: "cv_mail_no_address" })); return 0; }
+    // Issue #598 (spec 4.7): a plan not fully paid gets the "fully paid" line.
+    const notFullyPaid = await contactNotFullyPaid(database, contactId);
     return await sendOnce(database, { email: "20", event: `${contactId}:${approvedAt}`, targets: recipients([{ audience: "player", to: player.email }]), at: new Date().toISOString(),
       guard: { sql: `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ? AND c.status = 'approved' AND c.approved_at = ? AND NOT ${waitingForFundsSql("c.contact_id")})`, binds: [contactId, approvedAt] },
-      deliver: target => deliverPlayerMail(database, { ...deps, zone: "UTC" }, cvApprovedMail({ to: target.to, baseUrl: deps.baseUrl }), "cv_approved") });
+      deliver: target => deliverPlayerMail(database, { ...deps, zone: "UTC" }, cvApprovedMail({ to: target.to, baseUrl: deps.baseUrl, notFullyPaid }), "cv_approved") });
   } catch { console.error(JSON.stringify({ event: "cv_approved_mail_failed" })); return 0; }
 }
 

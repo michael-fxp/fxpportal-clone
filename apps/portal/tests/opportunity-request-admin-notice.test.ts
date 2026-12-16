@@ -31,7 +31,7 @@ async function seeded() {
     const submission = seedSubmissionId(state);
     await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
       .bind(ZONE, JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: [key === "cm" ? "CM" : "ST"] }), submission).run();
-    await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at").bind(submission, AT).run();
+    await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at, club_outreach_started_at) VALUES (?, ?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at, club_outreach_started_at = excluded.club_outreach_started_at").bind(submission, AT, AT).run();
   }
   await database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
     VALUES ('se','SE','Semi pro','ST','trial','2026-11-24','any',?,?,'Division 2',?, 'open')`).bind(AT, AT, JSON.stringify(["ST"])).run();

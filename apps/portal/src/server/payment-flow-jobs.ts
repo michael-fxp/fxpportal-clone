@@ -12,6 +12,7 @@ import { offerEndedMails, offerEndsSoonCopies } from "./event-mails";
 import { launchedAt } from "./mail-once";
 import { CONTACT_LINK_RESET_KINDS, CONTACT_LINK_RETRY_MS, countedFailureSql } from "@/lib/contact-link";
 import { onboardStateOf } from "./onboard-by";
+import { submissionNotFullyPaid } from "./plan-paid";
 import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardReminderBody, onboardReminderKind, onboardReminderMail, onboardReminderTitle } from "@/lib/onboard-by";
 
 /**
@@ -599,11 +600,13 @@ export async function runOnboardByJobs(deps: FlowDeps): Promise<OnboardJobCounts
       const state = onboardStateOf(row, deps.zone, nowMs), onboardBy = state.onboardBy ?? "";
       const kind = state.paid && !state.complete ? onboardReminderKind(state.days) : null;
       if (kind && state.days !== null) {
+        // Issue #598 (spec 4.7): a plan not fully paid says outreach starts after full payment, in the notice and the email.
+        const notFullyPaid = await submissionNotFullyPaid(database, row.id);
         const added = await database.prepare("INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
-          .bind(`onboard-reminder:${kind}:${row.id}:${onboardBy}`, row.player_account_id, "onboard_reminder", onboardReminderTitle(state.days), onboardReminderBody(onboardBy), ONBOARDING_HREF, at).run();
+          .bind(`onboard-reminder:${kind}:${row.id}:${onboardBy}`, row.player_account_id, "onboard_reminder", onboardReminderTitle(state.days), onboardReminderBody(onboardBy, notFullyPaid), ONBOARDING_HREF, at).run();
         if (added.meta.changes === 1) {
           counts.onboardReminders++;
-          await sendLogged(deps, row.id, "player", onboardReminderMail({ to: row.player_email, playerName: nameOf(row), days: state.days, onboardBy, baseUrl: deps.baseUrl }), `onboard_reminder_${kind}`);
+          await sendLogged(deps, row.id, "player", onboardReminderMail({ to: row.player_email, playerName: nameOf(row), days: state.days, onboardBy, baseUrl: deps.baseUrl, notFullyPaid }), `onboard_reminder_${kind}`);
           await record(deps, row.id, "onboard_reminder_sent", { kind, onboardBy, days: state.days });
         }
       }

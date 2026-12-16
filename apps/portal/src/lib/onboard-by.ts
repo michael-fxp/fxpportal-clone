@@ -55,16 +55,18 @@ export const STAFF_ONBOARDING_BODY = "The onboard-by date has passed and the pla
 export function onboardReminderTitle(days: number): string {
   return days === 0 ? "Last day to finish onboarding" : `${days} ${days === 1 ? "day" : "days"} left to finish onboarding`;
 }
-export function onboardReminderBody(onboardBy: string): string {
+/** `notFullyPaid` (issue #598, R3.1 spec 4.7): a plan not fully paid gets the spec's split line, which says outreach starts after full payment. */
+export function onboardReminderBody(onboardBy: string, notFullyPaid = false): string {
   const when = onboardByText(onboardBy);
+  if (notFullyPaid) return `Finish your details, CV and highlight footage${when ? ` by ${when}` : ""} so your profile is ready. We start presenting you to clubs once your program is fully paid.`;
   return `Finish your details, CV and highlights${when ? ` by ${when}` : ""} so your profile goes live to clubs for the window.`;
 }
 
 /** The player's reminder email (the Black Card look, issue #337; not in its design, so today's words). Never a payment detail. */
-export function onboardReminderMail(input: { to: string; playerName: string; days: number; onboardBy: string; baseUrl: string }): Mail {
+export function onboardReminderMail(input: { to: string; playerName: string; days: number; onboardBy: string; baseUrl: string; notFullyPaid?: boolean }): Mail {
   const subject = input.days === 0 ? "Today is your last day to onboard" : `${input.days} ${input.days === 1 ? "day" : "days"} left to finish onboarding`;
   const name = bodyLine(input.playerName).split(" ")[0] || "there";
-  const lead = `Hi ${name}, ${onboardReminderBody(input.onboardBy).replace(/^F/, "f")}`;
+  const lead = `Hi ${name}, ${onboardReminderBody(input.onboardBy, input.notFullyPaid).replace(/^F/, "f")}`;
   const next = "Open your portal: Home shows your Window ready score and the next step.";
   const link = new URL(ONBOARDING_HREF, input.baseUrl).href;
   return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(link), headline: subject, blocks: [emailParagraph(lead), emailParagraph(next), emailButton(link, "Open your portal")] }) };

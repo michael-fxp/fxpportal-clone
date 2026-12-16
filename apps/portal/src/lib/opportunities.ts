@@ -252,11 +252,21 @@ export const PAYMENT_HREF = "/player/payment";
 export const overdueLockMessage = (title: string) => `Your ${title.charAt(0).toLowerCase()}${title.slice(1)} is overdue, so new requests are locked. Pay it to request again.`;
 /** The staff line on /approvals/<id> and the player record. */
 export const STAFF_LOCK_LINE = "Requests locked: payment overdue";
+/**
+ * Issue #598 (R3.1 spec 4.7, decision D2: reverses the 25 Nov decision of #264): a new-flow split or Custom plan with payment 1 in is not fully paid, so requests, matching and Sent to
+ * club wait for the last payment. The player's line says why in plain words and links to the payment screen.
+ */
+export const PLAN_NOT_PAID_TITLE = "Plan not fully paid";
+export const PLAN_NOT_PAID_MESSAGE = "Your plan is not fully paid yet. We start presenting you to clubs, and you can request opportunities, once your program is fully paid.";
+export const STAFF_PLAN_NOT_PAID_LINE = "Requests locked: plan not fully paid";
+export const STAFF_PLAN_NOT_PAID_BODY = "The first payment is in but the plan is not fully paid. Under the Program Terms, club outreach starts only after full payment, so requests, matching and Sent to club wait until the last payment is recorded.";
+/** The 409 when staff move a request to Sent to club, or match an opportunity to a player, for a player whose plan is not fully paid. */
+export const CLUB_OUTREACH_UNPAID_REFUSAL = "Club outreach is locked: the plan is not fully paid. Try again once the last payment is recorded.";
 /** The link under the lock's line, per reason (issue #276 adds the onboarding lock): to the payment page, or to Home's readiness score. */
 /** Issue #297: the balance lock links to the payment page (new flow) or to the player's messages with the team (old flow, no payment page). */
 /** Issue #502: the migrated player's four reasons link to the messages (membership) or to the CV and video steps. */
-export const LOCK_ACTION: Record<"payment_overdue" | "onboarding_overdue" | "balance_outstanding" | MigratedLockReason, string> = {
-  payment_overdue: "Go to payment", onboarding_overdue: "Finish onboarding", balance_outstanding: "Go to payment",
+export const LOCK_ACTION: Record<"payment_overdue" | "onboarding_overdue" | "balance_outstanding" | "plan_not_paid" | MigratedLockReason, string> = {
+  payment_overdue: "Go to payment", onboarding_overdue: "Finish onboarding", balance_outstanding: "Go to payment", plan_not_paid: "Go to payment",
   membership_paused: MIGRATED_LOCKS.membership_paused.action, membership_completed: MIGRATED_LOCKS.membership_completed.action,
   level_missing: MIGRATED_LOCKS.level_missing.action, cv_missing: MIGRATED_LOCKS.cv_missing.action, video_missing: MIGRATED_LOCKS.video_missing.action,
 };

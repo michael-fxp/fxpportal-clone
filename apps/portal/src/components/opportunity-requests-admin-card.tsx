@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, FormField, Input, StatusBadge } from "@fxp/design-system";
-import { MISMATCH_PAUSE_AT } from "@/lib/opportunities";
+import { MISMATCH_PAUSE_AT, STAFF_PLAN_NOT_PAID_BODY } from "@/lib/opportunities";
 import { STAFF_ONBOARDING_BODY } from "@/lib/onboard-by";
 import { STAFF_BALANCE_LOCK_BODY } from "@/lib/shortlist";
 import { MIGRATED_LOCKS } from "@/lib/migrated-access";
@@ -16,6 +16,7 @@ import { OpportunityRecordCard } from "./opportunity-record-card";
 function staffLockBody(reason: LockReason): string {
   if (reason === "onboarding_overdue") return STAFF_ONBOARDING_BODY;
   if (reason === "balance_outstanding") return STAFF_BALANCE_LOCK_BODY;
+  if (reason === "plan_not_paid") return STAFF_PLAN_NOT_PAID_BODY;
   if (reason === "payment_overdue") return "The player cannot send requests until the overdue payment is recorded in full.";
   return MIGRATED_LOCKS[reason].staffBody;
 }

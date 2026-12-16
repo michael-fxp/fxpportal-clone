@@ -45,11 +45,14 @@ export function changesLine(revisionsLeft: number): string {
 }
 
 /** Design 22, highlight video ready: the admin's final check passed the video to the player (Player review). */
-export function videoReadyMail(input: { to: string; firstName: string; revisionsLeft: number; baseUrl: string }): Mail {
+export const VIDEO_READY_CLUBS_LINE = "Once your CV and video are both approved, we start presenting you to clubs.";
+/** Issue #598 (R3.1 spec 4.7): the line for a player whose plan is not fully paid (all three variants of email 22). */
+export const VIDEO_READY_CLUBS_LINE_UNPAID = "Once your CV and video are both approved and your program is fully paid, we start presenting you to clubs.";
+export function videoReadyMail(input: { to: string; firstName: string; revisionsLeft: number; baseUrl: string; notFullyPaid?: boolean }): Mail {
   const link = videoStepLink(input.baseUrl), name = firstOf(input.firstName);
   return { to: input.to, subject: name ? `${name}, your highlight video is ready` : "Your highlight video is ready", ...renderEmail({
     preheader: "Watch it and approve it in your portal.", logoUrl: emailLogoUrl(link), label: "Your highlight video", headline: "Your highlight video is ready.",
-    blocks: [emailParagraph(changesLine(input.revisionsLeft)), emailParagraph("Once your CV and video are both approved, we start presenting you to clubs."), emailButton(link, VIDEO_READY_BUTTON)],
+    blocks: [emailParagraph(changesLine(input.revisionsLeft)), emailParagraph(input.notFullyPaid ? VIDEO_READY_CLUBS_LINE_UNPAID : VIDEO_READY_CLUBS_LINE), emailButton(link, VIDEO_READY_BUTTON)],
   }) };
 }
 

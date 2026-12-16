@@ -26,11 +26,14 @@ export function cvReadyMail(input: { to: string; firstName: string; baseUrl: str
 /**
  * Design 20, CV approved: an admin approved the CV (Senior Developer decision 4), sent only after funds are confirmed (server/cv.ts). Design wording; the button opens the CV tab.
  */
-export function cvApprovedMail(input: { to: string; baseUrl: string }): Mail {
+/** Issue #598 (R3.1 spec 4.7): the line for a player whose plan is not fully paid, in place of the standard one. */
+export const CV_APPROVED_CLUBS_LINE = "Once your highlight video is approved too, we start presenting you to clubs.";
+export const CV_APPROVED_CLUBS_LINE_UNPAID = "Once your highlight video is approved and your program is fully paid, we start presenting you to clubs.";
+export function cvApprovedMail(input: { to: string; baseUrl: string; /** The plan is not fully paid (split or Custom with a payment to come): the "fully paid" line. */ notFullyPaid?: boolean }): Mail {
   const link = cvTabLink(input.baseUrl);
   return { to: input.to, subject: CV_APPROVED_SUBJECT, ...renderEmail({
     preheader: "One step done.", logoUrl: emailLogoUrl(link), label: "Your CV", headline: "Your CV is approved.",
-    blocks: [emailParagraph("Your FXP CV is approved and saved to your profile. Once your highlight video is approved too, we start presenting you to clubs."), emailButton(link, CV_APPROVED_BUTTON)],
+    blocks: [emailParagraph(`Your FXP CV is approved and saved to your profile. ${input.notFullyPaid ? CV_APPROVED_CLUBS_LINE_UNPAID : CV_APPROVED_CLUBS_LINE}`), emailButton(link, CV_APPROVED_BUTTON)],
   }) };
 }
 /** Issue #490: staff replaced a live player's approved CV after their update request. The button opens Me, where Download CV and Share card are. */

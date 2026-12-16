@@ -1,5 +1,5 @@
 import {
-  AUTO_PAUSE_REASON, KIND_LABEL, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
+  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, STAFF_PLAN_NOT_PAID_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
 } from "@/lib/opportunities";
 import type { FitPlayer, LiveOpportunityCard, RequestStatus } from "@/lib/opportunities";
@@ -33,6 +33,7 @@ import { can } from "@/lib/permissions";
 import { STAFF_BALANCE_LOCK_LINE } from "@/lib/shortlist";
 import { balanceLock, migratedOwing, settleCard } from "./shortlist";
 import { clubOutreachRefusal } from "@/lib/ghl-balance";
+import { accountNotFullyPaid, submissionNotFullyPaid } from "./plan-paid";
 import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
 import { migratedLocks, migratedTier } from "./migrated-access";
@@ -77,7 +78,7 @@ export async function readPause(database: D1Database, accountId: string): Promis
  * Why requests are locked; `requestLock` is the one place that decides. Issue #276 adds the onboarding lock as the second reason; issue #297 the balance as the third;
  * issue #502 the migrated player's four (membership paused or completed, no approved CV, no linked video).
  */
-export type LockReason = "payment_overdue" | "onboarding_overdue" | "balance_outstanding" | MigratedLockReason;
+export type LockReason = "payment_overdue" | "onboarding_overdue" | "balance_outstanding" | "plan_not_paid" | MigratedLockReason;
 export type LockItem = { reason: LockReason; message: string; title: string; href: string };
 /** Issue #502: `reasons` is every reason that holds, in the order the player reads them; the item's own fields are the first one (what Home's one thing today shows). */
 export type RequestLock = { locked: false } | (LockItem & { locked: true; reasons: LockItem[] });
@@ -88,7 +89,7 @@ export const lockOf = (reasons: readonly LockItem[]): RequestLock => (reasons.le
 export const lockMessage = (lock: RequestLock) => (lock.locked ? lock.reasons.map(item => item.message).join(" ") : "");
 
 /**
- * Issue #264 (owner decision 25 Nov 2026): a split or Custom plan has full access once payment 1 is in; requests lock only while the payment now payable is overdue
+ * Issue #264 (owner decision 25 Nov 2026, reversed by issue #598, R3.1 spec 4.7: a split or Custom plan is locked until fully paid, `plan_not_paid`): requests lock while the payment now payable is overdue
  * (`secondPaymentOverdue`, #186: from the day after its due date until it is recorded in full). Recording it in full lifts the lock with no staff action. Old-flow players and plans
  * with nothing left to pay are never locked. The first time an instalment locks, `opportunity_requests_locked` is logged in `plan_events` (once per instalment, conditional insert).
  */
@@ -119,7 +120,9 @@ export async function requestLock(deps: { database: D1Database; zone?: string; n
   const today = offerToday(plan, zone, nowMs);
   if (!second || !secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today)) {
     const onboarding = await onboardState(database, accountId, zone, nowMs);
-    return onboarding?.overdue ? lockOf([{ reason: "onboarding_overdue", message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF }]) : lockOf(await balance());
+    // Issue #598: a paid split or Custom plan that is not fully paid is locked too; the onboarding reason (or the balance) stays first, so its tests and Home read as before.
+    const unpaid: LockItem[] = await submissionNotFullyPaid(database, plan.submission_id) ? [{ reason: "plan_not_paid", message: PLAN_NOT_PAID_MESSAGE, title: PLAN_NOT_PAID_TITLE, href: PAYMENT_HREF }] : [];
+    return lockOf([...(onboarding?.overdue ? [{ reason: "onboarding_overdue" as const, message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF }] : await balance()), ...unpaid]);
   }
   const title = instalmentTitle(second);
   await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'opportunity_requests_locked',NULL,?
@@ -131,7 +134,7 @@ export async function requestLock(deps: { database: D1Database; zone?: string; n
 
 /** The staff line per reason (/approvals/<id> and the player record). Issue #502 adds the migrated player's four. */
 export const STAFF_LOCK_LINES: Record<LockReason, string> = {
-  payment_overdue: STAFF_LOCK_LINE, onboarding_overdue: STAFF_ONBOARDING_LOCK_LINE, balance_outstanding: STAFF_BALANCE_LOCK_LINE,
+  payment_overdue: STAFF_LOCK_LINE, onboarding_overdue: STAFF_ONBOARDING_LOCK_LINE, balance_outstanding: STAFF_BALANCE_LOCK_LINE, plan_not_paid: STAFF_PLAN_NOT_PAID_LINE,
   membership_paused: MIGRATED_LOCKS.membership_paused.staff, membership_completed: MIGRATED_LOCKS.membership_completed.staff,
   level_missing: MIGRATED_LOCKS.level_missing.staff, cv_missing: MIGRATED_LOCKS.cv_missing.staff, video_missing: MIGRATED_LOCKS.video_missing.staff,
 };
@@ -273,6 +276,8 @@ export async function changeRequestStatus(deps: { database: D1Database; now?: ()
   if (status === "sent_to_club") {
     const owing = await migratedOwing({ database, now: deps.now }, row.account_id);
     if (owing) return { ok: false, status: 409, error: clubOutreachRefusal(owing.owingMinor, owing.dueOn) };
+    // Issue #598 (spec 4.7): a new-flow split or Custom plan that is not fully paid is not sent to clubs either.
+    if (await accountNotFullyPaid(database, row.account_id)) return { ok: false, status: 409, error: CLUB_OUTREACH_UNPAID_REFUSAL };
   }
   const nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), submission = await newestSubmission(database, row.account_id);
   const logged = (kind: string, detail: Record<string, unknown>) => (submission ? [planEvent(database, submission.id, at, kind, actor.id, detail)] : []);

@@ -49,7 +49,7 @@ export type PaidHome = {
 const log = (event: string) => console.error(JSON.stringify({ event }));
 /** Home's action label per lock reason. */
 const LOCK_LABEL: Record<LockReason, (href: string) => string> = {
-  payment_overdue: () => "Pay now", onboarding_overdue: () => ONBOARDING_ACTION, balance_outstanding: href => (href === PAYMENT_HREF ? "Pay now" : CONTACT_TEAM_LABEL),
+  payment_overdue: () => "Pay now", onboarding_overdue: () => ONBOARDING_ACTION, balance_outstanding: href => (href === PAYMENT_HREF ? "Pay now" : CONTACT_TEAM_LABEL), plan_not_paid: () => "Pay now",
   membership_paused: () => MIGRATED_LOCKS.membership_paused.action, membership_completed: () => MIGRATED_LOCKS.membership_completed.action,
   level_missing: () => MIGRATED_LOCKS.level_missing.action, cv_missing: () => MIGRATED_LOCKS.cv_missing.action, video_missing: () => MIGRATED_LOCKS.video_missing.action,
 };
@@ -97,7 +97,8 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
 
   const onCard = (reason: LockReason) => (UNLOCK_REASONS as readonly string[]).includes(reason) || (migrated && reason === "balance_outstanding");
   const reasons = lock?.locked ? lock.reasons : [], unlock = reasons.filter(item => onCard(item.reason));
-  const first = reasons.find(item => !unlock.includes(item)), readOnly = reasons.find(item => item.reason === "membership_paused" || item.reason === "membership_completed");
+  // Issue #598: a plan not fully paid locks requests (Opportunities says why) but never replaces the step the player is on: the CV and video are covered by the first payment.
+  const first = reasons.find(item => !unlock.includes(item) && item.reason !== "plan_not_paid"), readOnly = reasons.find(item => item.reason === "membership_paused" || item.reason === "membership_completed");
   let name = account.name;
   try { const answers = JSON.parse(plan?.answers_json ?? "{}") as { firstName?: string; lastName?: string }; name = applicantName({ firstName: answers.firstName ?? "", lastName: answers.lastName ?? "" }) || name; } catch { /* the account name */ }
   return {

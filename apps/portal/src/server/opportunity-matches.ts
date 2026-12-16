@@ -1,3 +1,4 @@
+import { CLUB_OUTREACH_UNPAID_REFUSAL } from "@/lib/opportunities";
 import { MATCHED_TAG } from "@/lib/opportunity-presentations";
 import { REQUESTED_HREF, respondLine, responseDeadline } from "@/lib/opportunity-responses";
 import { mailFacts, matchedAlertMail, replyByText } from "@/lib/opportunity-mail";
@@ -49,7 +50,7 @@ export async function matchOpportunity(deps: Partial<ResponseDeps> & { database:
   const live = await readLiveState(database, accountId);
   if (live.newFlow && !live.liveAt) return { ok: false, status: 409, error: NOT_LIVE_LINE };
   const lock = await requestLock({ database, zone: deps.zone, now: deps.now }, accountId);
-  if (lock.locked) return { ok: false, status: 409, error: lockMessage(lock) };
+  if (lock.locked) return { ok: false, status: 409, error: lock.reasons.some(item => item.reason === "plan_not_paid") ? CLUB_OUTREACH_UNPAID_REFUSAL : lockMessage(lock) };
   const row = (await openOpportunityRows(database)).find(item => item.id === opportunityId);
   if (!row) return { ok: false, status: 404, error: MATCH_ERRORS.missing };
   if (await database.prepare("SELECT 1 FROM opportunity_requests WHERE opportunity_id = ? AND account_id = ?").bind(opportunityId, accountId).first()) return { ok: false, status: 409, error: MATCH_ERRORS.duplicate };
