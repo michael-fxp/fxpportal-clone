@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import { BALANCE_LOCK_TITLE, CONTACT_TEAM_HREF, SETTING_NOT_FOUND, SETTLE_MAX_DAYS, SETTLE_NOT_ASKED, SETTLE_RANGE_ERROR, SETTLE_STALE_ERROR, SHORTLIST_SETTING, YOUTUBE_ERROR, YOUTUBE_NOT_DONE,
   balanceLockMessage, balanceLocks, isShortlisted, normalizeYoutubeUrl } from "@/lib/shortlist";
 import type { PaymentState } from "@/lib/shortlist";
@@ -30,7 +31,7 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 const NO_STORE = { "cache-control": "no-store" };
 const answer = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });
 const DEFAULT_ZONE = "Asia/Manila";
-type Viewer = Parameters<typeof workflowDenied>[0] & { id: string };
+type Viewer = Parameters<typeof workflowDenied>[0] & { id: string; actorId?: string };
 type Deps = { database: D1Database; zone?: string; now?: () => number };
 
 /** `shortlist_v1` is 'on'. Unset, any other value or a failed read: off. */
@@ -173,7 +174,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
  * The player's date: `{ submissionId, settleOn }`. 409 when the question is not open (paid, nothing in yet, or an agreed date exists), or when `submissionId` is not the
  * registration the balance is read from now ("Payment changed. Reload."). 400 outside tomorrow to 365 days ahead in the business zone. One upsert and a plan event, one batch.
  */
-export async function saveSettleDate(deps: Deps, user: { id: string }, body: unknown): Promise<SettleResult> {
+export async function saveSettleDate(deps: Deps, user: { id: string; actorId?: string }, body: unknown): Promise<SettleResult> {
   const input = (body ?? {}) as { submissionId?: unknown; settleOn?: unknown };
   const view = await balanceView(deps, user.id);
   if (typeof input.submissionId !== "string" || input.submissionId !== view.info.submissionId) return { ok: false, status: 409, error: SETTLE_STALE_ERROR };
@@ -183,9 +184,9 @@ export async function saveSettleDate(deps: Deps, user: { id: string }, body: unk
   const at = new Date((deps.now ?? Date.now)()).toISOString(), database = deps.database;
   await database.batch([
     database.prepare(`INSERT INTO balance_settle_dates (submission_id, settle_on, set_at, set_by) VALUES (?, ?, ?, ?)
-      ON CONFLICT(submission_id) DO UPDATE SET settle_on = excluded.settle_on, set_at = excluded.set_at, set_by = excluded.set_by`).bind(input.submissionId, settleOn, at, user.id),
+      ON CONFLICT(submission_id) DO UPDATE SET settle_on = excluded.settle_on, set_at = excluded.set_at, set_by = excluded.set_by`).bind(input.submissionId, settleOn, at, actorIdOf(user)),
     database.prepare("INSERT INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?, ?, ?, 'balance_settle_date_set', ?, ?)")
-      .bind(crypto.randomUUID(), input.submissionId, at, user.id, JSON.stringify({ settleOn })),
+      .bind(crypto.randomUUID(), input.submissionId, at, actorIdOf(user), JSON.stringify({ settleOn })),
   ]);
   return { ok: true, settleOn };
 }
@@ -230,7 +231,7 @@ export class ShortlistError extends Error { constructor(message: string, readonl
  * The player's link `{ url }`, only while the video the player sees (the open one, else the finished one, as `readPlayerVideo`) is done. Optional: readiness ignores it.
  * 400 for any link `normalizeYoutubeUrl` refuses; the stored form is `https://www.youtube.com/watch?v=ID`. One upsert and a plan event on the newest registration.
  */
-export async function saveYoutube(database: D1Database, contactId: string, actor: { id: string }, body: unknown, now = new Date().toISOString()): Promise<string> {
+export async function saveYoutube(database: D1Database, contactId: string, actor: { id: string; by?: string }, body: unknown, now = new Date().toISOString()): Promise<string> {
   const url = normalizeYoutubeUrl((body as { url?: unknown } | null | undefined)?.url);
   if (!url) throw new ShortlistError(YOUTUBE_ERROR, 400);
   const video = await database.prepare("SELECT id, status FROM player_videos WHERE ghl_contact_id = ? ORDER BY status = 'done', created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<{ id: string; status: string }>();
@@ -238,9 +239,9 @@ export async function saveYoutube(database: D1Database, contactId: string, actor
   const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(actor.id).first<{ id: string }>();
   await database.batch([
     database.prepare(`INSERT INTO player_video_youtube (video_id, url, set_at, set_by) SELECT id, ?, ?, ? FROM player_videos WHERE id = ? AND status = 'done'
-      ON CONFLICT(video_id) DO UPDATE SET url = excluded.url, set_at = excluded.set_at, set_by = excluded.set_by`).bind(url, now, actor.id, video.id),
+      ON CONFLICT(video_id) DO UPDATE SET url = excluded.url, set_at = excluded.set_at, set_by = excluded.set_by`).bind(url, now, actor.by ?? actor.id, video.id),
     ...(submission ? [database.prepare("INSERT INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?, ?, ?, 'youtube_link_set', ?, '{}')")
-      .bind(crypto.randomUUID(), submission.id, now, actor.id)] : []),
+      .bind(crypto.randomUUID(), submission.id, now, actor.by ?? actor.id)] : []),
   ]);
   return url;
 }

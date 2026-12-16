@@ -3,6 +3,7 @@ import {
   groupNoticeTitle, isPlayer, messageText, parseAudience, playerGroupHref, senderLabel, staffGroupHref,
 } from "@/lib/messages";
 import type { Viewer } from "@/lib/messages";
+import { actsAsGuardian } from "@/lib/portal-context";
 import { directConversation } from "@/lib/inbox-rows";
 import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import type { Mail } from "@/lib/approval-notice";
@@ -50,11 +51,12 @@ async function publishWith(deps: GroupDeps, build: () => Promise<Delivery[]> | D
 
 /* ---------- Who is reading ---------- */
 
-export type GroupViewer = { id: string; side: "player" | "staff"; name: string | null; manage: boolean };
+/** `guardian` (issue #605): a guardian acting for this player. The player's group chats are not theirs: only the 1:1 thread with the team is open to them. */
+export type GroupViewer = { id: string; side: "player" | "staff"; name: string | null; manage: boolean; guardian?: boolean };
 /** The session's account as a group viewer: staff with the inbox, or an active player; else null (refused). */
 export function groupViewer(user: Viewer | null | undefined): GroupViewer | null {
   if (canUseInbox(user)) return { id: user!.id, side: "staff", name: user!.name?.trim() || null, manage: canManageGroups(user) };
-  if (isPlayer(user)) return { id: user!.id, side: "player", name: user!.name?.trim() || null, manage: false };
+  if (isPlayer(user)) return { id: user!.id, side: "player", name: user!.name?.trim() || null, manage: false, ...(actsAsGuardian(user!) ? { guardian: true } : {}) };
   return null;
 }
 
@@ -428,7 +430,7 @@ export async function socketTicket(database: D1Database, viewer: GroupViewer, re
     if (viewer.side === "player") return id === viewer.id ? dmConversation(id) : null;
     return await threadPlayer(database, id) ? dmConversation(id) : null;
   }
-  if (kind === "group") return await groupAccess(database, id, viewer) ? groupConversation(id) : null;
+  if (kind === "group") return !viewer.guardian && await groupAccess(database, id, viewer) ? groupConversation(id) : null;
   return null;
 }
 
@@ -489,7 +491,7 @@ export async function unreadRoute(request: Request, deps: RouteDeps, user: Viewe
   if (!viewer) return denied(user);
   if (!deps.enabled) return OFF();
   return guarded("messages_unread_failed", "The unread count could not be loaded. Try again.", async () =>
-    answer({ unread: viewer.side === "staff" ? await staffUnread(deps.database, { groups: true }) : await playerUnread(deps.database, viewer.id, { groups: true }) }));
+    answer({ unread: viewer.side === "staff" ? await staffUnread(deps.database, { groups: true }) : await playerUnread(deps.database, viewer.id, { groups: !viewer.guardian }) }));
 }
 
 /** GET and POST /api/messages/groups: POST `{ name, accountIds? | audience? }` creates a group (admins with messages.groups). GET lists the active groups (staff). */

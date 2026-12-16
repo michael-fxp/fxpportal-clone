@@ -1,3 +1,4 @@
+import { actorIdOf, actorNameOf, actsAsGuardian } from "@/lib/portal-context";
 import {
   ANNOUNCEMENT_NOTICE_TITLE, EMAIL_AFTER_MS, EMAIL_EVERY_MS, MESSAGE_ERRORS, PLAYER_MESSAGES_HREF, TEAM_NAME, audienceLabel, audienceValue, canAnnounce, canUseInbox, isPlayer, messageText,
   parseAudience, playerNoticeTitle, staffNoticeTitle, staffThreadHref,
@@ -177,13 +178,14 @@ const notice = (database: D1Database, accountId: string, kind: string, title: st
   database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,NULL,?,?)").bind(crypto.randomUUID(), accountId, kind, title, href, at);
 
 /** The player writes to the FXP team, in their own thread. The message, the thread's times and the admins' notices are one batch; the player has read their own thread. */
-export async function sendPlayerMessage(deps: MessageDeps, player: { id: string; name?: string | null }, body: unknown): Promise<SendResult> {
+/** Issue #605: when a guardian writes for the player, `actorId` and `actorName` are the guardian's own (the sender of the row); the thread is the player's. */
+export async function sendPlayerMessage(deps: MessageDeps, player: { id: string; name?: string | null; actorId?: string; actorName?: string | null }, body: unknown): Promise<SendResult> {
   const text = messageText((body as { body?: unknown } | undefined)?.body);
   if (!text.ok) return { ok: false, status: 400, error: text.error };
   const database = deps.database, at = iso(nowOf(deps)), id = crypto.randomUUID(), name = player.name?.trim() || "a player";
   await database.batch([
     ensureThread(database, player.id, at),
-    database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES (?,?,'player',?,?,?,?)").bind(id, player.id, player.id, player.name ?? null, text.text, at),
+    database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES (?,?,'player',?,?,?,?)").bind(id, player.id, actorIdOf(player), actorNameOf(player), text.text, at),
     database.prepare("UPDATE message_threads SET last_message_at = ?1, last_player_message_at = ?1, player_read_at = ?1 WHERE player_account_id = ?2").bind(at, player.id),
     database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
       SELECT lower(hex(randomblob(16))), id, 'message', ?, NULL, ?, ? FROM account WHERE role = 'admin' AND status = 'active'`).bind(staffNoticeTitle(name), staffThreadHref(player.id), at),
@@ -384,6 +386,8 @@ export async function playerMessagesRoute(request: Request, deps: MessageDeps, u
 export async function playerReadRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined): Promise<Response> {
   if (!sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
   if (!isPlayer(user)) return denied(user);
+  // Issue #605: a guardian reads the player's thread but marks nothing: the player's unread state is not the guardian's to clear (the guardian's own read state is issue #604).
+  if (actsAsGuardian(user!)) return answer({ ok: true });
   const scope = new URL(request.url).searchParams.get("scope") === "announcements" ? "announcements" : "all";
   return guarded("player_messages_read_failed", "Could not mark as read.", async () => { await markPlayerRead(deps, user!.id, scope); return answer({ ok: true }); });
 }

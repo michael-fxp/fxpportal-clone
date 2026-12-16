@@ -20,7 +20,8 @@ export const staffThreadHref = (accountId: string) => `${STAFF_MESSAGES_HREF}/${
 export const EMAIL_AFTER_MS = 15 * 60_000;
 export const EMAIL_EVERY_MS = 60 * 60_000;
 
-export type Viewer = { id: string; role: string; status: string; mustChangePassword?: boolean | number | null; name?: string | null };
+/** `actorId` (issue #605): the guardian's own account when a guardian acts for this player; absent for anyone else. */
+export type Viewer = { id: string; role: string; status: string; mustChangePassword?: boolean | number | null; name?: string | null; actorId?: string; actorName?: string };
 /** Admins and staff read the inbox and reply. */
 export const canUseInbox = (user: Viewer | null | undefined) => !!user && user.status === "active" && !user.mustChangePassword && can(user, "messages.inbox");
 /** Only admins post announcements. */

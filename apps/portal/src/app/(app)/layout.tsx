@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { PortalShell } from "@/components/portal-shell";
 import { PlayerPortalShell } from "@/components/player-portal-shell";
 import { roleLabels } from "@/lib/hubs";
@@ -38,7 +38,9 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const gate = await appGate();
   if (gate.kind === "redirect") redirect(gate.to);
-  const { user, deps, screen, home, invoice, locked } = gate;
+  // Issue #605: a guardian with no usable child (none linked, or the cookie names a child who is not linked) gets the not-found page.
+  if (gate.kind === "not_found") notFound();
+  const { user, deps, screen, home, invoice, locked, guardian } = gate;
   // Issue #536: the session, role and redirect gates are done (the same point as before #537); the Worker reports this time as `gate` in the Server-Timing header (src/server/server-timing.ts).
   markGate();
   const playerShell = usesPlayerShell(user.role), player = can(user, "player.self");
@@ -69,7 +71,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Issue #181: the contacts card is part of the player frame, before payment (the gate) and after (streamed; a failure only hides it).
     const journey = locked ? { steps: paymentGateSteps(), tracker: frameJourney(screen ? "wizard" : "invoice", undefined, false) } : journeySection(live);
     const groups = locked ? lockNav(buildNav(user)) : playerNav(live, player ? { unread: 0 } : undefined);
-    return <InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} live={live} contacts={contactsSection()}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider>;
+    return <InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} live={live} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider>;
   }
   const collapsed = cookieStore.get("fxp_sidebar")?.value === "1";
   const groups = locked ? lockNav(buildNav(user)) : buildNav({ ...user, fundsReviewer }, COUNTS_PENDING);

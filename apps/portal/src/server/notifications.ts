@@ -1,3 +1,4 @@
+import { PLAYER_ONLY_NOTICE_KINDS } from "@/lib/portal-context";
 import { clipCount, type VideoActor, type VideoStatus } from "@/lib/video";
 import { can } from "@/lib/permissions";
 
@@ -79,11 +80,13 @@ export async function notifyVideoMove(database: D1Database, videoId: string, to:
 type NoticeRow = { id: string; kind: string; title: string; body: string | null; href: string | null; created_at: string; read_at: string | null };
 
 /** The account's own notifications, newest first, at most `limit` (capped at 50), its unread count and its sound setting, from one D1 batch (one snapshot, so badge and list agree). */
-export async function listNotifications(database: D1Database, accountId: string, limit = NOTICE_LIMIT): Promise<NoticeList> {
+export async function listNotifications(database: D1Database, accountId: string, limit = NOTICE_LIMIT, { guardian = false }: { guardian?: boolean } = {}): Promise<NoticeList> {
+  // Issue #605: a guardian reads the child's bell without the notices that point into a player-only surface (group chats).
+  const left = guardian && PLAYER_ONLY_NOTICE_KINDS.length ? ` AND kind NOT IN (${PLAYER_ONLY_NOTICE_KINDS.map(() => "?").join(", ")})` : "", skip = guardian ? PLAYER_ONLY_NOTICE_KINDS : [];
   const take = Math.max(1, Math.min(NOTICE_LIMIT, Math.floor(limit) || NOTICE_LIMIT));
   const [rows, count, account] = await database.batch<unknown>([
-    database.prepare("SELECT id, kind, title, body, href, created_at, read_at FROM notifications WHERE account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?").bind(accountId, take),
-    database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL").bind(accountId),
+    database.prepare(`SELECT id, kind, title, body, href, created_at, read_at FROM notifications WHERE account_id = ?${left} ORDER BY created_at DESC, rowid DESC LIMIT ?`).bind(accountId, ...skip, take),
+    database.prepare(`SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL${left}`).bind(accountId, ...skip),
     database.prepare("SELECT notification_sound AS sound FROM account WHERE id = ?").bind(accountId),
   ]);
   const items = (rows.results ?? []) as NoticeRow[];

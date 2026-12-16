@@ -1,5 +1,5 @@
 import { guardianProblem, guardianSchema } from "@/lib/guardian";
-import { getAuth } from "@/server/auth";
+import { playerApi } from "@/server/portal-context";
 import { db } from "@/server/db";
 import { GhlError, ghlConfig } from "@/server/ghl";
 import { GuardianError, saveGuardian } from "@/server/guardian";
@@ -17,9 +17,9 @@ const answer = (body: unknown, status = 200) => Response.json(body, { status, he
 
 /** Add or edit the signed-in player's own guardian (plan 0073). Contact and age are resolved on the server; nothing in the body can name another player. No GHL write, no email. */
 export async function PUT(request: Request) {
+  return playerApi(request, async user => {
   try {
     requireSameOrigin(request);
-    const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
     if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
     if (user.mustChangePassword || !can(user, "player.self")) return answer({ error: "Not allowed." }, 403);
     // Issue #502: a Paused or Completed migrated player's profile is read-only (409).
@@ -37,4 +37,5 @@ export async function PUT(request: Request) {
     console.error(JSON.stringify({ event: "player_guardian_save_failed" }));
     return answer({ error: "The guardian could not be saved. Try again." }, 500);
   }
+  });
 }

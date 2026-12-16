@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import { PAYMENT_ONLY, playerGate } from "@/lib/payment-plan";
 import {
   DATES_SAVE_FAILED, NOT_ELIGIBLE_ERROR, WINDOW_OPTION_ERROR, WINDOW_REFUSED, WINDOW_SEND_FAILED, adminWindowBlock, datesInput, isDoubleWindow, plannedWindow2, programOf, utcDay,
@@ -56,7 +57,7 @@ export async function playerWindowAlert(database: D1Database, accountId: string,
 export const safePlayerWindowAlert = (database: D1Database, accountId: string, nowMs: number) =>
   playerWindowAlert(database, accountId, nowMs).catch(() => { log("player_windows_failed"); return null; });
 
-type Viewer = Parameters<typeof workflowDenied>[0] & { id: string };
+type Viewer = Parameters<typeof workflowDenied>[0] & { id: string; actorId?: string };
 
 export type WindowDeps = { database: D1Database; now?: () => number };
 
@@ -77,8 +78,8 @@ export async function answerWindow(deps: WindowDeps, user: Viewer, body: unknown
     AND EXISTS (SELECT 1 FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ?1 AND s.player_account_id = ?4 AND ${ELIGIBLE_SQL} AND ${GATE_SQL})`;
   const results = await database.batch([
     database.prepare(`INSERT INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json)
-      SELECT ?6, ?1, ?5, 'window_preferred', ?4, json_object('window', ?2) FROM player_windows w WHERE ${where} AND w.preferred_window IS NOT ?2`)
-      .bind(submissionId, window, today, user.id, at, crypto.randomUUID()),
+      SELECT ?6, ?1, ?5, 'window_preferred', ?7, json_object('window', ?2) FROM player_windows w WHERE ${where} AND w.preferred_window IS NOT ?2`)
+      .bind(submissionId, window, today, user.id, at, crypto.randomUUID(), actorIdOf(user)),
     database.prepare(`UPDATE player_windows AS w SET preferred_window = ?2, answered_at = ?5 WHERE ${where}`).bind(submissionId, window, today, user.id, at),
   ]);
   return results[1].meta.changes ? { ok: true, window } : { ok: false, status: 400, error: WINDOW_REFUSED };

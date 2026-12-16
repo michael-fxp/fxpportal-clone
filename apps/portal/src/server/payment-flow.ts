@@ -1,3 +1,4 @@
+import { actorIdOf, actsAsGuardian, guardianActorLabel } from "@/lib/portal-context";
 import { FIRST_WEEK_VIDEO_SETTING, WELCOME_VIDEO_SETTING, welcomeVideoUrl } from "@/lib/player-tasks";
 import { FILMING_GUIDE_SETTING, FILMING_GUIDE_URL_ERROR, FILMING_GUIDE_URL_MAX, filmingGuideUrl } from "@/lib/filming-guide";
 import { playerDate } from "@/lib/dates";
@@ -1057,7 +1058,8 @@ export async function alertReviewers(deps: FlowDeps, plan: PlanRow, kind: "proof
 
 /* ---------- Player: gate, terms, payment screen, proof ---------- */
 
-export type PlayerSession = { id: string; role: string; status: string; mustChangePassword?: boolean | null };
+/** `actorId` (issue #605): the guardian's own account when a guardian acts for this player; every record of who did it names it (`actorIdOf`). */
+export type PlayerSession = { id: string; actorId?: string; role: string; status: string; mustChangePassword?: boolean | null };
 /** The player's newest registration, for the gate: null without one. */
 export async function playerFlowRecord(database: D1Database, accountId: string) {
   const row = await database.prepare(`SELECT s.id, s.flow_version, s.status, EXISTS (SELECT 1 FROM invoice_details d WHERE d.submission_id = s.id) AS details
@@ -1372,7 +1374,7 @@ export async function uploadProof(request: Request, deps: FlowDeps, user: Player
     if (!user || user.status !== "active" || !can(user, "player.self")) return json({ error: "Sign in required." }, 401);
     const plan = await playerPlan(deps.database, user.id);
     if (!plan) return json({ error: "No payment is waiting for you." }, 404);
-    return await planProofUpload(request, deps, plan, { id: user.id, parent: false });
+    return await planProofUpload(request, deps, plan, { id: actorIdOf(user), parent: actsAsGuardian(user) });
   } catch { log("payment_proof_unhandled"); return json({ error: "Your proof could not be sent. Try again later." }, 500); }
 }
 
@@ -1420,7 +1422,6 @@ export type ProofActor = { id: string; parent: boolean };
 export async function planProofUpload(request: Request, deps: FlowDeps, plan: PlanRow, actor: ProofActor): Promise<Response> {
   try {
     const user = { id: actor.id }, by = actor.parent ? { by: "parent" } : {};
-    if (actor.parent && plan.status !== "awaiting_payment") return json({ error: "A proof of payment cannot be sent now." }, 409);
     const nowMs = (deps.now ?? Date.now)();
     // Phase 3 (item 9): at Funds received a split takes its second proof here; the status stays and the offer expiry does not apply (the second payment stays payable).
     const second = plan.status === "funds_received" ? await secondPayment(deps.database, plan) : null, seq = second ? second.seq : 1;
@@ -1563,8 +1564,8 @@ export type PlanPayment = { id: string; seq: number; fileType: string | null; fi
 export type ProofSender = "player" | "parent";
 const isParentRole = (role: string | null | undefined) => !!role && can({ role }, "parent.self");
 export const proofSender = (role: string | null | undefined): ProofSender => isParentRole(role) ? "parent" : "player";
-/** Issue #502 (PR B): an evidence line's actor as staff read it. A parent is named as such; a system event (no actor) is null. */
-export const eventActor = (name: string | null | undefined, role: string | null | undefined): string | null => isParentRole(role) ? `Parent · ${name ?? ""}`.trim() : name || null;
+/** Issue #502 (PR B), issue #605: an evidence line's actor as staff read it. A parent is "<Parent Name> (Guardian)"; a system event (no actor) is null. */
+export const eventActor = (name: string | null | undefined, role: string | null | undefined): string | null => isParentRole(role) ? guardianActorLabel(name) : name || null;
 export type PlanReview = {
   id: string; status: string; statusLabel: string; playerName: string; playerEmail: string; reference: string;
   package: string; windows: string; paymentOption: string; price: string; standardPrice: string; saving: string; priceLine: string;
@@ -1577,7 +1578,7 @@ export type PlanReview = {
   offerDeadlineText: string | null; offerExpiresTime: string | null; offerZone: string | null;
   payer: { name: string; email: string; whatsapp: string; separate: boolean };
   activatedAt: string | null; termsAcceptedAt: string | null; termsVersion: string | null; fundsReceivedAt: string | null;
-  /** Owner decision (11 Dec 2026): who accepted the Terms and who picked the second payment date, as staff read it ("Parent · Gina Guardian", or the player's name); null when unknown or not done. */
+  /** Owner decision (11 Dec 2026): who accepted the Terms and who picked the second payment date, as staff read it ("Gina Guardian (Guardian)", or the player's name); null when unknown or not done. */
   termsAcceptedBy: string | null; duePickedBy: string | null;
   payments: PlanPayment[]; amountDue: string; amountStillDue: string | null; canFundsReceived: boolean;
   /**
@@ -1591,7 +1592,7 @@ export type PlanReview = {
   /** Issue #506: the GHL writes of this plan's payments that failed for good (funds reviewers only), each with Retry GHL update. */ ghlFailed: FailedGhlWrite[];
   /** QA F1: while the approver can adjust, the agreed first payment and how far from it the amount due may go in total (`agreedFirstDue`, the effective tolerance). */
   adjustDue: { agreed: string; tolerance: string } | null;
-  /** Issue #502 (PR B): `actor` is who did it as staff read it ("Parent · Gina Guardian" for a parent), null for a system event. */
+  /** Issue #502 (PR B): `actor` is who did it as staff read it ("Gina Guardian (Guardian)" for a parent), null for a system event. */
   events: { at: string; kind: string; detail: Record<string, unknown>; actor?: string | null }[];
   /** Issue #188: the player-facing emails that were skipped or failed and not sent since (derived from `events`), oldest first. */
   emailAlerts: EmailAlert[];
@@ -2372,9 +2373,9 @@ export async function requestDueDate(request: Request, deps: FlowDeps, user: Pla
         database.prepare(`INSERT INTO due_date_requests(id, submission_id, seq, requested_on, current_on, reason, requested_at, requested_by) SELECT ?,?,2,?,?,?,?,?
           WHERE NOT EXISTS (SELECT 1 FROM due_date_requests WHERE submission_id = ? AND status = 'open')
           AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'funds_received' AND flow_version = 2)`)
-          .bind(requestId, plan.submission_id, date, second.dueOn, reason, at, user.id, plan.submission_id, plan.submission_id),
+          .bind(requestId, plan.submission_id, date, second.dueOn, reason, at, actorIdOf(user), plan.submission_id, plan.submission_id),
         database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM due_date_requests WHERE id = ?)")
-          .bind(crypto.randomUUID(), plan.submission_id, at, "due_date_change_requested", user.id, JSON.stringify({ requestId, from: second.dueOn, requestedOn: date, reason }), requestId),
+          .bind(crypto.randomUUID(), plan.submission_id, at, "due_date_change_requested", actorIdOf(user), JSON.stringify({ requestId, from: second.dueOn, requestedOn: date, reason }), requestId),
       ]);
       added = results[0].meta.changes === 1;
     } catch { added = false; }
@@ -2789,7 +2790,7 @@ export async function requestReopen(request: Request, deps: FlowDeps, user: Play
     const results = await deps.database.batch([
       deps.database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'offer_reopen_requested',?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?
         AND reopen_requested_at IS NULL AND reopened_at IS NULL AND funds_received_at IS NULL AND offer_expires_on = ? AND offer_deadline_at IS ?) AND ${unpaid}`)
-        .bind(eventId, id, at, user.id, JSON.stringify({ expiresOn: plan.offer_expires_on, deadlineAt: plan.offer_deadline_at }), id, plan.offer_expires_on, plan.offer_deadline_at, id, id),
+        .bind(eventId, id, at, actorIdOf(user), JSON.stringify({ expiresOn: plan.offer_expires_on, deadlineAt: plan.offer_deadline_at }), id, plan.offer_expires_on, plan.offer_deadline_at, id, id),
       deps.database.prepare("UPDATE payment_plans SET reopen_requested_at = ?, updated_at = ? WHERE submission_id = ? AND reopen_requested_at IS NULL AND reopened_at IS NULL AND EXISTS (SELECT 1 FROM plan_events WHERE id = ?)")
         .bind(at, at, id, eventId),
     ]);
@@ -2847,7 +2848,7 @@ export async function evidenceRows(database: D1Database, id: string): Promise<Ev
   const account = plan.player_account_id ?? "";
   const contacts = `SELECT contact_id FROM player_cvs WHERE player_account_id = ?1 UNION SELECT contact_id FROM player_account_contacts WHERE account_id = ?1 UNION SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?1 AND ghl_contact_id IS NOT NULL`;
   const [events, decisions, cv, video] = await Promise.all([
-    database.prepare(`SELECT e.at, e.kind, CASE WHEN a.role = 'parent' THEN 'Parent · ' || COALESCE(a.name, '') ELSE COALESCE(a.name, '') END AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
+    database.prepare(`SELECT e.at, e.kind, CASE WHEN a.role = 'parent' THEN COALESCE(NULLIF(TRIM(a.name), ''), 'Parent') || ' (Guardian)' ELSE COALESCE(a.name, '') END AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     database.prepare("SELECT d.decided_at AS at, d.decision AS kind, COALESCE(a.name, '') AS actor, COALESCE(d.reason, '') AS detail FROM onboarding_decisions d LEFT JOIN account a ON a.id = d.actor_user_id WHERE d.submission_id = ?").bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     // Review round 2, item 6: besides the approvals, the player-visible portal messages with their text, actor and time: a CV rejection note (own_failed), changes or a revision
     // requested on a CV, the video's missing-files message and the player's video revision request.

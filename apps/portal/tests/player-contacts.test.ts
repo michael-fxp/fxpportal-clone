@@ -114,7 +114,7 @@ test("issue #364: after funds are confirmed, the card has only the onboarding li
   assert.match(readFileSync(new URL("../src/server/shell-sections.ts", import.meta.url), "utf8"), /export async function contactsSection\(guard: SectionGuard = sectionUser\)[\s\S]*?const user = await guard\(\);[\s\S]*?ownContacts\(await db\(\), user\)/);
   // Issue #363: `page` is `body` with the streamed upgrade banner above it (none while a gate holds the pages).
   assert.match(layout, /const page = !locked && player \? <><Suspense fallback=\{null\}><UpgradeSection \/><\/Suspense>\{body\}<\/> : body;/);
-  assert.match(layout, /<PlayerPortalShell [^>]*contacts=\{contactsSection\(\)\}>\{page\}<\/PlayerPortalShell>/);
+  assert.match(layout, /<PlayerPortalShell [^>]*contacts=\{contactsSection\(\)\}[^>]*>\{page\}<\/PlayerPortalShell>/);
 });
 
 test("the closer and an admin see the same contact log entries; another closer and the player cannot read it", async () => {
