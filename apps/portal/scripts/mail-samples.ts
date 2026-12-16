@@ -37,7 +37,8 @@ const reminder = { playerName: "Ana Silva", amount: "€2,500.00", date: "2026-1
 const updated = { playerName: "Ana Silva", program: "Two Window", payment: "Split, €1,600.00 now and €1,000.00 later", investment: "€2,600.00", heldUntilOn: "2026-11-30", baseUrl: BASE };
 const invoiceFile = { filename: "FXP-invoice-INV-000123.pdf", content: "" };
 
-export type MailSample = { file: string; design: string | null; to: "player" | "payer" | "parent" | "partner" | "staff"; mail: Omit<Mail, "to"> & { to?: string } };
+/** `off`: the template is kept but the portal never sends it (13 card link request, retired by spec 4.5); the preview lists it as switched off. */
+export type MailSample = { file: string; design: string | null; to: "player" | "payer" | "parent" | "partner" | "staff"; mail: Omit<Mail, "to"> & { to?: string }; off?: true };
 
 export const MAIL_SAMPLES: MailSample[] = [
   { file: "01-acceptance-letter.html", design: "01", to: "player", mail: letterMail({ ...letter, to: "ana@example.test", copy: false, setPasswordUrl: invite }) },
@@ -54,8 +55,8 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "10-reminder-player.html", design: "10", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "1d", payer: false }) },
   { file: "11-proof-rejected.html", design: "11", to: "player", mail: proofRejectedMail({ to: "ana@example.test", playerName: "Ana Silva", reason: "The amount on the proof does not match your payment.", baseUrl: BASE }) },
   { file: "12-invoice.html", design: "12", to: "player", mail: invoiceMail({ to: "ana@example.test", name: "Ana Silva", invoiceNumber: "INV-000123", amount: "€2,500.00", baseUrl: BASE, attachment: invoiceFile }) },
-  { file: "13-card-link-request.html", design: "13", to: "player", mail: cardLinkMail({ to: "ana@example.test", playerName: "Ana Silva", price: "€2,625.00", invoiceUrl: "https://shop.example/invoice", baseUrl: BASE, requested: true, program: "Two Window" }) },
-  { file: "13-card-link-issued.html", design: "13", to: "player", mail: cardLinkMail({ to: "ana@example.test", playerName: "Ana Silva", price: "€2,625.00", invoiceUrl: "https://shop.example/invoice", baseUrl: BASE, requested: false, program: "Two Window" }) },
+  { file: "13-card-link-request.html", design: "13", to: "player", mail: cardLinkMail({ to: "ana@example.test", playerName: "Ana Silva", price: "€2,500.00", invoiceUrl: "https://shop.example/invoice", baseUrl: BASE, requested: true, covers: "program", program: "Two Window" }), off: true },
+  { file: "13-card-link-issued.html", design: "13", to: "player", mail: cardLinkMail({ to: "ana@example.test", playerName: "Ana Silva", price: "€2,500.00", invoiceUrl: "https://shop.example/invoice", baseUrl: BASE, requested: false, covers: "program", program: "Two Window" }) },
   { file: "14-card-declined.html", design: "14", to: "player", mail: cardDeclinedMail({ to: "ana@example.test", playerName: "Ana Silva", reason: "country_unavailable", baseUrl: BASE }) },
   { file: "15-card-returned.html", design: "15", to: "player", mail: cardReturnedMail({ to: "ana@example.test", playerName: "Ana Silva", baseUrl: BASE }) },
   { file: "16-youre-in.html", design: "16", to: "player", mail: youreInMail({ to: "ana@example.test", playerName: "Ana Silva", copy: false, baseUrl: BASE, packAttached: true, program: "Two Window", reference: "FXP-TRGYT4" }) },

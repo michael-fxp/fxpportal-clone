@@ -12,7 +12,7 @@ import { checkReceiptFile, MAX_UPLOAD_BYTES, RECEIPT_MESSAGES, RECEIPT_TYPES } f
 import type { Mail } from "@/lib/approval-notice";
 import type { AppEnvironment } from "@/lib/version";
 import {
-  BANK_CURRENCIES, EUR_SWIFT, PAYMENT_ONLY, PLAN_STATUSES, TERMS_PATH, isBankKey, bankDetailsSchema, cardLinkPriceMinor, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
+  BANK_CURRENCIES, EUR_SWIFT, PAYMENT_ONLY, PLAN_STATUSES, TERMS_PATH, isBankKey, bankDetailsSchema, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
   fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, methodLabel, moneyMinor, receivedInLabel, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
   publicCode, quoteMinor, quoteTotalMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PARENT_PICK_WHEN, PICK_WHEN,
 } from "@/lib/payment-plan";
@@ -323,7 +323,7 @@ type PlanRow = {
   /** Issue #344: how far below the instalment now payable its recorded total may be and still count (accepted within the tolerance, or overridden); 0 otherwise. */
   next_due_allowance_minor: number;
   // Issue #180: the rates locked on the offer (NULL on an older offer) and the card price of a staff-issued card link.
-  fx_rates_json: string | null; card_price_minor: number | null;
+  fx_rates_json: string | null;
   // Issue #185: the player's one reopen request and the reopen it led to.
   reopen_requested_at: string | null; reopened_at: string | null;
   // Issue #186: the player picks the second date (1 on new plain Split offers), when they picked it, and when the plan became fully paid (`club_outreach_started_at`).
@@ -344,7 +344,7 @@ const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.p
   p.fx_currency, p.fx_rate, p.fx_fixed_at, p.funds_received_at, p.first_funds_on, p.paid_in_full_card, p.paid_in_full_at, p.welcome_sent_at, p.activation_failed_at, p.welcome_failed_at,
   p.parent_account_id, p.parent_invite_sent_at,
   p.strategy_call_on, p.letter_goal, p.playing_level, p.playing_level_detail, p.target_level, p.first_move, p.pathway_text, p.route_key, p.case_study_choice, p.case_study_name, p.case_study_text,
-  p.case_study_url, p.case_study_match, p.offer_expires_time, p.offer_zone, p.offer_deadline_at, p.letter_issued_on, p.letter_snapshot_json, p.fx_rates_json, p.card_price_minor,
+  p.case_study_url, p.case_study_match, p.offer_expires_time, p.offer_zone, p.offer_deadline_at, p.letter_issued_on, p.letter_snapshot_json, p.fx_rates_json,
   p.price_row_id, p.price_list_name, p.price_override, p.schedule_json, p.next_seq, p.next_due_minor, COALESCE(p.next_due_allowance_minor, 0) AS next_due_allowance_minor, p.reopen_requested_at, p.reopened_at,
   COALESCE(x.second_due_pick_required, 0) AS second_due_pick_required, x.second_due_picked_at, x.second_due_picked_by, x.club_outreach_started_at, g.letter_opening,
   g.regions_json AS goal_regions_json, g.struggles_json AS goal_struggles_json, p.profile_json,
@@ -375,7 +375,7 @@ export const pickApplies = (plan: Pick<PlanRow, "payment_option" | "second_due_p
 /** Issue #186: the offer's day (its zone, else the business zone) at `nowMs`, for the picker bounds and the overdue flag. */
 export const offerToday = (plan: Pick<PlanRow, "offer_zone">, zone: string, nowMs: number) => todayIn(plan.offer_zone ?? zone, nowMs);
 export const dueOf = (plan: PlanRow, seq: number) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1,
-  savingMinor: plan.saving_minor, cardPriceMinor: plan.card_price_minor, paidInFull: !!plan.paid_in_full_at, schedule: scheduleOf(plan) }, seq);
+  savingMinor: plan.saving_minor, paidInFull: !!plan.paid_in_full_at, schedule: scheduleOf(plan) }, seq);
 /**
  * Issue #344, QA F1: the agreed amount of the first payment, which Adjust amount due may move by the tolerance in total, however many adjustments are made. It is the first
  * payment of the latest plan version not made by Adjust amount due (version 1, or a Change plan version, which had its own approval); with no versions yet, the plan as it stands.
@@ -1265,7 +1265,7 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
     rejection: status === "awaiting_payment" && lastRejected?.reject_reason ? lastRejected.reject_reason
       : status === "proof_uploaded" && lastFirst?.rejected_at && lastFirst.reject_reason && firstShort(payments.results, due) ? lastFirst.reject_reason : null,
     card: {
-      split: plan.payment_option === "split" && plan.paid_in_full_card !== 1, price: euro(link?.price_minor ?? plan.card_price_minor ?? plan.standard_price_minor),
+      split: plan.payment_option === "split" && plan.paid_in_full_card !== 1, price: euro(link?.price_minor ?? fullPriceMinor(plan)),
       reasonLabel: link ? "" : cardReasonLabel(lastCard?.reason ?? null), requestedText: !link && lastCard?.requested_at ? playerDate(lastCard.requested_at.slice(0, 10)) : null,
       invoiceUrl,
       declined: status === "awaiting_payment" && lastCard?.action === "declined" ? lastCard.decline_reason : null,
@@ -1316,7 +1316,7 @@ export async function claimYoureIn(deps: FlowDeps, accountId: string): Promise<b
  */
 export async function requestCard(request: Request, deps: FlowDeps, user: PlayerSession | null): Promise<Response> {
   void request; void deps; void user;
-  return gone("Card payment is not available on request. Pay by bank transfer, or message us from your payment screen.");
+  return gone("Payment is by bank transfer. If you can't pay by transfer, message the team from your payment screen.");
 }
 
 /** POST /api/player/payment/terms: closed by issue #180. The Terms of Service are accepted in the final tick of the proof upload; this answers 410 and writes nothing. */
@@ -1597,14 +1597,14 @@ export type PlanReview = {
   paidInFullCard: boolean;
   /**
    * Issue #180: the rates locked on the offer (units per 1 EUR) and when; the quote of the amount due now per currency, for each payment (the Record payment form compares the
-   * amount typed with it); the card links staff issued (newest first) and whether one can be issued now, at `cardLinkPrice` (the full price + 5%).
+   * amount typed with it); the card links staff issued (newest first) and whether one can be issued now, at the full price (`standardPrice`, issue #596: no card fee).
    */
   /** Issue #257: `fixed` marks a currency locked at a fixed price (its rate is the one the fixed full price implies). */
   lockedRates: { currency: string; rate: string; fixed?: boolean }[]; ratesLockedAt: string | null;
   /** Issue #175: where the locked rates came from ("airwallex", "test" or "settings"); null on an offer without a lock. */
   ratesSource: string | null;
   quotes: { seq: 1 | 2; currency: string; amountMinor: number; text: string }[];
-  cardLinks: CardLinkView[]; canIssueCardLink: boolean; cardLinkPrice: string;
+  cardLinks: CardLinkView[]; canIssueCardLink: boolean;
   /** Issue #178: the player sent the first proof of a split against the full-price quote ("I paid in full"). */
   paidInFull: boolean;
   /** Phase 3: the second split payment once the first funds are in (null otherwise), with the overdue flag (item 10). */
@@ -1624,8 +1624,6 @@ export type PlanReview = {
   activationFailedAt: string | null; welcomeFailedAt: string | null; welcomeSentAt: string | null;
   /** Issue #359: the letter is held because an amount is missing (the alert's words), or null. Shown until the setup is done. */
   letterPriceMissing: string | null;
-  /** Issue #359: the price of an older player card request (the standard price it was made at), for its Shopify draft order. `standardPrice` is the card price (full + 5%). */
-  cardRequestPrice: string;
   /** Issue #225: the letter number (null before the first letter) and whether the letter PDF is stored (staff open it at /api/approvals/[id]/letter). */
   letterRef: string | null; letterStored: boolean;
   /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
@@ -1725,8 +1723,8 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     letterRef: letterRef ? versionedLetterName(letterRefText(letterRef.year, letterRef.seq), await currentLetterVersion(database, id)) : null, letterStored: await hasStoredLetter(database, id),
     id, status: plan.status, statusLabel: isPlanStatus(plan.status) ? PLAN_STATUS_LABEL[plan.status] : plan.status === "rejected" ? "On hold" : plan.status, playerName: nameOf(plan), playerEmail: plan.player_email, reference: plan.reference,
     package: packageLabel(plan.package), windows: plan.windows, paymentOption: plan.payment_option, price: euro(plan.bt_price_minor),
-    // Issue #359: "Full price (card)" is what a card payment charges: the full price + 5%, half a cent up (`cardLinkPriceMinor`), as on the card link.
-    standardPrice: euro(cardLinkPriceMinor(fullPriceMinor(plan))), cardRequestPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor),
+    // Issue #596: "Full price" is what a card payment charges too: the same price as a bank transfer, no card fee.
+    standardPrice: euro(fullPriceMinor(plan)), saving: euro(plan.saving_minor),
     priceLine: priceLine(letterPlan(plan)), priceList: plan.price_list_name, priceOverride: plan.price_override === 1, priceRowId: plan.price_row_id, split, offerExpiresOn: plan.offer_expires_on, offerDeadlineText: timedDeadlineText(plan), offerExpiresTime: plan.offer_expires_time, offerZone: plan.offer_zone, country: plan.country, settlementCurrency: plan.settlement_currency, fxCurrency: plan.fx_currency, fxRate: plan.fx_rate,
     payer: { name: plan.payer_name, email: plan.payer_email, whatsapp: plan.payer_whatsapp, separate: payerIsSeparate(plan) },
     activatedAt: plan.activated_at, termsAcceptedAt: plan.terms_accepted_at, termsVersion: plan.terms_version, fundsReceivedAt: plan.funds_received_at,
@@ -1760,7 +1758,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     lockedRates: Object.entries(rates).map(([currency, rate]) => ({ currency, rate: rate!, ...(fixed[currency] && Object.keys(fixed[currency]!).length ? { fixed: true } : {}) })), ratesLockedAt: lockedJson?.takenAt ?? plan.fx_fixed_at, ratesSource: typeof lockedJson?.source === "string" ? lockedJson.source : null, quotes,
     cardLinks: links.map(link => ({ id: link.id, open: !link.closed_at, invoiceUrl: link.invoice_url, price: euro(link.price_minor), reason: link.reason, issuedBy: link.issuer, issuedAt: link.issued_at, cancelledAt: link.cancelled_at, closedAt: link.closed_at })),
     // Full payment only, while Awaiting payment with nothing paid or waiting, no open card link and no open card request (issue #180).
-    canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), cardLinkPrice: euro(cardLinkPriceMinor(fullPriceMinor(plan))),
+    canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), 
     second: second ? { amount: euro(second.amountMinor), dueOn: second.dueOn, recorded: !!second.recordedAt, stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null,
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null, seq: second.seq, title: instalmentTitle(second) } : null,
     canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
@@ -2089,7 +2087,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
         ...(check?.statements ?? []),
       ]);
       if (results[0].meta.changes !== 1) return stale();
-      // Issue #337 (PR B): email 30 (the last instalment paid in full), once. Issue #344: email 28 no longer goes here; a funds reviewer sends it with Request balance.
+      // Issue #337 (PR B): email 30 (the last instalment paid in full), once. Issue #594: email 28 (over the tolerance) goes right after, below.
       await later(deps, paymentRecordedMails(deps, plan, { seq, accepted }));
       // Issue #594: a bank transfer short by more than the tolerance: email 28 to the player and the payer, and the admin flag, at once.
       if (task === "short_payment") await later(deps, shortPaymentNotices(deps, plan, { seq, dueMinor: due, eurMinor: total, currency }));
@@ -2214,7 +2212,7 @@ export const REVOLUT_PENDING = "Revolut money in another currency is waiting for
 /**
  * Issue #344: the tolerance check on an instalment whose recorded total is now `total` (EUR minor units), as statements after the claim `eventId` that run after the payment writes.
  * The tolerance is €15 by default. Within it either way the instalment counts as paid in full (the first payment at Funds received, a later one now) and the difference is logged
- * as `fx_variance`; more than it short opens a funds reviewer task (no email: Request balance sends email 28); more than it over counts as paid and opens a task for the funds
+ * as `fx_variance`; more than it short opens a funds reviewer task (issue #594: email 28 and the admin flag go out at once, `shortPaymentNotices`); more than it over counts as paid and opens a task for the funds
  * approver (refund or keep as credit, recorded only). Tasks are for bank transfers, as email 28 was. QA F3: the effective tolerance (never more than half the amount due), and
  * €0 or less is never accepted. Issue #452: shared by Record payment and the Revolut convert task (entering the EUR amount), so both use one rule.
  */
@@ -2440,11 +2438,11 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
       act("approved", ", invoice_url = ?, invoice_sent_at = ?, invoice_cancelled_at = NULL", [body.invoiceUrl, at], ` AND NOT ${bankPart}`, [id]),
       toStatus(next),
       cardEvent("card_approved", {}),
-      cardEvent("invoice_sent", { by: "hand", sentAt: at, price: euro(plan.card_price_minor ?? plan.standard_price_minor) }),
+      cardEvent("invoice_sent", { by: "hand", sentAt: at, price: euro(fullPriceMinor(plan)) }),
     ]);
     if (!done) return ctx.stale();
     await later(deps, (async () => {
-      await toPlayer(cardLinkMail({ to: plan.player_email, playerName: nameOf(plan), price: euro(plan.card_price_minor ?? plan.standard_price_minor), invoiceUrl: body.invoiceUrl, baseUrl: deps.baseUrl, requested: true, program: packageLabel(plan.package) }), "card_link");
+      await toPlayer(cardLinkMail({ to: plan.player_email, playerName: nameOf(plan), price: euro(fullPriceMinor(plan)), invoiceUrl: body.invoiceUrl, baseUrl: deps.baseUrl, requested: false, covers: "program", program: packageLabel(plan.package) }), "card_link");
       await notify("Your card payment link is ready", "Open your payment screen to pay by card.");
     })());
     return ctx.review();
@@ -2516,7 +2514,7 @@ async function tellPlayer(deps: FlowDeps, plan: PlanRow, mail: Mail, template: s
 }
 
 /**
- * Issue #180: a funds reviewer issues one card payment link without a player request: the Shopify invoice they made by hand, at the full price + 5% (exact cents, worked out here),
+ * Issue #180: a funds reviewer issues one card payment link without a player request: the Shopify invoice they made by hand, at the full price (issue #596: the same as a bank transfer),
  * full payment only (a split is kept in `split_saved_json` and comes back on a return to bank transfer), with the reason. Only while Awaiting payment with nothing paid or waiting
  * and no open card link or card request. The plan moves to Card link sent, where the player sees the link and pays it; the event `card_link_issued` keeps who, why and the price.
  * The evidence row is the claim (it goes in only while the state read holds); every other write checks it.
@@ -2524,7 +2522,7 @@ async function tellPlayer(deps: FlowDeps, plan: PlanRow, mail: Mail, template: s
 async function issueCardLink(deps: FlowDeps, plan: PlanRow, body: Extract<PlanActionBody, { action: "issue_card_link" }>, ctx: LinkCtx): Promise<Response> {
   const database = deps.database, id = plan.submission_id, { actor, at, claimed } = ctx;
   if (plan.status !== "awaiting_payment") return json({ error: "A card link can be issued only while the player is Awaiting payment." }, 409);
-  const price = cardLinkPriceMinor(fullPriceMinor(plan)), linkId = crypto.randomUUID(), eventId = crypto.randomUUID();
+  const price = fullPriceMinor(plan), linkId = crypto.randomUUID(), eventId = crypto.randomUUID();
   const split = plan.payment_option === "split" && plan.paid_in_full_card !== 1;
   const saved = split ? JSON.stringify({ firstMinor: plan.split_first_minor, secondMinor: plan.split_second_minor, dueDate: plan.split_due_date }) : null;
   const where = `EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'awaiting_payment' AND version = ? AND flow_version = 2)
@@ -2534,11 +2532,11 @@ async function issueCardLink(deps: FlowDeps, plan: PlanRow, body: Extract<PlanAc
   const results = await database.batch([
     ctx.claimEvent(eventId, "card_link_issued", { linkId, by: actor, reason: body.reason, price: euro(price), switchedToPayInFull: split }, where, [id, plan.version, id, id, id]),
     database.prepare(`INSERT INTO card_links(id, submission_id, invoice_url, price_minor, reason, issued_by, issued_at) SELECT ?,?,?,?,?,?,? WHERE ${claimed}`).bind(linkId, id, body.invoiceUrl, price, body.reason, actor, at, eventId),
-    database.prepare(`UPDATE payment_plans SET paid_in_full_card = 1, split_saved_json = ?, card_price_minor = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(saved, price, at, id, eventId),
+    database.prepare(`UPDATE payment_plans SET paid_in_full_card = 1, split_saved_json = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(saved, at, id, eventId),
     database.prepare(`UPDATE onboarding_submissions SET status = 'card_link_sent', version = version + 1, updated_at = ? WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2 AND ${claimed}`).bind(at, id, eventId),
   ]);
   if (results[0].meta.changes !== 1) return json({ error: "A card link cannot be issued now: a payment or a card link is already open, or the registration changed. Reload and check." }, 409);
-  await later(deps, tellPlayer(deps, plan, cardLinkMail({ to: plan.player_email, playerName: nameOf(plan), price: euro(price), invoiceUrl: body.invoiceUrl, baseUrl: deps.baseUrl, requested: false, program: packageLabel(plan.package) }), "card_link",
+  await later(deps, tellPlayer(deps, plan, cardLinkMail({ to: plan.player_email, playerName: nameOf(plan), price: euro(price), invoiceUrl: body.invoiceUrl, baseUrl: deps.baseUrl, requested: false, covers: "program", program: packageLabel(plan.package) }), "card_link",
     { title: "Your card payment link is ready", text: "Open your payment screen to pay by card." }, at));
   return ctx.review();
 }
@@ -2568,7 +2566,7 @@ async function cardLinkAction(deps: FlowDeps, plan: PlanRow, body: Extract<PlanA
     ctx.claimEvent(eventId, "card_returned", { linkId: link.id, from: plan.status, splitRestored: plan.payment_option === "split" },
       `${unchanged} AND EXISTS (SELECT 1 FROM card_links WHERE id = ? AND closed_at IS NULL AND cancelled_at IS NOT NULL) AND NOT ${cardPaid}`, [id, plan.version, link.id, id]),
     database.prepare(`UPDATE card_links SET closed_at = ? WHERE id = ? AND ${claimed}`).bind(at, link.id, eventId),
-    database.prepare(`UPDATE payment_plans SET paid_in_full_card = 0, split_saved_json = NULL, card_price_minor = NULL, updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(at, id, eventId),
+    database.prepare(`UPDATE payment_plans SET paid_in_full_card = 0, split_saved_json = NULL, updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(at, id, eventId),
     database.prepare(`UPDATE onboarding_submissions SET status = 'awaiting_payment', version = version + 1, updated_at = ? WHERE id = ? AND status = 'card_link_sent' AND ${claimed}`).bind(at, id, eventId),
   ]);
   if (results[0].meta.changes !== 1) return ctx.stale();

@@ -139,7 +139,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows },
     { label: "Payment option", value: review.split?.schedule.length ? "Custom" : review.paymentOption === "split" ? (review.paidInFull ? "Split, player paid in full" : "Split") : "Full" },
     // Issue #174: the agreed price is the price (no standard price or saving); the Price Book list it came from, and whether the closer overrode it.
-    { label: "Price", value: review.price, figure: true }, { label: "Full price (card)", value: review.standardPrice, figure: true },
+    { label: "Price", value: review.price, figure: true }, { label: "Full price", value: review.standardPrice, figure: true },
     ...(review.priceList ? [{ label: "Price list", value: `${review.priceList}${review.priceOverride ? " · custom amount, needs approval" : ""}` }] : []),
     ...(review.split?.schedule.length ? review.split.schedule.map(item => ({ label: `Instalment ${item.seq}`, value: `${item.amount} by ${longDate(item.dueOn)}` }))
       : review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: `${review.split.dueText}${review.duePickedBy ? ` (date picked by ${review.duePickedBy})` : ""}` }] : []),
@@ -276,7 +276,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             </PropertyList>
             {reviewer && review.card.open && review.status === "card_requested" && (
               <div className="fxp-stack card-review__actions">
-                <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the full price of {review.cardRequestPrice} (&quot;FXP {review.package} Program, paid in full&quot;) and paste its invoice link.</Alert>
+                <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the full price of {review.standardPrice} (&quot;FXP {review.package} Program, paid in full&quot;) and paste its invoice link.</Alert>
                 <FormField label="Shopify invoice link"><Input name="invoiceUrl" type="url" value={invoiceUrl} onChange={event => setInvoiceUrl(event.target.value)} placeholder="https://" /></FormField>
                 {/* Issue #361: a reason from the fixed list; the player reads only its sentence. The note stays with the team. */}
                 <FormField label="Reason (for a decline)" help={cardReason ? `The player reads: “${cardDeclineSentence(cardReason)}”` : "The player reads the sentence written for the reason."}>
@@ -328,8 +328,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
               </ActionStack>
             )}
             {review.canIssueCardLink && (
-              <form className="fxp-stack card-review__actions" aria-label="Issue card link" onSubmit={event => { event.preventDefault(); if (window.confirm(`Issue a card link at ${review.cardLinkPrice}, paid in full? The player is told by email.`)) void act({ action: "issue_card_link", invoiceUrl: linkUrl, reason: linkReason }, "Card link issued. The player sees it on the payment screen and by email.", "cardLink"); }}>
-                <Alert tone="info" title="Card payment is not offered on request">Only when the team agrees. Create the Shopify draft order by hand at {review.cardLinkPrice} (the full price + 5%, paid in full; a split becomes one payment) and paste its invoice link. The player sees the price, never how it was worked out.</Alert>
+              <form className="fxp-stack card-review__actions" aria-label="Issue card link" onSubmit={event => { event.preventDefault(); if (window.confirm(`Issue a card link at ${review.standardPrice}, paid in full? The player is told by email.`)) void act({ action: "issue_card_link", invoiceUrl: linkUrl, reason: linkReason }, "Card link issued. The player sees it on the payment screen and by email.", "cardLink"); }}>
+                <Alert tone="info" title="Card payment is not offered on request">Only when the team agrees. Create the Shopify draft order by hand at {review.standardPrice} (the full price, the same as a bank transfer, paid in full; a split becomes one payment) and paste its invoice link.</Alert>
                 <FormField label="Shopify invoice link" required><Input name="cardLinkUrl" type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} placeholder="https://" /></FormField>
                 <FormField label="Why card" required help="Kept on the player record and in the evidence log. The player does not see it."><TextareaField bare rows={2} maxLength={1000} value={linkReason} onChange={event => setLinkReason(event.target.value)} /></FormField>
                 <ActionStack notice={notice("cardLink")}><Button type="submit" variant="secondary" disabled={busy || !linkUrl.trim() || !linkReason.trim()}>Issue card link</Button></ActionStack>

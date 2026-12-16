@@ -2,7 +2,7 @@ import type { Mail } from "./approval-notice";
 import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, emailSteps, renderEmail } from "./email-layout";
 import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
-import { amountMinorOk, euro, packageLabel, planPaymentsMinor, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
+import { PAYMENT_METHOD_LINE, amountMinorOk, euro, packageLabel, planPaymentsMinor, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
 import { SET_PASSWORD_BUTTON, SET_PASSWORD_EXPIRY_NOTE } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 import { cardDeclineSentence } from "./card-decline";
@@ -43,6 +43,7 @@ export function letterLines(input: LetterInput): string[] {
     `Congratulations. FUTXPERFORM has accepted you onto the ${packageLabel(input.package)} Program for: ${bodyLine(input.windows)}.`,
     priceLine(input),
     ...(paidInParts(input) ? [`Total: ${euro(planTotalMinor(input))}.`] : []),
+    PAYMENT_METHOD_LINE,
     input.heldUntil ? `This offer is open until ${input.heldUntil}.` : `This offer is open until ${playerDate(input.offerExpiresOn)}.`,
     `Your payment reference is ${input.reference}. Quote it on every transfer.`,
     "Next steps: open your portal with the button in the email that carried this letter and set your password, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
@@ -115,7 +116,7 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
   if (input.parent) {
     const player = firstWord(input.playerName) || "Your child";
     const blocks = [
-      emailParagraph(`${player} has been accepted onto the FUTXPERFORM ${program} Program. Their Acceptance Letter is attached.`),
+      emailParagraph(`${player} has been accepted onto the FUTXPERFORM ${program} Program. Their Acceptance Letter is attached. ${PAYMENT_METHOD_LINE}`),
       ...(login ? [emailParagraph(`You have your own parent login, separate from ${possessive(input.playerName)}. Set your password to see payments, progress and each step of the program.`), emailButton(login, SET_PASSWORD_BUTTON)] : [emailButton(signIn, SIGN_IN_BUTTON)]),
       ...note, rows,
     ];
@@ -125,7 +126,7 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
     const player = bodyLine(input.playerName) || "The player";
     const blocks = [
       emailParagraph(`${player} has been accepted onto the FUTXPERFORM ${program} Program, and you're listed as the person paying. A copy of the Acceptance Letter is attached.`),
-      emailParagraph("The payment screen shows the amount, our bank details and the reference to use."),
+      emailParagraph(`${PAYMENT_METHOD_LINE} The payment screen shows the amount, our bank details and the reference to use.`),
       emailButton(signIn, "Open the payment screen"), rows,
     ];
     return { to: input.to, subject: namedLetterSubject(input.playerName), ...renderEmail({ preheader: "You are listed as the payer.", logoUrl: emailLogoUrl(signIn), label: LETTER_LABEL, headline: "You're listed as the payer.", blocks }) };
@@ -133,7 +134,7 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
   const pay = paidInParts(input) ? "make your first payment" : "complete your payment";
   const blocks = [
     emailParagraph(`After your strategy call, we've accepted you onto the FUTXPERFORM ${program} Program. Not every player we speak to gets this letter.`),
-    emailParagraph(login ? `Your Acceptance Letter is attached. Open your Player Portal, set your password and ${pay} to secure your place.` : `Your Acceptance Letter is attached. Sign in to your Player Portal and ${pay} to secure your place.`),
+    emailParagraph(login ? `Your Acceptance Letter is attached. Open your Player Portal, set your password and ${pay} to secure your place. ${PAYMENT_METHOD_LINE}` : `Your Acceptance Letter is attached. Sign in to your Player Portal and ${pay} to secure your place. ${PAYMENT_METHOD_LINE}`),
     login ? emailButton(login, OPEN_PORTAL_BUTTON) : emailButton(signIn, SIGN_IN_BUTTON),
     ...note, rows,
   ];
@@ -315,20 +316,26 @@ export function unmatchedDepositMail(input: { to: string; amount: string; date: 
 
 /*
  * Card mails to the player (plan 2; issue #180: no card on request, a funds reviewer may issue a card link). These are card screens under the wording rule: they may name card, never
- * "extra" or "5% more". The price is the card price of the link: a staff-issued link's own price, or the standard price of an older request. Never how it was worked out.
+ * "extra" or "5% more". Issue #596: the card price is the program price of the payment, the same as a bank transfer (no card fee).
  * Issue #337: designs 13, 14 and 15.
  */
 export const CARD_LINK_SUBJECT = "Your FUTXPERFORM card payment link";
 export const CARD_DECLINED_SUBJECT = "About your card payment request";
 export const CARD_RETURNED_SUBJECT = "Your payment by bank transfer";
-/** `requested`: the link answers an older player request (design 13 wording); a link a funds reviewer issues without a request says "We've set up". */
-export function cardLinkMail(input: { to: string; playerName: string; price: string; invoiceUrl: string; baseUrl: string; requested: boolean; program?: string }): Mail {
+/** Issue #596 (spec 5.4): what the card payment covers, as email 13 words it. A card link is for the whole program, or for the first or second payment of a split. */
+export const CARD_COVERS = { program: "your program in full", first: "your first payment", second: "your second payment" } as const;
+/**
+ * Email 13, card link issued (spec 5.4): the team set the link up after the family asked them directly, and the amount is the program amount for that payment, the same price as a
+ * bank transfer. `requested` is the retired "13 card link request" (4.5: there is no request button any more): the template is kept for the preview, switched off, and the portal never
+ * sends it. `price` is the amount of that payment, `covers` what it pays.
+ */
+export function cardLinkMail(input: { to: string; playerName: string; price: string; invoiceUrl: string; baseUrl: string; requested: boolean; covers: keyof typeof CARD_COVERS; program?: string }): Mail {
   const screen = new URL("/player/payment", input.baseUrl).href;
   const blocks = [
-    emailParagraph(`${input.requested ? "You asked to pay by card, so we've set up" : "We've set up"} a secure card payment of ${input.price}. It covers your program in full.`),
+    emailParagraph(`${input.requested ? "You asked to pay by card, so we've set up" : "As discussed, we've set up"} a secure card payment of ${input.price}. It covers ${CARD_COVERS[input.covers]} and is the same price as bank transfer.`),
     emailParagraph("We confirm your place as soon as the payment shows. The link is also on your payment screen."),
     emailButton(input.invoiceUrl, "Pay by card"), emailLink(screen, "Open your payment screen"),
-    emailRows([...(input.program ? [["Program", input.program] as EmailRow] : []), ["Card amount", input.price]]),
+    emailRows([...(input.program ? [["Program", input.program] as EmailRow] : []), ["Amount", input.price]]),
   ];
   return { to: input.to, subject: CARD_LINK_SUBJECT, ...renderEmail({ preheader: "Pay securely by card.", logoUrl: emailLogoUrl(screen), label: "Card payment", headline: "Your card payment link is ready.", blocks }) };
 }
