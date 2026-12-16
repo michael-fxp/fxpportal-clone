@@ -1,4 +1,4 @@
-import { PAYMENT_ONLY, playerGate } from "@/lib/payment-plan";
+import { GATE_SQL, playerGate } from "@/lib/payment-plan";
 import {
   DATES_SAVE_FAILED, NOT_ELIGIBLE_ERROR, WINDOW_OPTION_ERROR, WINDOW_REFUSED, WINDOW_SEND_FAILED, adminWindowBlock, datesInput, isDoubleWindow, plannedWindow2, programOf, utcDay,
   windowAlert, windowOptionOk,
@@ -20,9 +20,7 @@ const answer = (body: unknown, status = 200) => Response.json(body, { status, he
 /** Decision 5 in SQL (aliases `s` registration, `p` its payment plan): not purged; the plan's package is two_window, or with no plan the answer `program` is Double Window. */
 export const ELIGIBLE_SQL = `s.purged_at IS NULL AND (p.package = 'two_window'
   OR (p.submission_id IS NULL AND json_valid(s.answers_json) AND json_extract(s.answers_json, '$.program') = 'Double Window'))`;
-/** `playerGate` in SQL (alias `s`): old-flow passes; new-flow is not payment-only and, after the payment, has sent the invoice details. */
-export const GATE_SQL = `(s.flow_version <> 2 OR (s.status NOT IN (${PAYMENT_ONLY.map(status => `'${status}'`).join(", ")})
-  AND NOT (s.status IN ('proof_uploaded', 'funds_received') AND NOT EXISTS (SELECT 1 FROM invoice_details d WHERE d.submission_id = s.id))))`;
+
 
 type Joined = {
   id: string; flow_version: number; status: string; purged_at: string | null; answers_json: string | null; package: string | null; activated_at: string | null; details: number;
