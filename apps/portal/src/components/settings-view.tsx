@@ -4,23 +4,26 @@ import type { ReactNode } from "react";
 import { Button, Card, DashboardHeader, SectionCard, SectionCards, ThemeSelector } from "@fxp/design-system";
 import type { GhlSyncState } from "@/lib/ghl-write-gate";
 import type { WelcomePackVersion } from "@/lib/welcome-pack";
+import type { R3Settings } from "@/lib/r3-settings";
 import type { PaymentSettings } from "@/server/payment-flow";
 import { GhlSyncCard } from "./ghl-sync-card";
 import { ContactSyncCronCard } from "./contact-sync-cron-card";
 import type { ContactSyncCronState } from "@/server/contact-sync-cron";
 import { NotificationSettingsCard } from "./notification-settings-card";
 import { PaymentSettingsCard } from "./payment-settings-card";
+import { R3SettingsCard } from "./r3-settings-card";
 import { SettingsPasswordForm } from "./settings-password-form";
 import { SignInSessions } from "./sign-in-sessions";
 import { WelcomePackCard } from "./welcome-pack-card";
 
-export type SettingsSectionFlags = { payment: boolean; packs: boolean; ghlSync: boolean; contactSyncCron?: boolean };
+export type SettingsSectionFlags = { payment: boolean; packs: boolean; ghlSync: boolean; contactSyncCron?: boolean; programRules?: boolean };
 
 /** Ordered collapsible section keys visible on Settings for the current viewer's role and environment. */
 export function settingsSectionIds(flags: SettingsSectionFlags): string[] {
   return [
     "password",
     ...(flags.payment ? ["payment"] : []),
+    ...(flags.programRules ? ["program-rules"] : []),
     ...(flags.packs ? ["welcome-pack"] : []),
     ...(flags.ghlSync ? ["ghl-sync"] : []),
     ...(flags.contactSyncCron ? ["contact-sync-cron"] : []),
@@ -42,6 +45,7 @@ export function nextToggleAllSections(current: readonly string[], all: readonly 
 const DOM_IDS: Record<string, string> = {
   password: "settings-password",
   payment: "settings-payment",
+  "program-rules": "settings-program-rules",
   "welcome-pack": "settings-welcome-pack",
   "ghl-sync": "settings-ghl-sync",
   "contact-sync-cron": "settings-contact-sync-cron",
@@ -55,6 +59,7 @@ const DOM_IDS: Record<string, string> = {
 export function SettingsView({
   sound,
   payment,
+  rules = null,
   approver,
   packs,
   ghlSync,
@@ -65,6 +70,8 @@ export function SettingsView({
 }: {
   sound: boolean | null;
   payment: PaymentSettings | null;
+  /** Issue #592: the R3 settings, for funds reviewers (the same viewers as `payment`). */
+  rules?: R3Settings | null;
   approver: boolean;
   packs: WelcomePackVersion[] | null;
   ghlSync: GhlSyncState | null;
@@ -74,7 +81,7 @@ export function SettingsView({
   /** Optional override for initial open sections (used in tests). */
   initialOpen?: string[];
 }) {
-  const flags: SettingsSectionFlags = { payment: payment !== null, packs: packs !== null, ghlSync: ghlSync !== null, contactSyncCron: contactSyncCron !== null };
+  const flags: SettingsSectionFlags = { payment: payment !== null, packs: packs !== null, ghlSync: ghlSync !== null, contactSyncCron: contactSyncCron !== null, programRules: rules !== null };
   const sectionIds = settingsSectionIds(flags);
   const [open, setOpen] = useState<string[]>(() => initialOpen ?? defaultOpenSections(flags));
   const allExpanded = sectionIds.length > 0 && sectionIds.every(id => open.includes(id));
@@ -123,6 +130,7 @@ export function SettingsView({
           <SettingsPasswordForm />
         </SectionCard>
         {payment && <PaymentSettingsCard initial={payment} approver={approver} sectionValue="payment" />}
+        {rules && <R3SettingsCard initial={rules} approver={approver} sectionValue="program-rules" />}
         {packs && <WelcomePackCard initial={packs} sectionValue="welcome-pack" />}
         {ghlSync && <GhlSyncCard initial={ghlSync} sectionValue="ghl-sync" />}
         {contactSyncCron && <ContactSyncCronCard initial={contactSyncCron} sectionValue="contact-sync-cron" />}

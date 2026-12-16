@@ -1,6 +1,7 @@
 import { FIRST_WEEK_VIDEO_SETTING, WELCOME_VIDEO_SETTING, welcomeVideoUrl } from "@/lib/player-tasks";
 import { FILMING_GUIDE_SETTING, FILMING_GUIDE_URL_ERROR, FILMING_GUIDE_URL_MAX, filmingGuideUrl } from "@/lib/filming-guide";
 import { playerDate } from "@/lib/dates";
+import type { R3Key } from "@/lib/r3-settings";
 import { applicantName } from "@/lib/player-approvals";
 import { fundsReceivedCvNotice } from "./cv-answers";
 import { mailAllowed } from "@/lib/mail-guard";
@@ -149,7 +150,7 @@ export { FLOW_SETTING, newFlowEnabled } from "./payment-flow-switch";
 /** Issue #228: `filmingGuideVideoUrl` is the filming guide video file's link (https, or a path on the portal), or "" while it is not set (the footage gate is off). */
 export type PaymentSettings = { flow: boolean; banks: Partial<Record<BankKey, BankDetails>>; rates: Partial<Record<string, string>>; welcomeVideoUrl: string; firstWeekVideoUrl: string; filmingGuideVideoUrl: string;
   toleranceMinor: number; autoConvert: boolean };
-export const TOLERANCE_SETTING = "fx_tolerance_minor", AUTO_CONVERT_SETTING = "airwallex_auto_convert";
+export const TOLERANCE_SETTING = "fx_tolerance_minor", TOLERANCE_CAP_SETTING: R3Key = "short_payment_tolerance_cap_minor", AUTO_CONVERT_SETTING = "airwallex_auto_convert";
 /** Issue #344: €15 when the setting is unset or unreadable; the funds approver may set €0 to €100. */
 export const DEFAULT_TOLERANCE_MINOR = 1500, MAX_TOLERANCE_MINOR = 10000;
 const toleranceOf = (value: string | null | undefined) => {
@@ -2906,7 +2907,8 @@ export async function paymentSettingsRoute(request: Request, deps: FlowDeps, use
       if (body.tolerance !== undefined) {
         const minor = typeof body.tolerance === "string" && /^\d{1,3}(\.\d{1,2})?$/.test(body.tolerance.trim()) ? Math.round(Number(body.tolerance.trim()) * 100) : NaN;
         if (!Number.isInteger(minor) || minor < 0 || minor > MAX_TOLERANCE_MINOR) return json({ error: `Enter the tolerance in euros, from 0 to ${euro(MAX_TOLERANCE_MINOR)}.`, fields: { tolerance: "Enter an amount from 0 to 100." } }, 400);
-        statements.push(settingStatement(deps.database, TOLERANCE_SETTING, String(minor), at, user!.id));
+        // Issue #592: the flat tolerance is also the R3 tolerance cap (`short_payment_tolerance_cap_minor`); both keys move together.
+        statements.push(settingStatement(deps.database, TOLERANCE_SETTING, String(minor), at, user!.id), settingStatement(deps.database, TOLERANCE_CAP_SETTING, String(minor), at, user!.id));
       }
       if (body.autoConvert !== undefined) {
         if (typeof body.autoConvert !== "boolean") return json({ error: "Invalid request." }, 400);

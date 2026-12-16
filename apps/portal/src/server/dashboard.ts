@@ -5,6 +5,8 @@ import type { Action, PermissionUser } from "@/lib/permissions";
 import { zonedInstant } from "@/lib/letter-fields";
 import { addDays, todayIn } from "@/lib/payment-plan";
 import { STAGES } from "@/lib/player-stage";
+import { ADMIN_FLAGS_HREF } from "@/lib/admin-flags";
+import { openAdminFlags } from "./admin-flags";
 import { listCheckins } from "./checkins";
 import { notHeldSql } from "./held-players";
 import { cvVersionSql } from "./cv";
@@ -37,7 +39,7 @@ export type PlayersData = { total: number; active: number; paused: number; compl
 export type PathwayData = { bars: { stage: number; label: string; value: number; href: string | null }[]; comingSoon: string[] };
 export type ActivityMetric = { key: string; label: string; /** What the count counts, for the link's name ("4 player requests in the last 30 days"). */ noun: string; current: number; previous: number; change: { value: string; direction: "up" | "down" | "neutral" }; href: string };
 export type ActivityData = { range: string; from: string; to: string; metrics: ActivityMetric[] };
-export type AttentionKind = "payment_task" | "approval" | "card_request" | "due_date" | "deletion" | "checkin";
+export type AttentionKind = "payment_task" | "approval" | "card_request" | "due_date" | "deletion" | "checkin" | "flag";
 export type AttentionRow = { id: string; kind: AttentionKind; item: string; type: string; status: { label: string; tone: Tone }; overdue: boolean; since: string; href: string; action: string };
 export type AttentionData = { rows: AttentionRow[]; viewAll: string | null; failedSources: string[] };
 
@@ -306,7 +308,7 @@ const OVERDUE: AttentionRow["status"] = { label: "Overdue", tone: "red" };
 
 /** "View all" for the top row's kind: its queue. Due-date requests have no list of their own; they are decided on the registration, reached from Approvals. */
 export const ATTENTION_QUEUE: Record<AttentionKind, string> = {
-  payment_task: "/payment-tasks", approval: "/approvals", card_request: "/approvals?tab=cards", due_date: "/approvals", deletion: "/privacy-requests", checkin: "/checkins",
+  payment_task: "/payment-tasks", approval: "/approvals", card_request: "/approvals?tab=cards", due_date: "/approvals", deletion: "/privacy-requests", checkin: "/checkins", flag: ADMIN_FLAGS_HREF,
 };
 
 /** Overdue first, then oldest first. */
@@ -346,6 +348,10 @@ function attentionSources(deps: Required<DashboardDeps>, viewer: DashboardViewer
       LEFT JOIN account a ON a.id = d.account_id WHERE d.status = 'open' ORDER BY d.requested_at, d.id LIMIT ${limit}`).all<{ id: string; requested_at: string; name: string | null; email: string | null }>()).results
       .map(row => ({ id: `deletion:${row.id}`, kind: "deletion", item: row.name?.trim() || row.email || "Unnamed account", type: "Deletion request",
         status: row.requested_at <= overdueBefore ? OVERDUE : OPEN, overdue: row.requested_at <= overdueBefore, since: row.requested_at, href: "/privacy-requests", action: "Open" })) });
+  }
+  if (can(viewer, "flags.manage")) {
+    sources.push({ key: "admin_flags", label: "Flags", read: async () => (await openAdminFlags(database, limit))
+      .map(row => ({ id: `flag:${row.id}`, kind: "flag", item: `${row.name} · ${row.title}`, type: "Flag", status: OPEN, overdue: false, since: row.createdAt, href: ADMIN_FLAGS_HREF, action: "Open" })) });
   }
   if (can(viewer, "checkins.manage")) {
     // listCheckins makes a fixed number of reads (live players, cycles, holds). It is the heaviest read here, so it is its own source: its failure leaves the other rows.

@@ -1,11 +1,12 @@
 import { addDays, euro, longDate, packageLabel, secondDueOn, todayIn } from "@/lib/payment-plan";
 import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
-import { payerReminderMail, staffFlagMail, flagBody, FLAG_TITLE } from "@/lib/payment-flow-mail";
+import { payerReminderMail } from "@/lib/payment-flow-mail";
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { SEND, fundsReviewers, ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappCheck, WhatsappResult, WhatsappTemplate } from "./payment-flow-contact";
 import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
 import type { FlowDeps, PlanRow, WhatsappGiveUp } from "./payment-flow";
+import { sendFlagNotice } from "./flag-notice";
 import { processInvoices } from "./invoices";
 import { offerEndedMails, offerEndsSoonCopies } from "./event-mails";
 import { launchedAt } from "./mail-once";
@@ -132,11 +133,8 @@ async function raiseFlag(deps: FlowDeps, plan: PlanRow, kind: FlagKind, at: stri
     ? (await database.prepare("SELECT id, email FROM account WHERE id = ? AND status = 'active'").bind(plan.submitted_by_user_id ?? "").all<{ id: string; email: string }>()).results : [];
   const funds = kind === "closer" ? [] : (await reviewers(database)).filter(row => !closers.some(closer => closer.id === row.id));
   const audience = [...closers.map(row => ({ ...row, as: "closer" as const })), ...funds.map(row => ({ ...row, as: "admin" as const }))];
-  const name = nameOf(plan) || "A player", href = `/approvals/${plan.submission_id}`, reviewUrl = new URL(href, deps.baseUrl).href;
-  if (audience.length) await database.batch(audience.map(row => database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
-    .bind(crypto.randomUUID(), row.id, `payment_flag_${kind}`, FLAG_TITLE[kind](name, extra.seq), flagBody(kind, expiry), href, at)));
-  else log("payment_flag_no_recipient");
-  for (const row of audience) await sendLogged(deps, plan.submission_id, row.as, staffFlagMail({ to: row.email, kind, playerName: name, reviewUrl, seq: extra.seq, expiry }), `flag_${kind}`);
+  const name = nameOf(plan) || "A player";
+  await sendFlagNotice(deps, { kind, name, href: `/approvals/${plan.submission_id}`, submissionId: plan.submission_id, seq: extra.seq, expiry }, audience, at);
   const label = kind === "closer" ? "closer" : kind === "second_expiry" ? "closer_and_funds_reviewers" : "funds_reviewers";
   const summary = kind === "second_expiry"
     ? `Offer ended a second time. ${audience.length ? `Notice and email to ${audience.map(row => `${row.email} (${row.as === "closer" ? "closer" : "funds approver"})`).join(", ")}.` : "No active closer or funds approver to tell."}`
