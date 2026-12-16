@@ -8,4 +8,3 @@ Not vendored: plugin-only hooks, agents (`comment-sicko`, `thermo-nuclear-*-suba
 
 Partly work without the plugin parts: arena, interrogate, swarm, poteto-mode, poteto-help, setup-pstack (model overrides / hooks), no-comments and thermos (named `pstack:` subagent types; use a general-purpose subagent with the agent's prompt), babysit and make-pr-easy-to-review (mention hooks).
 
-Overlap: `recall` and `fxp-recall` share triggers ("catch me up", "where did I leave off"). Say `fxp-recall` for FutXPerform context.
