@@ -57,7 +57,7 @@ test("the Welcome PDF greets the parent when a guardian filled in the form", asy
   } finally { await proxy.dispose(); }
 });
 
-test("approval creates one player account with no password and sends ONE email: the first name, a 24 hour one-time activation link, the Welcome PDF link in the body, the contact, no password and no attachment; only the token hash is stored", async () => {
+test("approval creates one player account with no password and sends ONE email: the first name, a one-time activation link that works 30 days (no held date), the Welcome PDF link in the body, the contact, no password and no attachment; only the token hash is stored", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     const sub = await submission(database, "s1"), { sent, mailer } = fakeMailer(), pdf = fakePdf();
@@ -74,14 +74,14 @@ test("approval creates one player account with no password and sends ONE email: 
     assert.match(token, /^[a-f0-9]{64}$/);
     assert.ok(sent[0].text.startsWith("Ana, your login is ready.") && sent[0].text.includes(`${BASE}/accept-invite?token=`) && sent[0].html.includes(token));
     assert.ok(sent[0].text.includes(PDF_URL) && sent[0].html.includes(`href="${PDF_URL}"`), "the Welcome PDF link is in the body");
-    assert.ok(sent[0].text.includes("email onboarding@futxperform.com for a new one"), "who to contact (issue #337, design 07)");
-    assert.doesNotMatch(sent[0].text + sent[0].html, /password(?!\.)\s*:|your password is|temporary/i, "no password is ever in the email");
-    assert.ok(/24 hours/.test(sent[0].text));
+    assert.ok(sent[0].text.includes("choose Send me a new link on the sign in page"), "the one recovery line (R3 4.4)");
+    assert.doesNotMatch(sent[0].text + sent[0].html, /password(?!\.)\s*:|your password is(?! set)|temporary/i, "no password is ever in the email");
+    assert.ok(/This link works for 30 days\./.test(sent[0].text) && !/24 hours/.test(sent[0].text));
     const invitation = await database.prepare("SELECT token_hash,expires_at,sent_at,send_error,accepted_at FROM invitations").first<Record<string, string | null>>();
     assert.equal(invitation!.token_hash, await tokenHash(token));
     assert.ok(invitation!.sent_at && invitation!.send_error === null);
     const hours = (Date.parse(invitation!.expires_at!.replace(" ", "T") + "Z") - Date.now()) / 3_600_000;
-    assert.ok(hours > 23.9 && hours <= 24.01, `expires in 24 hours, not ${hours}`);
+    assert.ok(hours > 719.9 && hours <= 720.01, `expires in 30 days, not ${hours} hours`);
     const dump = JSON.stringify([(await database.prepare("SELECT * FROM auth_tokens").all()).results, (await database.prepare("SELECT * FROM invitations").all()).results, (await database.prepare("SELECT * FROM account").all()).results]);
     assert.ok(!dump.includes(token), "the plain token is nowhere in the database");
     assert.equal(await count(database, "SELECT count(*) n FROM auth_tokens WHERE token_hash=? AND kind='invite'", await tokenHash(token)), 1);
@@ -336,7 +336,7 @@ test("a player cannot sign in or hold a session before accepting, and a staff in
   } finally { await proxy.dispose(); }
 });
 
-test("the email (issue #337, designs 06 and 07): the first name on one line in the subject, escaped in the body, the link and 24 hours, the PDF link only when given, never a password or an attachment", () => {
+test("the email (issue #337, designs 06 and 07): the first name on one line in the subject, escaped in the body, the link and how long it works, the PDF link only when given, never a password or an attachment", () => {
   const mail = playerInviteMail({ to: "a@example.com", firstName: "<b>Ana</b>\nBcc: x@y.test", link: "https://p.example/accept-invite?token=abc", contact: `help@fut.example <script>alert("x")</script>` });
   assert.equal(mail.subject, "<b>Ana</b>, your FUTXPERFORM login is ready", "the first word only, on one line: no header can be added");
   assert.equal(playerInviteMail({ to: "a@example.com", firstName: "", link: "https://p.example/a" }).subject, PLAYER_INVITE_SUBJECT);
@@ -344,7 +344,7 @@ test("the email (issue #337, designs 06 and 07): the first name on one line in t
   assert.ok(!mail.html.includes("<b>") && !mail.html.includes("<script>"), "markup in the name never renders");
   assert.ok(mail.html.includes("&lt;b&gt;Ana&lt;/b&gt;, your login is ready."), "the name shows with its brackets, escaped, in the headline");
   assert.ok(!mail.text.includes("help@fut.example"), "the design's support line replaces SUPPORT_CONTACT");
-  assert.ok(mail.text.includes("token=abc") && mail.text.includes("24 hours"));
+  assert.ok(mail.text.includes("token=abc") && mail.text.includes("works for 30 days") && !mail.text.includes("24 hours"));
   assert.doesNotMatch(mail.text + mail.html, /password:|Welcome Guide|\.pdf/i);
   assert.ok(!("attachments" in mail));
   const withPdf = playerInviteMail({ to: "a@example.com", firstName: "Ana", link: "https://p.example/accept-invite?token=abc", welcomePdfUrl: PDF_URL });
@@ -361,7 +361,7 @@ test("the invitation email (issue #337, design 07): the design wording in the te
     "Your FUTXPERFORM registration is approved. Activate your Player Portal and choose your password. Your Welcome Guide is linked below so you know what happens next.",
     `Activate your portal: ${link}`,
     `Open the Welcome Guide: ${PDF_URL}`,
-    "This link works once and expires in 24 hours. If it has expired, email onboarding@futxperform.com for a new one. We never send passwords by email.",
+    "This link works for 30 days. Once your password is set, it takes you to sign in. If the link has expired, choose Send me a new link on the sign in page. We never send passwords by email.",
     "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
   for (const sentence of mail.text.split("\n\n").slice(0, 5).filter(line => !line.includes("https://"))) assert.ok(mail.html.includes(sentence), sentence);

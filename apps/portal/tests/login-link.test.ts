@@ -12,15 +12,16 @@ import { OPEN_PORTAL_BUTTON, START_PROFILE_BUTTON, START_PROFILE_PATH, letterMai
 
 /** Issue #337 (design 04): the parent's letter email is the one with the parent login line. */
 const isParentLetter = (mail: { subject: string; text: string }) => mail.subject === namedLetterSubject("Pay") && mail.text.includes("You have your own parent login");
-import { INVITE_HOURS, PARENT_INVITE_SUBJECT, playerInviteMail } from "../src/lib/player-invite-mail";
+import { PARENT_INVITE_SUBJECT, playerInviteMail } from "../src/lib/player-invite-mail";
 import { NEW_LINK_ANSWER } from "../src/lib/login-link";
+import { heldDateOf, heldEndMs } from "../src/lib/link-expiry";
 import type { Mail } from "../src/lib/approval-notice";
 import { TEST_SECRET, applyMigrationFile, openPortalDb, sessionCookieFor } from "./portal-db";
 import { TEST_PACK, seedWelcomePack } from "./welcome-pack-fixtures";
 import { WELCOME_PACK_FILE_NAME } from "../src/lib/welcome-pack";
 
 /*
- * Plan 0109 (issue #152): the login goes out with the Acceptance Letter, links last 30 days (issue #172; 72 hours before), "Send me a new link", the approvals resend, the parent's own login and the parent's
+ * Plan 0109 (issue #152): the login goes out with the Acceptance Letter, links work to the place held date (issue #595; 30 days before it, 72 hours before that), "Send me a new link", the approvals resend, the parent's own login and the parent's
  * Welcome Pack attachment, all through one invitation policy.
  */
 // The test clock follows the real time: Better Auth checks the 72 h set-password link against the real clock, so a fixed date made these tests fail once it was 72 h past.
@@ -30,6 +31,9 @@ const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n
 const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error, warn = console.warn; console.log = console.error = console.warn = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; console.warn = warn; } };
 const linkIn = (mail: Mail | undefined) => `${mail?.text ?? ""}`.match(/https:\/\/portal\.test\/accept-invite\?token=[A-Za-z0-9_-]+/)?.[0];
 const tokenOf = (link: string) => new URL(link).searchParams.get("token")!;
+/** Issue #595 (R3 4.4): the plan's place held date at 23:59 in the player's zone, which is when the player's and the parent's links stop working. */
+const heldEnd = async (database: D1Database) => heldEndMs(heldDateOf((await database.prepare("SELECT offer_expires_on, offer_deadline_at, offer_zone FROM payment_plans WHERE submission_id = ?").bind(ID).first<{ offer_expires_on: string; offer_deadline_at: string | null; offer_zone: string | null }>())!));
+const WORKS_UNTIL = /This link works until \d\d\/\d\d\/\d{4}, 23:59 your time\./;
 
 /** A seeded new-flow player put back to just before activation, `invited`; optionally a guardian registration whose parent email is `guardian`. */
 async function setup(options: { guardian?: string; payer?: string; states?: ("awaiting_payment" | "funds_received")[] } = {}) {
@@ -50,7 +54,7 @@ async function setup(options: { guardian?: string; payer?: string; states?: ("aw
   return { ...opened, sent, flow, inviteDeps, events, auth, post, setClock: (ms: number) => { clock = ms; } };
 }
 
-test("Gap 1 and 2: setup sends ONE player email (letter attached, Open your portal to the set-password link, 30 days); a failed letter keeps its link and the retry carries the same link", async () => {
+test("Gap 1 and 2: setup sends ONE player email (letter attached, Open your portal to the set-password link, to the held date); a failed letter keeps its link and the retry carries the same link", async () => {
   const { proxy, database, sent, flow, events } = await setup();
   try {
     const mailer = flow.mailer!;
@@ -65,9 +69,9 @@ test("Gap 1 and 2: setup sends ONE player email (letter attached, Open your port
     assert.equal(toPlayer[0]!.subject, playerLetterSubject("Pay"));
     assert.equal(toPlayer[0]!.attachments?.[0]?.filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.equal(linkIn(toPlayer[0]), stored, "the current valid link, never a revoked one");
-    assert.match(toPlayer[0]!.text, /works for 30 days/); assert.match(toPlayer[0]!.html, new RegExp(`>${OPEN_PORTAL_BUTTON}<`));
+    assert.match(toPlayer[0]!.text, WORKS_UNTIL); assert.doesNotMatch(toPlayer[0]!.text, /30 days|24 hours/); assert.match(toPlayer[0]!.html, new RegExp(`>${OPEN_PORTAL_BUTTON}<`));
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ?").bind(PLAYER).first<{ n: number }>())?.n, 1, "one invitation across the retry");
-    assert.equal((await database.prepare("SELECT (expires_at - created_at) / 3600.0 AS h FROM auth_tokens WHERE account_id = ?").bind(PLAYER).first<{ h: number }>())?.h, 720, "a 30-day link");
+    assert.equal(((await database.prepare("SELECT expires_at FROM auth_tokens WHERE account_id = ?").bind(PLAYER).first<{ expires_at: number }>())?.expires_at ?? 0) * 1000, await heldEnd(database), "works until the held date at 23:59");
     const evidence = (await events("email_sent")).map(row => JSON.parse(row.detail_json) as { template: string; text: string; attachments: string[] });
     const letter = evidence.find(row => row.template === "acceptance_letter")!;
     assert.deepEqual(letter.attachments, ["FUTXPERFORM-Acceptance-Letter.pdf"]); assert.ok(!letter.text.includes("token="), "link redacted");
@@ -75,9 +79,9 @@ test("Gap 1 and 2: setup sends ONE player email (letter attached, Open your port
     // A repeat sends nothing.
     assert.equal(await quietly(() => activatePlan(flow, ID)), "done");
     assert.equal(sent.filter(mail => mail.to === PLAYER_EMAIL).length, 1);
-    // Legacy links keep 24 hours; the payer copy never carries a login.
-    assert.equal(INVITE_HOURS, 24);
-    assert.match(playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a" }).text, /24 hours/);
+    // The legacy approval email says how long its link works too (no 24 hour line); the payer copy never carries a login.
+    assert.match(playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a" }).text, /This link works for 30 days\./);
+    assert.doesNotMatch(playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a" }).text, /24 hours/);
     assert.ok(!letterMail({ playerName: "P", package: "one_window", windows: "W", offerExpiresOn: "2026-12-01", reference: "FXP-1", paymentOption: "full", btPriceMinor: 1, standardPriceMinor: 1, savingMinor: 0, splitFirstMinor: null, splitSecondMinor: null, splitDueDate: null, firstFundsOn: null, to: "c@example.test", copy: true, baseUrl: ORIGIN, setPasswordUrl: "https://portal.test/accept-invite?token=a" }).text.includes("token="));
   } finally { await proxy.dispose(); }
 });
@@ -93,7 +97,7 @@ test("AC3 and 4: a link sets the password once; Send me a new link revokes the o
     assert.ok(answers.every(answer => answer === JSON.stringify({ status: true, message: NEW_LINK_ANSWER })), answers.join(" | "));
     const resent = sent.filter(mail => mail.to === PLAYER_EMAIL).slice(1);
     assert.equal(resent.length, 1, "the cooldown sends once");
-    assert.match(resent[0]!.text, /works for 30 days/);
+    assert.match(resent[0]!.text, WORKS_UNTIL);
     const second = linkIn(resent[0])!;
     assert.notEqual(second, first);
     const reset = (token: string) => post("reset-password", { token: tokenOf(token), newPassword: "a-new-password" });
@@ -132,8 +136,8 @@ test("one policy: Forgot password for an invited new-flow player sends a 30-day 
     // Forgot password inside the cooldown: nothing.
     assert.equal((await quietly(() => post("request-password-reset", { email: PLAYER_EMAIL }))).status, 200);
     assert.equal(sent.length, 1);
-    const hours = await database.prepare("SELECT (expires_at - created_at) / 3600.0 AS h FROM auth_tokens WHERE account_id = ? AND kind = 'invite'").bind(PLAYER).first<{ h: number }>();
-    assert.equal(hours?.h, 720, "not the 7-day staff token");
+    const expires = await database.prepare("SELECT expires_at FROM auth_tokens WHERE account_id = ? AND kind = 'invite'").bind(PLAYER).first<{ expires_at: number }>();
+    assert.equal((expires?.expires_at ?? 0) * 1000, await heldEnd(database), "to the held date, not the 7-day staff token");
     // Users > Resend invite and the approvals resend skip the cooldown (staff), and record invite_resent without the link.
     assert.equal(await quietly(() => resendPlayerInvitation(inviteDeps, PLAYER, "lore")), "sent");
     assert.equal(sent.length, 2);
@@ -236,7 +240,7 @@ test("Gap 5: a second child with an invited parent links it and sends a fresh li
     const answer = await quietly(() => loginAction(new Request(`${ORIGIN}/api/approvals/${ID}/login`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify({ action: "invite_parent" }) }), flow, { id: "lore", role: "admin", status: "active" }, ID));
     assert.equal(answer.status, 200, await answer.clone().text());
     const mail = sent.find(item => item.to === "twice@example.test")!;
-    assert.equal(mail.subject, PARENT_INVITE_SUBJECT); assert.match(mail.text, /30 days/);
+    assert.equal(mail.subject, PARENT_INVITE_SUBJECT); assert.match(mail.text, WORKS_UNTIL);
     assert.ok(await database.prepare("SELECT 1 FROM parent_links WHERE parent_account_id = 'pt' AND player_account_id = ?").bind(PLAYER).first());
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = 'pt' AND revoked_at IS NULL AND accepted_at IS NULL").first<{ n: number }>())?.n, 1);
   } finally { await proxy.dispose(); }

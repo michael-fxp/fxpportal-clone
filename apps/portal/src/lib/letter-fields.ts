@@ -136,8 +136,12 @@ export function weekdayDate(iso: string): string {
  * Never the raw zone name on a player screen.
  */
 export function zoneLabel(zone: string): string {
+  return `${zoneCity(zone)} time`;
+}
+/** Issue #595 (R3 4.4): the city of a zone for the payer's link line ("Europe/Lisbon" gives "Lisbon", "America/Argentina/Buenos_Aires" gives "Buenos Aires"); the zone itself when it has no city part ("UTC"). Never the raw zone. */
+export function zoneCity(zone: string): string {
   const city = (zone.split("/").pop() ?? zone).replace(/_/g, " ").trim();
-  return `${city || zone} time`;
+  return city || zone;
 }
 /** "Tuesday, November 17, 2026, 18:00" in the zone, then "your time" for the player, the zone name for a copy, or (issue #362) "New York time" for a player screen (`zone`). */
 export function deadlineText(ms: number, zone: string, audience: "player" | "copy" | "zone", dateText: (iso: string) => string = weekdayDate): string {

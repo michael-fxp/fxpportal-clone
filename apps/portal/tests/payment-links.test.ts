@@ -16,6 +16,7 @@ import type { PaymentsDetail } from "../src/lib/payments";
 import { issuePaymentLink, readPayLink, sendPaymentLink, uploadReceipt } from "../src/server/payment-links";
 import type { IssueDeps, PayDeps, SendDeps } from "../src/server/payment-links";
 import { tokenHash } from "../src/server/password";
+import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { SIGNATURES, receiptFile, validAnswers } from "./onboarding-fixtures";
 import { openPortalDb } from "./portal-db";
 
@@ -88,7 +89,30 @@ async function editPriceTo(database: D1Database, minor: number) {
 const statusOf = async (database: D1Database, id = "s1") => (await database.prepare("SELECT status, version, files_json FROM onboarding_submissions WHERE id = ?").bind(id).first<{ status: string; version: number; files_json: string }>())!;
 const storedKeys = async (files: R2Bucket) => (await files.list({ prefix: "submissions/" })).objects.map(object => object.key);
 
-test("sending makes a 24 hour link: only the token's SHA-256 is stored, the email goes to the player with the exact link, and nothing but the first name is in it", async () => {
+test("R3 4.4: a link with a held date works to that date at 23:59 in the player's zone and never under 72 hours; the email names the date, the player's first name and city, and the rows", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    const id = seedSubmissionId("awaiting_payment");
+    for (const sql of [seedSettingsSql("2026-10-01T00:00:00Z"), seedPlayerSql("awaiting_payment", { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-10" })])
+      await database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
+    const issue = async (on: string, input: { playerName?: string; amount?: string } = {}) => {
+      await database.prepare("UPDATE payment_plans SET offer_expires_on = ?, offer_deadline_at = ?, offer_zone = 'Europe/Lisbon' WHERE submission_id = ?").bind(on, `${on}T23:59:00.000Z`, id).run();
+      const { sent, mailer } = fakeMailer();
+      await issuePaymentLink(issueDeps(database, mailer), { submissionId: id, createdBy: "ann", to: "ana.player@example.com", firstName: "Ana", paymentUrl: null, ...input });
+      const expires = (await database.prepare("SELECT expires_at FROM payment_links WHERE revoked_at IS NULL AND used_at IS NULL").first<{ expires_at: string }>())!.expires_at;
+      return { text: sent[0].text, expires };
+    };
+    const far = await issue("2026-11-10", { playerName: "Ana Silva", amount: "€2,500.00" });
+    assert.equal(far.expires, "2026-11-10T23:59:00.000Z", "to the held date at 23:59 in Lisbon");
+    assert.match(far.text, /This link works until 10\/11\/2026, 23:59 Ana's time \(Lisbon\) and stops working once the receipt is uploaded\./);
+    for (const row of ["Player: Ana Silva", "Amount: €2,500.00", "Reference: FXP-", "Pay before: 10/11/2026"]) assert.ok(far.text.includes(row), row);
+    assert.ok(!far.text.includes("Europe/Lisbon"));
+    const near = await issue("2026-10-30");
+    assert.equal(Date.parse(near.expires) - NOW, 72 * HOUR, "the held date is under 72 hours away: the link works 72 hours");
+  } finally { await proxy.dispose(); }
+});
+
+test("sending makes a link that works 30 days with no held date: only the token's SHA-256 is stored, the email goes to the player with the exact link, and nothing but the first name is in it", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     await saved(database);
@@ -100,7 +124,7 @@ test("sending makes a 24 hour link: only the token's SHA-256 is stored, the emai
     assert.equal(sent[0].to, "ana.player@example.com");
     const token = tokenIn(sent[0].text);
     assert.ok(sent[0].text.includes(`${BASE}/pay/${token}`) && sent[0].html.includes(`${BASE}/pay/${token}`));
-    assert.match(sent[0].text, /^Your payment page is ready\./); assert.doesNotMatch(sent[0].text, /Ana/, "issue #337, design 09: no name"); assert.match(sent[0].text, /24 hours/);
+    assert.match(sent[0].text, /^Your payment page is ready\./); assert.doesNotMatch(sent[0].text, /Ana/, "issue #337, design 09: no name"); assert.match(sent[0].text, /This link works for 30 days and stops working once the receipt is uploaded/);
     // The random token is taken out first: a hex token can contain "1200" by chance.
     assert.doesNotMatch((sent[0].text + sent[0].html).replaceAll(token, "<token>"), /1200|USD|Single Window|pay\.example\.test|password(?!s)\s*:|Internal note/i, "no amount, program, payment URL or note, and no password");
     const row = await database.prepare("SELECT * FROM payment_links").first<Record<string, string | null>>();
@@ -108,7 +132,7 @@ test("sending makes a 24 hour link: only the token's SHA-256 is stored, the emai
     assert.equal(row!.submission_id, "s1"); assert.equal(row!.created_by_user_id, "ann");
     assert.equal(row!.payment_url, "https://pay.example.test/invoice/42");
     assert.ok(row!.sent_at && row!.send_error === null && row!.used_at === null && row!.revoked_at === null);
-    assert.equal(Date.parse(row!.expires_at!) - NOW, 24 * HOUR, "expires 24 hours after sending");
+    assert.equal(Date.parse(row!.expires_at!) - NOW, 30 * 24 * HOUR, "expires 30 days after sending when no date is held");
     assert.ok(!JSON.stringify((await database.prepare("SELECT * FROM payment_links").all()).results).includes(token), "the plain token is nowhere in the database");
   } finally { await proxy.dispose(); }
 });
@@ -278,11 +302,11 @@ test("the player's page shows their prefilled details read-only and nothing inte
     for (const shown of ["Ana Player", "ana.player@example.com", "Single Window", "Full", "$1,200.00", "$500.00"]) assert.ok(text.includes(shown), shown);
     assert.doesNotMatch(text, /Internal note|ann@example|Ann Closer|admin|token|hash|submissions\/|Payment method|Wise/i, "no note, closer, token, storage path or payment method");
     assert.equal(read.view.firstName, "Ana"); assert.equal(read.view.replacing, false);
-    assert.equal(Date.parse(read.view.expiresAt) - NOW, 24 * HOUR);
+    assert.equal(Date.parse(read.view.expiresAt) - NOW, 30 * 24 * HOUR);
 
     const states = async (at: number, value = token) => (await readPayLink(payDeps(database, files, { now: () => at }), value, "b")).state;
-    assert.equal(await states(NOW + 24 * HOUR - 1), "ready", "still valid just before 24 hours");
-    assert.equal(await states(NOW + 24 * HOUR), "invalid", "expired at 24 hours");
+    assert.equal(await states(NOW + 30 * 24 * HOUR - 1), "ready", "still valid just before 30 days");
+    assert.equal(await states(NOW + 30 * 24 * HOUR), "invalid", "expired at 30 days");
     assert.equal(await states(NOW, "f".repeat(64)), "invalid", "an unknown token");
     for (const odd of ["", "abc", token.toUpperCase(), `${token}0`, "../etc/passwd", "%00"]) assert.equal(await states(NOW, odd), "invalid", odd);
     await database.prepare("UPDATE payment_links SET revoked_at = ?").bind(new Date(NOW).toISOString()).run();
@@ -337,7 +361,7 @@ test("a used, revoked, expired, unknown or malformed token is the same 410 with 
     const attempt = async (value: string, extra: Partial<PayDeps> = {}) => { const response = await upload(database, files, value, {}, extra); bodies.add(`${response.status} ${await response.text()}`); return response.status; };
     assert.equal(await attempt("e".repeat(64)), 410, "unknown");
     assert.equal(await attempt("not-a-token"), 410, "malformed");
-    assert.equal(await attempt(token, { now: () => NOW + 25 * HOUR }), 410, "expired");
+    assert.equal(await attempt(token, { now: () => NOW + 31 * 24 * HOUR }), 410, "expired");
     await database.prepare("UPDATE payment_links SET revoked_at = '2026-10-29T10:01:00.000Z'").run();
     assert.equal(await attempt(token), 410, "revoked");
     await database.prepare("UPDATE payment_links SET revoked_at = NULL, used_at = '2026-10-29T10:01:00.000Z'").run();
@@ -691,7 +715,7 @@ test("Approvals detail: the admin gets the send button while a link makes sense 
     assert.equal((await read(APPROVER, "a1")).paymentLink.canSend, false, "an approved registration cannot");
     const { mailer } = fakeMailer();
     await link(database, mailer, "w1");
-    assert.deepEqual((await read(APPROVER, "w1")).paymentLink, { canSend: true, latest: { state: "sent", sentAt: new Date(NOW).toISOString(), expiresAt: new Date(NOW + 24 * HOUR).toISOString(), usedAt: null, paymentUrl: null } });
+    assert.deepEqual((await read(APPROVER, "w1")).paymentLink, { canSend: true, latest: { state: "sent", sentAt: new Date(NOW).toISOString(), expiresAt: new Date(NOW + 30 * 24 * HOUR).toISOString(), usedAt: null, paymentUrl: null } });
     const asCloser = await read(CLOSER_VIEWER, "w1");
     assert.deepEqual(asCloser.paymentLink, { canSend: false, latest: null }, "read only: no button, no state");
     assert.doesNotMatch(JSON.stringify(asCloser), /[a-f0-9]{64}/, "no token or hash in the page's data");

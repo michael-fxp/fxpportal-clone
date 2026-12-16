@@ -1,28 +1,32 @@
-import { NEW_FLOW_INVITE_DAYS } from "@/lib/player-invite-mail";
+import { DEFAULT_BUSINESS_ZONE, heldDateOf, heldEndMs, linkExpiryMs } from "@/lib/link-expiry";
+import type { HeldDate } from "@/lib/link-expiry";
+import { playerDate } from "@/lib/dates";
+import type { LinkLife } from "@/lib/player-invite-mail";
+import { readR3Settings } from "@/lib/r3-settings";
 import { tokenHash } from "./password";
 
 /**
- * Issue #172 (brief 4.2): how long a new-flow set-password link lives, and what the link shows when it is opened.
+ * Issue #172 (brief 4.2), issue #595 (R3 4.4): how long a set-password link lives, and what the link shows when it is opened.
  *
- * - A new-flow link (player or parent) lasts 30 days, or until the latest open offer deadline of the account's new-flow plans when that is later. The offer's own expiry is
- *   enforced by the portal (the payment pages), never by the link.
- * - A new offer deadline (a reopen, or a new expiry date) moves the account's links to that deadline when it is later (`extendInvitations`).
+ * - A link works until the account's place held date at 23:59 in the player's zone (the latest held date over the account's new-flow plans, as the player or as the parent), and never
+ *   less than `link_min_hours` from when it is sent; with no held date it works `link_no_held_date_days` days (`inviteLife`, `lib/link-expiry.ts`). The offer's own expiry is enforced
+ *   by the portal (the payment pages), never by the link.
+ * - A new offer deadline (a reopen, or a new expiry date) moves the account's links to that day's end when it is later (`extendInvitations`).
  * - Once the password is set, the same link opens sign-in (or the portal when signed in) until it would have expired (`inviteLanding`).
  */
-export const inviteLifetimeMs = (nowMs: number, deadlineMs: number | null) => Math.max(nowMs + NEW_FLOW_INVITE_DAYS * 86_400_000, deadlineMs ?? 0);
 
-/** A plan's deadline in ms: the exact deadline when set, else the end of the expiry date (UTC). */
-const deadlineOf = (row: { offer_deadline_at: string | null; offer_expires_on: string | null }) => {
-  const ms = row.offer_deadline_at ? Date.parse(row.offer_deadline_at) : row.offer_expires_on ? Date.parse(`${row.offer_expires_on}T23:59:59Z`) : NaN;
-  return Number.isFinite(ms) ? ms : null;
-};
+/** The latest held date over the account's new-flow plans (as the player, or as the parent), or null. */
+export async function heldDateOfAccount(database: D1Database, accountId: string, businessZone = DEFAULT_BUSINESS_ZONE): Promise<HeldDate | null> {
+  const { results } = await database.prepare(`SELECT p.offer_expires_on, p.offer_deadline_at, p.offer_zone FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id
+    WHERE s.flow_version = 2 AND (s.player_account_id = ?1 OR p.parent_account_id = ?1)`).bind(accountId).all<{ offer_expires_on: string; offer_deadline_at: string | null; offer_zone: string | null }>();
+  const held = results.map(row => heldDateOf(row, businessZone));
+  return held.length ? held.reduce((latest, next) => heldEndMs(next) > heldEndMs(latest) ? next : latest) : null;
+}
 
-/** The latest offer deadline over the account's new-flow plans (as the player, or as the parent), or null. */
-export async function offerDeadlineMs(database: D1Database, accountId: string): Promise<number | null> {
-  const { results } = await database.prepare(`SELECT p.offer_deadline_at, p.offer_expires_on FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id
-    WHERE s.flow_version = 2 AND (s.player_account_id = ?1 OR p.parent_account_id = ?1)`).bind(accountId).all<{ offer_deadline_at: string | null; offer_expires_on: string | null }>();
-  const all = results.map(deadlineOf).filter((ms): ms is number => ms !== null);
-  return all.length ? Math.max(...all) : null;
+/** When a link sent now to this account stops working, and how its email says so. */
+export async function inviteLife(database: D1Database, accountId: string, sentAtMs: number): Promise<{ expiresMs: number; life: LinkLife }> {
+  const [settings, held] = await Promise.all([readR3Settings(database), heldDateOfAccount(database, accountId)]);
+  return { expiresMs: linkExpiryMs({ sentAtMs, held, settings }), life: held ? { heldUntil: playerDate(held.date) } : { days: settings.link_no_held_date_days } };
 }
 
 /** Moves every unrevoked link of the account (open or used) to `untilMs` when that is later than its current expiry. */

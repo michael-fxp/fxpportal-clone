@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ApprovalNotice } from "@/lib/approval-notice";
 import { withDefaults } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
-import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, PAYMENT_TOKEN, PAYMENT_URL_MAX, NOTHING_LEFT_TO_PAY, PAYMENT_LINK_BALANCE_STATUSES, PAYMENT_LINK_STATUSES, canManagePaymentLink, canSendPaymentLink, linkBalanceMinor, paymentLinkBlock, paymentLinkMail, paymentLinkUsable, payProfile, payReceipt, validatePaymentUrl } from "@/lib/payment-link";
+import { PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY, PAYMENT_TOKEN, PAYMENT_URL_MAX, NOTHING_LEFT_TO_PAY, PAYMENT_LINK_BALANCE_STATUSES, PAYMENT_LINK_STATUSES, canManagePaymentLink, canSendPaymentLink, linkBalanceMinor, paymentLinkBlock, paymentLinkMail, paymentLinkUsable, payProfile, payReceipt, validatePaymentUrl } from "@/lib/payment-link";
 import type { PaymentLinkRow } from "@/lib/payment-link";
 import { mailAllowed, mailRefusalMessage } from "@/lib/mail-guard";
 import { approvalStatusLabel } from "@/lib/player-approvals";
@@ -10,7 +10,7 @@ import type { PayProfile, PayReceipt } from "@/lib/payment-link";
 import { MAX_UPLOAD_BYTES, checkReceiptFile, cleanFileName, receiptType } from "@/lib/receipt";
 import type { StoredReceipt } from "@/lib/receipt";
 import type { AppEnvironment } from "@/lib/version";
-import { businessToday, payFigures, summarize } from "@/lib/payments";
+import { businessToday, formatMinor, payFigures, summarize } from "@/lib/payments";
 import type { Mailer } from "./approval-notice";
 import { ID, denied, gate, log } from "./closers";
 import type { CloserDeps } from "./closers";
@@ -19,6 +19,10 @@ import { entryStatements, linkPaymentEntry, loadLedger } from "./payments-ledger
 import { randomToken, tokenHash } from "./password";
 import { requireSameOrigin } from "./security";
 import { consentStatement } from "./privacy-consent";
+import { DEFAULT_BUSINESS_ZONE, heldDateOf, linkExpiryMs } from "@/lib/link-expiry";
+import { zoneCity } from "@/lib/letter-fields";
+import { playerDate } from "@/lib/dates";
+import { readR3Settings } from "@/lib/r3-settings";
 
 /** Who the receipt form's tick speaks for (issue #279): the guardian when a guardian filled the registration, else the player. */
 const payerRespondent = (answersJson: string): "player" | "guardian" => { try { return (JSON.parse(answersJson) as { respondentRole?: unknown }).respondentRole === "guardian" ? "guardian" : "player"; } catch { return "player"; } };
@@ -74,13 +78,17 @@ export type IssueResult = { status: "sent" | "not_sent" | "failed" | "refused" |
  * Makes a fresh link for the submission (any open one revoked) and emails it. Throws only when the database fails; the other outcomes are returned.
  * A link is created only when the email can be attempted (production, or staging with the address on the list), except in a local run, which always makes the link and returns it.
  */
-export async function issuePaymentLink(deps: IssueDeps, input: { submissionId: string; createdBy: string; to: string; firstName: string; paymentUrl: string | null }): Promise<IssueResult> {
+export async function issuePaymentLink(deps: IssueDeps, input: { submissionId: string; createdBy: string; to: string; firstName: string; paymentUrl: string | null; /** The email's detail rows: the player's full name and the balance as text. */ playerName?: string; amount?: string }): Promise<IssueResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, input.to);
   if (!local) {
     if (!deps.mailer) { log("payment_link_mail_unconfigured"); return { status: "not_configured" }; }
     if (!allowed) { log("payment_link_refused"); return { status: "refused" }; }
   }
-  const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), expires = iso(nowMs + PAYMENT_LINK_HOURS * 3_600_000);
+  const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs);
+  // Issue #595 (R3 4.4, 5.3): the link works to the place held date at 23:59 in the player's zone (never under 72 hours), or 30 days with no held date; the email says the same.
+  const [settings, plan] = await Promise.all([readR3Settings(database), database.prepare("SELECT reference, offer_expires_on, offer_deadline_at, offer_zone FROM payment_plans WHERE submission_id = ?").bind(input.submissionId)
+    .first<{ reference: string; offer_expires_on: string; offer_deadline_at: string | null; offer_zone: string | null }>().catch(() => null)]);
+  const held = plan ? heldDateOf(plan, DEFAULT_BUSINESS_ZONE) : null, expires = iso(linkExpiryMs({ sentAtMs: nowMs, held, settings }));
   const token = randomToken(), hash = await tokenHash(token), id = (deps.newId ?? crypto.randomUUID.bind(crypto))();
   await database.batch([
     database.prepare("UPDATE payment_links SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL").bind(at, input.submissionId),
@@ -95,7 +103,8 @@ export async function issuePaymentLink(deps: IssueDeps, input: { submissionId: s
     return { status: "not_sent", link };
   }
   try {
-    await deps.mailer(paymentLinkMail({ to: input.to, firstName: input.firstName, link }));
+    await deps.mailer(paymentLinkMail({ to: input.to, firstName: input.firstName, link, playerName: input.playerName, amount: input.amount, reference: plan?.reference,
+      life: held ? { heldUntil: playerDate(held.date), city: zoneCity(held.zone) } : { days: settings.link_no_held_date_days } }));
     await note("UPDATE payment_links SET sent_at = ?, send_error = NULL WHERE id = ?", iso((deps.now ?? Date.now)()));
     return { status: "sent", ...(local ? { link } : {}) };
   } catch {
@@ -111,12 +120,14 @@ export type SendDeps = CloserDeps & { issue: () => Promise<IssueDeps> };
 const sendBody = z.strictObject({ paymentUrl: z.string().max(PAYMENT_URL_MAX).optional() });
 
 /** The submission as the senders read it. */
-export type LinkTarget = { id: string; status: string; player_email: string; answers_json: string; submitted_by_user_id: string | null; replaced: number; /** Plan 0108: 2 is the new flow, which has no payment link. */ flow_version?: number; /** `linkBalanceMinor` of the ledger (plan 0095). */ balance: number | null };
+export type LinkTarget = { id: string; status: string; player_email: string; answers_json: string; submitted_by_user_id: string | null; replaced: number; /** Plan 0108: 2 is the new flow, which has no payment link. */ flow_version?: number; /** `linkBalanceMinor` of the ledger (plan 0095). */ balance: number | null; /** The ledger's currency, for the email's amount. */ currency?: string };
 /** Reads the submission a link is for, whether a correction has replaced it, and the balance a link would ask for. */
 export async function loadLinkTarget(database: D1Database, id: string): Promise<LinkTarget | null> {
   const row = await database.prepare(`SELECT s.id, s.status, s.player_email, s.answers_json, s.submitted_by_user_id, s.flow_version,
     EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) AS replaced FROM onboarding_submissions s WHERE s.id = ?`).bind(id).first<Omit<LinkTarget, "balance">>();
-  return row ? { ...row, balance: linkBalanceMinor(summarize(await loadLedger(database, id))) } : null;
+  if (!row) return null;
+  const summary = summarize(await loadLedger(database, id));
+  return { ...row, balance: linkBalanceMinor(summary), currency: summary.currency };
 }
 
 /**
@@ -135,7 +146,8 @@ export async function sendLink(issue: () => Promise<IssueDeps>, input: { userId:
   let deps: IssueDeps, result: IssueResult;
   try {
     deps = await issue();
-    result = await issuePaymentLink(deps, { submissionId: target.id, createdBy: input.userId, to: target.player_email, firstName: answers.firstName, paymentUrl: input.paymentUrl });
+    result = await issuePaymentLink(deps, { submissionId: target.id, createdBy: input.userId, to: target.player_email, firstName: answers.firstName, paymentUrl: input.paymentUrl,
+      playerName: `${answers.firstName} ${answers.lastName}`.trim(), ...(target.balance !== null ? { amount: formatMinor(target.balance, target.currency ?? "") } : {}) });
   } catch { log("payment_link_create_failed"); return denied(500, "The payment link could not be created. Try again."); }
   if (result.status === "not_configured") return denied(503, "Email is not set up, so the payment link cannot be sent. Ask the owner to set the sender address (RESEND_MAIL_FROM).");
   if (result.status === "refused") return denied(422, mailRefusalMessage(deps.environment));

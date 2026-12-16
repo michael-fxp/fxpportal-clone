@@ -1,18 +1,19 @@
 import { can } from "./permissions";
 import { formatMoney } from "./closers";
 import { formatMinor } from "./payments";
-import { EMAIL_SUPPORT_ADDRESS, emailButton, emailLogoUrl, emailNote, emailParagraph, renderEmail } from "./email-layout";
+import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLogoUrl, emailNote, emailParagraph, emailRows, renderEmail } from "./email-layout";
+import type { EmailRow } from "./email-layout";
 import type { Mail } from "./approval-notice";
+import { R3_DEFAULTS } from "./r3-settings";
 import { paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
 
 /**
  * The one-time payment link (plan 0067, rebuilt from the design of plan 0063). Pure: the rules the API and the pages share, the player's read-only details and the email.
- * The link is `APP_URL/pay/<token>`: 32 random bytes in hex, only their SHA-256 stored, one open link per submission, valid for 24 hours or until the player uploads
+ * The link is `APP_URL/pay/<token>`: 32 random bytes in hex, only their SHA-256 stored, one open link per submission, valid for as long as `lib/link-expiry.ts` says (issue #595, R3 4.4: to the place held date at 23:59, never under 72 hours; 30 days with no held date) or until the player uploads
  * their receipt, whichever comes first. A used, revoked, expired or unknown token all get the same words, so the page never says whether a token ever existed.
  */
 
-export const PAYMENT_LINK_HOURS = 24;
 /** A token as the portal makes it (`randomToken`): anything else is refused before the database is asked. */
 export const PAYMENT_TOKEN = /^[a-f0-9]{64}$/;
 /** The only words a player gets for a link that does not work. */
@@ -117,13 +118,22 @@ export function payReceipt(stored: Partial<OnboardingAnswers>, figures?: PayFigu
 export const PAYMENT_LINK_SUBJECT = "Your secure FUTXPERFORM payment page";
 export const PAYMENT_LINK_BUTTON = "Open your payment page";
 /**
- * The email with the link (issue #337, design 09). Plain and short: the link, how long it lasts, and what it is for. No name, no amounts, no program, no other detail.
- * The text part has the same sentences and the link after the button label.
+ * How long the payer's link works, as the email says it (issue #595, R3 5.3): until the held date, 23:59 in the player's city time, or a number of days when no date is held.
+ * `heldUntil` is DD/MM/YYYY, `city` the city of the player's zone (`zoneCity`), never the raw zone.
  */
-export function paymentLinkMail(input: { to: string; firstName: string; link: string }): Mail {
-  const expiry = `This link expires in ${PAYMENT_LINK_HOURS} hours and stops working once your receipt is uploaded. If it has expired, email ${EMAIL_SUPPORT_ADDRESS}. We never ask for passwords or card details by email.`;
+export type PaymentLinkLife = { heldUntil: string; city: string } | { days: number };
+/**
+ * The email with the link (issue #337, design 09; R3 5.3). Plain and short: what the page is for, the details to pay (the rows that exist: the player, the amount, the reference, the
+ * date to pay before), the link, how long it works, and who to email for a new one. No other detail. The text part has the same sentences and the link after the button label.
+ */
+export function paymentLinkMail(input: { to: string; firstName: string; link: string; playerName?: string; amount?: string; reference?: string; life?: PaymentLinkLife }): Mail {
+  const first = bodyLine(input.firstName).split(" ")[0] ?? "", life = input.life ?? { days: R3_DEFAULTS.link_no_held_date_days };
+  const works = "heldUntil" in life ? `until ${life.heldUntil}, 23:59 ${first ? `${first}'s` : "the player's"} time (${bodyLine(life.city)})` : `for ${life.days} days`;
+  const expiry = `This link works ${works} and stops working once the receipt is uploaded. If it has expired, email ${EMAIL_SUPPORT_ADDRESS} for a new one. We never ask for passwords or card details by email.`;
+  const rows: EmailRow[] = [...(input.playerName ? [["Player", bodyLine(input.playerName)] as EmailRow] : []), ...(input.amount ? [["Amount", input.amount] as EmailRow] : []),
+    ...(input.reference ? [["Reference", input.reference] as EmailRow] : []), ...("heldUntil" in life ? [["Pay before", life.heldUntil, true] as EmailRow] : [])];
   return { to: input.to, subject: PAYMENT_LINK_SUBJECT, ...renderEmail({
     preheader: "Pay and upload your receipt.", logoUrl: emailLogoUrl(input.link), label: "Payment", headline: "Your payment page is ready.",
-    blocks: [emailParagraph("Check your details, make your payment and upload your receipt on your secure page."), emailButton(input.link, PAYMENT_LINK_BUTTON), emailNote(expiry)],
+    blocks: [emailParagraph("Check the details, make the payment and upload the receipt on this secure page."), emailButton(input.link, PAYMENT_LINK_BUTTON), emailNote(expiry), ...(rows.length ? [emailRows(rows)] : [])],
   }) };
 }

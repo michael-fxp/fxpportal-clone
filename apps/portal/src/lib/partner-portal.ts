@@ -67,8 +67,7 @@ export const partnerLevelTone = (level: string) => level === "Low pro" ? "gold" 
 /** Audit actions of slice B, written at most once per ref and kind every 10 minutes (a video plays through many range requests). */
 export const PARTNER_OPEN_WINDOW_MS = 10 * 60 * 1000;
 
-/** The partner invitation email (sent through the one player-invite mailer, `issueInvitation`). The link lasts 7 days, as a staff invitation. */
-export const PARTNER_INVITE_HOURS = 7 * 24;
+/** The partner invitation email (sent through the one player-invite mailer, `issueInvitation`). The link works as long as any link with no held date (issue #595, R3 4.4). */
 export const PARTNER_INVITE_SUBJECT = "Your FUTXPERFORM partner login";
 export const PARTNER_INVITE_INTRO = "FUTXPERFORM has made you a partner login. Choose your own password to open your partner portal.";
 export const PARTNER_INVITE_PREHEADER = "Set your password to open your FUTXPERFORM partner portal.";

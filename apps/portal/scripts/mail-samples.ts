@@ -11,13 +11,14 @@ import { footageReceivedMail, upgradeOfferMail, videoReadyMail } from "../src/li
 import { emailButton, emailLayout, emailParagraph, emailRows } from "../src/lib/email-layout";
 import { onboardReminderMail } from "../src/lib/onboard-by";
 import { withDefaults } from "../src/lib/onboarding";
-import { PARTNER_INVITE_HOURS, PARTNER_INVITE_INTRO, PARTNER_INVITE_PREHEADER, PARTNER_INVITE_SUBJECT } from "../src/lib/partner-portal";
+import { PARTNER_INVITE_INTRO, PARTNER_INVITE_PREHEADER, PARTNER_INVITE_SUBJECT } from "../src/lib/partner-portal";
 import { paymentLinkMail } from "../src/lib/payment-link";
+import { zoneCity } from "../src/lib/letter-fields";
 import {
   SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, packageUpgradedMail, payerReminderMail,
   proofRejectedMail, reviewerAlertMail, staffFlagMail, welcomePackMail, youreInMail, offerEndedMail, offerReopenedMail, smallBalanceMail, fullyPaidMail, updatedLetterMail,
 } from "../src/lib/payment-flow-mail";
-import { NEW_FLOW_INVITE_HOURS, parentInviteMail, playerInviteMail } from "../src/lib/player-invite-mail";
+import { parentInviteMail, playerInviteMail } from "../src/lib/player-invite-mail";
 import { staffAuthMail } from "../src/lib/staff-auth-mail";
 import { checkinMail } from "../src/server/checkins";
 import { unreadMessageMail } from "../src/server/messages";
@@ -48,8 +49,8 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "05-acceptance-letter-payer.html", design: "05", to: "payer", mail: letterMail({ ...letter, to: "payer@example.test", copy: true }) },
   { file: "06-player-invite.html", design: "06", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite }) },
   { file: "07-player-invite-guide.html", design: "07", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, welcomePdfUrl: pdf }) },
-  { file: "08-set-password.html", design: "08", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, newFlow: true, hours: NEW_FLOW_INVITE_HOURS, intro: SETUP_INVITE_INTRO }) },
-  { file: "09-payment-link.html", design: "09", to: "payer", mail: paymentLinkMail({ to: "payer@example.test", firstName: "Ana", link: pay }) },
+  { file: "08-set-password.html", design: "08", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, newFlow: true, intro: SETUP_INVITE_INTRO }) },
+  { file: "09-payment-link.html", design: "09", to: "payer", mail: paymentLinkMail({ to: "payer@example.test", firstName: "Ana", link: pay, playerName: "Ana Silva", amount: "€2,500.00", reference: "FXP-TRGYT4", life: { heldUntil: "30/11/2026", city: zoneCity("Europe/Lisbon") } }) },
   { file: "10-reminder-payer.html", design: "10", to: "payer", mail: payerReminderMail({ ...reminder, to: "payer@example.test", kind: "3d", payer: true }) },
   { file: "10-reminder-player.html", design: "10", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "1d", payer: false }) },
   { file: "11-proof-rejected.html", design: "11", to: "player", mail: proofRejectedMail({ to: "ana@example.test", playerName: "Ana Silva", reason: "The amount on the proof does not match your payment.", baseUrl: BASE }) },
@@ -97,7 +98,7 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "34-staff-reset.html", design: "34", to: "staff", mail: staffAuthMail({ kind: "reset", link: `${BASE}/reset-password?token=${token}` }) },
   // Not in the design: the Black Card look, today's words.
   { file: "x-parent-set-password.html", design: null, to: "parent", mail: parentInviteMail({ to: "pat@example.test", parentName: "Pat", playerName: "Ana Silva", link: invite, packAttached: true }) },
-  { file: "x-partner-invite.html", design: null, to: "partner", mail: playerInviteMail({ to: "partner@example.test", firstName: "Sam", link: invite, hours: PARTNER_INVITE_HOURS, intro: PARTNER_INVITE_INTRO, subject: PARTNER_INVITE_SUBJECT, preheader: PARTNER_INVITE_PREHEADER, expiry: "This link works once and expires in 7 days. If it has expired, ask the FUTXPERFORM team for a new one." }) },
+  { file: "x-partner-invite.html", design: null, to: "partner", mail: playerInviteMail({ to: "partner@example.test", firstName: "Sam", link: invite, intro: PARTNER_INVITE_INTRO, subject: PARTNER_INVITE_SUBJECT, preheader: PARTNER_INVITE_PREHEADER }) },
   { file: "x-package-upgraded.html", design: null, to: "player", mail: packageUpgradedMail({ to: "ana@example.test", playerName: "Ana Silva", program: "Two Window", windows: "Summer 2027 and January 2028", price: "€2,500.00", full: true, heldUntilOn: "2026-11-30", baseUrl: BASE }) },
   { file: "x-welcome-pack.html", design: null, to: "player", mail: welcomePackMail({ to: "ana@example.test", playerName: "Ana Silva", parent: false, baseUrl: BASE }) },
   { file: "x-welcome-pack-parent.html", design: null, to: "parent", mail: welcomePackMail({ to: "pat@example.test", playerName: "Ana Silva", parent: true, baseUrl: BASE }) },

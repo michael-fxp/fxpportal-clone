@@ -31,8 +31,8 @@ import { getOrMintInvitation, isLoginEligible, sendLoginLink } from "./login-lin
 import { PARENT_FLAG_TEXT, ensureParentAccount, guardianOf } from "./parent-accounts";
 import { offerReopenedMails, paymentRecordedMails } from "./event-mails";
 import type { Guardian } from "./parent-accounts";
-import { NEW_FLOW_INVITE_HOURS } from "@/lib/player-invite-mail";
 import { extendInvitations } from "./invite-landing";
+import { heldDateOf, heldEndMs } from "@/lib/link-expiry";
 import type { InviteDeps } from "./player-invite";
 import { readCapped } from "./onboarding";
 import { requireSameOrigin } from "./security";
@@ -527,7 +527,7 @@ export async function activatePlan(deps: FlowDeps, submissionId: string, options
     const inviteDeps = inviteDepsOf(deps);
     // The standard set-password email (30-day link, stored on the plan): only where no letter can carry the login (a letter skipped after Funds received) and for a WhatsApp renewal.
     let issued: string | null = null;
-    const invite = () => issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, hours: NEW_FLOW_INVITE_HOURS, newFlow: true, onLink: async (href, id) => { issued = id; await storeInviteLink(database, submissionId, href, id); } });
+    const invite = () => issueInvitation(inviteDeps, { id: account.id, email: account.email, name: account.name }, { withPdf: false, intro: SETUP_INVITE_INTRO, newFlow: true, onLink: async (href, id) => { issued = id; await storeInviteLink(database, submissionId, href, id); } });
     // Issue #155, item 2: at the retry bound with only WhatsApp steps open, the job runs setup once more with `giveUpWhatsapp`: each open WhatsApp step closes as given up.
     const givenUp = async (template: WhatsappTemplate) => {
       if (!options.giveUpWhatsapp) return false;
@@ -2735,7 +2735,7 @@ async function changeExpiry(deps: FlowDeps, plan: PlanRow, nowMs: number, change
   ]);
   if (results[0].meta.changes !== 1) return { ok: false, reason: "stale" };
   // Issue #172: a new deadline (a reopen) moves the player's and the parent's set-password links to it when it is later.
-  const newDeadlineMs = change.deadlineAt ? Date.parse(change.deadlineAt) : Date.parse(`${change.date}T23:59:59Z`);
+  const newDeadlineMs = heldEndMs(heldDateOf({ offer_expires_on: change.date, offer_deadline_at: change.deadlineAt, offer_zone: change.zone }, deps.zone));
   for (const account of [plan.player_account_id, plan.parent_account_id]) if (account) await extendInvitations(deps.database, account, newDeadlineMs).catch(() => log("invite_extend_failed"));
   // Issue #447 (R2 section 4): the player's notice reads the zone as "New York time" and the date as DD/MM/YYYY, never the IANA name or the long date.
   const until = change.deadlineAt && change.zone ? deadlineText(Date.parse(change.deadlineAt), change.zone, "zone", playerDate) : playerDate(change.date);

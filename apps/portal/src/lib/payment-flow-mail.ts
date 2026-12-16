@@ -3,7 +3,7 @@ import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, 
 import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
 import { amountMinorOk, euro, packageLabel, planPaymentsMinor, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
-import { SET_PASSWORD_BUTTON, SET_PASSWORD_EXPIRY_NOTE } from "./player-invite-mail";
+import { PAYER_RECOVERY_LINE, SET_PASSWORD_BUTTON, setPasswordLinkLine } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 import { cardDeclineSentence } from "./card-decline";
 import type { CardDeclineReason } from "./card-decline";
@@ -59,8 +59,6 @@ export const namedLetterSubject = (playerName: string) => { const name = firstWo
 /** Issue #177: the player letter's one button, to the 30-day set-password link (account not active yet); issue #337 (design 03): "Sign in to your portal" when it is active. */
 export const OPEN_PORTAL_BUTTON = "Open your portal";
 export const SIGN_IN_BUTTON = "Sign in to your portal";
-/** Plan 0109: the line under the set-password button (issue #172: 30 days, then opens sign-in; J5: a new link from the sign-in page). Issue #337: the design wording. */
-export const LINK_EXPIRY_NOTE = SET_PASSWORD_EXPIRY_NOTE;
 /** The first word of a name, on one line, for a headline or a subject ("Ana Player" to "Ana"). */
 export const firstWord = (name: string) => bodyLine(name).split(" ")[0] ?? "";
 /** A first-name headline ("Ana, we need a new proof of payment."), or the words alone, capitalised, without a name. */
@@ -111,7 +109,8 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
   const program = packageLabel(input.package);
   const signIn = new URL("/login", input.baseUrl).href;
   const rows = emailRows(letterSummary(input));
-  const note = login ? [emailNote(LINK_EXPIRY_NOTE)] : [];
+  // Issue #595 (R3 5.1): designs 01 to 04 say how long the link works: until the place held date (the same day as the "Place held until" row), 23:59 the player's time.
+  const note = login ? [emailNote(setPasswordLinkLine({ heldUntil: playerDate(input.deadlineOn ?? input.offerExpiresOn) }))] : [];
   if (input.parent) {
     const player = firstWord(input.playerName) || "Your child";
     const blocks = [
@@ -126,7 +125,7 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
     const blocks = [
       emailParagraph(`${player} has been accepted onto the FUTXPERFORM ${program} Program, and you're listed as the person paying. A copy of the Acceptance Letter is attached.`),
       emailParagraph("The payment screen shows the amount, our bank details and the reference to use."),
-      emailButton(signIn, "Open the payment screen"), rows,
+      emailButton(signIn, "Open the payment screen"), emailNote(PAYER_RECOVERY_LINE), rows,
     ];
     return { to: input.to, subject: namedLetterSubject(input.playerName), ...renderEmail({ preheader: "You are listed as the payer.", logoUrl: emailLogoUrl(signIn), label: LETTER_LABEL, headline: "You're listed as the payer.", blocks }) };
   }
