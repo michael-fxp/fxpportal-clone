@@ -1170,13 +1170,24 @@ export function judgedMinor(rows: readonly (Pick<PaymentPart, "seq" | "rejected_
   const judge = judgedPartOf(plan);
   return rows.filter(row => row.seq === seq && !row.rejected_at && row.recorded_at).reduce((sum, row) => sum + judge(row), 0);
 }
-/** The recorded (booked) and judged totals of instalment `seq` from the database; `exclude` leaves one payment out (a part being voided), `cardOnly` counts card parts only. */
-export async function judgedOf(database: D1Database, plan: Pick<PlanRow, "submission_id" | "fx_rates_json" | "fx_currency" | "fx_rate">, seq: number, options: { cardOnly?: boolean; exclude?: string } = {}): Promise<{ recorded: number; judged: number }> {
+/** The recorded, not voided parts of instalment `seq` from the database, with what the judged decision reads; `exclude` leaves one payment out (a part being voided), `cardOnly` counts card parts only. */
+export async function partsOf(database: D1Database, submissionId: string, seq: number, options: { cardOnly?: boolean; exclude?: string } = {}) {
   const { results } = await database.prepare(`SELECT id, seq, amount_minor, currency, received_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL${options.cardOnly ? " AND method = 'card'" : ""}`)
-    .bind(plan.submission_id, seq).all<{ id: string; seq: number; amount_minor: number | null; currency: string | null; received_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
-  const rows = results.filter(row => row.id !== options.exclude);
+    .bind(submissionId, seq).all<{ id: string; seq: number; amount_minor: number | null; currency: string | null; received_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
+  return results.filter(row => row.id !== options.exclude);
+}
+/** The recorded (booked) and judged totals of instalment `seq` from the database (see `partsOf` for the options). */
+export async function judgedOf(database: D1Database, plan: Pick<PlanRow, "submission_id" | "fx_rates_json" | "fx_currency" | "fx_rate">, seq: number, options: { cardOnly?: boolean; exclude?: string } = {}): Promise<{ recorded: number; judged: number }> {
+  const rows = await partsOf(database, plan.submission_id, seq, options);
   return { recorded: recordedMinor(rows, seq), judged: judgedMinor(rows, seq, plan) };
 }
+/**
+ * Issue #594: whether instalment `seq` is covered, the one answer for "can the family still pay it": the judged total (see `judgedPartOf`) reaches the amount due less the `allowance`
+ * (the plan's `next_due_allowance_minor`, 0 for the first payment). The allowance is set only when the tolerance accepted the instalment (`paidInFullStatements`) and then covers both
+ * the booked and the judged shortfall, so money the market valued above the locked rate never covers an instalment the tolerance called short.
+ */
+export const instalmentCovered = (rows: readonly (Pick<PaymentPart, "seq" | "rejected_at" | "recorded_at"> & JudgedPart)[], seq: number, plan: Pick<PlanRow, "fx_rates_json" | "fx_currency" | "fx_rate">, due: number, allowance: number) =>
+  judgedMinor(rows, seq, plan) >= due - allowance;
 /**
  * The tolerance for the SQL checks that read the booked recorded total (`recordedSql(seq) + tolerance >= due`): the tolerance moved by what the judged total is above the booked one,
  * so those checks agree with the judged decision. Equals `tolerance` when every part is in euros.
@@ -1371,7 +1382,7 @@ export async function secondPayment(database: D1Database, plan: PlanRow): Promis
     .bind(plan.submission_id, seq).all<PaymentPart & JudgedPart>();
   // Item 8 for the second payment: a short recording does not cover it. The amount still due stays on the screen, the reminders and flags go on, and the payer can send another proof.
   // Issue #174: with a Custom schedule this is the instalment now payable; the next one opens once this one is recorded in full.
-  const amount = plan.next_due_minor ?? plan.split_second_minor!, recorded = recordedMinor(results, seq), covered = recorded >= amount - (plan.next_due_allowance_minor ?? 0);
+  const amount = plan.next_due_minor ?? plan.split_second_minor!, recorded = recordedMinor(results, seq), covered = instalmentCovered(results, seq, plan, amount, plan.next_due_allowance_minor ?? 0);
   const pending = results.find(row => !row.rejected_at && !row.recorded_at), lastRecorded = results.find(row => !row.rejected_at && row.recorded_at);
   return {
     amountMinor: amount, dueOn: secondDueOn(dueInput(plan)),
@@ -2082,7 +2093,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       const { results: rows } = await database.prepare(`SELECT id, seq, amount_minor, currency, received_minor, rejected_at, reject_reason, uploaded_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ? AND rejected_at IS NULL${cardOnly ? " AND (recorded_at IS NULL OR method = 'card')" : ""}`)
         .bind(id, seq).all<PaymentPart & JudgedPart & { id: string }>();
       const due = seq >= 2 ? plan.next_due_minor ?? plan.split_second_minor ?? 0 : dueOf(plan, seq), before = recordedMinor(rows, seq), pending = rows.find(row => !row.recorded_at);
-      if (!pending && before >= due - (seq >= 2 ? plan.next_due_allowance_minor ?? 0 : 0)) return json({ error: "This payment is already recorded in full." }, 409);
+      if (!pending && instalmentCovered(rows, seq, plan, due, seq >= 2 ? plan.next_due_allowance_minor ?? 0 : 0)) return json({ error: "This payment is already recorded in full." }, 409);
       // Issue #176 (decision Q4): the currency and the amount actually received go on the payment (`currency`, `received_minor`) for the invoice; `amount_minor` stays the euro value
       // that counts toward the price. Two ways to record it:
       // - Issue #180: `amount` is in `currency` (EUR when left out) and its euro value is worked out at the rate locked on the offer (rounded down; `paid_rate` keeps the rate,
@@ -2097,7 +2108,9 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       if (eurAmount <= 0) return json({ error: "Enter the amount received.", fields: { amount: "Enter the amount received." } }, 400);
       const quote = body.receivedAmount === undefined ? quoteMinor(Math.max(due - before, 0), currency, rates, fixed) : undefined, shortBy = quote === undefined ? 0 : Math.max(quote - receivedMinor, 0);
       const paidRate = rate ? invertRate(rate) : null;
-      const paymentId = pending?.id ?? crypto.randomUUID(), total = before + eurAmount, covered = total >= due, eventId = crypto.randomUUID();
+      const paymentId = pending?.id ?? crypto.randomUUID(), total = before + eurAmount, eventId = crypto.randomUUID();
+      // Issue #594: the tolerance decision counts money in another currency at the locked rate (`judgedPartOf`), what the family was told to send.
+      const judged = judgedMinor(rows, seq, plan) + judgedPartOf(plan)({ amount_minor: eurAmount, currency, received_minor: receivedMinor }), covered = judged >= due;
       const shopify = seq === 1 ? body.shopifyOrder || null : null;
       // Issue #363 (R2 §5.1): money in another currency that landed in Revolut is not converted by the portal: a convert task opens at once (the EUR value counted is the locked
       // rate's). Entering the EUR amount on it records no second payment (payment-tasks.ts).
@@ -2106,8 +2119,6 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       // Issue #344: the tolerance check (`toleranceCheck`). Issue #452 (R2 §5.1): while this instalment has Revolut money waiting for its EUR amount (this recording, or an open
       // Revolut convert task), the check waits: entering the EUR amount on the convert task runs it on the real figure (Funds received, or the instalment advance, waits too).
       const deferred = revolutConvert || await revolutConvertOpen(database, id, seq);
-      // Issue #594: the tolerance decision counts money in another currency at the locked rate (`judgedPartOf`), what the family was told to send.
-      const judged = judgedMinor(rows, seq, plan) + judgedPartOf(plan)({ amount_minor: eurAmount, currency, received_minor: receivedMinor });
       const check = deferred ? null : await toleranceCheck(database, plan, { seq, due, total, judged, method: body.method, currency, amountMinor: receivedMinor, paymentId, depositId, at, actor, cardOnly }, eventId);
       const accepted = check?.accepted ?? false, task = check?.task ?? null;
       // The claim: the state this page read (the waiting proof unrecorded, or no proof waiting) and the status. Review round 3, item 4: in both cases the recorded total must be
@@ -2118,7 +2129,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       const results = await database.batch([
         claimEvent(eventId, "payment_recorded", { paymentId, seq, method: body.method, amount: euro(eurAmount), receivedOn: body.receivedOn, ...(shopify ? { shopifyOrder: shopify } : {}),
           currency, received: moneyMinor(receivedMinor, currency), ...(quote !== undefined ? { quote: moneyMinor(quote, currency) } : {}), ...(paidRate ? { rate: paidRate } : {}),
-          ...(shortBy ? { shortOfQuote: moneyMinor(shortBy, currency) } : {}), totalRecorded: euro(total), ...(covered ? {} : { stillDue: euro(due - total) }),
+          ...(shortBy ? { shortOfQuote: moneyMinor(shortBy, currency) } : {}), totalRecorded: euro(total), ...(covered ? {} : { stillDue: euro(due - judged) }),
           ...(source !== "staff" ? { source } : {}), ...(depositId ? { depositId } : {}), ...(receivedIn ? { receivedIn } : {}) }, unchanged, [id, plan.status, ...(pending ? [paymentId] : [id]), id, before]),
         pending
           ? database.prepare(`UPDATE plan_payments SET method = ?, amount_minor = ?, currency = ?, received_minor = ?, paid_rate = ?, received_on = ?, shopify_order = ?, recorded_at = ?, recorded_by = ?, checked_at = COALESCE(checked_at, ?), checked_by = COALESCE(checked_by, ?),
@@ -2279,17 +2290,19 @@ export async function toleranceCheck(database: D1Database, plan: PlanRow, input:
     // check below and in the jobs treats it as paid. The overdue flag clears only on the balance after this write (round 3, item 4).
     ...(seq >= 2 ? [
       ...(accepted && variance !== 0 && variance <= tolerance ? [afterClaim(database, { submissionId: id, kind: "fx_variance", at, actor, detail: varianceDetail }, eventId)] : []),
-      ...paidInFullStatements(database, plan, seq, at, actor, eventId, { tolerance: grace }),
+      // Only an accepted instalment advances, writes the allowance or is fully paid: a short one (judged) stays open however many euros the market booked.
+      ...(accepted ? paidInFullStatements(database, plan, seq, at, actor, eventId, { tolerance: grace, judgedShort: Math.max(due - judged, 0) }) : []),
     ] : [firstFundsOnStatement(database, plan, { cardOnly: input.cardOnly, tolerance: grace, at }, eventId)]),
     // Issue #344: the payment tasks. A short payment's open task follows the latest recording; once the instalment is accepted it is done ("paid").
     ...(task ? [taskStatement(database, { kind: task, submissionId: id, seq, paymentId: input.paymentId, currency: input.currency, amountMinor: input.amountMinor, eurMinor: total, dueMinor: due, at, depositId: input.depositId }, eventId),
       database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'payment_task_opened',?,? WHERE ${claimed}`)
         .bind(crypto.randomUUID(), id, at, actor, JSON.stringify({ task, seq, due: euro(due), received: euro(judged), [task === "short_payment" ? "short" : "over"]: euro(Math.abs(variance)) }), eventId)] : []),
-    // Issue #594: a bank transfer short by no more than the tolerance is paid in full with the shortfall written off, on the payment that completed it, so it can be booked in Zoho. The
+    // Issue #594: a bank transfer accepted within the tolerance is paid in full with the booked shortfall written off, on the payment that completed it, so it can be booked in Zoho. The
     // instalment's earlier write-off is cleared first (a later part may have made up the difference).
     ...(input.method === "bank_transfer" && input.paymentId ? [
       database.prepare(`UPDATE plan_payments SET written_off_minor = NULL, written_off_currency = NULL WHERE submission_id = ? AND seq = ? AND written_off_minor IS NOT NULL AND ${claimed}`).bind(id, seq, eventId),
-      ...(accepted && variance < 0 ? [database.prepare(`UPDATE plan_payments SET written_off_minor = ?, written_off_currency = 'EUR' WHERE id = ? AND ${claimed}`).bind(-variance, input.paymentId, eventId)] : []),
+      // Zoho books euros: what is written off is the booked euro shortfall, whatever the locked-rate verdict.
+      ...(accepted && due > total ? [database.prepare(`UPDATE plan_payments SET written_off_minor = ?, written_off_currency = 'EUR' WHERE id = ? AND ${claimed}`).bind(due - total, input.paymentId, eventId)] : []),
     ] : []),
     ...(accepted ? [database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'paid', eur_minor = ?, done_by = ?, done_at = ? WHERE kind = 'short_payment' AND submission_id = ? AND seq = ? AND status = 'open' AND ${claimed}`)
       .bind(total, actor, at, id, seq, eventId)] : []),
@@ -2302,12 +2315,13 @@ export async function toleranceCheck(database: D1Database, plan: PlanRow, input:
  * short and, with `tolerance`, within it (`override`: any shortfall, the funds approver's decision). Then, on the balance after that, as for a payment recorded in full: the overdue
  * flag clears, the next instalment opens (its allowance back to 0) or, on the last one, the plan is fully paid.
  */
-export function paidInFullStatements(database: D1Database, plan: PlanRow, seq: number, at: string, actor: string, eventId: string, rule: { tolerance: number } | { override: true }): D1PreparedStatement[] {
+export function paidInFullStatements(database: D1Database, plan: PlanRow, seq: number, at: string, actor: string, eventId: string, rule: ({ tolerance: number } | { override: true }) & { judgedShort: number }): D1PreparedStatement[] {
   const id = plan.submission_id, claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
   const within = "tolerance" in rule ? ` AND ${recordedSql(seq)} + ${Math.trunc(rule.tolerance)} >= ${nextAmountSql("payment_plans")}` : "";
   return [
-    database.prepare(`UPDATE payment_plans SET next_due_allowance_minor = ${nextAmountSql("payment_plans")} - ${recordedSql(seq)}, updated_at = ? WHERE submission_id = ? AND next_seq = ?
-        AND ${recordedSql(seq)} < ${nextAmountSql("payment_plans")}${within} AND ${claimed}`).bind(id, at, id, seq, id, ...(within ? [id] : []), eventId),
+    // The allowance covers the booked shortfall and the judged one (`instalmentCovered` reads the judged total, the SQL below the booked one), so both agree it is paid.
+    database.prepare(`UPDATE payment_plans SET next_due_allowance_minor = MAX(${nextAmountSql("payment_plans")} - ${recordedSql(seq)}, ?), updated_at = ? WHERE submission_id = ? AND next_seq = ?
+        AND (${recordedSql(seq)} < ${nextAmountSql("payment_plans")} OR ? > 0)${within} AND ${claimed}`).bind(id, Math.trunc(rule.judgedShort), at, id, seq, id, Math.trunc(rule.judgedShort), ...(within ? [id] : []), eventId),
     database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'overdue_cleared',?,'{}' FROM payment_plans WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NULL
       AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, id, id, eventId),
     database.prepare(`UPDATE payment_plans SET overdue_cleared_at = ?, updated_at = ? WHERE submission_id = ? AND overdue_flag_at IS NOT NULL AND overdue_cleared_at IS NULL

@@ -108,12 +108,14 @@ export async function paymentRecordedMails(deps: FlowDeps, plan: PlanRow, input:
 export async function shortPaymentNotices(deps: FlowDeps, plan: PlanRow, input: { seq: number; dueMinor: number; eurMinor: number; currency: string | null }): Promise<number> {
   const id = plan.submission_id, event = `${id}:${input.seq}:${input.eurMinor}`;
   // Issue #594 (spec 4.3): the amounts and the balance are what the family sent at the locked rate (`judgedOf`); `eurMinor` is the booked total that keys and guards the send. Nothing goes out
-  // when that is within the tolerance (a task an older release left open), so a family is never chased for money it owes no more.
-  let received = input.eurMinor;
+  // (no flag, no email) when the booked total is no longer the one this task states (a stale task), or when the judged total is within the tolerance (a task an older release left open),
+  // so a family is never chased for money it owes no more.
+  let received: number;
   try {
-    received = (await judgedOf(deps.database, plan, input.seq)).judged;
-    if (toleranceAccepts(received, input.dueMinor, await readTolerance(deps.database))) return 0;
-  } catch { console.error(JSON.stringify({ event: "short_payment_judge_failed" })); }
+    const now = await judgedOf(deps.database, plan, input.seq);
+    if (now.recorded !== input.eurMinor || toleranceAccepts(now.judged, input.dueMinor, await readTolerance(deps.database))) return 0;
+    received = now.judged;
+  } catch { console.error(JSON.stringify({ event: "short_payment_judge_failed" })); return 0; }
   const balance = input.dueMinor - received;
   if (balance <= 0) return 0;
   try {

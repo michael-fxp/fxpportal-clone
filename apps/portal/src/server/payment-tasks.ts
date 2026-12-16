@@ -232,12 +232,12 @@ async function override(deps: FlowDeps, actor: string, plan: PlanRow, task: Task
   }
   if (plan.status !== "funds_received" || plan.next_seq !== seq) return json({ error: TASK_STALE }, 409);
   const at = iso((deps.now ?? Date.now)()), eventId = crypto.randomUUID(), due = plan.next_due_minor ?? plan.split_second_minor ?? 0;
-  const recorded = (await database.prepare(`SELECT ${recordedSql(seq)} AS n`).bind(id).first<{ n: number }>())?.n ?? 0;
+  const recorded = (await database.prepare(`SELECT ${recordedSql(seq)} AS n`).bind(id).first<{ n: number }>())?.n ?? 0, { judged } = await judgedOf(database, plan, seq);
   const results = await database.batch([
     claimEvent(database, { eventId, submissionId: id, at, kind: "payment_overridden", actor, detail: { taskId: task.id, seq, due: euro(due), received: euro(recorded), short: euro(Math.max(due - recorded, 0)), reason: reasonText } },
       `${openTask} AND EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND next_seq = ?) AND ${recordedSql(seq)} = ?`, [task.id, id, seq, id, recorded]),
     closeTask(database, { taskId: task.id, outcome: "overridden", reason: reasonText, eurMinor: recorded, actor, at }, eventId),
-    ...paidInFullStatements(database, plan, seq, at, actor, eventId, { override: true }),
+    ...paidInFullStatements(database, plan, seq, at, actor, eventId, { override: true, judgedShort: Math.max(due - judged, 0) }),
   ]);
   if (results[0].meta.changes !== 1) return json({ error: TASK_STALE }, 409);
   await later(deps, resolveShortPaymentFlags(database, id, seq, actor, at));

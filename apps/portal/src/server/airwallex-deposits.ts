@@ -2,7 +2,7 @@ import { addDays, euro, secondDueOn } from "@/lib/payment-plan";
 import type { PlanActionBody } from "@/lib/payment-plan";
 import { deadlinePassed } from "@/lib/letter-fields";
 import { signatureOf } from "@/lib/airwallex-signature";
-import { AUTO_CONVERT_SETTING, dueInput, dueOf, eurTolerance, hasSecondPayment, judgedOf, loadPlan, nameOf, offerToday, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
+import { AUTO_CONVERT_SETTING, dueInput, dueOf, eurTolerance, hasSecondPayment, instalmentCovered, judgedOf, loadPlan, nameOf, offerToday, partsOf, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { AirwallexConversion } from "./airwallex";
@@ -143,8 +143,6 @@ export function fxpReferences(text: string): { found: boolean; references: strin
 /** Money units with the currency code first, as the evidence line reads: "USD 2,720.00". */
 export const codeMoney = (minor: number, currency: string) => `${currency} ${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const recordedOf = async (database: D1Database, submissionId: string, seq: number) => (await database.prepare("SELECT COALESCE(SUM(amount_minor), 0) AS n FROM plan_payments WHERE submission_id = ? AND seq = ? AND rejected_at IS NULL AND recorded_at IS NOT NULL")
-  .bind(submissionId, seq).first<{ n: number }>())?.n ?? 0;
 /** The instalment's amount due (the first payment, or the later instalment now payable, without the allowance). */
 const dueFor = (plan: PlanRow, seq: number) => seq >= 2 ? plan.next_due_minor ?? plan.split_second_minor ?? 0 : dueOf(plan, 1);
 
@@ -160,8 +158,9 @@ export async function payableSeq(database: D1Database, plan: PlanRow, toleranceS
     return toleranceAccepts((await judgedOf(database, plan, 1)).judged, due, toleranceSetting) ? null : 1;
   }
   if (plan.status !== "funds_received" || !hasSecondPayment(plan)) return null;
-  const seq = plan.next_seq ?? 2, recorded = await recordedOf(database, plan.submission_id, seq);
-  return recorded >= dueFor(plan, seq) - (plan.next_due_allowance_minor ?? 0) ? null : seq;
+  // Issue #594: covered on the judged total, as everywhere else (`instalmentCovered`): a transfer the tolerance called short can always be topped up.
+  const seq = plan.next_seq ?? 2;
+  return instalmentCovered(await partsOf(database, plan.submission_id, seq), seq, plan, dueFor(plan, seq), plan.next_due_allowance_minor ?? 0) ? null : seq;
 }
 /**
  * Issue #506 (QA re-check): a Custom plan (or another split that needs approval) not approved yet, or approved but not activated, takes no first deposit: the money is
