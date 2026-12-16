@@ -13,7 +13,7 @@ import {
   publicCode, quoteMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PARENT_PICK_WHEN, PICK_WHEN,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, BankKey, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
-import { PARENT_PACK_LINE, SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
+import { SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
 import type { LetterInput, Recipient, VersionTotal } from "@/lib/payment-flow-mail";
 import { cardDeclineSentence } from "@/lib/card-decline";
 import type { Mailer } from "./approval-notice";
@@ -964,7 +964,7 @@ export async function setupParent(deps: FlowDeps, submissionId: string, actorId:
     // Issue #307: after Funds received the set-password email carries the Welcome Pack (once per registration, `kind = 'parent_invite'`). Without a readable pack it goes without
     // one, a `missing` row is written and the admins are told.
     let result: Awaited<ReturnType<typeof sendLoginLink>> = "failed";
-    const send = (attachments: { filename: string; content: string }[] = []) => sendLoginLink(inviteDeps, parent.account.id, "parent_setup", { skipCooldown: true, actorId, attachments, packNote: `${PARENT_PACK_LINE}.` });
+    const send = (attachments: { filename: string; content: string }[] = []) => sendLoginLink(inviteDeps, parent.account.id, "parent_setup", { skipCooldown: true, actorId, attachments });
     if (plan.funds_received_at) {
       const packed = await sendWithPack(deps, { submissionId, recipient: "parent", kind: "parent_invite", pack: await readCurrentPack(deps), waitOver: true }, async attachments => { result = await send(attachments); return result === "sent" ? "sent" : result === "failed" ? "failed" : "skipped"; });
       if (packed !== "wait" && packed.missing) await packMissingAlert(deps, submissionId, nameOf(plan));

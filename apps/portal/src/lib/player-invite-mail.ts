@@ -37,21 +37,20 @@ export const playerInviteSubject = (firstName: string, newFlow: boolean) => {
  *
  * Three senders share it. Without `subject`: the designed player emails, design 06 (approval: no `newFlow`), 07 (approval with `welcomePdfUrl`) and 08 (`newFlow`: the new-flow
  * setup or resend, with `intro` SETUP_INVITE_INTRO). With `subject` (the parent's set-password email, plan 0109, Gap 5; the partner invitation, issue #268): not in the design, the
- * Black Card look with today's words: the intro, the button, the pack note (issue #307), the link-life note (`expiry`, else by `hours`), who to contact (`contact`, SUPPORT_CONTACT)
+ * Black Card look with today's words: the intro, the button, the link-life note (`expiry`, else by `hours`), who to contact (`contact`, SUPPORT_CONTACT)
  * and the safety line.
  */
-export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; packNote?: string; preheader?: string; expiry?: string }): Mail {
+export function playerInviteMail(input: { to: string; firstName: string; link: string; welcomePdfUrl?: string; contact?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; preheader?: string; expiry?: string }): Mail {
   const name = bodyLine(input.firstName).split(" ")[0] || "";
   const button = input.newFlow ? SET_PASSWORD_BUTTON : PLAYER_INVITE_BUTTON;
   const logoUrl = emailLogoUrl(input.link);
-  const pack = input.packNote ? [emailParagraph(input.packNote)] : [];
   if (!input.subject) {
     const headline = name ? `${name}, your login is ready.` : "Your login is ready.";
     const intro = input.newFlow ? (input.intro ?? "Set your password to open your Player Portal and complete your payment.")
       : `Your FUTXPERFORM registration is approved. Activate your Player Portal and choose your password.${input.welcomePdfUrl ? " Your Welcome Guide is linked below so you know what happens next." : ""}`;
     const expiry = input.newFlow ? `${SET_PASSWORD_EXPIRY_NOTE} ${NEVER_PASSWORDS}`
       : `This link works once and expires in ${input.hours ?? INVITE_HOURS} hours. If it has expired, email ${EMAIL_SUPPORT_ADDRESS} for a new one. ${NEVER_PASSWORDS}`;
-    const blocks = [emailParagraph(intro), emailButton(input.link, button), ...(input.welcomePdfUrl ? [emailLink(input.welcomePdfUrl, WELCOME_GUIDE_LABEL)] : []), ...pack, emailNote(expiry)];
+    const blocks = [emailParagraph(intro), emailButton(input.link, button), ...(input.welcomePdfUrl ? [emailLink(input.welcomePdfUrl, WELCOME_GUIDE_LABEL)] : []), emailNote(expiry)];
     return { to: input.to, subject: playerInviteSubject(input.firstName, !!input.newFlow), ...renderEmail({ preheader: input.newFlow ? "Open your Player Portal." : "Activate your Player Portal.", logoUrl, label: "Your login", headline, blocks }) };
   }
   const contact = bodyLine(input.contact ?? "");
@@ -61,6 +60,23 @@ export function playerInviteMail(input: { to: string; firstName: string; link: s
   const never = "We never email passwords. If you did not expect this message, you can ignore it.";
   return { to: input.to, subject: input.subject, ...renderEmail({
     preheader: input.preheader ?? "Set your password to open your Player Portal.", logoUrl, headline: name ? `${name}, your FUTXPERFORM login is ready.` : "Your FUTXPERFORM login is ready.",
-    blocks: [emailParagraph(`Hi ${name || "there"},`), emailParagraph(intro), emailButton(input.link, input.newFlow ? SET_PASSWORD_BUTTON : "Activate portal"), ...(input.welcomePdfUrl ? [emailLink(input.welcomePdfUrl, "Welcome guide (PDF)")] : []), ...pack, emailNote(expiry), emailNote(help), emailNote(never)],
+    blocks: [emailParagraph(`Hi ${name || "there"},`), emailParagraph(intro), emailButton(input.link, input.newFlow ? SET_PASSWORD_BUTTON : "Activate portal"), ...(input.welcomePdfUrl ? [emailLink(input.welcomePdfUrl, "Welcome guide (PDF)")] : []), emailNote(expiry), emailNote(help), emailNote(never)],
+  }) };
+}
+
+/** Issue #589 (R3 6.1): the small print of the parent's set-password email. */
+export const PARENT_INVITE_NOTE = `This link works for ${NEW_FLOW_INVITE_DAYS} days. Once your password is set, it takes you to sign in. If the link has expired, choose Send me a new link on the sign in page. ${NEVER_PASSWORDS} If you weren't expecting this email, you can ignore it.`;
+/**
+ * Issue #589 (R3 6.1, x-parent-set-password): the parent's own set-password email. It names the parent and the player by first name, carries no contact address and no "Hi" line,
+ * and says the player's Welcome Pack is attached only when the caller attaches it (`packAttached`).
+ */
+export function parentInviteMail(input: { to: string; parentName: string; playerName: string; link: string; packAttached?: boolean }): Mail {
+  const first = (name: string) => bodyLine(name).split(" ")[0] ?? "";
+  const parent = first(input.parentName), player = first(input.playerName), possessive = player ? `${player}'s` : "the player's";
+  const body = `Set your password to follow ${possessive} program: payments, progress and each step.${input.packAttached ? ` ${possessive.charAt(0).toUpperCase()}${possessive.slice(1)} Welcome Pack is attached.` : ""}`;
+  return { to: input.to, subject: PARENT_INVITE_SUBJECT, ...renderEmail({
+    preheader: "Set your password to open your parent login.", logoUrl: emailLogoUrl(input.link), label: "Parent login",
+    headline: parent ? `${parent}, your parent login is ready.` : "Your parent login is ready.",
+    blocks: [emailParagraph(body), emailButton(input.link, SET_PASSWORD_BUTTON), emailNote(PARENT_INVITE_NOTE)],
   }) };
 }

@@ -5,8 +5,9 @@ import { paymentSection } from "../src/lib/letter-header";
 import { planMinors } from "../src/lib/letter-fields";
 import { letterMail, updatedLetterMail, updatedPaymentText } from "../src/lib/payment-flow-mail";
 import { planTotalMinor } from "../src/lib/payment-plan";
+import { parentInviteMail } from "../src/lib/player-invite-mail";
 
-/* R3.1 P1 (issue #588): the letter emails' Total row and the PDF's total. */
+/* R3.1 P1 (issues #588 to #591): letter totals, the parent set-password copy, the upgrade offer copy, and no placeholder address or "closer" in a player, parent or payer email. */
 
 const BASE = "http://localhost:3000";
 const letter = { playerName: "Ana Silva", package: "two_window", windows: "Summer 2027 and January 2028", offerExpiresOn: "2026-11-30", deadlineOn: "2026-11-30", reference: "FXP-TRGYT4", btPriceMinor: 250000, standardPriceMinor: 263000, savingMinor: 13000, firstFundsOn: null, splitDueDate: "2026-12-28", baseUrl: BASE, to: "ana@example.test", copy: false };
@@ -42,4 +43,14 @@ test("4.1: a Two Window split of €1,600.00 and €1,000.00 reads €2,600.00 i
   assert.equal(planTotalMinor({ paymentOption: "split", btPriceMinor: 250000, splitFirstMinor: 160000, splitSecondMinor: 100000, schedule: null }), 260000);
   const mail = updatedLetterMail({ to: "a@example.test", playerName: "Ana Silva", copy: false, program: "Two Window", payment: updatedPaymentText({ paymentOption: "split", btPriceMinor: 250000, splitFirstMinor: 160000, splitSecondMinor: 100000, schedule: null }), investment: "€2,600.00", heldUntilOn: "2026-11-30", baseUrl: BASE });
   assert.equal(row(mail.text, "Investment"), "€2,600.00");
+});
+
+test("6.1: the parent set-password email uses the PARENT LOGIN copy, with no contact address, no Hi line and no 'your child'", () => {
+  const mail = parentInviteMail({ to: "pat@example.test", parentName: "Pat Parent", playerName: "Ana Silva", link: `${BASE}/accept-invite?token=t`, packAttached: true });
+  for (const part of ["Parent login", "Pat, your parent login is ready.", "Set your password to follow Ana's program: payments, progress and each step. Ana's Welcome Pack is attached.", "Set your password",
+    "This link works for 30 days. Once your password is set, it takes you to sign in. If the link has expired, choose Send me a new link on the sign in page. We never send passwords by email. If you weren't expecting this email, you can ignore it."]) {
+    assert.ok(mail.text.includes(part) || mail.text.toLowerCase().includes(part.toLowerCase()), part);
+  }
+  assert.doesNotMatch(mail.text + mail.html, /help@futxperform|Questions\? Contact|Hi Pat|your child/i);
+  assert.doesNotMatch(parentInviteMail({ to: "p@example.test", parentName: "Pat", playerName: "Ana", link: BASE }).text, /Welcome Pack is attached/, "no pack line without the pack");
 });

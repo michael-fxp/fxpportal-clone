@@ -190,8 +190,6 @@ export function updatedLetterMail(input: { to: string; playerName: string; copy:
 
 /** The invitation lead for a new-flow player: the account exists before any payment, so it must not say "approved". */
 export const SETUP_INVITE_INTRO = "Set your password to open your Player Portal and complete your payment.";
-/** Plan 0109, Gap 5: the lead of a parent's set-password email (their own login, never the player's). */
-export const PARENT_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your own parent login and follow your child's first step.";
 
 /** Issue #337 (design 16): "Ana, you're in"; without a name, "You're in". */
 export const YOURE_IN_SUBJECT = "You're in";
