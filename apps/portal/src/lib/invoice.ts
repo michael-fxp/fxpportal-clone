@@ -64,7 +64,7 @@ export const STAFF_NO_INVOICE_ON = "No invoice yet. One is made for each confirm
  * their child as the player does, named as the guardian on what they do; group chats, the player's password and account deletion stay with the player.
  */
 export const parentInviteLine = (invoicing: boolean) =>
-  `The parent gets their own login and uses the portal for their child, as the player does: payments, profile, CV, footage, opportunities, check-ins and messages, with the Acceptance Letter${invoicing ? " and invoices" : ""}. What they do is logged as the guardian's. Group chats, the player's password and account deletion stay with the player.`;
+  `The parent gets their own login and uses the portal for their child, as the player does: payments, profile, CV, footage, opportunities, check-ins and messages, with the Acceptance Letter${invoicing ? " and invoices" : ""}. What they do is logged under their own name as Guardian. Group chats, the player password and account deletion stay with the player.`;
 export const STAFF_NO_INVOICE_OFF = "Invoicing is off. No invoice is made for a receipt; the player's invoice details are still collected.";
 /** The gate's marker: the layout shows the screen in place of any page (there is no page at this address). */
 export const INVOICE_DETAILS_GATE = "/player/invoice-details";
