@@ -8,7 +8,7 @@ import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, act
 import type { FlowDeps, PlanRow, WhatsappGiveUp } from "./payment-flow";
 import { sendFlagNotice } from "./flag-notice";
 import { processInvoices } from "./invoices";
-import { offerEndedMails, offerEndsSoonCopies } from "./event-mails";
+import { offerEndedMails, offerEndsSoonCopies, shortPaymentNotices } from "./event-mails";
 import { launchedAt } from "./mail-once";
 import { CONTACT_LINK_RESET_KINDS, CONTACT_LINK_RETRY_MS, countedFailureSql } from "@/lib/contact-link";
 import { onboardStateOf } from "./onboard-by";
@@ -40,7 +40,7 @@ import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardR
  *   Issue #307: a try that only waited for an unreadable Welcome Pack is not counted, for up to 60 minutes after Funds received; then the emails go without it.
  * - Issue #185: a player's reopen request at least 25 minutes old reopens the offer (`reopenOnRequest`); with this job every 15 minutes the real wait is 25 to 40 minutes.
  */
-export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondExpiryFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number; reminderCopies: number; offerEnded: number };
+export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondExpiryFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number; reminderCopies: number; offerEnded: number; shortBalances: number };
 export const ACTIVATION_MAX_ATTEMPTS = 5;
 export const WELCOME_MAX_ATTEMPTS = 5;
 /**
@@ -286,7 +286,7 @@ async function welcomeFailed(deps: FlowDeps, submissionId: string, at: string, a
 /** Every job once. Each job is independent: one failing does not stop the others. */
 export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), today = todayIn(deps.zone, nowMs);
-  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0 };
+  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0, shortBalances: 0 };
   // Round 8: loaded fresh for each row, after the row and its state were read (a plan cached by an earlier job could be older than the state its claim checks).
   const planOf = (id: string) => loadPlan(database, id);
   const job = async (name: string, work: () => Promise<void>) => { try { await work(); } catch { log(`payment_job_${name}_failed`); } };
@@ -565,6 +565,21 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
 
   // Issue #176: the Confirmed Payment Invoices: new receipts, rows whose details or VAT tick came in, failed tries and abandoned claims. Without Zoho credentials they wait.
   await job("invoices", async () => { counts.invoices += await processInvoices(deps); });
+
+  // Issue #594 (spec 4.3): email 28 and the admin flag go out the moment a payment is recorded short over the tolerance. A short payment task an older release left open (it was
+  // asked for with Request balance, now gone) never had them: every run sends them for any open short payment task, once per instalment and recorded total (the same keys, so
+  // a task that already has its email and flag sends and raises nothing again).
+  await job("shortBalances", async () => {
+    const { results } = await database.prepare(`SELECT id, submission_id, seq, eur_minor, due_minor, currency FROM payment_tasks t WHERE kind = 'short_payment' AND status = 'open' AND submission_id IS NOT NULL AND eur_minor IS NOT NULL AND due_minor IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM scheduled_sends WHERE key LIKE 'mail:28:' || t.submission_id || ':' || COALESCE(t.seq, 1) || ':' || t.eur_minor || ':%') ORDER BY created_at`)
+      .all<{ id: string; submission_id: string; seq: number | null; eur_minor: number; due_minor: number; currency: string | null }>();
+    for (const row of results) {
+      try {
+        const plan = await planOf(row.submission_id);
+        if (plan) counts.shortBalances += await shortPaymentNotices(deps, plan, { seq: row.seq ?? 1, dueMinor: row.due_minor, eurMinor: row.eur_minor, currency: row.currency });
+      } catch { log("payment_job_short_balances_failed"); }
+    }
+  });
 
   console.log(JSON.stringify({ event: "payment_jobs_done", ...counts }));
   return counts;

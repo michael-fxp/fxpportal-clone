@@ -2,7 +2,7 @@ import { addDays, euro, secondDueOn } from "@/lib/payment-plan";
 import type { PlanActionBody } from "@/lib/payment-plan";
 import { deadlinePassed } from "@/lib/letter-fields";
 import { signatureOf } from "@/lib/airwallex-signature";
-import { AUTO_CONVERT_SETTING, dueInput, dueOf, eurTolerance, hasSecondPayment, loadPlan, nameOf, offerToday, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
+import { AUTO_CONVERT_SETTING, dueInput, dueOf, eurTolerance, hasSecondPayment, judgedOf, loadPlan, nameOf, offerToday, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { AirwallexConversion } from "./airwallex";
@@ -156,7 +156,8 @@ export async function payableSeq(database: D1Database, plan: PlanRow, toleranceS
   if (FIRST_PAYMENT.includes(plan.status)) {
     if (awaitsApproval(plan)) return null;
     const due = dueOf(plan, 1);
-    return toleranceAccepts(await recordedOf(database, plan.submission_id, 1), due, toleranceSetting) ? null : 1;
+    // Issue #594: money in another currency counts at the locked rate (what the family was told to send).
+    return toleranceAccepts((await judgedOf(database, plan, 1)).judged, due, toleranceSetting) ? null : 1;
   }
   if (plan.status !== "funds_received" || !hasSecondPayment(plan)) return null;
   const seq = plan.next_seq ?? 2, recorded = await recordedOf(database, plan.submission_id, seq);
@@ -384,7 +385,8 @@ export async function record(deps: FlowDeps, row: DepositRow, plan: PlanRow, seq
   if (!paymentId) return "waiting";
   // The tolerance check on the instalment's recorded total (as record_payment did), then Funds received for an accepted first payment.
   // A later instalment may have advanced already (the next one is payable now), so its amount due is the one read before (or the task's).
-  const after = await loadPlan(database, plan.submission_id) ?? plan, due = input.dueMinor ?? dueFor(seq >= 2 ? plan : after, seq), total = await recordedOf(database, plan.submission_id, seq);
+  const after = await loadPlan(database, plan.submission_id) ?? plan, due = input.dueMinor ?? dueFor(seq >= 2 ? plan : after, seq), { judged: total } = await judgedOf(database, plan, seq);
+  // Issue #594 (spec 4.3): the verdict is on what the family sent at the locked rate, not on the market conversion Airwallex gave (the payment books the actual euros).
   const rule = await readTolerance(database), tolerance = eurTolerance(due, rule), accepted = toleranceAccepts(total, due, rule), variance = total - due;
   let fundsError: string | null = null;
   if (auto && seq === 1 && accepted && after.status === "proof_uploaded" && !after.funds_received_at) {

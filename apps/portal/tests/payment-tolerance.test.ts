@@ -9,6 +9,7 @@ import { LAST_APPROVER, isFundsApprover, loadPlan, paymentScreen, paymentSetting
 import type { FlowDeps } from "../src/server/payment-flow";
 import { listPaymentTasks, openTaskCount, paymentTaskAction } from "../src/server/payment-tasks";
 import { shortPaymentNotices } from "../src/server/event-mails";
+import { runPaymentJobs } from "../src/server/payment-flow-jobs";
 import { adjustAmountDue } from "../src/server/plan-change";
 import { bootstrapFundsApproverSql, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
@@ -560,5 +561,158 @@ test("split second payment and custom plan instalments use the payment's own amo
     assert.equal((await record(w, "funds_received_split", 74000, 3)).body.task, "short_payment");
     assert.equal(smallBalance(w).length > 0 && smallBalance(w).every(mail => /€10\.00/.test(mail.text) && !/confirm your place|confirm the place/.test(mail.text)), true, "a later instalment: the place is confirmed already");
     assert.deepEqual(await flags(w), [["short_payment_over_tolerance", { due_minor: 75000, received_minor: 74000, balance_minor: 1000 }]]);
+  } finally { await w.proxy.dispose(); }
+});
+
+/* ---------- Issue #594 (spec 4.3): the amount due is the amount in the currency on the payment screen ---------- */
+
+/** Locks GBP at 0.85 per EUR on the seeded plan: EUR 2,500.00 is quoted as GBP 2,125.00. */
+const lockGbp = (w: World, state: SeedState) => w.database.prepare("UPDATE payment_plans SET fx_rates_json = ?, settlement_currency = 'GBP' WHERE submission_id = ?")
+  .bind(JSON.stringify({ rates: { GBP: "1.1764705882" }, perEur: { GBP: "0.85" }, takenAt: "2026-11-17T10:00:00Z", source: "settings" }), sub(state)).run();
+/** A payment as Airwallex or staff book it: `eur` is the euros that actually arrived, `gbp` what the family sent. */
+const recordGbp = (w: World, state: SeedState, eur: string, gbp: string, seq = 1) =>
+  w.act(state, { action: "record_payment", seq, method: "bank_transfer", amount: eur, currency: "GBP", receivedAmount: gbp, receivedOn: "2026-11-18" });
+const flagRows = (w: World) => w.database.prepare("SELECT once_key, resolved_at, resolved_by FROM admin_flags WHERE kind = 'short_payment_over_tolerance' ORDER BY created_at, rowid").all<{ once_key: string; resolved_at: string | null; resolved_by: string | null }>().then(result => result.results);
+
+test("issue #594: a family that sends GBP 2,125.00 (the quote of EUR 2,500.00) is paid in full when the market conversion came to EUR 2,475.00: no email 28, no flag, no task, Funds received works", async () => {
+  const w = await world(["proof_uploaded"]);
+  try {
+    await lockGbp(w, "proof_uploaded");
+    const recorded = await recordGbp(w, "proof_uploaded", "2475.00", "2125.00");
+    assert.equal(recorded.status, 200, JSON.stringify(recorded.body));
+    assert.equal(recorded.body.accepted, true); assert.equal(recorded.body.task, undefined);
+    assert.equal(smallBalance(w).length, 0, "no email 28"); assert.deepEqual(await flags(w), [], "no flag"); assert.deepEqual(await w.tasks("proof_uploaded"), [], "no task");
+    assert.deepEqual((await writtenOff(w, "proof_uploaded")).map(row => row.written_off_minor), [null], "nothing is written off: they paid what was shown");
+    const review = (await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!;
+    assert.equal(review.canFundsReceived, true); assert.equal(review.amountStillDue, null);
+    assert.equal((await w.act("proof_uploaded", { action: "funds_received" })).status, 200);
+    assert.equal(await w.status("proof_uploaded"), "funds_received");
+    assert.equal((await w.database.prepare("SELECT amount_minor FROM plan_payments WHERE submission_id = ?").bind(sub("proof_uploaded")).first<{ amount_minor: number }>())?.amount_minor, 247500, "the payment still books the euros that arrived");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("issue #594: GBP short of the quote by more than the tolerance (EUR 15.00) sends email 28 and raises the flag with the balance at the locked rate; a little less short is paid with the shortfall written off", async () => {
+  const short = await world(["proof_uploaded"]);
+  try {
+    await lockGbp(short, "proof_uploaded");
+    assert.equal((await recordGbp(short, "proof_uploaded", "2450.00", "2100.00")).body.task, "short_payment");
+    // GBP 2,100.00 is EUR 2,470.58 at the locked rate: EUR 29.42 short (not the EUR 50.00 the market conversion lost).
+    assert.equal(smallBalance(short).length, 2, "the player and the payer");
+    for (const mail of smallBalance(short)) assert.match(mail.text, /€29\.42/);
+    assert.deepEqual(await flags(short), [["short_payment_over_tolerance", { due_minor: 250000, received_minor: 247058, balance_minor: 2942 }]]);
+    assert.equal((await short.act("proof_uploaded", { action: "funds_received" })).status, 409);
+  } finally { await short.proxy.dispose(); }
+  const near = await world(["proof_uploaded"]);
+  try {
+    await lockGbp(near, "proof_uploaded");
+    // GBP 2,113.00 is EUR 2,485.88 at the locked rate: EUR 14.12 short, within the EUR 15.00 tolerance.
+    assert.equal((await recordGbp(near, "proof_uploaded", "2400.00", "2113.00")).body.accepted, true);
+    assert.deepEqual((await writtenOff(near, "proof_uploaded")).map(row => [row.written_off_minor, row.written_off_currency]), [[1412, "EUR"]]);
+    assert.equal(smallBalance(near).length, 0); assert.deepEqual(await flags(near), []);
+    assert.equal((await near.act("proof_uploaded", { action: "funds_received" })).status, 200);
+  } finally { await near.proxy.dispose(); }
+});
+
+test("issue #594: a payment in euros and a part in GBP are judged together (the GBP part at the locked rate)", async () => {
+  const w = await world(["proof_uploaded"]);
+  try {
+    await lockGbp(w, "proof_uploaded");
+    assert.equal((await record(w, "proof_uploaded", 100000)).body.task, "short_payment", "EUR 1,000.00 of 2,500.00 so far");
+    w.sent.length = 0;
+    // The rest, EUR 1,500.00, is GBP 1,275.00; Airwallex converted it to EUR 1,470.00. 1,000.00 + 1,500.00 = paid.
+    const rest = await recordGbp(w, "proof_uploaded", "1470.00", "1275.00");
+    assert.equal(rest.body.accepted, true, JSON.stringify(rest.body));
+    assert.equal(smallBalance(w).length, 0, "no second email 28"); assert.equal((await w.tasks("proof_uploaded"))[0]?.outcome, "paid");
+    assert.deepEqual((await flagRows(w)).map(row => !!row.resolved_at), [true], "the flag of the first shortfall ended");
+  } finally { await w.proxy.dispose(); }
+  const mixed = await world(["proof_uploaded"]);
+  try {
+    await lockGbp(mixed, "proof_uploaded");
+    await record(mixed, "proof_uploaded", 100000);
+    // GBP 1,260.00 is EUR 1,482.35: 17.65 short in total, more than the tolerance.
+    assert.equal((await recordGbp(mixed, "proof_uploaded", "1470.00", "1260.00")).body.task, "short_payment");
+    assert.deepEqual((await flags(mixed)).map(([, details]) => details.balance_minor), [150000, 1765], "the second balance is EUR 17.65: the GBP part counted at the locked rate");
+  } finally { await mixed.proxy.dispose(); }
+});
+
+test("issue #594: a later instalment paid in GBP at the quote is paid in full though the market conversion fell short (the allowance covers the euros that did not arrive)", async () => {
+  const w = await world(["funds_received_split"]);
+  try {
+    await lockGbp(w, "funds_received_split");
+    const second = Number((await w.plan("funds_received_split"))!.next_due_minor ?? (await w.plan("funds_received_split"))!.split_second_minor);
+    // The instalment quoted in GBP at 0.85 (rounded up to 5 units), converted to 2% fewer euros.
+    const quote = Math.ceil(second * 0.85 / 100 / 5) * 5, euroValue = Math.floor(quote * 100 / 0.85);
+    const recorded = await recordGbp(w, "funds_received_split", euros(Math.round(second * 0.98)), quote.toFixed(2), 2);
+    assert.equal(recorded.status, 200, JSON.stringify(recorded.body));
+    assert.equal(recorded.body.accepted, true); assert.ok(euroValue >= second - 1500);
+    assert.equal(smallBalance(w).length, 0); assert.deepEqual(await flags(w), []);
+    assert.ok(w.sent.some(mail => /fully paid/i.test(mail.subject)), "email 30: the plan is fully paid");
+  } finally { await w.proxy.dispose(); }
+});
+
+/* ---------- Issue #594: the flag ends with the shortfall; Void clears the write-off; the job sends what an older release left ---------- */
+
+test("issue #594: the short payment flag is resolved when a top-up brings the instalment within the tolerance, when funds are received and on the approver's override", async () => {
+  const topUp = await world(["proof_uploaded"]);
+  try {
+    const due = await topUp.due("proof_uploaded");
+    await record(topUp, "proof_uploaded", due - 3000);
+    assert.deepEqual((await flagRows(topUp)).map(row => row.resolved_at), [null], "open while short");
+    await record(topUp, "proof_uploaded", 2000);
+    const [flag] = await flagRows(topUp);
+    assert.ok(flag?.resolved_at); assert.equal(flag?.resolved_by, "lore");
+  } finally { await topUp.proxy.dispose(); }
+  const override = await world(["proof_uploaded"]);
+  try {
+    const due = await override.due("proof_uploaded");
+    await record(override, "proof_uploaded", due - 5000);
+    const [task] = await override.tasks("proof_uploaded");
+    assert.equal((await override.task(task!.id, { action: "override", reason: "Bank fee" }, "jaden")).status, 200);
+    const [flag] = await flagRows(override);
+    assert.ok(flag?.resolved_at); assert.equal(flag?.resolved_by, "jaden");
+  } finally { await override.proxy.dispose(); }
+  const later = await world(["funds_received_split"]);
+  try {
+    const schedule = [{ amountMinor: 100000, dueOn: "2026-11-20" }, { amountMinor: 75000, dueOn: "2026-12-20" }, { amountMinor: 75000, dueOn: "2027-01-20" }];
+    await later.database.prepare("UPDATE payment_plans SET split_custom = 1, schedule_json = ?, next_seq = 3, next_due_minor = 75000, bt_price_minor = 250000 WHERE submission_id = ?").bind(JSON.stringify(schedule), sub("funds_received_split")).run();
+    await record(later, "funds_received_split", 70000, 3);
+    assert.deepEqual((await flagRows(later)).map(row => row.resolved_at), [null]);
+    const [task] = await later.tasks("funds_received_split");
+    assert.equal((await later.task(task!.id, { action: "override", reason: "Bank fee" }, "jaden")).status, 200);
+    assert.ok((await flagRows(later))[0]?.resolved_at, "the approver's override on a later instalment");
+  } finally { await later.proxy.dispose(); }
+});
+
+test("issue #594: Void recorded part clears the write-off on the instalment's other parts (the next recording decides again)", async () => {
+  const w = await world(["proof_uploaded"]);
+  try {
+    await record(w, "proof_uploaded", 248000);
+    await record(w, "proof_uploaded", 600);
+    assert.deepEqual((await writtenOff(w, "proof_uploaded")).map(row => row.written_off_minor), [null, 1400]);
+    const first = await w.database.prepare("SELECT id FROM plan_payments WHERE submission_id = ? AND amount_minor = 248000").bind(sub("proof_uploaded")).first<{ id: string }>();
+    assert.equal((await w.act("proof_uploaded", { action: "void_payment", paymentId: first!.id, reason: "Wrong amount" })).status, 200);
+    assert.deepEqual((await writtenOff(w, "proof_uploaded")).map(row => row.written_off_minor), [null, null], "the €14.00 write-off is gone with the part it completed (the voided part and the top-up)");
+    const review = (await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!;
+    assert.equal(review.payments.some(payment => payment.writtenOff), false);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("issue #594: the payment jobs send email 28 and raise the flag for an open short payment task an older release left without them, once", async () => {
+  const w = await world(["proof_uploaded"]);
+  try {
+    const due = await w.due("proof_uploaded");
+    await record(w, "proof_uploaded", due - 2000);
+    // As an older release left it: the task is open, no email 28 was sent and no flag raised.
+    await w.database.prepare("DELETE FROM scheduled_sends WHERE key LIKE 'mail:28:%'").run();
+    await w.database.prepare("DELETE FROM admin_flags").run();
+    w.sent.length = 0;
+    const first = await quietly(() => runPaymentJobs(w.flow));
+    assert.equal(first.shortBalances, 2, "the player and the payer");
+    assert.equal(smallBalance(w).length, 2); assert.deepEqual(await flags(w), [["short_payment_over_tolerance", { due_minor: due, received_minor: due - 2000, balance_minor: 2000 }]]);
+    const again = await quietly(() => runPaymentJobs(w.flow));
+    assert.equal(again.shortBalances, 0); assert.equal(smallBalance(w).length, 2, "sent once"); assert.equal((await flags(w)).length, 1);
+    // A task whose payment is within the tolerance now (a top-up before the job ran) sends nothing.
+    await record(w, "proof_uploaded", 1500);
+    assert.equal((await quietly(() => runPaymentJobs(w.flow))).shortBalances, 0);
   } finally { await w.proxy.dispose(); }
 });

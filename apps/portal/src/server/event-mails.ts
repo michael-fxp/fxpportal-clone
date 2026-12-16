@@ -5,7 +5,7 @@ import { fullyPaidMail, offerEndedMail, offerReopenedMail, payerReminderMail, sm
 import { raiseAdminFlag } from "./admin-flags";
 import { normalAddress, recipients, sendOnce } from "./mail-once";
 import type { MailGuard, MailTarget } from "./mail-once";
-import { dueOf, nameOf, nextDueSql, payerIsSeparate, reopenState, scheduleOf, sendLogged } from "./payment-flow";
+import { dueOf, judgedOf, nameOf, nextDueSql, payerIsSeparate, readTolerance, reopenState, scheduleOf, sendLogged, toleranceAccepts } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 
 /**
@@ -106,17 +106,25 @@ export async function paymentRecordedMails(deps: FlowDeps, plan: PlanRow, input:
  * instalment's recorded total is still the one the email states (a further recording or a void before the send stops it). Answers how many emails were claimed. Never throws.
  */
 export async function shortPaymentNotices(deps: FlowDeps, plan: PlanRow, input: { seq: number; dueMinor: number; eurMinor: number; currency: string | null }): Promise<number> {
-  const id = plan.submission_id, balance = input.dueMinor - input.eurMinor, event = `${id}:${input.seq}:${input.eurMinor}`;
+  const id = plan.submission_id, event = `${id}:${input.seq}:${input.eurMinor}`;
+  // Issue #594 (spec 4.3): the amounts and the balance are what the family sent at the locked rate (`judgedOf`); `eurMinor` is the booked total that keys and guards the send. Nothing goes out
+  // when that is within the tolerance (a task an older release left open), so a family is never chased for money it owes no more.
+  let received = input.eurMinor;
+  try {
+    received = (await judgedOf(deps.database, plan, input.seq)).judged;
+    if (toleranceAccepts(received, input.dueMinor, await readTolerance(deps.database))) return 0;
+  } catch { console.error(JSON.stringify({ event: "short_payment_judge_failed" })); }
+  const balance = input.dueMinor - received;
   if (balance <= 0) return 0;
   try {
     await raiseAdminFlag(deps, { kind: "short_payment_over_tolerance", accountId: plan.player_account_id, submissionId: id, onceKey: `short_payment:${event}`,
-      details: { due_minor: input.dueMinor, received_minor: input.eurMinor, balance_minor: balance } });
+      details: { due_minor: input.dueMinor, received_minor: received, balance_minor: balance } });
   } catch { console.error(JSON.stringify({ event: "short_payment_flag_failed" })); }
   try {
     const at = new Date((deps.now ?? Date.now)()).toISOString(), name = nameOf(plan);
     return await sendOnce(deps.database, { email: "28", event, at, targets: recipients([{ audience: "player", to: plan.player_email }, { audience: "payer", to: plan.payer_email }]),
       guard: { sql: `${recordedSql(input.seq)} = ?`, binds: [id, input.eurMinor] },
-      deliver: target => sendLogged(deps, id, target.audience, smallBalanceMail({ to: target.to, playerName: name, payer: target.audience !== "player", due: euro(input.dueMinor), received: euro(input.eurMinor), balance: euro(balance),
+      deliver: target => sendLogged(deps, id, target.audience, smallBalanceMail({ to: target.to, playerName: name, payer: target.audience !== "player", due: euro(input.dueMinor), received: euro(received), balance: euro(balance),
         reference: plan.reference, converted: !!input.currency && input.currency !== "EUR", later: input.seq >= 2, baseUrl: deps.baseUrl }), "small_balance") });
   } catch { console.error(JSON.stringify({ event: "short_payment_mail_failed" })); return 0; }
 }

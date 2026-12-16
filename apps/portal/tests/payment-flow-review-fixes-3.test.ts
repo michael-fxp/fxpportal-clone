@@ -149,7 +149,7 @@ test("round 3 item 4: a void that lands while a payment is being recorded makes 
     // A second proof waits (the €750 recording records it); the recording reads €500 recorded; the €500 is voided before its batch runs.
     await database.prepare("INSERT INTO plan_payments(id, submission_id, seq, file_key, file_type, file_size, uploaded_at, created_at) VALUES ('second-proof', ?, 2, 'k', 'application/pdf', 1, '2026-11-18T01:00:00Z', '2026-11-18T01:00:00Z')").bind(id).run();
     let raced = false;
-    const racing: FlowDeps = { ...flow, database: hooked(database, (sql, real) => !sql.startsWith("SELECT id, seq, amount_minor, rejected_at, reject_reason, uploaded_at, recorded_at FROM plan_payments") ? real
+    const racing: FlowDeps = { ...flow, database: hooked(database, (sql, real) => !sql.startsWith("SELECT id, seq, amount_minor, currency, received_minor, rejected_at, reject_reason, uploaded_at, recorded_at FROM plan_payments") ? real
       : { bind: (...values: unknown[]) => ({ all: async () => {
         const rows = await real.bind(...values).all();
         if (!raced) { raced = true; assert.equal((await act("overdue", { action: "void_payment", paymentId: part, reason: "Wrong player" })).status, 200); }

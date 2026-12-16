@@ -2,8 +2,9 @@ import { z } from "zod";
 import { euro, moneyMinor } from "@/lib/payment-plan";
 import type { PlanActionBody } from "@/lib/payment-plan";
 import { amountOk, normalizeAmount } from "@/lib/onboarding";
+import { resolveShortPaymentFlags } from "./admin-flags";
 import { paymentRecordedMails, shortPaymentNotices } from "./event-mails";
-import { APPROVER_ONLY, dueOf, eurTolerance, isFundsApprover, loadPlan, nameOf, paidInFullStatements, planReview, readTolerance, reviewerGate, runPlanAction, toleranceCheck } from "./payment-flow";
+import { APPROVER_ONLY, dueOf, eurTolerance, isFundsApprover, judgedOf, judgedPartOf, loadPlan, nameOf, paidInFullStatements, planReview, readTolerance, reviewerGate, runPlanAction, toleranceCheck } from "./payment-flow";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import { canWithSettings } from "./permissions";
@@ -239,6 +240,7 @@ async function override(deps: FlowDeps, actor: string, plan: PlanRow, task: Task
     ...paidInFullStatements(database, plan, seq, at, actor, eventId, { override: true }),
   ]);
   if (results[0].meta.changes !== 1) return json({ error: TASK_STALE }, 409);
+  await later(deps, resolveShortPaymentFlags(database, id, seq, actor, at));
   await later(deps, paymentRecordedMails(deps, plan, { seq, accepted: true }));
   return answer(`Accepted as paid in full. ${seq === (plan.schedule_json ? (JSON.parse(plan.schedule_json) as unknown[]).length : 2) ? "The plan is fully paid." : "The next instalment is open."}`);
 }
@@ -320,8 +322,8 @@ async function revolutConverted(deps: FlowDeps, actor: string, plan: PlanRow, ta
     return answer(`${euro(eurMinor)} entered. The payment had already moved on, so nothing else changes.`);
   }
   // The Revolut parts of this task: recorded in its currency since it opened (a later task of the same currency opens only after this one is done).
-  const { results: parts } = await database.prepare(`SELECT id, amount_minor, received_minor FROM plan_payments WHERE submission_id = ? AND seq = ? AND received_in = 'revolut' AND currency = ?
-    AND rejected_at IS NULL AND recorded_at IS NOT NULL AND recorded_at >= ? ORDER BY recorded_at, created_at, rowid`).bind(id, seq, task.currency, task.created_at).all<{ id: string; amount_minor: number | null; received_minor: number | null }>();
+  const { results: parts } = await database.prepare(`SELECT id, amount_minor, currency, received_minor FROM plan_payments WHERE submission_id = ? AND seq = ? AND received_in = 'revolut' AND currency = ?
+    AND rejected_at IS NULL AND recorded_at IS NOT NULL AND recorded_at >= ? ORDER BY recorded_at, created_at, rowid`).bind(id, seq, task.currency, task.created_at).all<{ id: string; amount_minor: number | null; currency: string | null; received_minor: number | null }>();
   if (!parts.length) return json({ error: "The Revolut payment of this task is no longer recorded (it was voided). Record it again, or mark the task handled." }, 409);
   const share = parts.reduce((sum, part) => sum + (part.received_minor ?? 0), 0);
   const amounts = parts.map(part => share > 0 ? Math.floor(eurMinor * (part.received_minor ?? 0) / share) : 0);
@@ -330,10 +332,12 @@ async function revolutConverted(deps: FlowDeps, actor: string, plan: PlanRow, ta
   const counted = parts.reduce((sum, part) => sum + (part.amount_minor ?? 0), 0);
   const before = (await database.prepare(`SELECT ${recordedSql(seq)} AS n`).bind(id).first<{ n: number }>())?.n ?? 0, total = before - counted + eurMinor;
   const due = seq === 1 ? dueOf(plan, 1) : plan.next_due_minor ?? plan.split_second_minor ?? 0;
-  const check = await toleranceCheck(database, plan, { seq, due, total, method: "bank_transfer", currency: task.currency ?? "EUR", amountMinor: task.amount_minor ?? 0, paymentId: task.payment_id,
+  // Issue #594 (spec 4.3): the decision counts these parts at the locked rate, not at the euros staff typed (they are booked as typed). A currency with no locked rate counts as typed.
+  const judge = judgedPartOf(plan), judged = (await judgedOf(database, plan, seq)).judged - parts.reduce((sum, part) => sum + judge(part), 0) + parts.reduce((sum, part, index) => sum + judge({ ...part, amount_minor: amounts[index] }), 0);
+  const check = await toleranceCheck(database, plan, { seq, due, total, judged, method: "bank_transfer", currency: task.currency ?? "EUR", amountMinor: task.amount_minor ?? 0, paymentId: task.payment_id,
     depositId: null, at, actor, cardOnly: false }, eventId);
   const outcome = check.accepted ? (check.task === "over_payment" ? "over" : "accepted") : "short";
-  const tail = `No second payment recorded. Tolerance check on ${euro(total)} of ${euro(due)}: ${outcome === "short" ? "short by more than it, short payment task open." : outcome === "over" ? "over by more than it, over payment task open." : "within it, accepted."}`;
+  const tail = `No second payment recorded. Tolerance check on ${euro(judged)} of ${euro(due)}: ${outcome === "short" ? "short by more than it, short payment task open." : outcome === "over" ? "over by more than it, over payment task open." : "within it, accepted."}`;
   const state = seq === 1 ? "EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND status = 'proof_uploaded' AND flow_version = 2)" : "EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ? AND next_seq = ?)";
   const results = await database.batch([
     claimEvent(database, { eventId, submissionId: id, at, kind: "convert_entered", actor, detail: { taskId: task.id, seq, receivedIn: "revolut", received, eur: euro(eurMinor), counted: euro(counted),
@@ -344,6 +348,7 @@ async function revolutConverted(deps: FlowDeps, actor: string, plan: PlanRow, ta
     ...check.statements,
   ]);
   if (results[0].meta.changes !== 1) return json({ error: TASK_STALE }, 409);
+  if (check.accepted) await later(deps, resolveShortPaymentFlags(database, id, seq, actor, at));
   await later(deps, paymentRecordedMails(deps, plan, { seq, accepted: check.accepted }));
   if (check.task === "short_payment") await later(deps, shortPaymentNotices(deps, plan, { seq, dueMinor: due, eurMinor: total, currency: task.currency }));
   if (seq === 1 && check.accepted) {
