@@ -177,7 +177,7 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
   },
   // Issue #593 (spec 7.2): a player's decline of a matched opportunity (Tell us why or Decline anyway) and the team's decision on a reason. The note stays on the player's page.
   decline: row => {
-    const what = [text(row.detail.position), text(row.detail.country)].filter(Boolean).join(", "), suffix = what ? ` (${what})` : "", reason = text(row.detail.reason);
+    const what = text(row.detail.shown), suffix = what ? ` (${what})` : "", reason = text(row.detail.reason);
     const words: Record<string, [string, StatusTone]> = {
       tell_us_why: [`Declined a matched opportunity and told us why${isDeclineReason(reason) ? `: ${DECLINE_REASON_LABEL[reason].toLowerCase()}` : ""}${suffix}`, "warning"],
       decline_anyway: [`Declined a matched opportunity anyway: guarantee ended${suffix}`, "danger"],

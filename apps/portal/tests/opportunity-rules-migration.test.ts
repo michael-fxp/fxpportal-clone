@@ -10,12 +10,12 @@ const M0112 = "0112_opportunity_rules.sql";
 const AT = "2026-12-17T10:00:00Z";
 const presentation = (database: D1Database, values: Partial<Record<"id" | "opportunity_id" | "account_id" | "kind" | "channel", string>> = {}) => {
   const row = { id: "p-1", opportunity_id: "o-1", account_id: "a-1", kind: "matched", channel: "email", ...values };
-  return database.prepare("INSERT INTO opportunity_presentations (id, opportunity_id, account_id, kind, first_presented_at, channel, created_by) VALUES (?,?,?,?,?,?,'system')")
-    .bind(row.id, row.opportunity_id, row.account_id, row.kind, AT, row.channel).run();
+  return database.prepare("INSERT INTO opportunity_presentations (id, opportunity_id, account_id, kind, first_presented_at, channel, created_by, shown, matched_at, matched_by) VALUES (?,?,?,?,?,?,'system','Sweden: Striker',?,?)")
+    .bind(row.id, row.opportunity_id, row.account_id, row.kind, AT, row.channel, row.kind === "matched" ? AT : null, row.kind === "matched" ? "lore" : null).run();
 };
 const decline = (database: D1Database, values: Partial<Record<"id" | "action" | "reason" | "note" | "decision" | "decided_by" | "decided_at", string | null>> = {}) => {
   const row = { id: "d-1", action: "tell_us_why", reason: "injury", note: "Knee", decision: null, decided_by: null, decided_at: null, ...values };
-  return database.prepare("INSERT INTO opportunity_declines (id, opportunity_id, account_id, action, reason, note, created_at, decision, decided_by, decided_at) VALUES (?,'o-1','a-1',?,?,?,?,?,?,?)")
+  return database.prepare("INSERT INTO opportunity_declines (id, opportunity_id, account_id, action, reason, note, created_at, shown, decision, decided_by, decided_at) VALUES (?,'o-1','a-1',?,?,?,?,'Sweden: Striker',?,?,?)")
     .bind(row.id, row.action, row.reason, row.note, AT, row.decision, row.decided_by, row.decided_at).run();
 };
 
@@ -25,6 +25,8 @@ test("opportunity_presentations: matched or open, email, portal or both, one row
     await presentation(database);
     await assert.rejects(presentation(database, { id: "p-dup" }), /UNIQUE/, "the same opportunity and player twice");
     await assert.rejects(presentation(database, { id: "p-kind", opportunity_id: "o-2", kind: "pinned" }), /CHECK/, "a kind outside matched and open");
+    await assert.rejects(database.prepare("UPDATE opportunity_presentations SET matched_at = NULL WHERE id = 'p-1'").run(), /CHECK/, "a matched row always says when it was matched");
+    await assert.rejects(database.prepare("UPDATE opportunity_presentations SET matched_by = NULL WHERE id = 'p-1'").run(), /CHECK/, "and by whom");
     await assert.rejects(presentation(database, { id: "p-channel", opportunity_id: "o-3", channel: "sms" }), /CHECK/, "a channel outside email, portal and both");
     for (const [index, channel] of ["email", "portal", "both"].entries()) await presentation(database, { id: `p-c${index}`, opportunity_id: `o-c${index}`, channel });
     // The record is FUTXPERFORM's evidence: it survives an account that does not exist yet, and removing an account removes nothing from it.

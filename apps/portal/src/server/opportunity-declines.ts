@@ -1,5 +1,5 @@
 import { DECLINE_ERRORS, DECLINE_DECISION_LABEL, DECLINE_REASON_LABEL, GUARANTEE_LABEL, decisionMessage, isDeclineDecision, parseDeclineInput } from "@/lib/opportunity-decline";
-import type { DeclineAction, DeclineDecision, DeclineInput, GuaranteeStatus } from "@/lib/opportunity-decline";
+import type { DeclineAction, DeclineDecision, DeclineInput, DeclineReason, GuaranteeStatus } from "@/lib/opportunity-decline";
 import { RESPONSE_MESSAGES } from "@/lib/opportunity-responses";
 import { can } from "@/lib/permissions";
 import { raiseAdminFlag, resolveAdminFlag } from "./admin-flags";
@@ -16,6 +16,8 @@ import { workflowDenied } from "./player-workflow";
  *   until staff record a decision: Reason accepted (no change) or Guarantee ended.
  * - Decline anyway: the answer, the decline row (date and time), the guarantee status "Ended: declined matched opportunity" and the answer's plan event are one batch; then a
  *   `matched_opportunity_declined` flag. The guarantee is never changed by anything else.
+ * - The decline row keeps the opportunity in words as the player saw it (`shown`): staff can edit the opportunity later, the record does not change.
+ * - The flag is raised after the batch; if that fails (or the Worker stops), `raiseMissingDeclineFlags` (the 15-minute cron) raises it, so a decline never lacks its flag.
  * - A decision records who and when, ends the guarantee only for Guarantee ended, resolves the flag and sends the player a portal message with the outcome.
  * Both actions show in the player's activity log (the `decline` source reads `opportunity_declines`).
  */
@@ -24,6 +26,33 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 const iso = (ms: number) => new Date(ms).toISOString();
 export const declineReviewKey = (declineId: string) => `decline_review:${declineId}`;
 export const matchedDeclinedKey = (declineId: string) => `matched_declined:${declineId}`;
+
+type FlagSource = { id: string; accountId: string; submissionId: string | null; action: DeclineAction; reason: DeclineReason | null; note: string | null; shown: string };
+/** The flag of a decline, raised once per decline (the once key), so the cron and the first attempt cannot raise it twice. */
+const raiseDeclineFlag = (deps: FlowDeps, decline: FlagSource) => raiseAdminFlag(deps, decline.action === "tell_us_why" && decline.reason
+  ? { kind: "decline_reason_review", accountId: decline.accountId, submissionId: decline.submissionId, onceKey: declineReviewKey(decline.id),
+    details: { opportunity: decline.shown, reason: DECLINE_REASON_LABEL[decline.reason], note: decline.note ?? "", decline_id: decline.id } }
+  : { kind: "matched_opportunity_declined", accountId: decline.accountId, submissionId: decline.submissionId, onceKey: matchedDeclinedKey(decline.id),
+    details: { opportunity: decline.shown, guarantee: GUARANTEE_LABEL.ended_declined_matched, decline_id: decline.id } });
+
+/**
+ * The cron's sweep: a decline with no flag (the raise after its batch failed) gets one. A Tell us why the team already decided needs none. Idempotent: the once key makes a repeat change nothing.
+ * Returns how many flags it raised.
+ */
+export async function raiseMissingDeclineFlags(deps: FlowDeps): Promise<{ declineFlags: number }> {
+  const { results } = await deps.database.prepare(`SELECT d.id, d.account_id, d.action, d.reason, d.note, d.shown,
+      (SELECT s.id FROM onboarding_submissions s WHERE s.player_account_id = d.account_id ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1) AS submission_id
+    FROM opportunity_declines d
+    WHERE (d.action = 'decline_anyway' OR d.decision IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM admin_flags f WHERE f.once_key = CASE d.action WHEN 'tell_us_why' THEN 'decline_review:' ELSE 'matched_declined:' END || d.id)
+    ORDER BY d.created_at LIMIT 50`).all<{ id: string; account_id: string; action: DeclineAction; reason: DeclineReason | null; note: string | null; shown: string; submission_id: string | null }>();
+  let raised = 0;
+  for (const row of results) {
+    try { if ((await raiseDeclineFlag(deps, { id: row.id, accountId: row.account_id, submissionId: row.submission_id, action: row.action, reason: row.reason, note: row.note, shown: row.shown })).raised) raised++; }
+    catch { log("opportunity_decline_flag_failed"); }
+  }
+  return { declineFlags: raised };
+}
 
 export type DeclineResult = { ok: true; action: DeclineAction; guarantee: GuaranteeStatus } | { ok: false; status: 400 | 404 | 409; error: string };
 
@@ -50,8 +79,8 @@ export async function declineMatched(deps: FlowDeps, accountId: string, requestI
   const claimed = `EXISTS (SELECT 1 FROM opportunity_responses WHERE request_id = ? AND answer = 'not_interested' AND answered_at = ?)`;
   const results = await database.batch([
     database.prepare("UPDATE opportunity_responses SET answer = 'not_interested', answered_at = ? WHERE request_id = ? AND answer IS NULL AND closed_at IS NULL AND deadline_at > ?").bind(at, requestId, at),
-    database.prepare(`INSERT INTO opportunity_declines (id, opportunity_id, account_id, action, reason, note, created_at) SELECT ?,?,?,?,?,?,? WHERE ${claimed}`)
-      .bind(declineId, row.opportunity_id, accountId, input.action, input.action === "tell_us_why" ? input.reason : null, input.action === "tell_us_why" ? input.note : null, at, requestId, at),
+    database.prepare(`INSERT INTO opportunity_declines (id, opportunity_id, account_id, action, reason, note, created_at, shown) SELECT ?,?,?,?,?,?,?,? WHERE ${claimed}`)
+      .bind(declineId, row.opportunity_id, accountId, input.action, input.action === "tell_us_why" ? input.reason : null, input.action === "tell_us_why" ? input.note : null, at, what, requestId, at),
     // Only Decline anyway ends the guarantee, and an ended guarantee keeps its first record.
     ...(input.action === "decline_anyway" ? [database.prepare(`INSERT INTO player_guarantee (account_id, status, changed_at, changed_by, reason) SELECT ?,'ended_declined_matched',?,?,? WHERE ${claimed}
       ON CONFLICT (account_id) DO UPDATE SET status = excluded.status, changed_at = excluded.changed_at, changed_by = excluded.changed_by, reason = excluded.reason WHERE player_guarantee.status = 'active'`)
@@ -61,14 +90,9 @@ export async function declineMatched(deps: FlowDeps, accountId: string, requestI
   ]);
   if (results[0].meta.changes !== 1 || results[1].meta.changes !== 1) return { ok: false, status: 409, error: DECLINE_ERRORS.answered };
 
-  // The team hears of it: one flag per decline (the once key), whatever happens to the email.
-  try {
-    await raiseAdminFlag(deps, input.action === "tell_us_why"
-      ? { kind: "decline_reason_review", accountId, submissionId: row.submission_id, onceKey: declineReviewKey(declineId),
-        details: { opportunity: what, reason: DECLINE_REASON_LABEL[input.reason], note: input.note, decline_id: declineId } }
-      : { kind: "matched_opportunity_declined", accountId, submissionId: row.submission_id, onceKey: matchedDeclinedKey(declineId),
-        details: { opportunity: what, guarantee: GUARANTEE_LABEL.ended_declined_matched, decline_id: declineId } });
-  } catch { log("opportunity_decline_flag_failed"); }
+  // The team hears of it: one flag per decline (the once key), whatever happens to the email. A flag that fails here is raised by the cron (`raiseMissingDeclineFlags`).
+  try { await raiseDeclineFlag(deps, { id: declineId, accountId, submissionId: row.submission_id, action: input.action, reason: input.action === "tell_us_why" ? input.reason : null, note: input.action === "tell_us_why" ? input.note : null, shown: what }); }
+  catch { log("opportunity_decline_flag_failed"); }
   return { ok: true, action: input.action, guarantee: input.action === "decline_anyway" ? "ended_declined_matched" : "active" };
 }
 
@@ -85,13 +109,16 @@ export async function decideDecline(deps: { database: D1Database; now?: () => nu
   const decision = (body && typeof body === "object" ? (body as { decision?: unknown }).decision : undefined);
   if (!isDeclineDecision(decision)) return { ok: false, status: 400, error: DECISION_ERRORS.decision };
   const database = deps.database;
-  const row = ID.test(declineId) ? await database.prepare(`SELECT d.account_id, d.opportunity_id, d.action, d.decision, o.country, o.division, o.positions_json, o.position, o.kind, o.timing
-    FROM opportunity_declines d LEFT JOIN opportunities o ON o.id = d.opportunity_id WHERE d.id = ?`).bind(declineId)
-    .first<{ account_id: string; opportunity_id: string; action: DeclineAction; decision: DeclineDecision | null; country: string | null; division: string | null; positions_json: string | null; position: string | null; kind: "trial" | "signing" | null; timing: string | null }>() : null;
+  const row = ID.test(declineId) ? await database.prepare("SELECT account_id, action, decision, decided_at, shown FROM opportunity_declines WHERE id = ?").bind(declineId)
+    .first<{ account_id: string; action: DeclineAction; decision: DeclineDecision | null; decided_at: string | null; shown: string }>() : null;
   if (!row) return { ok: false, status: 404, error: DECISION_ERRORS.missing };
   if (row.action !== "tell_us_why") return { ok: false, status: 409, error: DECISION_ERRORS.nothingToDecide };
-  if (row.decision) return { ok: false, status: 409, error: DECISION_ERRORS.decided };
-  const at = iso((deps.now ?? Date.now)()), what = opportunitySentence(row);
+  if (row.decision) {
+    // A repeat of a decision retries the flag's resolve, which may have failed after the decision was saved.
+    await resolveAdminFlag(database, { onceKey: declineReviewKey(declineId) }, actor.id, row.decided_at ?? undefined).catch(() => log("opportunity_decline_flag_resolve_failed"));
+    return { ok: false, status: 409, error: DECISION_ERRORS.decided };
+  }
+  const at = iso((deps.now ?? Date.now)()), what = row.shown;
   const decided = `EXISTS (SELECT 1 FROM opportunity_declines WHERE id = ? AND decision = ? AND decided_at = ?)`;
   const results = await database.batch([
     database.prepare("UPDATE opportunity_declines SET decision = ?, decided_by = ?, decided_at = ? WHERE id = ? AND action = 'tell_us_why' AND decision IS NULL").bind(decision, actor.id, at, declineId),

@@ -13,9 +13,12 @@ import { alertNewOpportunity, markClubResponded, playerAnswerRoute, runOpportuni
 import { adminPlayerRequests, changeRequestStatus, fitContext, playerOpportunities, requestOpportunity, requestQueue } from "../src/server/opportunity-requests";
 import { matchOpportunity, matchRoute } from "../src/server/opportunity-matches";
 import { declineDecisionRoute, decideDecline, playerDeclineRoute } from "../src/server/opportunity-declines";
-import { presentationStatement, readGuarantee, recordPortalPresentations } from "../src/server/opportunity-record";
+import { presentationStatement, readGuarantee, recordPortalPresentations, shownSentence } from "../src/server/opportunity-record";
 import { listAdminFlags, resolveFlagRoute } from "../src/server/admin-flags";
 import { playerActivity } from "../src/server/activity-log";
+import { exportPlayerData } from "../src/server/privacy";
+import { raiseMissingDeclineFlags } from "../src/server/opportunity-declines";
+import { runScheduledJobs } from "../src/server/scheduled-jobs";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { seedContactId, seedEmail, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
@@ -60,8 +63,8 @@ async function seeded() {
   const flow: FlowDeps = { database, mailer: async mail => { sent.push(mail); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: ZONE, now: () => clock, newId: () => `id-${++counter}` };
   const account = (key: keyof typeof PLAYERS) => `seed-pay-${PLAYERS[key]}`, contact = (key: keyof typeof PLAYERS) => seedContactId(PLAYERS[key]);
   const to = (key: keyof typeof PLAYERS) => sent.filter(mail => mail.to === seedEmail(PLAYERS[key]));
-  const presentations = async (key: keyof typeof PLAYERS) => (await database.prepare("SELECT opportunity_id, kind, channel, first_presented_at, created_by FROM opportunity_presentations WHERE account_id = ? ORDER BY opportunity_id")
-    .bind(account(key)).all<{ opportunity_id: string; kind: string; channel: string; first_presented_at: string; created_by: string }>()).results;
+  const presentations = async (key: keyof typeof PLAYERS) => (await database.prepare("SELECT opportunity_id, kind, channel, first_presented_at, created_by, shown, matched_at, matched_by FROM opportunity_presentations WHERE account_id = ? ORDER BY opportunity_id")
+    .bind(account(key)).all<{ opportunity_id: string; kind: string; channel: string; first_presented_at: string; created_by: string; shown: string; matched_at: string | null; matched_by: string | null }>()).results;
   const messages = async (key: keyof typeof PLAYERS) => (await database.prepare("SELECT sender_side, body FROM messages WHERE player_account_id = ? ORDER BY created_at, rowid").bind(account(key)).all<{ sender_side: string; body: string }>()).results;
   const settings = (values: Record<string, string>) => database.batch(Object.entries(values).map(([key, value]) => database.prepare("INSERT INTO portal_settings(key,value,updated_at,updated_by) VALUES (?,?,'2026-11-01T00:00:00Z','lore')").bind(key, value)));
   return { ...opened, database, sent, flow, row, account, contact, to, presentations, messages, settings, setClock: (ms: number) => { clock = ms; } };
@@ -79,40 +82,48 @@ test("presentation log: the first presentation writes the row, a second way of t
   const s = await seeded();
   try {
     const write = (opportunityId: string, kind: "matched" | "open", via: "email" | "portal", at: string, by = "system") =>
-      presentationStatement(s.database, { opportunityId, accountId: s.account("fit"), kind, via, at, by }).run();
+      presentationStatement(s.database, { opportunityId, accountId: s.account("fit"), kind, via, at, by, shown: "Sweden: Striker" }).run();
     await write("o-a", "open", "email", "2026-11-25T10:00:00.000Z");
     await write("o-a", "open", "email", "2026-11-25T11:00:00.000Z");
     assert.deepEqual((await s.presentations("fit")).map(row => [row.kind, row.channel, row.first_presented_at]), [["open", "email", "2026-11-25T10:00:00.000Z"]], "the same way again changes nothing");
     await write("o-a", "open", "portal", "2026-11-25T12:00:00.000Z");
     await write("o-a", "open", "email", "2026-11-25T13:00:00.000Z");
     assert.deepEqual((await s.presentations("fit")).map(row => [row.kind, row.channel, row.first_presented_at, row.created_by]), [["open", "both", "2026-11-25T10:00:00.000Z", "system"]], "email and portal make both; the first time and the first writer stay");
+    assert.deepEqual((await s.presentations("fit")).map(row => [row.matched_at, row.matched_by]), [[null, null]], "an open row was not matched by anyone");
     await write("o-a", "matched", "portal", "2026-11-25T14:00:00.000Z", ADMIN.id);
     assert.deepEqual((await s.presentations("fit")).map(row => [row.kind, row.channel, row.created_by]), [["matched", "both", "system"]], "matched wins over open");
+    // Open view first, staff match after: the row keeps the first view (time, system) and says when and by whom it was matched.
+    assert.deepEqual((await s.presentations("fit")).map(row => [row.first_presented_at, row.created_by, row.matched_at, row.matched_by]),
+      [["2026-11-25T10:00:00.000Z", "system", "2026-11-25T14:00:00.000Z", ADMIN.id]], "matched_at and matched_by are the match, not the first view");
+    await write("o-a", "matched", "email", "2026-11-25T14:30:00.000Z", "admin-2");
     await write("o-a", "open", "portal", "2026-11-25T15:00:00.000Z");
     assert.equal((await s.presentations("fit"))[0].kind, "matched", "an open write never takes the tag away");
+    assert.deepEqual((await s.presentations("fit")).map(row => [row.matched_at, row.matched_by]), [["2026-11-25T14:00:00.000Z", ADMIN.id]], "the first match stays: a later write never overwrites it");
     await write("o-b", "matched", "portal", "2026-11-25T16:00:00.000Z", ADMIN.id);
+    assert.deepEqual((await s.presentations("fit")).filter(row => row.opportunity_id === "o-b").map(row => [row.first_presented_at, row.matched_at, row.matched_by]), [["2026-11-25T16:00:00.000Z", "2026-11-25T16:00:00.000Z", ADMIN.id]], "matched from the start: all the same");
     assert.equal((await s.presentations("other")).length, 0, "another player has nothing");
     assert.deepEqual((await s.presentations("fit")).map(row => row.opportunity_id), ["o-a", "o-b"]);
   } finally { await s.proxy.dispose(); }
 });
 
-test("open opportunities reach the log twice: the board alert email (kind open, email) and the first time the player sees it in the portal (portal): both", async () => {
+test("open opportunities reach the log through the alert (notice in the portal, plus the email) and the first time the player sees it in the portal: always both once emailed", async () => {
   const s = await seeded();
   try {
     await s.row("se");
     const counts = await quietly(() => alertNewOpportunity(s.flow, "se"));
     assert.equal(counts.alertEmails, 3, "every live striker: the fit, the other and the locked one");
-    assert.deepEqual((await s.presentations("fit")).map(row => [row.opportunity_id, row.kind, row.channel, row.created_by]), [["se", "open", "email", "system"]]);
-    assert.deepEqual((await s.presentations("locked")).map(row => row.channel), ["email"], "a locked player is alerted too");
+    assert.deepEqual((await s.presentations("fit")).map(row => [row.opportunity_id, row.kind, row.channel, row.created_by]), [["se", "open", "both", "system"]], "the notice is the portal, the email is email");
+    assert.deepEqual((await s.presentations("locked")).map(row => row.channel), ["both"], "a locked player is alerted too");
     // The player opens Opportunities: Fits me is on record as shown in the portal, once.
     const context = await fitContext(s.database, s.account("fit"), { positions: [], passports: [] }, ZONE, NOW);
     const page = await playerOpportunities(s.database, s.account("fit"), context, { zone: ZONE, now: () => NOW });
-    await recordPortalPresentations(s.database, s.account("fit"), page.fits.map(card => card.id), "2026-11-25T12:00:00.000Z");
-    await recordPortalPresentations(s.database, s.account("fit"), page.fits.map(card => card.id), "2026-11-25T13:00:00.000Z");
+    const shown = page.fits.map(card => ({ id: card.id, shown: shownSentence(card) }));
+    await recordPortalPresentations(s.database, s.account("fit"), shown, "2026-11-25T12:00:00.000Z");
+    await recordPortalPresentations(s.database, s.account("fit"), shown, "2026-11-25T13:00:00.000Z");
     assert.deepEqual((await s.presentations("fit")).map(row => [row.kind, row.channel, row.first_presented_at]), [["open", "both", "2026-11-25T10:00:00.000Z"]]);
     // Staff read it on the player's page: the opportunity in words, never a club name.
     const record = (await adminPlayerRequests(s.database, s.contact("fit"), { zone: ZONE, now: () => NOW }))!.record;
-    assert.deepEqual(record.presentations.map(row => [row.title, row.detail, row.kind, row.channel, row.by]), [["Sweden · Division 2", "Striker · Trial", "open", "both", "System"]]);
+    assert.deepEqual(record.presentations.map(row => [row.shown, row.kind, row.channel, row.by, row.matchedAt]), [["Sweden · Division 2: Striker · Trial", "open", "both", "System", null]]);
     assert.equal(record.guarantee.status, "active");
     const html = router(createElement(OpportunityRecordCard, { contactId: s.contact("fit"), record, canDecide: true, zone: ZONE }));
     for (const text of ["Shown to the player", "Sweden · Division 2", "Email and portal", "Open", "Active", "Match to player"]) assert.ok(html.includes(text), text);
@@ -392,9 +403,9 @@ test("both actions are in the player's activity log, with the decision after the
     assert.equal((await decide(s, declineId, "reason_accepted", ADMIN, NOW + 3 * HOUR)).status, 200);
     const log = (await playerActivity(s.database, s.contact("fit"), [seedSubmissionId(PLAYERS.fit)])).filter(entry => /decline|Decline/.test(entry.title));
     assert.deepEqual(log.map(entry => [entry.title, entry.actor]), [
-      ["Decline reason accepted: guarantee unchanged (ST, SE)", "Lore"],
-      ["Declined a matched opportunity anyway: guarantee ended (ST, SE)", "Player"],
-      ["Declined a matched opportunity and told us why: plans changed (ST, SE)", "Player"],
+      ["Decline reason accepted: guarantee unchanged (Sweden · Division 2: Striker · Trial)", "Lore"],
+      ["Declined a matched opportunity anyway: guarantee ended (Sweden · Division 2: Striker · Trial)", "Player"],
+      ["Declined a matched opportunity and told us why: plans changed (Sweden · Division 2: Striker · Trial)", "Player"],
     ]);
     assert.ok(log.every(entry => !entry.title.includes("Moving abroad")), "the note stays out of the log");
     assert.ok((await playerActivity(s.database, s.contact("fit"), [seedSubmissionId(PLAYERS.fit)])).some(entry => entry.title === "Opportunity matched"), "the match is logged too");
@@ -438,4 +449,131 @@ test("the four opportunity emails keep to the spec: labels, headlines, rows, but
     assert.equal((mail.html.match(/padding:18px 40px/g) ?? []).length, 1, `${name}: one button`);
   }
   assert.equal(MAIL_SAMPLES.some(item => item.file === "x-opportunity-alert.html"), false, "the one alert is now two");
+});
+
+test("the open alert's in-app notice is on record by itself: with the email both, with the notice only the portal", async () => {
+  const s = await seeded();
+  try {
+    await s.row("se");
+    const counts = await quietly(() => alertNewOpportunity({ ...s.flow, environment: undefined as never }, "se"));
+    assert.deepEqual([counts.alerts, counts.alertEmails], [3, 0], "three notices, no email went out");
+    assert.deepEqual((await s.presentations("fit")).map(row => [row.kind, row.channel, row.created_by, row.shown]), [["open", "portal", "system", "Sweden · Division 2: Striker · Trial"]], "notice only: portal");
+    assert.equal((await s.database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND kind = 'opportunity_alert'").bind(s.account("fit")).first<{ n: number }>())?.n, 1);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("the log keeps what the player was shown: a later edit of the opportunity changes neither the log, the decline, the activity log nor the decision message", async () => {
+  const s = await seeded();
+  try {
+    await s.row("se");
+    await s.row("pl");
+    await quietly(() => alertNewOpportunity(s.flow, "pl"));
+    const first = await match(s, "fit", "se");
+    assert.ok(first.ok);
+    assert.equal((await decline(s, "fit", first.requestId, { action: "tell_us_why", reason: "injury", note: "Knee." })).status, 200);
+    const wordsBefore = "Sweden · Division 2: Striker · Trial";
+    // Staff edit both opportunities after the fact.
+    await s.database.prepare("UPDATE opportunities SET country = 'NO', division = 'Eliteserien', kind = 'signing', position = 'GK', positions_json = '[\"GK\"]'").run();
+    await presentationStatement(s.database, { opportunityId: "pl", accountId: s.account("fit"), kind: "open", via: "email", at: "2026-11-25T20:00:00.000Z", by: "system", shown: "Norway · Eliteserien: Goalkeeper · Signing" }).run();
+    const record = (await adminPlayerRequests(s.database, s.contact("fit"), { zone: ZONE, now: () => NOW }))!.record;
+    assert.deepEqual(record.presentations.map(row => [row.opportunityId, row.shown]).sort(), [["pl", wordsBefore], ["se", wordsBefore]], "the log shows the words of the time, also for a later write of other words");
+    assert.deepEqual(record.declines.map(row => row.shown), [wordsBefore]);
+    const html = router(createElement(OpportunityRecordCard, { contactId: s.contact("fit"), record, canDecide: true, zone: ZONE }));
+    const logHtml = html.slice(html.indexOf("Shown to the player")); // the Match to player list below it reads the live rows, as it should
+    assert.ok(logHtml.includes(wordsBefore) && !logHtml.includes("Norway") && !logHtml.includes("Eliteserien"));
+    const entries = (await playerActivity(s.database, s.contact("fit"), [seedSubmissionId(PLAYERS.fit)])).filter(entry => /Declined/.test(entry.title));
+    assert.deepEqual(entries.map(entry => entry.title), [`Declined a matched opportunity and told us why: injury (${wordsBefore})`]);
+    const declineId = (await declineRow(s, "fit"))!.id!;
+    assert.equal((await decide(s, declineId, "guarantee_ended")).status, 200);
+    assert.match((await s.messages("fit"))[0].body, new RegExp(wordsBefore.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.equal((await readGuarantee(s.database, s.account("fit"))).reason, `Guarantee ended after review: ${wordsBefore}`);
+    assert.equal((await listAdminFlags(s.database)).resolved[0].details[0], `Opportunity: ${wordsBefore}`, "the flag holds the words of the time too");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a decline whose flag was not resolved after the decision can still be resolved: Resolve works, and repeating the decision resolves it too", async () => {
+  const s = await seeded();
+  try {
+    await s.row("se");
+    const made = await match(s, "fit", "se");
+    assert.ok(made.ok);
+    assert.equal((await decline(s, "fit", made.requestId, { action: "tell_us_why", reason: "other", note: "Signed elsewhere." })).status, 200);
+    const declineId = (await declineRow(s, "fit"))!.id!;
+    assert.equal((await decide(s, declineId, "reason_accepted")).status, 200);
+    const stick = () => s.database.prepare("UPDATE admin_flags SET resolved_at = NULL, resolved_by = NULL").run();
+    const resolve = (id: string) => resolveFlagRoute(new Request(`${ORIGIN}/api/flags/${id}/resolve`, { method: "POST", headers: { origin: ORIGIN, host: "localhost:3000" } }), { database: s.database, now: () => NOW }, ADMIN, id);
+    // The resolve after the decision did not go through: the flag is open with its decision recorded.
+    await stick();
+    const [stuck] = (await listAdminFlags(s.database)).open;
+    assert.equal(stuck.declineId, null, "no decision buttons: the decision is already recorded");
+    assert.ok(renderToStaticMarkup(createElement(FlagsView, { open: [stuck], resolved: [], zone: "UTC", onChanged: () => undefined })).includes(">Resolve<"), "the page offers Resolve");
+    assert.equal((await resolve(stuck.id)).status, 200);
+    assert.deepEqual(await flagKinds(s), { open: [], resolved: ["decline_reason_review"] });
+    // A repeated decision is refused, and it retries the resolve.
+    await stick();
+    assert.equal((await decide(s, declineId, "reason_accepted")).status, 409);
+    assert.deepEqual(await flagKinds(s), { open: [], resolved: ["decline_reason_review"] });
+    assert.equal((await s.messages("fit")).length, 1, "the repeat messaged nobody");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a decline whose flag was never raised gets it from the cron, once: both kinds, none for a decline the team already decided, and none twice", async () => {
+  const s = await seeded();
+  try {
+    await s.row("se");
+    await s.row("pl");
+    await s.row("no");
+    const [a, b, c] = [await match(s, "fit", "se"), await match(s, "fit", "pl"), await match(s, "other", "no")];
+    assert.ok(a.ok && b.ok && c.ok);
+    assert.equal((await decline(s, "fit", a.requestId, { action: "tell_us_why", reason: "injury", note: "Knee." })).status, 200);
+    assert.equal((await decline(s, "fit", b.requestId, { action: "decline_anyway" })).status, 200);
+    assert.equal((await decline(s, "other", c.requestId, { action: "tell_us_why", reason: "other", note: "Moved." })).status, 200);
+    assert.equal((await decide(s, (await s.database.prepare("SELECT id FROM opportunity_declines WHERE account_id = ?").bind(s.account("other")).first<{ id: string }>())!.id, "reason_accepted")).status, 200);
+    // The raise after the batch failed for all three (the Worker stopped, a database error): no flag exists.
+    await s.database.prepare("DELETE FROM admin_flags").run();
+    assert.deepEqual(await flagKinds(s), { open: [], resolved: [] });
+    const all = await quietly(() => runScheduledJobs(s.flow));
+    assert.equal(all.declineFlags, 2, "the cron raised the two that wait; the decided one needs none");
+    const flags = await listAdminFlags(s.database);
+    assert.deepEqual(flags.open.map(flag => flag.kind).sort(), ["decline_reason_review", "matched_opportunity_declined"]);
+    assert.deepEqual(flags.open.find(flag => flag.kind === "decline_reason_review")?.details, ["Opportunity: Sweden · Division 2: Striker · Trial", "Reason: Injury", "Note: Knee."]);
+    assert.deepEqual(await quietly(() => raiseMissingDeclineFlags(s.flow)), { declineFlags: 0 }, "a second run raises nothing");
+    assert.equal((await listAdminFlags(s.database)).open.length, 2);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("the privacy export has the player's presentations, declines and guarantee status, and nobody else's", async () => {
+  const s = await seeded();
+  try {
+    await s.row("se");
+    await s.row("pl");
+    await quietly(() => alertNewOpportunity(s.flow, "pl"));
+    const made = await match(s, "fit", "se");
+    assert.ok(made.ok);
+    assert.equal((await decline(s, "fit", made.requestId, { action: "decline_anyway" })).status, 200);
+    const data = (await exportPlayerData(s.database, s.account("fit"), NOW))!;
+    const shown = data.opportunitiesShown as { kind: string; shown: string; channel: string; matched_at: string | null }[];
+    assert.deepEqual(shown.map(row => [row.shown, row.kind, row.channel]).sort(), [["Sweden · Division 2: Striker · Trial", "matched", "both"], ["Sweden · Division 2: Striker · Trial", "open", "both"]]);
+    assert.equal(shown.find(row => row.kind === "matched")?.matched_at, new Date(NOW).toISOString());
+    assert.deepEqual((data.opportunityDeclines as { action: string; shown: string }[]).map(row => [row.action, row.shown]), [["decline_anyway", "Sweden · Division 2: Striker · Trial"]]);
+    assert.deepEqual([(data.guarantee as { status: string }).status], ["ended_declined_matched"]);
+    const other = (await exportPlayerData(s.database, s.account("locked"), NOW))!;
+    assert.deepEqual([(other.opportunitiesShown as unknown[]).length, (other.opportunityDeclines as unknown[]).length, other.guarantee], [1, 0, { status: "active" }], "another player has only their own alert, and an active guarantee");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("open first, matched after: the row shows when and by whom it was matched, apart from the first view by the system", async () => {
+  const s = await seeded();
+  try {
+    await s.row("se");
+    await quietly(() => alertNewOpportunity({ ...s.flow, environment: undefined as never }, "se"));
+    s.setClock(NOW + 5 * HOUR);
+    assert.ok((await match(s, "fit", "se")).ok);
+    assert.deepEqual((await s.presentations("fit")).map(row => [row.kind, row.created_by, row.first_presented_at, row.matched_at, row.matched_by]),
+      [["matched", "system", new Date(NOW).toISOString(), new Date(NOW + 5 * HOUR).toISOString(), ADMIN.id]]);
+    const record = (await adminPlayerRequests(s.database, s.contact("fit"), { zone: ZONE, now: () => NOW }))!.record;
+    assert.deepEqual(record.presentations.map(row => [row.by, row.matchedBy, row.matchedAt]), [["System", "Lore", new Date(NOW + 5 * HOUR).toISOString()]]);
+    const html = router(createElement(OpportunityRecordCard, { contactId: s.contact("fit"), record, canDecide: true, zone: ZONE }));
+    assert.ok(html.includes("Matched for you") && /Matched [^<]*· Lore/.test(html) && html.includes("System"), "the card shows the match apart from the first view");
+  } finally { await s.proxy.dispose(); }
 });

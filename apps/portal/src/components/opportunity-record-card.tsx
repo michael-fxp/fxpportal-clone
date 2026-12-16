@@ -19,7 +19,8 @@ export const RECORD_COPY = {
   matchDone: "Matched. The player was told in the portal and by email.",
   matchDonePortal: "Matched. The player was told in the portal. The email was not sent.",
   logTitle: "Shown to the player",
-  logHelp: "Every opportunity put in front of this player, matched or open, with the first time and how they were told. This record is kept permanently.",
+  logHelp: "Every opportunity put in front of this player, matched or open, with the opportunity as it was shown, the first time, how they were told and who by, and when it was matched. This record is kept permanently.",
+  matchedOn: "Matched",
   logEmpty: "Nothing has been put in front of this player yet.",
 } as const;
 
@@ -69,7 +70,7 @@ export function OpportunityRecordCard({ contactId, record, canDecide, zone }: { 
         <ul className="fxp-stack" aria-label={DECLINE_STAFF.title}>
           {record.declines.map(decline => (
             <li key={decline.id} className="fxp-stack">
-              <span><strong>{decline.title}</strong>{decline.detail ? ` · ${decline.detail}` : ""}{" · "}{playerDateTime(decline.createdAt, zone)}</span>
+              <span><strong>{decline.shown}</strong>{" · "}{playerDateTime(decline.createdAt, zone)}</span>
               {decline.action === "decline_anyway"
                 ? <span><StatusBadge tone="danger">{GUARANTEE_LABEL.ended_declined_matched}</StatusBadge> <span className="muted">{DECLINE_STAFF.anyway}</span></span>
                 : <span>Reason: {decline.reason ? DECLINE_REASON_LABEL[decline.reason] : ""}{decline.note ? <> · <em>{decline.note}</em></> : null}</span>}
@@ -91,8 +92,8 @@ export function OpportunityRecordCard({ contactId, record, canDecide, zone }: { 
           <tbody>
             {record.presentations.map(row => (
               <tr key={row.opportunityId}>
-                <td><strong>{row.title}</strong>{row.detail ? <div className="muted">{row.detail}</div> : null}</td>
-                <td>{PRESENTATION_KIND_LABEL[row.kind]}</td>
+                <td><strong>{row.shown}</strong></td>
+                <td>{PRESENTATION_KIND_LABEL[row.kind]}{row.matchedAt ? <div className="muted">{RECORD_COPY.matchedOn} {playerDateTime(row.matchedAt, zone)}{row.matchedBy ? ` · ${row.matchedBy}` : ""}</div> : null}</td>
                 <td>{playerDateTime(row.firstPresentedAt, zone)}</td>
                 <td>{PRESENTATION_CHANNEL_LABEL[row.channel]}</td>
                 <td>{row.by}</td>

@@ -61,7 +61,7 @@ export async function matchOpportunity(deps: Partial<ResponseDeps> & { database:
     await database.batch([
       database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) VALUES (?,?,?,'sent_to_club',?,?,?)").bind(requestId, opportunityId, accountId, at, at, actor.id),
       database.prepare("INSERT INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at) VALUES (?,?,?,?)").bind(requestId, at, actor.id, deadlineAt),
-      presentationStatement(database, { opportunityId, accountId, kind: "matched", via: "portal", at, by: actor.id }),
+      presentationStatement(database, { opportunityId, accountId, kind: "matched", via: "portal", at, by: actor.id, shown: opportunityLine(row) }),
       database.prepare("INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
         .bind(`opportunity-matched:${requestId}`, accountId, "opportunity_request", MATCHED_NOTICE_TITLE, `${MATCHED_TAG}: ${opportunityLine(row)}. ${respondLine(settings.opportunity_reply_hours)}`, REQUESTED_HREF, at),
       ...(submission ? [database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,?,?)")
@@ -78,7 +78,7 @@ export async function matchOpportunity(deps: Partial<ResponseDeps> & { database:
     const mail: Mail = matchedAlertMail({ to: player.email, name: player.name, facts: mailFacts(row), replyBy, baseUrl: deps.baseUrl });
     emailed = await mailPlayer(deps, submission?.id ?? null, mail, "opportunity_matched");
     // The email went out: the log reads `both` (the batch above already told the player in the portal).
-    if (emailed) await presentationStatement(database, { opportunityId, accountId, kind: "matched", via: "email", at, by: actor.id }).run().catch(() => log("opportunity_presentation_failed"));
+    if (emailed) await presentationStatement(database, { opportunityId, accountId, kind: "matched", via: "email", at, by: actor.id, shown: opportunityLine(row) }).run().catch(() => log("opportunity_presentation_failed"));
   }
   return { ok: true, requestId, deadlineAt, emailed };
 }

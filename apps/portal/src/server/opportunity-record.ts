@@ -8,29 +8,36 @@ import { countryName } from "@/lib/payment-plan";
 /**
  * Issue #593 (R3.1 spec 7.1 and 7.2): the permanent record, in one place. The tables (migration 0112) have no foreign key and nothing here deletes from them.
  * - `presentationStatement`: the one write of the presentation log. Merging is in the SQL: matched wins over open, a second way of telling the player makes the channel `both`,
- *   and `first_presented_at` and `created_by` stay as first written. A write that changes nothing writes no row.
+ *   and `first_presented_at`, `created_by` and `shown` (the opportunity in words as it was shown: staff can edit the opportunity later) stay as first written. When the row first
+ *   becomes matched, `matched_at` and `matched_by` are set, once (an open view can come first). A write that changes nothing writes no row.
  * - `readGuarantee`: the guarantee status of a player. No row is active.
  * - `playerPresentations`, `playerDeclines`: what staff read on the player's page.
  */
 const SYSTEM = "System";
 
-export type PresentationWrite = { opportunityId: string; accountId: string; kind: PresentationKind; via: NotifiedVia; at: string; /** A staff account id, or "system". */ by: string };
+export type PresentationWrite = {
+  opportunityId: string; accountId: string; kind: PresentationKind; via: NotifiedVia; at: string; /** A staff account id, or "system". */ by: string;
+  /** The opportunity in words as it is now (`opportunitySentence`); kept from the first write. */ shown: string;
+};
 
-const UPSERT = `INSERT INTO opportunity_presentations (id, opportunity_id, account_id, kind, first_presented_at, channel, created_by) VALUES (?,?,?,?,?,?,?)
+const UPSERT = `INSERT INTO opportunity_presentations (id, opportunity_id, account_id, kind, first_presented_at, channel, created_by, shown, matched_at, matched_by) VALUES (?,?,?,?,?,?,?,?,?,?)
   ON CONFLICT (opportunity_id, account_id) DO UPDATE SET
     channel = CASE WHEN opportunity_presentations.channel = excluded.channel THEN opportunity_presentations.channel ELSE 'both' END,
-    kind = CASE WHEN opportunity_presentations.kind = 'matched' OR excluded.kind = 'matched' THEN 'matched' ELSE 'open' END
+    kind = CASE WHEN opportunity_presentations.kind = 'matched' OR excluded.kind = 'matched' THEN 'matched' ELSE 'open' END,
+    matched_at = COALESCE(opportunity_presentations.matched_at, excluded.matched_at),
+    matched_by = COALESCE(opportunity_presentations.matched_by, excluded.matched_by)
   WHERE (opportunity_presentations.channel <> 'both' AND opportunity_presentations.channel <> excluded.channel) OR (opportunity_presentations.kind = 'open' AND excluded.kind = 'matched')`;
 
 /** The upsert as a statement, so a caller can put it in the batch of the step that presents the opportunity. */
 export const presentationStatement = (database: D1Database, write: PresentationWrite) =>
-  database.prepare(UPSERT).bind(crypto.randomUUID(), write.opportunityId, write.accountId, write.kind, write.at, write.via, write.by);
+  database.prepare(UPSERT).bind(crypto.randomUUID(), write.opportunityId, write.accountId, write.kind, write.at, write.via, write.by, write.shown,
+    write.kind === "matched" ? write.at : null, write.kind === "matched" ? write.by : null);
 
 /** Records that the player was shown these open opportunities in the portal. A failure is logged and never reaches the player. */
-export async function recordPortalPresentations(database: D1Database, accountId: string, opportunityIds: readonly string[], at: string): Promise<void> {
-  const ids = [...new Set(opportunityIds)];
-  if (!ids.length) return;
-  try { await database.batch(ids.map(opportunityId => presentationStatement(database, { opportunityId, accountId, kind: "open", via: "portal", at, by: "system" }))); }
+export async function recordPortalPresentations(database: D1Database, accountId: string, shown: readonly { id: string; shown: string }[], at: string): Promise<void> {
+  const items = [...new Map(shown.map(item => [item.id, item])).values()];
+  if (!items.length) return;
+  try { await database.batch(items.map(item => presentationStatement(database, { opportunityId: item.id, accountId, kind: "open", via: "portal", at, by: "system", shown: item.shown }))); }
   catch { console.error(JSON.stringify({ event: "opportunity_presentation_failed" })); }
 }
 
@@ -51,7 +58,8 @@ export const opportunityWords = (row: WordsInput | undefined | null): { title: s
   detail: [positionsText(storedPositions(row.positions_json, row.position ?? "")), row.kind ? KIND_LABEL[row.kind] : "", row.timing].filter(Boolean).join(" · "),
 };
 /** "Sweden · Division 2: Striker · Trial". */
-export const opportunitySentence = (row: WordsInput | undefined | null) => { const { title, detail } = opportunityWords(row); return detail ? `${title}: ${detail}` : title; };
+export const shownSentence = ({ title, detail }: { title: string; detail: string }) => detail ? `${title}: ${detail}` : title;
+export const opportunitySentence = (row: WordsInput | undefined | null) => shownSentence(opportunityWords(row));
 
 export async function readGuarantee(database: D1Database, accountId: string): Promise<GuaranteeState> {
   const row = await database.prepare("SELECT status, changed_at, changed_by, reason FROM player_guarantee WHERE account_id = ?").bind(accountId)
@@ -60,34 +68,33 @@ export async function readGuarantee(database: D1Database, accountId: string): Pr
     ? { status: row.status as GuaranteeStatus, changedAt: row.changed_at, changedBy: row.changed_by, reason: row.reason } : ACTIVE_GUARANTEE;
 }
 
-const OPPORTUNITY_COLUMNS = "o.country, o.division, o.positions_json, o.position, o.kind AS opportunity_kind, o.timing";
-type PresentationDb = { opportunity_id: string; kind: PresentationKind; channel: PresentationChannel; first_presented_at: string; created_by: string; by_name: string | null } & Omit<WordsRow, "kind"> & { opportunity_kind: OpportunityKind };
-const asWords = (row: PresentationDb | DeclineDb): WordsInput => ({ country: row.country, division: row.division, positions_json: row.positions_json, position: row.position, kind: row.opportunity_kind, timing: row.timing });
+type PresentationDb = { opportunity_id: string; kind: PresentationKind; channel: PresentationChannel; first_presented_at: string; created_by: string; by_name: string | null; shown: string;
+  matched_at: string | null; matched_by: string | null; matched_by_name: string | null };
 
 /** The player's log, newest first (staff read it on the player's page). */
 export async function playerPresentations(database: D1Database, accountId: string): Promise<PresentationRow[]> {
-  const { results } = await database.prepare(`SELECT p.opportunity_id, p.kind, p.channel, p.first_presented_at, p.created_by, a.name AS by_name, ${OPPORTUNITY_COLUMNS}
-    FROM opportunity_presentations p LEFT JOIN opportunities o ON o.id = p.opportunity_id LEFT JOIN account a ON a.id = p.created_by
+  const { results } = await database.prepare(`SELECT p.opportunity_id, p.kind, p.channel, p.first_presented_at, p.created_by, a.name AS by_name, p.shown, p.matched_at, p.matched_by, m.name AS matched_by_name
+    FROM opportunity_presentations p LEFT JOIN account a ON a.id = p.created_by LEFT JOIN account m ON m.id = p.matched_by
     WHERE p.account_id = ? ORDER BY p.first_presented_at DESC, p.id LIMIT 300`).bind(accountId).all<PresentationDb>();
+  const staff = (id: string, name: string | null) => id === "system" ? SYSTEM : name?.trim() || "Staff";
   return results.map(row => ({
-    opportunityId: row.opportunity_id, ...opportunityWords(asWords(row)), kind: row.kind, channel: row.channel, firstPresentedAt: row.first_presented_at,
-    by: row.created_by === "system" ? SYSTEM : row.by_name?.trim() || "Staff",
+    opportunityId: row.opportunity_id, shown: row.shown, kind: row.kind, channel: row.channel, firstPresentedAt: row.first_presented_at, by: staff(row.created_by, row.by_name),
+    matchedAt: row.matched_at, matchedBy: row.matched_by ? staff(row.matched_by, row.matched_by_name) : null,
   }));
 }
 
 /** A decline as staff read it. `decision` is null while the team has not decided; a Decline anyway never has one. */
 export type AdminDecline = {
-  id: string; opportunityId: string; title: string; detail: string; action: DeclineAction; reason: DeclineReason | null; note: string | null; createdAt: string;
+  id: string; opportunityId: string; /** The opportunity in words as it was when the player declined. */ shown: string; action: DeclineAction; reason: DeclineReason | null; note: string | null; createdAt: string;
   decision: DeclineDecision | null; decidedAt: string | null; decidedBy: string | null;
 };
-type DeclineDb = { id: string; opportunity_id: string; action: DeclineAction; reason: DeclineReason | null; note: string | null; created_at: string; decision: DeclineDecision | null; decided_at: string | null; decided_by_name: string | null }
-  & Omit<WordsRow, "kind"> & { opportunity_kind: OpportunityKind };
+type DeclineDb = { id: string; opportunity_id: string; shown: string; action: DeclineAction; reason: DeclineReason | null; note: string | null; created_at: string; decision: DeclineDecision | null; decided_at: string | null; decided_by_name: string | null };
 export async function playerDeclines(database: D1Database, accountId: string): Promise<AdminDecline[]> {
-  const { results } = await database.prepare(`SELECT d.id, d.opportunity_id, d.action, d.reason, d.note, d.created_at, d.decision, d.decided_at, a.name AS decided_by_name, ${OPPORTUNITY_COLUMNS}
-    FROM opportunity_declines d LEFT JOIN opportunities o ON o.id = d.opportunity_id LEFT JOIN account a ON a.id = d.decided_by
+  const { results } = await database.prepare(`SELECT d.id, d.opportunity_id, d.action, d.reason, d.note, d.created_at, d.decision, d.decided_at, a.name AS decided_by_name, d.shown
+    FROM opportunity_declines d LEFT JOIN account a ON a.id = d.decided_by
     WHERE d.account_id = ? ORDER BY d.created_at DESC, d.id LIMIT 100`).bind(accountId).all<DeclineDb>();
   return results.map(row => ({
-    id: row.id, opportunityId: row.opportunity_id, ...opportunityWords(asWords(row)), action: row.action, reason: row.reason, note: row.note, createdAt: row.created_at,
+    id: row.id, opportunityId: row.opportunity_id, shown: row.shown, action: row.action, reason: row.reason, note: row.note, createdAt: row.created_at,
     decision: row.decision, decidedAt: row.decided_at, decidedBy: row.decision ? row.decided_by_name?.trim() || "Staff" : null,
   }));
 }

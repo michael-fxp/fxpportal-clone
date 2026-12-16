@@ -5,6 +5,8 @@
 -- 1. opportunity_presentations: one row per player and opportunity, written the first time the opportunity is put in front of the player (staff match it to them, the open-board
 --    alert emails them, or they first see it in the portal). kind: matched (the team judged it a fit and discussed it with the player) or open (a board post). A later write
 --    merges: matched wins over open, and a second way of notifying makes channel 'both'. first_presented_at and created_by (a staff account id, or 'system') never change.
+--    shown is the opportunity in words as it was put in front of the player (country, league, positions, type), written once: staff edit opportunities, the record keeps what was shown.
+--    matched_at and matched_by are set once, when the row first becomes matched (a player can open it before the team matches it, so they differ from first_presented_at and created_by).
 CREATE TABLE opportunity_presentations (
   id TEXT PRIMARY KEY,
   opportunity_id TEXT NOT NULL,
@@ -13,7 +15,11 @@ CREATE TABLE opportunity_presentations (
   first_presented_at TEXT NOT NULL,
   channel TEXT NOT NULL CHECK (channel IN ('email', 'portal', 'both')),
   created_by TEXT NOT NULL,
-  UNIQUE (opportunity_id, account_id)
+  shown TEXT NOT NULL,
+  matched_at TEXT,
+  matched_by TEXT,
+  UNIQUE (opportunity_id, account_id),
+  CHECK ((kind = 'matched') = (matched_at IS NOT NULL) AND (matched_at IS NULL) = (matched_by IS NULL))
 );
 CREATE INDEX idx_opportunity_presentations_account ON opportunity_presentations(account_id, first_presented_at);
 
@@ -28,7 +34,8 @@ CREATE TABLE player_guarantee (
 );
 
 -- 3. opportunity_declines: the player's decline of a matched opportunity, one per player and opportunity. tell_us_why carries a reason and a note and waits for the team
--- (decision NULL until staff record reason_accepted or guarantee_ended); decline_anyway has no reason and no decision.
+-- (decision NULL until staff record reason_accepted or guarantee_ended); decline_anyway has no reason and no decision. shown is the opportunity in words as it was when the player
+-- declined it, so a later edit of the opportunity does not change the record.
 CREATE TABLE opportunity_declines (
   id TEXT PRIMARY KEY,
   opportunity_id TEXT NOT NULL,
@@ -37,6 +44,7 @@ CREATE TABLE opportunity_declines (
   reason TEXT CHECK (reason IS NULL OR reason IN ('injury', 'availability_changed', 'plans_changed', 'other')),
   note TEXT CHECK (note IS NULL OR length(note) <= 500),
   created_at TEXT NOT NULL,
+  shown TEXT NOT NULL,
   decision TEXT CHECK (decision IS NULL OR decision IN ('reason_accepted', 'guarantee_ended')),
   decided_by TEXT,
   decided_at TEXT,

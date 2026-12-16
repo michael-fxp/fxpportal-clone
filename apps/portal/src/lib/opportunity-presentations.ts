@@ -19,11 +19,13 @@ export const PRESENTATION_CHANNEL_LABEL: Record<PresentationChannel, string> = {
 /** The tag on a card and on the Requested list (spec 7.1). */
 export const MATCHED_TAG = "Matched for you";
 
-/** One row of the log as staff read it on the player's page. `title` and `detail` are the opportunity in words, never a club name. */
+/** One row of the log as staff read it on the player's page. `shown` is the opportunity in words as it was shown (country, league, positions, type; never a club name), kept even when staff edit the opportunity later. */
 export type PresentationRow = {
-  opportunityId: string; title: string; detail: string; kind: PresentationKind; channel: PresentationChannel;
+  opportunityId: string; shown: string; kind: PresentationKind; channel: PresentationChannel;
   /** The first time it was put in front of the player. */
   firstPresentedAt: string;
   /** The staff member's name, or "System" (the board alert and the portal). */
   by: string;
+  /** When the team matched it and who did (null while it is open). It can be later than `firstPresentedAt`: the player may have opened it first. */
+  matchedAt: string | null; matchedBy: string | null;
 };

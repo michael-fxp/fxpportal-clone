@@ -29,7 +29,7 @@ import { can } from "@/lib/permissions";
  * - Club responded: staff mark a request that is Sent to club; the player has the reply window (48 hours, setting `opportunity_reply_hours`) to answer Interested or Not interested
  *   (notice and email at once). Issue #593: a matched opportunity (`opportunity-matches.ts`) opens the same window.
  * - The 15-minute cron (`runOpportunityJobs`): one reminder at `opportunity_reminder_hours` (42: 6 hours left; in-app and email; WhatsApp later, behind a switch), and the "No response" log at the deadline.
- * - Issue #593: the open-board alert email is a presentation (kind open, channel email) in the permanent log (`opportunity-record.ts`).
+ * - Issue #593: the open-board alert is a presentation (kind open) in the permanent log (`opportunity-record.ts`): the in-app notice writes channel portal in its batch, the email adds email (`both`).
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -94,17 +94,19 @@ export async function alertNewOpportunity(deps: ResponseDeps, opportunityId: str
       if (await database.prepare("SELECT 1 FROM opportunity_presentations WHERE opportunity_id = ? AND account_id = ? AND kind = 'matched'").bind(row.id, player.id).first()) continue;
       const claimed = await database.prepare("INSERT OR IGNORE INTO opportunity_alerts(opportunity_id, account_id, created_at) VALUES (?,?,?)").bind(row.id, player.id, at).run();
       if (claimed.meta.changes !== 1) continue;
+      // Issue #593: the notice puts the opportunity in front of the player in the portal, so it is a presentation (kind open, by portal) in the same batch.
       await database.batch([
         notice(database, `opportunity-alert:${row.id}:${player.id}`, player.id, "opportunity_alert", ALERT_NOTICE_TITLE, line, OPPORTUNITIES_HREF, at),
+        presentationStatement(database, { opportunityId: row.id, accountId: player.id, kind: "open", via: "portal", at, by: "system", shown: line }),
         planEvent(database, player.submission_id, at, "opportunity_alert_sent", null, { opportunityId: row.id, country: row.country }),
       ]);
       counts.alerts++;
       if (!player.email) continue;
       if (await mailPlayer(deps, player.submission_id, openAlertMail({ to: player.email, name: player.name, facts: mailFacts(row), baseUrl: deps.baseUrl }), "opportunity_alert")) {
-        // The email went out: that is a presentation (kind open, by email) in the permanent log, written with the alert's own mark.
+        // The email went out: the log reads `both` (the notice's batch above wrote channel portal), written with the alert's own mark.
         await database.batch([
           database.prepare("UPDATE opportunity_alerts SET emailed_at = ? WHERE opportunity_id = ? AND account_id = ?").bind(at, row.id, player.id),
-          presentationStatement(database, { opportunityId: row.id, accountId: player.id, kind: "open", via: "email", at, by: "system" }),
+          presentationStatement(database, { opportunityId: row.id, accountId: player.id, kind: "open", via: "email", at, by: "system", shown: line }),
         ]);
         counts.alertEmails++;
       }
