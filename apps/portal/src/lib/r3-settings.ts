@@ -32,7 +32,7 @@ export const R3_DEFINITIONS = [
     help: "The most a payment may be short and still count as paid in full, in EUR. Default 15.00." }),
   define({ key: "checkin_interval_days", label: "Check-in interval (days)", kind: "days", default: 14, min: 1, max: 365, help: "Days between one check-in and the next." }),
   define({ key: "checkin_missed_after_days", label: "Check-in missed after (days)", kind: "days", default: 3, min: 1, max: 365, help: "Days with no answer before a check-in counts as missed." }),
-  define({ key: "checkin_guarantee_line", label: "Check-in guarantee line", kind: "boolean", default: false, help: "Off until the team turns it on: the check-in emails then carry the guarantee line." }),
+  define({ key: "checkin_guarantee_line", label: "Check-in guarantee line", kind: "boolean", default: false, approverOnly: true, help: "Off until the team turns it on: the check-in emails then carry the guarantee line." }),
   define({ key: "opportunity_reply_hours", label: "Opportunity reply window (hours)", kind: "hours", default: 48, min: 1, max: 720, help: "Hours a player has to reply to a matched opportunity." }),
   define({ key: "opportunity_reminder_hours", label: "Opportunity reminder at (hours)", kind: "hours", default: 42, min: 1, max: 720, help: "Hours after the opportunity was sent when the reminder goes. Less than the reply window." }),
   define({ key: "link_min_hours", label: "Minimum link life (hours)", kind: "hours", default: 72, min: 1, max: 720, help: "A payment link stays open at least this long." }),
@@ -52,7 +52,7 @@ const NUMBER = /^\d{1,6}(\.\d{1,2})?$/;
 /** A number kind's value from a number or its text; undefined when it is not one, is not a whole number (minor, days and hours are whole) or is outside the limits. */
 function numberOf(definition: Definition, raw: unknown): number | undefined {
   const value = typeof raw === "number" ? raw : typeof raw === "string" && NUMBER.test(raw.trim()) ? Number(raw.trim()) : NaN;
-  if (!Number.isFinite(value) || (definition.kind !== "percent" && !Number.isInteger(value))) return undefined;
+  if (!Number.isFinite(value) || (definition.kind !== "percent" && !Number.isInteger(value)) || Math.round(value * 100) !== value * 100) return undefined;
   if (definition.min !== undefined && value < definition.min) return undefined;
   if (definition.max !== undefined && value > definition.max) return undefined;
   return value;

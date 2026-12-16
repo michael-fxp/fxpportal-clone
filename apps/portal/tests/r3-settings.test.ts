@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ThemeProvider } from "@fxp/design-system";
 import { R3SettingsCard, r3SavePayload } from "../src/components/r3-settings-card";
 import { SettingsView, settingsSectionIds } from "../src/components/settings-view";
-import { FOOTER_LEGAL_LINE_DEFAULT, R3_DEFAULTS, R3_DEFINITIONS, r3SettingsFrom, readR3Settings } from "../src/lib/r3-settings";
+import { FOOTER_LEGAL_LINE_DEFAULT, R3_DEFAULTS, R3_DEFINITIONS, parseR3Value, r3SettingsFrom, readR3Settings } from "../src/lib/r3-settings";
 import type { R3Settings } from "../src/lib/r3-settings";
 import { paymentSettingsRoute, readTolerance } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
@@ -99,7 +99,9 @@ test("the route: a funds reviewer reads and saves the rules; the tolerance is th
   try {
     assert.equal((await w.call("max", "GET")).status, 403, "an admin without the funds reviewer flag");
     assert.deepEqual((await w.call("lore", "GET")).body.settings, R3_DEFAULTS);
-    const saved = await w.call("lore", "PUT", { checkin_interval_days: 10, checkin_guarantee_line: true, link_min_hours: "96", email_footer_legal_line: "Line one\nLine two" });
+    assert.equal((await w.call("lore", "PUT", { checkin_guarantee_line: true })).status, 403, "the guarantee line is the funds approver's (Jaden turns it on)");
+    assert.equal((await w.call("jaden", "PUT", { checkin_guarantee_line: true })).status, 200);
+    const saved = await w.call("lore", "PUT", { checkin_interval_days: 10, link_min_hours: "96", email_footer_legal_line: "Line one\nLine two" });
     assert.equal(saved.status, 200);
     const settings = saved.body.settings as R3Settings;
     assert.equal(settings.checkin_interval_days, 10); assert.equal(settings.checkin_guarantee_line, true); assert.equal(settings.link_min_hours, 96); assert.equal(settings.email_footer_legal_line, "Line one\nLine two");
@@ -164,10 +166,14 @@ test("the Settings card's save body: numbers as numbers, money in minor units; a
   assert.deepEqual(r3SavePayload(draft, true), { body: { short_payment_tolerance_percent: 1, short_payment_tolerance_cap_minor: 1500, checkin_interval_days: 14, checkin_missed_after_days: 3, checkin_guarantee_line: false,
     opportunity_reply_hours: 48, opportunity_reminder_hours: 42, link_min_hours: 72, link_no_held_date_days: 30, email_footer_legal_line: "A\nB" } });
   const reviewer = r3SavePayload(draft, false) as { body: Record<string, unknown> };
-  assert.equal("short_payment_tolerance_percent" in reviewer.body, false); assert.equal("short_payment_tolerance_cap_minor" in reviewer.body, false);
+  assert.equal("short_payment_tolerance_percent" in reviewer.body, false); assert.equal("short_payment_tolerance_cap_minor" in reviewer.body, false); assert.equal("checkin_guarantee_line" in reviewer.body, false);
   assert.equal(reviewer.body.checkin_interval_days, 14);
   assert.deepEqual(r3SavePayload({ ...draft, link_min_hours: "abc" }, true), { invalid: "link_min_hours" });
   assert.deepEqual(r3SavePayload({ ...draft, short_payment_tolerance_cap_minor: "15.999" }, true), { invalid: "short_payment_tolerance_cap_minor" });
+  // Review of #592: only changed keys go, so a stale tolerance in this card cannot overwrite one saved from the Payment card.
+  assert.deepEqual(r3SavePayload({ ...draft, checkin_interval_days: "21" }, true, draft), { body: { checkin_interval_days: 21 } });
+  assert.deepEqual(r3SavePayload(draft, true, draft), { body: {} });
+  assert.equal(parseR3Value(R3_DEFINITIONS.find(definition => definition.key === "short_payment_tolerance_percent")!, 0.333), undefined, "a JSON number keeps the 2-decimal rule");
 });
 
 test("SettingsView shows Program rules for the viewers who get the rules, after Payment settings, and not for anyone else", () => {
