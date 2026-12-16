@@ -540,13 +540,20 @@ export function invoiceMail(input: { to: string; name: string; invoiceNumber: st
   return { to: input.to, subject: invoiceSubject(input.invoiceNumber), ...renderEmail({ preheader: "Your invoice is attached.", logoUrl: emailLogoUrl(portal), label: "Invoice", headline: name ? `Thank you, ${name}.` : "Thank you.", blocks }), attachments: [input.attachment] };
 }
 
-/** Issue #226: the confirmation after the player adds window 2 before paying. The sent letter stays as it was; this email and the payment screen carry the new amount. Not in the issue #337 design. */
+/**
+ * Issue #590 (R3 4.2 and 6.2, x-package-upgraded): a player who moved to a higher program before paying gets the regenerated Acceptance Letter, attached by the caller, instead of
+ * email 27. `price` is the new total; `full` says it is paid in one payment (the 6.2 copy says "in full"; a split or a Custom plan says what the total is instead).
+ */
 export const PACKAGE_UPGRADED_SUBJECT = "You upgraded to Two Window";
-export function packageUpgradedMail(input: { to: string; playerName: string; program: string; price: string; payment: string; baseUrl: string }): Mail {
-  const price = `Your new price is ${input.price} (${input.payment}). Your Acceptance Letter stays as it was; your payment screen shows the new amount in your currency.`;
+export function packageUpgradedMail(input: { to: string; playerName: string; program: string; windows: string; price: string; full: boolean; heldUntilOn: string; baseUrl: string }): Mail {
+  const price = input.full ? `Your new price is ${input.price} in full, and your payment screen shows the new amount.` : `Your new price is ${input.price} in total, and your payment screen shows the new amounts.`;
   const screen = new URL("/player/payment", input.baseUrl).href;
   return { to: input.to, subject: PACKAGE_UPGRADED_SUBJECT, ...renderEmail({
-    preheader: "You added window 2 before paying.", logoUrl: emailLogoUrl(screen), headline: headlineFor(input.playerName, "you upgraded to Two Window"),
-    blocks: [emailParagraph(`You added window 2 before paying. Your program is now ${input.program}.`), emailParagraph(price), emailButton(screen, "Open your payment screen")],
+    preheader: "Your updated Acceptance Letter is attached.", logoUrl: emailLogoUrl(screen), label: "Program upgraded", headline: headlineFor(input.playerName, `you've upgraded to ${input.program}`),
+    blocks: [
+      emailParagraph(`Your program is now ${input.program}. Your updated Acceptance Letter is attached and replaces the earlier version. ${price}`),
+      emailButton(screen, "Open your payment screen"),
+      emailRows([["Program", input.program], ["Windows", bodyLine(input.windows)], ["Investment", input.price], ["Place held until", playerDate(input.heldUntilOn), true]]),
+    ],
   }) };
 }

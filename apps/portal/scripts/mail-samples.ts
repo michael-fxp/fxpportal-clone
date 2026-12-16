@@ -97,7 +97,7 @@ export const MAIL_SAMPLES: MailSample[] = [
   // Not in the design: the Black Card look, today's words.
   { file: "x-parent-set-password.html", design: null, to: "parent", mail: parentInviteMail({ to: "pat@example.test", parentName: "Pat", playerName: "Ana Silva", link: invite, packAttached: true }) },
   { file: "x-partner-invite.html", design: null, to: "partner", mail: playerInviteMail({ to: "partner@example.test", firstName: "Sam", link: invite, hours: PARTNER_INVITE_HOURS, intro: PARTNER_INVITE_INTRO, subject: PARTNER_INVITE_SUBJECT, preheader: PARTNER_INVITE_PREHEADER, expiry: "This link works once and expires in 7 days. If it has expired, ask the FUTXPERFORM team for a new one." }) },
-  { file: "x-package-upgraded.html", design: null, to: "player", mail: packageUpgradedMail({ to: "ana@example.test", playerName: "Ana Silva", program: "Two Window", price: "€2,500.00", payment: "In full", baseUrl: BASE }) },
+  { file: "x-package-upgraded.html", design: null, to: "player", mail: packageUpgradedMail({ to: "ana@example.test", playerName: "Ana Silva", program: "Two Window", windows: "Summer 2027 and January 2028", price: "€2,500.00", full: true, heldUntilOn: "2026-11-30", baseUrl: BASE }) },
   { file: "x-welcome-pack.html", design: null, to: "player", mail: welcomePackMail({ to: "ana@example.test", playerName: "Ana Silva", parent: false, baseUrl: BASE }) },
   { file: "x-welcome-pack-parent.html", design: null, to: "parent", mail: welcomePackMail({ to: "pat@example.test", playerName: "Ana Silva", parent: true, baseUrl: BASE }) },
   { file: "x-cv-failed.html", design: null, to: "player", mail: cvFailedMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },

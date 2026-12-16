@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PROGRAM_LOCKED_ERROR, TWO_ONLY_ERROR, validatePlanChange } from "../src/lib/payment-plan";
 import type { PriceRow } from "../src/lib/price-book";
-import { updatedLetterMail, updatedPaymentText } from "../src/lib/payment-flow-mail";
+import { PACKAGE_UPGRADED_SUBJECT, updatedLetterMail, updatedPaymentText } from "../src/lib/payment-flow-mail";
 import { PLAN_CHANGE_CLOSED, PLAN_CHANGE_CUSTOM, PLAN_CHANGE_NOT_OWNER, PLAN_CHANGE_SAME, PLAN_CHANGE_STALE, adjustAmountDue, changePlan, decidePlanChangeApproval, planVersions, updatedLetterMails } from "../src/server/plan-change";
 import { planAction, refusePlayerUpgrade } from "../src/server/payment-flow";
 import { PLAYER_PLAN_CHANGE_REFUSED } from "../src/server/plan-change-request";
@@ -116,7 +116,9 @@ async function world(state: SeedState = "awaiting_payment", options: { letterSen
     : database.prepare("DELETE FROM scheduled_sends WHERE key = ?").bind(`activation:letter:${id}`).run();
   const send = (version: number) => quietly(() => updatedLetterMails(flow, id, version, { bytes: new TextEncoder().encode("%PDF-v"), snapshot: { deadlineAt: "2026-11-25T23:59:00.000Z", zone: "UTC", heldUntil: "" } }));
   const updated = () => mails.filter(mail => /updated Acceptance Letter/.test(mail.subject));
-  return { ...opened, id, flow, mails, change, plan, versions, letterDone, send, updated, sql: (text: string, ...binds: unknown[]) => database.prepare(text).bind(...binds).run() };
+  // Issue #590: the player's mail when a change moves them to a program with more windows.
+  const upgraded = () => mails.filter(mail => mail.subject === PACKAGE_UPGRADED_SUBJECT);
+  return { ...opened, id, flow, mails, change, plan, versions, letterDone, send, updated, upgraded, sql: (text: string, ...binds: unknown[]) => database.prepare(text).bind(...binds).run() };
 }
 
 test("a closer changes their own plan: a new version with its own letter PDF, the old PDF kept, the event logged, email 27 once to each recipient with the PDF", async () => {
@@ -150,18 +152,43 @@ test("a closer changes their own plan: a new version with its own letter PDF, th
     assert.deepEqual([detail.from.program, detail.from.payment, detail.from.investment], ["One Window", "In full", "€1,600.00"]);
     assert.deepEqual([detail.to.program, detail.to.payment, detail.to.investment], ["Two Window", "In full", "€2,500.00"]);
 
-    // Email 27: the player and the payer; the parent shares the payer's address (any case), so one copy there.
-    const updated = w.mails.filter(mail => /updated Acceptance Letter/.test(mail.subject));
+    // Issue #590: One to Two Window before paying sends the player x-package-upgraded with the new letter instead of email 27; the payer (the parent shares the payer's address, any case) keeps 27.
+    const updated = w.mails.filter(mail => /updated Acceptance Letter/.test(mail.subject)), upgraded = w.upgraded();
     const playerEmail = seedEmail("awaiting_payment");
-    assert.deepEqual(updated.map(mail => mail.to).sort(), [playerEmail, "payer@example.test"].sort());
-    assert.equal(updated.find(mail => mail.to === playerEmail)?.subject, "Pay, your updated Acceptance Letter");
-    for (const mail of updated) {
-      assert.deepEqual(mail.attachments?.map(file => file.filename), ["FUTXPERFORM-Acceptance-Letter-V2.pdf"]);
-      assert.ok(mail.text.includes("Place held until: 25/11/2026") && mail.text.includes("Investment: €2,500.00"));
-    }
+    assert.deepEqual(updated.map(mail => mail.to), ["payer@example.test"]);
+    assert.deepEqual(upgraded.map(mail => mail.to), [playerEmail]);
+    for (const mail of [...updated, ...upgraded]) assert.deepEqual(mail.attachments?.map(file => file.filename), ["FUTXPERFORM-Acceptance-Letter-V2.pdf"]);
+    assert.ok(updated[0].text.includes("Place held until: 25/11/2026") && updated[0].text.includes("Investment: €2,500.00"));
+    assert.ok(upgraded[0].text.includes("Place held until: 25/11/2026") && upgraded[0].text.includes("Investment: €2,500.00") && upgraded[0].text.includes("Program: Two Window"));
     // Once per version and recipient: a second run claims nothing.
     assert.equal(await quietly(() => updatedLetterMails(w.flow, w.id, 2, { bytes: new Uint8Array([37]), snapshot: { deadlineAt: "2026-11-25T23:59:00.000Z", zone: "UTC", heldUntil: "" } })), 0);
-    assert.equal(w.mails.filter(mail => /updated Acceptance Letter/.test(mail.subject)).length, 2);
+    assert.equal(w.mails.filter(mail => /updated Acceptance Letter/.test(mail.subject)).length + w.upgraded().length, 2);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("issue #590: a One Window player upgraded before paying gets x-package-upgraded with the regenerated Two Window letter (€2,500.00); the stored letter is the new version; other changes keep email 27", async () => {
+  const w = await world();
+  try {
+    const pdfText = async (bytes: Uint8Array) => new TextDecoder("latin1").decode(bytes);
+    assert.equal((await w.change("kaz", { priceRowId: "pr-up-two", paymentOption: "full" })).status, 200);
+    const [mail] = w.upgraded();
+    assert.equal(w.upgraded().length, 1);
+    assert.equal(mail.to, seedEmail("awaiting_payment"));
+    for (const part of ["you've upgraded to Two Window.", "Your updated Acceptance Letter is attached and replaces the earlier version. Your new price is €2,500.00 in full", "Program: Two Window", "Investment: €2,500.00", "Place held until: 25/11/2026"])
+      assert.ok(mail.text.toUpperCase().includes(part.toUpperCase()), part);
+    assert.ok(mail.html.includes("Program upgraded")); assert.doesNotMatch(mail.text, /stays as it was/);
+    assert.ok(w.updated().every(other => other.to !== mail.to), "the player gets no email 27 for this version");
+    // The attached letter is the new version, for Two Window at €2,500.00, and it is the letter on file.
+    const attached = mail.attachments?.[0];
+    assert.equal(attached?.filename, "FUTXPERFORM-Acceptance-Letter-V2.pdf");
+    const attachedText = await pdfText(Uint8Array.from(atob(attached!.content), char => char.charCodeAt(0)));
+    assert.ok(attachedText.includes("updated, version 2") && attachedText.includes("Two Window") && attachedText.includes("2,500.00"), "the attached letter shows Two Window and 2,500.00");
+    const current = await w.database.prepare("SELECT object_key FROM letter_files WHERE submission_id = ?").bind(w.id).first<{ object_key: string }>();
+    assert.equal(current?.object_key, (await w.versions())[1].letter_key, "the stored letter is the new version");
+    // A change that keeps the program (here Two Window full to Two Window split, by the funds approver) still sends email 27 to the player.
+    assert.equal((await w.change("lore", { priceRowId: "pr-up-two", paymentOption: "split" })).status, 200);
+    assert.equal(w.upgraded().length, 1, "no second upgrade email");
+    assert.ok(w.updated().some(other => other.to === mail.to), "the player gets email 27 for the split");
   } finally { await w.proxy.dispose(); }
 });
 
@@ -277,14 +304,14 @@ test("QA of PR #342: a failed letter PDF, then the same change again, makes that
     assert.deepEqual(rows.map(row => row.version), [1, 2], "no new version");
     assert.equal(rows[1].letter_key, `letters/${w.id}/${(await w.plan())!.reference}-V2.pdf`);
     assert.equal((await w.database.prepare("SELECT object_key FROM letter_files WHERE submission_id = ?").bind(w.id).first<{ object_key: string }>())?.object_key, rows[1].letter_key, "the version 2 letter is current");
-    assert.equal(w.updated().length, 2, "player and payer");
-    assert.ok(w.updated().every(mail => mail.attachments?.[0]?.filename === "FUTXPERFORM-Acceptance-Letter-V2.pdf"));
+    assert.equal(w.updated().length + w.upgraded().length, 2, "player and payer");
+    assert.ok([...w.updated(), ...w.upgraded()].every(mail => mail.attachments?.[0]?.filename === "FUTXPERFORM-Acceptance-Letter-V2.pdf"));
 
     // Once the letter is stored, the same values are "Nothing changed" again, and no second email goes.
     const again = await w.change("lore", { planVersion: 2, priceRowId: "pr-up-two", paymentOption: "full" });
     assert.equal(again.status, 400); assert.equal(again.body.error, PLAN_CHANGE_SAME);
     assert.equal(await w.send(2), 0);
-    assert.equal(w.updated().length, 2, "exactly one email per recipient");
+    assert.equal(w.updated().length + w.upgraded().length, 2, "exactly one email per recipient");
     assert.equal((await w.database.prepare("SELECT COUNT(*) AS n FROM plan_events WHERE submission_id = ? AND kind = 'plan_changed'").bind(w.id).first<{ n: number }>())?.n, 1);
   } finally { await w.proxy.dispose(); }
 });
