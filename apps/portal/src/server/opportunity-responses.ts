@@ -13,7 +13,8 @@ import type { Mail } from "@/lib/approval-notice";
 import { openOpportunityRows } from "./journey-admin";
 import { fitContext } from "./opportunity-requests";
 import { moveStageAfter } from "./player-stage";
-import { presentationStatement, playerZone } from "./opportunity-record";
+import { DECLINE_ERRORS } from "@/lib/opportunity-decline";
+import { isMatched, presentationStatement, playerZone } from "./opportunity-record";
 import { sendLogged } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
@@ -202,6 +203,8 @@ export async function answerResponse(deps: { database: D1Database; now?: () => n
   if (row.answer) return { ok: false, status: 409, error: RESPONSE_MESSAGES.answered };
   const nowMs = nowOf(deps), at = iso(nowMs);
   if (nowMs >= Date.parse(row.deadline_at)) return { ok: false, status: 409, error: RESPONSE_MESSAGES.late };
+  // Issue #593 (spec 7.2): declining a matched opportunity goes through the decline step (it ends the guarantee or goes to the team), never through this plain answer.
+  if (answer === "not_interested" && await isMatched(database, accountId, row.opportunity_id)) return { ok: false, status: 409, error: DECLINE_ERRORS.useDeclineStep };
   const saved = await database.prepare("UPDATE opportunity_responses SET answer = ?, answered_at = ? WHERE request_id = ? AND answer IS NULL AND closed_at IS NULL AND deadline_at > ?")
     .bind(answer, at, requestId, at).run();
   if (saved.meta.changes !== 1) return { ok: false, status: 409, error: RESPONSE_MESSAGES.answered };

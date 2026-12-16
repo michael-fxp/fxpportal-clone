@@ -20,7 +20,7 @@ const UPSERT = `INSERT INTO opportunity_presentations (id, opportunity_id, accou
   ON CONFLICT (opportunity_id, account_id) DO UPDATE SET
     channel = CASE WHEN opportunity_presentations.channel = excluded.channel THEN opportunity_presentations.channel ELSE 'both' END,
     kind = CASE WHEN opportunity_presentations.kind = 'matched' OR excluded.kind = 'matched' THEN 'matched' ELSE 'open' END
-  WHERE opportunity_presentations.channel <> 'both' AND (opportunity_presentations.channel <> excluded.channel OR (opportunity_presentations.kind = 'open' AND excluded.kind = 'matched'))`;
+  WHERE (opportunity_presentations.channel <> 'both' AND opportunity_presentations.channel <> excluded.channel) OR (opportunity_presentations.kind = 'open' AND excluded.kind = 'matched')`;
 
 /** The upsert as a statement, so a caller can put it in the batch of the step that presents the opportunity. */
 export const presentationStatement = (database: D1Database, write: PresentationWrite) =>

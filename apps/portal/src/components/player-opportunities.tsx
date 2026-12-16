@@ -67,7 +67,7 @@ export const DECLINE_DONE: Record<DeclineAction, string> = {
  * Issue #593 (spec 7.2): Not interested on a Matched opportunity opens this step instead of answering. Tell us why asks for a reason and a note and waits for the team; Decline anyway
  * declines at once. Back closes the step with nothing sent. An Open opportunity never shows it.
  */
-function DeclineStep({ request, onClose, onDone }: { request: RequestedCard; onClose: () => void; onDone: (action: DeclineAction) => void }) {
+export function DeclineStep({ request, onClose, onDone }: { request: RequestedCard; onClose: () => void; onDone: (action: DeclineAction) => void }) {
   const router = useRouter();
   const [telling, setTelling] = useState(false), [reason, setReason] = useState<DeclineReason | "">(""), [note, setNote] = useState(""), [busy, setBusy] = useState<DeclineAction | null>(null), [error, setError] = useState("");
   async function send(body: { action: DeclineAction; reason?: DeclineReason; note?: string }) {

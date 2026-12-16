@@ -36,6 +36,7 @@ export const DECLINE_ERRORS = {
   noteLong: `Keep the note to ${DECLINE_NOTE_MAX} characters.`,
   missing: "This request was not found.",
   notMatched: "This opportunity was not matched to you, so there is nothing to decline. Choose Interested or Not interested.",
+  useDeclineStep: "The team matched this opportunity to you. Choose Not interested to see your options before you decline it.",
   answered: "You already answered this request.",
   closed: "This request is not waiting for your answer.",
   late: "The time to answer has ended. Contact the FXP team.",
