@@ -1,7 +1,7 @@
 import { roleCan } from "./permissions";
 
 /** Roles and hubs shared by the server, the API and the forms. Keep HUBS in step with migrations/0003_roles_hub_access.sql. */
-/** `parent` (plan 0109): a guardian's own login, read only at /parent, linked to their children through `parent_links`. No hubs. */
+/** `parent` (plan 0109): a guardian's own login, linked to their children through `parent_links`; it uses the Player Portal for a linked child (issue #605, `server/portal-context.ts`). No hubs. */
 /** `partner` (issue #268, migration 0079): a placement partner's own login at /partner, linked through `partners.account_id`. No hubs; invited from /partners only. */
 export const ROLES = ["admin", "staff", "closer", "player", "parent", "partner"] as const;
 export type Role = typeof ROLES[number];

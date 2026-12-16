@@ -12,7 +12,7 @@ import type { AppEnvironment } from "@/lib/version";
 import {
   BANK_CURRENCIES, EUR_SWIFT, PAYMENT_ONLY, PLAN_STATUSES, TERMS_PATH, isBankKey, bankDetailsSchema, cardLinkPriceMinor, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
   fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, methodLabel, moneyMinor, receivedInLabel, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
-  publicCode, quoteMinor, quoteTotalMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PARENT_PICK_WHEN, PICK_WHEN,
+  publicCode, quoteMinor, quoteTotalMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PICK_WHEN,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, BankKey, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
@@ -1199,16 +1199,14 @@ const openCardLink = (database: D1Database, id: string) => database.prepare("SEL
  */
 export async function paymentScreen(deps: FlowDeps, user: PlayerSession): Promise<PaymentScreen | null> {
   const plan = await playerPlan(deps.database, user.id);
-  return plan ? planPaymentScreen(deps, plan, user.id) : null;
+  return plan ? planPaymentScreen(deps, plan, actorIdOf(user)) : null;
 }
 
 /**
- * Issue #502 (PR B): the payment screen of one plan, for the player (`paymentScreen`) or for the plan's linked parent (`parentPaymentScreen` in parent-view.ts, which checks the
- * link first). `viewerId` is the signed-in account; it is the actor of the one write here (the rate fixed on first sight).
+ * The payment screen of one plan, for the player (`paymentScreen`; for a guardian, the child they act for, issue #605). `viewerId` is the signed-in account; it is the actor of the
+ * one write here (the rate fixed on first sight).
  */
-export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId: string, audience: "player" | "parent" = "player"): Promise<PaymentScreen | null> {
-  // QA F4: the parent picks the date with the first payment (no portal of the player's).
-  const pickWhen = audience === "parent" ? PARENT_PICK_WHEN : PICK_WHEN;
+export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId: string): Promise<PaymentScreen | null> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)();
   let plan = found;
   if (!isPlanStatus(plan.status)) return null;
@@ -1231,7 +1229,7 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
   const schedule = plan.paid_in_full_card !== 1 ? scheduleOf(plan) : null;
   // Issue #174: a Custom plan lists its later instalments with their dates.
   const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor && plan.paid_in_full_card !== 1 && !plan.paid_in_full_at
-    ? { first: euro(plan.split_first_minor), secondText: schedule ? scheduleText(schedule.slice(1), playerDate) : secondDueText({ splitSecondMinor: plan.split_second_minor, ...dueInput(plan) }, playerDate, euro, pickWhen) } : null;
+    ? { first: euro(plan.split_first_minor), secondText: schedule ? scheduleText(schedule.slice(1), playerDate) : secondDueText({ splitSecondMinor: plan.split_second_minor, ...dueInput(plan) }, playerDate, euro, PICK_WHEN) } : null;
   const due = dueOf(plan, 1), received = recordedMinor(payments.results, 1);
   // Review round 3, item 5: after a short recorded part the instructions ask for the remaining balance (EUR, and each other currency at the locked rate, rounded up), not the full instalment.
   const firstLeft = Math.max(due - received, 0);
@@ -1283,7 +1281,7 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
     },
     termsPath: TERMS_PATH,
     second: second ? {
-      amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate, euro, pickWhen),
+      amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate, euro, PICK_WHEN),
       banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)], fixed, country: plan.country }),
       canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
       balance: second.seq === second.of && second.canUpload ? euro(Math.max(second.amountMinor - second.recordedMinor, 0)) : null,
@@ -1402,8 +1400,6 @@ export const termsByStatement = (database: D1Database, submissionId: string, act
 /** Owner decision (11 Dec 2026): the player's notice when their linked parent sent the proof (and with it accepted the Terms or picked the second payment date). */
 export const PARENT_PROOF_NOTICE_TITLE = "Your parent sent your proof of payment";
 /** QA F1: the player's notice when their linked parent agreed to the Terms of Service on its own (a payment matched before any proof). */
-export const PARENT_TERMS_NOTICE_TITLE = "Your parent agreed to the Terms of Service";
-export const PARENT_TERMS_NOTICE = "Your parent agreed to the Terms of Service for you. Nothing else changes on your payment.";
 export function parentProofNotice(input: { termsAccepted: boolean; pickedOn: string | null }): string {
   const parts = ["The team will check it with the bank."];
   if (input.termsAccepted) parts.push("Your parent accepted the Terms of Service for you.");
