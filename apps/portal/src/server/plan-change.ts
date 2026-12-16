@@ -307,7 +307,7 @@ export async function openPlanChangeApproval(database: D1Database, submissionId:
  */
 async function askApproval(deps: FlowDeps, user: Staff, plan: PlanRow, proposed: Proposed & { fromVersion: number }, nowMs: number): Promise<Response> {
   const database = deps.database, id = plan.submission_id, at = iso(nowMs), approvalId = (deps.newId ?? (() => crypto.randomUUID()))();
-  const fromTotal = proposed.before.btPriceMinor, toTotal = proposed.after.btPriceMinor, name = nameOf(plan) || "A player";
+  const fromTotal = planTotalMinor(proposed.before), toTotal = planTotalMinor(proposed.after), name = nameOf(plan) || "A player";
   const { results: approvers } = await database.prepare("SELECT id FROM account WHERE role = 'admin' AND status = 'active' AND is_funds_reviewer = 1 AND is_funds_approver = 1").all<{ id: string }>();
   const inserted = "EXISTS (SELECT 1 FROM plan_change_approvals WHERE id = ? AND requested_at = ?)";
   const custom = !!proposed.change.schedule, what = custom ? "a Custom plan" : "a split";

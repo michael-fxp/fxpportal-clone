@@ -280,6 +280,12 @@ export function quoteMinor(eurMinor: number, currency: string, perEur: Partial<R
   const rate = perEur[currency];
   return rate ? quoteUnits(eurMinor, rate) * 100 : undefined;
 }
+/** The local total of several EUR payments: each one quoted on its own (`quoteMinor`), then added. The email's Total and the letter PDF's "You pay" both read this, so they match the payment rows. Undefined when any payment has no quote. */
+export function quoteTotalMinor(eurMinors: readonly number[], currency: string, perEur: Partial<Record<string, string>>, fixed?: Partial<Record<string, FixedQuotes>>): number | undefined {
+  let total = 0;
+  for (const eurMinor of eurMinors) { const quote = quoteMinor(eurMinor, currency, perEur, fixed); if (quote === undefined) return undefined; total += quote; }
+  return total;
+}
 /**
  * Issue #257: the EUR value of an amount received in a currency. Exactly a fixed amount locked on the offer: its EUR price (so a fixed-price payment reconciles to the euro). Anything
  * else: `toEurMinor` at the locked rate (for a fixed currency, the rate implied by the fixed full price).
@@ -608,8 +614,11 @@ export type LetterPlan = { paymentOption: string; btPriceMinor: number; standard
   /** Issue #186: the player picks the second date in the portal (no 28-day default). */ pickRequired?: boolean };
 /** Issue #588 (R3 4.1): what the player pays in total: the Custom schedule's instalments, a split's two payments, else the price. Every "Investment" and "Total" reads this, never the full price of a split. */
 export const planTotalMinor = (plan: Pick<LetterPlan, "paymentOption" | "btPriceMinor" | "splitFirstMinor" | "splitSecondMinor" | "schedule">): number =>
-  plan.schedule?.length ? plan.schedule.reduce((sum, part) => sum + part.amountMinor, 0)
-    : plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor ? plan.splitFirstMinor + plan.splitSecondMinor : plan.btPriceMinor;
+  planPaymentsMinor(plan).reduce((sum, minor) => sum + minor, 0);
+/** The plan's payments in EUR cents, in order: the Custom schedule, a split's two payments, or the one full payment. */
+export const planPaymentsMinor = (plan: Pick<LetterPlan, "paymentOption" | "btPriceMinor" | "splitFirstMinor" | "splitSecondMinor" | "schedule">): number[] =>
+  plan.schedule?.length ? plan.schedule.map(part => part.amountMinor)
+    : plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor ? [plan.splitFirstMinor, plan.splitSecondMinor] : [plan.btPriceMinor];
 /** Issue #359: a usable amount in minor units: a whole number above 0 (never null, NaN or a string). */
 export const amountMinorOk = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value > 0;
 /**

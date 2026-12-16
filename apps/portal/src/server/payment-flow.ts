@@ -10,7 +10,7 @@ import type { AppEnvironment } from "@/lib/version";
 import {
   BANK_CURRENCIES, EUR_SWIFT, PAYMENT_ONLY, PLAN_STATUSES, TERMS_PATH, isBankKey, bankDetailsSchema, cardLinkPriceMinor, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
   fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, methodLabel, moneyMinor, receivedInLabel, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
-  publicCode, quoteMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PARENT_PICK_WHEN, PICK_WHEN,
+  publicCode, quoteMinor, quoteTotalMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PARENT_PICK_WHEN, PICK_WHEN,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, BankKey, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
@@ -515,7 +515,7 @@ export async function activatePlan(deps: FlowDeps, submissionId: string, options
     // Phase 3: the player's contact, so Steps 1 to 5 work from Proof uploaded (portal-only outside live GHL). A live GHL failure is retried by the scheduled job.
     await linkFlowContact(deps, submissionId);
     await once("account", async () => { await eventStatement(database, { submissionId, kind: "account_created", at, detail: { existing: account.existing }, newId: deps.newId }).run(); return true; });
-    const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl, money: await letterMoney(database, plan) };
+    const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl, ...(await letterAmounts(database, plan)) };
     // Review round 6, item 6: once Funds received is ticked the letter ("offer open until..., pay now") is never sent; its steps complete as skipped, with an evidence note.
     const paidSkip = async (step: string) => {
       const row = await database.prepare("SELECT funds_received_at FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ funds_received_at: string | null }>();
@@ -620,13 +620,21 @@ export async function activatePlan(deps: FlowDeps, submissionId: string, options
  * Issue #359: the letter email's amounts in the agreed currency, the same as the payment screen's first bank block: the offer currency (`offerCurrencyOf`) at the plan's locked rate
  * or fixed price; euros when the plan pays in EUR or has no quote for that currency.
  */
-export async function letterMoney(database: D1Database, plan: PlanRow): Promise<(eurMinor: number) => string> {
+export async function letterAmounts(database: D1Database, plan: PlanRow): Promise<{ money: (eurMinor: number) => string; moneyTotal: (eurMinors: readonly number[]) => string }> {
   const banks = (await readPaymentSettings(database)).banks, rates = lockedRatesOf(plan), fixed = fixedQuotesOf(plan), currency = offerCurrencyOf(plan.settlement_currency, banks, rates);
-  return minor => {
-    const local = currency === "EUR" ? undefined : quoteMinor(minor, currency, rates, fixed);
-    return local === undefined ? euro(minor) : moneyMinor(local, currency);
+  return {
+    money: minor => {
+      const local = currency === "EUR" ? undefined : quoteMinor(minor, currency, rates, fixed);
+      return local === undefined ? euro(minor) : moneyMinor(local, currency);
+    },
+    // The total is the payments' own quotes added (the same sum as the letter PDF's "You pay"), never the euro total converted in one step.
+    moneyTotal: minors => {
+      const local = currency === "EUR" ? undefined : quoteTotalMinor(minors, currency, rates, fixed);
+      return local === undefined ? euro(minors.reduce((sum, minor) => sum + minor, 0)) : moneyMinor(local, currency);
+    },
   };
 }
+export const letterMoney = async (database: D1Database, plan: PlanRow) => (await letterAmounts(database, plan)).money;
 /**
  * Issue #449 (R2 §5.2): the old and the new total when plan version `version` (else the newest) moved the plan from paying in full to a split, read from that version and the one
  * before it in `plan_versions` (no price is worked out again), in the agreed currency (`letterMoney`). Null for any other change, with no versions, or on a read error.
@@ -964,7 +972,7 @@ export async function setupParent(deps: FlowDeps, submissionId: string, actorId:
     // Issue #307: after Funds received the set-password email carries the Welcome Pack (once per registration, `kind = 'parent_invite'`). Without a readable pack it goes without
     // one, a `missing` row is written and the admins are told.
     let result: Awaited<ReturnType<typeof sendLoginLink>> = "failed";
-    const send = (attachments: { filename: string; content: string }[] = []) => sendLoginLink(inviteDeps, parent.account.id, "parent_setup", { skipCooldown: true, actorId, attachments });
+    const send = (attachments: { filename: string; content: string }[] = []) => sendLoginLink(inviteDeps, parent.account.id, "parent_setup", { skipCooldown: true, actorId, attachments, submissionId });
     if (plan.funds_received_at) {
       const packed = await sendWithPack(deps, { submissionId, recipient: "parent", kind: "parent_invite", pack: await readCurrentPack(deps), waitOver: true }, async attachments => { result = await send(attachments); return result === "sent" ? "sent" : result === "failed" ? "failed" : "skipped"; });
       if (packed !== "wait" && packed.missing) await packMissingAlert(deps, submissionId, nameOf(plan));
@@ -972,7 +980,7 @@ export async function setupParent(deps: FlowDeps, submissionId: string, actorId:
     const done = result === "in_progress" ? false : deps.environment === "production" ? result === "sent" : result !== "failed";
     return { done, outcome: result === "sent" || result === "not_sent" ? "link_sent" : result === "in_progress" ? "held" : done ? "linked" : "failed" };
   }
-  const input = { ...letterPlan(plan), playerName: nameOf(plan), package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl, money: await letterMoney(database, plan) };
+  const input = { ...letterPlan(plan), playerName: nameOf(plan), package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl, ...(await letterAmounts(database, plan)) };
   // Issue #152: the parent's letter is a copy, rendered from the player's (frozen) snapshot, with the deadline in the explicit zone.
   const snapshot = await letterSnapshot(deps, plan, nowMs), file = await letterAttachment(deps, submissionId, snapshot, input, "copy");
   if (!file) return { done: false, outcome: "failed" };

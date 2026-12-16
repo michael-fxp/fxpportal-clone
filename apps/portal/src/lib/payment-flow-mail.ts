@@ -2,7 +2,7 @@ import type { Mail } from "./approval-notice";
 import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, emailSteps, renderEmail } from "./email-layout";
 import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
-import { amountMinorOk, euro, packageLabel, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
+import { amountMinorOk, euro, packageLabel, planPaymentsMinor, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
 import { SET_PASSWORD_BUTTON, SET_PASSWORD_EXPIRY_NOTE } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 import { cardDeclineSentence } from "./card-decline";
@@ -30,6 +30,8 @@ export type LetterInput = LetterPlan & {
    * Used for the email's summary rows only; the letter PDF keeps its own wording.
    */
   money?: (eurMinor: number) => string;
+  /** The agreed currency's total of several EUR payments, each quoted on its own and then added (`quoteTotalMinor`), so it equals the rows. Without it: the euro total. */
+  moneyTotal?: (eurMinors: readonly number[]) => string;
 };
 export function letterLines(input: LetterInput): string[] {
   return [
@@ -92,7 +94,7 @@ export const letterSummary = (input: LetterInput): EmailRow[] => {
       : input.paymentOption === "split" && input.splitFirstMinor && input.splitSecondMinor
         ? [["First payment", `${money(input.splitFirstMinor)} now`], ["Second payment", secondDueText({ splitSecondMinor: input.splitSecondMinor, splitDueDate: input.splitDueDate, firstFundsOn: input.firstFundsOn, pickRequired: input.pickRequired }, playerDate, input.money)]] as EmailRow[]
         : [["Investment", `${money(input.btPriceMinor)} by bank transfer`] as EmailRow]),
-    ...(paidInParts(input) ? [["Total", money(planTotalMinor(input))] as EmailRow] : []),
+    ...(paidInParts(input) ? [["Total", amountMinorOk(planTotalMinor(input)) ? (input.moneyTotal ?? (minors => euro(minors.reduce((sum, minor) => sum + minor, 0))))(planPaymentsMinor(input)) : "to be confirmed"] as EmailRow] : []),
     ["Place held until", playerDate(input.deadlineOn ?? input.offerExpiresOn), true],
   ];
 };
