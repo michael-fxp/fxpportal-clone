@@ -7,6 +7,7 @@ import { GATE_SQL } from "@/lib/payment-plan";
 import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import type { Mail } from "@/lib/approval-notice";
 import { requireSameOrigin } from "./security";
+import { supportMessagingEnabled } from "./support-messaging";
 import { ACCOUNT_ID, STAFF_INBOX, dmConversation, playerInbox } from "@fxp/portal-chat/protocol";
 import type { Delivery } from "@fxp/portal-chat/protocol";
 import type { Publisher } from "./chat";
@@ -99,7 +100,7 @@ export async function staffUnread(database: D1Database, { groups = false }: { gr
 
 /** The player behind an account id, for the staff thread: an existing player account, else null (404). */
 export type ThreadPlayer = { accountId: string; name: string; contactId: string | null; active: boolean;
-  /** Issue #438: the newest registration, so the team can open it when there is no player record to open. */ submissionId: string | null };
+  /** Issue #438 (`support_messaging` on, `staffThread` only): the newest registration, so the team can open it when there is no player record to open. */ submissionId?: string | null };
 const CONTACT_SQL = `COALESCE((SELECT contact_id FROM player_account_contacts WHERE account_id = a.id),
   (SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = a.id AND ghl_contact_id IS NOT NULL ORDER BY submitted_at DESC LIMIT 1))`;
 /** A route segment can arrive still percent-encoded (`%40` for `@`); account ids never contain `%`. The account id, or "" when it cannot be one. */
@@ -111,11 +112,9 @@ export function routeAccountId(raw: string): string {
 export async function threadPlayer(database: D1Database, raw: string): Promise<ThreadPlayer | null> {
   const accountId = routeAccountId(raw);
   if (!accountId) return null;
-  const row = await database.prepare(`SELECT a.id, a.name, a.status, ${CONTACT_SQL} AS contact_id,
-      (SELECT s.id FROM onboarding_submissions s WHERE s.player_account_id = a.id ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1) AS submission_id
-    FROM account a WHERE a.id = ? AND a.role = 'player'`).bind(accountId)
-    .first<{ id: string; name: string | null; status: string; contact_id: string | null; submission_id: string | null }>();
-  return row ? { accountId: row.id, name: row.name?.trim() || "Player", contactId: row.contact_id, active: row.status === "active", submissionId: row.submission_id } : null;
+  const row = await database.prepare(`SELECT a.id, a.name, a.status, ${CONTACT_SQL} AS contact_id FROM account a WHERE a.id = ? AND a.role = 'player'`).bind(accountId)
+    .first<{ id: string; name: string | null; status: string; contact_id: string | null }>();
+  return row ? { accountId: row.id, name: row.name?.trim() || "Player", contactId: row.contact_id, active: row.status === "active" } : null;
 }
 
 /** Issue #420: the chat header's line under the player's name, from D1 only (no GHL call): null when the player has none. */
@@ -144,33 +143,37 @@ export async function playerFacts(database: D1Database, player: Pick<ThreadPlaye
 export async function staffThread(database: D1Database, accountId: string, viewerId?: string): Promise<StaffThread | null> {
   const player = await threadPlayer(database, accountId);
   if (!player) return null;
-  const [rows, facts, read] = await Promise.all([
+  const [rows, facts, read, messaging] = await Promise.all([
     threadRows(database, player.accountId),
     playerFacts(database, player),
     database.prepare("SELECT player_read_at FROM message_threads WHERE player_account_id = ?").bind(player.accountId).first<{ player_read_at: string | null }>(),
+    supportMessagingEnabled(database),
   ]);
+  // Issue #438: with `support_messaging` off the thread is as before: no registration, no screen a message came from.
+  const submission = messaging ? await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(player.accountId).first<{ id: string }>() : null;
   return {
-    player: { ...player, ...facts }, playerReadAt: read?.player_read_at ?? null,
+    player: { ...player, ...facts, ...(messaging ? { submissionId: submission?.id ?? null } : {}) }, playerReadAt: read?.player_read_at ?? null,
     messages: rows.map(row => ({ id: row.id, side: row.sender_side, sender: row.sender_side === "staff" ? row.sender_name?.trim() || TEAM_NAME : player.name, body: row.body, createdAt: row.created_at,
-      mine: row.sender_side === "staff" && !!viewerId && row.sender_account_id === viewerId, context: row.context })),
+      mine: row.sender_side === "staff" && !!viewerId && row.sender_account_id === viewerId, ...(messaging ? { context: row.context } : {}) })),
   };
 }
 
 export type InboxRow = { accountId: string; name: string; preview: string; lastSide: "player" | "staff"; lastAt: string; unread: boolean; /** Issue #419: the player's messages since the team last read the thread. */ unreadCount: number;
-  /** Issue #438: the payment gate still holds this player's pages (the layout's own rule, `playerGate`), so the team can put payment help first. */ paymentPending: boolean };
+  /** Issue #438 (`support_messaging` on): the payment gate still holds this player's pages (the layout's own rule, `playerGate`), so the team can put payment help first. Absent with it off. */ paymentPending?: boolean };
 /** The team's inbox: unread threads first, then newest first. The preview is the newest message, cut to 120 characters. Issue #419: with each thread's unread count. */
 export async function inbox(database: D1Database): Promise<InboxRow[]> {
+  const messaging = await supportMessagingEnabled(database);
   const { results } = await database.prepare(`SELECT t.player_account_id AS id, a.name, t.last_message_at,
       (t.last_player_message_at IS NOT NULL AND t.last_player_message_at > COALESCE(t.staff_read_at, '')) AS unread,
       (SELECT COUNT(*) FROM messages m WHERE m.player_account_id = t.player_account_id AND m.sender_side = 'player' AND m.created_at > COALESCE(t.staff_read_at, '')) AS unread_count,
       (SELECT m.body FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS body,
-      (SELECT m.sender_side FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS side,
-      COALESCE((SELECT NOT ${GATE_SQL} FROM onboarding_submissions s WHERE s.player_account_id = t.player_account_id ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1), 0) AS pending
+      (SELECT m.sender_side FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS side${messaging ? `,
+      COALESCE((SELECT NOT ${GATE_SQL} FROM onboarding_submissions s WHERE s.player_account_id = t.player_account_id ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1), 0) AS pending` : ""}
     FROM message_threads t JOIN account a ON a.id = t.player_account_id ORDER BY unread DESC, t.last_message_at DESC LIMIT 200`)
-    .all<{ id: string; name: string | null; last_message_at: string; unread: number; unread_count: number; body: string | null; side: "player" | "staff" | null; pending: number }>();
+    .all<{ id: string; name: string | null; last_message_at: string; unread: number; unread_count: number; body: string | null; side: "player" | "staff" | null; pending?: number }>();
   return results.map(row => {
     const text = (row.body ?? "").replace(/\s+/g, " ").trim();
-    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastAt: row.last_message_at, unread: !!row.unread, unreadCount: row.unread ? Math.max(1, row.unread_count) : 0, paymentPending: !!row.pending };
+    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastAt: row.last_message_at, unread: !!row.unread, unreadCount: row.unread ? Math.max(1, row.unread_count) : 0, ...(messaging ? { paymentPending: !!row.pending } : {}) };
   });
 }
 

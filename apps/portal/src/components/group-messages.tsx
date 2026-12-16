@@ -99,7 +99,7 @@ export function PlayerConversationsView({ initial, data }: { initial: Conversati
  * the one editable sentence the composer starts with and `context` the screen the link came from, stored with the first message sent here. `back` (a player the payment gate holds):
  * the way back to the payment.
  */
-export function PlayerTeamThreadView({ initial, accountId, live = true, context = null, prefill = "", back = null }: { initial: PlayerMessages; accountId: string; live?: boolean;
+export function PlayerTeamThreadView({ initial, accountId, live = true, context = null, prefill = "", back = null }: { initial: Omit<PlayerMessages, "announcements">; accountId: string; live?: boolean;
   context?: SupportContext | null; prefill?: string; back?: { href: string; label: string } | null }) {
   const zone = useZone(), refresh = useBadgeAfterRead();
   const [messages, setMessages] = useState(initial.messages), [draft, setDraft] = useState(prefill), [error, setError] = useState(""), [sending, setSending] = useState(false);

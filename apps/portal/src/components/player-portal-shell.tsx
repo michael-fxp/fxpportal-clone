@@ -98,7 +98,7 @@ export function showsContacts(has: boolean, liveFrame: boolean, pathname: string
 
 /**
  * Issue #563: the Messages pages (the list and each conversation) keep the top bar in the live frame: the round logo to Home and the bell. A conversation (any page under
- * the list) puts "< All messages" on its left. Issue #438: not while a gate holds the pages (the held player has the one thread, and "Back to payment" in it).
+ * the list) puts "< All messages" on its left. Issue #438: not while a gate holds the pages and `support_messaging` is on (the held player has the one thread, and "Back to payment" in it).
  */
 export const isMessagesPage = (pathname: string) => pathname === PLAYER_MESSAGES || pathname.startsWith(`${PLAYER_MESSAGES}/`);
 export const isConversationPage = (pathname: string) => pathname.startsWith(`${PLAYER_MESSAGES}/`);
@@ -128,13 +128,15 @@ export function playerTabs(groups: readonly SidebarGroupData[], pathname: string
  * so the address alone cannot tell Home from a step screen; the choice is kept in state and follows client navigation without a reload.
  * Issue #537: the tabs, the top bar and the page paint first; the journey (the tracker and the steps), the identity, the contacts and the Messages count stream in.
  */
-export function PlayerPortalShell({ name, accountId, email, identity, groups, notifications, journey, payment = false, live = false, contacts, children }: { name: string; accountId: string; email: string;
+export function PlayerPortalShell({ name, accountId, email, identity, groups, notifications, journey, payment = false, messaging = false, live = false, contacts, children }: { name: string; accountId: string; email: string;
   /** The identity's flags and position (issue #171), streamed. */
   identity?: Streamed<PlayerIdentityFrame>; groups: readonly SidebarGroupData[]; notifications: boolean;
   /** Issue #143 and #368: the wizard steps and the journey tracker's input (tracker null: no tracker), streamed. */
   journey?: Streamed<PlayerJourneyFrame>;
   /** The payment step (the gate before the payment is sent: terms, the payment wizard, proof sent): no hero; the tracker shows the payment's parts. */
   payment?: boolean;
+  /** Issue #438: `support_messaging` is on while a gate holds the pages, so the held player has the one team thread (with "Back to payment" in it) and no "< All messages". */
+  messaging?: boolean;
   /** Issue #229: the profile is live, so plain Home is the live Home (its own greeting and status): no hero there. */
   live?: boolean;
   /** Issue #181, #364: the contacts card (the closer before funds are confirmed, the onboarding email after), loaded by the layout; part of the frame, not of the page's blocks. */
@@ -195,7 +197,7 @@ export function PlayerPortalShell({ name, accountId, email, identity, groups, no
       <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} brand={logo => <NavLink href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</NavLink>}
         actions={notifications ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined}
         topBar={isMessagesPage(pathname)}
-        back={isConversationPage(pathname) && !payment ? <NavLink href={PLAYER_MESSAGES}><Icon name="left" size={18} weight="bold" />All messages</NavLink> : undefined}
+        back={isConversationPage(pathname) && !(payment && messaging) ? <NavLink href={PLAYER_MESSAGES}><Icon name="left" size={18} weight="bold" />All messages</NavLink> : undefined}
         tracker={trackerSlot}
         contacts={contactsCard} live={liveFrame} lean={leanFrame}
         tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <NavLink href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</NavLink>} />}>

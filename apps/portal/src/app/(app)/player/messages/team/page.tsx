@@ -32,7 +32,8 @@ export default async function PlayerTeamThread({ searchParams }: { searchParams:
   const gate = await appGate(), held = gate.kind === "open" && gate.locked ? gate : null;
   const data = await playerMessages(database, current.user.id, { groups: live }).catch(() => { console.error(JSON.stringify({ event: "player_messages_page_failed" })); return null; });
   if (!data) return <div className="admin-grid"><h1 className="sr-only">{PLAYER_TEAM_NAME}</h1><Alert tone="error">Your messages could not be loaded. Try again.</Alert></div>;
+  // Issue #537: while held, the payload carries the thread only: no announcements.
   const context = support ? supportContextOf((await searchParams).from) : null;
-  return <PlayerTeamThreadView initial={data} accountId={current.user.id} live={live} context={context} prefill={context ? SUPPORT_PREFILL[context] : ""}
+  return <PlayerTeamThreadView initial={held ? { messages: data.messages, unread: data.unread, staffReadAt: data.staffReadAt } : data} accountId={current.user.id} live={live} context={context} prefill={context ? SUPPORT_PREFILL[context] : ""}
     back={held ? held.invoice ? { href: "/player/home", label: "Back to your invoice details" } : { href: PAY_HREF, label: "Back to payment" } : null} />;
 }

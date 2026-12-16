@@ -100,8 +100,9 @@ test("the page gate: the team thread shows with the setting on, every other held
 });
 
 test("the team sees which screen a message came from; an unknown screen is dropped and a team message has none", async () => {
-  const { proxy, database } = await world();
+  const { proxy, database, setting } = await world();
   try {
+    await setting("on");
     await sendPlayerMessage({ database, now: () => T0 }, GATED, { body: "Trouble paying", context: "payment-trouble" });
     await sendPlayerMessage({ database, now: () => T0 + MIN }, GATED, { body: "Follow up" });
     await sendPlayerMessage({ database, now: () => T0 + 2 * MIN }, GATED, { body: "Odd", context: "<script>" });
@@ -112,13 +113,23 @@ test("the team sees which screen a message came from; an unknown screen is dropp
     assert.equal((html.match(/Sent from: payment screen/g) ?? []).length, 1, "once, under the first message");
     assert.doesNotMatch(html, /script|released offer/);
     assert.equal(thread.player.submissionId, seedSubmissionId("awaiting_payment"), "the registration, so the team can open the payment plan");
+    await setting("off");
+    const plain = (await staffThread(database, GATED.id, ADMIN.id))!;
+    assert.equal(plain.messages.some(message => "context" in message), false, "off: no context key on a message");
+    assert.equal("submissionId" in plain.player, false, "off: no registration to open");
+    assert.doesNotMatch(renderToStaticMarkup(createElement(MessageThread, { variant: "chat", items: staffChatItems(plain.messages, plain.playerReadAt, "UTC", T0 + 5 * MIN) })), /Sent from/);
   } finally { await proxy.dispose(); }
 });
 
 test("the team's inbox tags the players the payment gate still holds, from the same rule as the layout", async () => {
-  const { proxy, database } = await world();
+  const { proxy, database, setting } = await world();
   try {
     for (const state of SEED_STATES) await sendPlayerMessage({ database, now: () => T0 }, user(`seed-pay-${state}`, "player", `Pay ${state}`), { body: `Hello from ${state}` });
+    const off = await inbox(database);
+    assert.equal(off.length, SEED_STATES.length);
+    assert.equal(off.some(row => "paymentPending" in row), false, "off: no flag, no tag");
+    assert.doesNotMatch(renderToStaticMarkup(createElement(ThreadList, { items: off.map(directConversation).map(row => conversationListItem(row, { archived: false, zone: "UTC", pathname: "/messages" })) })), /Payment pending/);
+    await setting("on");
     const rows = await inbox(database);
     assert.equal(rows.length, SEED_STATES.length);
     for (const row of rows) assert.equal(row.paymentPending, await playerRedirect(database, { id: row.accountId, role: "player", status: "active" }) !== null, row.accountId);

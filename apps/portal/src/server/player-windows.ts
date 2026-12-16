@@ -21,7 +21,6 @@ const answer = (body: unknown, status = 200) => Response.json(body, { status, he
 export const ELIGIBLE_SQL = `s.purged_at IS NULL AND (p.package = 'two_window'
   OR (p.submission_id IS NULL AND json_valid(s.answers_json) AND json_extract(s.answers_json, '$.program') = 'Double Window'))`;
 
-
 type Joined = {
   id: string; flow_version: number; status: string; purged_at: string | null; answers_json: string | null; package: string | null; activated_at: string | null; details: number;
   first_window_ends_on: string | null; program_ends_on: string | null; preferred_window: string | null; answered_at: string | null; has_row: number;
