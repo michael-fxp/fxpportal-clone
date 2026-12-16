@@ -122,7 +122,8 @@ export function useNow(version: unknown) {
   return now;
 }
 
-export function StaffThreadView({ initial, playerHref, live = false }: { initial: StaffThread; /** The player record, for admins; null for staff. */ playerHref: string | null; /** Issue #375: messages_v2 on: live socket. */ live?: boolean }) {
+export function StaffThreadView({ initial, playerHref, registrationHref = null, live = false }: { initial: StaffThread; /** The player record, for admins; null for staff. */ playerHref: string | null;
+  /** Issue #438: the player's newest registration (its payment plan), for who may open it; the way to the record when a player has no profile page yet. */ registrationHref?: string | null; /** Issue #375: messages_v2 on: live socket. */ live?: boolean }) {
   const router = useRouter(), zone = useZone(), id = initial.player.accountId;
   const [thread, setThread] = useState(initial), [draft, setDraft] = useState(""), [error, setError] = useState(""), [sending, setSending] = useState(false);
   const newest = useRef(initial.messages.at(-1)?.id), now = useNow(thread);
@@ -145,7 +146,7 @@ export function StaffThreadView({ initial, playerHref, live = false }: { initial
     if (event.type === "changed") { void load(); return; }
     if (event.type !== "message") return;
     setThread(current => current.messages.some(message => message.id === event.id) ? current
-      : { ...current, messages: [...current.messages, { id: event.id, side: event.side, sender: event.sender, body: event.body, createdAt: event.createdAt, mine: !!event.mine }] });
+      : { ...current, messages: [...current.messages, { id: event.id, side: event.side, sender: event.sender, body: event.body, createdAt: event.createdAt, mine: !!event.mine, context: event.context ?? null }] });
     newest.current = event.id;
     if (event.side === "player") void read();
   });
@@ -160,7 +161,10 @@ export function StaffThreadView({ initial, playerHref, live = false }: { initial
   }
   const end = useBottom(thread.messages.length), player = thread.player;
   const meta = [player.position, player.country].filter(Boolean).join(" · ");
-  const menu: ActionMenuItem[] = playerHref ? [{ label: "View profile", icon: "user", onSelect: () => router.push(playerHref) }] : [];
+  const menu: ActionMenuItem[] = [
+    ...(playerHref ? [{ label: "View profile", icon: "user" as const, onSelect: () => router.push(playerHref) }] : []),
+    ...(registrationHref ? [{ label: "View registration and payment", icon: "requests" as const, onSelect: () => router.push(registrationHref) }] : []),
+  ];
   return (
     <ChatPane label={`Messages with ${player.name}`}
       header={<ChatHeader name={player.name} meta={meta || undefined} actions={<ChatMenu items={menu} />} />}

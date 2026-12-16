@@ -3,22 +3,36 @@ import { redirect } from "next/navigation";
 import { Alert } from "@fxp/design-system";
 import { PlayerTeamThreadView } from "@/components/group-messages";
 import { session } from "@/server/auth";
+import { appGate, threadHeld } from "@/server/app-gate";
 import { messagesV2Enabled } from "@/server/chat";
 import { db } from "@/server/db";
 import { playerMessages } from "@/server/messages";
+import { supportMessagingEnabled } from "@/server/support-messaging";
 import { PLAYER_TEAM_NAME } from "@/lib/messages";
 import { can } from "@/lib/permissions";
+import { PAY_HREF } from "@/lib/payment-target";
+import { SUPPORT_PREFILL, supportContextOf } from "@/lib/support-target";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: `${PLAYER_TEAM_NAME} · Messages · FUTXPERFORM` };
 
-/** Issue #375: the player's own thread with the FXP team (issue #563: shown to the player as the FUTXPERFORM Team), live (messages_v2 on). With the switch off it is the Messages tab, as in #266. */
-export default async function PlayerTeamThread() {
+/**
+ * Issue #375: the player's own thread with the FXP team (issue #563: shown to the player as the FUTXPERFORM Team), live (messages_v2 on). With the switch off it is the Messages tab, as in #266.
+ * Issue #438 (`support_messaging` on): the page is where every "Message the team" link lands, with messages_v2 on or off (off: no socket, the 30-second reload). `?from=<screen>`
+ * prefills one editable sentence and the first message stores the screen for the team. While the payment gate holds the pages it is the one page shown, with only this thread and a
+ * way back to the payment (the layout lets it through by its path; any other page, the groups and the announcements stay held).
+ */
+export default async function PlayerTeamThread({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // Issue #537: while a gate holds the pages and the setting is off, the layout shows the gate, not this page, and Next.js still renders it into the payload: read nothing.
+  if (await threadHeld()) return null;
   const current = await session();
   if (!current || !can(current.user, "player.self")) redirect("/");
-  const database = await db();
-  if (!await messagesV2Enabled(database)) redirect("/player/messages");
-  const data = await playerMessages(database, current.user.id, { groups: true }).catch(() => { console.error(JSON.stringify({ event: "player_messages_page_failed" })); return null; });
+  const database = await db(), [live, support] = await Promise.all([messagesV2Enabled(database), supportMessagingEnabled(database)]);
+  if (!live && !support) redirect("/player/messages");
+  const gate = await appGate(), held = gate.kind === "open" && gate.locked ? gate : null;
+  const data = await playerMessages(database, current.user.id, { groups: live }).catch(() => { console.error(JSON.stringify({ event: "player_messages_page_failed" })); return null; });
   if (!data) return <div className="admin-grid"><h1 className="sr-only">{PLAYER_TEAM_NAME}</h1><Alert tone="error">Your messages could not be loaded. Try again.</Alert></div>;
-  return <PlayerTeamThreadView initial={data} accountId={current.user.id} />;
+  const context = support ? supportContextOf((await searchParams).from) : null;
+  return <PlayerTeamThreadView initial={data} accountId={current.user.id} live={live} context={context} prefill={context ? SUPPORT_PREFILL[context] : ""}
+    back={held ? held.invoice ? { href: "/player/home", label: "Back to your invoice details" } : { href: PAY_HREF, label: "Back to payment" } : null} />;
 }
