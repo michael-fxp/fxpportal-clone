@@ -1,5 +1,5 @@
 /**
- * Voiceover: one WAV per step from script.md with the local Kokoro TTS (~/.local/share/claude-tts/speak, voice af_heart), loudness normalised (EBU R128, -16 LUFS).
+ * Voiceover: one WAV per step from script.md with the local Kokoro TTS (~/.local/share/claude-tts/speak, or the kokoro-tts CLI on Linux; voice af_heart), loudness normalised (EBU R128, -16 LUFS).
  * Each sentence is spoken on its own and joined with a short pause, so the build can show one caption per sentence at the time it is said.
  * A line may have parts, split with ` // `: each part is its own file. A part that begins with `[[Marker label]]` starts at that capture marker (the label is not spoken);
  * a part without one starts when the next person acts in that step (the next role marker).
@@ -14,6 +14,14 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SPEAK = process.env.SPEAK ?? path.join(os.homedir(), ".local/share/claude-tts/speak"), VOICE = process.env.VOICE ?? "af_heart", GAP = 0.3;
+/** Linux: no `speak` wrapper, so the kokoro-tts CLI is called with the model files in ~/.local/share/kokoro-tts (KOKORO_DIR). */
+const KOKORO = process.env.KOKORO_DIR ?? path.join(os.homedir(), ".local/share/kokoro-tts");
+function tts(text, out) {
+  if (fs.existsSync(SPEAK)) return execFileSync(SPEAK, [text, "--voice", VOICE, "--save", out], { stdio: "ignore" });
+  const txt = `${out}.txt`; fs.writeFileSync(txt, `${text}\n`);
+  execFileSync("kokoro-tts", [txt, out, "--voice", VOICE, "--lang", "en-us", "--model", path.join(KOKORO, "kokoro-v1.0.onnx"), "--voices", path.join(KOKORO, "voices-v1.0.bin")], { stdio: "ignore" });
+  fs.rmSync(txt);
+}
 const rows = fs.readFileSync(path.join(ROOT, "script.md"), "utf8").split("\n").filter(line => /^\| \d+ /.test(line))
   .map(line => line.split("|").map(cell => cell.trim())).map(cells => ({ n: Number(cells[1].split(" ")[0]), role: cells[2], text: cells[3] }));
 const spoken = text => text.replace(/€([\d,]+)\.00/g, (_, n) => `${Number(n.replace(/,/g, "")).toLocaleString("en-US")} euros`).replace(/2,500 euros/g, "two thousand five hundred euros");
@@ -26,7 +34,7 @@ function speak(text, out, tag) {
   const parts = [], raws = []; let at = 0;
   for (const [k, sentence] of sentences(text).entries()) {
     const raw = path.join(dir, `raw-${tag}-${k}.wav`);
-    execFileSync(SPEAK, [spoken(sentence), "--voice", VOICE, "--save", raw], { stdio: "ignore" });
+    tts(spoken(sentence), raw);
     const seconds = duration(raw); parts.push({ text: sentence, start: r2(at), seconds: r2(seconds) }); raws.push(raw); at += seconds + GAP;
   }
   const chain = raws.map((_, k) => `[${k}]aresample=48000,aformat=channel_layouts=stereo${k < raws.length - 1 ? `,apad=pad_dur=${GAP}` : ""}[a${k}]`).join(";");
