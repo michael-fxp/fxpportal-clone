@@ -7,6 +7,7 @@ import { addDays, todayIn } from "@/lib/payment-plan";
 import { STAGES } from "@/lib/player-stage";
 import { listCheckins } from "./checkins";
 import { notHeldSql } from "./held-players";
+import { cvVersionSql } from "./cv";
 import { staffUnread } from "./messages";
 import { listRegistrations } from "./onboarding-registrations";
 import { nameOf } from "./payment-flow";
@@ -31,7 +32,7 @@ export type DashboardViewer = PermissionUser & { id: string; status: string };
 
 /** One count on a card. `href` is the list it counts (null: no list page); `linkLabel` is the link's accessible name, such as "3 CVs to review". */
 export type Figure = { key: string; label: string; value: number; tone: Tone; href: string | null; linkLabel: string };
-export type CardData = { total: number; href: string | null; caption?: string; figures: Figure[]; comingSoon: string[] };
+export type CardData = { total: number; href: string | null; caption?: string; /** A second, quieter line under the caption, such as "2 unread for over 2 days". */ note?: string; figures: Figure[] };
 export type PlayersData = { total: number; active: number; paused: number; completed: number; onboarding: number };
 export type PathwayData = { bars: { stage: number; label: string; value: number; href: string | null }[]; comingSoon: string[] };
 export type ActivityMetric = { key: string; label: string; /** What the count counts, for the link's name ("4 player requests in the last 30 days"). */ noun: string; current: number; previous: number; change: { value: string; direction: "up" | "down" | "neutral" }; href: string };
@@ -132,6 +133,14 @@ const PARTNER_FIGURES: readonly FigureDef[] = [
     sql: "SELECT COUNT(DISTINCT pp.contact_id) FROM player_partners pp JOIN partners p ON p.id = pp.partner_id WHERE p.archived_at IS NULL" },
   { key: "submitted", label: "Opportunities to decide", noun: "partner opportunities waiting for a decision", one: "partner opportunity waiting for a decision", tone: "amber", action: "partners.manage", also: "opportunities.manage", href: "/opportunities",
     sql: "SELECT COUNT(*) FROM partner_opportunities WHERE status = 'submitted'" },
+  // A CV is sent when the partner can open it: an assigned player whose approved CV has a confirmed contact-free copy at the approved version (cv-redact.ts).
+  { key: "cvs", label: "CVs sent", noun: "CVs sent to partners", one: "CV sent to partners", tone: "green", action: "partners.manage", href: "/partners",
+    sql: `SELECT COUNT(DISTINCT pp.contact_id) FROM player_partners pp JOIN partners p ON p.id = pp.partner_id JOIN player_cvs c ON c.contact_id = pp.contact_id AND c.status = 'approved'
+      JOIN cv_partner_copies k ON k.contact_id = c.contact_id AND k.version = ${cvVersionSql("c.contact_id")} WHERE p.archived_at IS NULL` },
+  // Opened: the partner downloaded the CV at least once (`partner.cv_opened`, partner-portal.ts, metadata `{"ref":...}`).
+  { key: "opened", label: "CVs opened", noun: "CVs opened by partners", one: "CV opened by partners", tone: "blue", action: "partners.manage", href: "/partners",
+    sql: `SELECT COUNT(DISTINCT pp.contact_id) FROM player_partners pp JOIN partners p ON p.id = pp.partner_id
+      WHERE p.archived_at IS NULL AND EXISTS (SELECT 1 FROM audit_events a WHERE a.action = 'partner.cv_opened' AND a.metadata_json = json_object('ref', pp.ref))` },
 ];
 
 const OPPORTUNITY_FIGURES: readonly FigureDef[] = [
@@ -149,7 +158,7 @@ async function assets(database: D1Database, viewer: DashboardViewer): Promise<Se
     const figures = (await readFigures(database, viewer, ASSET_FIGURES, [viewer.id]))!, total = sum(figures);
     const href = figures.find(item => item.href)?.href ?? null;
     // Issue #390: the total is labelled "For review" (the breakdown card's label), zero included.
-    return { total, href, caption: "For review", figures, comingSoon: [] };
+    return { total, href, caption: "For review", figures };
   });
 }
 
@@ -157,7 +166,7 @@ async function requests(database: D1Database, viewer: DashboardViewer, nowMs: nu
   if (!can(viewer, "opportunities.manage")) return HIDDEN;
   return guard("requests", async () => {
     const figures = (await readFigures(database, viewer, REQUEST_FIGURES, [new Date(nowMs).toISOString()]))!, total = sum(figures);
-    return { total, href: "/opportunities", caption: total ? "Open" : NONE_WAITING, figures, comingSoon: [] };
+    return { total, href: "/opportunities", caption: total ? "Open" : NONE_WAITING, figures };
   });
 }
 
@@ -165,17 +174,25 @@ async function partners(database: D1Database, viewer: DashboardViewer): Promise<
   if (!can(viewer, "partners.manage")) return HIDDEN;
   return guard("partners", async () => {
     const figures = (await readFigures(database, viewer, PARTNER_FIGURES))!, rest = figures.slice(1);
-    // Issue #390: "X assigned · Y to decide" (the second part only for someone who may decide partner opportunities).
-    return { total: figures[0].value, href: "/partners", caption: captionOf(rest, { assigned: "assigned", submitted: "to decide" }), figures: rest, comingSoon: ["CVs sent to partners", "partner feedback"] };
+    const count = (key: string) => rest.find(item => item.key === key)?.value ?? 0, cvs = count("cvs");
+    // Issue #390: "X assigned · Y to decide" (the second part only for someone who may decide partner opportunities), then "Z CVs sent to partners · W opened".
+    return { total: figures[0].value, href: "/partners", caption: captionOf(rest, { assigned: "assigned", submitted: "to decide" }),
+      note: `${cvs} ${cvs === 1 ? "CV" : "CVs"} sent to partners · ${count("opened")} opened`, figures: rest };
   });
 }
 
-async function messages(database: D1Database, viewer: DashboardViewer): Promise<Section<CardData>> {
+/** Players are told "We reply within 2 business days" (components/messages.tsx); an unread thread older than this needs a reply now. */
+const REPLY_DAYS = 2;
+
+async function messages(database: D1Database, viewer: DashboardViewer, nowMs: number): Promise<Section<CardData>> {
   const inbox = can(viewer, "messages.inbox"), bell = can(viewer, "notifications.view");
   if (!inbox && !bell) return HIDDEN;
   return guard("messages", async () => {
-    const [threads, mine] = await Promise.all([
+    const overdueBefore = new Date(nowMs - REPLY_DAYS * DAY_MS).toISOString();
+    const [threads, overdue, mine] = await Promise.all([
       inbox ? staffUnread(database) : null,
+      inbox ? database.prepare("SELECT COUNT(*) AS n FROM message_threads WHERE last_player_message_at IS NOT NULL AND last_player_message_at > COALESCE(staff_read_at, '') AND last_player_message_at < ?")
+        .bind(overdueBefore).first<{ n: number }>().then(row => row?.n ?? 0) : null,
       bell ? database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL").bind(viewer.id).first<{ n: number }>().then(row => row?.n ?? 0) : null,
     ]);
     const figures: Figure[] = [];
@@ -183,7 +200,7 @@ async function messages(database: D1Database, viewer: DashboardViewer): Promise<
     if (mine !== null) figures.push({ key: "notifications", label: "My unread notifications", value: mine, tone: "blue", href: "/notifications", linkLabel: `${mine} unread ${mine === 1 ? "notification" : "notifications"}` });
     const total = sum(figures);
     // Issue #390: "X unread". There is no total thread count (no new data), so the reference's "Y threads" is a follow-up.
-    return { total, href: figures[0].href, caption: `${total} unread`, figures, comingSoon: ["urgent messages"] };
+    return { total, href: figures[0].href, caption: `${total} unread`, note: overdue === null ? undefined : `${overdue} unread for over ${REPLY_DAYS} days`, figures };
   });
 }
 
@@ -191,7 +208,7 @@ async function opportunities(database: D1Database, viewer: DashboardViewer): Pro
   if (!can(viewer, "opportunities.manage")) return HIDDEN;
   return guard("opportunities", async () => {
     const figures = (await readFigures(database, viewer, OPPORTUNITY_FIGURES))!, rest = figures.slice(1);
-    return { total: figures[0].value, href: "/opportunities", caption: captionOf(rest, { review: "in review", closed: "closed" }), figures: rest, comingSoon: [] };
+    return { total: figures[0].value, href: "/opportunities", caption: captionOf(rest, { review: "in review", closed: "closed" }), figures: rest };
   });
 }
 
@@ -372,7 +389,7 @@ export async function dashboardSummary(deps: DashboardDeps, viewer: DashboardVie
   const [paymentTasks, players_, assets_, requests_, partners_, messages_, opportunities_, pathway_, activity_, attention_] = await Promise.all([
     // Issue #390: every other active staff member gets the card locked, with no count and no query (a CSS blur over a real number would still send it).
     fundsReview ? guard("payment_tasks", () => openTaskCount(database)) : active ? LOCKED : HIDDEN,
-    players(database, viewer), assets(database, viewer), requests(database, viewer, nowMs), partners(database, viewer), messages(database, viewer),
+    players(database, viewer), assets(database, viewer), requests(database, viewer, nowMs), partners(database, viewer), messages(database, viewer, nowMs),
     opportunities(database, viewer), pathway(database, viewer), activity(database, viewer, zone, nowMs), attention(full, viewer, fundsReview),
   ]);
   return { paymentTasks, players: players_, assets: assets_, requests: requests_, partners: partners_, messages: messages_, opportunities: opportunities_, pathway: pathway_, activity: activity_, attention: attention_ };
