@@ -6,6 +6,7 @@ import { planMinors } from "../src/lib/letter-fields";
 import { letterMail, updatedLetterMail, updatedPaymentText } from "../src/lib/payment-flow-mail";
 import { planTotalMinor } from "../src/lib/payment-plan";
 import { parentInviteMail } from "../src/lib/player-invite-mail";
+import { upgradeOfferMail } from "../src/lib/video-mail";
 
 /* R3.1 P1 (issues #588 to #591): letter totals, the parent set-password copy, the upgrade offer copy, and no placeholder address or "closer" in a player, parent or payer email. */
 
@@ -53,4 +54,18 @@ test("6.1: the parent set-password email uses the PARENT LOGIN copy, with no con
   }
   assert.doesNotMatch(mail.text + mail.html, /help@futxperform|Questions\? Contact|Hi Pat|your child/i);
   assert.doesNotMatch(parentInviteMail({ to: "p@example.test", parentName: "Pat", playerName: "Ana", link: BASE }).text, /Welcome Pack is attached/, "no pack line without the pack");
+});
+
+test("5.6: the upgrade offer has the new body and note and no 'closer' or 'Window 1 minutes and footage'", () => {
+  const mail = upgradeOfferMail({ to: "ana@example.test", firstName: "Ana", price: "€900.00", endsOn: "30/11/2026", baseUrl: BASE });
+  for (const part of ["Your highlight video is done, so now is the time to plan beyond Window 1. Upgrade to Two Window and we work Window 2 with you as well, building on what you do in Window 1.",
+    "This offer is open for 3 days only, until 30/11/2026.", "Nothing is charged now. Ask for the upgrade on your Membership page and your next steps appear in your portal."]) assert.ok(mail.text.includes(part), part);
+  assert.doesNotMatch(mail.text + mail.html, /closer|Window 1 minutes and footage/i);
+});
+
+test("no email sample contains the placeholder address, and no player, parent or payer sample says 'closer'", () => {
+  for (const sample of MAIL_SAMPLES) {
+    assert.doesNotMatch(sample.mail.text + sample.mail.html, /help@futxperform\.example/, sample.file);
+    if (sample.to !== "staff") assert.doesNotMatch(`${sample.mail.subject}\n${sample.mail.text}\n${sample.mail.html}`, /closer/i, sample.file);
+  }
 });
