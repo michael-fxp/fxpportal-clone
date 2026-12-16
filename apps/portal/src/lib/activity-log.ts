@@ -3,6 +3,7 @@ import { CV_STATUS_LABEL } from "./cv";
 import { managerTitle } from "./manager-title";
 import type { CvStatus } from "./cv";
 import { REQUEST_STATUS_LABEL } from "./opportunities";
+import { DECLINE_REASON_LABEL, isDeclineReason } from "./opportunity-decline";
 import type { RequestStatus } from "./opportunities";
 import { STAFF_MESSAGES_HREF, staffThreadHref } from "./messages";
 import { automaticStageTitle, isStage, isStageCause, stageName } from "./player-stage";
@@ -63,7 +64,7 @@ export type ActivityRow = {
  * Messaging (#266: message, announcement), fixed prices (#257: price), privacy requests (#279: privacy) and player withdrawals (#163: withdrawal) came this way.
  */
 export type ActivitySourceKey = "plan" | "cv" | "video" | "stage" | "opportunity" | "contact" | "submission" | "decision" | "link" | "pause" | "resume" | "edit"
-  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin" | "partner_opportunity" | "ghl_sync" | "launch" | "ghl_status";
+  | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin" | "partner_opportunity" | "ghl_sync" | "launch" | "ghl_status" | "decline";
 
 /** One entry as the pages show it. `actor` is a name, "Player" or "System"; `href` the related page. */
 export type LogEntry = { id: string; at: string; type: ActivityType; title: string; tone: StatusTone; actor: string; href?: string; contactId: string | null; playerName: string | null };
@@ -173,6 +174,18 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     if (row.kind === "published") return { title: `Partner opportunity published${suffix}`, tone: "success", href: FROM_PARTNERS_HREF };
     if (row.kind === "declined") return { title: `Partner opportunity declined${suffix}`, tone: "warning", href: FROM_PARTNERS_HREF };
     return { title: `Opportunity sent by a partner${suffix}`, tone: "info", href: FROM_PARTNERS_HREF };
+  },
+  // Issue #593 (spec 7.2): a player's decline of a matched opportunity (Tell us why or Decline anyway) and the team's decision on a reason. The note stays on the player's page.
+  decline: row => {
+    const what = [text(row.detail.position), text(row.detail.country)].filter(Boolean).join(", "), suffix = what ? ` (${what})` : "", reason = text(row.detail.reason);
+    const words: Record<string, [string, StatusTone]> = {
+      tell_us_why: [`Declined a matched opportunity and told us why${isDeclineReason(reason) ? `: ${DECLINE_REASON_LABEL[reason].toLowerCase()}` : ""}${suffix}`, "warning"],
+      decline_anyway: [`Declined a matched opportunity anyway: guarantee ended${suffix}`, "danger"],
+      reason_accepted: [`Decline reason accepted: guarantee unchanged${suffix}`, "success"],
+      guarantee_ended: [`Decline reviewed: guarantee ended${suffix}`, "danger"],
+    };
+    const [title, tone] = words[row.kind] ?? [kindLabel(row.kind), "neutral"];
+    return { title, tone, href: playerHref(row) };
   },
   // Issue #329: the GHL sync switch on staging, with the time it turns off (an expiry has no actor: System).
   ghl_sync: row => {

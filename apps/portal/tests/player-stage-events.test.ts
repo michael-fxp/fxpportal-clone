@@ -165,7 +165,7 @@ test("revert: a response nobody answered counts from its expiry; a stage 3 staff
     assert.ok((await quietly(() => markClubResponded(s.deps(NOW), ADMIN, id))).ok);
     const flow = (ms: number): FlowDeps => ({ database: s.database, mailer: async () => undefined, environment: "production", testRecipients: [], baseUrl: "http://localhost:3000", zone: ZONE, now: () => ms });
     // The cron at the deadline marks the response expired (no answer); 30 days after that, stage 3 returns to 2.
-    const expired = NOW + DAY;
+    const expired = NOW + 2 * DAY; // the reply window is 48 hours (R3.1 spec 6.9)
     const first = await quietly(() => runScheduledJobs(flow(expired)));
     assert.equal(first.stagesReverted, 0);
     assert.equal((await quietly(() => runScheduledJobs(flow(expired + AUTO_REVERT_MS - HOUR)))).stagesReverted, 0);

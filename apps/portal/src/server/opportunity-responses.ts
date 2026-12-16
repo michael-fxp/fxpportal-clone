@@ -1,17 +1,19 @@
-import { fitsOpportunity, positionsText, KIND_LABEL } from "@/lib/opportunities";
+import { fitsOpportunity, positionsText, KIND_LABEL, storedPositions } from "@/lib/opportunities";
 import type { LiveOpportunity } from "@/lib/opportunities";
 import {
-  ALERT_MAX_AGE_DAYS, ALERT_NOTICE_TITLE, ANSWER_LABEL, CLUB_RESPONDED_TITLE, OPPORTUNITIES_HREF, REMINDER_LINE, REMINDER_TITLE, REQUESTED_HREF, RESPOND_LINE, RESPONSE_MESSAGES,
-  isResponseAnswer, reminderDue, responseDeadline,
+  ALERT_MAX_AGE_DAYS, ALERT_NOTICE_TITLE, ANSWER_LABEL, CLUB_RESPONDED_TITLE, OPPORTUNITIES_HREF, REMINDER_LINE, REQUESTED_HREF, RESPONSE_MESSAGES,
+  isResponseAnswer, reminderDue, reminderHoursLeft, reminderTitle, respondLine, responseDeadline,
 } from "@/lib/opportunity-responses";
 import type { ResponseAnswer, ResponseOutcome, ResponseState } from "@/lib/opportunity-responses";
 import { addDays, countryName, todayIn } from "@/lib/payment-plan";
-import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
+import { clubRespondedMail, mailFacts, openAlertMail, reminderMail, replyByText } from "@/lib/opportunity-mail";
+import { readR3Settings } from "@/lib/r3-settings";
 import { mailAllowed } from "@/lib/mail-guard";
 import type { Mail } from "@/lib/approval-notice";
 import { openOpportunityRows } from "./journey-admin";
 import { fitContext } from "./opportunity-requests";
 import { moveStageAfter } from "./player-stage";
+import { presentationStatement, playerZone } from "./opportunity-record";
 import { sendLogged } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
@@ -23,8 +25,10 @@ import { can } from "@/lib/permissions";
  * - Alert: when an admin opens (publishes) an opportunity, each live player it fits (`fitsOpportunity`, the Fits me rule with #277's lists) gets one in-app notice and one email.
  *   Once per player and opportunity (`opportunity_alerts`), so re-opening it sends nothing twice. No alert for an archived row or one dated more than 60 days back.
  *   A player whose requests are locked (#264, #276) is alerted too; the request itself stays locked.
- * - Club responded: staff mark a request that is Sent to club; the player has 24 hours to answer Interested or Not interested (notice and email at once).
- * - The 15-minute cron (`runOpportunityJobs`): one reminder 6 hours before the deadline (in-app and email; WhatsApp later, behind a switch), and the "No response" log at the deadline.
+ * - Club responded: staff mark a request that is Sent to club; the player has the reply window (48 hours, setting `opportunity_reply_hours`) to answer Interested or Not interested
+ *   (notice and email at once). Issue #593: a matched opportunity (`opportunity-matches.ts`) opens the same window.
+ * - The 15-minute cron (`runOpportunityJobs`): one reminder at `opportunity_reminder_hours` (42: 6 hours left; in-app and email; WhatsApp later, behind a switch), and the "No response" log at the deadline.
+ * - Issue #593: the open-board alert email is a presentation (kind open, channel email) in the permanent log (`opportunity-record.ts`).
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -43,33 +47,18 @@ const notice = (database: D1Database, id: string, accountId: string, kind: strin
   database.prepare("INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)").bind(id, accountId, kind, title, body, href, at);
 
 /** One player email: logged on the submission when there is one (`sendLogged`, with the mail guard), else sent through the guard only. Never throws. */
-async function mailPlayer(deps: Partial<ResponseDeps> & { database: D1Database }, submissionId: string | null, mail: Mail, template: string): Promise<boolean> {
+export async function mailPlayer(deps: Partial<ResponseDeps> & { database: D1Database }, submissionId: string | null, mail: Mail, template: string): Promise<boolean> {
   if (!deps.environment) return false;
   if (submissionId) return sendLogged({ ...deps, testRecipients: deps.testRecipients ?? [], baseUrl: deps.baseUrl ?? "", zone: deps.zone ?? "Asia/Manila" } as FlowDeps, submissionId, "player", mail, template);
   if (!deps.mailer || !mailAllowed(deps.environment, deps.testRecipients ?? [], mail.to)) return false;
   try { await deps.mailer(mail); return true; } catch { log("opportunity_mail_failed"); return false; }
 }
 
-/* ---------- The emails (the shared player layout, with the privacy footer) ---------- */
+/* ---------- The emails: lib/opportunity-mail.ts (R3.1 spec 6.9) ---------- */
 
-const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] ?? "";
-function playerMail(input: { to: string; name: string | null; subject: string; lead: string; href: string; action: string; baseUrl: string; extra?: string }): Mail {
-  const link = new URL(input.href, input.baseUrl).href, first = firstName(input.name), lines = [input.lead, ...(input.extra ? [input.extra] : [])];
-  return { to: input.to, subject: input.subject, ...renderEmail({ preheader: input.subject, logoUrl: emailLogoUrl(link), headline: first ? `Hi ${first}` : input.subject,
-    blocks: [...(first ? [emailParagraph(input.subject)] : []), ...lines.map(line => emailParagraph(line)), emailButton(link, input.action)] }) };
-}
-/** The opportunity in words: "Sweden · Division 2: Striker · Trial". Never a club name: the row has none. */
+/** The opportunity in words for the in-app notice: "Sweden · Division 2: Striker · Trial". Never a club name: the row has none. */
 export const opportunityLine = (row: Pick<LiveOpportunity, "country" | "division" | "positions" | "kind" | "timing">) =>
   `${[countryName(row.country), row.division].filter(Boolean).join(" · ")}: ${[positionsText(row.positions), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · ")}`;
-export const alertMail = (input: { to: string; name: string | null; line: string; baseUrl: string }) => playerMail({
-  ...input, subject: ALERT_NOTICE_TITLE, lead: `A new opportunity that fits your profile is open: ${input.line}.`, extra: "Open Opportunities to see it.", href: OPPORTUNITIES_HREF, action: "View opportunity",
-});
-export const clubRespondedMail = (input: { to: string; name: string | null; baseUrl: string }) => playerMail({
-  ...input, subject: CLUB_RESPONDED_TITLE, lead: `${RESPOND_LINE} Choose Interested or Not interested.`, href: REQUESTED_HREF, action: "Answer the club",
-});
-export const reminderMail = (input: { to: string; name: string | null; baseUrl: string }) => playerMail({
-  ...input, subject: REMINDER_TITLE, lead: REMINDER_LINE, extra: "After the deadline the FXP team closes the request.", href: REQUESTED_HREF, action: "Answer the club",
-});
 
 /* ---------- The new-opportunity alert ---------- */
 
@@ -100,6 +89,8 @@ export async function alertNewOpportunity(deps: ResponseDeps, opportunityId: str
     try {
       const context = await fitContext(database, player.id, { positions: [], passports: [] }, zone, nowMs);
       if (!fitsOpportunity(row, context.player)) continue;
+      // Issue #593: a player the team already matched to this opportunity has the matched email; the open alert would say the same thing twice.
+      if (await database.prepare("SELECT 1 FROM opportunity_presentations WHERE opportunity_id = ? AND account_id = ? AND kind = 'matched'").bind(row.id, player.id).first()) continue;
       const claimed = await database.prepare("INSERT OR IGNORE INTO opportunity_alerts(opportunity_id, account_id, created_at) VALUES (?,?,?)").bind(row.id, player.id, at).run();
       if (claimed.meta.changes !== 1) continue;
       await database.batch([
@@ -108,8 +99,12 @@ export async function alertNewOpportunity(deps: ResponseDeps, opportunityId: str
       ]);
       counts.alerts++;
       if (!player.email) continue;
-      if (await mailPlayer(deps, player.submission_id, alertMail({ to: player.email, name: player.name, line, baseUrl: deps.baseUrl }), "opportunity_alert")) {
-        await database.prepare("UPDATE opportunity_alerts SET emailed_at = ? WHERE opportunity_id = ? AND account_id = ?").bind(at, row.id, player.id).run();
+      if (await mailPlayer(deps, player.submission_id, openAlertMail({ to: player.email, name: player.name, facts: mailFacts(row), baseUrl: deps.baseUrl }), "opportunity_alert")) {
+        // The email went out: that is a presentation (kind open, by email) in the permanent log, written with the alert's own mark.
+        await database.batch([
+          database.prepare("UPDATE opportunity_alerts SET emailed_at = ? WHERE opportunity_id = ? AND account_id = ?").bind(at, row.id, player.id),
+          presentationStatement(database, { opportunityId: row.id, accountId: player.id, kind: "open", via: "email", at, by: "system" }),
+        ]);
         counts.alertEmails++;
       }
     } catch { log("opportunity_alert_failed"); }
@@ -133,21 +128,27 @@ export async function readResponses(database: D1Database, requestIds: readonly s
   return found;
 }
 
+type OpportunityColumns = { country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing" };
+/** The columns of an opportunity row as the email facts read them. */
+export const liveRow = (row: OpportunityColumns) => ({ country: row.country, division: row.division, positions: storedPositions(row.positions_json, row.position), kind: row.kind });
+
 export const CLUB_RESPONDED_ERRORS = { missing: "This request was not found.", notSent: "Only a request sent to the club can be marked Club responded." } as const;
 export type ClubRespondedResult = { ok: true; deadlineAt: string } | { ok: false; status: 404 | 409; error: string };
 /**
- * Staff mark "Club responded" on a request that is Sent to club: the deadline is 24 hours from now. The row, the `opportunity_club_responded` event and the player's notice are
+ * Staff mark "Club responded" on a request that is Sent to club: the deadline is the reply window (48 hours) from now. The row, the `opportunity_club_responded` event and the player's notice are
  * one batch; then the email. Marking it again changes nothing (the first deadline stands).
  */
 export async function markClubResponded(deps: Partial<ResponseDeps> & { database: D1Database }, actor: { id: string }, requestId: string): Promise<ClubRespondedResult> {
   const database = deps.database;
-  const row = ID.test(requestId) ? await database.prepare(`SELECT r.account_id, r.opportunity_id, r.status, a.email, a.name FROM opportunity_requests r LEFT JOIN account a ON a.id = r.account_id WHERE r.id = ?`)
-    .bind(requestId).first<{ account_id: string; opportunity_id: string; status: string; email: string | null; name: string | null }>() : null;
+  const row = ID.test(requestId) ? await database.prepare(`SELECT r.account_id, r.opportunity_id, r.status, a.email, a.name, o.country, o.division, o.positions_json, o.position, o.kind
+    FROM opportunity_requests r LEFT JOIN account a ON a.id = r.account_id LEFT JOIN opportunities o ON o.id = r.opportunity_id WHERE r.id = ?`)
+    .bind(requestId).first<{ account_id: string; opportunity_id: string; status: string; email: string | null; name: string | null } & OpportunityColumns>() : null;
   if (!row) return { ok: false, status: 404, error: CLUB_RESPONDED_ERRORS.missing };
   const existing = await database.prepare("SELECT deadline_at FROM opportunity_responses WHERE request_id = ?").bind(requestId).first<{ deadline_at: string }>();
   if (existing) return { ok: true, deadlineAt: existing.deadline_at };
   if (row.status !== "sent_to_club") return { ok: false, status: 409, error: CLUB_RESPONDED_ERRORS.notSent };
-  const nowMs = nowOf(deps), at = iso(nowMs), deadlineAt = iso(responseDeadline(nowMs)), submission = await newestSubmission(database, row.account_id);
+  const nowMs = nowOf(deps), at = iso(nowMs), settings = await readR3Settings(database), deadlineMs = responseDeadline(nowMs, settings.opportunity_reply_hours), deadlineAt = iso(deadlineMs);
+  const submission = await newestSubmission(database, row.account_id);
   const inserted = await database.prepare("INSERT OR IGNORE INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at) VALUES (?,?,?,?)")
     .bind(requestId, at, actor.id, deadlineAt).run();
   if (inserted.meta.changes !== 1) {
@@ -157,12 +158,15 @@ export async function markClubResponded(deps: Partial<ResponseDeps> & { database
   try {
     await database.batch([
       ...(submission ? [planEvent(database, submission, at, "opportunity_club_responded", actor.id, { requestId, opportunityId: row.opportunity_id, deadlineAt })] : []),
-      notice(database, `opportunity-responded:${requestId}`, row.account_id, "opportunity_request", CLUB_RESPONDED_TITLE, RESPOND_LINE, REQUESTED_HREF, at),
+      notice(database, `opportunity-responded:${requestId}`, row.account_id, "opportunity_request", CLUB_RESPONDED_TITLE, respondLine(settings.opportunity_reply_hours), REQUESTED_HREF, at),
     ]);
   } catch { log("opportunity_club_responded_log_failed"); }
   // Issue #273: a club response lifts the player to stage 3 (In discussions) if they are below it.
   await moveStageAfter({ database, now: () => nowMs }, row.account_id, "club_responded");
-  if (row.email && deps.baseUrl) await mailPlayer(deps, submission, clubRespondedMail({ to: row.email, name: row.name, baseUrl: deps.baseUrl }), "opportunity_club_responded");
+  if (row.email && deps.baseUrl) {
+    const replyBy = replyByText(deadlineMs, await playerZone(database, row.account_id, deps.zone || "Asia/Manila"));
+    await mailPlayer(deps, submission, clubRespondedMail({ to: row.email, name: row.name, facts: mailFacts(liveRow(row)), replyBy, baseUrl: deps.baseUrl }), "opportunity_club_responded");
+  }
   return { ok: true, deadlineAt };
 }
 
@@ -218,29 +222,33 @@ export type OpportunityJobCounts = { responseReminders: number; responseExpiries
 type OpenResponse = { request_id: string; deadline_at: string; account_id: string; email: string | null; name: string | null };
 /**
  * Every 15 minutes, with the other jobs: for each response not answered and not closed on a request still Sent to club,
- * - from 6 hours before the deadline until it, one reminder (claimed by `reminded_at` first, so two runs send once): an in-app notice and an email, logged;
+ * - from the reminder's hours before the deadline (6 by default: `opportunity_reminder_hours` 42 of `opportunity_reply_hours` 48) until it, one reminder (claimed by `reminded_at` first,
+ *   so two runs send once): an in-app notice and an email, logged;
  * - at the deadline, `opportunity_response_expired` is logged once (`expired_at`): staff see "No response" and can close it.
  * A missed reminder (the cron did not run in the window) is not sent late.
  */
 export async function runOpportunityJobs(deps: ResponseDeps): Promise<OpportunityJobCounts> {
   const counts: OpportunityJobCounts = { responseReminders: 0, responseExpiries: 0 };
-  const database = deps.database, nowMs = nowOf(deps), at = iso(nowMs);
+  const database = deps.database, nowMs = nowOf(deps), at = iso(nowMs), hoursLeft = reminderHoursLeft(await readR3Settings(database));
   const { results } = await database.prepare(`SELECT x.request_id, x.deadline_at, r.account_id, a.email, a.name FROM opportunity_responses x JOIN opportunity_requests r ON r.id = x.request_id
     LEFT JOIN account a ON a.id = r.account_id
     WHERE x.answer IS NULL AND x.closed_at IS NULL AND r.status = 'sent_to_club' AND (x.reminded_at IS NULL OR x.expired_at IS NULL) LIMIT 500`).all<OpenResponse>();
   for (const row of results) {
     try {
       const deadlineMs = Date.parse(row.deadline_at);
-      if (reminderDue(deadlineMs, nowMs)) {
+      if (reminderDue(deadlineMs, nowMs, hoursLeft)) {
         const claimed = await database.prepare("UPDATE opportunity_responses SET reminded_at = ? WHERE request_id = ? AND reminded_at IS NULL AND answer IS NULL").bind(at, row.request_id).run();
         if (claimed.meta.changes === 1) {
           counts.responseReminders++;
           const submission = await newestSubmission(database, row.account_id);
           await database.batch([
-            notice(database, `opportunity-reminder:${row.request_id}`, row.account_id, "opportunity_request", REMINDER_TITLE, REMINDER_LINE, REQUESTED_HREF, at),
+            notice(database, `opportunity-reminder:${row.request_id}`, row.account_id, "opportunity_request", reminderTitle(hoursLeft), REMINDER_LINE, REQUESTED_HREF, at),
             ...(submission ? [planEvent(database, submission, at, "opportunity_response_reminder", null, { requestId: row.request_id, deadlineAt: row.deadline_at, channels: ["in_app", "email"] })] : []),
           ]);
-          if (row.email) await mailPlayer(deps, submission, reminderMail({ to: row.email, name: row.name, baseUrl: deps.baseUrl }), "opportunity_response_reminder");
+          if (row.email) {
+            const replyBy = replyByText(deadlineMs, await playerZone(database, row.account_id, deps.zone || "Asia/Manila"));
+            await mailPlayer(deps, submission, reminderMail({ to: row.email, name: row.name, replyBy, hoursLeft, baseUrl: deps.baseUrl }), "opportunity_response_reminder");
+          }
         }
       }
       if (nowMs >= deadlineMs) {

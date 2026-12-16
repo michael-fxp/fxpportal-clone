@@ -61,6 +61,8 @@ export type AdminFlagRow = {
   title: string; body: string; details: string[];
   /** Where staff act on it, or null. */
   href: string | null;
+  /** Issue #593: a Decline reason waiting for review carries the decline to decide on (Reason accepted or Guarantee ended); every other flag, null. */
+  declineId: string | null;
   createdAt: string; resolvedAt: string | null; resolvedBy: string | null;
 };
 type FlagRecord = { id: string; kind: string; submission_id: string | null; details_json: string; created_at: string; resolved_at: string | null; resolved_by: string | null; answers_json: string | null; name: string | null; email: string | null };
@@ -79,11 +81,15 @@ export async function listAdminFlags(database: D1Database, resolvedLimit = 20): 
   ]);
   return { open, resolved: resolved.results.flatMap(rowOf) };
 }
-const rowOf = (row: FlagRecord): AdminFlagRow[] => !isAdminFlagKind(row.kind) ? [] : [{
-  id: row.id, kind: row.kind, name: (row.answers_json ? registrationName(row.answers_json) : "") || row.name?.trim() || row.email || "A player",
-  title: ADMIN_FLAG_LABEL[row.kind], body: ADMIN_FLAG_BODY[row.kind], details: adminFlagDetailLines(parseAdminFlagDetails(row.details_json)),
-  href: adminFlagHref(row.kind, row.submission_id), createdAt: row.created_at, resolvedAt: row.resolved_at, resolvedBy: row.resolved_by,
-}];
+const rowOf = (row: FlagRecord): AdminFlagRow[] => {
+  if (!isAdminFlagKind(row.kind)) return [];
+  const details = parseAdminFlagDetails(row.details_json), declineId = row.kind === "decline_reason_review" && !row.resolved_at && typeof details.decline_id === "string" ? details.decline_id : null;
+  return [{
+    id: row.id, kind: row.kind, name: (row.answers_json ? registrationName(row.answers_json) : "") || row.name?.trim() || row.email || "A player",
+    title: ADMIN_FLAG_LABEL[row.kind], body: ADMIN_FLAG_BODY[row.kind], details: adminFlagDetailLines(details),
+    href: adminFlagHref(row.kind, row.submission_id), declineId, createdAt: row.created_at, resolvedAt: row.resolved_at, resolvedBy: row.resolved_by,
+  }];
+};
 
 /**
  * POST /api/flags/[id]/resolve: staff (`flags.manage`, same origin) resolve an open flag. 404 for an unknown or already resolved flag, so a second click shows the list as it is.
@@ -94,6 +100,9 @@ export async function resolveFlagRoute(request: Request, deps: { database: D1Dat
   if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
   if (user.mustChangePassword || !can(user, "flags.manage")) return json({ error: "Not allowed." }, 403);
   try {
+    // Issue #593: a decline waiting for review is resolved by the decision (Reason accepted or Guarantee ended), never by a bare Resolve.
+    const pending = await deps.database.prepare("SELECT 1 FROM admin_flags WHERE id = ? AND kind = 'decline_reason_review' AND resolved_at IS NULL").bind(id).first();
+    if (pending) return json({ error: "Record Reason accepted or Guarantee ended on this decline instead." }, 409);
     return await resolveAdminFlag(deps.database, { id }, user.id, new Date((deps.now ?? Date.now)()).toISOString()) ? json({ ok: true }) : json({ error: "This flag is already resolved or no longer exists." }, 404);
   } catch { log("admin_flag_resolve_failed"); return json({ error: "The flag could not be resolved. Try again." }, 500); }
 }

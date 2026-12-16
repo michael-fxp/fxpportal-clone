@@ -274,14 +274,15 @@ export const pausedLine = (reason: string | null) => `Your requests are paused${
 export type LiveOpportunityCard = {
   id: string; title: string; detail: string; salary: string | null; chips: string[]; facts: { label: string; text: string }[]; fits: boolean; strong: boolean;
   /** The player's request status for this row, or null. */ request: RequestStatus | null;
+  /** Issue #593 (spec 7.1): the team matched this opportunity to the player; the card is tagged "Matched for you". */ matched: boolean;
 };
-export function liveOpportunityCard(row: LiveOpportunity, player: FitPlayer, regions: readonly string[], mapping: RegionMapping, request: RequestStatus | null): LiveOpportunityCard {
+export function liveOpportunityCard(row: LiveOpportunity, player: FitPlayer, regions: readonly string[], mapping: RegionMapping, request: RequestStatus | null, matched = false): LiveOpportunityCard {
   return {
     id: row.id, title: [countryName(row.country), row.division].filter(Boolean).join(" · "),
     detail: [positionsText(row.positions), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "), salary: row.salary ?? null,
     chips: [ageChip(row.ageMin, row.ageMax), PASSPORT_CHIP[row.passport], row.levelTier].filter((chip): chip is string => !!chip),
     facts: opportunityFacts(row),
-    fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), request,
+    fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), request, matched,
   };
 }
 

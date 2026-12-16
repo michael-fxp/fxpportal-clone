@@ -5,6 +5,7 @@ import { Alert, Button, Card, DataTable, EmptyState } from "@fxp/design-system";
 import { playerDateTime } from "@/lib/dates";
 import { failureMessage } from "@/lib/http";
 import type { AdminFlagRow } from "@/server/admin-flags";
+import { DeclineDecisionButtons } from "./decline-decision";
 
 export const FLAGS_COPY = {
   intro: "Things the team has to look at: short payments, missed check-ins, declined opportunities and late payments. Resolve a flag once it is dealt with.",
@@ -53,7 +54,10 @@ export function FlagsView({ open, resolved, zone, onChanged }: { open: readonly 
                   <td><Details row={row} /></td>
                   <td>{playerDateTime(row.createdAt, zone)}</td>
                   <td>
-                    <Button type="button" size="small" variant="secondary" icon="check-circle" disabled={busy === row.id} onClick={() => void resolve(row)}>{FLAGS_COPY.resolve}</Button>
+                    {/* Issue #593: a decline waiting for review is decided (Reason accepted or Guarantee ended), which resolves the flag; every other flag is resolved. */}
+                    {row.declineId ? <DeclineDecisionButtons declineId={row.declineId} onChanged={onChanged} /> : (
+                      <Button type="button" size="small" variant="secondary" icon="check-circle" disabled={busy === row.id} onClick={() => void resolve(row)}>{FLAGS_COPY.resolve}</Button>
+                    )}
                     {failed?.id === row.id && <Alert tone="error">{failed.text}</Alert>}
                   </td>
                 </tr>

@@ -214,7 +214,8 @@ test("each consumer's words for balance_outstanding: the Opportunities line and 
   assert.ok(page.includes(`href="${CONTACT_TEAM_HREF}"`) && page.includes("Contact the team") && !page.includes("Go to payment"), "the old-flow link is the team, not a payment page");
   assert.ok(page.includes("When will you settle your balance?") && page.indexOf(message) < page.indexOf("When will you settle"), "the question sits below the line");
   assert.match(page, /<button[^>]*disabled=""[^>]*>Request this opportunity<\/button>/);
-  const data: AdminPlayerRequests = { requests: [], pause: { paused: false, reason: null, automatic: false, pausedAt: null }, mismatches: 0, locked: STAFF_BALANCE_LOCK_LINE, lockReason: "balance_outstanding", lockReasons: [] };
+  const data: AdminPlayerRequests = { requests: [], pause: { paused: false, reason: null, automatic: false, pausedAt: null }, mismatches: 0, locked: STAFF_BALANCE_LOCK_LINE, lockReason: "balance_outstanding", lockReasons: [],
+    record: { guarantee: { status: "active", changedAt: null, changedBy: null, reason: null }, presentations: [], declines: [], matchable: [] } };
   const admin = render(createElement(OpportunityRequestsAdminCard, { contactId: "c-old", data }));
   assert.ok(admin.includes(STAFF_BALANCE_LOCK_LINE) && admin.includes(STAFF_BALANCE_LOCK_BODY) && !admin.includes("overdue payment"));
   const agreed = render(createElement(SettleDateCard, { card: { ...settle, canSet: false, agreedOn: "2026-11-27" } }));

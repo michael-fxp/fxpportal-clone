@@ -20,9 +20,14 @@ import { instalmentTitle, offerToday, playerPlan, secondPayment } from "./paymen
 import { secondPaymentOverdue } from "@/lib/payment-plan";
 import { ONBOARDING_HREF, ONBOARDING_LOCK_MESSAGE, ONBOARDING_OVERDUE, STAFF_ONBOARDING_LOCK_LINE } from "@/lib/onboard-by";
 import { onboardState } from "./onboard-by";
-import { requestStage, stageLabel } from "@/lib/opportunity-responses";
+import { MATCHED_WAITING_LABEL, MATCHED_WAITING_STAFF_LABEL, requestStage, stageLabel } from "@/lib/opportunity-responses";
+import { matchedOpportunityIds, playerDeclines, playerPresentations, readGuarantee } from "./opportunity-record";
+import type { AdminDecline } from "./opportunity-record";
+import type { PresentationRow } from "@/lib/opportunity-presentations";
+import type { GuaranteeState } from "@/lib/opportunity-decline";
 import type { RequestStage, ResponseState } from "@/lib/opportunity-responses";
-import { closeResponseStatements, markClubResponded, readResponses } from "./opportunity-responses";
+import { closeResponseStatements, markClubResponded, opportunityLine, readResponses } from "./opportunity-responses";
+import { playerDate } from "@/lib/dates";
 import type { ResponseDeps } from "./opportunity-responses";
 import { can } from "@/lib/permissions";
 import { STAFF_BALANCE_LOCK_LINE } from "@/lib/shortlist";
@@ -147,7 +152,8 @@ export async function newFitCountFor(database: D1Database, accountId: string, co
  * refine Sent to club) and `response` the club's response window, or null.
  */
 export type RequestedCard = {
-  id: string; title: string; detail: string; status: RequestStatus; statusLabel: string; stage: RequestStage; response: Pick<ResponseState, "deadlineAt" | "answer"> | null;
+  id: string; title: string; detail: string; status: RequestStatus; statusLabel: string; stage: RequestStage; response: Pick<ResponseState, "respondedAt" | "deadlineAt" | "answer"> | null;
+  /** Issue #593: the opportunity's id, and whether the team matched it to the player (tag "Matched for you"; Not interested opens the decline step). */ opportunityId: string; matched: boolean;
 };
 export type PlayerOpportunities = { fits: LiveOpportunityCard[]; all: LiveOpportunityCard[]; requested: RequestedCard[]; pause: RequestPause; /** Issue #264. */ lock: RequestLock;
   /** Issue #297: under the balance lock, the settle-date question (or the agreed date); else missing. */ settle?: SettleCard | null };
@@ -155,9 +161,10 @@ const titleOf = (row: { country: string; division: string | null }) => [countryN
 
 /** The live player's page (decision 7): Fits me, All (every open row), Requested (the player's requests, any opportunity status), and the pause. */
 export async function playerOpportunities(database: D1Database, accountId: string, context: FitContext, lockDeps: { zone?: string; now?: () => number } = {}): Promise<PlayerOpportunities> {
-  const [rows, requests, pause, lock] = await Promise.all([openOpportunityRows(database), playerRequests(database, accountId), readPause(database, accountId), requestLock({ database, ...lockDeps }, accountId)]);
+  const [rows, requests, pause, lock, matched] = await Promise.all([openOpportunityRows(database), playerRequests(database, accountId), readPause(database, accountId), requestLock({ database, ...lockDeps }, accountId),
+    matchedOpportunityIds(database, accountId)]);
   const statusOf = new Map(requests.map(request => [request.opportunity_id, request.status]));
-  const all = openOpportunities(rows, context.regions, context.mapping).map(row => liveOpportunityCard(row, context.player, context.regions, context.mapping, statusOf.get(row.id) ?? null));
+  const all = openOpportunities(rows, context.regions, context.mapping).map(row => liveOpportunityCard(row, context.player, context.regions, context.mapping, statusOf.get(row.id) ?? null, matched.has(row.id)));
   // The Requested tab reads each requested row, open or not.
   const ids = requests.map(request => request.opportunity_id), responses = await readResponses(database, requests.map(request => request.id));
   const nowMs = (lockDeps.now ?? Date.now)();
@@ -172,7 +179,8 @@ export async function playerOpportunities(database: D1Database, accountId: strin
     const response = responses.get(request.id) ?? null, stage = requestStage(request.status, response, nowMs);
     return row ? [{
       id: request.id, title: titleOf(row), detail: [positionsText(storedPositions(row.positions_json, row.position)), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "),
-      status: request.status, statusLabel: stageLabel(stage, response?.outcome ?? null), stage, response: response ? { deadlineAt: response.deadlineAt, answer: response.answer } : null,
+      status: request.status, statusLabel: matched.has(request.opportunity_id) && stage === "club_responded" ? MATCHED_WAITING_LABEL : stageLabel(stage, response?.outcome ?? null), stage, response: response ? { respondedAt: response.respondedAt, deadlineAt: response.deadlineAt, answer: response.answer } : null,
+      opportunityId: request.opportunity_id, matched: matched.has(request.opportunity_id),
     }] : [];
   });
   const settle = lock.locked && lock.reasons.some(item => item.reason === "balance_outstanding")
@@ -316,22 +324,25 @@ export type AdminRequest = {
   id: string; opportunityId: string; title: string; detail: string; playerName: string; contactId: string | null; status: RequestStatus; createdAt: string; statusAt: string;
   /** Issue #267: the combined status and its label ("Club responded", "No response", "Closed · Interested"), and the deadline while the club's response is open. */
   stage: RequestStage; stageLabel: string; deadlineAt: string | null;
+  /** Issue #593: the team matched this opportunity to the player (the request was made by staff, with the reply window open from the match). */ matched: boolean;
 };
 type AdminRequestDb = {
   id: string; opportunity_id: string; status: RequestStatus; created_at: string; status_at: string; name: string | null; contact_id: string | null;
-  country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing"; timing: string | null;
+  country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing"; timing: string | null; matched: number;
 };
 const ADMIN_REQUEST_SQL = `SELECT r.id, r.opportunity_id, r.status, r.created_at, r.status_at, a.name,
   COALESCE((SELECT contact_id FROM player_account_contacts WHERE account_id = r.account_id),
     (SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = r.account_id AND ghl_contact_id IS NOT NULL ORDER BY submitted_at DESC LIMIT 1)) AS contact_id,
-  o.country, o.division, o.positions_json, o.position, o.kind, o.timing
+  o.country, o.division, o.positions_json, o.position, o.kind, o.timing,
+  EXISTS (SELECT 1 FROM opportunity_presentations p WHERE p.opportunity_id = r.opportunity_id AND p.account_id = r.account_id AND p.kind = 'matched') AS matched
   FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id LEFT JOIN account a ON a.id = r.account_id`;
 const adminRequest = (row: AdminRequestDb, responses: ReadonlyMap<string, ResponseState>, nowMs: number): AdminRequest => {
   const response = responses.get(row.id) ?? null, stage = requestStage(row.status, response, nowMs);
   return {
     id: row.id, opportunityId: row.opportunity_id, title: titleOf(row), detail: [positionsText(storedPositions(row.positions_json, row.position)), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "),
     playerName: row.name?.trim() || "Player", contactId: row.contact_id, status: row.status, createdAt: row.created_at, statusAt: row.status_at,
-    stage, stageLabel: stageLabel(stage, response?.outcome ?? null), deadlineAt: response && !response.answer && row.status === "sent_to_club" ? response.deadlineAt : null,
+    stage, stageLabel: row.matched === 1 && stage === "club_responded" ? MATCHED_WAITING_STAFF_LABEL : stageLabel(stage, response?.outcome ?? null), deadlineAt: response && !response.answer && row.status === "sent_to_club" ? response.deadlineAt : null,
+    matched: row.matched === 1,
   };
 };
 
@@ -351,18 +362,24 @@ export type AdminPlayerRequests = {
   requests: AdminRequest[]; pause: RequestPause; mismatches: number;
   /** Issue #264: "Requests locked: payment overdue"; issue #276: "Requests locked: onboarding overdue"; issue #297: "Requests locked: balance outstanding"; else null. */ locked: string | null; /** Issue #276: why, else null. */ lockReason: LockReason | null;
   /** Issue #502: every reason that holds, with its staff line, in order ([] when unlocked). `locked` and `lockReason` are the first. */ lockReasons: { reason: LockReason; line: string }[];
+  /** Issue #593 (spec 7.1 and 7.2): the player's guarantee status, the permanent log of what was put in front of them, their declines of matched opportunities, and the open ones staff can still match. */
+  record: AdminOpportunityRecord;
 };
+export type AdminOpportunityRecord = { guarantee: GuaranteeState; presentations: PresentationRow[]; declines: AdminDecline[]; matchable: { id: string; label: string }[] };
 export async function adminPlayerRequests(database: D1Database, contactId: string, lockDeps: { zone?: string; now?: () => number } = {}): Promise<AdminPlayerRequests | null> {
   const accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
-  const [rows, pause, mismatches, lock] = await Promise.all([
+  const [rows, pause, mismatches, lock, guarantee, presentations, declines, open] = await Promise.all([
     database.prepare(`${ADMIN_REQUEST_SQL} WHERE r.account_id = ? ORDER BY r.created_at DESC LIMIT 100`).bind(accountId).all<AdminRequestDb>(),
     readPause(database, accountId), mismatchesSinceUnpause(database, accountId), requestLock({ database, ...lockDeps }, accountId),
+    readGuarantee(database, accountId), playerPresentations(database, accountId), playerDeclines(database, accountId), openOpportunityRows(database),
   ]);
+  const asked = new Set(rows.results.map(row => row.opportunity_id));
   const responses = await readResponses(database, rows.results.map(row => row.id)), nowMs = (lockDeps.now ?? Date.now)();
   return {
     requests: rows.results.map(row => adminRequest(row, responses, nowMs)), pause, mismatches, locked: lock.locked ? STAFF_LOCK_LINES[lock.reason] : null, lockReason: lock.locked ? lock.reason : null,
     lockReasons: lock.locked ? lock.reasons.map(item => ({ reason: item.reason, line: STAFF_LOCK_LINES[item.reason] })) : [],
+    record: { guarantee, presentations, declines, matchable: open.filter(row => !row.archived && !asked.has(row.id)).slice(0, 100).map(row => ({ id: row.id, label: `${opportunityLine(row)} · ${playerDate(row.opportunityOn)}` })) },
   };
 }
 
@@ -391,7 +408,7 @@ export async function playerRequestRoute(request: Request, deps: { database: D1D
 
 /**
  * PATCH /api/opportunity-requests/<id> `{ status }`: `opportunities.manage` (admins and Recruitment staff, issue #274), same origin. Issue #267: `{ status: "club_responded" }` marks the club's response (a request
- * Sent to club only) and starts the player's 24 hours; with the mailer in `deps` the player is emailed too.
+ * Sent to club only) and starts the player's reply window (48 hours); with the mailer in `deps` the player is emailed too.
  */
 export async function requestStatusRoute(request: Request, deps: { database: D1Database; now?: () => number } & Partial<ResponseDeps>, user: Viewer | null | undefined, requestId: string): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }

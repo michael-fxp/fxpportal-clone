@@ -21,7 +21,7 @@ import { NEW_FLOW_INVITE_HOURS, parentInviteMail, playerInviteMail } from "../sr
 import { staffAuthMail } from "../src/lib/staff-auth-mail";
 import { checkinMail } from "../src/server/checkins";
 import { unreadMessageMail } from "../src/server/messages";
-import { alertMail, clubRespondedMail, reminderMail } from "../src/server/opportunity-responses";
+import { clubRespondedMail, matchedAlertMail, openAlertMail, reminderMail } from "../src/lib/opportunity-mail";
 
 export const BASE = "http://localhost:3000";
 const token = "0123456789abcdef".repeat(4);
@@ -35,6 +35,8 @@ const letter = {
 const reminder = { playerName: "Ana Silva", amount: "€2,500.00", date: "2026-11-30", baseUrl: BASE, reference: "FXP-TRGYT4", program: "Two Window" };
 // Issue #337, PR D: email 27, the plan changed before payment (design 27: Two Window, a split of €1,600 now and €1,000 later, the place held until 30/11/2026).
 const updated = { playerName: "Ana Silva", program: "Two Window", payment: "Split, €1,600.00 now and €1,000.00 later", investment: "€2,600.00", heldUntilOn: "2026-11-30", baseUrl: BASE };
+// Issue #593: the opportunity in the opportunity emails (country, league, position, type).
+const opportunityFacts = { country: "Sweden", league: "Division 2", position: "Striker", type: "Trial" };
 const invoiceFile = { filename: "FXP-invoice-INV-000123.pdf", content: "" };
 
 export type MailSample = { file: string; design: string | null; to: "player" | "payer" | "parent" | "partner" | "staff"; mail: Omit<Mail, "to"> & { to?: string } };
@@ -106,9 +108,11 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "x-checkin-due.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "due", baseUrl: BASE }) },
   { file: "x-checkin-missed.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "missed", baseUrl: BASE }) },
   { file: "x-checkin-final.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: null, kind: "final", baseUrl: BASE }) },
-  { file: "x-opportunity-alert.html", design: null, to: "player", mail: alertMail({ to: "ana@example.test", name: "Ana Silva", line: "Sweden · Division 2: Striker · Trial", baseUrl: BASE }) },
-  { file: "x-opportunity-club-responded.html", design: null, to: "player", mail: clubRespondedMail({ to: "ana@example.test", name: "Ana Silva", baseUrl: BASE }) },
-  { file: "x-opportunity-reminder.html", design: null, to: "player", mail: reminderMail({ to: "ana@example.test", name: "Ana Silva", baseUrl: BASE }) },
+  // Issue #593 (R3.1 spec 6.9): the four opportunity emails. Country, league, position and type only: never a club name. Reply by is in the player's own time, DD/MM/YYYY on a 24-hour clock.
+  { file: "x-opportunity-alert-matched.html", design: null, to: "player", mail: matchedAlertMail({ to: "ana@example.test", name: "Ana Silva", facts: opportunityFacts, replyBy: "18/12/2026, 14:30 your time", baseUrl: BASE }) },
+  { file: "x-opportunity-alert-open.html", design: null, to: "player", mail: openAlertMail({ to: "ana@example.test", name: "Ana Silva", facts: opportunityFacts, baseUrl: BASE }) },
+  { file: "x-opportunity-club-responded.html", design: null, to: "player", mail: clubRespondedMail({ to: "ana@example.test", name: "Ana Silva", facts: opportunityFacts, replyBy: "18/12/2026, 14:30 your time", baseUrl: BASE }) },
+  { file: "x-opportunity-reminder.html", design: null, to: "player", mail: reminderMail({ to: "ana@example.test", name: "Ana Silva", replyBy: "18/12/2026, 14:30 your time", hoursLeft: 6, baseUrl: BASE }) },
   { file: "x-unread-message.html", design: null, to: "player", mail: unreadMessageMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
   ...(["proof", "split", "card", "due_date"] as const).map(kind => ({ file: `x-reviewer-${kind}.html`, design: null, to: "staff" as const, mail: reviewerAlertMail({ to: "jaden@example.test", kind, playerName: "Ana Silva", reviewUrl: review, amountMinor: 250000, reason: kind === "card" || kind === "due_date" ? "Salary date" : undefined, seq: kind === "proof" ? 2 : undefined }) })),
   ...(["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const).map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: review, expiry: kind === "closer" ? { date: "2026-11-30", today: "2026-11-29" } : undefined }) })),
