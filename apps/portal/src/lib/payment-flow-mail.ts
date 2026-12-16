@@ -2,7 +2,7 @@ import type { Mail } from "./approval-notice";
 import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, emailSteps, renderEmail } from "./email-layout";
 import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
-import { amountMinorOk, euro, packageLabel, priceLine, scheduleText, secondDueText } from "./payment-plan";
+import { amountMinorOk, euro, packageLabel, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
 import { SET_PASSWORD_BUTTON, SET_PASSWORD_EXPIRY_NOTE } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 import { cardDeclineSentence } from "./card-decline";
@@ -38,6 +38,7 @@ export function letterLines(input: LetterInput): string[] {
     `Dear ${bodyLine(input.playerName) || "Player"},`,
     `Congratulations. FUTXPERFORM has accepted you onto the ${packageLabel(input.package)} Program for: ${bodyLine(input.windows)}.`,
     priceLine(input),
+    ...(paidInParts(input) ? [`Total: ${euro(planTotalMinor(input))}.`] : []),
     input.heldUntil ? `This offer is open until ${input.heldUntil}.` : `This offer is open until ${playerDate(input.offerExpiresOn)}.`,
     `Your payment reference is ${input.reference}. Quote it on every transfer.`,
     "Next steps: open your portal with the button in the email that carried this letter and set your password, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
@@ -91,6 +92,7 @@ export const letterSummary = (input: LetterInput): EmailRow[] => {
       : input.paymentOption === "split" && input.splitFirstMinor && input.splitSecondMinor
         ? [["First payment", `${money(input.splitFirstMinor)} now`], ["Second payment", secondDueText({ splitSecondMinor: input.splitSecondMinor, splitDueDate: input.splitDueDate, firstFundsOn: input.firstFundsOn, pickRequired: input.pickRequired }, playerDate, input.money)]] as EmailRow[]
         : [["Investment", `${money(input.btPriceMinor)} by bank transfer`] as EmailRow]),
+    ...(paidInParts(input) ? [["Total", money(planTotalMinor(input))] as EmailRow] : []),
     ["Place held until", playerDate(input.deadlineOn ?? input.offerExpiresOn), true],
   ];
 };

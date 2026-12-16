@@ -606,6 +606,10 @@ export const secondPaymentOverdue = (plan: { second: { dueOn: string | null; rec
 export type LetterPlan = { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; splitDueDate: string | null; firstFundsOn: string | null;
   /** Issue #174: an approved Custom schedule, else null or absent. */ schedule?: readonly { amountMinor: number; dueOn: string }[] | null;
   /** Issue #186: the player picks the second date in the portal (no 28-day default). */ pickRequired?: boolean };
+/** Issue #588 (R3 4.1): what the player pays in total: the Custom schedule's instalments, a split's two payments, else the price. Every "Investment" and "Total" reads this, never the full price of a split. */
+export const planTotalMinor = (plan: Pick<LetterPlan, "paymentOption" | "btPriceMinor" | "splitFirstMinor" | "splitSecondMinor" | "schedule">): number =>
+  plan.schedule?.length ? plan.schedule.reduce((sum, part) => sum + part.amountMinor, 0)
+    : plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor ? plan.splitFirstMinor + plan.splitSecondMinor : plan.btPriceMinor;
 /** Issue #359: a usable amount in minor units: a whole number above 0 (never null, NaN or a string). */
 export const amountMinorOk = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value > 0;
 /**

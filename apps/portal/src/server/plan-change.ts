@@ -1,5 +1,5 @@
 import { can } from "@/lib/permissions";
-import { euro, packageLabel, todayIn, validatePlanChange } from "@/lib/payment-plan";
+import { euro, packageLabel, planTotalMinor, todayIn, validatePlanChange } from "@/lib/payment-plan";
 import { amountOk, normalizeAmount } from "@/lib/onboarding";
 import type { PlanChange } from "@/lib/payment-plan";
 import { windowsText } from "@/lib/pathway";
@@ -68,7 +68,7 @@ const valuesOfChange = (change: PlanChange, windows: string): VersionValues => (
 const summary = (values: VersionValues) => ({
   program: packageLabel(values.package), windows: values.windows,
   payment: updatedPaymentText({ paymentOption: values.paymentOption, btPriceMinor: values.btPriceMinor, splitFirstMinor: values.splitFirstMinor, splitSecondMinor: values.splitSecondMinor, schedule: values.schedule }),
-  investment: euro(values.btPriceMinor), priceList: values.priceList,
+  investment: euro(planTotalMinor(values)), priceList: values.priceList,
 });
 const sameValues = (a: VersionValues, b: VersionValues) => JSON.stringify({ ...a, priceList: null }) === JSON.stringify({ ...b, priceList: null });
 

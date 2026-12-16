@@ -33,7 +33,7 @@ const letter = {
 };
 const reminder = { playerName: "Ana Silva", amount: "€2,500.00", date: "2026-11-30", baseUrl: BASE, reference: "FXP-TRGYT4", program: "Two Window" };
 // Issue #337, PR D: email 27, the plan changed before payment (design 27: Two Window, a split of €1,600 now and €1,000 later, the place held until 30/11/2026).
-const updated = { playerName: "Ana Silva", program: "Two Window", payment: "Split, €1,600.00 now and €1,000.00 later", investment: "€2,500.00", heldUntilOn: "2026-11-30", baseUrl: BASE };
+const updated = { playerName: "Ana Silva", program: "Two Window", payment: "Split, €1,600.00 now and €1,000.00 later", investment: "€2,600.00", heldUntilOn: "2026-11-30", baseUrl: BASE };
 const invoiceFile = { filename: "FXP-invoice-INV-000123.pdf", content: "" };
 
 export type MailSample = { file: string; design: string | null; to: "player" | "payer" | "parent" | "partner" | "staff"; mail: Omit<Mail, "to"> & { to?: string } };
