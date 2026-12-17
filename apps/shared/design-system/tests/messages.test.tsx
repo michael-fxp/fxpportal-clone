@@ -1,5 +1,6 @@
 // Markup checks for the messaging pieces (portal issue #266): the thread, the composer, announcements and the inbox. Run with `pnpm test` in this package.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -145,6 +146,16 @@ test("a thread list row has an avatar (initials, or an icon with its label), the
   const same = (name: string) => renderToStaticMarkup(createElement(ThreadList, { items: [{ key: "x", name, preview: "", time: "", dateTime: "", unreadCount: 0, href: "#" }] })).match(/data-tone="(\d)"/)![1];
   assert.equal(same("Kofi Mensah"), same("Kofi Mensah"), "a person keeps their avatar tone");
   assert.equal(renderToStaticMarkup(createElement(ThreadList, { items: [], empty: "No conversation matches." })), '<p class="ds-thread-list__empty">No conversation matches.</p>');
+});
+
+test("#618 a row with the name, the Player badge and the Payment pending tag keeps the name first and lets the rest wrap, so the name never shrinks to nothing", () => {
+  const html = renderToStaticMarkup(createElement(ThreadList, { items: [
+    { key: "p", name: "Alejandro Fernandez-Rodriguez", preview: "How do I pay by card?", time: "12:51", dateTime: "2026-12-17T12:51:00Z", unreadCount: 1, href: "/messages/p", badge: { label: "Player" }, meta: "Payment pending" },
+  ] }));
+  assert.match(html, /<span class="ds-thread-list__top"><span class="ds-thread-list__name">Alejandro Fernandez-Rodriguez<\/span><span class="fxp-status[^"]*"[^>]*>Player<\/span><span class="ds-thread-list__meta">Payment pending<\/span><time/);
+  const css = readFileSync(new URL("../src/styles/messages.css", import.meta.url), "utf8");
+  assert.match(css, /\.ds-thread-list__top\{[^}]*flex-wrap:wrap/, "the badge, the tag and the time wrap to a second line");
+  assert.match(css, /\.ds-thread-list__name\{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap/, "a long name is cut with an ellipsis inside the row");
 });
 
 test("the member picker can open one conversation: its result button takes another label and icon; Add stays the default", () => {
