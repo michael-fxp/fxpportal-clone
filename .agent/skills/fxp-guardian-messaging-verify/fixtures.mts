@@ -10,11 +10,15 @@ import { clearSeedPlayerSql, seedPlayerSql } from "../../../apps/portal/src/serv
 import type { SeedState } from "../../../apps/portal/src/server/payment-flow-seed";
 
 export const PREFIX = "e606verify";
-/** alex and blair are the guardian's two children (funds received, full portal). casey is held by the payment gate (#438). */
+/**
+ * alex and blair are the guardian's two children (funds received, full portal). casey is held by the payment gate (#438). dana waits for the Terms and the first proof: the
+ * guardian sends both for her (#605 AC4), so verify.mjs makes her again on every run.
+ */
 export const SLOTS = [
   { slot: "alex", state: "funds_received", first: "Alex", code: "E6VALX" },
   { slot: "blair", state: "funds_received", first: "Blair", code: "E6VBLR" },
   { slot: "casey", state: "awaiting_payment", first: "Casey", code: "E6VCSY" },
+  { slot: "dana", state: "terms", first: "Dana", code: "E6VDNA" },
 ] as const satisfies readonly { slot: string; state: SeedState; first: string; code: string }[];
 export type Slot = (typeof SLOTS)[number]["slot"];
 
@@ -23,7 +27,7 @@ export const submissionId = (slot: string) => `${PREFIX}-sub-${slot}`;
 export const emailOf = (slot: string) => `delivered+${PREFIX}-${slot}@resend.dev`;
 export const nameOf = (first: string) => `E606 Verify ${first}`;
 
-const SEED_CODES: Partial<Record<SeedState, string>> = { funds_received: "QAFUND", awaiting_payment: "QAWAIT" };
+const SEED_CODES: Partial<Record<SeedState, string>> = { funds_received: "QAFUND", awaiting_payment: "QAWAIT", terms: "QATERM" };
 
 /** The create SQL of one slot: the seed's inserts (without its leading clear statements), every seed token renamed to the slot's. Throws when a seed token survives. */
 export function createSql(entry: (typeof SLOTS)[number], passwordHash: string, now: string): string {
