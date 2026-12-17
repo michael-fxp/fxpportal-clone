@@ -6,7 +6,7 @@ import { ACTIVE_CHILD_HEADER, isWriteMethod } from "./portal-context";
  * The server refuses a write whose header is not the child the cookie now picks (`resolvePortalContext`), so a switch in another tab never moves this tab's write to the other child.
  * One patch of the two browser primitives, not a header on each of the ~50 call sites: a new call site is covered without anything else changing. Reads are left alone.
  */
-type Scope = { fetch: typeof fetch; XMLHttpRequest: typeof XMLHttpRequest; location: Pick<Location, "href" | "origin"> };
+type Scope = { fetch: typeof fetch; XMLHttpRequest: typeof XMLHttpRequest; location: Pick<Location, "href" | "origin"> & { reload?: () => void } };
 const PATCHED = Symbol.for("fxp.activeChildHeader");
 type Patched = Scope & { [PATCHED]?: { childId: string } };
 
@@ -18,7 +18,9 @@ export function carriesChild(method: string, url: string | URL, location: Pick<L
 
 export function installActiveChildHeader(childId: string, scope: Patched = globalThis as unknown as Patched): void {
   const state = scope[PATCHED];
-  if (state) { state.childId = childId; return; }
+  // A switch always reloads the page; a re-render that names another child (a refresh after a switch in another tab) would keep this page's typed state, so reload
+  // rather than let that state be saved to the other child.
+  if (state) { if (state.childId !== childId) scope.location.reload?.(); return; }
   const current = scope[PATCHED] = { childId };
   const send = scope.fetch.bind(scope);
   scope.fetch = (input: RequestInfo | URL, init?: RequestInit) => {

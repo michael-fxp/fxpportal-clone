@@ -47,12 +47,17 @@ test("every write to this site's API carries the child on screen; reads and othe
   assert.deepEqual(sent.map(request => request.child), [null, null, null, null, null], "nothing but a write to this site's API is changed");
 });
 
-test("installing again keeps the one patch and names the latest child", async () => {
+test("installing again keeps the one patch; a different child reloads the page and never retargets this page's writes", async () => {
   const { sent, scope } = browser();
+  let reloads = 0;
+  (scope.location as { reload?: () => void }).reload = () => { reloads += 1; };
   installActiveChildHeader("player-alex", scope);
   const patched = scope.fetch;
+  installActiveChildHeader("player-alex", scope);
+  assert.equal(reloads, 0, "same child: nothing to do");
   installActiveChildHeader("player-bea", scope);
   assert.equal(scope.fetch, patched, "patched once");
+  assert.equal(reloads, 1, "another child: the page reloads");
   await scope.fetch("/api/player/check-in", { method: "POST" });
-  assert.equal(sent[0].child, "player-bea");
+  assert.equal(sent[0].child, "player-alex", "until the reload, writes still name the child this page was loaded for, so the server refuses them");
 });

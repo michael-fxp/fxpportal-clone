@@ -38,7 +38,7 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const gate = await appGate();
   if (gate.kind === "redirect") redirect(gate.to);
-  // Issue #605: a guardian with no usable child (none linked, or the cookie names a child who is not linked) gets the not-found page.
+  // Issue #605: a guardian with no usable child gets the not-found page (a cookie naming an unlinked child is sent to /parent by the gate first).
   if (gate.kind === "not_found") notFound();
   const { user, deps, screen, home, invoice, locked, guardian } = gate;
   // Issue #536: the session, role and redirect gates are done (the same point as before #537); the Worker reports this time as `gate` in the Server-Timing header (src/server/server-timing.ts).
