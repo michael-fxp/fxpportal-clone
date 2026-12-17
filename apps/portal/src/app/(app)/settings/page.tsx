@@ -13,6 +13,7 @@ import { readGhlSync, showsGhlSync } from "@/server/ghl-sync";
 import { managesContactSyncCron, readContactSyncCron } from "@/server/contact-sync-cron";
 import { canUseNotifications, readNotificationSound } from "@/server/notifications";
 import { refusePasswordInUrl } from "@/server/password-url";
+import { readR3Settings } from "@/lib/r3-settings";
 import { readPaymentSettings } from "@/server/payment-flow";
 import { canWithSettings } from "@/server/permissions";
 import { openDeletionRequest } from "@/server/privacy";
@@ -31,6 +32,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const guardian = user && can(user, "player.self");
   // Plan 0108: the payment settings are for funds reviewers only (the API checks again).
   const payment = user && await canWithSettings(await db(), user, "funds.review") ? await readPaymentSettings(await db()) : null;
+  // Issue #592: the R3 settings go to the same viewers as the payment settings.
+  const rules = payment ? await readR3Settings(await db()) : null;
   // Issue #344: the tolerance and auto convert are editable by the funds approver only (the API checks again).
   const approver = !!payment && !!user && await canWithSettings(await db(), user, "funds.approve");
   // Issue #139: the "Play a sound" setting, for accounts with notifications only, read from D1 here.
@@ -48,6 +51,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <SettingsView
         sound={sound}
         payment={payment}
+        rules={rules}
         approver={approver}
         packs={packs}
         ghlSync={ghlSync}

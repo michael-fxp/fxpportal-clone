@@ -196,6 +196,19 @@ Video workflow changes currently send no email and write nothing to GHL. Reminde
 
 Rules: [`cv.ts`](src/lib/cv.ts), [`video.ts`](src/lib/video.ts). Detailed [CV](../../docs/prd/0075_cv_upload_workflow.md) and [video](../../docs/prd/0076_video_highlights_workflow.md) plans.
 
+### Support through Messages (issue #438)
+
+Behind the D1 setting `support_messaging` (no env override, so it turns on and off with no deploy; off = support by email, as before). It does not depend on `messages_v2`.
+
+```bash
+pnpm exec wrangler d1 execute DB --local --command "INSERT INTO portal_settings (key, value, updated_at) VALUES ('support_messaging', 'on', datetime('now')) ON CONFLICT(key) DO UPDATE SET value = 'on'"
+```
+
+- **One decision** (`src/lib/support-target.ts`, `supportTarget(viewer, payment, setting)`): with the setting on, every "contact us" entry point of a signed-in player ("Speak to the team" on Released, "Having trouble paying?", the contacts card) opens `/player/messages/team?from=<screen>`. Signed-out, parent and staff viewers, the sign-in help, the privacy page, the club card contact and the email footer keep `onboarding@futxperform.com`.
+- **Payment gate:** the team thread is the one page the gate lets through (`SupportThreadGate`, by path); a held player's view has only that thread and "Back to payment". The Messages list sends them to it. Groups, announcements and every other page stay held. The thread APIs never checked the gate.
+- **Screen:** the link prefills one editable sentence and the first message stores the screen key (`messages.context`, migration 0122); the team reads "Sent from: payment screen".
+- **Team:** the staff inbox tags a player the payment gate holds with "Payment pending"; the thread menu links to the registration. The 15-minute job (`runSupportNudges`) emails the support address once when a player message has had no team reply for 15 minutes, at most once an hour per thread (`message_threads.staff_nudged_at`); `MAIL_CAPTURE` keeps local runs from sending.
+
 ### Messages and group chats (issue #375)
 
 Everything here is behind the `messages_v2` switch. Turn it on with `MESSAGES_V2=on` or in D1:

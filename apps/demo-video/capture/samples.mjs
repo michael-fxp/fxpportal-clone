@@ -1,7 +1,7 @@
 /**
  * Sample media for the CV form photo and the Video Highlights step, made at capture time in a temporary folder (never committed): two photos (JPG) and
  * one or more clips (WebM; the staging capture makes two of 65 seconds, so the footage total passes 2:00) and, with `final`, the editor's final video (a 20-second MP4).
- * Uses only macOS tools (qlmanage, sips) and FFmpeg. Everything shown is test data.
+ * Uses macOS tools (qlmanage, sips) or, on Linux, ImageMagick (convert), and FFmpeg. Everything shown is test data.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -19,9 +19,12 @@ function photo(dir, name, { shirt, number, skin, sky, pose }) {
 <text y="130" text-anchor="middle" font-family="Helvetica" font-weight="700" font-size="170" fill="#1d3b5c">${number}</text></g>
 <circle cx="930" cy="1080" r="56" fill="#fff" stroke="#222" stroke-width="6"/></svg>`;
   const svgFile = path.join(dir, `${name}.svg`); fs.writeFileSync(svgFile, svg);
-  execFileSync("qlmanage", ["-t", "-s", "1200", "-o", dir, svgFile], { stdio: "ignore" });
-  execFileSync("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "85", `${svgFile}.png`, "--out", path.join(dir, `${name}.jpg`)], { stdio: "ignore" });
-  fs.rmSync(svgFile); fs.rmSync(`${svgFile}.png`);
+  if (process.platform === "darwin") {
+    execFileSync("qlmanage", ["-t", "-s", "1200", "-o", dir, svgFile], { stdio: "ignore" });
+    execFileSync("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "85", `${svgFile}.png`, "--out", path.join(dir, `${name}.jpg`)], { stdio: "ignore" });
+    fs.rmSync(`${svgFile}.png`);
+  } else execFileSync("convert", [svgFile, "-quality", "85", path.join(dir, `${name}.jpg`)], { stdio: "ignore" }); // Linux: ImageMagick
+  fs.rmSync(svgFile);
   return path.join(dir, `${name}.jpg`);
 }
 

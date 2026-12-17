@@ -25,6 +25,7 @@ export { MessageComposer } from "./message-composer";
 export type ThreadItem = { id: string; mine: boolean; sender: string; body: string; time: string; dateTime: string; /** A deleted message: the row stays, the text is gone. */ deleted?: boolean;
   /** The FXP team's message as a player sees it: a gold team badge by the sender. */ team?: boolean; /** Shows Delete (with `onDelete` on the thread). */ canDelete?: boolean;
   /** Issue #420, `variant="chat"` only: show the sender's name over the bubble (else it is read to screen readers only). */ showSender?: boolean;
+  /** Issue #438, `variant="chat"` only: a small line under the bubble, such as "Sent from: payment screen". */ note?: string;
   /** Issue #420, `variant="chat"` and issue #563, `variant="player"`: "Sent" or "Seen <time>" under the message. */ receipt?: ReadReceiptState };
 /** Issue #420: a day line between messages ("Today", "Yesterday", "Dec 1, 2026"). */
 export type ThreadDivider = { divider: string; key: string; dateTime?: string };
@@ -59,6 +60,7 @@ export function MessageThread({ items, empty = "No messages yet.", label = "Mess
               {entry.deleted ? <p className="ds-message__bubble ds-message__bubble--deleted">{deletedLabel}</p> : <p className="ds-message__bubble">{entry.body}</p>}
             </div>
             <p className="ds-message__meta"><time dateTime={entry.dateTime}>{entry.time}</time>{entry.receipt && <ReadReceipt {...entry.receipt} />}{remove(entry)}</p>
+            {entry.note && <p className="ds-message__note">{entry.note}</p>}
           </li>
         ))}
     </ol>

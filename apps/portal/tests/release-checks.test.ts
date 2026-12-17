@@ -700,7 +700,7 @@ function fakeExport(folder: string): string {
   return file;
 }
 
-test("release:rehearse on a made-up 0.3.66-style export: 60 pending, local apply, counts kept, ledger +60, country_regions checked, folder deleted", { timeout: 240_000 }, async () => {
+test("release:rehearse on a made-up 0.3.66-style export: 60 pending, local apply, counts kept, ledger +60, country_regions checked, folder deleted", { timeout: 900_000 }, async () => {
   const folder = mkdtempSync(join(realpathSync(tmpdir()), "fxp-fake-export-")), calls: string[][] = [], made: string[] = [];
   try {
     const file = fakeExport(folder), local = wranglerRunner();

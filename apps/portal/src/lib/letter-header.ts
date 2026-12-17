@@ -1,4 +1,4 @@
-import { countryName, euro, quoteMinor } from "./payment-plan";
+import { countryName, euro, quoteMinor, quoteTotalMinor } from "./payment-plan";
 import type { FixedQuotes } from "./fx";
 import { playerDate } from "./dates";
 import { positionName } from "./player-detail";
@@ -95,7 +95,7 @@ export function paymentSection(input: { pathway: string; plan: PlanMinors; curre
       : `Payment plan, ${amounts.map((amount, index) => `${amount} ${plan.lines[index].when}`.trim()).join(", ").replace(/, ([^,]*)$/, " and $1")}.`;
   return {
     payment: {
-      pathway: input.pathway, investment: euro(total), youPay: foreign ? codeMoney(quotes.reduce((sum, quote) => sum! + quote!, 0)!, currency) : "", rateOn: foreign ? input.rateOn : "",
+      pathway: input.pathway, investment: euro(total), youPay: foreign ? codeMoney(quoteTotalMinor(plan.lines.map(line => line.minor), currency, input.perEur, input.fixed)!, currency) : "", rateOn: foreign ? input.rateOn : "",
       planLine, planNote: plan.kind === "full" ? "" : SPLIT_NOTE,
     },
     amount: amounts[0],

@@ -107,7 +107,8 @@ export async function groupMembers(database: D1Database, groupId: string): Promi
 
 /** One row of the mixed list: a 1:1 thread or a group. Sorted unread first, then newest first. */
 export type ConversationRow = { key: string; kind: "direct" | "group"; id: string; name: string; preview: string; lastAt: string; unread: boolean;
-  /** Issue #419: the unread messages (for the team: the players' messages since the team last read it). */ unreadCount: number; memberCount?: number; archived?: boolean; href: string };
+  /** Issue #419: the unread messages (for the team: the players' messages since the team last read it). */ unreadCount: number; memberCount?: number; archived?: boolean; href: string;
+  /** Issue #438: a player thread whose player the payment gate still holds (the staff inbox tags it "Payment pending"). */ paymentPending?: boolean };
 const cut = (text: string) => { const flat = text.replace(/\s+/g, " ").trim(); return flat.length > 120 ? `${flat.slice(0, 119)}…` : flat; };
 const sortRows = (rows: ConversationRow[]) => rows.sort((a, b) => Number(b.unread) - Number(a.unread) || b.lastAt.localeCompare(a.lastAt));
 type GroupListRow = { id: string; name: string; created_at: string; archived_at: string | null; last_message_at: string | null; member_count: number; unread: number; unread_count?: number;

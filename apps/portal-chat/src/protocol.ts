@@ -21,7 +21,8 @@ export const STAFF_INBOX = "inbox:staff";
 export const playerInbox = (playerAccountId: string) => `inbox:${playerAccountId}`;
 
 /** What a browser receives. `message`: a new message as this receiver must see it; `deleted`: a tombstone; `unread`: the receiver's new unread count; `changed`: reload the list or header. */
-export type ChatMessageEvent = { type: "message"; id: string; side: Side; sender: string; body: string; createdAt: string; mine?: boolean };
+export type ChatMessageEvent = { type: "message"; id: string; side: Side; sender: string; body: string; createdAt: string; mine?: boolean;
+  /** Issue #438, the team's copy of a player message only: the screen it was sent from. */ context?: string };
 export type ChatEvent =
   | ChatMessageEvent
   | { type: "deleted"; id: string }

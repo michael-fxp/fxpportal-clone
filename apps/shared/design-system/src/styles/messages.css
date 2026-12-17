@@ -192,6 +192,8 @@
 .ds-message--chat .ds-message__meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);padding:0 var(--space-1);font-family:var(--font-mono,inherit);font-size:12px;font-variant-numeric:tabular-nums}
 .ds-message--chat[data-side=theirs] .ds-message__meta{padding-left:calc(28px + var(--space-2) + var(--space-1))}
 .ds-message--chat .ds-message__delete{font-family:var(--font,inherit)}
+.ds-message--chat .ds-message__note{margin:0;padding:0 var(--space-1);font-size:12px;color:var(--muted)}
+.ds-message--chat[data-side=theirs] .ds-message__note{padding-left:calc(28px + var(--space-2) + var(--space-1))}
 .ds-read-receipt{display:inline-flex;align-items:center;gap:3px;color:var(--muted)}
 .ds-read-receipt[data-seen]{color:var(--gold-text)}
 

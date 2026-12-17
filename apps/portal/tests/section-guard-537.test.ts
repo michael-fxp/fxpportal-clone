@@ -13,7 +13,7 @@ import { InvoiceSection, UpgradeSection } from "../src/components/layout-section
  */
 type User = Parameters<typeof gateRedirect>[0] & object;
 const user = (role: string, extra: Record<string, unknown> = {}) => ({ id: `acc-${role}`, name: role, email: `${role}@example.test`, role, status: "active", hubs: [], ...extra }) as unknown as User;
-const open = (who: User, locked = false): AppGate => ({ kind: "open", user: who, deps: null, screen: null, home: null, invoice: locked, locked });
+const open = (who: User, locked = false): AppGate => ({ kind: "open", user: who, deps: null, screen: null, home: null, invoice: locked, locked, messaging: false });
 const guardOf = (gate: AppGate): SectionGuard => async options => userOfGate(gate, options);
 
 const refused = [

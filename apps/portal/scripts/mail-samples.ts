@@ -3,6 +3,7 @@
  * one (plain-text parity, no WhatsApp link, the support line). Pure: no env file, no database, no network; http://localhost:3000 links only. `design` is the email number in
  * docs/references/FXP Emails Black Card Preview (1).html, or null for an email the design does not show (Black Card look, today's words).
  */
+import { ADMIN_FLAG_KINDS } from "../src/lib/admin-flags";
 import { approvalMail } from "../src/lib/approval-notice";
 import type { Mail } from "../src/lib/approval-notice";
 import { cvApprovedMail, cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
@@ -13,13 +14,14 @@ import { withDefaults } from "../src/lib/onboarding";
 import { PARTNER_INVITE_HOURS, PARTNER_INVITE_INTRO, PARTNER_INVITE_PREHEADER, PARTNER_INVITE_SUBJECT } from "../src/lib/partner-portal";
 import { paymentLinkMail } from "../src/lib/payment-link";
 import {
-  PARENT_INVITE_INTRO, PARENT_PACK_LINE, SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, packageUpgradedMail, payerReminderMail,
+  SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, packageUpgradedMail, payerReminderMail,
   proofRejectedMail, reviewerAlertMail, staffFlagMail, welcomePackMail, youreInMail, offerEndedMail, offerReopenedMail, smallBalanceMail, fullyPaidMail, updatedLetterMail,
 } from "../src/lib/payment-flow-mail";
-import { NEW_FLOW_INVITE_HOURS, PARENT_INVITE_SUBJECT, playerInviteMail } from "../src/lib/player-invite-mail";
+import { NEW_FLOW_INVITE_HOURS, parentInviteMail, playerInviteMail } from "../src/lib/player-invite-mail";
 import { staffAuthMail } from "../src/lib/staff-auth-mail";
 import { checkinMail } from "../src/server/checkins";
 import { unreadMessageMail } from "../src/server/messages";
+import { supportNudgeMail } from "../src/server/support-messaging";
 import { alertMail, clubRespondedMail, reminderMail } from "../src/server/opportunity-responses";
 
 export const BASE = "http://localhost:3000";
@@ -33,7 +35,7 @@ const letter = {
 };
 const reminder = { playerName: "Ana Silva", amount: "€2,500.00", date: "2026-11-30", baseUrl: BASE, reference: "FXP-TRGYT4", program: "Two Window" };
 // Issue #337, PR D: email 27, the plan changed before payment (design 27: Two Window, a split of €1,600 now and €1,000 later, the place held until 30/11/2026).
-const updated = { playerName: "Ana Silva", program: "Two Window", payment: "Split, €1,600.00 now and €1,000.00 later", investment: "€2,500.00", heldUntilOn: "2026-11-30", baseUrl: BASE };
+const updated = { playerName: "Ana Silva", program: "Two Window", payment: "Split, €1,600.00 now and €1,000.00 later", investment: "€2,600.00", heldUntilOn: "2026-11-30", baseUrl: BASE };
 const invoiceFile = { filename: "FXP-invoice-INV-000123.pdf", content: "" };
 
 export type MailSample = { file: string; design: string | null; to: "player" | "payer" | "parent" | "partner" | "staff"; mail: Omit<Mail, "to"> & { to?: string } };
@@ -45,8 +47,8 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "03-acceptance-letter-active.html", design: "03", to: "player", mail: letterMail({ ...letter, to: "ana@example.test", copy: false }) },
   { file: "04-acceptance-letter-parent.html", design: "04", to: "parent", mail: letterMail({ ...letter, to: "pat@example.test", copy: false, parent: true, setPasswordUrl: invite }) },
   { file: "05-acceptance-letter-payer.html", design: "05", to: "payer", mail: letterMail({ ...letter, to: "payer@example.test", copy: true }) },
-  { file: "06-player-invite.html", design: "06", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, contact: "help@futxperform.example" }) },
-  { file: "07-player-invite-guide.html", design: "07", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, welcomePdfUrl: pdf, contact: "help@futxperform.example" }) },
+  { file: "06-player-invite.html", design: "06", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite }) },
+  { file: "07-player-invite-guide.html", design: "07", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, welcomePdfUrl: pdf }) },
   { file: "08-set-password.html", design: "08", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, newFlow: true, hours: NEW_FLOW_INVITE_HOURS, intro: SETUP_INVITE_INTRO }) },
   { file: "09-payment-link.html", design: "09", to: "payer", mail: paymentLinkMail({ to: "payer@example.test", firstName: "Ana", link: pay }) },
   { file: "10-reminder-payer.html", design: "10", to: "payer", mail: payerReminderMail({ ...reminder, to: "payer@example.test", kind: "3d", payer: true }) },
@@ -95,9 +97,9 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "33-staff-invite.html", design: "33", to: "staff", mail: staffAuthMail({ kind: "invite", link: `${BASE}/accept-invite?token=${token}` }) },
   { file: "34-staff-reset.html", design: "34", to: "staff", mail: staffAuthMail({ kind: "reset", link: `${BASE}/reset-password?token=${token}` }) },
   // Not in the design: the Black Card look, today's words.
-  { file: "x-parent-set-password.html", design: null, to: "parent", mail: playerInviteMail({ to: "pat@example.test", firstName: "Pat", link: invite, newFlow: true, hours: NEW_FLOW_INVITE_HOURS, intro: PARENT_INVITE_INTRO, subject: PARENT_INVITE_SUBJECT, packNote: `${PARENT_PACK_LINE}.`, contact: "help@futxperform.example" }) },
+  { file: "x-parent-set-password.html", design: null, to: "parent", mail: parentInviteMail({ to: "pat@example.test", parentName: "Pat", playerName: "Ana Silva", link: invite, packAttached: true }) },
   { file: "x-partner-invite.html", design: null, to: "partner", mail: playerInviteMail({ to: "partner@example.test", firstName: "Sam", link: invite, hours: PARTNER_INVITE_HOURS, intro: PARTNER_INVITE_INTRO, subject: PARTNER_INVITE_SUBJECT, preheader: PARTNER_INVITE_PREHEADER, expiry: "This link works once and expires in 7 days. If it has expired, ask the FUTXPERFORM team for a new one." }) },
-  { file: "x-package-upgraded.html", design: null, to: "player", mail: packageUpgradedMail({ to: "ana@example.test", playerName: "Ana Silva", program: "Two Window", price: "€2,500.00", payment: "In full", baseUrl: BASE }) },
+  { file: "x-package-upgraded.html", design: null, to: "player", mail: packageUpgradedMail({ to: "ana@example.test", playerName: "Ana Silva", program: "Two Window", windows: "Summer 2027 and January 2028", price: "€2,500.00", full: true, heldUntilOn: "2026-11-30", baseUrl: BASE }) },
   { file: "x-welcome-pack.html", design: null, to: "player", mail: welcomePackMail({ to: "ana@example.test", playerName: "Ana Silva", parent: false, baseUrl: BASE }) },
   { file: "x-welcome-pack-parent.html", design: null, to: "parent", mail: welcomePackMail({ to: "pat@example.test", playerName: "Ana Silva", parent: true, baseUrl: BASE }) },
   { file: "x-cv-failed.html", design: null, to: "player", mail: cvFailedMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
@@ -109,8 +111,12 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "x-opportunity-club-responded.html", design: null, to: "player", mail: clubRespondedMail({ to: "ana@example.test", name: "Ana Silva", baseUrl: BASE }) },
   { file: "x-opportunity-reminder.html", design: null, to: "player", mail: reminderMail({ to: "ana@example.test", name: "Ana Silva", baseUrl: BASE }) },
   { file: "x-unread-message.html", design: null, to: "player", mail: unreadMessageMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
+  // Issue #438: the team's nudge when a player's message has had no reply for 15 minutes (behind `support_messaging`); to the support address, a staff email.
+  { file: "x-support-nudge.html", design: null, to: "staff", mail: supportNudgeMail({ to: "onboarding@example.test", playerName: "Ana Silva", accountId: "11111111-2222-3333-4444-555555555555", context: "payment-trouble", baseUrl: BASE }) },
   ...(["proof", "split", "card", "due_date"] as const).map(kind => ({ file: `x-reviewer-${kind}.html`, design: null, to: "staff" as const, mail: reviewerAlertMail({ to: "jaden@example.test", kind, playerName: "Ana Silva", reviewUrl: review, amountMinor: 250000, reason: kind === "card" || kind === "due_date" ? "Salary date" : undefined, seq: kind === "proof" ? 2 : undefined }) })),
   ...(["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const).map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: review, expiry: kind === "closer" ? { date: "2026-11-30", today: "2026-11-29" } : undefined }) })),
+  // Issue #592: the six admin flags of the Flags list (R3 spec 7.3), the same staff email with its own button.
+  ...ADMIN_FLAG_KINDS.map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: new URL("/flags", review).href, open: "Open the flags" }) })),
   // Hostile values: a name with line breaks and markup, escaped in the body and on one line in the subject.
   { file: "z-hostile-letter.html", design: "01", to: "player", mail: letterMail({ ...letter, playerName: "<b>Ana</b>\r\nBcc: x@y.test", firstName: "<b>Ana</b>\u2028Bcc: x@y.test", to: "ana@example.test", copy: false, setPasswordUrl: invite }) },
   { file: "z-hostile-approval.html", design: "31", to: "staff", mail: approvalMail({ ...notice, answers: withDefaults({ firstName: "<img src=x onerror=alert(1)>", lastName: `O'Neil & "Sons"\nBcc: x@y.test`, program: "Two Window", currency: "", totalPrice: "", amountPaid: "" }), closer: `<script>alert("x")</script> Casey` }) },

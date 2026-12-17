@@ -2,11 +2,13 @@ import type { Mail } from "./approval-notice";
 import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, emailSteps, renderEmail } from "./email-layout";
 import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
-import { amountMinorOk, euro, packageLabel, priceLine, scheduleText, secondDueText } from "./payment-plan";
+import { amountMinorOk, euro, packageLabel, planPaymentsMinor, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
 import { SET_PASSWORD_BUTTON, SET_PASSWORD_EXPIRY_NOTE } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 import { cardDeclineSentence } from "./card-decline";
 import type { CardDeclineReason } from "./card-decline";
+import { ADMIN_FLAG_BODY, ADMIN_FLAG_KINDS, ADMIN_FLAG_LABEL } from "./admin-flags";
+import type { AdminFlagKind } from "./admin-flags";
 
 /**
  * The emails of the new payment flow (issue #145, plan 0108). Pure. Every text follows the wording rule: no "extra", no "5% more", and no card mention (none of these mails is a
@@ -30,6 +32,8 @@ export type LetterInput = LetterPlan & {
    * Used for the email's summary rows only; the letter PDF keeps its own wording.
    */
   money?: (eurMinor: number) => string;
+  /** The agreed currency's total of several EUR payments, each quoted on its own and then added (`quoteTotalMinor`), so it equals the rows. Without it: the euro total. */
+  moneyTotal?: (eurMinors: readonly number[]) => string;
 };
 export function letterLines(input: LetterInput): string[] {
   return [
@@ -38,6 +42,7 @@ export function letterLines(input: LetterInput): string[] {
     `Dear ${bodyLine(input.playerName) || "Player"},`,
     `Congratulations. FUTXPERFORM has accepted you onto the ${packageLabel(input.package)} Program for: ${bodyLine(input.windows)}.`,
     priceLine(input),
+    ...(paidInParts(input) ? [`Total: ${euro(planTotalMinor(input))}.`] : []),
     input.heldUntil ? `This offer is open until ${input.heldUntil}.` : `This offer is open until ${playerDate(input.offerExpiresOn)}.`,
     `Your payment reference is ${input.reference}. Quote it on every transfer.`,
     "Next steps: open your portal with the button in the email that carried this letter and set your password, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
@@ -91,6 +96,7 @@ export const letterSummary = (input: LetterInput): EmailRow[] => {
       : input.paymentOption === "split" && input.splitFirstMinor && input.splitSecondMinor
         ? [["First payment", `${money(input.splitFirstMinor)} now`], ["Second payment", secondDueText({ splitSecondMinor: input.splitSecondMinor, splitDueDate: input.splitDueDate, firstFundsOn: input.firstFundsOn, pickRequired: input.pickRequired }, playerDate, input.money)]] as EmailRow[]
         : [["Investment", `${money(input.btPriceMinor)} by bank transfer`] as EmailRow]),
+    ...(paidInParts(input) ? [["Total", amountMinorOk(planTotalMinor(input)) ? (input.moneyTotal ?? (minors => euro(minors.reduce((sum, minor) => sum + minor, 0))))(planPaymentsMinor(input)) : "to be confirmed"] as EmailRow] : []),
     ["Place held until", playerDate(input.deadlineOn ?? input.offerExpiresOn), true],
   ];
 };
@@ -188,8 +194,6 @@ export function updatedLetterMail(input: { to: string; playerName: string; copy:
 
 /** The invitation lead for a new-flow player: the account exists before any payment, so it must not say "approved". */
 export const SETUP_INVITE_INTRO = "Set your password to open your Player Portal and complete your payment.";
-/** Plan 0109, Gap 5: the lead of a parent's set-password email (their own login, never the player's). */
-export const PARENT_INVITE_INTRO = "Welcome to FUTXPERFORM. Set your password to open your own parent login and follow your child's first step.";
 
 /** Issue #337 (design 16): "Ana, you're in"; without a name, "You're in". */
 export const YOURE_IN_SUBJECT = "You're in";
@@ -492,8 +496,10 @@ export function fullyPaidMail(input: { to: string; playerName: string; payer: bo
   return { to: input.to, subject: subjectFor(input.playerName, "you're fully paid"), ...renderEmail({ preheader: "Your program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: "You're fully paid.", blocks }) };
 }
 
-export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice" | "second_expiry";
+/** Issue #592: the six admin flags (lib/admin-flags.ts) use the same notice and email, titled "<spec title>: <name>". */
+export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice" | "second_expiry" | AdminFlagKind;
 export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string> = {
+  ...(Object.fromEntries(ADMIN_FLAG_KINDS.map(kind => [kind, (name: string) => `${ADMIN_FLAG_LABEL[kind]}: ${name}`])) as Record<AdminFlagKind, (name: string) => string>),
   check: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq} proof` : seq === 2 ? "Second payment proof" : "Proof"} not checked in 24 hours: ${name}`,
   funds: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq}` : seq === 2 ? "Second payment" : "Funds"} not received 3 days after the proof: ${name}`,
   card: name => `Card request not acted on in 12 hours: ${name}`,
@@ -503,6 +509,7 @@ export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string
   second_expiry: name => `Offer ended a second time: ${name}`,
 };
 export const FLAG_BODY: Record<FlagKind, string> = {
+  ...ADMIN_FLAG_BODY,
   check: "Open the proof and select Proof checked, or reject it with a reason.",
   funds: "Check the bank for the payment reference. Record the payment when it arrives, or contact the player.",
   card: "This card request is from before card payment stopped being available on request. Decline it with a reason, or approve it with a Shopify invoice link if the team agreed to it.",
@@ -515,10 +522,10 @@ export const FLAG_BODY: Record<FlagKind, string> = {
 export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string; deadline?: string }) => kind === "closer" && expiry
   ? `The offer ends ${expiry.deadline ? `on ${expiry.deadline}` : `at the end of ${expiryWhen(expiry.date, expiry.today)}`}. Contact the player, or set a new expiry date on the registration.` : FLAG_BODY[kind];
 /** Not in the issue #337 design: the staff Black Card, today's words (the subject was already the first line; now it is the headline). */
-export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string; deadline?: string } }): Mail {
+export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string; deadline?: string }; /** The button's words; "Open the registration" when not given (issue #592: "Open the flags"). */ open?: string }): Mail {
   const name = bodyLine(input.playerName) || "A player";
   const subject = FLAG_TITLE[input.kind](name, input.seq), body = flagBody(input.kind, input.expiry);
-  return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), headline: subject, staff: true, blocks: [emailParagraph(body), emailButton(input.reviewUrl, "Open the registration")] }) };
+  return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), headline: subject, staff: true, blocks: [emailParagraph(body), emailButton(input.reviewUrl, input.open ?? "Open the registration")] }) };
 }
 
 /** Issue #176: the Confirmed Payment Invoice, with the PDF from Zoho Books attached. No reference or bank details; the amount is the one received, in its currency. Issue #337: design 12. */
@@ -540,13 +547,20 @@ export function invoiceMail(input: { to: string; name: string; invoiceNumber: st
   return { to: input.to, subject: invoiceSubject(input.invoiceNumber), ...renderEmail({ preheader: "Your invoice is attached.", logoUrl: emailLogoUrl(portal), label: "Invoice", headline: name ? `Thank you, ${name}.` : "Thank you.", blocks }), attachments: [input.attachment] };
 }
 
-/** Issue #226: the confirmation after the player adds window 2 before paying. The sent letter stays as it was; this email and the payment screen carry the new amount. Not in the issue #337 design. */
+/**
+ * Issue #590 (R3 4.2 and 6.2, x-package-upgraded): a player who moved to a higher program before paying gets the regenerated Acceptance Letter, attached by the caller, instead of
+ * email 27. `price` is the new total; `full` says it is paid in one payment (the 6.2 copy says "in full"; a split or a Custom plan says what the total is instead).
+ */
 export const PACKAGE_UPGRADED_SUBJECT = "You upgraded to Two Window";
-export function packageUpgradedMail(input: { to: string; playerName: string; program: string; price: string; payment: string; baseUrl: string }): Mail {
-  const price = `Your new price is ${input.price} (${input.payment}). Your Acceptance Letter stays as it was; your payment screen shows the new amount in your currency.`;
+export function packageUpgradedMail(input: { to: string; playerName: string; program: string; windows: string; price: string; full: boolean; heldUntilOn: string; baseUrl: string }): Mail {
+  const price = input.full ? `Your new price is ${input.price} in full, and your payment screen shows the new amount.` : `Your new price is ${input.price} in total, and your payment screen shows the new amounts.`;
   const screen = new URL("/player/payment", input.baseUrl).href;
   return { to: input.to, subject: PACKAGE_UPGRADED_SUBJECT, ...renderEmail({
-    preheader: "You added window 2 before paying.", logoUrl: emailLogoUrl(screen), headline: headlineFor(input.playerName, "you upgraded to Two Window"),
-    blocks: [emailParagraph(`You added window 2 before paying. Your program is now ${input.program}.`), emailParagraph(price), emailButton(screen, "Open your payment screen")],
+    preheader: "Your updated Acceptance Letter is attached.", logoUrl: emailLogoUrl(screen), label: "Program upgraded", headline: headlineFor(input.playerName, `you've upgraded to ${input.program}`),
+    blocks: [
+      emailParagraph(`Your program is now ${input.program}. Your updated Acceptance Letter is attached and replaces the earlier version. ${price}`),
+      emailButton(screen, "Open your payment screen"),
+      emailRows([["Program", input.program], ["Windows", bodyLine(input.windows)], ["Investment", input.price], ["Place held until", playerDate(input.heldUntilOn), true]]),
+    ],
   }) };
 }

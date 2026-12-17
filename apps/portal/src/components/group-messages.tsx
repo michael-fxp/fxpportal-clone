@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/router";
 import {
-  Alert, AnnouncementCard, Badge, Button, ChatHeader, ChatPane, ConfirmModal, ConversationList, ConversationTitle, Dropdown, FormField, GroupMemberList, Input, MemberPicker, MessageBox, MessageComposer,
-  MessageThread, Modal, ModalFooter, PromptModal, useToast,
+  Alert, AnnouncementCard, Badge, Button, ChatHeader, ChatPane, ConfirmModal, ConversationList, ConversationTitle, Dropdown, FormField, GroupMemberList, Icon, Input, MemberPicker, MessageBox, MessageComposer,
+  MessageThread, Modal, ModalFooter, PromptModal, buttonClass, useToast,
 } from "@fxp/design-system";
 import type { ActionMenuItem, ConversationItem, PickerPerson } from "@fxp/design-system";
 import type { ChatEvent } from "@fxp/portal-chat/protocol";
@@ -14,6 +14,7 @@ import { failureMessage } from "@/lib/http";
 import { windowLabel } from "@/lib/pathway";
 import { stageName } from "@/lib/player-stage";
 import type { StageNumber } from "@/lib/player-stage";
+import type { SupportContext } from "@/lib/messages";
 import type { AudienceOptions, PlayerMessages, ThreadMessage } from "@/server/messages";
 import type { Candidate, ConversationRow, GroupMemberRow, GroupMessage, GroupThread } from "@/server/group-messages";
 import { useChatSocket } from "./chat-socket";
@@ -93,14 +94,21 @@ export function PlayerConversationsView({ initial, data }: { initial: Conversati
 
 /* ---------- The player's thread with the FXP team (its own page with messages_v2) ---------- */
 
-export function PlayerTeamThreadView({ initial, accountId }: { initial: PlayerMessages; accountId: string }) {
+/**
+ * Issue #438: with `support_messaging` on this page is also where the "Message the team" links land. `live` false (messages_v2 off): no socket, the 30-second reload. `prefill` is
+ * the one editable sentence the composer starts with and `context` the screen the link came from, stored with the first message sent here. `back` (a player the payment gate holds):
+ * the way back to the payment.
+ */
+export function PlayerTeamThreadView({ initial, accountId, live = true, context = null, prefill = "", back = null }: { initial: Omit<PlayerMessages, "announcements">; accountId: string; live?: boolean;
+  context?: SupportContext | null; prefill?: string; back?: { href: string; label: string } | null }) {
   const zone = useZone(), refresh = useBadgeAfterRead();
-  const [messages, setMessages] = useState(initial.messages), [draft, setDraft] = useState(""), [error, setError] = useState(""), [sending, setSending] = useState(false);
+  const [messages, setMessages] = useState(initial.messages), [draft, setDraft] = useState(prefill), [error, setError] = useState(""), [sending, setSending] = useState(false);
+  const sentFrom = useRef(context);
   const [staffReadAt, setStaffReadAt] = useState(initial.staffReadAt);
   const read = useCallback(async () => { if (await markRead("/api/player/messages/read")) refresh(); }, [refresh]);
   useEffect(() => { void read(); }, [read]);
   const add = (message: ThreadMessage) => setMessages(current => current.some(item => item.id === message.id) ? current : [...current, message]);
-  const socket = useChatSocket(`dm:${accountId}`, event => {
+  const socket = useChatSocket(live ? `dm:${accountId}` : null, event => {
     if (event.type !== "message") return;
     add({ id: event.id, side: event.side, sender: event.side === "staff" ? TEAM_NAME : "You", body: event.body, createdAt: event.createdAt });
     if (event.side === "staff") void read();
@@ -114,15 +122,17 @@ export function PlayerTeamThreadView({ initial, accountId }: { initial: PlayerMe
   }, reloadsWithSocket(socket));
   async function submit() {
     setSending(true); setError("");
-    const result = await post("/api/player/messages", { body: draft });
+    const result = await post("/api/player/messages", { body: draft, ...(sentFrom.current ? { context: sentFrom.current } : {}) });
     setSending(false);
     if (!result.ok) { setError(result.error); return; }
+    sentFrom.current = null;
     setDraft(""); add(result.message);
   }
   const box = useBoxEnd(messages.length), now = useNow(messages);
   const items = playerChatItems(messages.map(message => ({ ...message, mine: message.side === "player", team: message.side === "staff" })), staffReadAt, zone, now);
   return (
     <div className="admin-grid ds-messages-page ds-messages-page--player">
+      {back && <NavLink className={buttonClass({ variant: "secondary", size: "small" })} href={back.href}><Icon name="arrow-left" size={16} /> {back.label}</NavLink>}
       <ConversationTitle name={PLAYER_TEAM_NAME} verified />
       <MessageBox ref={box} label={`Your messages with the ${PLAYER_TEAM_NAME}`}>
         <MessageThread variant="player" items={items} label={`Your messages with the ${PLAYER_TEAM_NAME}`} empty={`No messages yet. Ask the ${PLAYER_TEAM_NAME} anything about your journey.`} />

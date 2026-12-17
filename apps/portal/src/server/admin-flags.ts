@@ -1,0 +1,99 @@
+import { ADMIN_FLAGS_HREF, ADMIN_FLAG_BODY, ADMIN_FLAG_LABEL, adminFlagDetailLines, adminFlagHref, isAdminFlagKind, parseAdminFlagDetails } from "@/lib/admin-flags";
+import type { AdminFlagDetails, AdminFlagKind } from "@/lib/admin-flags";
+import { applicantName } from "@/lib/player-approvals";
+import { can } from "@/lib/permissions";
+import type { FlowDeps } from "./payment-flow";
+import { requireSameOrigin } from "./security";
+
+/**
+ * Issue #592 (R3.1 spec 7.3): the admin flags. The later R3 work raises a flag with `raiseAdminFlag` and clears it with `resolveAdminFlag`; the Flags page reads `listAdminFlags`.
+ * - `onceKey` makes raising idempotent: the same key raises one flag, however many times the job runs (the second call changes nothing and tells nobody).
+ * - A flag is about a player account, a registration or both. A new flag is one in-app notice and one email to the funds reviewers (`sendFlagNotice`, as the payment flags are).
+ * - This module stays light (the Flags page and its Resolve route load it): the notice and email code, which pulls in the payment flow, loads only when a flag is raised (issue #545).
+ */
+const log = (event: string) => console.error(JSON.stringify({ event }));
+const nowIso = (deps: { now?: () => number }) => new Date((deps.now ?? Date.now)()).toISOString();
+
+export type RaiseAdminFlag = { kind: AdminFlagKind; accountId?: string | null; submissionId?: string | null; details?: AdminFlagDetails; onceKey: string };
+
+/** Raises a flag once per `onceKey`. Resolves `{ id, raised }`: `raised` is false when the key was used before (the existing flag's id). Throws on a bad kind, key or subject. */
+export async function raiseAdminFlag(deps: FlowDeps, input: RaiseAdminFlag): Promise<{ id: string; raised: boolean }> {
+  const accountId = input.accountId ?? null, submissionId = input.submissionId ?? null, onceKey = input.onceKey.trim();
+  if (!isAdminFlagKind(input.kind)) throw new Error("Unknown flag kind.");
+  if (!onceKey || onceKey.length > 200) throw new Error("A flag needs a once key of 1 to 200 characters.");
+  if (!accountId && !submissionId) throw new Error("A flag needs an account or a registration.");
+  const { database } = deps, at = nowIso(deps), id = (deps.newId ?? (() => crypto.randomUUID()))();
+  const inserted = await database.prepare("INSERT INTO admin_flags (id, kind, account_id, submission_id, details_json, once_key, created_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(once_key) DO NOTHING")
+    .bind(id, input.kind, accountId, submissionId, JSON.stringify(input.details ?? {}), onceKey, at).run();
+  if (!inserted.meta.changes) return { id: (await database.prepare("SELECT id FROM admin_flags WHERE once_key = ?").bind(onceKey).first<{ id: string }>())?.id ?? id, raised: false };
+  try {
+    const [{ sendFlagNotice }, { fundsReviewers }] = await Promise.all([import("./flag-notice"), import("./payment-flow-contact")]);
+    const name = await subjectName(database, accountId, submissionId);
+    const audience = (await fundsReviewers(database)).map(row => ({ ...row, as: "admin" as const }));
+    await sendFlagNotice(deps, { kind: input.kind, name, href: ADMIN_FLAGS_HREF, submissionId, open: "Open the flags" }, audience, at);
+  } catch { log("admin_flag_notice_failed"); }
+  return { id, raised: true };
+}
+
+/** The player's name: the registration's, else the account's name or email, else "A player". */
+async function subjectName(database: D1Database, accountId: string | null, submissionId: string | null): Promise<string> {
+  const row = await database.prepare("SELECT s.answers_json, a.name, a.email FROM (SELECT 1) LEFT JOIN onboarding_submissions s ON s.id = ?1 LEFT JOIN account a ON a.id = ?2")
+    .bind(submissionId, accountId).first<{ answers_json: string | null; name: string | null; email: string | null }>();
+  return (row?.answers_json ? registrationName(row.answers_json) : "") || row?.name?.trim() || row?.email || "A player";
+}
+const registrationName = (answersJson: string) => { try { return applicantName(JSON.parse(answersJson) as { firstName: string; lastName: string }); } catch { return ""; } };
+
+/**
+ * Resolves an open flag, by id or by the once key it was raised with (so a job can clear its own flag). `by` is the staff account, or "system" for a job.
+ * True when this call resolved it; false for an unknown or already resolved flag (a second resolve changes nothing).
+ */
+export async function resolveAdminFlag(database: D1Database, flag: { id: string } | { onceKey: string }, by: string, at = new Date().toISOString()): Promise<boolean> {
+  const [column, value] = "id" in flag ? ["id", flag.id] : ["once_key", flag.onceKey];
+  const result = await database.prepare(`UPDATE admin_flags SET resolved_at = ?, resolved_by = ? WHERE ${column} = ? AND resolved_at IS NULL`).bind(at, by, value).run();
+  return result.meta.changes > 0;
+}
+
+export type AdminFlagRow = {
+  id: string; kind: AdminFlagKind;
+  /** The player, as the team reads the name. */
+  name: string;
+  /** What happened: the spec's title, the plain-words line and the details ("Due: €50.00"). */
+  title: string; body: string; details: string[];
+  /** Where staff act on it, or null. */
+  href: string | null;
+  createdAt: string; resolvedAt: string | null; resolvedBy: string | null;
+};
+type FlagRecord = { id: string; kind: string; submission_id: string | null; details_json: string; created_at: string; resolved_at: string | null; resolved_by: string | null; answers_json: string | null; name: string | null; email: string | null };
+
+const SELECT_FLAGS = `SELECT f.id, f.kind, f.submission_id, f.details_json, f.created_at, f.resolved_at, f.resolved_by, s.answers_json, a.name, a.email FROM admin_flags f
+  LEFT JOIN onboarding_submissions s ON s.id = f.submission_id LEFT JOIN account a ON a.id = f.account_id`;
+/** The open flags, oldest first. */
+export async function openAdminFlags(database: D1Database, limit = 500): Promise<AdminFlagRow[]> {
+  return (await database.prepare(`${SELECT_FLAGS} WHERE f.resolved_at IS NULL ORDER BY f.created_at, f.id LIMIT ?`).bind(limit).all<FlagRecord>()).results.flatMap(rowOf);
+}
+/** The flags page's two lists: every open flag (oldest first) and the `resolvedLimit` most recently resolved. */
+export async function listAdminFlags(database: D1Database, resolvedLimit = 20): Promise<{ open: AdminFlagRow[]; resolved: AdminFlagRow[] }> {
+  const [open, resolved] = await Promise.all([
+    openAdminFlags(database),
+    database.prepare(`${SELECT_FLAGS} WHERE f.resolved_at IS NOT NULL ORDER BY f.resolved_at DESC, f.id LIMIT ?`).bind(resolvedLimit).all<FlagRecord>(),
+  ]);
+  return { open, resolved: resolved.results.flatMap(rowOf) };
+}
+const rowOf = (row: FlagRecord): AdminFlagRow[] => !isAdminFlagKind(row.kind) ? [] : [{
+  id: row.id, kind: row.kind, name: (row.answers_json ? registrationName(row.answers_json) : "") || row.name?.trim() || row.email || "A player",
+  title: ADMIN_FLAG_LABEL[row.kind], body: ADMIN_FLAG_BODY[row.kind], details: adminFlagDetailLines(parseAdminFlagDetails(row.details_json)),
+  href: adminFlagHref(row.kind, row.submission_id), createdAt: row.created_at, resolvedAt: row.resolved_at, resolvedBy: row.resolved_by,
+}];
+
+/**
+ * POST /api/flags/[id]/resolve: staff (`flags.manage`, same origin) resolve an open flag. 404 for an unknown or already resolved flag, so a second click shows the list as it is.
+ */
+export async function resolveFlagRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null | undefined, id: string): Promise<Response> {
+  const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+  try { requireSameOrigin(request); } catch { return json({ error: "Not allowed." }, 403); }
+  if (!user || user.status !== "active") return json({ error: "Sign in required." }, 401);
+  if (user.mustChangePassword || !can(user, "flags.manage")) return json({ error: "Not allowed." }, 403);
+  try {
+    return await resolveAdminFlag(deps.database, { id }, user.id, new Date((deps.now ?? Date.now)()).toISOString()) ? json({ ok: true }) : json({ error: "This flag is already resolved or no longer exists." }, 404);
+  } catch { log("admin_flag_resolve_failed"); return json({ error: "The flag could not be resolved. Try again." }, 500); }
+}

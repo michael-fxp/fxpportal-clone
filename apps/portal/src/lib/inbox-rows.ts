@@ -8,5 +8,5 @@ import { staffThreadHref } from "./messages";
  */
 export const directConversation = (row: InboxRow): ConversationRow => ({
   key: `dm:${row.accountId}`, kind: "direct", id: row.accountId, name: row.name, preview: `${row.lastSide === "staff" ? "FXP team: " : ""}${row.preview}`, lastAt: row.lastAt,
-  unread: row.unread, unreadCount: row.unreadCount, href: staffThreadHref(row.accountId),
+  unread: row.unread, unreadCount: row.unreadCount, href: staffThreadHref(row.accountId), ...(row.paymentPending ? { paymentPending: true } : {}),
 });

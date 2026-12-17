@@ -1,6 +1,7 @@
 import { FIRST_WEEK_VIDEO_SETTING, WELCOME_VIDEO_SETTING, welcomeVideoUrl } from "@/lib/player-tasks";
 import { FILMING_GUIDE_SETTING, FILMING_GUIDE_URL_ERROR, FILMING_GUIDE_URL_MAX, filmingGuideUrl } from "@/lib/filming-guide";
 import { playerDate } from "@/lib/dates";
+import type { R3Key } from "@/lib/r3-settings";
 import { applicantName } from "@/lib/player-approvals";
 import { fundsReceivedCvNotice } from "./cv-answers";
 import { mailAllowed } from "@/lib/mail-guard";
@@ -10,10 +11,10 @@ import type { AppEnvironment } from "@/lib/version";
 import {
   BANK_CURRENCIES, EUR_SWIFT, PAYMENT_ONLY, PLAN_STATUSES, TERMS_PATH, isBankKey, bankDetailsSchema, cardLinkPriceMinor, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
   fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, methodLabel, moneyMinor, receivedInLabel, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
-  publicCode, quoteMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PARENT_PICK_WHEN, PICK_WHEN,
+  publicCode, quoteMinor, quoteTotalMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PARENT_PICK_WHEN, PICK_WHEN,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, BankKey, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
-import { PARENT_PACK_LINE, SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
+import { SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
 import type { LetterInput, Recipient, VersionTotal } from "@/lib/payment-flow-mail";
 import { cardDeclineSentence } from "@/lib/card-decline";
 import type { Mailer } from "./approval-notice";
@@ -149,7 +150,7 @@ export { FLOW_SETTING, newFlowEnabled } from "./payment-flow-switch";
 /** Issue #228: `filmingGuideVideoUrl` is the filming guide video file's link (https, or a path on the portal), or "" while it is not set (the footage gate is off). */
 export type PaymentSettings = { flow: boolean; banks: Partial<Record<BankKey, BankDetails>>; rates: Partial<Record<string, string>>; welcomeVideoUrl: string; firstWeekVideoUrl: string; filmingGuideVideoUrl: string;
   toleranceMinor: number; autoConvert: boolean };
-export const TOLERANCE_SETTING = "fx_tolerance_minor", AUTO_CONVERT_SETTING = "airwallex_auto_convert";
+export const TOLERANCE_SETTING = "fx_tolerance_minor", TOLERANCE_CAP_SETTING: R3Key = "short_payment_tolerance_cap_minor", AUTO_CONVERT_SETTING = "airwallex_auto_convert";
 /** Issue #344: €15 when the setting is unset or unreadable; the funds approver may set €0 to €100. */
 export const DEFAULT_TOLERANCE_MINOR = 1500, MAX_TOLERANCE_MINOR = 10000;
 const toleranceOf = (value: string | null | undefined) => {
@@ -515,7 +516,7 @@ export async function activatePlan(deps: FlowDeps, submissionId: string, options
     // Phase 3: the player's contact, so Steps 1 to 5 work from Proof uploaded (portal-only outside live GHL). A live GHL failure is retried by the scheduled job.
     await linkFlowContact(deps, submissionId);
     await once("account", async () => { await eventStatement(database, { submissionId, kind: "account_created", at, detail: { existing: account.existing }, newId: deps.newId }).run(); return true; });
-    const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl, money: await letterMoney(database, plan) };
+    const input = { ...letterPlan(plan), playerName, package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl, ...(await letterAmounts(database, plan)) };
     // Review round 6, item 6: once Funds received is ticked the letter ("offer open until..., pay now") is never sent; its steps complete as skipped, with an evidence note.
     const paidSkip = async (step: string) => {
       const row = await database.prepare("SELECT funds_received_at FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ funds_received_at: string | null }>();
@@ -620,13 +621,21 @@ export async function activatePlan(deps: FlowDeps, submissionId: string, options
  * Issue #359: the letter email's amounts in the agreed currency, the same as the payment screen's first bank block: the offer currency (`offerCurrencyOf`) at the plan's locked rate
  * or fixed price; euros when the plan pays in EUR or has no quote for that currency.
  */
-export async function letterMoney(database: D1Database, plan: PlanRow): Promise<(eurMinor: number) => string> {
+export async function letterAmounts(database: D1Database, plan: PlanRow): Promise<{ money: (eurMinor: number) => string; moneyTotal: (eurMinors: readonly number[]) => string }> {
   const banks = (await readPaymentSettings(database)).banks, rates = lockedRatesOf(plan), fixed = fixedQuotesOf(plan), currency = offerCurrencyOf(plan.settlement_currency, banks, rates);
-  return minor => {
-    const local = currency === "EUR" ? undefined : quoteMinor(minor, currency, rates, fixed);
-    return local === undefined ? euro(minor) : moneyMinor(local, currency);
+  return {
+    money: minor => {
+      const local = currency === "EUR" ? undefined : quoteMinor(minor, currency, rates, fixed);
+      return local === undefined ? euro(minor) : moneyMinor(local, currency);
+    },
+    // The total is the payments' own quotes added (the same sum as the letter PDF's "You pay"), never the euro total converted in one step.
+    moneyTotal: minors => {
+      const local = currency === "EUR" ? undefined : quoteTotalMinor(minors, currency, rates, fixed);
+      return local === undefined ? euro(minors.reduce((sum, minor) => sum + minor, 0)) : moneyMinor(local, currency);
+    },
   };
 }
+export const letterMoney = async (database: D1Database, plan: PlanRow) => (await letterAmounts(database, plan)).money;
 /**
  * Issue #449 (R2 §5.2): the old and the new total when plan version `version` (else the newest) moved the plan from paying in full to a split, read from that version and the one
  * before it in `plan_versions` (no price is worked out again), in the agreed currency (`letterMoney`). Null for any other change, with no versions, or on a read error.
@@ -964,7 +973,7 @@ export async function setupParent(deps: FlowDeps, submissionId: string, actorId:
     // Issue #307: after Funds received the set-password email carries the Welcome Pack (once per registration, `kind = 'parent_invite'`). Without a readable pack it goes without
     // one, a `missing` row is written and the admins are told.
     let result: Awaited<ReturnType<typeof sendLoginLink>> = "failed";
-    const send = (attachments: { filename: string; content: string }[] = []) => sendLoginLink(inviteDeps, parent.account.id, "parent_setup", { skipCooldown: true, actorId, attachments, packNote: `${PARENT_PACK_LINE}.` });
+    const send = (attachments: { filename: string; content: string }[] = []) => sendLoginLink(inviteDeps, parent.account.id, "parent_setup", { skipCooldown: true, actorId, attachments, submissionId });
     if (plan.funds_received_at) {
       const packed = await sendWithPack(deps, { submissionId, recipient: "parent", kind: "parent_invite", pack: await readCurrentPack(deps), waitOver: true }, async attachments => { result = await send(attachments); return result === "sent" ? "sent" : result === "failed" ? "failed" : "skipped"; });
       if (packed !== "wait" && packed.missing) await packMissingAlert(deps, submissionId, nameOf(plan));
@@ -972,7 +981,7 @@ export async function setupParent(deps: FlowDeps, submissionId: string, actorId:
     const done = result === "in_progress" ? false : deps.environment === "production" ? result === "sent" : result !== "failed";
     return { done, outcome: result === "sent" || result === "not_sent" ? "link_sent" : result === "in_progress" ? "held" : done ? "linked" : "failed" };
   }
-  const input = { ...letterPlan(plan), playerName: nameOf(plan), package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl, money: await letterMoney(database, plan) };
+  const input = { ...letterPlan(plan), playerName: nameOf(plan), package: plan.package, windows: plan.windows, offerExpiresOn: plan.offer_expires_on, reference: plan.reference, baseUrl: deps.baseUrl, ...(await letterAmounts(database, plan)) };
   // Issue #152: the parent's letter is a copy, rendered from the player's (frozen) snapshot, with the deadline in the explicit zone.
   const snapshot = await letterSnapshot(deps, plan, nowMs), file = await letterAttachment(deps, submissionId, snapshot, input, "copy");
   if (!file) return { done: false, outcome: "failed" };
@@ -2898,7 +2907,8 @@ export async function paymentSettingsRoute(request: Request, deps: FlowDeps, use
       if (body.tolerance !== undefined) {
         const minor = typeof body.tolerance === "string" && /^\d{1,3}(\.\d{1,2})?$/.test(body.tolerance.trim()) ? Math.round(Number(body.tolerance.trim()) * 100) : NaN;
         if (!Number.isInteger(minor) || minor < 0 || minor > MAX_TOLERANCE_MINOR) return json({ error: `Enter the tolerance in euros, from 0 to ${euro(MAX_TOLERANCE_MINOR)}.`, fields: { tolerance: "Enter an amount from 0 to 100." } }, 400);
-        statements.push(settingStatement(deps.database, TOLERANCE_SETTING, String(minor), at, user!.id));
+        // Issue #592: the flat tolerance is also the R3 tolerance cap (`short_payment_tolerance_cap_minor`); both keys move together.
+        statements.push(settingStatement(deps.database, TOLERANCE_SETTING, String(minor), at, user!.id), settingStatement(deps.database, TOLERANCE_CAP_SETTING, String(minor), at, user!.id));
       }
       if (body.autoConvert !== undefined) {
         if (typeof body.autoConvert !== "boolean") return json({ error: "Invalid request." }, 400);

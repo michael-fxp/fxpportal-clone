@@ -67,7 +67,8 @@ test("a player page reads nothing while a gate holds the pages: pageHeld() comes
   assert.ok(pages.length >= 8);
   for (const page of pages) {
     const source = readFileSync(join(root, page), "utf8"), body = source.slice(source.indexOf("export default async function"));
-    const first = body.indexOf("if (await pageHeld()) return null;");
+    // Issue #438: the team thread is the one page a gate lets through (`threadHeld`: held unless `support_messaging` is on).
+    const first = Math.max(body.indexOf("if (await pageHeld()) return null;"), body.indexOf("if (await threadHeld()) return null;"));
     assert.ok(first > 0, `${page} calls pageHeld`);
     const before = body.slice(0, first).match(/await [\w.]+\(/g) ?? [];
     assert.ok(before.every(call => /await (searchParams|refusePasswordInUrl)\b/.test(call) || call === "await searchParams("), `${page}: ${before.join(", ")} before pageHeld`);
