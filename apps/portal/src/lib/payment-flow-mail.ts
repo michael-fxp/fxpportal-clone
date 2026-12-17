@@ -2,8 +2,9 @@ import type { Mail } from "./approval-notice";
 import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, emailSteps, renderEmail } from "./email-layout";
 import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
-import { amountMinorOk, euro, packageLabel, planPaymentsMinor, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
-import { SET_PASSWORD_BUTTON, SET_PASSWORD_EXPIRY_NOTE } from "./player-invite-mail";
+import { PLAYER_TIME_WORDS, copyTimeWords } from "./letter-fields";
+import { PAYMENT_METHOD_LINE, amountMinorOk, euro, packageLabel, planPaymentsMinor, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
+import { PAYER_RECOVERY_LINE, PLAYER_RECOVERY_LINE, SET_PASSWORD_BUTTON, setPasswordLinkLine } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 import { cardDeclineSentence } from "./card-decline";
 import type { CardDeclineReason } from "./card-decline";
@@ -43,6 +44,7 @@ export function letterLines(input: LetterInput): string[] {
     `Congratulations. FUTXPERFORM has accepted you onto the ${packageLabel(input.package)} Program for: ${bodyLine(input.windows)}.`,
     priceLine(input),
     ...(paidInParts(input) ? [`Total: ${euro(planTotalMinor(input))}.`] : []),
+    PAYMENT_METHOD_LINE,
     input.heldUntil ? `This offer is open until ${input.heldUntil}.` : `This offer is open until ${playerDate(input.offerExpiresOn)}.`,
     `Your payment reference is ${input.reference}. Quote it on every transfer.`,
     "Next steps: open your portal with the button in the email that carried this letter and set your password, then open your payment screen in the portal. It shows the bank details and the amount to transfer.",
@@ -59,8 +61,6 @@ export const namedLetterSubject = (playerName: string) => { const name = firstWo
 /** Issue #177: the player letter's one button, to the 30-day set-password link (account not active yet); issue #337 (design 03): "Sign in to your portal" when it is active. */
 export const OPEN_PORTAL_BUTTON = "Open your portal";
 export const SIGN_IN_BUTTON = "Sign in to your portal";
-/** Plan 0109: the line under the set-password button (issue #172: 30 days, then opens sign-in; J5: a new link from the sign-in page). Issue #337: the design wording. */
-export const LINK_EXPIRY_NOTE = SET_PASSWORD_EXPIRY_NOTE;
 /** The first word of a name, on one line, for a headline or a subject ("Ana Player" to "Ana"). */
 export const firstWord = (name: string) => bodyLine(name).split(" ")[0] ?? "";
 /** A first-name headline ("Ana, we need a new proof of payment."), or the words alone, capitalised, without a name. */
@@ -105,17 +105,19 @@ export const letterSummary = (input: LetterInput): EmailRow[] => {
  * and the login together. Gap 5 (J7): `parent` is the parent's own letter email, with the parent's own link (a "Set your password" button).
  * Issue #337: designs 01 (full payment), 02 (split), 03 (account already active: "Sign in to your portal"), 04 (parent) and 05 (payer copy).
  */
-export function letterMail(input: LetterInput & { to: string; copy: boolean; baseUrl: string; setPasswordUrl?: string; parent?: boolean; firstName?: string }): Mail {
+export function letterMail(input: LetterInput & { to: string; copy: boolean; baseUrl: string; setPasswordUrl?: string; parent?: boolean; firstName?: string; city?: string }): Mail {
   const login = input.copy ? undefined : input.setPasswordUrl;
   const first = firstWord(input.firstName ?? "") || firstWord(input.playerName);
   const program = packageLabel(input.package);
   const signIn = new URL("/login", input.baseUrl).href;
   const rows = emailRows(letterSummary(input));
-  const note = login ? [emailNote(LINK_EXPIRY_NOTE)] : [];
+  // Issue #595 (R3 5.1): designs 01 to 04 say how long the link works: until the place held date (the same day as the "Place held until" row), 23:59 the player's time. Issue #603: an active account
+  // (design 03, and 04 for a parent who already has a login) has the sign in button only, so it carries the one recovery line of 4.4 and no expiry date.
+  const note = login ? [emailNote(setPasswordLinkLine({ heldUntil: playerDate(input.deadlineOn ?? input.offerExpiresOn), city: input.city ?? "" }, input.parent ? firstWord(input.playerName) : undefined))] : [emailNote(PLAYER_RECOVERY_LINE)];
   if (input.parent) {
-    const player = firstWord(input.playerName) || "Your child";
+    const player = firstWord(input.playerName) || bodyLine(input.playerName) || "The player";
     const blocks = [
-      emailParagraph(`${player} has been accepted onto the FUTXPERFORM ${program} Program. Their Acceptance Letter is attached.`),
+      emailParagraph(`${player} has been accepted onto the FUTXPERFORM ${program} Program. Their Acceptance Letter is attached. ${PAYMENT_METHOD_LINE}`),
       ...(login ? [emailParagraph(`You have your own parent login, separate from ${possessive(input.playerName)}. Set your password to see payments, progress and each step of the program.`), emailButton(login, SET_PASSWORD_BUTTON)] : [emailButton(signIn, SIGN_IN_BUTTON)]),
       ...note, rows,
     ];
@@ -125,15 +127,15 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
     const player = bodyLine(input.playerName) || "The player";
     const blocks = [
       emailParagraph(`${player} has been accepted onto the FUTXPERFORM ${program} Program, and you're listed as the person paying. A copy of the Acceptance Letter is attached.`),
-      emailParagraph("The payment screen shows the amount, our bank details and the reference to use."),
-      emailButton(signIn, "Open the payment screen"), rows,
+      emailParagraph(`${PAYMENT_METHOD_LINE} The payment screen shows the amount, our bank details and the reference to use.`),
+      emailButton(signIn, "Open the payment screen"), emailNote(PAYER_RECOVERY_LINE), rows,
     ];
     return { to: input.to, subject: namedLetterSubject(input.playerName), ...renderEmail({ preheader: "You are listed as the payer.", logoUrl: emailLogoUrl(signIn), label: LETTER_LABEL, headline: "You're listed as the payer.", blocks }) };
   }
   const pay = paidInParts(input) ? "make your first payment" : "complete your payment";
   const blocks = [
     emailParagraph(`After your strategy call, we've accepted you onto the FUTXPERFORM ${program} Program. Not every player we speak to gets this letter.`),
-    emailParagraph(login ? `Your Acceptance Letter is attached. Open your Player Portal, set your password and ${pay} to secure your place.` : `Your Acceptance Letter is attached. Sign in to your Player Portal and ${pay} to secure your place.`),
+    emailParagraph(login ? `Your Acceptance Letter is attached. Open your Player Portal, set your password and ${pay} to secure your place. ${PAYMENT_METHOD_LINE}` : `Your Acceptance Letter is attached. Sign in to your Player Portal and ${pay} to secure your place. ${PAYMENT_METHOD_LINE}`),
     login ? emailButton(login, OPEN_PORTAL_BUTTON) : emailButton(signIn, SIGN_IN_BUTTON),
     ...note, rows,
   ];
@@ -225,10 +227,10 @@ export function youreInMail(input: { to: string; playerName: string; copy: boole
   const first = firstWord(input.playerName), label = "Payment received";
   const program: EmailRow[] = input.program ? [["Program", input.program]] : [], reference: EmailRow[] = input.reference ? [["Reference", input.reference]] : [];
   if (input.parent) {
-    const name = first || "Your child";
+    const name = first || bodyLine(input.playerName) || "The player";
     const page = new URL("/parent", input.baseUrl).href;
     const blocks = [
-      emailParagraph(`We've received the payment and our team starts work on ${possessive(input.playerName)} program now.${input.packAttached ? " The Welcome Pack is attached so you can follow each step with them." : ""}`),
+      emailParagraph(`We've received the payment. ${name} now completes their steps in the portal, and our team starts setting them up within 2 business days of them submitting.${input.packAttached ? " The Welcome Pack is attached so you can follow each step with them." : ""}`),
       emailParagraph("Your parent page shows payments, progress and status."),
       emailButton(page, "Open your parent page"), ...(program.length ? [emailRows(program)] : []),
     ];
@@ -238,7 +240,7 @@ export function youreInMail(input: { to: string; playerName: string; copy: boole
     const full = bodyLine(input.playerName) || "the player";
     const portal = new URL("/login", input.baseUrl).href;
     const blocks = [
-      emailParagraph(`We've received your payment for ${full}, and our team starts work on their program now. ${capital(first || "the player")} can follow each step in their Player Portal.`),
+      emailParagraph(`We've received your payment for ${full}. ${capital(first || "the player")} now completes their steps in the Player Portal, and our team starts setting them up within 2 business days of them submitting.`),
       emailLink(portal, "Open the portal"),
       ...(input.program || input.reference ? [emailRows([["Player", full], ...program, ...reference])] : []),
     ];
@@ -246,7 +248,7 @@ export function youreInMail(input: { to: string; playerName: string; copy: boole
   }
   const start = new URL(START_PROFILE_PATH, input.baseUrl).href;
   const blocks = [
-    emailParagraph("Your payment is confirmed. Over the next 2 working days our team opens your player file and starts work on your program. Here's what to do now."),
+    emailParagraph("Your payment is confirmed. Complete your steps below in your portal. Our team starts setting you up within 2 business days of you submitting them."),
     emailSteps(YOURE_IN_STEPS), emailButton(start, START_PROFILE_BUTTON),
     ...(input.packAttached ? [emailParagraph("Your Welcome Pack is attached.")] : []),
     ...(program.length || reference.length ? [emailRows([...program, ...reference])] : []),
@@ -256,8 +258,8 @@ export function youreInMail(input: { to: string; playerName: string; copy: boole
 
 export const WELCOME_PACK_SUBJECT = "Your FUTXPERFORM Welcome Pack";
 /**
- * Issue #307: the short Welcome Pack email (the pack ATTACHED by the caller): an admin's Resend to the player or the parent, and a parent who already had a login when they were
- * linked after Funds received (decision D4). No link to the pack. Not in the issue #337 design: the Black Card look, today's words.
+ * Issue #307: the short Welcome Pack email (the pack ATTACHED by the caller). Issue #602 (R3.1 spec 6.3): SWITCHED OFF, nothing sends it (the pack goes attached to 16, 17 and the parent
+ * set-password email); the template stays in case it is needed later, and `mail-samples` lists it as off. No link to the pack. Not in the issue #337 design: the Black Card look, today's words.
  */
 export function welcomePackMail(input: { to: string; playerName: string; parent: boolean; baseUrl: string }): Mail {
   const name = bodyLine(input.playerName) || "there", first = firstWord(input.playerName);
@@ -315,20 +317,26 @@ export function unmatchedDepositMail(input: { to: string; amount: string; date: 
 
 /*
  * Card mails to the player (plan 2; issue #180: no card on request, a funds reviewer may issue a card link). These are card screens under the wording rule: they may name card, never
- * "extra" or "5% more". The price is the card price of the link: a staff-issued link's own price, or the standard price of an older request. Never how it was worked out.
+ * "extra" or "5% more". Issue #596: the card price is the program price of the payment, the same as a bank transfer (no card fee).
  * Issue #337: designs 13, 14 and 15.
  */
 export const CARD_LINK_SUBJECT = "Your FUTXPERFORM card payment link";
 export const CARD_DECLINED_SUBJECT = "About your card payment request";
 export const CARD_RETURNED_SUBJECT = "Your payment by bank transfer";
-/** `requested`: the link answers an older player request (design 13 wording); a link a funds reviewer issues without a request says "We've set up". */
-export function cardLinkMail(input: { to: string; playerName: string; price: string; invoiceUrl: string; baseUrl: string; requested: boolean; program?: string }): Mail {
+/** Issue #596 (spec 5.4): what the card payment covers, as email 13 words it. A card link is for the whole program, or for the first or second payment of a split. */
+export const CARD_COVERS = { program: "your program in full", first: "your first payment", second: "your second payment" } as const;
+/**
+ * Email 13, card link issued (spec 5.4): the team set the link up after the family asked them directly, and the amount is the program amount for that payment, the same price as a
+ * bank transfer. `requested` is the retired "13 card link request" (4.5: there is no request button any more): the template is kept for the preview, switched off, and the portal never
+ * sends it. `price` is the amount of that payment, `covers` what it pays.
+ */
+export function cardLinkMail(input: { to: string; playerName: string; price: string; invoiceUrl: string; baseUrl: string; requested: boolean; covers: keyof typeof CARD_COVERS; program?: string }): Mail {
   const screen = new URL("/player/payment", input.baseUrl).href;
   const blocks = [
-    emailParagraph(`${input.requested ? "You asked to pay by card, so we've set up" : "We've set up"} a secure card payment of ${input.price}. It covers your program in full.`),
+    emailParagraph(`${input.requested ? "You asked to pay by card, so we've set up" : "As discussed, we've set up"} a secure card payment of ${input.price}. It covers ${CARD_COVERS[input.covers]} and is the same price as bank transfer.`),
     emailParagraph("We confirm your place as soon as the payment shows. The link is also on your payment screen."),
     emailButton(input.invoiceUrl, "Pay by card"), emailLink(screen, "Open your payment screen"),
-    emailRows([...(input.program ? [["Program", input.program] as EmailRow] : []), ["Card amount", input.price]]),
+    emailRows([...(input.program ? [["Program", input.program] as EmailRow] : []), ["Amount", input.price]]),
   ];
   return { to: input.to, subject: CARD_LINK_SUBJECT, ...renderEmail({ preheader: "Pay securely by card.", logoUrl: emailLogoUrl(screen), label: "Card payment", headline: "Your card payment link is ready.", blocks }) };
 }
@@ -384,7 +392,7 @@ export function payerReminderMail(input: { to: string; kind: ReminderKind; playe
       emailParagraph(SECOND_PAYMENT_REQUESTS_LINE), emailButton(link, input.payer ? "Open the payment screen" : "Open your payment screen"),
       emailRows([["Amount", input.amount], ...reference, ["Due", due, true]]),
     ];
-    return { to: input.to, subject, ...renderEmail({ preheader: "Pay by bank transfer with your reference.", logoUrl: emailLogoUrl(link), label: "Second payment", headline: `${capital(whose)} second payment is due soon.`, blocks }) };
+    return { to: input.to, subject, ...renderEmail({ preheader: "Pay by bank transfer with your reference.", logoUrl: emailLogoUrl(link), label: "Second payment", headline: input.kind === "second_1d" ? `${capital(whose)} second payment is due tomorrow.` : input.kind === "second_7d" ? `${capital(whose)} second payment is due in 7 days.` : `${capital(whose)} second payment is due soon.`, blocks }) };
   }
   if (input.kind === "expiry") {
     const until = input.deadline ?? `the end of ${expiryWhen(input.date, input.today)}`;
@@ -406,6 +414,22 @@ export function payerReminderMail(input: { to: string; kind: ReminderKind; playe
   return { to: input.to, subject, ...renderEmail({ preheader: "Complete the payment to secure the place.", logoUrl: emailLogoUrl(link), label: "Payment reminder", headline: `${capital(whose)} place is waiting.`, blocks }) };
 }
 
+/**
+ * Issue #599 (R3.1 spec 8.2): the second payment overdue email, the day after its due date, to the player and the payer (the payer's copy only when someone else pays). Spec
+ * copy word for word. `amount` is what is still due on the payment, `dueOn` its due date (YYYY-MM-DD). Opportunity requests are already paused: this tells them why.
+ */
+export function secondPaymentOverdueMail(input: { to: string; playerName: string; payer: boolean; amount: string; dueOn: string; reference?: string; baseUrl: string }): Mail {
+  const link = new URL("/player/payment", input.baseUrl).href, due = playerDate(input.dueOn);
+  const rows: EmailRow[] = [["Amount", input.amount], ...(input.reference ? [["Reference", input.reference] as EmailRow] : []), ["Was due", due, true]];
+  const body = input.payer
+    ? `${capital(possessive(input.playerName))} second payment of ${input.amount} was due on ${due}. Opportunity requests are paused until it's paid. Pay by bank transfer with the same reference as the first payment and upload the proof on the payment screen.`
+    : `Your second payment of ${input.amount} was due on ${due}. Opportunity requests are paused until it's paid. Pay by bank transfer with your reference and upload the proof in your portal.`;
+  const headline = input.payer ? `${capital(possessive(input.playerName))} second payment is overdue.` : headlineFor(input.playerName, "your second payment is overdue");
+  const subject = input.payer ? `${capital(possessive(input.playerName))} second payment is overdue` : subjectFor(input.playerName, "your second payment is overdue");
+  return { to: input.to, subject, ...renderEmail({ preheader: "Opportunity requests are paused until it's paid.", logoUrl: emailLogoUrl(link), label: "Second payment", headline,
+    blocks: [emailParagraph(body), emailButton(link, input.payer ? "Open the payment screen" : "Open your payment screen"), emailRows(rows)] }) };
+}
+
 /*
  * Issue #337, PR B (PRD section 8): the offer and payment emails the portal sends from this release. Each goes once per event and recipient (server/mail-once.ts). `copy` is
  * the payer's or the parent's version: it names the player ("Ana's offer") where the player's own version says "your".
@@ -413,23 +437,30 @@ export function payerReminderMail(input: { to: string; kind: ReminderKind; playe
 export const OFFER_ENDED_SUBJECT = "Your FUTXPERFORM offer has ended";
 /** PRD section 8: email 26's subject; it states today's reopen deadline, never "24 hours". */
 export const OFFER_REOPENED_SUBJECT = "Your FUTXPERFORM offer is open again";
-/** Today's reopen rule (`reopenDeadline` in lib/letter-fields.ts): 23:59 the day after the reopen, in the player's time zone. Not "24 hours". */
-export const REOPEN_HOLD_RULE = "until 23:59 the day after the reopen, in your time zone";
+/** Today's reopen rule (`reopenDeadline` in lib/letter-fields.ts): 23:59 the day after the reopen, in the player's time zone, worded as spec 3.3 says. Not "24 hours". */
+export const REOPEN_HOLD_RULE = `until 23:59 the day after the reopen, ${PLAYER_TIME_WORDS}`;
 export const ASK_TO_REOPEN_BUTTON = "Ask to reopen";
 
 /**
  * Email 25, offer ended. `endedOn`: the deadline's day as the reminders word it. `canReopen`: the player can still ask for the one reopen (`reopenState` is "available"); without
- * it the email has no reopen button and no reopen offer. Only the player's version has the button (only the player can ask, from their payment screen).
+ * it the email has no reopen button and no reopen offer. Only the player's version has the button (only the player can ask, from their payment screen). `city`: the city of the zone
+ * the reopen deadline runs in (the player's country), for a copy's "{first name}'s time ({city})". `parent` (spec 8.1): the linked parent's own wording, with the parent page button
+ * while a reopen is allowed and none otherwise.
  */
-export function offerEndedMail(input: { to: string; playerName: string; copy: boolean; endedOn: string; canReopen: boolean; baseUrl: string }): Mail {
-  const link = new URL("/player/payment", input.baseUrl).href, first = firstWord(input.playerName);
-  const blocks = input.copy ? [
+export function offerEndedMail(input: { to: string; playerName: string; copy: boolean; parent?: boolean; endedOn: string; canReopen: boolean; city: string; baseUrl: string }): Mail {
+  const link = new URL(input.parent ? "/parent" : "/player/payment", input.baseUrl).href, first = firstWord(input.playerName);
+  const blocks = input.parent ? [
+    emailParagraph(`The place held in ${possessive(input.playerName)} Acceptance Letter ended on ${input.endedOn}. ${input.canReopen
+      ? `${capital(first || "the player")} can ask to reopen it once from their portal. If they do, the place and price are held until 23:59 the next day, ${copyTimeWords(first, input.city)}.`
+      : `It can't be reopened from the portal. To talk about ${possessive(input.playerName)} place, email ${EMAIL_SUPPORT_ADDRESS}.`}`),
+    ...(input.canReopen ? [emailButton(link, "Open your parent page")] : []),
+  ] : input.copy ? [
     emailParagraph(`The offer in ${possessive(input.playerName)} Acceptance Letter ended on ${input.endedOn}.`),
     emailParagraph(input.canReopen
-      ? `${capital(first || "the player")} can ask to reopen it once from their portal. If they do, the place and price are held until 23:59 the day after the reopen, in ${possessive(input.playerName)} time zone.`
+      ? `${capital(first || "the player")} can ask to reopen it once from their portal. If they do, the place and price are held until 23:59 the day after the reopen, ${copyTimeWords(first, input.city)}.`
       : `The offer can't be reopened from the portal. To talk about the place, speak with the team at ${EMAIL_SUPPORT_ADDRESS}.`),
   ] : [
-    emailParagraph(`The offer in your Acceptance Letter ended on ${input.endedOn}, so onboarding is now locked.`),
+    emailParagraph(`The offer in your Acceptance Letter ended on ${input.endedOn}, so your place is no longer held.`),
     ...(input.canReopen
       ? [emailParagraph(`You can ask to reopen it once from your portal. If you do, your place and price are held ${REOPEN_HOLD_RULE}.`), emailButton(link, ASK_TO_REOPEN_BUTTON)]
       : [emailParagraph(`Your offer can't be reopened from your portal. To talk about your place, speak with the team at ${EMAIL_SUPPORT_ADDRESS}.`)]),
@@ -452,20 +483,20 @@ export function offerReopenedMail(input: { to: string; playerName: string; copy:
   return { to: input.to, subject: OFFER_REOPENED_SUBJECT, ...renderEmail({ preheader: "Same program, same price.", logoUrl: emailLogoUrl(link), label: "Offer reopened", headline, blocks }) };
 }
 
-/** Issue #337, decision 10: the €15 of email 28. Issue #344: email 28 now goes only from Request balance, and the tolerance setting (`fx_tolerance_minor`, this by default) decides a short payment. */
-export const SMALL_BALANCE_THRESHOLD_MINOR = 1500;
+/** Issue #594 (R3.1 spec 5.8): the line under the body of email 28, for every recipient. */
+export const SMALL_BALANCE_TIP = "To avoid another shortfall, send it in the currency shown on your payment screen and choose the option where you pay the transfer fees (often called OUR).";
 /**
- * Email 28, small balance due. `received`: what has been recorded for this instalment (EUR value), `balance` what is still due on it. `converted`: the payment came in another
- * currency. `later`: a later instalment, whose place is already confirmed (PRD section 8: no "we'll confirm your place").
+ * Email 28, small balance due. It goes out at once when a bank transfer is short by more than the tolerance (issue #594, spec 4.3), to the player and the payer. `received`: what has
+ * been recorded for this instalment (EUR value), `balance` what is still due on it. `converted`: the payment came in another currency (the player's body says so). `later`: a later
+ * instalment, whose place is already confirmed (PRD section 8: no "we'll confirm your place").
  */
 export function smallBalanceMail(input: { to: string; playerName: string; payer: boolean; due: string; received: string; balance: string; reference?: string; converted: boolean; later: boolean; baseUrl: string }): Mail {
   const link = new URL("/player/payment", input.baseUrl).href, first = firstWord(input.playerName);
-  const came = `${input.converted ? "after currency conversion " : ""}it came to ${input.received}`;
   const lead = input.payer
-    ? `The payment for ${first || "the player"} arrived, but ${came}. Send the remaining ${input.balance} with the same reference${input.later ? "." : " and we'll confirm the place."}`
-    : `${first ? `${first}, your` : "Your"} payment arrived, but ${came}. Send the remaining ${input.balance} with the same reference${input.later ? "." : " and we'll confirm your place."}`;
+    ? `The payment for ${first || "the player"} arrived, but after currency conversion or bank fees it came to ${input.received}. Send the remaining ${input.balance} with the same reference${input.later ? "." : " and we'll confirm the place."}`
+    : `${first ? `${first}, your` : "Your"} payment arrived, but ${input.converted ? "after currency conversion " : ""}it came to ${input.received}. Send the remaining ${input.balance} with the same reference${input.later ? "." : " and we'll confirm your place."}`;
   const blocks = [
-    emailParagraph(lead), emailButton(link, "Pay the balance"),
+    emailParagraph(lead), emailParagraph(SMALL_BALANCE_TIP), emailButton(link, "Pay the balance"),
     emailRows([["Due", input.due], ["Received", input.received], ["Balance due", input.balance, true], ...(input.reference ? [["Reference", input.reference] as EmailRow] : [])]),
   ];
   const subject = input.payer ? (first ? `A small balance is due for ${first}` : "A small balance is due") : subjectFor(input.playerName, "a small balance is due");
@@ -473,7 +504,8 @@ export function smallBalanceMail(input: { to: string; playerName: string; payer:
 }
 
 /** PRD section 8: email 30's line about opportunities (in place of "You can now request any opportunity in your portal"). */
-export const FULLY_PAID_OPPORTUNITIES_LINE = "Open your portal to see the opportunities open to you.";
+/** Issue #601 (R3.1 spec 5.8): the line of a Custom plan's final payment, and the payer's version of it. */
+export const FULLY_PAID_NEXT_STEPS_LINE = "Open your portal to see your next steps.";
 /**
  * Email 30, fully paid: the last instalment recorded in full. `final`: a Custom plan whose last instalment is 3 or later ("your final payment"); else a two-payment split
  * ("your second payment"). `paid`: the total recorded for the plan.
@@ -484,27 +516,26 @@ export function fullyPaidMail(input: { to: string; playerName: string; payer: bo
   const rows: EmailRow[] = [...(input.program ? [["Program", input.program] as EmailRow] : []), ["Paid in total", input.paid], ...(input.reference ? [["Reference", input.reference] as EmailRow] : [])];
   if (input.payer) {
     const blocks = [
-      emailParagraph(`We've received your ${which} payment for ${bodyLine(input.playerName) || "the player"}, so the program is fully paid. ${capital(first || "the player")} can open their portal to see the opportunities open to them.`),
+      emailParagraph(`We've received your ${which} payment for ${bodyLine(input.playerName) || "the player"}, so the program is fully paid. ${capital(first || "the player")} can follow the next steps in their Player Portal.`),
       emailLink(link, "Open the portal"), emailRows(rows),
     ];
     return { to: input.to, subject: first ? `${first} is fully paid` : "The program is fully paid", ...renderEmail({ preheader: "The program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: first ? `${first} is fully paid.` : "The program is fully paid.", blocks }) };
   }
   const blocks = [
-    emailParagraph(`We've received your ${which} payment, so your program is fully paid. ${FULLY_PAID_OPPORTUNITIES_LINE}`),
+    emailParagraph(`We've received your ${which} payment, so your program is fully paid. ${FULLY_PAID_NEXT_STEPS_LINE}`),
     emailButton(link, OPEN_PORTAL_BUTTON), emailRows(rows),
   ];
   return { to: input.to, subject: subjectFor(input.playerName, "you're fully paid"), ...renderEmail({ preheader: "Your program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: "You're fully paid.", blocks }) };
 }
 
 /** Issue #592: the six admin flags (lib/admin-flags.ts) use the same notice and email, titled "<spec title>: <name>". */
-export type FlagKind = "check" | "funds" | "card" | "closer" | "overdue" | "expired_invoice" | "second_expiry" | AdminFlagKind;
+export type FlagKind = "check" | "funds" | "card" | "closer" | "expired_invoice" | "second_expiry" | AdminFlagKind;
 export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string> = {
   ...(Object.fromEntries(ADMIN_FLAG_KINDS.map(kind => [kind, (name: string) => `${ADMIN_FLAG_LABEL[kind]}: ${name}`])) as Record<AdminFlagKind, (name: string) => string>),
   check: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq} proof` : seq === 2 ? "Second payment proof" : "Proof"} not checked in 24 hours: ${name}`,
   funds: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq}` : seq === 2 ? "Second payment" : "Funds"} not received 3 days after the proof: ${name}`,
   card: name => `Card request not acted on in 12 hours: ${name}`,
   closer: name => `Offer ends in 24 hours with no payment: ${name}`,
-  overdue: name => `Second payment 4 days overdue: ${name}`,
   expired_invoice: name => `Offer expired with an open card link: ${name}`,
   second_expiry: name => `Offer ended a second time: ${name}`,
 };
@@ -514,7 +545,6 @@ export const FLAG_BODY: Record<FlagKind, string> = {
   funds: "Check the bank for the payment reference. Record the payment when it arrives, or contact the player.",
   card: "This card request is from before card payment stopped being available on request. Decline it with a reason, or approve it with a Shopify invoice link if the team agreed to it.",
   closer: "The offer ends within 24 hours. Contact the player, or set a new expiry date on the registration.",
-  overdue: "The player is flagged as payment overdue. The flag clears when the second payment is recorded.",
   expired_invoice: "Cancel the unpaid Shopify invoice, then record Invoice cancelled. The portal removes the link.",
   second_expiry: "The reopened offer ended with no payment. The player cannot reopen it again. Contact the player, or set a new expiry date on the registration.",
 };

@@ -123,7 +123,7 @@ test("issue #182 and #235: an uploaded own CV only prefills the form and writes 
     const own = await getOwnPlayerDetail(await ghlConfig(), database, account);
     assert.ok(own.status === "ready"); assert.equal(own.detail.cv?.status, "approved");
     assert.notEqual(own.detail.nextAction.title, "Add your CV");
-    assert.deepEqual(mails.map(mail => mail.subject), ["Your FXP CV is approved"], "issue #337 (PR C): an admin's approval sends email 20 once");
+    assert.deepEqual(mails.map(mail => mail.subject), ["Your CV is approved"], "issue #337 (PR C): an admin's approval sends email 20 once");
   });
 });
 

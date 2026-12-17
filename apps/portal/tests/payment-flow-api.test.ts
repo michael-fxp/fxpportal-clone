@@ -77,7 +77,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
       ["paul.player@example.test", playerLetterSubject("Test")], ["parent@example.test", namedLetterSubject("Test")],
     ]);
     assert.match(sent[0].text, /Open your portal: https:\/\/portal\.test\/accept-invite\?token=/); assert.doesNotMatch(sent[0].text, /approved/);
-    assert.match(sent[0].text, /works for 30 days/); assert.doesNotMatch(sent[1].text, /accept-invite/);
+    assert.match(sent[0].text, /This link works until \d{2}\/\d{2}\/\d{4}, 23:59 your time\./); assert.doesNotMatch(sent[1].text, /accept-invite/);
     assert.equal(sent[0].attachments?.[0].filename, "FUTXPERFORM-Acceptance-Letter.pdf");
     assert.ok(Buffer.from(sent[0].attachments![0].content, "base64").toString("latin1").startsWith("%PDF"));
     // Issue #359: the agreed currency, as the payment screen's first bank block (USD at the locked 1.0843), never "€NaN".
@@ -162,8 +162,8 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.payments[0].received, "£2,000.00");
     const short = await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "funds_received" }), flow, REVIEWER, id);
     assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€147.06");
-    // Issue #344: more than the tolerance short opens a funds reviewer task; the payer sees "Balance due" only after Request balance.
-    assert.equal((await paymentScreen(flow, player))?.amountStillDue, null, "no balance shown before Request balance");
+    // Issue #344, #594: more than the tolerance short opens a funds reviewer task and email 28 goes at once, so the payer sees "Balance due".
+    assert.equal((await paymentScreen(flow, player))?.amountStillDue, "€147.06", "the balance shows at once");
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "card", amount: "2500", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 400, "card needs the Shopify order number");
     // Review item 6: the recorded payment is never overwritten; the rest of a short transfer is recorded as its own part, and the parts add up.
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "147.06", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 200);

@@ -38,7 +38,7 @@ export const R3_DEFINITIONS = [
   define({ key: "link_min_hours", label: "Minimum link life (hours)", kind: "hours", default: 72, min: 1, max: 720, help: "A payment link stays open at least this long." }),
   define({ key: "link_no_held_date_days", label: "Link life with no held date (days)", kind: "days", default: 30, min: 1, max: 365, help: "How long a payment link stays open when no date is held for the player." }),
   define({ key: "email_footer_legal_line", label: "Email footer legal line", kind: "text", default: FOOTER_LEGAL_LINE_DEFAULT,
-    help: "The legal lines at the bottom of every email. Two lines." }),
+    help: "The legal lines at the bottom of every email. Exactly two non-empty lines. The GHL email template (docs/email/fxp-email-template.html) is a static copy: after you change this, regenerate it (mail:preview) and paste it into GHL again." }),
 ] as const;
 
 export type R3Definition = (typeof R3_DEFINITIONS)[number];
@@ -67,7 +67,9 @@ export function parseR3Value(definition: R3Definition, raw: unknown): R3Settings
   if (definition.kind === "text") {
     if (typeof raw !== "string") return undefined;
     const text = raw.replace(/\r\n?/g, "\n").trim();
-    return text && text.length <= FOOTER_LEGAL_LINE_MAX && !/[\u0000-\u0009\u000b-\u001f\u007f]/.test(text) ? text : undefined;
+    const lines = text.split("\n").map(line => line.trim());
+    // The footer prints exactly two legal lines (spec 3.2).
+    return lines.length === 2 && lines.every(Boolean) && text.length <= FOOTER_LEGAL_LINE_MAX && !/[\u0000-\u0009\u000b-\u001f\u007f]/.test(text) ? lines.join("\n") : undefined;
   }
   return numberOf(definition, raw);
 }
@@ -88,15 +90,21 @@ export function r3SettingsFrom(rows: readonly { key: string; value: string }[]):
 /** The reminder must come before the reply window. */
 export const reminderBeforeReply = (settings: Pick<R3Settings, "opportunity_reply_hours" | "opportunity_reminder_hours">) => settings.opportunity_reminder_hours < settings.opportunity_reply_hours;
 
+/** A check-in must come round after the time to answer it: the interval is longer than the missed-after days (else a new check-in falls due before the old one can be missed). */
+export const intervalAfterMissed = (settings: Pick<R3Settings, "checkin_interval_days" | "checkin_missed_after_days">) => settings.checkin_interval_days > settings.checkin_missed_after_days;
+
 /**
  * The R3 settings now. A failed read is the defaults, so a rule is never judged on no setting.
- * When the stored reminder does not come before the reply window, both are the defaults.
+ * When the stored reminder does not come before the reply window, both are the defaults; so are the check-in interval and missed-after days when the interval is not longer.
  */
 export async function readR3Settings(database: D1Database): Promise<R3Settings> {
   try {
     const { results } = await database.prepare(`SELECT key, value FROM portal_settings WHERE key IN (${R3_KEYS.map(() => "?").join(",")})`).bind(...R3_KEYS).all<{ key: string; value: string }>();
     const settings = r3SettingsFrom(results);
-    return reminderBeforeReply(settings) ? settings
-      : { ...settings, opportunity_reply_hours: R3_DEFAULTS.opportunity_reply_hours, opportunity_reminder_hours: R3_DEFAULTS.opportunity_reminder_hours };
+    return {
+      ...settings,
+      ...(reminderBeforeReply(settings) ? {} : { opportunity_reply_hours: R3_DEFAULTS.opportunity_reply_hours, opportunity_reminder_hours: R3_DEFAULTS.opportunity_reminder_hours }),
+      ...(intervalAfterMissed(settings) ? {} : { checkin_interval_days: R3_DEFAULTS.checkin_interval_days, checkin_missed_after_days: R3_DEFAULTS.checkin_missed_after_days }),
+    };
   } catch { console.error(JSON.stringify({ event: "r3_settings_read_failed" })); return { ...R3_DEFAULTS }; }
 }

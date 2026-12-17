@@ -49,7 +49,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
   const account = await database.prepare("SELECT id, name, email, whatsapp, createdAt FROM account WHERE id = ? AND role = 'player'").bind(accountId).first<Record<string, unknown>>();
   if (!account) return null;
   const { submissionIds, contactIds, videoIds } = await ownership(database, accountId);
-  const [submissions, plans, payments, invoices, billing, planEvents, goals, cvAnswers, cvs, cvVersions, cvEvents, videos, videoEvents, videoFiles, clips, opportunityRequests, consents, deletions, letters, guardian] = await Promise.all([
+  const [submissions, plans, payments, invoices, billing, planEvents, goals, cvAnswers, cvs, cvVersions, cvEvents, videos, videoEvents, videoFiles, clips, opportunityRequests, presentations, declines, guarantee, consents, deletions, letters, guardian] = await Promise.all([
     rowsIn<{ id: string; submitted_at: string; status: string; player_email: string; guardian_email: string | null; answers_json: string; files_json: string }>(database,
       "SELECT id, submitted_at, status, player_email, guardian_email, answers_json, files_json FROM onboarding_submissions WHERE id IN (?ids) ORDER BY submitted_at", submissionIds),
     rowsIn<Record<string, unknown>>(database, `SELECT submission_id, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, split_first_minor, split_second_minor,
@@ -71,6 +71,9 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     rowsIn<{ kind: string; title: string | null; created_at: string }>(database, "SELECT kind, title, created_at FROM player_video_files WHERE video_id IN (?ids) ORDER BY created_at", videoIds),
     database.prepare("SELECT title, url, status, created_at FROM player_extra_clips WHERE account_id = ? ORDER BY created_at").bind(accountId).all<{ title: string; url: string; status: string; created_at: string }>().then(result => result.results),
     database.prepare("SELECT opportunity_id, status, created_at FROM opportunity_requests WHERE account_id = ? ORDER BY created_at").bind(accountId).all<Record<string, unknown>>().then(result => result.results),
+    database.prepare("SELECT kind, shown, channel, first_presented_at, matched_at FROM opportunity_presentations WHERE account_id = ? ORDER BY first_presented_at").bind(accountId).all<Record<string, unknown>>().then(result => result.results),
+    database.prepare("SELECT action, reason, note, shown, created_at, decision, decided_at FROM opportunity_declines WHERE account_id = ? ORDER BY created_at").bind(accountId).all<Record<string, unknown>>().then(result => result.results),
+    database.prepare("SELECT status, changed_at, reason FROM player_guarantee WHERE account_id = ?").bind(accountId).first<Record<string, unknown>>(),
     rowsIn<Record<string, unknown>>(database, "SELECT kind, version, accepted_at, respondent, guardian_agreed FROM privacy_consents WHERE account_id = ? OR submission_id IN (?ids) ORDER BY accepted_at", submissionIds.length ? submissionIds : [""], accountId),
     database.prepare("SELECT status, requested_at, handled_at FROM deletion_requests WHERE account_id = ? ORDER BY requested_at").bind(accountId).all<Record<string, unknown>>().then(result => result.results),
     rowsIn<{ submission_id: string }>(database, "SELECT submission_id FROM letter_files WHERE submission_id IN (?ids)", submissionIds),
@@ -99,7 +102,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     cvAnswers: cvAnswers.map(row => ({ answers: parsed(row.answers), submittedAnswers: parsed(row.submitted_answers), submittedAt: row.submitted_at, updatedAt: row.updated_at })),
     cv: cvs.map(row => ({ status: row.status, source: row.source, approvedAt: row.approved_at })),
     videos, events: { plan: planEvents, cv: cvEvents, video: videoEvents },
-    extraClips: clips, opportunityRequests, consents, deletionRequests: deletions, files,
+    extraClips: clips, opportunityRequests, opportunitiesShown: presentations, opportunityDeclines: declines, guarantee: guarantee ?? { status: "active" }, consents, deletionRequests: deletions, files,
     groupMessages: groupMessages.map(row => ({ group: row.group_name, body: row.deleted_at ? null : row.body, sentAt: row.created_at, deletedAt: row.deleted_at })),
   };
 }

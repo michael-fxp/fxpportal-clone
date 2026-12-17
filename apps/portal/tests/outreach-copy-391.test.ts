@@ -6,6 +6,9 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SPLIT_NOTE } from "../src/lib/letter-header";
+import { CV_APPROVED_CLUBS_LINE_UNPAID } from "../src/lib/cv-mail";
+import { VIDEO_READY_CLUBS_LINE_UNPAID } from "../src/lib/video-mail";
+import { PLAN_NOT_PAID_MESSAGE, STAFF_PLAN_NOT_PAID_BODY } from "../src/lib/opportunities";
 import { CV_CARD, CV_LOCKED } from "../src/components/unpaid-home";
 import { PaymentPlanReview } from "../src/components/payment-plan-review";
 import { planReview } from "../src/server/payment-flow";
@@ -19,7 +22,8 @@ import { openPortalDb } from "./portal-db";
 Object.assign(globalThis, { React });
 
 test("issue #391: the letter's split note, the unpaid Home CV line and the locked CV prompt say clubs come after CV and video approval", () => {
-  assert.equal(SPLIT_NOTE, "Your first payment covers your CV, profile and highlight video. Once your CV and highlight video are approved, we start presenting you to clubs.");
+  // Issue #598 (R3.1 spec 4.7) reverses this for split plans: the first payment covers CV, profile and video, and club outreach starts only after full payment.
+  assert.equal(SPLIT_NOTE, "Your first payment covers your CV, profile and highlight video. Club outreach starts only after full payment.");
   assert.equal(CV_LOCKED, "Goes live to clubs once your CV and video are approved");
   assert.equal(CV_CARD.about, "Your FXP CV and highlights reel, made with the team and sent to clubs once both are approved.");
 });
@@ -44,7 +48,11 @@ test("issue #391: the staff payment review shows the fully paid date as Fully pa
  * The two "Clubs see your profile once your plan is fully paid." lines stay (they follow the Shortlist rule of #297: clubs see a player who is live and paid in full).
  */
 const ROOTS = ["src", "../shared/design-system/src", "../welcome-pdf/src"];
-const KEPT = ["Clubs see your profile once your plan is fully paid."];
+// Issue #598 (R3.1 spec 4.7, reverses #391 for a plan that is not fully paid): the split lines of emails 20, 22 and the onboard reminder, the letter's note and the request lock's words.
+const KEPT = [
+  "Clubs see your profile once your plan is fully paid.", SPLIT_NOTE, PLAN_NOT_PAID_MESSAGE, STAFF_PLAN_NOT_PAID_BODY, CV_APPROVED_CLUBS_LINE_UNPAID, VIDEO_READY_CLUBS_LINE_UNPAID,
+  "We start presenting you to clubs once your program is fully paid.",
+];
 const OLD_WORDING = [
   /club outreach start/i,
   /outreach starts?[^.\n"`]{0,40}(paid|payment)/i,

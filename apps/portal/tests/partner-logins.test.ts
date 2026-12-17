@@ -34,7 +34,7 @@ async function world() {
 }
 const request = (path: string, method: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method, headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 
-test("Invite login makes an invited partner account linked to the partner, emails a 7-day set-password link and audits it; a second invite or a used email is refused", async () => {
+test("Invite login makes an invited partner account linked to the partner, emails a 30-day set-password link and audits it; a second invite or a used email is refused", async () => {
   const { proxy, database, sent, invite, deps, partner } = await world();
   try {
     const { accountId, result } = await invitePartnerLogin(deps, invite, ADMIN, partner.id, { name: " Lee Scout ", email: "Lee@Example.test" });
@@ -45,7 +45,7 @@ test("Invite login makes an invited partner account linked to the partner, email
     assert.equal(await count(database, "credential WHERE userId = ?", accountId), 0, "no password is made: the partner sets their own");
     assert.equal(sent.length, 1); assert.equal(sent[0]!.to, "lee@example.test"); assert.equal(sent[0]!.subject, PARTNER_INVITE_SUBJECT);
     assert.ok(linkIn(sent[0]), "the email carries the /accept-invite link");
-    assert.match(sent[0]!.text, /expires in 7 days/);
+    assert.match(sent[0]!.text, /This link works for 30 days\. If the link has expired, email onboarding@futxperform\.com for a new one\./);
     assert.doesNotMatch(sent[0]!.html + sent[0]!.text, /Player Portal/, "the partner email has its own wording");
     const audit = await database.prepare("SELECT actor_user_id, affected_user_id, metadata_json FROM audit_events WHERE action = 'partner.invited'").all<{ actor_user_id: string; affected_user_id: string; metadata_json: string }>();
     assert.deepEqual(audit.results.map(row => [row.actor_user_id, row.affected_user_id, JSON.parse(row.metadata_json)]), [[ADMIN, accountId, { partnerId: partner.id, partnerName: "Agency A" }]]);

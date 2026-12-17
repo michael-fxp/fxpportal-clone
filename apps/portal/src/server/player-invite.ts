@@ -1,5 +1,5 @@
 import { applicantName } from "@/lib/player-approvals";
-import { INVITE_HOURS, parentInviteMail, playerInviteMail } from "@/lib/player-invite-mail";
+import { parentInviteMail, playerInviteMail } from "@/lib/player-invite-mail";
 import { MailRefusedError, mailAllowed, mailRefusalMessage, stagingEmailAllowed } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
@@ -7,7 +7,7 @@ import { clearPasswordStatements } from "./credentials";
 import { randomToken, tokenHash } from "./password";
 import type { GhlConfig } from "./ghl";
 import { sendLoginLink } from "./login-link";
-import { offerDeadlineMs } from "./invite-landing";
+import { inviteLife } from "./invite-landing";
 import { logPlayerMailProblem, unconfiguredKind } from "./player-mail-evidence";
 import { can } from "@/lib/permissions";
 
@@ -17,7 +17,7 @@ import { can } from "@/lib/permissions";
  * `welcomePdf`), and who to contact. It never throws and never waits on anything the approval depends on: any failure is logged by event name only and the approval stays recorded.
  * Nothing here logs an address, a name, a token or a link, with one exception: a LOCAL run prints the activation link, because nothing may be emailed there and the developer has to open it.
  *
- * The token is 32 random bytes; only its SHA-256 is stored (in `auth_tokens` and on the invitation). It is single use, lasts 24 hours, and a new invitation revokes every older open one.
+ * The token is 32 random bytes; only its SHA-256 is stored (in `auth_tokens` and on the invitation). It is single use, lasts as long as `inviteLife` says (issue #595, R3 4.4: to the place held date, or 30 days), and a new invitation revokes every older open one.
  * No password is ever created or emailed: the account has none until the player sets their own at /accept-invite.
  * The one mailer enforces the staging guard (lib/mail-guard.ts): outside production the email goes only to delivered@resend.dev. An address that is refused, or an email that fails,
  * leaves no open link (the invitation is revoked; Resend invite in Users sends a new one), and the PDF is only made when the email can really be sent.
@@ -47,13 +47,12 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 export type MintedInvitation = { href: string; id: string; hash: string };
 
 /**
- * Plan 0109, Gap 1: the token half of an invitation, with no email. Revokes every older open invitation of the account, then stores a new one (only the token's SHA-256) that lasts
- * `hours`. Callers that store the link on a plan or send it hold the account's invitation lock (`withInviteLock`). Throws only when the database fails.
+ * Plan 0109, Gap 1: the token half of an invitation, with no email. Revokes every older open invitation of the account, then stores a new one (only the token's SHA-256) that works
+ * until `expiresMs` (issue #595: `inviteLife`). Callers that store the link on a plan or send it hold the account's invitation lock (`withInviteLock`). Throws only when the database fails.
  */
-/** `untilMs` (issue #172): the link lasts at least to this moment (a later offer deadline). */
-export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId">, accountId: string, hours: number, untilMs?: number | null): Promise<MintedInvitation> {
+export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUrl" | "now" | "newId">, accountId: string, expiresMs: number): Promise<MintedInvitation> {
   const { database } = deps;
-  const now = Math.floor((deps.now ?? Date.now)() / 1000), expires = Math.max(now + (hours * 3600), untilMs ? Math.floor(untilMs / 1000) : 0);
+  const now = Math.floor((deps.now ?? Date.now)() / 1000), expires = Math.floor(expiresMs / 1000);
   const token = randomToken(), hash = await tokenHash(token), id = (deps.newId ?? crypto.randomUUID.bind(crypto))();
   await database.batch([
     database.prepare("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(accountId),
@@ -68,10 +67,10 @@ export async function mintInvitation(deps: Pick<InviteDeps, "database" | "baseUr
 
 /**
  * Creates a fresh invitation for the account (older open ones revoked, `mintInvitation`) and sends the set-password email, with the Welcome PDF link when `withPdf` is true. Returns what
- * happened; throws only when the database fails. `hours` is the link's life (24 by default, the legacy flow; 72 for the new flow, plan 0109), `newFlow` the new-flow wording.
+ * happened; throws only when the database fails. The link's life is `inviteLife` (issue #595); `newFlow` the new-flow wording.
  * Staging (and any non-local run outside production) makes no invitation at all for an address the guard refuses or without mail settings; a local run always makes it and prints the link.
  */
-export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; hours?: number; newFlow?: boolean; subject?: string; onLink?: (href: string, invitationId: string) => void | Promise<void>; attachments?: { filename: string; content: string }[]; parentOf?: string; preheader?: string; expiry?: string }): Promise<InviteResult> {
+export async function issueInvitation(deps: InviteDeps, account: { id: string; email: string; name: string }, options: { withPdf: boolean; greeting?: string; intro?: string; newFlow?: boolean; subject?: string; onLink?: (href: string, invitationId: string) => void | Promise<void>; attachments?: { filename: string; content: string }[]; parentOf?: string; preheader?: string }): Promise<InviteResult> {
   const { database, environment } = deps, local = environment === "local", allowed = mailAllowed(environment, deps.testRecipients, account.email);
   // Issue #188: a set-password email that is not sent is written to a new-flow player's evidence log, so the admin's email alert shows it.
   const problem = (kind: "email_skipped" | "email_failed", reason?: "not_configured" | "mail_guard") => logPlayerMailProblem(database, account.email, "set_password", kind, reason, new Date((deps.now ?? Date.now)()).toISOString());
@@ -80,9 +79,9 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
     if (!deps.mailer) { log("player_invite_mail_unconfigured"); await notSent(); return "not_configured"; }
     if (!allowed) { log("player_invite_refused"); await notSent(); return "refused"; }
   }
-  const hours = options.hours ?? INVITE_HOURS;
-  // Issue #172: a new-flow link lasts 30 days or to the latest offer deadline, whichever is later.
-  const { href, id, hash } = await mintInvitation(deps, account.id, hours, options.newFlow ? await offerDeadlineMs(database, account.id) : null);
+  // Issue #595 (R3 4.4): every link works to the held date at 23:59 (never under 72 hours), or 30 days with no held date; the email says the same.
+  const { expiresMs, life } = await inviteLife(database, account.id, (deps.now ?? Date.now)());
+  const { href, id, hash } = await mintInvitation(deps, account.id, expiresMs);
   const note = (sql: string, ...values: unknown[]) => database.prepare(sql).bind(...values, id).run();
   if (!deps.mailer || !allowed) {
     // Only a local run gets here: nothing is emailed, so the link is printed for the developer.
@@ -95,8 +94,8 @@ export async function issueInvitation(deps: InviteDeps, account: { id: string; e
   try {
     const welcomePdfUrl = options.withPdf && deps.welcomePdf ? await deps.welcomePdf(account.email, options.greeting || account.name) : undefined;
     const mail = options.parentOf !== undefined
-      ? parentInviteMail({ to: account.email, parentName: account.name, playerName: options.parentOf, link: href, packAttached: !!options.attachments?.length })
-      : playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, hours, newFlow: options.newFlow, subject: options.subject, preheader: options.preheader, expiry: options.expiry });
+      ? parentInviteMail({ to: account.email, parentName: account.name, playerName: options.parentOf, link: href, packAttached: !!options.attachments?.length, life })
+      : playerInviteMail({ to: account.email, firstName: account.name.split(/\s+/)[0] ?? "", link: href, welcomePdfUrl, contact: deps.contact, intro: options.intro, life, newFlow: options.newFlow, subject: options.subject, preheader: options.preheader });
     // Issue #307: the parent's set-password email after Funds received carries the Welcome Pack (attachments given by the caller only).
     await deps.mailer(options.attachments?.length ? { ...mail, attachments: options.attachments } : mail);
     await note("UPDATE invitations SET sent_at=CURRENT_TIMESTAMP,send_error=NULL WHERE id=?");
@@ -166,8 +165,8 @@ export const inviteRefusal = (environment: AppEnvironment) => mailRefusalMessage
 
 /**
  * Admin "Resend invite" (Users) for a player or parent who has not activated yet: a new link-only email (no new PDF), older links revoked. Returns the result for the response.
- * Plan 0109: a new-flow player or a parent goes through the one invitation policy (`sendLoginLink`, a staff resend: no cooldown check, 30-day link, the same lock, the stored link
- * and the set-password WhatsApp for a player); a legacy player keeps the 24-hour approval email.
+ * Plan 0109: a new-flow player or a parent goes through the one invitation policy (`sendLoginLink`, a staff resend: no cooldown check, the same lock, the stored link
+ * and the set-password WhatsApp for a player); a legacy player keeps the approval email.
  */
 export async function resendPlayerInvitation(deps: InviteDeps, accountId: string, actorId: string | null = null): Promise<InviteResult | "not_found" | "not_pending" | "in_progress"> {
   const account = await deps.database.prepare("SELECT id,role,status,name,email FROM account WHERE id=?").bind(accountId).first<{ id: string; role: string; status: string; name: string; email: string }>();

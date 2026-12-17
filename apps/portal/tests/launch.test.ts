@@ -89,7 +89,7 @@ test("the emails: the code in the headline and the text part, a link to /launch;
   const active = launchActiveMail({ baseUrl: APP });
   assert.equal(active.subject, ACTIVE_SUBJECT);
   assert.ok(active.text.includes(`${APP}/login`) && active.text.includes(`${APP}/reset-password`));
-  assert.doesNotMatch(active.text, /\b\d{6}\b/);
+  assert.doesNotMatch(active.text.split("The FUTXPERFORM Team")[0]!, /\b\d{6}\b/, "no code above the footer (the company number is 6 digits)");
   const use = useLaunchMail({ baseUrl: APP });
   assert.equal(use.subject, USE_LAUNCH_SUBJECT);
   assert.ok(use.text.includes(`${APP}/launch`));
@@ -156,7 +156,7 @@ test("happy path: code â†’ verify (HttpOnly Secure Lax cookie on /api/launch) â†
   const w = await world();
   try {
     // A #486 Send invites link is open for the player.
-    const invite = await mintInvitation({ database: w.database, baseUrl: APP }, "di", 24);
+    const invite = await mintInvitation({ database: w.database, baseUrl: APP }, "di", Date.now() + 24 * 3_600_000);
     assert.deepEqual(await launchCounts(w.database), { finished: 0, total: 8, pilots: 0 }, "imported logins; the new-flow login (nf) is not one (#516 QA)");
     assert.equal((await send(w.deps, "di@example.test")).status, 200);
     const code = codeIn(w.mails[0]);
@@ -410,7 +410,7 @@ test("Forgot password for an imported invited player: mode Off sends nothing (ev
     const deps = { database: w.database, mailer: w.deps.mailer, baseUrl: APP };
     const auth = createAccountAuth(w.database, { APP_URL: APP, launchForgot: (id, reason) => launchForgot(deps, id, reason) }, async mail => { staffMail.push(mail); });
     const forgot = (email: string) => auth.handler(new Request(`${APP}/api/auth/request-password-reset`, { method: "POST", headers: { "content-type": "application/json", origin: APP }, body: JSON.stringify({ email }) }));
-    await mintInvitation({ database: w.database, baseUrl: APP }, "ana", 24);
+    await mintInvitation({ database: w.database, baseUrl: APP }, "ana", Date.now() + 24 * 3_600_000);
     await setLaunchMode(w.database, "off", "admin-1");
     for (const email of ["ana@example.test", "bo@example.test"]) assert.deepEqual(await (await forgot(email)).json(), { status: true });
     assert.equal(staffMail.length + w.mails.length, 0, "no set-password or reset link while the switch is off");
@@ -425,7 +425,7 @@ test("Forgot password for an imported invited player: mode Off sends nothing (ev
     assert.deepEqual(w.mails.map(mail => [mail.to, mail.subject]), [["bo@example.test", USE_LAUNCH_SUBJECT]]);
     assert.equal(staffMail.length, 0);
     // Staff keep the normal invite email (not an imported player).
-    await mintInvitation({ database: w.database, baseUrl: APP }, "st", 24);
+    await mintInvitation({ database: w.database, baseUrl: APP }, "st", Date.now() + 24 * 3_600_000);
     await forgot("st@example.test");
     assert.equal(staffMail.length, 1);
     // Send me a new link with the mode Off keeps today's behaviour for imported players (the #486 fallback).

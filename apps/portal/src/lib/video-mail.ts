@@ -32,7 +32,7 @@ export function footageReceivedMail(input: { to: string; firstName: string; clip
   const rows: EmailRow[] = [["Clips", String(input.clips)], ...(input.totalSeconds ? [["Total footage", footageLength(input.totalSeconds)] as EmailRow] : []), ["Sent", input.sentOn]];
   return { to: input.to, subject: FOOTAGE_RECEIVED_SUBJECT, ...renderEmail({
     preheader: "Your clips are with the team.", logoUrl: emailLogoUrl(link), label: "Your highlight video", headline: "We've got your footage.",
-    blocks: [emailParagraph(`Thanks${name ? ` ${name}` : ""}. An admin checks your clips first, then your editor starts. If anything is missing, we'll tell you in your portal.`), emailRows(rows)],
+    blocks: [emailParagraph(`Thanks${name ? ` ${name}` : ""}. Our team checks your clips first, then your editor starts. If anything is missing, we'll tell you in your portal.`), emailRows(rows)],
   }) };
 }
 
@@ -40,16 +40,19 @@ export function footageReceivedMail(input: { to: string; firstName: string; clip
 export function changesLine(revisionsLeft: number): string {
   const left = Math.max(0, Math.min(MAX_REVISIONS, revisionsLeft));
   if (left === MAX_REVISIONS) return `Watch it in your portal, then approve it or ask for changes. You can ask for changes up to ${MAX_REVISIONS} times, so list everything you want changed each time.`;
-  if (left === 0) return `Watch it in your portal, then approve it. You have used all ${MAX_REVISIONS} change requests.`;
+  if (left === 0) return `Watch it in your portal, then approve it. You've used all ${MAX_REVISIONS} change requests. If something on it is factually wrong, like your name, club or shirt number, message us in your portal and we'll fix it.`;
   return `Watch it in your portal, then approve it or ask for changes. You have ${left} of ${MAX_REVISIONS} change requests left, so list everything you want changed in one go.`;
 }
 
 /** Design 22, highlight video ready: the admin's final check passed the video to the player (Player review). */
-export function videoReadyMail(input: { to: string; firstName: string; revisionsLeft: number; baseUrl: string }): Mail {
+export const VIDEO_READY_CLUBS_LINE = "Once your CV and video are both approved, we start presenting you to clubs.";
+/** Issue #598 (R3.1 spec 4.7): the line for a player whose plan is not fully paid (all three variants of email 22). */
+export const VIDEO_READY_CLUBS_LINE_UNPAID = "Once your CV and video are both approved and your program is fully paid, we start presenting you to clubs.";
+export function videoReadyMail(input: { to: string; firstName: string; revisionsLeft: number; baseUrl: string; notFullyPaid?: boolean }): Mail {
   const link = videoStepLink(input.baseUrl), name = firstOf(input.firstName);
   return { to: input.to, subject: name ? `${name}, your highlight video is ready` : "Your highlight video is ready", ...renderEmail({
-    preheader: "Watch it and approve it in your portal.", logoUrl: emailLogoUrl(link), label: "Your highlight video", headline: "Your highlight video is ready.",
-    blocks: [emailParagraph(changesLine(input.revisionsLeft)), emailParagraph("Once your CV and video are both approved, we start presenting you to clubs."), emailButton(link, VIDEO_READY_BUTTON)],
+    preheader: "Watch it and approve it in your portal.", logoUrl: emailLogoUrl(link), label: "Your highlight video", headline: name ? `${name}, your highlight video is ready.` : "Your highlight video is ready.",
+    blocks: [emailParagraph(changesLine(input.revisionsLeft)), emailParagraph(input.notFullyPaid ? VIDEO_READY_CLUBS_LINE_UNPAID : VIDEO_READY_CLUBS_LINE), emailButton(link, VIDEO_READY_BUTTON)],
   }) };
 }
 

@@ -22,6 +22,7 @@ const PATTERNS = [
 
 const ALLOWED: { file: string; line: string; reason: string }[] = [
   { file: "src/lib/hubs.ts", line: 'if (role === "closer") return ["closers"];', reason: "which hubs a role stores (effectiveHubs), not an access check" },
+  { file: "src/server/opportunity-matches.ts", line: 'if (!player || player.role !== "player") return { ok: false, status: 404, error: MATCH_ERRORS.noAccount };', reason: "R3.1 #593: the account staff match must be a player (the target's role), not an access check" },
   { file: "src/lib/hubs.ts", line: 'if (role === "player" || role === "parent" || role === "partner") return [];', reason: "which hubs a role stores (effectiveHubs)" },
   { file: "src/lib/hubs.ts", line: 'return role === "admin" ? [...HUB_KEYS]', reason: "which hubs a role stores (effectiveHubs)" },
   { file: "src/lib/hubs.ts", line: 'if (role === "closer" || role === "player" || role === "parent" || role === "partner") return [];', reason: "validating the hubs of an account being saved (validateHubs)" },

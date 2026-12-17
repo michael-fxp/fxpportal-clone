@@ -49,7 +49,7 @@ test("seed creates a password-less invited account and sends no email; Send invi
     assert.deepEqual([invites.sent, invites.failed, invites.remaining], [1, 0, 0]);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].to, "c-ann@example.test");
-    assert.doesNotMatch(sent[0].text + sent[0].html, /password(?!\.)\s*:|your password is|Futxperform1234|temporary/i);
+    assert.doesNotMatch(sent[0].text + sent[0].html, /password(?!\.)\s*:|your password is(?! set)|Futxperform1234|temporary/i);
     const row = await account(database, "c-ann@example.test");
     assert.deepEqual([row?.role, row?.status, row?.password_hash, row?.must_change_password], ["player", "invited", null, 0]);
     assert.equal(await count(database, `credential WHERE userId='${row!.id}'`), 0, "no credential row");

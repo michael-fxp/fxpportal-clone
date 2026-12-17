@@ -22,8 +22,9 @@ export function isShortlisted(input: { live: boolean; paymentState: PaymentState
 }
 
 /**
- * Owner decision 26 Nov 2026 (keeps the 25 Nov rule): a new-flow split or Custom plan has full access once payment 1 is in, so only an unpaid new-flow plan is locked here.
- * An old-flow player is locked with any balance left (partial or unpaid). `unknown` and `clear` never lock.
+ * What the balance lock covers (the player pages and Home): an unpaid new-flow plan, and an old-flow player with any balance left (partial or unpaid). `unknown` and `clear` never lock.
+ * A new-flow split or Custom plan with payment 1 in keeps full access to the pages but is not fully paid: opportunity requests, matching and Sent to club wait for the last payment
+ * (issue #598, `plan-paid.ts`; `requestLock` shows it as its own lock line), so this lock stays off for it.
  */
 export const balanceLocks = (input: { newFlow: boolean; paymentState: PaymentState }) =>
   input.newFlow ? input.paymentState === "unpaid" : input.paymentState === "partial" || input.paymentState === "unpaid";

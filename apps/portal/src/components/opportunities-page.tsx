@@ -26,11 +26,11 @@ export const draftFromPartner = (row: StaffPartnerSubmission, today: string): Dr
 });
 const bodyOf = opportunityBody;
 const SET_LABEL: Record<AdminRequestStatus, string> = { sent_to_club: "Send to club", not_a_fit: "Not a fit", closed: "Close" };
-/** Issue #267: what an admin can set on a request, with "Club responded" (a request Sent to club with no response yet: starts the player's 24 hours). */
+/** Issue #267: what an admin can set on a request, with "Club responded" (a request Sent to club with no response yet: starts the player's reply window: 48 hours by default, set in Settings). */
 export type RequestAction = AdminRequestStatus | "club_responded";
 export const ACTION_DONE: Record<RequestAction, string> = {
   sent_to_club: "Marked Sent to club. The player was notified.", not_a_fit: "Marked Not a fit. The player was notified.", closed: "Marked Closed. The player was notified.",
-  club_responded: "Marked Club responded. The player has 24 hours to answer and was notified.",
+  club_responded: "Marked Club responded. The player was notified and has the reply window to answer (48 hours by default).",
 };
 const label = (options: readonly { value: string; label: string }[], value: string) => options.find(option => option.value === value)?.label ?? value;
 
@@ -147,7 +147,7 @@ export function RequestQueueCard({ requests, highlight, busy, onSet, error = nul
   return (
     <Card>
       <h2 className="section-title">Requests</h2>
-      <p className="muted">Live players request open opportunities that fit them. Each status change notifies the player. {`At 3 "Not a fit" since the last unpause, the player's requests pause.`} {"When a club responds, mark Club responded: the player has 24 hours to answer. With no answer it shows No response and you can close it."}</p>
+      <p className="muted">Live players request open opportunities that fit them. Each status change notifies the player. {`At 3 "Not a fit" since the last unpause, the player's requests pause.`} {"When a club responds, mark Club responded: the player has the reply window to answer (48 hours by default). With no answer it shows No response and you can close it. To put an opportunity in front of one player yourself, open their page and use Match to player."}</p>
       {requests.length === 0 ? <p className="muted">No requests yet.</p> : (
         <ul className="fxp-stack" aria-label="Requests">
           {requests.map(request => (

@@ -77,7 +77,7 @@ test("every date on player screens is DD/MM/YYYY", () => {
   assert.equal(eventDate("2026-11-26T12:00:00Z", "UTC", true), "26/11/2026");
   assert.equal(birthLabel("2002-02-14", 24, true), "14/02/2002 (24)");
   assert.equal(secondDueText({ splitSecondMinor: 130000, splitDueDate: "2026-12-24", firstFundsOn: null }, playerDate), "€1,300.00 by 24/12/2026");
-  assert.match(deadlineText(Date.parse("2026-11-27T10:00:00Z"), "UTC", "copy", playerDate), /^27\/11\/2026, 10:00 UTC$/);
+  assert.match(deadlineText(Date.parse("2026-11-27T10:00:00Z"), "UTC", "staff", playerDate), /^27\/11\/2026, 10:00 UTC$/);
   // The staff forms are unchanged.
   assert.equal(secondDueText({ splitSecondMinor: 130000, splitDueDate: "2026-12-24", firstFundsOn: null }), "€1,300.00 by December 24, 2026");
   // The player screens use it: the wizard's done lines, the revision history, the payment screen's texts, My profile's activity and date of birth.

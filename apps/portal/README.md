@@ -114,7 +114,7 @@ See [import/sync design](../../docs/prd/0083_ghl_contact_import_and_daily_sync.m
 4. A designated approver reviews the payment and approves, puts the registration On hold or requests changes.
 5. Approval updates/creates the GHL contact and adds `pro_pathway`, then creates or links the player account and sends activation instructions and a Welcome PDF when available.
 
-Payment links expire after 24 hours, are single-use and are revoked by resend.
+Payment links work until the place held date at 23:59 (never under `link_min_hours`, 72 by default) or `link_no_held_date_days` (30) with no held date, are single-use and are revoked by resend.
 
 The admin or submitting closer can send a link when the unreported ledger balance is above zero. This balance is the price minus verified and Provisional payments. All statuses except On Hold qualify, including Approved. Without a ledger price, only Awaiting payment, Pending Approval and Changes requested qualify. A link stops working when the unreported balance reaches zero.
 

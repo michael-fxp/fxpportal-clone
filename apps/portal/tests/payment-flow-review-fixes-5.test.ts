@@ -56,8 +56,8 @@ test("round 5 item 1: a rejected top-up proof keeps Proof uploaded; the player s
     const screen = await paymentScreen(flow, payer);
     assert.equal(screen?.canUpload, true, "a replacement proof of the rest can be sent");
     assert.equal(screen?.rejection, "Blurry receipt");
-    // Issue #344: the balance shows on the player's screen only after a funds reviewer clicks Request balance on the short payment task.
-    assert.equal(screen?.amountStillDue, null);
+    // Issue #344, #594: a short payment over the tolerance has its email 28 sent at once, so the balance shows on the player's screen.
+    assert.equal(screen?.amountStillDue, "€2,000.00");
     assert.ok(renderToStaticMarkup(createElement((await import("../src/components/payment-screen")).PaymentScreenView, { screen: screen!, playerName: "Pay" })).includes("Pay the rest"));
     // The replacement goes in; the reviewer records the rest and the payment is covered.
     assert.equal((await quietly(async () => uploadProof(await proofRequest(), flow, payer))).status, 200);

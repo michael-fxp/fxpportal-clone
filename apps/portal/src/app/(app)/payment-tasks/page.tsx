@@ -18,5 +18,5 @@ export default async function PaymentTasksPage() {
   const user = await appPage(), database = await db();
   if (user.status !== "active" || !(await canWithSettings(database, user, "funds.review"))) redirect("/forbidden");
   const [open, done, approver, tolerance, airwallex] = await Promise.all([listPaymentTasks(database, "open"), listPaymentTasks(database, "done", 30), canWithSettings(database, user, "funds.approve"), readTolerance(database), airwallexWebLinks()]);
-  return <PaymentTasksBoard initial={{ open, done }} approver={approver} tolerance={euro(tolerance)} airwallex={airwallex} />;
+  return <PaymentTasksBoard initial={{ open, done }} approver={approver} tolerance={`${tolerance.short_payment_tolerance_percent}% of the amount due, up to ${euro(tolerance.short_payment_tolerance_cap_minor)}`} airwallex={airwallex} />;
 }

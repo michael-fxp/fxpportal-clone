@@ -102,8 +102,11 @@ test("AC16 (issue #361): the payer gets the second-payment reminders 7 days and 
     assert.equal((await jobs()).secondReminders, 0, "no due-day reminder");
     setClock(NOW + 5 * DAY);
     assert.equal((await jobs()).secondReminders, 0, "nothing after the due date");
-    assert.equal(subjects().length, 2);
-    for (const subject of subjects()) assert.match(subject, /second FUTXPERFORM payment is due 22\/11\/2026$/, "issue #337, design 29: one subject with the due date for both sends");
+    // Issue #599: the day after the due date email 8.2 goes once (the second job run of that day sends nothing more).
+    const overdue = subjects().filter(subject => /second payment is overdue$/.test(subject));
+    assert.equal(overdue.length, 1);
+    assert.equal(subjects().length, 3);
+    for (const subject of subjects().filter(subject => !overdue.includes(subject))) assert.match(subject, /second FUTXPERFORM payment is due 22\/11\/2026$/, "issue #337, design 29: one subject with the due date for both sends");
     assert.deepEqual((await events("funds_received_split", "reminder_sent")).map(event => [event.kind, event.recipient, event.date]),
       [["second_7d", "payer", "2026-11-22"], ["second_1d", "payer", "2026-11-22"]]);
     assert.ok(sent.filter(mail => mail.to === "payer@example.test").every(mail => /1,250/.test(mail.text) && mail.text.includes("22/11/2026")), "the second amount and the DD/MM/YYYY due date");

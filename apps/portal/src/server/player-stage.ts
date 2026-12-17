@@ -139,7 +139,7 @@ export const moveStageAfter = (deps: { database: D1Database; now?: () => number 
 
 /**
  * Issue #273, from the 15-minute cron: an automatic stage 3 returns to stage 2 when the player has no open club discussion and none of their discussions moved in the last 30 days
- * (and the stage itself is at least 30 days old). Open: a club response on a request still Sent to club, not closed, and either answered Interested or still inside its 24 hours.
+ * (and the stage itself is at least 30 days old). Open: a club response on a request still Sent to club, not closed, and either answered Interested or still inside its reply window (48 hours).
  * Discussion activity: a response's responded, answered, expired or closed time, or its request's last status change. Re-running changes nothing. Counts only.
  */
 export async function runStageJobs(deps: { database: D1Database; now?: () => number }): Promise<{ stagesReverted: number }> {

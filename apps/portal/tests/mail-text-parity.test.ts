@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EMAIL_SIGN_OFF, EMAIL_SUPPORT_ADDRESS, EMAIL_SUPPORT_LINE } from "../src/lib/email-layout";
 import { MAIL_SAMPLES } from "../scripts/mail-samples";
+import { FOOTER_LEGAL_LINE_DEFAULT } from "../src/lib/r3-settings";
 
 /*
  * Issue #337 (PRD section 7, acceptance criteria 1, 2, 9, 10, 11 and 12 of PR A): every email in the preview list, every variant. The list is the one `mail:preview` writes.
@@ -54,7 +55,8 @@ for (const sample of MAIL_SAMPLES) {
       assert.ok(text.includes(EMAIL_SUPPORT_LINE) && html.includes(`href="mailto:${EMAIL_SUPPORT_ADDRESS}"`), "support address in both parts");
       assert.ok(html.includes(`>${EMAIL_SIGN_OFF}</div>`) && text.includes(EMAIL_SIGN_OFF));
     }
-    assert.ok(text.includes("FUTXPERFORM LTD, Limassol, Cyprus") && text.includes("Privacy Policy: https://futxperform.com/pages/privacy-policy"));
+    // Issue #600 (R3 3.2): the legal lines of every footer, staff emails too, come from the one setting value.
+    assert.ok(text.includes(`${FOOTER_LEGAL_LINE_DEFAULT} · Privacy Policy: https://futxperform.com/pages/privacy-policy`) && html.includes(FOOTER_LEGAL_LINE_DEFAULT.replace("\n", "<br>")));
 
     // Criterion 9: a subject is one line; person-supplied markup is escaped in the body.
     assert.doesNotMatch(subject, /[\r\n\u2028\u2029]/);

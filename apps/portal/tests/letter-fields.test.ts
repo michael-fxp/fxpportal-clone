@@ -21,7 +21,8 @@ test("row 14: a local date and time in an IANA zone maps to exactly one instant;
   assert.deepEqual(zonedInstant("2026-11-17", "18:00", "Mars/Olympus"), { ok: false, reason: "invalid" });
   assert.equal(zoneOk("UTC"), true); assert.equal(zoneOk("Europe/London"), true); assert.equal(zoneOk("not a zone"), false);
   assert.equal(deadlineText(Date.parse("2026-11-17T18:00:00Z"), "Europe/London", "player"), "Tuesday, November 17, 2026, 18:00 your time");
-  assert.equal(deadlineText(Date.parse("2026-11-17T18:00:00Z"), "Europe/London", "copy"), "Tuesday, November 17, 2026, 18:00 Europe/London");
+  assert.equal(deadlineText(Date.parse("2026-11-17T18:00:00Z"), "Europe/London", "copy", undefined, "Daniel Cruz"), "Tuesday, November 17, 2026, 18:00 Daniel's time (London)");
+  assert.equal(deadlineText(Date.parse("2026-11-17T18:00:00Z"), "America/Argentina/Buenos_Aires", "copy"), "Tuesday, November 17, 2026, 15:00 the player's time (Buenos Aires)");
   assert.equal(weekdayDate("2026-11-13"), "Friday, November 13, 2026");
 });
 
@@ -88,12 +89,12 @@ const BANKS = {
 };
 const values = (snapshot: ReturnType<typeof snap>, audience: "player" | "copy" = "player") => valuesFor(snapshot, audience, BANKS) as LetterValues;
 
-test("the snapshot: every row worded once, dates DD/MM/YYYY, amounts with the currency symbol and two decimals, the player's deadline in their time, copies with the zone name", () => {
+test("the snapshot: every row worded once, dates DD/MM/YYYY, amounts with the currency symbol and two decimals, the player's deadline in their time, copies with the player's first name and the city", () => {
   const snapshot = snap(plan()), v = values(snapshot);
   assert.equal(v.issuedOn, "13/11/2026"); assert.equal(v.reference, "FXP-867JRS"); assert.equal(v.headlineName, "Daniel");
   assert.equal(v.strategyCallOn, "13/11/2026"); assert.equal(v.packageLabel, "Two Window Pathway");
   assert.equal(v.heldUntil, "17/11/2026, 18:00 your time");
-  assert.equal(values(snapshot, "copy").heldUntil, "17/11/2026, 18:00 Europe/London");
+  assert.equal(values(snapshot, "copy").heldUntil, "17/11/2026, 18:00 Daniel's time (London)");
   assert.equal(snapshot.heldUntil, "Tuesday, November 17, 2026, 18:00 your time", "the email keeps its wording");
   assert.deepEqual(v.caseStudy, { name: "Robert", text: "Canada to New Zealand.", url: "https://stories.example/robert", sameRoute: true });
   assert.deepEqual(v.included, [...INCLUDED_EVERY]); assert.deepEqual(v.includedTwoWindow, [...INCLUDED_TWO_WINDOW]); assert.equal(v.guaranteeIntro, "");

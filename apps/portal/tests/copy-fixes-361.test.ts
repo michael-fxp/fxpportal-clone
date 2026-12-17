@@ -65,7 +65,7 @@ test("every date in the payment emails reads DD/MM/YYYY: the payer reminders' he
   }
   const held = payerReminderMail({ to: "p@example.test", kind: "expiry", playerName: "Pia Payer", payer: false, amount: "€1,250.00", date: "2026-11-30", baseUrl: BASE, today: "2026-11-30" });
   assert.ok(held.text.includes("held until the end of today, 30/11/2026."), held.text);
-  const ended = offerEndedMail({ to: "p@example.test", playerName: "Pia", copy: false, endedOn: playerDate("2026-11-30"), canReopen: true, baseUrl: BASE });
+  const ended = offerEndedMail({ to: "p@example.test", playerName: "Pia", copy: false, endedOn: playerDate("2026-11-30"), canReopen: true, city: "Lisbon", baseUrl: BASE });
   assert.ok(ended.text.includes("ended on 30/11/2026"));
   const reopened = offerReopenedMail({ to: "p@example.test", playerName: "Pia", copy: false, deadline: deadlineText(Date.parse("2026-12-01T23:59:00Z"), "UTC", "player", playerDate), deadlineOn: "2026-12-01", amount: "€1.00", baseUrl: BASE });
   assert.ok(reopened.text.includes("before 01/12/2026, 23:59 your time."), reopened.text);

@@ -1,7 +1,7 @@
 import { actorIdOf } from "@/lib/portal-context";
 import {
-  ANSWER_DAYS, ANSWER_ERRORS, CHECKIN_ACTION, CHECKIN_HREF, DUE_LINE, DUE_TITLE, FINAL_LINE, FINAL_TITLE, MISSED_LINE, MISSED_TITLE, checkinState, cycleDecision, holdActive, isEngaged,
-  isFlagged, missesInRow, nextCycleOn, readAnswers, readHold,
+  ANSWER_ERRORS, CHECKIN_ACTION, CHECKIN_EMAIL, CHECKIN_EMAIL_BUTTON, CHECKIN_HREF, DUE_LINE, DUE_TITLE, FINAL_TITLE, MISSED_LINE, MISSED_TITLE, checkinState, cycleDecision, finalBody, holdActive,
+  isEngaged, isFlagged, missedRun, missesInRow, nextCycleOn, readAnswers, readHold,
 } from "@/lib/checkins";
 import type { AnswerErrors, CheckinAnswers, CheckinOutcome, CheckinState } from "@/lib/checkins";
 import { todayIn } from "@/lib/payment-plan";
@@ -10,6 +10,9 @@ import { mailAllowed } from "@/lib/mail-guard";
 import type { Mail } from "@/lib/approval-notice";
 import type { OneThing } from "@/lib/player-stage";
 import { can } from "@/lib/permissions";
+import { playerDate } from "@/lib/dates";
+import { readR3Settings } from "@/lib/r3-settings";
+import { raiseAdminFlag } from "./admin-flags";
 import { sendLoggedResult } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { accountForContact } from "./player-stage";
@@ -20,11 +23,14 @@ import { requireSameOrigin } from "./security";
  * Issue #265 (migration 0078): the bi-weekly check-in.
  * - Who: an active player account whose newest new-flow registration is live (`profile_live_at`, the #267 live-player rule), its contact not Paused or Completed and with no
  *   open pause. Old-flow players come in a follow-up (Senior Developer, 27 Nov).
- * - The 15-minute cron (`runCheckinJobs`): a player whose cycle is due (14 days after going live, then 14 days after the previous cycle) gets one row for today. Inside an agreed
- *   hold it is `skipped_hold`; with a message or an opportunity request in the last 14 days it is `skipped_engaged` (counts as answered); else it is sent: claimed by a
- *   conditional update of `sent_at`, then one in-app notice and one email through the mail guard. Three days with no answer: `missed`, and one reminder (claimed by `reminded_at`).
+ * - The 15-minute cron (`runCheckinJobs`): a player whose cycle is due (`checkin_interval_days` after going live, then after the previous cycle; 14 by default) gets one row for today.
+ *   Inside an agreed hold it is `skipped_hold`; with a message or an opportunity request in the last 14 days it is `skipped_engaged` (counts as answered); else it is sent: claimed by a
+ *   conditional update of `sent_at`, then one in-app notice and one email through the mail guard. `checkin_missed_after_days` (3) with no answer: `missed`, and one reminder (claimed by
+ *   `reminded_at`). When the next check-in falls due while the previous one was missed, the email is the final notice (issue #597, R3 4.6), once per miss; the guarantee line is in it only
+ *   while `checkin_guarantee_line` is on. Two misses in a row raise the admin flag `checkins_missed_two` once per streak; nothing changes on the player's account.
  * - The player answers on /player/check-in until the next cycle; a late answer turns a miss into `answered`.
- * - Staff (`checkins.manage`): the Check-ins list (the flag: two misses in a row and no request in 30 days), the one-click final notice (notice and email, no automatic program end),
+ * - Staff (`checkins.manage`): the Check-ins list (the flag: two misses in a row and no request in 30 days), the one-click final notice (a fallback now: it sends nothing when the final
+ *   notice of this streak already went; notice and email, no automatic program end),
  *   Mark complete (the existing `complete` transition), holds and the player page card. Every step is a `checkin_events` row (the activity log's "checkin" source).
  * Logs carry an event name only. Without a mailer the cron sends nothing (as `runMessageEmails`).
  */
@@ -56,11 +62,15 @@ const LIVE_SQL = `WITH live AS (
     (SELECT t.last_player_message_at FROM message_threads t WHERE t.player_account_id = live.id) AS last_message_at,
     (SELECT max(r.created_at) FROM opportunity_requests r WHERE r.account_id = live.id) AS last_request_at,
     EXISTS (SELECT 1 FROM checkin_holds h WHERE h.account_id = live.id AND h.ended_at IS NULL AND h.starts_on <= ?1 AND h.ends_on >= ?1) AS on_hold,
-    (SELECT max(f.sent_at) FROM checkin_final_notices f WHERE f.account_id = live.id) AS final_notice_at
+    (SELECT max(f.sent_at) FROM checkin_final_notices f WHERE f.account_id = live.id) AS final_notice_at,
+    (SELECT k.outcome FROM checkins k WHERE k.account_id = live.id AND k.outcome NOT IN ('open', 'skipped_hold') ORDER BY k.cycle_on DESC LIMIT 1) AS prev_outcome,
+    (SELECT k.id FROM checkins k WHERE k.account_id = live.id AND k.outcome NOT IN ('open', 'skipped_hold') ORDER BY k.cycle_on DESC LIMIT 1) AS prev_id
   FROM live ORDER BY live.id LIMIT 5000`;
 type LiveRow = {
   id: string; email: string | null; name: string | null; submission_id: string; live_at: string; contact_id: string | null; contact_status: string | null; paused: number;
   last_cycle_on: string | null; last_message_at: string | null; last_request_at: string | null; on_hold: number; final_notice_at: string | null;
+  /** The newest cycle that counts (not open, not a hold skip) and its id: when it was missed, the next cycle's email is the final notice. */
+  prev_outcome: CheckinOutcome | null; prev_id: string | null;
 };
 const readLive = (database: D1Database, today: string, accountId: string | null = null) => database.prepare(LIVE_SQL).bind(today, accountId).all<LiveRow>().then(result => result.results);
 /** No check-ins for a Completed or Paused contact, or one with an open pause. */
@@ -81,11 +91,13 @@ const notice = (database: D1Database, id: string, accountId: string, kind: strin
 /* ---------- The emails (the shared player layout) ---------- */
 
 const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] ?? "";
-export function checkinMail(input: { to: string; name: string | null; kind: "due" | "missed" | "final"; baseUrl: string }): Mail {
-  const words = { due: [DUE_TITLE, DUE_LINE], missed: [MISSED_TITLE, `You have not sent your check-in yet. ${MISSED_LINE} You can still send it now.`], final: [FINAL_TITLE, FINAL_LINE] }[input.kind];
-  const [subject, lead] = words, link = new URL(CHECKIN_HREF, input.baseUrl || "http://localhost").href, first = firstName(input.name);
-  return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(link), headline: first ? `Hi ${first}` : subject,
-    blocks: [...(first ? [emailParagraph(subject)] : []), emailParagraph(lead), emailButton(link, CHECKIN_ACTION)] }) };
+/** Issue #597 (R3 6.6 to 6.8): the three check-in emails, word for word. The final notice carries the guarantee line only with `guaranteeLine` (the `checkin_guarantee_line` setting). */
+export function checkinMail(input: { to: string; name: string | null; kind: "due" | "missed" | "final"; baseUrl: string; guaranteeLine?: boolean }): Mail {
+  const copy = CHECKIN_EMAIL[input.kind], link = new URL(CHECKIN_HREF, input.baseUrl || "http://localhost").href, first = firstName(input.name);
+  const body = input.kind === "final" ? finalBody(!!input.guaranteeLine) : copy.body;
+  return { to: input.to, subject: copy.subject, ...renderEmail({ preheader: copy.subject, logoUrl: emailLogoUrl(link), label: copy.label,
+    headline: first ? `${first}, ${copy.headline}.` : `${copy.headline.charAt(0).toUpperCase()}${copy.headline.slice(1)}.`,
+    blocks: [emailParagraph(body), emailButton(link, CHECKIN_EMAIL_BUTTON)] }) };
 }
 
 /** One player email, logged on the registration (`sendLoggedResult`, with the mail guard). Never throws. */
@@ -100,26 +112,27 @@ async function mailPlayer(deps: Partial<CheckinDeps> & { database: D1Database },
 
 /* ---------- The 15-minute cron ---------- */
 
-export type CheckinJobCounts = { checkinsSent: number; checkinEmails: number; checkinsSkipped: number; checkinsMissed: number; checkinReminders: number };
+export type CheckinJobCounts = { checkinsSent: number; checkinEmails: number; checkinsSkipped: number; checkinsMissed: number; checkinReminders: number; checkinFinalNotices: number; checkinFlags: number };
 
 /**
  * Every 15 minutes, with the other jobs. Each player and each check-in is on its own: a failure is logged and never stops the others. Counts only.
  * Two runs at once: the cycle row is unique per player and day, and `sent_at` and `reminded_at` are claimed by conditional updates, so each notice and email goes once.
  */
 export async function runCheckinJobs(deps: CheckinDeps): Promise<CheckinJobCounts> {
-  const counts: CheckinJobCounts = { checkinsSent: 0, checkinEmails: 0, checkinsSkipped: 0, checkinsMissed: 0, checkinReminders: 0 };
+  const counts: CheckinJobCounts = { checkinsSent: 0, checkinEmails: 0, checkinsSkipped: 0, checkinsMissed: 0, checkinReminders: 0, checkinFinalNotices: 0, checkinFlags: 0 };
   if (!deps.mailer) return counts;
   const database = deps.database, nowMs = nowOf(deps), at = iso(nowMs), zone = deps.zone || "Asia/Manila", today = todayIn(zone, nowMs);
   const newId = deps.newId ?? (() => crypto.randomUUID());
+  const settings = await readR3Settings(database);
 
   // 1. New cycles.
   for (const row of await readLive(database, today)) {
     try {
       if (inactive(row)) continue;
-      const due = nextCycleOn(todayIn(zone, Date.parse(row.live_at)), row.last_cycle_on);
+      const due = nextCycleOn(todayIn(zone, Date.parse(row.live_at)), row.last_cycle_on, settings.checkin_interval_days);
       if (today < due) continue;
       const outcome = cycleDecision({ onHold: row.on_hold === 1, engaged: isEngaged({ lastMessageAt: row.last_message_at, lastRequestAt: row.last_request_at }, nowMs) });
-      const id = newId(), dueAt = outcome === "open" ? iso(nowMs + ANSWER_DAYS * DAY) : at;
+      const id = newId(), dueAt = outcome === "open" ? iso(nowMs + settings.checkin_missed_after_days * DAY) : at;
       const inserted = await database.prepare("INSERT OR IGNORE INTO checkins (id, account_id, cycle_on, due_at, outcome) VALUES (?,?,?,?,?)").bind(id, row.id, today, dueAt, outcome).run();
       if (inserted.meta.changes !== 1) continue;
       if (outcome !== "open") {
@@ -134,7 +147,19 @@ export async function runCheckinJobs(deps: CheckinDeps): Promise<CheckinJobCount
         event(database, { accountId: row.id, checkinId: id, kind: "sent", at, detail: { channels: ["in_app", "email"] } }),
       ]);
       counts.checkinsSent++;
-      if (row.email && await mailPlayer(deps, row.submission_id, checkinMail({ to: row.email, name: row.name, kind: "due", baseUrl: deps.baseUrl }), "checkin_due") === "sent") counts.checkinEmails++;
+      // Issue #597 (R3 4.6): this check-in falls due while the previous one was missed, so the email is the final notice, once per miss (the staff click claims the same id).
+      const final = row.prev_outcome === "missed" && row.prev_id ? await claimFinalNotice(database, row.prev_id, row.id, at, "system") : null;
+      if (final) {
+        counts.checkinFinalNotices++;
+        await database.batch([
+          notice(database, `checkin-final:${final}`, row.id, "checkin_final_notice", FINAL_TITLE, finalBody(settings.checkin_guarantee_line), CHECKIN_HREF, at),
+          event(database, { accountId: row.id, checkinId: id, kind: "final_notice_sent", at, detail: { channels: ["in_app", "email"], automatic: true } }),
+        ]);
+      }
+      // Staff may already have sent the final notice for this miss (no final claimed here): the new check-in's own due email still goes.
+      const status = row.email ? await mailPlayer(deps, row.submission_id, checkinMail({ to: row.email, name: row.name, kind: final ? "final" : "due", baseUrl: deps.baseUrl, guaranteeLine: settings.checkin_guarantee_line }), final ? "checkin_final_notice" : "checkin_due") : "skipped";
+      if (final) await database.prepare("UPDATE checkin_final_notices SET email_status = ? WHERE id = ?").bind(status, final).run();
+      if (status === "sent") counts.checkinEmails++;
     } catch { log("checkin_cycle_failed"); }
   }
 
@@ -151,6 +176,8 @@ export async function runCheckinJobs(deps: CheckinDeps): Promise<CheckinJobCount
       await event(database, { accountId: open.account_id, checkinId: open.id, kind: outcome, at }).run();
       if (excused) { counts.checkinsSkipped++; continue; }
       counts.checkinsMissed++;
+      // Issue #597 (R3 4.6): two misses in a row flag the player to the team, once per streak. Nothing changes on the player's account. A failed flag never undoes the miss.
+      counts.checkinFlags += await flagTwoMisses(deps, open.account_id).catch(() => { log("checkin_flag_failed"); return 0; });
       const claimed = await database.prepare("UPDATE checkins SET reminded_at = ? WHERE id = ? AND reminded_at IS NULL").bind(at, open.id).run();
       if (claimed.meta.changes !== 1) continue;
       await database.batch([
@@ -162,6 +189,23 @@ export async function runCheckinJobs(deps: CheckinDeps): Promise<CheckinJobCount
     } catch { log("checkin_miss_failed"); }
   }
   return counts;
+}
+
+/** Claims the final notice for this miss (its id names the missed cycle, so the cron and the staff click send once). The id, or null when it was already claimed. */
+async function claimFinalNotice(database: D1Database, missedId: string, accountId: string, at: string, by: string): Promise<string | null> {
+  const id = `final:${missedId}`;
+  const claimed = await database.prepare("INSERT OR IGNORE INTO checkin_final_notices (id, account_id, sent_at, sent_by, email_status) VALUES (?,?,?,?,'pending')").bind(id, accountId, at, by).run();
+  return claimed.meta.changes === 1 ? id : null;
+}
+
+/** Raises `checkins_missed_two` when the current run of misses is two or more, once per streak (the once key names the first miss of the run). 1 when a new flag was raised. */
+async function flagTwoMisses(deps: CheckinDeps, accountId: string): Promise<number> {
+  const { results } = await deps.database.prepare("SELECT id, cycle_on, outcome FROM checkins WHERE account_id = ? ORDER BY cycle_on DESC LIMIT 60").bind(accountId).all<{ id: string; cycle_on: string; outcome: CheckinOutcome }>();
+  const run = missedRun(results);
+  if (run.length < 2) return 0;
+  const first = run[run.length - 1]!;
+  const raised = await raiseAdminFlag(deps, { kind: "checkins_missed_two", accountId, details: { missed_in_a_row: run.length, first_missed_on: playerDate(first.cycle_on) }, onceKey: `checkins_missed_two:${accountId}:${first.id}` });
+  return raised.raised ? 1 : 0;
 }
 
 /* ---------- The player ---------- */
@@ -199,7 +243,7 @@ export async function answerCheckin(deps: { database: D1Database; now?: () => nu
   await database.batch([
     database.prepare("INSERT OR REPLACE INTO checkin_answers (checkin_id, answers_json, created_at) VALUES (?,?,?)").bind(open.id, JSON.stringify(read.answers satisfies CheckinAnswers), at),
     event(database, { accountId, checkinId: open.id, kind: "answered", actorId, at, detail: { late: open.missed } }),
-    database.prepare("UPDATE notifications SET read_at = ? WHERE account_id = ? AND kind = 'checkin_due' AND read_at IS NULL").bind(at, accountId),
+    database.prepare("UPDATE notifications SET read_at = ? WHERE account_id = ? AND kind IN ('checkin_due', 'checkin_final_notice') AND read_at IS NULL").bind(at, accountId),
   ]);
   return { ok: true };
 }
@@ -214,11 +258,12 @@ type HoldRow = { id: string; account_id: string; starts_on: string; ends_on: str
 
 function toRow(live: LiveRow, cycles: readonly CycleRow[], holds: readonly HoldRow[], today: string, nowMs: number): CheckinRow {
   const outcomes = cycles.map(cycle => cycle.outcome), flagged = !inactive(live) && isFlagged(outcomes, live.last_request_at, nowMs);
-  const lastMiss = cycles.find(cycle => cycle.outcome === "missed"), hold = holds.find(item => holdActive({ startsOn: item.starts_on, endsOn: item.ends_on, endedAt: item.ended_at }, today));
+  // Issue #597: a final notice sent anywhere in this streak (the automatic one goes when the second check-in falls due, after the first miss) answers the flag.
+  const streakStart = missedRun(cycles).at(-1), hold = holds.find(item => holdActive({ startsOn: item.starts_on, endsOn: item.ends_on, endedAt: item.ended_at }, today));
   return {
     accountId: live.id, contactId: live.contact_id, name: live.name?.trim() || live.email || "Unnamed player", email: live.email,
     lastAnsweredAt: cycles.find(cycle => cycle.answered_at)?.answered_at ?? null, misses: missesInRow(outcomes), flagged, finalNoticeAt: live.final_notice_at,
-    state: checkinState({ contactStatus: live.contact_status, paused: live.paused === 1, flagged, finalNoticeAt: live.final_notice_at, lastMissAt: lastMiss?.due_at ?? null, onHold: !!hold, newest: outcomes[0] ?? null }),
+    state: checkinState({ contactStatus: live.contact_status, paused: live.paused === 1, flagged, finalNoticeAt: live.final_notice_at, lastMissAt: streakStart?.due_at ?? null, onHold: !!hold, newest: outcomes[0] ?? null }),
     hold: hold ? { startsOn: hold.starts_on, endsOn: hold.ends_on } : null,
   };
 }
@@ -288,15 +333,15 @@ export async function sendFinalNotice(deps: CheckinDeps, actor: { id: string }, 
   if (row.state === "final_notice_sent") return { ok: false, status: 409, error: STAFF_ERRORS.sent };
   if (row.state !== "final_notice_due") return { ok: false, status: 409, error: STAFF_ERRORS.notFlagged };
   const miss = await database.prepare("SELECT id FROM checkins WHERE account_id = ? AND outcome = 'missed' ORDER BY cycle_on DESC LIMIT 1").bind(accountId).first<{ id: string }>();
-  const id = `final:${miss?.id ?? accountId}`, at = iso(nowOf(deps));
-  const claimed = await database.prepare("INSERT OR IGNORE INTO checkin_final_notices (id, account_id, sent_at, sent_by, email_status) VALUES (?,?,?,?,'pending')").bind(id, accountId, at, actor.id).run();
-  if (claimed.meta.changes !== 1) return { ok: false, status: 409, error: STAFF_ERRORS.sent };
+  const at = iso(nowOf(deps)), id = await claimFinalNotice(database, miss?.id ?? accountId, accountId, at, actor.id);
+  if (!id) return { ok: false, status: 409, error: STAFF_ERRORS.sent };
+  const guaranteeLine = (await readR3Settings(database)).checkin_guarantee_line;
   await database.batch([
-    notice(database, `checkin-final:${id}`, accountId, "checkin_final_notice", FINAL_TITLE, FINAL_LINE, CHECKIN_HREF, at),
+    notice(database, `checkin-final:${id}`, accountId, "checkin_final_notice", FINAL_TITLE, finalBody(guaranteeLine), CHECKIN_HREF, at),
     event(database, { accountId, kind: "final_notice_sent", actorId: actor.id, at, detail: { channels: ["in_app", "email"] } }),
   ]);
   const live = (await database.prepare("SELECT s.id FROM onboarding_submissions s WHERE s.player_account_id = ? AND s.flow_version = 2 ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>())?.id ?? null;
-  const emailStatus = row.email ? await mailPlayer(deps, live, checkinMail({ to: row.email, name: row.name, kind: "final", baseUrl: deps.baseUrl }), "checkin_final_notice") : "skipped";
+  const emailStatus = row.email ? await mailPlayer(deps, live, checkinMail({ to: row.email, name: row.name, kind: "final", baseUrl: deps.baseUrl, guaranteeLine }), "checkin_final_notice") : "skipped";
   await database.prepare("UPDATE checkin_final_notices SET email_status = ? WHERE id = ?").bind(emailStatus, id).run();
   return { ok: true, emailStatus };
 }

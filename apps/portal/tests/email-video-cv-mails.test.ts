@@ -68,14 +68,14 @@ const subjects = (mails: Mail[]) => mails.map(mail => mail.subject);
 test("email 20: design subject and wording, the CV tab link in both parts", () => {
   const mail = cvApprovedMail({ to: "ana@example.test", baseUrl: ORIGIN });
   assert.equal(mail.subject, CV_APPROVED_SUBJECT);
-  assert.match(mail.text, /Your FXP CV is approved and saved to your profile\. Once your highlight video is approved too, we start presenting you to clubs\./);
+  assert.match(mail.text, /Your CV is approved and saved to your profile\. Once your highlight video is approved too, we start presenting you to clubs\./);
   assert.ok(mail.text.includes("View your CV: http://localhost:3000/player/home?step=cv") && mail.html.includes('href="http://localhost:3000/player/home?step=cv"'));
 });
 
 test("email 21: clips and date always; total footage only when every clip has a length", () => {
   const full = footageReceivedMail({ to: "a@example.test", firstName: "Ana", clips: 8, totalSeconds: 220, sentOn: "27/11/2026", baseUrl: ORIGIN });
   assert.equal(full.subject, FOOTAGE_RECEIVED_SUBJECT);
-  assert.ok(full.text.includes("Thanks Ana. An admin checks your clips first") && full.text.includes("Clips: 8") && full.text.includes("Total footage: 3:40") && full.text.includes("Sent: 27/11/2026"));
+  assert.ok(full.text.includes("Thanks Ana. Our team checks your clips first") && full.text.includes("Clips: 8") && full.text.includes("Total footage: 3:40") && full.text.includes("Sent: 27/11/2026"));
   const bare = footageReceivedMail({ to: "a@example.test", firstName: "Ana", clips: 3, totalSeconds: null, sentOn: "27/11/2026", baseUrl: ORIGIN });
   assert.ok(!bare.text.includes("Total footage") && !bare.html.includes("Total footage"));
   assert.equal(totalFootageSeconds([{ durationSeconds: 100 }, { durationSeconds: 20 }]), 120);
@@ -90,7 +90,8 @@ test("email 22: today's 3 change requests, never 'one full round'; how many are 
   assert.ok(first.text.includes(`up to ${MAX_REVISIONS} times`));
   assert.doesNotMatch(first.text + first.html, /one full round/);
   assert.match(changesLine(2), /2 of 3 change requests left/);
-  assert.match(changesLine(0), /used all 3 change requests/);
+  assert.match(changesLine(0), /^Watch it in your portal, then approve it\. You've used all 3 change requests\. If something on it is factually wrong, like your name, club or shirt number, message us in your portal and we'll fix it\.$/);
+  assert.ok(first.html.includes("Ana, your highlight video is ready.</h1>"));
   assert.ok(first.text.includes("Watch your video: http://localhost:3000/player/home?step=video"));
 });
 

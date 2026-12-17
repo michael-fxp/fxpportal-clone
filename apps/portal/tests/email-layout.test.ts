@@ -24,7 +24,7 @@ test("the layout: black in light and dark mode, 600 px with an Outlook wrapper, 
   assert.ok(html.includes("text-transform:uppercase\">Payment</div>"), "the gold label");
   assert.match(html, /<h1 style="[^"]*font-family:Georgia,'Times New Roman',serif;font-weight:normal[^"]*">Your payment page is ready\.<\/h1>/);
   assert.ok(html.includes(">The FUTXPERFORM Team</div>"));
-  assert.ok(html.includes('Questions about the portal? <a href="mailto:onboarding@futxperform.com"') && html.includes("FUTXPERFORM LTD, Limassol, Cyprus"));
+  assert.ok(html.includes('Questions about the portal? <a href="mailto:onboarding@futxperform.com"') && html.includes("FUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U<br>20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus"));
   assert.ok(html.includes('href="https://futxperform.com/pages/privacy-policy"') && html.includes(">Privacy Policy</a>"));
   assert.ok(html.includes(escaped) && !html.includes(hostile), "the preheader is escaped");
   assert.doesNotMatch(html, /<style|<script|<link /i, "inline styles only, no web font");
@@ -34,7 +34,7 @@ test("the layout: black in light and dark mode, 600 px with an Outlook wrapper, 
 test("the staff layout: the same card, no sign-off and no support line; the label is optional", () => {
   const html = emailLayout({ ...doc, staff: true, label: undefined }), text = emailText({ ...doc, staff: true });
   assert.ok(!html.includes("The FUTXPERFORM Team") && !html.includes("onboarding@futxperform.com") && !html.includes("text-transform:uppercase\">"));
-  assert.ok(html.includes("FUTXPERFORM LTD, Limassol, Cyprus") && html.includes(">Privacy Policy</a>") && html.includes("background-color:#000000"));
+  assert.ok(html.includes("FUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U<br>20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus") && html.includes(">Privacy Policy</a>") && html.includes("background-color:#000000"));
   assert.ok(!text.includes("The FUTXPERFORM Team") && !text.includes("onboarding@futxperform.com"));
 });
 
@@ -42,7 +42,7 @@ test("the text part comes from the same blocks: headline, each block, sign-off, 
   const parts = renderEmail({ ...doc, blocks: [emailParagraph("Pay now."), emailButton("https://p.example/pay", "Open your payment page"), emailNote("Expires in 24 hours."), emailRows([["Amount", "€2,500.00"], ["Pay before", "30/11/2026", true]]), emailSteps(["One", "Two"]), emailLink("https://p.example/guide", "Open the Welcome Guide")] });
   assert.equal(parts.text, [
     "Your payment page is ready.", "Pay now.", "Open your payment page: https://p.example/pay", "Expires in 24 hours.", "Amount: €2,500.00\nPay before: 30/11/2026", "01. One\n02. Two",
-    "Open the Welcome Guide: https://p.example/guide", "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
+    "Open the Welcome Guide: https://p.example/guide", "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com\nFUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U\n20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus · Privacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
 });
 
@@ -69,11 +69,11 @@ test("staff invite and reset (designs 33 and 34): the design subjects and wordin
   assert.equal(reset.subject, STAFF_RESET_SUBJECT); assert.equal(reset.subject, "Reset your FUTXPERFORM password");
   assert.equal(invite.text, [
     "You've been invited to the portal.", "Activate your account to sign in to the FUTXPERFORM portal.", `Activate your account: ${inviteLink}`,
-    "This link works once and expires in 7 days. If you did not expect this message, you can ignore it.", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
+    "This link works once and expires in 7 days. If you did not expect this message, you can ignore it.", "FUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U\n20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus · Privacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
   assert.equal(reset.text, [
     "Reset your password.", "Someone asked to reset the password for your FUTXPERFORM account.", `Reset your password here: ${resetLink}`,
-    "This link works once and expires in 1 hour. If you did not ask for this, ignore this email. Nothing changes until the link is used.", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
+    "This link works once and expires in 1 hour. If you did not ask for this, ignore this email. Nothing changes until the link is used.", "FUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U\n20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus · Privacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
   for (const [mail, link, label, eyebrow] of [[invite, inviteLink, "Activate your account", "Team access"], [reset, resetLink, "Reset your password", "Password reset"]] as const) {
     assert.ok(mail.html.includes(`href="${link}"`) && mail.html.includes(`>${label}</a>`) && mail.html.includes(`>${eyebrow}</div>`) && !mail.html.includes("The FUTXPERFORM Team"));
@@ -86,4 +86,23 @@ test("bodyLine puts a person-supplied value on one line and keeps its angle brac
   assert.equal(bodyLine("  <b>Ana</b>\r\nBcc: x@y.test  "), "<b>Ana</b> Bcc: x@y.test");
   assert.equal(bodyLine("Ana\u2028Bcc:\u2029x"), "Ana Bcc: x");
   assert.equal(emailParagraph(`Hi ${bodyLine("<b>Ana</b>")},`).html.includes("Hi &lt;b&gt;Ana&lt;/b&gt;,"), true);
+});
+
+// Issue #600 (R3 3.2): one editable value for the legal lines of every footer.
+test("the footer's legal lines are one value: the setting's default in the layout, the saved value after the mailer swaps it", async () => {
+  const { FOOTER_LEGAL_LINE_DEFAULT } = await import("../src/lib/r3-settings");
+  const { withLegalLine } = layout;
+  const { withFooterSetting } = await import("../src/server/approval-notice-runtime");
+  const moved = "FUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U\n1 New Street, 3000 Limassol, Cyprus";
+  const made = renderEmail(doc), customised = renderEmail({ ...doc, legalLine: moved });
+  assert.ok(made.text.endsWith(`Questions about the portal? onboarding@futxperform.com\n${FOOTER_LEGAL_LINE_DEFAULT} · Privacy Policy: https://futxperform.com/pages/privacy-policy`));
+  assert.deepEqual(withLegalLine(made, moved), customised, "the mailer's swap gives the same email as rendering with the value");
+  assert.deepEqual(withLegalLine(made, FOOTER_LEGAL_LINE_DEFAULT), made);
+  assert.ok(!customised.html.includes("Dimou") && customised.html.includes("1 New Street, 3000 Limassol, Cyprus &nbsp;&middot;") && customised.text.includes("1 New Street, 3000 Limassol, Cyprus · Privacy Policy"));
+  const staff = renderEmail({ ...doc, staff: true });
+  assert.ok(staff.text.endsWith(`${FOOTER_LEGAL_LINE_DEFAULT} · Privacy Policy: https://futxperform.com/pages/privacy-policy`) && !staff.text.includes("Questions about the portal?"), "staff: the legal lines, no support line");
+  const sent: string[] = [];
+  const mailer = withFooterSetting(async mail => { sent.push(mail.text); }, async () => moved);
+  await mailer({ to: "a@example.test", subject: "s", ...made });
+  assert.equal(sent[0], customised.text);
 });

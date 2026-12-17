@@ -1,4 +1,4 @@
-import { parseR3Value, r3Definition, readR3Settings, reminderBeforeReply, storedR3Value } from "@/lib/r3-settings";
+import { intervalAfterMissed, parseR3Value, r3Definition, readR3Settings, reminderBeforeReply, storedR3Value } from "@/lib/r3-settings";
 import type { R3Settings } from "@/lib/r3-settings";
 import { APPROVER_ONLY, reviewerGate, settingStatement } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
@@ -30,6 +30,7 @@ export async function r3SettingsRoute(request: Request, deps: FlowDeps, user: Pa
     if (changes.some(change => change.approverOnly) && !(await canWithSettings(deps.database, user!, "funds.approve"))) return json({ error: APPROVER_ONLY }, 403);
     const merged = { ...await readR3Settings(deps.database), ...Object.fromEntries(changes.map(change => [change.key, change.value])) } as R3Settings;
     if (!reminderBeforeReply(merged)) return json({ error: "The reminder must come before the end of the reply window.", fields: { opportunity_reminder_hours: "Enter fewer hours than the reply window." } }, 400);
+    if (!intervalAfterMissed(merged)) return json({ error: "The check-in interval must be longer than the days before a check-in counts as missed.", fields: { checkin_interval_days: "Enter more days than the missed-after days." } }, 400);
     const at = new Date((deps.now ?? Date.now)()).toISOString();
     const statements = changes.flatMap(change => [change.key, ...(change.legacyKey ? [change.legacyKey] : [])].map(key => settingStatement(deps.database, key, storedR3Value(change.value), at, user!.id)));
     if (statements.length) await deps.database.batch(statements);

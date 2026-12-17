@@ -31,7 +31,7 @@ export type TaskAnswer = { tasks?: PaymentTaskView[]; review?: PlanReview | null
 
 /**
  * Issue #344: the payment tasks, on the Payment tasks page (every open task) and on a player's review (that plan's tasks). One card per task: the player, the reference, the amount
- * and currency, what to do and the buttons. Request balance and the EUR amount of a convert task for funds reviewers; Override, Refund and Keep as credit (each with a reason)
+ * and currency, what to do and the buttons. The EUR amount of a convert task for funds reviewers; Override, Refund and Keep as credit (each with a reason)
  * for the funds approver only (`approver`; the server refuses anyone else). Each result shows under the buttons that caused it. A done task shows what was done, by whom and when.
  */
 export function PaymentTaskList({ tasks, approver, onAnswer, showPlayer = true, empty = "No open payment tasks.", airwallex = null }: {
@@ -90,13 +90,12 @@ function TaskCard({ task, approver, onAnswer, showPlayer, airwallex }: { task: P
         {!open && <PropertyRow label="Done">{task.doneAt ? longDateTime(task.doneAt) : ""}{task.doneBy ? ` by ${task.doneBy}` : ""}{task.reason ? `. Reason: ${task.reason}` : ""}</PropertyRow>}
       </PropertyList>
       {open && <p>{task.todo}</p>}
-      {open && task.kind === "short_payment" && (
+      {open && task.kind === "short_payment" && approver && (
         <div className="fxp-stack">
-          {approver && <FormField label="Reason (needed to override)" help="Kept on the evidence log. The player does not see it."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>}
+          <FormField label="Reason (needed to override)" help="Kept on the evidence log. The player does not see it."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
           <ActionStack notice={shown}>
             <ButtonGroup label="Short payment actions">
-              <ButtonGroupItem icon="mail" disabled={busy} onClick={() => void act({ action: "request_balance" }, "Send the small balance email (email 28) with the same reference and bank details?")}>Request balance</ButtonGroupItem>
-              {approver && <ButtonGroupItem icon="check-circle" disabled={busy || !reason.trim()} onClick={() => void act({ action: "override", reason }, "Accept this short payment as paid in full?")}>Override</ButtonGroupItem>}
+              <ButtonGroupItem icon="check-circle" disabled={busy || !reason.trim()} onClick={() => void act({ action: "override", reason }, "Accept this short payment as paid in full?")}>Override</ButtonGroupItem>
             </ButtonGroup>
           </ActionStack>
         </div>
