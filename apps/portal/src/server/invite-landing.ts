@@ -1,5 +1,6 @@
 import { DEFAULT_BUSINESS_ZONE, heldEndMs, linkExpiryMs, liveHeldDate } from "@/lib/link-expiry";
 import type { HeldDate, LinkPlan } from "@/lib/link-expiry";
+import { zoneCity } from "@/lib/letter-fields";
 import { playerDate } from "@/lib/dates";
 import type { LinkLife } from "@/lib/player-invite-mail";
 import { readR3Settings } from "@/lib/r3-settings";
@@ -26,7 +27,7 @@ export async function heldDateOfAccount(database: D1Database, accountId: string,
 /** When a link sent now to this account stops working, and how its email says so. */
 export async function inviteLife(database: D1Database, accountId: string, sentAtMs: number): Promise<{ expiresMs: number; life: LinkLife }> {
   const [settings, held] = await Promise.all([readR3Settings(database), heldDateOfAccount(database, accountId, sentAtMs)]);
-  return { expiresMs: linkExpiryMs({ sentAtMs, held, settings }), life: held ? { heldUntil: playerDate(held.date) } : { days: settings.link_no_held_date_days } };
+  return { expiresMs: linkExpiryMs({ sentAtMs, held, settings }), life: held ? { heldUntil: playerDate(held.date), city: zoneCity(held.zone) } : { days: settings.link_no_held_date_days } };
 }
 
 /** Moves every unrevoked link of the account (open or used) to `untilMs` when that is later than its current expiry. */

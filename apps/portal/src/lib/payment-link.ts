@@ -5,6 +5,7 @@ import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLogoUrl, emailNote, 
 import type { EmailRow } from "./email-layout";
 import type { Mail } from "./approval-notice";
 import { R3_DEFAULTS } from "./r3-settings";
+import { copyTimeWords } from "./letter-fields";
 import { paymentPlanLabel, whatsappNumber, withDefaults } from "./onboarding";
 import type { OnboardingAnswers } from "./onboarding";
 
@@ -128,7 +129,7 @@ export type PaymentLinkLife = { heldUntil: string; city: string } | { days: numb
  */
 export function paymentLinkMail(input: { to: string; firstName: string; link: string; playerName?: string; amount?: string; reference?: string; life?: PaymentLinkLife }): Mail {
   const first = bodyLine(input.firstName).split(" ")[0] ?? "", life = input.life ?? { days: R3_DEFAULTS.link_no_held_date_days };
-  const works = "heldUntil" in life ? `until ${life.heldUntil}, 23:59 ${first ? `${first}'s` : "the player's"} time (${bodyLine(life.city)})` : `for ${life.days} days`;
+  const works = "heldUntil" in life ? `until ${life.heldUntil}, 23:59 ${copyTimeWords(first, bodyLine(life.city))}` : `for ${life.days} days`;
   const expiry = `This link works ${works} and stops working once the receipt is uploaded. If it has expired, email ${EMAIL_SUPPORT_ADDRESS} for a new one. We never ask for passwords or card details by email.`;
   const rows: EmailRow[] = [...(input.playerName ? [["Player", bodyLine(input.playerName)] as EmailRow] : []), ...(input.amount ? [["Amount", input.amount] as EmailRow] : []),
     ...(input.reference ? [["Reference", input.reference] as EmailRow] : []), ...("heldUntil" in life ? [["Pay before", life.heldUntil, true] as EmailRow] : [])];

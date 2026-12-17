@@ -1,10 +1,11 @@
 import { PRIVACY_TITLE, PRIVACY_URL } from "./privacy";
+import { FOOTER_LEGAL_LINE_DEFAULT } from "./r3-settings";
 
 /**
  * Issue #337 (PRD "Email redesign (Black Card)", PR A): the ONE look of every portal email, player, parent, payer, partner and staff. It replaces the light staff layout of plan 0069
  * and the dark player layout of issue #177. A black page in light and dark mode (`color-scheme: dark`, so clients do not invert it), a 600 px column with an Outlook `mso` wrapper,
  * the round mark and the brand name, a short gold rule, a small gold label, a Georgia headline, Arial body text, one gold outline button (a VML rectangle in Outlook), an optional
- * summary table, the sign-off "The FUTXPERFORM Team" and the footer: the support address, the company line and the Privacy Policy. Staff emails (`staff: true`) have no sign-off
+ * summary table, the sign-off "The FUTXPERFORM Team" and the footer: the support address, the two legal lines (one setting, issue #600) and the Privacy Policy. Staff emails (`staff: true`) have no sign-off
  * and no support line. Inline styles only: no `<style>` block, no web font.
  *
  * Every block carries its HTML and its plain-text line, so `renderEmail` writes both parts from the same blocks: the text part has every link, amount, reference and date of the HTML
@@ -16,8 +17,6 @@ export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character
 
 /** The brand name as the emails write it: header, `<title>` and the logo's alt text. */
 export const EMAIL_BRAND = "FUTXPERFORM";
-/** The company line of the footer. */
-export const EMAIL_COMPANY_LINE = "FUTXPERFORM LTD, Limassol, Cyprus";
 /** The sign-off of every email except the staff ones. */
 export const EMAIL_SIGN_OFF = "The FUTXPERFORM Team";
 /** Issue #337, decision 2: support in the emails is this address only (no WhatsApp link). */
@@ -100,18 +99,29 @@ export const emailSteps = (items: readonly string[]) => block(
 );
 
 /** What an email says: the preheader, the small gold label (left out on the emails the design does not show), the headline and the blocks. `staff`: no sign-off, no support line. */
-export type EmailDoc = { preheader: string; logoUrl: string; label?: string; headline: string; blocks: readonly EmailBlock[]; staff?: boolean };
+export type EmailDoc = { preheader: string; logoUrl: string; label?: string; headline: string; blocks: readonly EmailBlock[]; staff?: boolean; legalLine?: string };
+
+/**
+ * Issue #600 (R3 3.2): the legal lines of every footer come from one value, the `email_footer_legal_line` setting (`FOOTER_LEGAL_LINE_DEFAULT` until it is changed). The layout is pure:
+ * it prints `doc.legalLine`, else the default, so previews and tests show the spec footer. The mailer reads the setting when it sends and calls `withLegalLine`.
+ */
+const legalHtml = (line: string) => line.split("\n").map(escapeHtml).join("<br>");
+const footerHtml = (staff: boolean | undefined, legal: string) => [
+  ...(staff ? [] : [`Questions about the portal? <a href="mailto:${EMAIL_SUPPORT_ADDRESS}" style="color:${color.brand};text-decoration:underline">${EMAIL_SUPPORT_ADDRESS}</a><br>`]),
+  legalHtml(legal), ` &nbsp;&middot;&nbsp; <a href="${PRIVACY_URL}" target="_blank" style="color:${color.footer};text-decoration:underline">${PRIVACY_TITLE}</a>`,
+].join("");
+const footerText = (legal: string) => `${legal} · ${PRIVACY_TITLE}: ${PRIVACY_URL}`;
+const swapLast = (whole: string, from: string, to: string) => { const at = whole.lastIndexOf(from); return at < 0 ? whole : whole.slice(0, at) + to + whole.slice(at + from.length); };
+/** An email as `renderEmail` made it, with the footer's legal lines replaced by the configured ones. The same text gives the same email back. */
+export const withLegalLine = <T extends { html: string; text: string }>(mail: T, legalLine: string): T => legalLine === FOOTER_LEGAL_LINE_DEFAULT ? mail
+  : { ...mail, html: swapLast(mail.html, legalHtml(FOOTER_LEGAL_LINE_DEFAULT), legalHtml(legalLine)), text: swapLast(mail.text, footerText(FOOTER_LEGAL_LINE_DEFAULT), footerText(legalLine)) };
 
 const rule = (width: number, colour: string, margin: string) =>
   `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:${margin}"><tr><td width="${width}" height="1" bgcolor="${colour}" style="width:${width}px;height:1px;font-size:0;line-height:0;background-color:${colour}">&nbsp;</td></tr></table>`;
 
 /** The full HTML document of an email. */
 export function emailLayout(doc: EmailDoc): string {
-  const footer = [
-    ...(doc.staff ? [] : [`Questions about the portal? <a href="mailto:${EMAIL_SUPPORT_ADDRESS}" style="color:${color.brand};text-decoration:underline">${EMAIL_SUPPORT_ADDRESS}</a><br>`]),
-    escapeHtml(EMAIL_COMPANY_LINE),
-    ` &nbsp;&middot;&nbsp; <a href="${PRIVACY_URL}" target="_blank" style="color:${color.footer};text-decoration:underline">${PRIVACY_TITLE}</a>`,
-  ].join("");
+  const footer = footerHtml(doc.staff, doc.legalLine ?? FOOTER_LEGAL_LINE_DEFAULT);
   return `<!doctype html><html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta charset="utf-8">`
     + `<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="x-apple-disable-message-reformatting">`
     + `<meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>${EMAIL_BRAND}</title></head>`
@@ -136,11 +146,11 @@ export function emailLayout(doc: EmailDoc): string {
     + `</td></tr></table></body></html>`;
 }
 
-/** The plain-text part, from the same blocks: the headline, each block's line, the sign-off and the footer (support address, company line, Privacy Policy link). */
+/** The plain-text part, from the same blocks: the headline, each block's line, the sign-off and the footer (support address, the legal lines and the Privacy Policy link, three lines). */
 export function emailText(doc: EmailDoc): string {
   return [
-    doc.headline, ...doc.blocks.map(item => item.text), ...(doc.staff ? [] : [EMAIL_SIGN_OFF, EMAIL_SUPPORT_LINE]),
-    `${EMAIL_COMPANY_LINE}\n${PRIVACY_TITLE}: ${PRIVACY_URL}`,
+    doc.headline, ...doc.blocks.map(item => item.text), ...(doc.staff ? [] : [EMAIL_SIGN_OFF]),
+    `${doc.staff ? "" : `${EMAIL_SUPPORT_LINE}\n`}${footerText(doc.legalLine ?? FOOTER_LEGAL_LINE_DEFAULT)}`,
   ].join("\n\n");
 }
 

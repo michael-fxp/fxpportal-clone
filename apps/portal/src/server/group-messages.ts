@@ -240,15 +240,15 @@ export function ageOn(dateOfBirth: string | null | undefined, now: number): numb
  * The email names the group's existence only: no message text, no other member's name.
  */
 export const GUARDIAN_MAIL_COPY = {
-  subject: "Your child has joined a group chat in the FXP portal",
-  lead: (player: string) => `${player} has been added to a group chat with other FXP players and the FXP team in the player portal.`,
-  rules: "The FXP team is in every group. Players cannot share phone numbers, emails or social media handles there, and the team can remove any message.",
-  contact: "If you have a question, reply to this email or contact the FXP team.",
+  subject: "Your child has joined a group chat in the FUTXPERFORM portal",
+  lead: (player: string) => `${player} has been added to a group chat with other FUTXPERFORM players and our team in the player portal.`,
+  rules: "Our team is in every group. Players cannot share phone numbers, emails or social media handles there, and the team can remove any message.",
+  contact: "If you have a question, reply to this email or contact our team.",
 } as const;
 export function guardianGroupMail(input: { to: string; guardianName: string; playerFirstName: string; baseUrl: string }): Mail {
   const link = new URL("/login", input.baseUrl).href, guardian = input.guardianName.replace(/[\r\n\u2028\u2029]+/g, " ").trim().split(/\s+/)[0] ?? "";
   const player = input.playerFirstName.replace(/[\r\n\u2028\u2029]+/g, " ").trim() || "Your child";
-  return { to: input.to, subject: GUARDIAN_MAIL_COPY.subject, ...renderEmail({ preheader: GUARDIAN_MAIL_COPY.subject, logoUrl: emailLogoUrl(link), headline: guardian ? `Hi ${guardian}` : GUARDIAN_MAIL_COPY.subject,
+  return { to: input.to, subject: GUARDIAN_MAIL_COPY.subject, ...renderEmail({ preheader: GUARDIAN_MAIL_COPY.subject, logoUrl: emailLogoUrl(link), label: "Group chat", headline: guardian ? `Hi ${guardian}.` : `${GUARDIAN_MAIL_COPY.subject}.`,
     blocks: [emailParagraph(GUARDIAN_MAIL_COPY.lead(player)), emailParagraph(GUARDIAN_MAIL_COPY.rules), emailParagraph(GUARDIAN_MAIL_COPY.contact), emailButton(link, "Open the portal")] }) };
 }
 

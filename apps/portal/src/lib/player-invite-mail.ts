@@ -1,5 +1,6 @@
 import type { Mail } from "./approval-notice";
 import { R3_DEFAULTS } from "./r3-settings";
+import { PLAYER_TIME_WORDS, copyTimeWords } from "./letter-fields";
 import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, renderEmail } from "./email-layout";
 
 /**
@@ -13,15 +14,16 @@ export const PLAYER_INVITE_SUBJECT = "Your FUTXPERFORM login is ready";
  * Issue #595 (R3 4.4): how long the link in an email works, as the email says it: until the held date (DD/MM/YYYY, 23:59 the player's time), or a number of days when no date is held.
  * `server/invite-landing.ts inviteLife` makes it from the same rule that sets the link's expiry (`lib/link-expiry.ts`).
  */
-export type LinkLife = { heldUntil: string } | { days: number };
+export type LinkLife = { heldUntil: string; city: string } | { days: number };
 export const DEFAULT_LINK_LIFE: LinkLife = { days: R3_DEFAULTS.link_no_held_date_days };
 /** The one recovery line for a player or a parent. */
 export const PLAYER_RECOVERY_LINE = "If the link has expired, choose Send me a new link on the sign in page.";
 /** The one recovery line for a payer (and anyone with no sign in page: a partner). */
 export const PAYER_RECOVERY_LINE = `If the link has expired, email ${EMAIL_SUPPORT_ADDRESS} for a new one.`;
-const lifeText = (life: LinkLife) => "heldUntil" in life ? `until ${life.heldUntil}, 23:59 your time` : `for ${life.days} days`;
+/** Issue #600 (R3 3.3): "23:59 your time" for the player; for a parent (`playerFirstName` given) "23:59 {player first name}'s time ({city})". */
+const lifeText = (life: LinkLife, playerFirstName?: string) => "heldUntil" in life ? `until ${life.heldUntil}, 23:59 ${playerFirstName === undefined ? PLAYER_TIME_WORDS : copyTimeWords(playerFirstName, life.city)}` : `for ${life.days} days`;
 /** The link line of the set-password emails (designs 01 to 04, 06 and 08, and the parent's): how long it works, what it does, and how to get a new one. */
-export const setPasswordLinkLine = (life: LinkLife = DEFAULT_LINK_LIFE) => `This link works ${lifeText(life)}. Once your password is set, it takes you to sign in. ${PLAYER_RECOVERY_LINE}`;
+export const setPasswordLinkLine = (life: LinkLife = DEFAULT_LINK_LIFE, playerFirstName?: string) => `This link works ${lifeText(life, playerFirstName)}. Once your password is set, it takes you to sign in. ${PLAYER_RECOVERY_LINE}`;
 export const NEVER_PASSWORDS = "We never send passwords by email.";
 /** The set-password email of a parent login (plan 0109, Gap 5). */
 export const PARENT_INVITE_SUBJECT = "Welcome to FUTXPERFORM: set your parent login password";
@@ -70,7 +72,7 @@ export function playerInviteMail(input: { to: string; firstName: string; link: s
 }
 
 /** Issue #589 (R3 6.1), issue #595 (R3 4.4): the small print of the parent's set-password email. */
-export const parentInviteNote = (life: LinkLife = DEFAULT_LINK_LIFE) => `${setPasswordLinkLine(life)} ${NEVER_PASSWORDS} If you weren't expecting this email, you can ignore it.`;
+export const parentInviteNote = (life: LinkLife = DEFAULT_LINK_LIFE, playerFirstName = "") => `${setPasswordLinkLine(life, playerFirstName)} ${NEVER_PASSWORDS} If you weren't expecting this email, you can ignore it.`;
 /**
  * Issue #589 (R3 6.1, x-parent-set-password): the parent's own set-password email. It names the parent and the player by first name, carries no contact address and no "Hi" line,
  * and says the player's Welcome Pack is attached only when the caller attaches it (`packAttached`).
@@ -82,6 +84,6 @@ export function parentInviteMail(input: { to: string; parentName: string; player
   return { to: input.to, subject: PARENT_INVITE_SUBJECT, ...renderEmail({
     preheader: "Set your password to open your parent login.", logoUrl: emailLogoUrl(input.link), label: "Parent login",
     headline: parent ? `${parent}, your parent login is ready.` : "Your parent login is ready.",
-    blocks: [emailParagraph(body), emailButton(input.link, SET_PASSWORD_BUTTON), emailNote(parentInviteNote(input.life))],
+    blocks: [emailParagraph(body), emailButton(input.link, SET_PASSWORD_BUTTON), emailNote(parentInviteNote(input.life, player))],
   }) };
 }

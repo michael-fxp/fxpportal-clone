@@ -143,10 +143,22 @@ export function zoneCity(zone: string): string {
   const city = (zone.split("/").pop() ?? zone).replace(/_/g, " ").trim();
   return city || zone;
 }
-/** "Tuesday, November 17, 2026, 18:00" in the zone, then "your time" for the player, the zone name for a copy, or (issue #362) "New York time" for a player screen (`zone`). */
-export function deadlineText(ms: number, zone: string, audience: "player" | "copy" | "zone", dateText: (iso: string) => string = weekdayDate): string {
+/**
+ * Issue #600 (R3 3.3): the words after a time in an email, never a raw zone. The player reads "your time"; a parent or payer reads "{player first name}'s time ({city})", because they may
+ * live in another country. Every email builds its time words here (`deadlineText`, the payment link line and the parent's link line).
+ */
+export const PLAYER_TIME_WORDS = "your time";
+export function copyTimeWords(firstName: string, city: string): string {
+  const first = firstName.trim().split(/\s+/)[0];
+  return `${first ? `${first}'s` : "the player's"} time (${city})`;
+}
+/**
+ * "Tuesday, November 17, 2026, 18:00" in the zone, then "your time" for the player, "{first name}'s time ({city})" for a copy in an email or letter (`firstName` is the player's),
+ * (issue #362) "New York time" for a player screen (`zone`), or the zone name for the staff review (`staff`: not an email, so the IANA name stays).
+ */
+export function deadlineText(ms: number, zone: string, audience: "player" | "copy" | "zone" | "staff", dateText: (iso: string) => string = weekdayDate, firstName = ""): string {
   const [date, time] = localOf(ms, zone).split("T");
-  return `${dateText(date)}, ${time} ${audience === "player" ? "your time" : audience === "zone" ? zoneLabel(zone) : zone}`;
+  return `${dateText(date)}, ${time} ${audience === "player" ? PLAYER_TIME_WORDS : audience === "zone" ? zoneLabel(zone) : audience === "staff" ? zone : copyTimeWords(firstName, zoneCity(zone))}`;
 }
 
 /**
@@ -181,7 +193,7 @@ export function reopenDeadline(nowMs: number, zone: string): { date: string; ms:
 export const deadlinePassed = (plan: { offer_expires_on: string; offer_deadline_at?: string | null }, businessZone: string, nowMs: number) => nowMs >= effectiveDeadlineMs(plan, businessZone);
 /** How a deadline reads on the portal and in reminders: the exact time and zone for a timed offer; null for a date-only plan (the caller keeps the end-of-day wording). */
 export const timedDeadlineText = (plan: { offer_deadline_at?: string | null; offer_zone?: string | null }, dateText?: (iso: string) => string) =>
-  plan.offer_deadline_at && plan.offer_zone ? deadlineText(Date.parse(plan.offer_deadline_at), plan.offer_zone, "copy", dateText) : null;
+  plan.offer_deadline_at && plan.offer_zone ? deadlineText(Date.parse(plan.offer_deadline_at), plan.offer_zone, "staff", dateText) : null;
 /** Issue #362: as `timedDeadlineText`, for the player's screens (Spot held, the payment screen and the wizard): the zone reads "New York time". */
 export const playerDeadlineText = (plan: { offer_deadline_at?: string | null; offer_zone?: string | null }, dateText?: (iso: string) => string) =>
   plan.offer_deadline_at && plan.offer_zone ? deadlineText(Date.parse(plan.offer_deadline_at), plan.offer_zone, "zone", dateText) : null;
@@ -465,9 +477,10 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
   const deadlineMs = effectiveDeadlineMs(plan, input.businessZone), timed = !!(plan.offer_deadline_at && plan.offer_zone);
   const zone = timed ? plan.offer_zone! : input.businessZone;
   const heldUntil = timed ? deadlineText(deadlineMs, zone, "player") : `${DATE_ONLY_PREFIX}${weekdayDate(plan.offer_expires_on)} (${zone})`;
-  const copyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy") : heldUntil;
+  const playerFirst = typeof input.firstName === "string" ? input.firstName : "";
+  const copyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy", weekdayDate, playerFirst) : heldUntil;
   const pdfHeldUntil = timed ? deadlineText(deadlineMs, zone, "player", playerDate) : `${DATE_ONLY_PREFIX}${playerDate(plan.offer_expires_on)} (${zone})`;
-  const pdfCopyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy", playerDate) : pdfHeldUntil;
+  const pdfCopyHeldUntil = timed ? deadlineText(deadlineMs, zone, "copy", playerDate, playerFirst) : pdfHeldUntil;
   const base = { issuedOn: input.issuedOn, deadlineAt: new Date(deadlineMs).toISOString(), zone, heldUntil, copyHeldUntil, priceLine: input.priceLine, pdfCopyHeldUntil, termsVersion: TERMS_VERSION };
   const row = pathwayRowOf(plan), frozen = row ? pathwaySnapshot(row, plan.playing_level ?? "", plan.offer_expires_on) : null, path = frozen ? { pathway: frozen } : {};
   if (!personalised(plan)) return { ...base, ...path, personalised: null };
@@ -511,7 +524,7 @@ export function offerDeadlineDay(snapshot: Pick<LetterSnapshot, "deadlineAt" | "
 /** How a date-only plan's deadline starts ("the end of Monday, November 30, 2026 (Asia/Manila)"). */
 const DATE_ONLY_PREFIX = "the end of ";
 /**
- * The Worker's values for one recipient: the player reads "your time", a copy (payer, parent) the zone name. Issue #178: the bank details of the snapshot's currency come from
+ * The Worker's values for one recipient: the player reads "your time", a copy (payer, parent) "{first name}'s time ({city})" (issue #600). Issue #178: the bank details of the snapshot's currency come from
  * the settings now; "missing_bank" when there are none (the letter step fails and is retried). Null for a legacy plan (the plain letter). A snapshot frozen before #178 goes as it is.
  */
 /**

@@ -89,7 +89,7 @@ test("the emails: the code in the headline and the text part, a link to /launch;
   const active = launchActiveMail({ baseUrl: APP });
   assert.equal(active.subject, ACTIVE_SUBJECT);
   assert.ok(active.text.includes(`${APP}/login`) && active.text.includes(`${APP}/reset-password`));
-  assert.doesNotMatch(active.text, /\b\d{6}\b/);
+  assert.doesNotMatch(active.text.split("The FUTXPERFORM Team")[0]!, /\b\d{6}\b/, "no code above the footer (the company number is 6 digits)");
   const use = useLaunchMail({ baseUrl: APP });
   assert.equal(use.subject, USE_LAUNCH_SUBJECT);
   assert.ok(use.text.includes(`${APP}/launch`));

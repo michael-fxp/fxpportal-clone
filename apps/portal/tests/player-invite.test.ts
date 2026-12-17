@@ -362,7 +362,7 @@ test("the invitation email (issue #337, design 07): the design wording in the te
     `Activate your portal: ${link}`,
     `Open the Welcome Guide: ${PDF_URL}`,
     "This link works for 30 days. Once your password is set, it takes you to sign in. If the link has expired, choose Send me a new link on the sign in page. We never send passwords by email.",
-    "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
+    "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com\nFUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U\n20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus · Privacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
   for (const sentence of mail.text.split("\n\n").slice(0, 5).filter(line => !line.includes("https://"))) assert.ok(mail.html.includes(sentence), sentence);
   assert.ok(mail.html.includes('href="https://p.example/accept-invite?token=abc"') && />Activate your portal<\/a>/.test(mail.html) && mail.html.includes(">Your login</div>"));

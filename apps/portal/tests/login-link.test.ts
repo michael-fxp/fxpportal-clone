@@ -34,6 +34,8 @@ const tokenOf = (link: string) => new URL(link).searchParams.get("token")!;
 /** Issue #595 (R3 4.4): the plan's place held date at 23:59 in the player's zone, which is when the player's and the parent's links stop working. */
 const heldEnd = async (database: D1Database) => heldEndMs(heldDateOf((await database.prepare("SELECT offer_expires_on, offer_deadline_at, offer_zone FROM payment_plans WHERE submission_id = ?").bind(ID).first<{ offer_expires_on: string; offer_deadline_at: string | null; offer_zone: string | null }>())!));
 const WORKS_UNTIL = /This link works until \d\d\/\d\d\/\d{4}, 23:59 your time\./;
+/** Issue #600 (R3 3.3): a parent reads the player's first name and city, never "your time". */
+const WORKS_UNTIL_PARENT = /This link works until \d\d\/\d\d\/\d{4}, 23:59 \w+'s time \([A-Za-z ]+\)\./;
 
 /** A seeded new-flow player put back to just before activation, `invited`; optionally a guardian registration whose parent email is `guardian`. */
 async function setup(options: { guardian?: string; payer?: string; states?: ("awaiting_payment" | "funds_received")[] } = {}) {
@@ -240,7 +242,7 @@ test("Gap 5: a second child with an invited parent links it and sends a fresh li
     const answer = await quietly(() => loginAction(new Request(`${ORIGIN}/api/approvals/${ID}/login`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify({ action: "invite_parent" }) }), flow, { id: "lore", role: "admin", status: "active" }, ID));
     assert.equal(answer.status, 200, await answer.clone().text());
     const mail = sent.find(item => item.to === "twice@example.test")!;
-    assert.equal(mail.subject, PARENT_INVITE_SUBJECT); assert.match(mail.text, WORKS_UNTIL);
+    assert.equal(mail.subject, PARENT_INVITE_SUBJECT); assert.match(mail.text, WORKS_UNTIL_PARENT); assert.doesNotMatch(mail.text, /your time/);
     assert.ok(await database.prepare("SELECT 1 FROM parent_links WHERE parent_account_id = 'pt' AND player_account_id = ?").bind(PLAYER).first());
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = 'pt' AND revoked_at IS NULL AND accepted_at IS NULL").first<{ n: number }>())?.n, 1);
   } finally { await proxy.dispose(); }

@@ -61,7 +61,7 @@ export async function offerEndedMails(deps: FlowDeps, plan: PlanRow, input: { ev
 }
 
 /**
- * Email 26 when `reopenOnRequest` reopened the offer: the new deadline (23:59 the day after the reopen in the player's zone), "your time" for the player and the zone name for a
+ * Email 26 when `reopenOnRequest` reopened the offer: the new deadline (23:59 the day after the reopen in the player's zone), "your time" for the player and "{player first name}'s time ({city})" for a
  * copy. Once per new deadline and recipient; not if the plan is paid or a proof was sent before the send. Never throws.
  */
 export async function offerReopenedMails(deps: FlowDeps, plan: PlanRow, deadline: { date: string; ms: number; zone: string }): Promise<number> {
@@ -70,7 +70,7 @@ export async function offerReopenedMails(deps: FlowDeps, plan: PlanRow, deadline
     return await sendOnce(deps.database, { email: "26", event: `${plan.submission_id}:${Math.floor(deadline.ms / 1000)}`, targets: await offerTargets(deps.database, plan), at,
       guard: unpaidOfferGuard(plan.submission_id, deadline.date, deadlineAt),
       deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerReopenedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player",
-        deadline: deadlineText(deadline.ms, deadline.zone, target.audience === "player" ? "player" : "copy", playerDate), deadlineOn: deadline.date, amount: euro(dueOf(plan, 1)), reference: plan.reference, baseUrl: deps.baseUrl }), "offer_reopened") });
+        deadline: deadlineText(deadline.ms, deadline.zone, target.audience === "player" ? "player" : "copy", playerDate, nameOf(plan)), deadlineOn: deadline.date, amount: euro(dueOf(plan, 1)), reference: plan.reference, baseUrl: deps.baseUrl }), "offer_reopened") });
   } catch { console.error(JSON.stringify({ event: "offer_reopened_mail_failed" })); return 0; }
 }
 

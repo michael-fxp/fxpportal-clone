@@ -129,7 +129,7 @@ test("the signed-out screen: player tagline, no staff chips, the greeting replac
   }
   const mail = playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true });
   assert.ok(mail.text.includes(setPasswordLinkLine({ days: 30 })) && /works for 30 days/.test(mail.text));
-  assert.ok(playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true, life: { heldUntil: "30/11/2026" } }).text.includes("This link works until 30/11/2026, 23:59 your time."));
+  assert.ok(playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true, life: { heldUntil: "30/11/2026", city: "Lisbon" } }).text.includes("This link works until 30/11/2026, 23:59 your time."));
 });
 
 /* QA on PR #193: the token is checked (read-only) before the form renders; a dead link shows "Invalid or expired link" and "Send me a new link", no password form. */

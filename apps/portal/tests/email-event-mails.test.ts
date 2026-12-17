@@ -187,7 +187,7 @@ test("email 25: not with a proof sent; after the one reopen is used, the next en
 
 /* ---------- Email 26 (criterion 6) ---------- */
 
-test("email 26: the new deadline in the player's wording and the zone name for the copy; once, also with two runs at once", async () => {
+test("email 26: the new deadline in the player's wording and the player's first name and city for the copy; once, also with two runs at once", async () => {
   const w = await world(["awaiting_payment", "awaiting_payment_split"]);
   try {
     await w.jobs();
@@ -201,7 +201,7 @@ test("email 26: the new deadline in the player's wording and the zone name for t
     assert.equal(reopened.length, 4, "two plans, player and payer, one copy each");
     const player = reopened.find(mail => mail.to === seedEmail("awaiting_payment"))!, payer = reopened.find(mail => mail.to === "payer@example.test")!;
     assert.match(player.text, /Complete your payment before \d{2}\/\d{2}\/2026, 23:59 your time\./);
-    assert.match(payer.text, /Complete the payment before \d{2}\/\d{2}\/2026, 23:59 [A-Za-z_/]+\./);
+    assert.match(payer.text, /Complete the payment before \d{2}\/\d{2}\/2026, 23:59 \w+'s time \([A-Za-z ]+\)\./);
     assert.match(player.text, /Open until: \d{2}\/\d{2}\/2026/);
     assert.doesNotMatch(player.subject + player.text, /24 hours/);
   } finally { await w.proxy.dispose(); }

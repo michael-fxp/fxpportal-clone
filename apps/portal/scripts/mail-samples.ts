@@ -13,7 +13,8 @@ import { onboardReminderMail } from "../src/lib/onboard-by";
 import { withDefaults } from "../src/lib/onboarding";
 import { PARTNER_INVITE_INTRO, PARTNER_INVITE_PREHEADER, PARTNER_INVITE_SUBJECT } from "../src/lib/partner-portal";
 import { paymentLinkMail } from "../src/lib/payment-link";
-import { zoneCity } from "../src/lib/letter-fields";
+import { deadlineText, zoneCity } from "../src/lib/letter-fields";
+import { playerDate } from "../src/lib/dates";
 import {
   SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, packageUpgradedMail, payerReminderMail,
   proofRejectedMail, reviewerAlertMail, staffFlagMail, welcomePackMail, youreInMail, offerEndedMail, offerReopenedMail, smallBalanceMail, fullyPaidMail, updatedLetterMail,
@@ -24,6 +25,8 @@ import { checkinMail } from "../src/server/checkins";
 import { unreadMessageMail } from "../src/server/messages";
 import { supportNudgeMail } from "../src/server/support-messaging";
 import { alertMail, clubRespondedMail, reminderMail } from "../src/server/opportunity-responses";
+import { guardianGroupMail } from "../src/server/group-messages";
+import { launchActiveMail, launchCodeMail, useLaunchMail } from "../src/lib/launch-mail";
 
 export const BASE = "http://localhost:3000";
 const token = "0123456789abcdef".repeat(4);
@@ -46,7 +49,7 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "02-acceptance-letter-split.html", design: "02", to: "player", mail: letterMail({ ...letter, paymentOption: "split", splitFirstMinor: 160000, splitSecondMinor: 100000, splitDueDate: "2026-12-28", to: "ana@example.test", copy: false, setPasswordUrl: invite }) },
   { file: "02-acceptance-letter-custom.html", design: "02", to: "player", mail: letterMail({ ...letter, paymentOption: "custom", schedule: [{ amountMinor: 100000, dueOn: "2026-11-30" }, { amountMinor: 80000, dueOn: "2026-12-30" }, { amountMinor: 70000, dueOn: "2027-01-30" }], to: "ana@example.test", copy: false, setPasswordUrl: invite }) },
   { file: "03-acceptance-letter-active.html", design: "03", to: "player", mail: letterMail({ ...letter, to: "ana@example.test", copy: false }) },
-  { file: "04-acceptance-letter-parent.html", design: "04", to: "parent", mail: letterMail({ ...letter, to: "pat@example.test", copy: false, parent: true, setPasswordUrl: invite }) },
+  { file: "04-acceptance-letter-parent.html", design: "04", to: "parent", mail: letterMail({ ...letter, to: "pat@example.test", copy: false, parent: true, setPasswordUrl: invite, city: zoneCity("Europe/Lisbon") }) },
   { file: "05-acceptance-letter-payer.html", design: "05", to: "payer", mail: letterMail({ ...letter, to: "payer@example.test", copy: true }) },
   { file: "06-player-invite.html", design: "06", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite }) },
   { file: "07-player-invite-guide.html", design: "07", to: "player", mail: playerInviteMail({ to: "ana@example.test", firstName: "Ana", link: invite, welcomePdfUrl: pdf }) },
@@ -80,7 +83,7 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "25-offer-ended-payer.html", design: "25", to: "payer", mail: offerEndedMail({ to: "payer@example.test", playerName: "Ana Silva", copy: true, endedOn: "30/11/2026", canReopen: true, baseUrl: BASE }) },
   { file: "25-offer-ended-payer-no-reopen.html", design: "25", to: "payer", mail: offerEndedMail({ to: "payer@example.test", playerName: "Ana Silva", copy: true, endedOn: "02/12/2026", canReopen: false, baseUrl: BASE }) },
   { file: "26-offer-reopened.html", design: "26", to: "player", mail: offerReopenedMail({ to: "ana@example.test", playerName: "Ana Silva", copy: false, deadline: "02/12/2026, 23:59 your time", deadlineOn: "2026-12-02", amount: "€2,500.00", reference: "FXP-TRGYT4", baseUrl: BASE }) },
-  { file: "26-offer-reopened-parent.html", design: "26", to: "parent", mail: offerReopenedMail({ to: "pat@example.test", playerName: "Ana Silva", copy: true, deadline: "02/12/2026, 23:59 Europe/Lisbon", deadlineOn: "2026-12-02", amount: "€2,500.00", reference: "FXP-TRGYT4", baseUrl: BASE }) },
+  { file: "26-offer-reopened-parent.html", design: "26", to: "parent", mail: offerReopenedMail({ to: "pat@example.test", playerName: "Ana Silva", copy: true, deadline: deadlineText(Date.parse("2026-12-02T23:59:00Z"), "Europe/Lisbon", "copy", playerDate, "Ana"), deadlineOn: "2026-12-02", amount: "€2,500.00", reference: "FXP-TRGYT4", baseUrl: BASE }) },
   { file: "27-updated-letter.html", design: "27", to: "player", mail: updatedLetterMail({ ...updated, to: "ana@example.test", copy: false }) },
   { file: "27-updated-letter-payer.html", design: "27", to: "payer", mail: updatedLetterMail({ ...updated, to: "payer@example.test", copy: true }) },
   { file: "27-updated-letter-parent.html", design: "27", to: "parent", mail: updatedLetterMail({ ...updated, to: "pat@example.test", copy: true }) },
@@ -120,6 +123,11 @@ export const MAIL_SAMPLES: MailSample[] = [
   ...(["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const).map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: review, expiry: kind === "closer" ? { date: "2026-11-30", today: "2026-11-29" } : undefined }) })),
   // Issue #592: the six admin flags of the Flags list (R3 spec 7.3), the same staff email with its own button.
   ...ADMIN_FLAG_KINDS.map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: new URL("/flags", review).href, open: "Open the flags" }) })),
+  // Issue #600: the emails that had no sample (the /launch emails of #478, the guardian's group chat notice of #605), so the global rules cover them too.
+  { file: "x-launch-code.html", design: null, to: "player", mail: launchCodeMail({ code: "048213", baseUrl: BASE }) },
+  { file: "x-launch-active.html", design: null, to: "player", mail: launchActiveMail({ baseUrl: BASE }) },
+  { file: "x-launch-use.html", design: null, to: "player", mail: useLaunchMail({ baseUrl: BASE }) },
+  { file: "x-guardian-group-chat.html", design: null, to: "parent", mail: guardianGroupMail({ to: "pat@example.test", guardianName: "Pat Silva", playerFirstName: "Ana", baseUrl: BASE }) },
   // Hostile values: a name with line breaks and markup, escaped in the body and on one line in the subject.
   { file: "z-hostile-letter.html", design: "01", to: "player", mail: letterMail({ ...letter, playerName: "<b>Ana</b>\r\nBcc: x@y.test", firstName: "<b>Ana</b>\u2028Bcc: x@y.test", to: "ana@example.test", copy: false, setPasswordUrl: invite }) },
   { file: "z-hostile-approval.html", design: "31", to: "staff", mail: approvalMail({ ...notice, answers: withDefaults({ firstName: "<img src=x onerror=alert(1)>", lastName: `O'Neil & "Sons"\nBcc: x@y.test`, program: "Two Window", currency: "", totalPrice: "", amountPaid: "" }), closer: `<script>alert("x")</script> Casey` }) },

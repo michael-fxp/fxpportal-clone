@@ -20,7 +20,7 @@ import type { LetterInput, Recipient, VersionTotal } from "@/lib/payment-flow-ma
 import { cardDeclineSentence } from "@/lib/card-decline";
 import type { Mailer } from "./approval-notice";
 import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
-import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, personalised, playerDeadlineText, reopenDeadline, timedDeadlineText, valuesFor, zonedInstant } from "@/lib/letter-fields";
+import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, personalised, playerDeadlineText, reopenDeadline, timedDeadlineText, valuesFor, zoneCity, zonedInstant } from "@/lib/letter-fields";
 import type { LetterSources } from "@/lib/letter-fields";
 import { INTERNAL_EVENTS_SQL } from "@/lib/internal-events";
 import { assignLetterRef, hasStoredLetter, readStoredLetter, storeLetterVersion, storedLetter, versionedLetterName } from "./letter-store";
@@ -883,7 +883,7 @@ async function letterAttachment(deps: FlowDeps, submissionId: string, snapshot: 
 /** The issue date and the deadline wording of the snapshot, for the plain letter and the email rows. */
 const snapshotWords = (snapshot: LetterSnapshot, audience: "player" | "copy") => ({ issuedOn: snapshot.issuedOn, heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil });
 /** Issue #173: the email rows and body show the offer's date only (the attached letter and the portal keep the time). */
-const mailWords = (snapshot: LetterSnapshot) => ({ issuedOn: snapshot.issuedOn, heldUntil: deadlineDateText(Date.parse(snapshot.deadlineAt), snapshot.zone), deadlineOn: offerDeadlineDay(snapshot) });
+const mailWords = (snapshot: LetterSnapshot) => ({ issuedOn: snapshot.issuedOn, heldUntil: deadlineDateText(Date.parse(snapshot.deadlineAt), snapshot.zone), deadlineOn: offerDeadlineDay(snapshot), city: zoneCity(snapshot.zone) });
 
 /**
  * Issue #337, PR D (decision 10): the letter of a changed plan version. A new snapshot from the plan as it is now (the changed program and amounts; the same deadline, reference,

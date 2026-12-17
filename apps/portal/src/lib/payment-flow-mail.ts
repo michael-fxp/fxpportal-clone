@@ -103,14 +103,14 @@ export const letterSummary = (input: LetterInput): EmailRow[] => {
  * and the login together. Gap 5 (J7): `parent` is the parent's own letter email, with the parent's own link (a "Set your password" button).
  * Issue #337: designs 01 (full payment), 02 (split), 03 (account already active: "Sign in to your portal"), 04 (parent) and 05 (payer copy).
  */
-export function letterMail(input: LetterInput & { to: string; copy: boolean; baseUrl: string; setPasswordUrl?: string; parent?: boolean; firstName?: string }): Mail {
+export function letterMail(input: LetterInput & { to: string; copy: boolean; baseUrl: string; setPasswordUrl?: string; parent?: boolean; firstName?: string; city?: string }): Mail {
   const login = input.copy ? undefined : input.setPasswordUrl;
   const first = firstWord(input.firstName ?? "") || firstWord(input.playerName);
   const program = packageLabel(input.package);
   const signIn = new URL("/login", input.baseUrl).href;
   const rows = emailRows(letterSummary(input));
   // Issue #595 (R3 5.1): designs 01 to 04 say how long the link works: until the place held date (the same day as the "Place held until" row), 23:59 the player's time.
-  const note = login ? [emailNote(setPasswordLinkLine({ heldUntil: playerDate(input.deadlineOn ?? input.offerExpiresOn) }))] : [];
+  const note = login ? [emailNote(setPasswordLinkLine({ heldUntil: playerDate(input.deadlineOn ?? input.offerExpiresOn), city: input.city ?? "" }, input.parent ? firstWord(input.playerName) : undefined))] : [];
   if (input.parent) {
     const player = firstWord(input.playerName) || "Your child";
     const blocks = [
