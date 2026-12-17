@@ -148,13 +148,13 @@ const user = (role: string) => ({ id: `acc-${role}`, name: role, email: `${role}
 test("decision 11: the streamed sections run the guard first and read nothing for a session that may not see them", async () => {
   const { calls, restore } = countingFetch();
   try {
-    for (const gate of [{ kind: "redirect", to: "/login" }, { kind: "open", user: user("player"), deps: null, screen: null, home: null, invoice: true, locked: true }] as AppGate[]) {
+    for (const gate of [{ kind: "redirect", to: "/login" }, { kind: "open", user: user("player"), deps: null, screen: null, home: null, invoice: true, locked: true, messaging: false }] as AppGate[]) {
       assert.equal(await GuardianSection({ guard: guardOf(gate) }), null);
       assert.equal(await OnboardingFormSection({ from: "sub-1", guard: guardOf(gate) }), null);
     }
     // The wrong role: a staff member has no guardian card; a player cannot onboard.
-    assert.equal(await GuardianSection({ guard: guardOf({ kind: "open", user: user("staff"), deps: null, screen: null, home: null, invoice: false, locked: false }) }), null);
-    assert.equal(await OnboardingFormSection({ guard: guardOf({ kind: "open", user: user("player"), deps: null, screen: null, home: null, invoice: false, locked: false }) }), null);
+    assert.equal(await GuardianSection({ guard: guardOf({ kind: "open", user: user("staff"), deps: null, screen: null, home: null, invoice: false, locked: false, messaging: false }) }), null);
+    assert.equal(await OnboardingFormSection({ guard: guardOf({ kind: "open", user: user("player"), deps: null, screen: null, home: null, invoice: false, locked: false, messaging: false }) }), null);
     assert.deepEqual(calls, []);
   } finally { restore(); }
 });

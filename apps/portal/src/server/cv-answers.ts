@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import { z } from "zod";
 import { CV_PHOTO_ID, compactCvAnswers, cvDraftSchema, cvPhotoKey, cvSubmitErrors, readCvAnswers } from "@/lib/cv-answers";
 import { applicationNotes } from "@/lib/cv-prefill";
@@ -88,7 +89,7 @@ export async function saveOwnAnswers(config: GhlConfig, database: D1Database, fi
   const existingCv = await readCv(database, own.contactId);
   if (!existingCv && revision === 0) {
     const batch = await database.batch([
-      database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,'not_started','form_sent',NULL,? WHERE NOT EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?)").bind(own.contactId, account.id, at, own.contactId),
+      database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,'not_started','form_sent',NULL,? WHERE NOT EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?)").bind(own.contactId, actorIdOf(account), at, own.contactId),
       database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES (?,?,?,'generated','form_sent',NULL,NULL,?,?) ON CONFLICT(contact_id) DO NOTHING").bind(own.contactId, account.id, own.player.name, at, at),
       database.prepare("INSERT OR IGNORE INTO player_cv_answers(contact_id,answers,revision,portal_flow,updated_at) SELECT ?1,?2,1,1,?3 WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?1 AND status = 'form_sent') AND NOT EXISTS (SELECT 1 FROM player_cv_answers WHERE contact_id = ?1)").bind(own.contactId, json, at),
     ]);
@@ -96,7 +97,7 @@ export async function saveOwnAnswers(config: GhlConfig, database: D1Database, fi
   }
   if (existingCv?.status === "own_failed" && revision === 0) {
     const batch = await database.batch([
-      database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,'own_failed','form_sent',NULL,? WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = 'own_failed')").bind(own.contactId, account.id, at, own.contactId),
+      database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,'own_failed','form_sent',NULL,? WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = 'own_failed')").bind(own.contactId, actorIdOf(account), at, own.contactId),
       database.prepare("UPDATE player_cvs SET status = 'form_sent', source = 'generated', file_key = NULL, file_name = NULL, updated_at = ? WHERE contact_id = ? AND status = 'own_failed'").bind(at, own.contactId),
       database.prepare("INSERT OR REPLACE INTO player_cv_answers(contact_id,answers,revision,portal_flow,updated_at) SELECT ?1,?2,1,1,?3 WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?1 AND status = 'form_sent')").bind(own.contactId, json, at),
     ]);
@@ -149,7 +150,7 @@ export async function submitOwnAnswers(config: GhlConfig, database: D1Database, 
     database.prepare("UPDATE player_cv_answers SET submitted_answers = ?, submitted_revision = revision, submission_id = ?, portal_flow = 1, submitted_at = ?, updated_at = ? WHERE contact_id = ? AND revision = ? AND EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = ?)")
       .bind(JSON.stringify(compacted), submissionId, at, at, own.contactId, input.data.revision, own.contactId, from),
     database.prepare(`INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,?,'for_review',NULL,? WHERE ${claimed} AND EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = ?)`)
-      .bind(own.contactId, account.id, from, at, own.contactId, submissionId, own.contactId, from),
+      .bind(own.contactId, actorIdOf(account), from, at, own.contactId, submissionId, own.contactId, from),
     database.prepare(`UPDATE player_cvs SET status = 'for_review', source = 'generated', updated_at = ? WHERE contact_id = ? AND status = ? AND ${claimed}`).bind(at, own.contactId, from, own.contactId, submissionId),
     database.prepare(cvSubmittedNoticeSql("x.contact_id = ?2 AND x.submission_id = ?3")).bind(at, own.contactId, submissionId),
   ]);
@@ -157,7 +158,7 @@ export async function submitOwnAnswers(config: GhlConfig, database: D1Database, 
   // Issue #182: generate the FXP-branded CV PDF immediately on submit so admin can review and approve once for accuracy.
   if (files && typeof files.put === "function") {
     try {
-      await generateAndStoreFxpCv(database, files as Pick<R2Bucket, "put" | "get" | "delete">, { contactId: own.contactId, answers: compacted, actorId: account.id, trigger: "form_submit", at });
+      await generateAndStoreFxpCv(database, files as Pick<R2Bucket, "put" | "get" | "delete">, { contactId: own.contactId, answers: compacted, actorId: actorIdOf(account), trigger: "form_submit", at });
     } catch { console.error(JSON.stringify({ event: "cv_submit_generate_failed" })); }
   }
   return { status: "for_review", submissionId };

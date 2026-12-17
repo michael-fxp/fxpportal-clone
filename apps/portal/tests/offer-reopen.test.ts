@@ -13,7 +13,7 @@ import type { LockedRates } from "../src/lib/fx";
 import { reopenDeadline } from "../src/lib/letter-fields";
 import { FLAG_BODY, FLAG_TITLE, staffFlagMail } from "../src/lib/payment-flow-mail";
 import { countryZone } from "../src/lib/registration";
-import { PaymentScreenView, RELEASED_EYEBROW, RELEASED_TITLE, REOPEN_HOLD, REOPEN_PENDING_TEXT, REOPEN_TERMS, SPEAK_TO_TEAM, speakToTeamHref } from "../src/components/payment-screen";
+import { PaymentScreenView, RELEASED_EYEBROW, RELEASED_TITLE, REOPEN_HOLD, REOPEN_PENDING_TEXT, REOPEN_TERMS, SPEAK_TO_TEAM } from "../src/components/payment-screen";
 import { openPortalDb } from "./portal-db";
 import { LETTER_SETUP, validAnswers } from "./onboarding-fixtures";
 
@@ -67,7 +67,7 @@ async function world() {
   const player = { id: account.id, role: "player", status: "active" };
   const plan = () => database.prepare("SELECT * FROM payment_plans WHERE submission_id = ?").bind(id).first<Record<string, string | null>>();
   const ask = () => quiet(() => requestReopen(new Request(`${ORIGIN}/api/player/payment/reopen`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test" } }), flow, player));
-  const markup = async () => renderToStaticMarkup(createElement(PaymentScreenView, { screen: (await paymentScreen(flow, player))!, embedded: true }));
+  const markup = async (messaging = false) => renderToStaticMarkup(createElement(PaymentScreenView, { screen: (await paymentScreen(flow, player))!, embedded: true, messaging }));
   const events = async (kind: string) => (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = ?").bind(id, kind).all<{ detail_json: string }>()).results;
   const setExpiry = (offerExpiresOn: string, offerExpiresTime?: string, offerZone?: string) => quiet(() => setOfferExpiry(new Request(`${ORIGIN}/api/approvals/${id}/expiry`, { method: "POST",
     body: JSON.stringify({ offerExpiresOn, offerExpiresTime, offerZone }), headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" } }), flow, KAZ, id));
@@ -93,8 +93,10 @@ test("a request reopens the offer on the first job run 25 minutes later, not bef
     assert.match(offered, new RegExp(`Request to reopen</button>(?:</div>)*<a class="btn btn-secondary" href="mailto:onboarding@futxperform\\.com">${SPEAK_TO_TEAM}</a>`), "outlined, under Request to reopen, to the onboarding email");
     assert.equal((offered.match(/class="btn btn-primary/g) ?? []).length, 1, "Request to reopen stays the one primary");
     assert.doesNotMatch(offered, /wa\.me|whatsapp/i, "no WhatsApp");
-    assert.equal(speakToTeamHref(false), "mailto:onboarding@futxperform.com", "before funds are confirmed: the onboarding email");
-    assert.equal(speakToTeamHref(true), "/player/messages", "after: portal Messages");
+    // Issue #438: the same screen with `support_messaging` on opens the player's team thread, from the Released screen (the table of every viewer and state is in support-target.test.ts).
+    const messaging = await w.markup(true);
+    assert.match(messaging, new RegExp(`<a class="btn btn-secondary" href="/player/messages/team\\?from=released">${SPEAK_TO_TEAM}</a>`), "Speak to the team opens the thread, with the screen it came from");
+    assert.doesNotMatch(messaging, /mailto:/, "no support mailto left on the screen");
 
     const asked = await w.ask();
     assert.equal(asked.status, 200);

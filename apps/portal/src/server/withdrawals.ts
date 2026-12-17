@@ -1,3 +1,5 @@
+import { actorIdOf } from "@/lib/portal-context";
+import { videoActorId } from "@/lib/video";
 import { WITHDRAW_MESSAGES, cvDeletable, cvDeleteSchema, videoWithdrawSchema, videoWithdrawable } from "@/lib/withdrawals";
 import type { VideoActor, VideoStatus } from "@/lib/video";
 import { CvError, ownContact, readCv } from "./cv";
@@ -62,7 +64,7 @@ export async function deleteOwnCv(config: GhlConfig, database: D1Database, files
           'events', (SELECT json_group_array(json_object('actor_account_id', e.actor_account_id, 'from_status', e.from_status, 'to_status', e.to_status, 'note', e.note, 'created_at', e.created_at))
             FROM (SELECT * FROM player_cv_events WHERE contact_id = ? ORDER BY created_at, rowid) e)),
         json_array(c.file_key), ?
-      FROM player_cvs c WHERE c.contact_id = ? AND c.source = 'own' AND c.status = ? AND c.file_key = ? AND c.updated_at = ?`).bind(id, account.id, contactId, at, ...guard.values),
+      FROM player_cvs c WHERE c.contact_id = ? AND c.source = 'own' AND c.status = ? AND c.file_key = ? AND c.updated_at = ?`).bind(id, actorIdOf(account), contactId, at, ...guard.values),
     database.prepare(`INSERT OR IGNORE INTO deleted_file_keys (file_key, created_at) SELECT file_key, ? FROM player_cvs WHERE ${guard.sql}`).bind(at, ...guard.values),
     adminNotice(database, { deletionId: id, kind: "cv_deleted", title: `${nameOf(row.player_name)} deleted their uploaded CV`, body: "There is nothing to check now. The deletion is in the player's activity.", href: playerHref(contactId), at }),
     database.prepare(`DELETE FROM player_cv_events WHERE contact_id = ? AND ${cvExists}`).bind(contactId, ...guard.values),
@@ -105,7 +107,7 @@ export async function withdrawPlayerVideo(database: D1Database, files: Pick<R2Bu
               'file_key', f.file_key, 'created_at', f.created_at))
             FROM (SELECT * FROM player_video_files WHERE video_id = ? ORDER BY created_at, rowid) f)),
         (SELECT json_group_array(file_key) FROM (SELECT file_key FROM player_video_files WHERE video_id = ? AND file_key IS NOT NULL ORDER BY created_at, rowid)), ?
-      FROM player_videos v WHERE v.id = ? AND v.ghl_contact_id = ? AND v.status = ? AND v.assigned_editor_id IS NULL AND v.updated_at = ?`).bind(id, actor.id, videoId, videoId, videoId, at, ...guard.values),
+      FROM player_videos v WHERE v.id = ? AND v.ghl_contact_id = ? AND v.status = ? AND v.assigned_editor_id IS NULL AND v.updated_at = ?`).bind(id, videoActorId(actor), videoId, videoId, videoId, at, ...guard.values),
     database.prepare(`INSERT OR IGNORE INTO deleted_file_keys (file_key, created_at) SELECT file_key, ? FROM player_video_files WHERE video_id = ? AND file_key IS NOT NULL AND ${videoExists}`).bind(at, videoId, ...guard.values),
     adminNotice(database, { deletionId: id, kind: "video_withdrawn", title: `${nameOf(row.player_name)} withdrew their highlight submission`, body: "Their photos and clips were deleted. They can send a new submission.", href: playerHref(contactId), at }),
     // The files and events cascade (`ON DELETE CASCADE`); their copy is in the snapshot.

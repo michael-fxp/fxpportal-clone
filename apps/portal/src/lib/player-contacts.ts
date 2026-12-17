@@ -2,6 +2,10 @@ import { EMAIL_SUPPORT_ADDRESS } from "./email-layout";
 
 /** Issue #364 (R2 §6.1): the contacts card after funds are confirmed, word for word. The address in it is a mailto: link. */
 export const CONTACTS_AFTER_FUNDS = { before: "Questions or problems with the portal? Email ", email: EMAIL_SUPPORT_ADDRESS, after: "." } as const;
+/** Issue #438: the same line with `support_messaging` on (proposed wording, owner sign-off pending): "Message the team" links to the player's team thread. */
+export const CONTACTS_AFTER_FUNDS_MESSAGING = { before: "Questions or problems with the portal? ", link: "Message the team", after: "." } as const;
+/** Issue #438: the contacts card's team row with `support_messaging` on (before funds are confirmed). */
+export const CONTACTS_TEAM_ROW = { role: "Questions", name: "FUTXPERFORM Team", actionLabel: "Message" } as const;
 
 const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 

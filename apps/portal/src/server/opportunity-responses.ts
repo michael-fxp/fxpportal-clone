@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import { fitsOpportunity, positionsText, KIND_LABEL } from "@/lib/opportunities";
 import type { LiveOpportunity } from "@/lib/opportunities";
 import {
@@ -186,7 +187,8 @@ export type AnswerResult = { ok: true; answer: ResponseAnswer } | { ok: false; s
  * The player answers the club, once, before the deadline: their own request only (another account's request is 404), Sent to club with a response not closed. The answer and the
  * `opportunity_response_answered` event are one batch; the active admins get a notice so the team can act.
  */
-export async function answerResponse(deps: { database: D1Database; now?: () => number }, accountId: string, requestId: string, body: unknown): Promise<AnswerResult> {
+/** `actorId` (issue #605): who answered, the guardian's own account when a guardian answers for the player (`accountId`); the player by default. */
+export async function answerResponse(deps: { database: D1Database; now?: () => number }, accountId: string, requestId: string, body: unknown, actorId: string = accountId): Promise<AnswerResult> {
   const answer = (body && typeof body === "object" ? (body as { answer?: unknown }).answer : undefined);
   if (!isResponseAnswer(answer)) return { ok: false, status: 400, error: RESPONSE_MESSAGES.answer };
   const database = deps.database;
@@ -205,7 +207,7 @@ export async function answerResponse(deps: { database: D1Database; now?: () => n
   const admins = (await database.prepare("SELECT id FROM account WHERE role = 'admin' AND status = 'active'").all<{ id: string }>()).results;
   try {
     await database.batch([
-      ...(submission ? [planEvent(database, submission, at, "opportunity_response_answered", accountId, { requestId, opportunityId: row.opportunity_id, answer })] : []),
+      ...(submission ? [planEvent(database, submission, at, "opportunity_response_answered", actorId, { requestId, opportunityId: row.opportunity_id, answer })] : []),
       ...admins.map(admin => notice(database, `opportunity-answer:${requestId}:${admin.id}`, admin.id, "opportunity_answer", `${name} answered the club: ${ANSWER_LABEL[answer]}`, null, "/opportunities", at)),
     ]);
   } catch { log("opportunity_answer_log_failed"); }
@@ -261,14 +263,14 @@ export async function runOpportunityJobs(deps: ResponseDeps): Promise<Opportunit
 const answerJson = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 /** POST /api/player/opportunities/requests/<id>/response `{ answer }`: an active player, same origin, their own request only. */
-export async function playerAnswerRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; role: string; status: string } | null | undefined,
+export async function playerAnswerRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; actorId?: string; role: string; status: string } | null | undefined,
   requestId: string): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answerJson({ error: "Not allowed." }, 403); }
   if (!user || user.status !== "active") return answerJson({ error: "Sign in required." }, 401);
   if (!can(user, "player.self")) return answerJson({ error: "Not allowed." }, 403);
   const body = await request.json().catch(() => undefined);
   try {
-    const result = await answerResponse(deps, user.id, requestId, body);
+    const result = await answerResponse(deps, user.id, requestId, body, actorIdOf(user));
     return result.ok ? answerJson({ ok: true, answer: result.answer }) : answerJson({ error: result.error }, result.status);
   } catch { log("opportunity_answer_failed"); return answerJson({ error: "Your answer could not be saved. Try again." }, 500); }
 }

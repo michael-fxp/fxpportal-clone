@@ -25,21 +25,21 @@ test("exported from the package index", () => {
 
 test("the chip: a button named from the data, one segment per stop with its state, the current title and 2/6 as a figure; closed, it says so", () => {
   const html = renderToStaticMarkup(h(ProgressStepsPopover, { steps, current: 1, states }));
-  assert.match(html, /^<button type="button" class="ds-steps-chip" aria-label="Onboarding progress: Step 2 of 6, Payment" aria-haspopup="dialog" aria-expanded="false" data-state="closed">/, "Radix adds aria-controls once the popover is mounted");
+  assert.match(html, /^<button type="button" class="ds-steps-chip" aria-label="Payment · 2\/6, onboarding progress step 2 of 6" aria-haspopup="dialog" aria-expanded="false" data-state="closed">/, "Radix adds aria-controls once the popover is mounted");
   assert.match(html, /<span class="ds-steps-chip__bar" aria-hidden="true">(<span class="ds-steps-chip__segment" data-state="(complete|current|upcoming|error)"><\/span>){6}<\/span>/);
   assert.deepEqual([...html.matchAll(/data-state="(\w+)"><\/span>/g)].map(match => match[1]), states);
   assert.match(html, /<span class="ds-steps-chip__title">Payment<\/span><span class="ds-steps-chip__count"><span class="fxp-figure">2\/6<\/span><\/span><\/button>$/);
   assert.doesNotMatch(html, /ds-steps-popover/, "the popover is portalled and only mounted when open");
 });
 
-test("the accessible name says the step in words: needs attention, all complete, a custom label; the states come from current and error without `states`", () => {
-  assert.equal(progressChipSummary(steps, 1, ["complete", "error", "upcoming", "upcoming", "upcoming", "upcoming"]).ariaLabel, "Onboarding progress: Step 2 of 6, Payment, needs attention");
-  assert.deepEqual(progressChipSummary(steps, 6, steps.map(() => "complete" as const)), { title: "Complete", count: "6/6", ariaLabel: "Onboarding progress: all 6 steps complete" });
-  assert.equal(progressChipSummary(steps, 0, states, "CV progress").ariaLabel, "CV progress: Step 1 of 6, Onboarding");
+test("the accessible name starts with the visible text (WCAG 2.5.3), then says the step in words: needs attention, all complete, a custom label; the states come from current and error without `states`", () => {
+  assert.equal(progressChipSummary(steps, 1, ["complete", "error", "upcoming", "upcoming", "upcoming", "upcoming"]).ariaLabel, "Payment · 2/6, onboarding progress step 2 of 6, needs attention");
+  assert.deepEqual(progressChipSummary(steps, 6, steps.map(() => "complete" as const)), { title: "Complete", count: "6/6", ariaLabel: "Complete · 6/6, onboarding progress: all 6 steps complete" });
+  assert.equal(progressChipSummary(steps, 0, states, "CV progress").ariaLabel, "Onboarding · 1/6, CV progress step 1 of 6");
   assert.equal(progressChipSummary([], 0, []).count, "0/0");
   const derived = renderToStaticMarkup(h(ProgressStepsPopover, { steps: steps.slice(0, 3), current: 1, error: true }));
   assert.deepEqual([...derived.matchAll(/data-state="(\w+)"><\/span>/g)].map(match => match[1]), ["complete", "error", "upcoming"]);
-  assert.match(derived, /aria-label="Onboarding progress: Step 2 of 3, Payment, needs attention"/);
+  assert.match(derived, /aria-label="Payment · 2\/3, onboarding progress step 2 of 3, needs attention"/);
 });
 
 test("the popover body: Pathway and the count, then each stop's marker (check, number, dot, cross), title, state in words and description; the current stop is marked", () => {

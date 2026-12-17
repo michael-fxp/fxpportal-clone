@@ -1,9 +1,8 @@
-import { getAuth } from "@/server/auth";
+import { playerApi } from "@/server/portal-context";
 import { db } from "@/server/db";
 import { answerWindowRoute } from "@/server/player-windows";
 
-/** Issue #141: the signed-in Double Window player sends the window they prefer next (`{ submissionId, window }`). A parent session is seen (allowParent) and refused (403). */
+/** Issue #141: the signed-in Double Window player sends the window they prefer next (`{ submissionId, window }`). A guardian answers for the child they act for (issue #605). */
 export async function POST(request: Request) {
-  const current = await (await getAuth()).api.getSession({ headers: request.headers, allowParent: true });
-  return answerWindowRoute(request, { database: await db() }, current?.user);
+  return playerApi(request, async user => answerWindowRoute(request, { database: await db() }, user));
 }

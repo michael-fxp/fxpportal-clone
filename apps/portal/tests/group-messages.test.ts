@@ -368,7 +368,7 @@ test("publishing: signed for the chat Worker; a failure or a missing binding onl
     const toPlayer = dm.events.find(event => event.to === "player") as Envelope;
     assert.equal((toPlayer.event as { sender: string }).sender, "FXP team");
     assert.doesNotMatch(JSON.stringify(toPlayer), /Sam/);
-    assert.deepEqual(live.sent.find(delivery => delivery.conversation === "inbox:player-a")?.events, [{ to: "all", event: { type: "unread", count: 1 } }]);
+    assert.deepEqual(live.sent.find(delivery => delivery.conversation === "inbox:player-a")?.events, [{ to: "account:player-a", event: { type: "unread", count: 1 } }]);
   } finally { await proxy.dispose(); }
 });
 

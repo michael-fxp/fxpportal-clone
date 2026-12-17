@@ -4,6 +4,7 @@ import { can } from "@/lib/permissions";
 import { MAX_UPLOAD_BYTES } from "@/lib/receipt";
 import { appBaseUrl, approvalMailer, mailContext } from "./approval-notice-runtime";
 import { getAuth } from "./auth";
+import { playerApiGate, portalForRequest } from "./portal-context";
 import { CvError } from "./cv";
 import type { CvMailDeps } from "./cv";
 import { getRedactedCv } from "./cv-redact";
@@ -21,7 +22,10 @@ export const cvAnswer = (body: unknown, status = 200) => Response.json(body, { s
  * Issue #502: a player's write (any method but GET) also passes the read-only guard, so a Paused or Completed migrated player gets a thrown 409.
  */
 export async function cvUser(request: Request, action: "player.self" | "cv.review") {
-  const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
+  // Issue #605: a player route serves the player the request is for (the child, for a guardian: a refused guardian is thrown as the 403); a review route is staff only, as before.
+  const gated = action === "player.self" ? playerApiGate(await portalForRequest(request), new URL(request.url).pathname) : undefined;
+  if (gated instanceof Response) throw gated;
+  const user = action === "player.self" ? gated ?? undefined : (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
   if (!user || user.status !== "active") throw cvAnswer({ error: "Sign in required." }, 401);
   if (user.mustChangePassword || !can(user, action)) throw cvAnswer({ error: "Not allowed." }, 403);
   if (action === "player.self" && request.method !== "GET") {

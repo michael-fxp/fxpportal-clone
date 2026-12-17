@@ -17,9 +17,11 @@ export function progressChipSummary(steps: readonly ProgressStep[], current: num
   const index = Math.max(0, Math.min(current, total - 1)), step = steps[index];
   const count = `${done ? total : Math.min(current + 1, total)}/${total}`;
   if (!step) return { title: "", count: "0/0", ariaLabel: `${label}: no steps` };
-  if (done) return { title: "Complete", count, ariaLabel: `${label}: all ${total} steps complete` };
+  // WCAG 2.5.3: the name starts with the visible text ("Payment · 2/6"), so a voice user can say what they see.
+  const name = /^.[a-z]/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
+  if (done) return { title: "Complete", count, ariaLabel: `Complete \u00b7 ${count}, ${name}: all ${total} steps complete` };
   const attention = states[index] === "error" ? ", needs attention" : "";
-  return { title: step.title, count, ariaLabel: `${label}: Step ${index + 1} of ${total}, ${step.title}${attention}` };
+  return { title: step.title, count, ariaLabel: `${step.title} \u00b7 ${count}, ${name} step ${index + 1} of ${total}${attention}` };
 }
 
 /** The popover's open state. `pinned`: opened by a click (or Enter / Space), so it stays open when the pointer leaves; a second click closes it. */

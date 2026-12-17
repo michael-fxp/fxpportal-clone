@@ -166,7 +166,7 @@ export const userManagement: ManualSection = {
     },
     {
       role: "parent", label: roleLabels.parent,
-      summary: "A parent follows the payments and the progress of their child. The parent has an own login, never the login of the player.",
+      summary: "A parent uses the player portal for their child, as the player does. The parent has an own login, never the login of the player. The activity log names what the parent does as the parent's name and (Guardian).",
       create: [
         "You cannot make a parent account with Invite user.",
         "The portal makes a parent account when a guardian filled in the registration with the new payment flow.",
@@ -176,7 +176,8 @@ export const userManagement: ManualSection = {
         "In these cases, the registration in Approvals shows the reason. Nothing is linked.",
         "To send the parent setup later, open the registration in Approvals. Click Invite parent.",
         "To invite a parent for any player, open the registration in Approvals. Type the parent email and, if you know it, the name. Click Invite parent.",
-        "To remove a parent, open the registration in Approvals. Click Remove parent. The parent stops seeing the player at once. The parent account stays.",
+        "To remove a parent, open the registration in Approvals. Click Remove parent. The parent stops acting for the player at once. The parent account stays.",
+        "A parent with more than one child chooses the child after sign-in and can switch child in the banner at the top. Group chats, the player's password and the account deletion stay with the player.",
         "The registration log records each invite and each removal with your name. It does not record the email.",
       ],
       resendInvite: [

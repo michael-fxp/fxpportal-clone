@@ -1,8 +1,9 @@
+import { guardianActorLabel, isGuardianRole } from "@/lib/portal-context";
 import { cvReviewFile } from "@/lib/cv";
 import { filmingGuideByContact } from "./filming-guide";
 import { cvVersionSql } from "./cv";
 import { editKey, footageIdOf } from "@/lib/video-files";
-import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus } from "@/lib/video";
+import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
 import type { LabelDecision, LabelState, LabelSuggestion } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
@@ -182,6 +183,8 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
   }
   const name = (row: ActivityRow) => {
     if (row.actor_role === "player") return "Player";
+    // Issue #605: a guardian acting for the player. The team reads the name; an editor reads only the role.
+    if (isGuardianRole(row.actor_role)) return admin ? guardianActorLabel(row.actor_name) : "Guardian";
     if (admin) return row.actor_name || "System";
     return row.actor_id === actor.id ? row.actor_name || "You" : "Admin";
   };
@@ -205,7 +208,7 @@ function checked(state: StoredState | null, action: VideoAction, actor: VideoAct
 }
 
 const eventIf = (database: D1Database, id: string, from: VideoStatus, actor: VideoActor, to: VideoStatus, note: string | null, now: string, owner?: string | null, kind: "capcut" | null = null, eventId: string = crypto.randomUUID()) =>
-  database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at, event_kind) SELECT ?, id, ?, status, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}`).bind(eventId, actor.id, to, note, now, kind, id, from, ...(owner === undefined ? [] : [owner]));
+  database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at, event_kind) SELECT ?, id, ?, status, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}`).bind(eventId, videoActorId(actor), to, note, now, kind, id, from, ...(owner === undefined ? [] : [owner]));
 /** A file row: a link, or an uploaded file with its R2 key; a clip with its title, timestamps and length (issue #88). */
 type FileDetails = { title?: string; timestamps?: string; durationSeconds?: number | null; fileKey?: string | null };
 /** `guard` adds a SQL condition (issue #163: none of the submission's files was deleted). */
@@ -361,14 +364,14 @@ const ownRow = (database: D1Database, contactId: string) =>
   database.prepare(`SELECT v.id, v.status, v.revision_count, v.assigned_editor_id, v.player_name, v.clip_note, v.missing_files_note, ${LABEL_COLUMNS("v")} FROM player_videos v ${LABEL_JOIN("v")}
     WHERE v.ghl_contact_id = ? ORDER BY v.status = 'done', v.created_at DESC, v.rowid DESC LIMIT 1`).bind(contactId).first<OwnRow>();
 
-type MoveRow = { id: string; actor_id: string; from_status: VideoStatus | null; to_status: VideoStatus; note: string | null; created_at: string };
+type MoveRow = { id: string; actor_id: string; /** Issue #605: the actor's role, so a guardian's request counts as the player's. */ actor_role?: string | null; from_status: VideoStatus | null; to_status: VideoStatus; note: string | null; created_at: string };
 /**
  * The player's revision requests (issue #138), oldest first (`created_at`, then `rowid`). A request is a move from player_review to revision by the player themself.
  * Only real moves count (from differs from to), so a saved CapCut link or an assignment changes nothing. Staff moves decide the state; none of their notes or names is returned.
  * A clip belongs to a request only by its ID, `<event ID>:clip-<n>` (`decidePlayerVideo`), on the same video; never by URL or time.
  */
 export function playerRevisions(moves: readonly MoveRow[], clips: readonly { id: string; kind: string; url: string; title?: string | null }[], playerId: string, status: VideoStatus): PlayerRevision[] {
-  const requests = moves.flatMap((move, at) => (move.from_status === "player_review" && move.to_status === "revision" && move.actor_id === playerId ? [{ move, at }] : []));
+  const requests = moves.flatMap((move, at) => (move.from_status === "player_review" && move.to_status === "revision" && (move.actor_id === playerId || isGuardianRole(move.actor_role)) ? [{ move, at }] : []));
   return requests.map(({ move, at }, index) => ({
     number: index + 1, requestedAt: move.created_at, note: move.note ?? "",
     clips: clips.filter(file => file.kind === "clip" && file.id.startsWith(`${move.id}:clip-`)).map(file => ({ title: file.title ?? "", url: file.url })),
@@ -384,7 +387,7 @@ export async function readPlayerVideo(database: D1Database, contactId: string, p
   const row = await ownRow(database, contactId);
   if (!row) return null;
   const { results } = await database.prepare(`SELECT id, ${FILE_COLUMNS} FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip','final') ORDER BY created_at, rowid`).bind(row.id).all<Omit<FileRow, "video_id"> & { id: string }>();
-  const { results: moves } = await database.prepare("SELECT id, actor_id, from_status, to_status, note, created_at FROM player_video_events WHERE video_id = ? AND from_status IS NOT to_status ORDER BY created_at, rowid").bind(row.id).all<MoveRow>();
+  const { results: moves } = await database.prepare("SELECT e.id, e.actor_id, a.role AS actor_role, e.from_status, e.to_status, e.note, e.created_at FROM player_video_events e LEFT JOIN account a ON a.id = e.actor_id WHERE e.video_id = ? AND e.from_status IS NOT e.to_status ORDER BY e.created_at, e.rowid").bind(row.id).all<MoveRow>();
   const urls = (kind: FileRow["kind"]) => results.filter(file => file.kind === kind).map(file => file.url);
   return {
     status: row.status, onScreenLabel: videoLabel(row), labelSuggestion: suggestionOf(row, false), clipNote: row.clip_note, missingFilesNote: row.status === "files_missing" ? row.missing_files_note : null,
@@ -400,7 +403,7 @@ const COMPLETE = "Your highlight video is already complete.";
 const UPLOAD_GONE = "An uploaded file could not be found. Upload it again.";
 /** A row of the event log with a from status of its own: the `uploaded` stop of a submission is logged, but the row only moves once, in the UPDATE that ends the batch. */
 const stepIf = (database: D1Database, id: string, current: VideoStatus, actor: VideoActor, from: VideoStatus | null, to: VideoStatus, now: string, guard?: SqlGuard) =>
-  database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at) SELECT ?, id, ?, ?, ?, NULL, ? FROM player_videos WHERE id = ? AND status = ?${andGuard(guard)}`).bind(crypto.randomUUID(), actor.id, from, to, now, id, current, ...(guard?.values ?? []));
+  database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at) SELECT ?, id, ?, ?, ?, NULL, ? FROM player_videos WHERE id = ? AND status = ?${andGuard(guard)}`).bind(crypto.randomUUID(), videoActorId(actor), from, to, now, id, current, ...(guard?.values ?? []));
 
 /**
  * Steps 1, 2 and 2b. A submission goes straight on to Review, because `uploaded` has no button for anyone: the admin's actions start at `admin_review` (acceptance 14 and 16). Both steps are in the event log.

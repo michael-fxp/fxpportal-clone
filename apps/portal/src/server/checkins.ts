@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import {
   ANSWER_ERRORS, CHECKIN_ACTION, CHECKIN_EMAIL, CHECKIN_EMAIL_BUTTON, CHECKIN_HREF, DUE_LINE, DUE_TITLE, FINAL_TITLE, MISSED_LINE, MISSED_TITLE, checkinState, cycleDecision, finalBody, holdActive,
   isEngaged, isFlagged, missedRun, missesInRow, nextCycleOn, readAnswers, readHold,
@@ -230,7 +231,8 @@ export async function checkinOneThing(database: D1Database, accountId: string): 
 
 export type AnswerResult = { ok: true } | { ok: false; status: 400 | 409; error: string; errors?: AnswerErrors };
 /** The player answers their open (or missed) check-in. The outcome changes first, conditionally, so a double submit saves once; then the answers and the event. */
-export async function answerCheckin(deps: { database: D1Database; now?: () => number }, accountId: string, body: unknown): Promise<AnswerResult> {
+/** `actorId` (issue #605): who answered, the guardian's own account when a guardian answers for the player (`accountId`); the player by default. */
+export async function answerCheckin(deps: { database: D1Database; now?: () => number }, accountId: string, body: unknown, actorId: string = accountId): Promise<AnswerResult> {
   const read = readAnswers(body);
   if (!read.ok) return { ok: false, status: 400, error: ANSWER_ERRORS.invalid, errors: read.errors };
   const database = deps.database, open = await playerCheckin(database, accountId);
@@ -240,7 +242,7 @@ export async function answerCheckin(deps: { database: D1Database; now?: () => nu
   if (saved.meta.changes !== 1) return { ok: false, status: 409, error: ANSWER_ERRORS.answered };
   await database.batch([
     database.prepare("INSERT OR REPLACE INTO checkin_answers (checkin_id, answers_json, created_at) VALUES (?,?,?)").bind(open.id, JSON.stringify(read.answers satisfies CheckinAnswers), at),
-    event(database, { accountId, checkinId: open.id, kind: "answered", actorId: accountId, at, detail: { late: open.missed } }),
+    event(database, { accountId, checkinId: open.id, kind: "answered", actorId, at, detail: { late: open.missed } }),
     database.prepare("UPDATE notifications SET read_at = ? WHERE account_id = ? AND kind IN ('checkin_due', 'checkin_final_notice') AND read_at IS NULL").bind(at, accountId),
   ]);
   return { ok: true };
@@ -394,13 +396,13 @@ type Viewer = Parameters<typeof workflowDenied>[0] & { id: string };
 const sameOrigin = (request: Request) => { try { requireSameOrigin(request); return true; } catch { return false; } };
 
 /** POST /api/player/check-in: an active player (`player.self`), same origin; the account is the session's. `{ games, minutes, news, needs }`. */
-export async function playerCheckinRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; role: string; status: string } | null | undefined): Promise<Response> {
+export async function playerCheckinRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; actorId?: string; role: string; status: string } | null | undefined): Promise<Response> {
   if (!sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
   if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
   if (!can(user, "player.self")) return answer({ error: "Not allowed." }, 403);
   const body = await request.json().catch(() => undefined);
   try {
-    const result = await answerCheckin(deps, user.id, body);
+    const result = await answerCheckin(deps, user.id, body, actorIdOf(user));
     return result.ok ? answer({ ok: true }) : answer({ error: result.error, ...(result.errors ? { errors: result.errors } : {}) }, result.status);
   } catch { log("checkin_answer_failed"); return answer({ error: "Your check-in could not be sent. Try again." }, 500); }
 }

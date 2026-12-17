@@ -31,7 +31,8 @@ export async function recordSignIn(database: D1Database, request: Request, accou
 
 export async function signInHistory(database: D1Database, auth: ReturnType<typeof createAccountAuth>, request: Request): Promise<Response> {
   try {
-    const current = await auth.api.getSession({ headers: request.headers });
+    // Issue #605: a guardian's own sign-in history (the signed-in account's, never the child's): their `parent` session counts here.
+    const current = await auth.api.getSession({ headers: request.headers, allowParent: true });
     if (!current) return Response.json({ error: "Sign in required." }, { status: 401 });
     if (current.user.mustChangePassword || current.user.status !== "active") return Response.json({ error: "Not allowed." }, { status: 403 });
     const params = new URL(request.url).searchParams, range = params.get("range") ?? "1h", page = Number(params.get("page") ?? "1"), pageSize = Number(params.get("pageSize") ?? SIGN_IN_PAGE_SIZE);

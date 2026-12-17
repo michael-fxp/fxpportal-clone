@@ -13,6 +13,8 @@ export const ACCOUNT_ID = /^[A-Za-z0-9_.@+-]{1,128}$/;
 export const CONVERSATION = /^(dm|group|inbox):[A-Za-z0-9_.@+-]{1,128}$/;
 export type Side = "player" | "staff";
 export const isSide = (value: unknown): value is Side => value === "player" || value === "staff";
+/** Issue #604: who wrote a 1:1 message. A guardian is on the player's side of the room (`Side`), but the team sees the guardian's own name and badge. */
+export type SenderRole = "player" | "guardian" | "staff";
 export const isConversation = (value: unknown): value is string => typeof value === "string" && CONVERSATION.test(value);
 
 export const dmConversation = (playerAccountId: string) => `dm:${playerAccountId}`;
@@ -21,7 +23,8 @@ export const STAFF_INBOX = "inbox:staff";
 export const playerInbox = (playerAccountId: string) => `inbox:${playerAccountId}`;
 
 /** What a browser receives. `message`: a new message as this receiver must see it; `deleted`: a tombstone; `unread`: the receiver's new unread count; `changed`: reload the list or header. */
-export type ChatMessageEvent = { type: "message"; id: string; side: Side; sender: string; body: string; createdAt: string; mine?: boolean };
+export type ChatMessageEvent = { type: "message"; id: string; side: Side; /** Issue #604: 1:1 thread messages only (groups are player-only). */ role?: SenderRole; sender: string; body: string; createdAt: string; mine?: boolean;
+  /** Issue #438, the team's copy of a player message only: the screen it was sent from. */ context?: string };
 export type ChatEvent =
   | ChatMessageEvent
   | { type: "deleted"; id: string }

@@ -59,9 +59,12 @@ export const invoiceScreenCopy = (invoicing: boolean) => invoicing
   : { title: INVOICE_OFF_SCREEN_TITLE, intro: INVOICE_OFF_INTRO, submit: INVOICE_OFF_SUBMIT_LABEL };
 /** Issue #285: the staff Invoices card with no invoice yet, for the switch state. */
 export const STAFF_NO_INVOICE_ON = "No invoice yet. One is made for each confirmed receipt: the first payment at Funds received, a second payment when it is recorded.";
-/** Issue #285: the staff Invite parent line (issue #270) for the switch state: with invoicing off it does not promise the parent invoices. */
+/**
+ * Issue #285: the staff Invite parent line (issue #270) for the switch state: with invoicing off it does not promise the parent invoices. Issue #605: a linked parent uses the portal for
+ * their child as the player does, named as the guardian on what they do; group chats, the player's password and account deletion stay with the player.
+ */
 export const parentInviteLine = (invoicing: boolean) =>
-  `The parent gets their own login. They see payments, progress, the status${invoicing ? ", the Acceptance Letter and invoices" : " and the Acceptance Letter"}; never club feedback, messages, requests or CV answers.`;
+  `The parent gets their own login and uses the portal for their child, as the player does: payments, profile, CV, footage, opportunities, check-ins and messages, with the Acceptance Letter${invoicing ? " and invoices" : ""}. What they do is logged under their own name as Guardian. Group chats, the player password and account deletion stay with the player.`;
 export const STAFF_NO_INVOICE_OFF = "Invoicing is off. No invoice is made for a receipt; the player's invoice details are still collected.";
 /** The gate's marker: the layout shows the screen in place of any page (there is no page at this address). */
 export const INVOICE_DETAILS_GATE = "/player/invoice-details";
