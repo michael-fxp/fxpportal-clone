@@ -20,6 +20,18 @@
 - Brand logos (for example the messaging provider marks in `src/data/channel-icons.ts`) are not icons from this set and stay as supplied by their owners.
 - Build UI from `@fxp/design-system` components and keep reusable pieces in the design system, not in the app.
 
+## Effect 4 (server only)
+
+`effect` 4 is in `@fxp/portal` for new server code (issue #627, epic #626). It is not a rewrite: do not move working code to it.
+
+- Import `effect` only in `apps/portal/src/server/`, `apps/portal/src/app/api/` and `apps/portal/tests/`. The `no-restricted-imports` rule in `apps/portal/eslint.config.mjs` fails the lint anywhere else, so Effect never reaches a client bundle. Never import it in `@fxp/design-system`.
+- Services: `Context.Service`, built with `.of()`.
+- Errors: `Data.TaggedError`. Use the six in `src/server/effect-http.ts` (`UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `ConflictError`, `ValidationError`, `UpstreamError`). Their messages reach the user, so keep them free of secrets and ids.
+- Logic: `Effect.gen`.
+- Input: keep Zod 4 and parse it with `parseWithZod(schema, input)`. Do not translate schemas.
+- Handlers: build one `Effect<Response, AppError>` and `return runEffectRoute(effect, { event: "..._failed" })`. This is the only place that runs it. Never call `Effect.runPromise` inside an effect. A defect gives a 500 and a log line with the event name only.
+- Boy Scout rule: use Effect in a new feature, and in a bug fix to code you already touch. Leave other code as it is.
+
 ## Skills
 
 Skills live in `.agent/skills/<name>/SKILL.md` so every agent can use them (Claude Code, Codex, Antigravity and others). `.claude/skills` is a symlink to it for Claude Code; add or edit skills only under `.agent/skills`.
