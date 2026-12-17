@@ -14,7 +14,7 @@ import type { PlayerColumnKey } from "./player-columns";
  * Keys: `tab`, `q`, `region` (EU, Non-EU), `age` (a band or a custom `min-max`), `pos` (repeat), `secondary=1`, `countries`, `partners`, `preferred` (repeat),
  * `tm` (1 or 0), `club` (signed, free_agent), `sort`, `dir`, `page`, `pageSize`, and since PR B `level` (a tier), `view` (cards; table is the default) and `cols` (the optional
  * columns shown, comma separated, see lib/player-columns.ts). Issue #356 adds `issues` (any, critical) and `manager` (none, me or an account ID).
- * Issue #532 adds `vsl=1` (only players with the "VSL only" mark).
+ * Issue #532 adds `vsl=1` (only players with the "VSL only" mark). Issue #622 adds `heightMin`, `heightMax` (cm) and `weightMin`, `weightMax` (kg), whole numbers, inclusive.
  * Legacy keys (the API before #153): `status` = `region`; `positions` = `pos` with `secondary=1` (they matched any position); `ageMin`/`ageMax` = `age`. A new key beats its legacy key.
  */
 export const VIEW_TABS = ["all", "active", "paused", "onboarding", "completed"] as const;
@@ -31,11 +31,11 @@ export const AGE_BANDS = [
   { value: "30+", label: "30+", min: 30, max: 120 },
 ] as const;
 
-export const SORT_KEYS = ["name", "age", "level", "status", "added", "issues"] as const;
+export const SORT_KEYS = ["name", "age", "height", "weight", "level", "status", "added", "issues"] as const;
 export type SortKey = typeof SORT_KEYS[number];
 export type SortDir = "asc" | "desc";
-/** Each key's natural direction: names A to Z, youngest first, highest level first, tab order, newest first, most critical first (issue #356). */
-export const DEFAULT_DIR: Record<SortKey, SortDir> = { name: "asc", age: "asc", level: "desc", status: "asc", added: "desc", issues: "desc" };
+/** Each key's natural direction: names A to Z, youngest first, tallest and heaviest first (issue #622), highest level first, tab order, newest first, most critical first (issue #356). */
+export const DEFAULT_DIR: Record<SortKey, SortDir> = { name: "asc", age: "asc", height: "desc", weight: "desc", level: "desc", status: "asc", added: "desc", issues: "desc" };
 export const PAGE_SIZES = [20, 50, 100] as const;
 export const DEFAULT_PAGE_SIZE = PAGE_SIZES[0];
 
@@ -52,6 +52,8 @@ export type PlayerQuery = {
   pos: Position[];
   /** Positions also match secondary positions (a row whose split is unknown matches on any position either way). */
   secondary: boolean;
+  /** Issue #622: whole centimetres and kilograms, null for no limit. Min is never above max (`parseRange`). */
+  heightMin: number | null; heightMax: number | null; weightMin: number | null; weightMax: number | null;
   /** One level tier, or "" for any level. */
   level: LevelTier | "";
   countries: string[]; partners: string[]; preferred: string[];
@@ -70,7 +72,7 @@ export type PlayerQuery = {
 };
 
 export const DEFAULT_QUERY: PlayerQuery = {
-  tab: "all", q: "", region: "", age: "", pos: [], secondary: false, level: "", countries: [], partners: [], preferred: [], tm: "", club: "",
+  tab: "all", q: "", region: "", age: "", pos: [], secondary: false, heightMin: null, heightMax: null, weightMin: null, weightMax: null, level: "", countries: [], partners: [], preferred: [], tm: "", club: "",
   sort: "name", dir: "asc", page: 1, pageSize: DEFAULT_PAGE_SIZE, view: "table", cols: null, issues: "", manager: "", vsl: "",
 };
 /** A `manager` value: none, me, or an account ID (letters, digits, - and _). Anything else is no filter. */
@@ -118,6 +120,12 @@ const parseAge = (value: string | null) => {
   return match && Number(match[1]) <= 120 && Number(match[2]) <= 120 ? ageValue(Number(match[1]), Number(match[2])) : "";
 };
 
+/** Issue #622: a min and a max from the URL, each a whole number from 1 to 999 or null; a min above the max swaps them (as `ageValue` does). */
+function parseRange(min: string | null, max: string | null) {
+  const low = int(min, 1, 999) ?? null, high = int(max, 1, 999) ?? null;
+  return low !== null && high !== null && low > high ? { min: high, max: low } : { min: low, max: high };
+}
+
 /** The age range of `age`, or null for any age. */
 export function ageRange(age: string): { min: number; max: number } | null {
   const band = AGE_BANDS.find(item => item.value === age);
@@ -134,11 +142,13 @@ export function parsePlayerQuery(input: Source): PlayerQuery {
   const pos = positionList(all("pos")), legacyPositions = positionList(all("positions"));
   const usePos = all("pos").length > 0;
   const age = get("age") !== null ? parseAge(get("age")) : ageValue(int(get("ageMin"), 0, 120), int(get("ageMax"), 0, 120));
+  const height = parseRange(get("heightMin"), get("heightMax")), weight = parseRange(get("weightMin"), get("weightMax"));
   const sort = SORT_KEYS.find(value => value === get("sort")) ?? DEFAULT_QUERY.sort;
   const dir = (["asc", "desc"] as const).find(value => value === get("dir")) ?? DEFAULT_DIR[sort];
   return {
     tab, q: (get("q") ?? "").trim().slice(0, 100), region, age,
     pos: usePos ? pos : legacyPositions, secondary: usePos ? get("secondary") === "1" : legacyPositions.length > 0,
+    heightMin: height.min, heightMax: height.max, weightMin: weight.min, weightMax: weight.max,
     level: LEVEL_TIERS.find(tier => tier.toLowerCase() === (get("level") ?? "").trim().toLowerCase()) ?? "",
     countries: textList(all("countries")), partners: textList(all("partners")), preferred: textList(all("preferred")),
     tm: get("tm") === "1" || get("tm") === "0" ? get("tm") as "1" | "0" : "",
@@ -157,6 +167,7 @@ export function playerQueryString(query: PlayerQuery): string {
   if (query.q.trim()) params.set("q", query.q.trim());
   if (query.region) params.set("region", query.region);
   if (query.age) params.set("age", query.age);
+  for (const key of ["heightMin", "heightMax", "weightMin", "weightMax"] as const) if (query[key] !== null) params.set(key, String(query[key]));
   for (const code of query.pos) params.append("pos", code);
   if (query.secondary && query.pos.length) params.set("secondary", "1");
   if (query.level) params.set("level", query.level);
@@ -185,19 +196,23 @@ export function filtersOf(query: PlayerQuery): AdvancedFilters {
   if (query.pos.length) { out.positions = query.pos; if (query.secondary) out.secondary = true; }
   if (query.level) out.level = query.level;
   if (range) { out.ageMin = range.min; out.ageMax = range.max; }
+  for (const key of ["heightMin", "heightMax", "weightMin", "weightMax"] as const) if (query[key] !== null) out[key] = query[key];
   if (query.tm) out.tm = query.tm === "1";
   if (query.club) out.club = query.club;
   if (query.region) out.status = query.region;
   return out;
 }
 
+/** Issue #622: Height and Weight each count as one filter group, whichever limit (or both) is set. */
+const rangeGroups = (query: PlayerQuery) => [query.heightMin !== null || query.heightMax !== null, query.weightMin !== null || query.weightMax !== null];
+
 /** The filter groups in use, the search included: what Clear resets. */
 export function activeFilterCount(query: PlayerQuery) {
-  return [query.q.trim(), query.region, query.level, query.age, query.pos.length, query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club, query.issues, query.manager, query.vsl].filter(Boolean).length;
+  return [query.q.trim(), query.region, query.level, query.age, ...rangeGroups(query), query.pos.length, query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club, query.issues, query.manager, query.vsl].filter(Boolean).length;
 }
 /** The More filters groups in use (the ones not shown in the panel's first row). */
 export function moreFilterCount(query: PlayerQuery) {
-  return [query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club, query.issues, query.manager, query.vsl].filter(Boolean).length;
+  return [...rangeGroups(query), query.countries.length, query.partners.length, query.preferred.length, query.tm, query.club, query.issues, query.manager, query.vsl].filter(Boolean).length;
 }
 
 /** Clear: every filter and the search reset; the tab, sort, page size, view and columns stay; back to page 1. */
@@ -217,6 +232,8 @@ export function withChange(query: PlayerQuery, change: Partial<PlayerQuery>): Pl
 export const SORT_OPTIONS: { value: `${SortKey}:${SortDir}`; label: string }[] = [
   { value: "name:asc", label: "Name, A to Z" }, { value: "name:desc", label: "Name, Z to A" },
   { value: "age:asc", label: "Age, youngest first" }, { value: "age:desc", label: "Age, oldest first" },
+  { value: "height:desc", label: "Height, tallest first" }, { value: "height:asc", label: "Height, shortest first" },
+  { value: "weight:desc", label: "Weight, heaviest first" }, { value: "weight:asc", label: "Weight, lightest first" },
   { value: "level:desc", label: "Level, highest first" }, { value: "level:asc", label: "Level, lowest first" },
   { value: "status:asc", label: "Status" }, { value: "status:desc", label: "Status, reversed" },
   { value: "added:desc", label: "Date added, newest first" }, { value: "added:asc", label: "Date added, oldest first" },
@@ -235,7 +252,7 @@ const fold = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").t
 const byText = (a: string, b: string) => fold(a) < fold(b) ? -1 : fold(a) > fold(b) ? 1 : 0;
 
 /**
- * Sorts the rows by `sort` in `dir`. Blanks (no age, no level, no date) go last in both directions. Level (issue #153 decision 2): the `LEVEL_TIERS` order, with College or
+ * Sorts the rows by `sort` in `dir`. Blanks (no age, height, weight, level or date) go last in both directions. Level (issue #153 decision 2): the `LEVEL_TIERS` order, with College or
  * academy outside the pro scale, after it in both directions (then the blanks). Ties fall back to first name, last name and id, as the store's SQL order did.
  */
 export function sortRows<T extends SortableRow>(rows: readonly T[], sort: SortKey, dir: SortDir): T[] {
@@ -244,6 +261,8 @@ export function sortRows<T extends SortableRow>(rows: readonly T[], sort: SortKe
   const value = (row: T): string | number | null => {
     switch (sort) {
       case "age": return row.player.age;
+      case "height": return row.player.heightCm ?? null;
+      case "weight": return row.player.weightKg ?? null;
       case "status": return statusRank(row.player);
       case "added": return row.added || null;
       default: return null;

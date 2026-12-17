@@ -84,6 +84,13 @@ export function firstMeasure(measure: BodyMeasure, values: readonly unknown[]): 
   return null;
 }
 
+/**
+ * Where a player's height or weight can come from, best first (issue #622 decision 4): the submitted CV, the draft CV, then GHL (the snapshot's copy of the contact field,
+ * and for a snapshot that predates the change, the contact's own `contact_json`). The first that holds a number in range wins.
+ */
+export type MeasureSources = { submitted?: unknown; draft?: unknown; snapshot?: unknown; ghl?: unknown };
+export const resolveMeasure = (measure: BodyMeasure, sources: MeasureSources) => firstMeasure(measure, [sources.submitted, sources.draft, sources.snapshot, sources.ghl]);
+
 /** The problem with a CV answer for Send to team, or "" when it is readable and in range. Blank is its own message. */
 export function measureProblem(measure: BodyMeasure, text: string): string {
   const { label, min, max, unit } = BODY_MEASURES[measure], word = label.toLowerCase();

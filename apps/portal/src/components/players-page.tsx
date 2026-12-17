@@ -13,6 +13,7 @@ import type { PaymentState, Player, PlayerTab, VideoState, WorkflowAction } from
 import { dueText, euroText, ghlBalanceState } from "@/lib/ghl-balance";
 import type { PlayerIssues } from "@/lib/player-issues";
 import { activeFilterCount, clearFilters, PAGE_SIZES, parsePlayerQuery, playerQueryString, POSITION_NAMES, SORT_OPTIONS, STATUS_LABELS, VIEW_TAB_LABELS, VIEW_TABS, withChange } from "@/lib/player-query";
+import { formatMeasure } from "@/lib/body-measures";
 import { COLUMN_HEADERS, defaultColumns, FIXED_COLUMNS, PLAYER_COLUMN_KEYS, visibleColumns } from "@/lib/player-columns";
 import type { PlayerColumnKey } from "@/lib/player-columns";
 import { formatPlayerId } from "@/lib/player-id";
@@ -138,6 +139,8 @@ export const playerColumns = (tab: ViewTab, handlers: PlayerMenuHandlers, visibl
     status: { key: "status", header: COLUMN_HEADERS.status, render: statusCell },
     playerId: { key: "playerId", header: COLUMN_HEADERS.playerId, render: row => formatPlayerId(row.playerNumber) ?? dash },
     age: { key: "age", header: COLUMN_HEADERS.age, render: row => row.age ?? dash },
+    height: { key: "height", header: COLUMN_HEADERS.height, render: row => formatMeasure("height", row.heightCm) || dash },
+    weight: { key: "weight", header: COLUMN_HEADERS.weight, render: row => formatMeasure("weight", row.weightKg) || dash },
     passport: { key: "passport", header: COLUMN_HEADERS.passport, render: passportCell },
     positions: { key: "positions", header: COLUMN_HEADERS.positions, render: positionsCell },
     level: { key: "level", header: COLUMN_HEADERS.level, render: levelCell },
