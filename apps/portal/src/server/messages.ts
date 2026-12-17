@@ -1,11 +1,13 @@
 import {
-  ANNOUNCEMENT_NOTICE_TITLE, EMAIL_AFTER_MS, EMAIL_EVERY_MS, MESSAGE_ERRORS, PLAYER_MESSAGES_HREF, TEAM_NAME, audienceLabel, audienceValue, canAnnounce, canUseInbox, isPlayer, messageText,
+  ANNOUNCEMENT_NOTICE_TITLE, EMAIL_AFTER_MS, EMAIL_EVERY_MS, MESSAGE_ERRORS, PLAYER_MESSAGES_HREF, TEAM_NAME, audienceLabel, audienceValue, canAnnounce, canUseInbox, isPlayer, isSupportContext, messageText,
   parseAudience, playerNoticeTitle, staffNoticeTitle, staffThreadHref,
 } from "@/lib/messages";
-import type { Audience, Viewer } from "@/lib/messages";
+import type { Audience, SupportContext, Viewer } from "@/lib/messages";
+import { GATE_SQL } from "@/lib/payment-plan";
 import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import type { Mail } from "@/lib/approval-notice";
 import { requireSameOrigin } from "./security";
+import { supportMessagingEnabled } from "./support-messaging";
 import { ACCOUNT_ID, STAFF_INBOX, dmConversation, playerInbox } from "@fxp/portal-chat/protocol";
 import type { Delivery } from "@fxp/portal-chat/protocol";
 import type { Publisher } from "./chat";
@@ -42,15 +44,16 @@ const nowOf = (deps: MessageDeps) => (deps.now ?? Date.now)();
 /* ---------- Reads ---------- */
 
 export type ThreadMessage = { id: string; side: "player" | "staff"; /** The player sees "FXP team" for staff; the team sees the staff member's name. */ sender: string; body: string; createdAt: string;
-  /** Issue #420, the team's view only: a team message the viewing staff member sent (their name is not shown on it). */ mine?: boolean };
+  /** Issue #420, the team's view only: a team message the viewing staff member sent (their name is not shown on it). */ mine?: boolean;
+  /** Issue #438, the team's view only: the screen a player's message was sent from (a `SupportContext` key), else null. */ context?: string | null };
 export type PlayerAnnouncement = { id: string; body: string; createdAt: string; read: boolean };
 export type PlayerMessages = { messages: ThreadMessage[]; announcements: PlayerAnnouncement[]; unread: number;
   /** Issue #563: when the team last read the thread (the "Seen" receipt on the player's screen), or null. Read only. */ staffReadAt: string | null };
-type MessageRow = { id: string; sender_side: "player" | "staff"; sender_account_id: string | null; sender_name: string | null; body: string; created_at: string };
+type MessageRow = { id: string; sender_side: "player" | "staff"; sender_account_id: string | null; sender_name: string | null; body: string; created_at: string; context: string | null };
 const THREAD_LIMIT = 500;
 
 const threadRows = (database: D1Database, accountId: string) =>
-  database.prepare(`SELECT * FROM (SELECT id, sender_side, sender_account_id, sender_name, body, created_at, rowid AS r FROM messages WHERE player_account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ${THREAD_LIMIT})
+  database.prepare(`SELECT * FROM (SELECT id, sender_side, sender_account_id, sender_name, body, created_at, context, rowid AS r FROM messages WHERE player_account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ${THREAD_LIMIT})
     ORDER BY created_at ASC, r ASC`).bind(accountId).all<MessageRow>().then(rows => rows.results);
 
 /** The player's own thread and announcements, newest announcement first. Only the session's account is read. */
@@ -96,7 +99,8 @@ export async function staffUnread(database: D1Database, { groups = false }: { gr
 }
 
 /** The player behind an account id, for the staff thread: an existing player account, else null (404). */
-export type ThreadPlayer = { accountId: string; name: string; contactId: string | null; active: boolean };
+export type ThreadPlayer = { accountId: string; name: string; contactId: string | null; active: boolean;
+  /** Issue #438 (`support_messaging` on, `staffThread` only): the newest registration, so the team can open it when there is no player record to open. */ submissionId?: string | null };
 const CONTACT_SQL = `COALESCE((SELECT contact_id FROM player_account_contacts WHERE account_id = a.id),
   (SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = a.id AND ghl_contact_id IS NOT NULL ORDER BY submitted_at DESC LIMIT 1))`;
 /** A route segment can arrive still percent-encoded (`%40` for `@`); account ids never contain `%`. The account id, or "" when it cannot be one. */
@@ -139,31 +143,37 @@ export async function playerFacts(database: D1Database, player: Pick<ThreadPlaye
 export async function staffThread(database: D1Database, accountId: string, viewerId?: string): Promise<StaffThread | null> {
   const player = await threadPlayer(database, accountId);
   if (!player) return null;
-  const [rows, facts, read] = await Promise.all([
+  const [rows, facts, read, messaging] = await Promise.all([
     threadRows(database, player.accountId),
     playerFacts(database, player),
     database.prepare("SELECT player_read_at FROM message_threads WHERE player_account_id = ?").bind(player.accountId).first<{ player_read_at: string | null }>(),
+    supportMessagingEnabled(database),
   ]);
+  // Issue #438: with `support_messaging` off the thread is as before: no registration, no screen a message came from.
+  const submission = messaging ? await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(player.accountId).first<{ id: string }>() : null;
   return {
-    player: { ...player, ...facts }, playerReadAt: read?.player_read_at ?? null,
+    player: { ...player, ...facts, ...(messaging ? { submissionId: submission?.id ?? null } : {}) }, playerReadAt: read?.player_read_at ?? null,
     messages: rows.map(row => ({ id: row.id, side: row.sender_side, sender: row.sender_side === "staff" ? row.sender_name?.trim() || TEAM_NAME : player.name, body: row.body, createdAt: row.created_at,
-      mine: row.sender_side === "staff" && !!viewerId && row.sender_account_id === viewerId })),
+      mine: row.sender_side === "staff" && !!viewerId && row.sender_account_id === viewerId, ...(messaging ? { context: row.context } : {}) })),
   };
 }
 
-export type InboxRow = { accountId: string; name: string; preview: string; lastSide: "player" | "staff"; lastAt: string; unread: boolean; /** Issue #419: the player's messages since the team last read the thread. */ unreadCount: number };
+export type InboxRow = { accountId: string; name: string; preview: string; lastSide: "player" | "staff"; lastAt: string; unread: boolean; /** Issue #419: the player's messages since the team last read the thread. */ unreadCount: number;
+  /** Issue #438 (`support_messaging` on): the payment gate still holds this player's pages (the layout's own rule, `playerGate`), so the team can put payment help first. Absent with it off. */ paymentPending?: boolean };
 /** The team's inbox: unread threads first, then newest first. The preview is the newest message, cut to 120 characters. Issue #419: with each thread's unread count. */
 export async function inbox(database: D1Database): Promise<InboxRow[]> {
+  const messaging = await supportMessagingEnabled(database);
   const { results } = await database.prepare(`SELECT t.player_account_id AS id, a.name, t.last_message_at,
       (t.last_player_message_at IS NOT NULL AND t.last_player_message_at > COALESCE(t.staff_read_at, '')) AS unread,
       (SELECT COUNT(*) FROM messages m WHERE m.player_account_id = t.player_account_id AND m.sender_side = 'player' AND m.created_at > COALESCE(t.staff_read_at, '')) AS unread_count,
       (SELECT m.body FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS body,
-      (SELECT m.sender_side FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS side
+      (SELECT m.sender_side FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS side${messaging ? `,
+      COALESCE((SELECT NOT ${GATE_SQL} FROM onboarding_submissions s WHERE s.player_account_id = t.player_account_id ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1), 0) AS pending` : ""}
     FROM message_threads t JOIN account a ON a.id = t.player_account_id ORDER BY unread DESC, t.last_message_at DESC LIMIT 200`)
-    .all<{ id: string; name: string | null; last_message_at: string; unread: number; unread_count: number; body: string | null; side: "player" | "staff" | null }>();
+    .all<{ id: string; name: string | null; last_message_at: string; unread: number; unread_count: number; body: string | null; side: "player" | "staff" | null; pending?: number }>();
   return results.map(row => {
     const text = (row.body ?? "").replace(/\s+/g, " ").trim();
-    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastAt: row.last_message_at, unread: !!row.unread, unreadCount: row.unread ? Math.max(1, row.unread_count) : 0 };
+    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastAt: row.last_message_at, unread: !!row.unread, unreadCount: row.unread ? Math.max(1, row.unread_count) : 0, ...(messaging ? { paymentPending: !!row.pending } : {}) };
   });
 }
 
@@ -180,10 +190,12 @@ const notice = (database: D1Database, accountId: string, kind: string, title: st
 export async function sendPlayerMessage(deps: MessageDeps, player: { id: string; name?: string | null }, body: unknown): Promise<SendResult> {
   const text = messageText((body as { body?: unknown } | undefined)?.body);
   if (!text.ok) return { ok: false, status: 400, error: text.error };
+  // Issue #438: the screen the message was sent from; a key we do not know is dropped, never stored.
+  const sentFrom = (body as { context?: unknown } | undefined)?.context, context: SupportContext | null = isSupportContext(sentFrom) ? sentFrom : null;
   const database = deps.database, at = iso(nowOf(deps)), id = crypto.randomUUID(), name = player.name?.trim() || "a player";
   await database.batch([
     ensureThread(database, player.id, at),
-    database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES (?,?,'player',?,?,?,?)").bind(id, player.id, player.id, player.name ?? null, text.text, at),
+    database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at, context) VALUES (?,?,'player',?,?,?,?,?)").bind(id, player.id, player.id, player.name ?? null, text.text, at, context),
     database.prepare("UPDATE message_threads SET last_message_at = ?1, last_player_message_at = ?1, player_read_at = ?1 WHERE player_account_id = ?2").bind(at, player.id),
     database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
       SELECT lower(hex(randomblob(16))), id, 'message', ?, NULL, ?, ? FROM account WHERE role = 'admin' AND status = 'active'`).bind(staffNoticeTitle(name), staffThreadHref(player.id), at),
@@ -191,7 +203,7 @@ export async function sendPlayerMessage(deps: MessageDeps, player: { id: string;
   // Issue #375: live. The player's own view ("You") and the team's (the player's name); the team's unread count.
   const event = { type: "message" as const, id, side: "player" as const, body: text.text, createdAt: at };
   await publishWith(deps, async () => [
-    { conversation: dmConversation(player.id), events: [{ to: "player", author: player.id, event: { ...event, sender: "You" } }, { to: "staff", author: player.id, event: { ...event, sender: player.name?.trim() || "Player" } }] },
+    { conversation: dmConversation(player.id), events: [{ to: "player", author: player.id, event: { ...event, sender: "You" } }, { to: "staff", author: player.id, event: { ...event, sender: player.name?.trim() || "Player", ...(context ? { context } : {}) } }] },
     { conversation: STAFF_INBOX, events: [{ to: "staff", event: { type: "unread", count: await staffUnread(database, { groups: deps.groups }) } }] },
   ]);
   return { ok: true, message: { id, side: "player", sender: "You", body: text.text, createdAt: at } };

@@ -8,6 +8,7 @@ import { paymentScreen, playerRedirect } from "./payment-flow";
 import type { FlowDeps, PaymentScreen } from "./payment-flow";
 import { flowDeps } from "./payment-flow-runtime";
 import { playerIsLive, readLiveState } from "./player-stage";
+import { supportMessagingEnabled } from "./support-messaging";
 import { unpaidHome } from "./unpaid-home";
 import type { UnpaidHome } from "./unpaid-home";
 
@@ -20,10 +21,12 @@ type SessionUser = NonNullable<Awaited<ReturnType<typeof session>>>["user"];
  * - `open`: the signed-in user. `locked` is true while the payment or the invoice details gate holds every page; then the layout shows the gate in place of the page,
  *   so a streamed section or a page renders nothing (Next.js renders a page's RSC even when the layout does not show it: a page that skips its reads keeps locked values
  *   out of the payload).
+ * - `messaging` (issue #438): the `support_messaging` setting is on while a gate holds the pages, so the player's own team thread (`/player/messages/team`) is the one page the
+ *   gate lets through (`gateAllows`). Always false when no gate holds the pages.
  */
 export type AppGate =
   | { kind: "redirect"; to: string }
-  | { kind: "open"; user: SessionUser; deps: FlowDeps | null; screen: PaymentScreen | null; home: UnpaidHome | null; invoice: boolean; locked: boolean };
+  | { kind: "open"; user: SessionUser; deps: FlowDeps | null; screen: PaymentScreen | null; home: UnpaidHome | null; invoice: boolean; locked: boolean; messaging: boolean };
 
 export const appGate = cache(async (): Promise<AppGate> => gateFor(await session({ allowParent: true, allowPartner: true })));
 
@@ -52,8 +55,10 @@ export async function gateFor(current: { user?: SessionUser | null } | null | un
   const [screen, profile] = deps ? await Promise.all([paymentScreen(deps, user), ownPlayerProfileFromCopy()]) : [null, null];
   const home = deps && screen && profile ? await unpaidHome(deps, user, profile, screen).catch(() => null) : null;
   // Issue #176: after the payment, the compulsory invoice details screen, in place of any page, until it is sent. Its prefill streams (InvoiceSection).
-  const invoice = gate === INVOICE_DETAILS_GATE;
-  return { kind: "open", user, deps, screen, home, invoice, locked: !!screen || invoice };
+  const invoice = gate === INVOICE_DETAILS_GATE, locked = !!screen || invoice;
+  // Issue #438: read only while a gate holds the pages, so an open player's pages make no extra read.
+  const messaging = locked && await supportMessagingEnabled(await db()).catch(() => false);
+  return { kind: "open", user, deps, screen, home, invoice, locked, messaging };
 }
 
 export type SectionGuard = (options?: { unlocked?: boolean }) => Promise<SessionUser | null>;
@@ -70,6 +75,15 @@ export const sectionUser: SectionGuard = async (options = {}) => userOfGate(awai
 /** True while a page must render nothing: signed out, sent elsewhere, or a gate holds every page (the layout shows the gate). */
 export async function pageHeld(): Promise<boolean> {
   return (await sectionUser({ unlocked: true })) === null;
+}
+
+/**
+ * Issue #438: true while the player's team thread page must render nothing: signed out, sent elsewhere, or a gate holds the pages and `support_messaging` is off. With the
+ * setting on, the thread is the one page the gate lets through (the layout picks it by its path, `SupportThreadGate`).
+ */
+export const threadHeldBy = (gate: AppGate): boolean => gate.kind !== "open" || (gate.locked && !gate.messaging);
+export async function threadHeld(): Promise<boolean> {
+  return threadHeldBy(await appGate());
 }
 
 /**
