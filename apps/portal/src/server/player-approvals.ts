@@ -18,6 +18,7 @@ import { journeyAssets } from "./journey-assets";
 import { loadLinkTarget, parseSendBody, sendLink } from "./payment-links";
 import type { IssueDeps } from "./payment-links";
 import { can } from "@/lib/permissions";
+import { containsSql } from "./sql-text";
 
 /**
  * Approvals API: the queue, one submission with its decision history, the receipt, and the decisions. Every handler checks, in order:
@@ -99,11 +100,11 @@ function storedFile(filesJson: string): StoredFile | undefined {
   try { return (JSON.parse(filesJson) as StoredFile[])[0]; } catch { return undefined; }
 }
 
-/** LIKE pattern for a search term, with the wildcard characters escaped. */
-const likePattern = (term: string) => `%${term.toLowerCase().replace(/[\\%_]/g, character => `\\${character}`)}%`;
-const SEARCH = `(lower(s.player_email) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.guardian_email, '')) LIKE ? ESCAPE '\\'
-  OR lower(trim(COALESCE(json_extract(s.answers_json, '$.firstName'), '') || ' ' || COALESCE(json_extract(s.answers_json, '$.lastName'), ''))) LIKE ? ESCAPE '\\'
-  OR lower(COALESCE(json_extract(s.answers_json, '$.program'), '')) LIKE ? ESCAPE '\\')`;
+const SEARCH = `(${[
+  "s.player_email", "COALESCE(s.guardian_email, '')",
+  "trim(COALESCE(json_extract(s.answers_json, '$.firstName'), '') || ' ' || COALESCE(json_extract(s.answers_json, '$.lastName'), ''))",
+  "COALESCE(json_extract(s.answers_json, '$.program'), '')",
+].map(column => containsSql(column)).join(" OR ")})`;
 
 /**
  * The queue shows the price and the reported money from the payments ledger (plan 0037, the same figures as the review page) while the ledger holds a price for the
@@ -136,7 +137,7 @@ export async function listApprovals(request: Request, deps: ApprovalDeps) {
     const parsed = listQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
     if (!parsed.success) return denied(400, "Invalid request.");
     const { view, q, page, pageSize } = parsed.data;
-    const term = q ? likePattern(q) : undefined;
+    const term = q || undefined;
     // A closer's scope is part of every query below: the rows, the total, the tab counts and the repeat count (which must not reveal another closer's submissions of the same email).
     // An on-hold registration anonymised after 180 days (issue #85) is left out of the queue and its counts.
     const scope = ` AND s.purged_at IS NULL${owner ? " AND s.submitted_by_user_id = ?" : ""}`;

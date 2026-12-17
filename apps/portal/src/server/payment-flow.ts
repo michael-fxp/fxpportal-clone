@@ -35,6 +35,7 @@ import { getOrMintInvitation, isLoginEligible, sendLoginLink } from "./login-lin
 import { PARENT_FLAG_TEXT, ensureParentAccount, guardianOf } from "./parent-accounts";
 import { offerReopenedMails, paymentRecordedMails, shortPaymentNotices } from "./event-mails";
 import { resolveShortPaymentFlags } from "./admin-flags";
+import { startsWithSql } from "./sql-text";
 import type { Guardian } from "./parent-accounts";
 import { extendInvitations } from "./invite-landing";
 import { heldDateOf, heldEndMs } from "@/lib/link-expiry";
@@ -376,6 +377,8 @@ export const pickApplies = (plan: Pick<PlanRow, "payment_option" | "second_due_p
   plan.payment_option === "split" && plan.second_due_pick_required === 1 && !plan.schedule_json && plan.paid_in_full_card !== 1 && !plan.paid_in_full_at && (plan.split_second_minor ?? 0) > 0;
 /** Issue #186: the offer's day (its zone, else the business zone) at `nowMs`, for the picker bounds and the overdue flag. */
 export const offerToday = (plan: Pick<PlanRow, "offer_zone">, zone: string, nowMs: number) => todayIn(plan.offer_zone ?? zone, nowMs);
+/** Issue #621: the player's time zone as the plan stores it (`offer_zone`: the country's zone, which staff may have corrected on the letter setup); the country's zone only while it is empty. */
+export const playerZone = (plan: Pick<PlanRow, "offer_zone" | "country">) => plan.offer_zone || countryZone(plan.country);
 export const dueOf = (plan: PlanRow, seq: number) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1,
   savingMinor: plan.saving_minor, paidInFull: !!plan.paid_in_full_at, schedule: scheduleOf(plan) }, seq);
 /**
@@ -2060,8 +2063,8 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
             AND ${recordedSql(payment.seq)} < ${nextDueSql("payment_plans")} AND ${claimed}`).bind(at, id, id, eventId),
           // Issue #599: the instalment is short again, so the late-payment flags that the recording had resolved are open again (the pause is computed and returns by itself).
           database.prepare(`UPDATE admin_flags SET resolved_at = NULL, resolved_by = NULL WHERE submission_id = ? AND resolved_by = 'system' AND kind IN ('second_payment_overdue', 'payment_28_days_overdue')
-            AND (once_key LIKE ? OR once_key LIKE ?) AND ${recordedSql(payment.seq)} < (SELECT ${nextDueSql("p")} FROM payment_plans p WHERE p.submission_id = ?) AND ${claimed}`)
-            .bind(id, `second_payment_overdue:${id}:${payment.seq}:%`, `payment_28_days_overdue:${id}:${payment.seq}:%`, id, id, eventId),
+            AND (${startsWithSql("once_key")} OR ${startsWithSql("once_key")}) AND ${recordedSql(payment.seq)} < (SELECT ${nextDueSql("p")} FROM payment_plans p WHERE p.submission_id = ?) AND ${claimed}`)
+            .bind(id, `second_payment_overdue:${id}:${payment.seq}:`, `payment_28_days_overdue:${id}:${payment.seq}:`, id, id, eventId),
         ] : []),
         // Issue #176 (decision Q11): an invoice already made (or maybe made: a try ran) for this payment is marked for a void in Zoho Books by hand; one not started is dropped.
         database.prepare(`UPDATE plan_invoices SET status = 'void_pending', void_requested_at = ?, updated_at = ? WHERE payment_id = ? AND status != 'void_pending'
@@ -2329,11 +2332,11 @@ export function paidInFullStatements(database: D1Database, plan: PlanRow, seq: n
       AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`).bind(at, at, id, id, eventId),
     // Issue #599 (spec 4.8): paying the balance lifts the program pause (computed, so nothing to clear) and resolves the team's two late-payment flags of this instalment.
     database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'program_pause_lifted',?,? FROM payment_plans WHERE submission_id = ?
-      AND EXISTS (SELECT 1 FROM admin_flags WHERE submission_id = ? AND kind = 'payment_28_days_overdue' AND resolved_at IS NULL AND once_key LIKE ?)
-      AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, JSON.stringify({ seq }), id, id, `payment_28_days_overdue:${id}:${seq}:%`, id, eventId),
+      AND EXISTS (SELECT 1 FROM admin_flags WHERE submission_id = ? AND kind = 'payment_28_days_overdue' AND resolved_at IS NULL AND ${startsWithSql("once_key")})
+      AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")} AND ${claimed}`).bind(crypto.randomUUID(), id, at, actor, JSON.stringify({ seq }), id, id, `payment_28_days_overdue:${id}:${seq}:`, id, eventId),
     database.prepare(`UPDATE admin_flags SET resolved_at = ?, resolved_by = 'system' WHERE submission_id = ? AND kind IN ('second_payment_overdue', 'payment_28_days_overdue') AND resolved_at IS NULL
-      AND (once_key LIKE ? OR once_key LIKE ?) AND ${recordedSql(seq)} >= (SELECT ${nextDueSql("p")} FROM payment_plans p WHERE p.submission_id = ?) AND ${claimed}`)
-      .bind(at, id, `second_payment_overdue:${id}:${seq}:%`, `payment_28_days_overdue:${id}:${seq}:%`, id, id, eventId),
+      AND (${startsWithSql("once_key")} OR ${startsWithSql("once_key")}) AND ${recordedSql(seq)} >= (SELECT ${nextDueSql("p")} FROM payment_plans p WHERE p.submission_id = ?) AND ${claimed}`)
+      .bind(at, id, `second_payment_overdue:${id}:${seq}:`, `payment_28_days_overdue:${id}:${seq}:`, id, id, eventId),
     ...advanceStatements(database, plan, seq, at, eventId),
     // Issue #186: the last payment recorded in full: the plan is fully paid, stamp it (once).
     ...(seq === (scheduleOf(plan)?.length ?? 2) ? outreachStatements(database, id, at, actor, eventId, `next_seq = ${seq} AND ${recordedSql(seq)} >= ${nextDueSql("payment_plans")}`, [id], { via: "last_payment", seq }) : []),
@@ -2414,7 +2417,7 @@ async function dueDateAction(deps: FlowDeps, plan: PlanRow, body: DueDateBody, c
       .bind(crypto.randomUUID(), id, at, actor, JSON.stringify({ seq: 2, of: 2, amount: euro(second.amountMinor), dueOn: request.requested_on, source: "change_approved" }), eventId),
     // Issue #599: the date moved, so the late-payment flags of the old date (day after, 28 days) are stale; the new date raises its own.
     database.prepare(`UPDATE admin_flags SET resolved_at = ?, resolved_by = 'system' WHERE submission_id = ? AND resolved_at IS NULL AND kind IN ('second_payment_overdue', 'payment_28_days_overdue')
-      AND (once_key LIKE ? OR once_key LIKE ?) AND ${claimed}`).bind(at, id, `second_payment_overdue:${id}:%`, `payment_28_days_overdue:${id}:%`, eventId),
+      AND (${startsWithSql("once_key")} OR ${startsWithSql("once_key")}) AND ${claimed}`).bind(at, id, `second_payment_overdue:${id}:`, `payment_28_days_overdue:${id}:`, eventId),
     ...notify("Your payment date changed", `Your second payment is now due on ${playerDate(request.requested_on)}.`),
   ]);
   if (results[0].meta.changes !== 1) return ctx.stale();
@@ -2827,14 +2830,14 @@ export const REOPEN_DELAY_MS = 25 * 60_000;
 
 /**
  * Issue #185, the scheduled reopen: a request at least REOPEN_DELAY_MS old reopens the offer through `changeExpiry` at the same EUR price, until `reopenDeadline` in the player's
- * country (fresh Airwallex rates for a non-EUR offer). "reopened" when done; "rates" when the rates could not be taken (nothing changed; the job tries again on its next run);
+ * zone (`playerZone`) (fresh Airwallex rates for a non-EUR offer). "reopened" when done; "rates" when the rates could not be taken (nothing changed; the job tries again on its next run);
  * "skipped" when the request is too young, gone, already answered, or the offer is open, paid or has a proof.
  */
 export async function reopenOnRequest(deps: FlowDeps, id: string): Promise<"reopened" | "rates" | "skipped"> {
   const nowMs = (deps.now ?? Date.now)(), plan = await loadPlan(deps.database, id);
   if (!plan || !plan.reopen_requested_at || plan.reopened_at || !reopenOpen(plan, deps.zone, nowMs)) return "skipped";
   if (nowMs < Date.parse(plan.reopen_requested_at) + REOPEN_DELAY_MS || await proofWaitingOrPaid(deps.database, id)) return "skipped";
-  const zone = countryZone(plan.country), deadline = reopenDeadline(nowMs, zone);
+  const zone = playerZone(plan), deadline = reopenDeadline(nowMs, zone);
   const done = await changeExpiry(deps, plan, nowMs, { date: deadline.date, time: OFFER_END_TIME, zone, deadlineAt: iso(deadline.ms), actorId: null, trigger: "player_request" });
   // Issue #337 (PR B): email 26, with the new deadline; not if the plan is paid or a proof was sent before the send (the claim re-checks it).
   if (done.ok) { await offerReopenedMails(deps, plan, { ...deadline, zone }); return "reopened"; }

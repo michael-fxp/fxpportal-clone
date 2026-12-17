@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { directConversation } from "../src/lib/inbox-rows";
 import { breadcrumbsFor } from "../src/lib/nav";
-import { createGroup, groupViewer, markGroupRead, sendGroupMessage, staffConversations } from "../src/server/group-messages";
+import { createGroup, groupCandidates, groupViewer, markGroupRead, sendGroupMessage, staffConversations } from "../src/server/group-messages";
 import { inbox, latestAnnouncement, markStaffRead, playerSearchRoute, searchPlayers, sendPlayerMessage, sendStaffMessage } from "../src/server/messages";
 import { openPortalDb } from "./portal-db";
 
@@ -77,6 +77,14 @@ test("New message searches active players by name or email for admins and staff 
     assert.deepEqual(await searchPlayers(database, "Ada"), [], "staff and admins are not players");
     assert.deepEqual((await searchPlayers(database, "100%")).map(row => row.accountId), ["player-pct"], "% is a plain character");
     assert.deepEqual(await searchPlayers(database, "%%"), [], "and does not match everyone");
+    // Issue #637: D1 refuses a LIKE pattern over 50 bytes. The term is cut at 60 characters, so 60 is the longest that reaches the query.
+    const long = "alice".padEnd(60, "x");
+    assert.deepEqual(await searchPlayers(database, long), [], "a long term matches nobody and is not an error");
+    assert.deepEqual(await searchPlayers(database, `${"a".repeat(50)}${"b".repeat(70)}`), [], "and a term over the cut is cut, not refused");
+    await database.prepare("UPDATE account SET email = ? WHERE id = 'player-b'").bind(`${"b".repeat(55)}@example.test`).run();
+    assert.deepEqual((await searchPlayers(database, `${"B".repeat(55)}@example.test`)).map(row => row.accountId), ["player-b"], "a 68-character email finds its player, any case");
+    assert.deepEqual((await groupCandidates(database, `${"B".repeat(55)}@example.test`)).map(row => row.accountId), ["player-b"], "the group member picker too");
+    assert.deepEqual(await groupCandidates(database, long, "no-group"), [], "and a long term matches nobody there");
 
     for (const who of [ADMIN, STAFF]) {
       const response = await playerSearchRoute(request("/api/messages/players?q=bob"), { database }, who);

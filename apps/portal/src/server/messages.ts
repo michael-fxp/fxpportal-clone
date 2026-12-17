@@ -9,6 +9,7 @@ import { guardianThreadReadStatements, guardianThreadUnread } from "./guardian-r
 import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import type { Mail } from "@/lib/approval-notice";
 import { requireSameOrigin } from "./security";
+import { containsSql } from "./sql-text";
 import { supportMessagingEnabled } from "./support-messaging";
 import { ACCOUNT_ID, STAFF_INBOX, dmConversation, playerInbox } from "@fxp/portal-chat/protocol";
 import type { Delivery } from "@fxp/portal-chat/protocol";
@@ -466,9 +467,8 @@ export type PlayerMatch = { accountId: string; name: string; email: string };
 export async function searchPlayers(database: D1Database, query: string): Promise<PlayerMatch[]> {
   const text = query.replace(/\s+/g, " ").trim().slice(0, 60);
   if (text.length < 2) return [];
-  const like = `%${text.replace(/[\\%_]/g, character => `\\${character}`)}%`;
-  const { results } = await database.prepare(`SELECT a.id, a.name, a.email FROM account a WHERE a.role = 'player' AND a.status = 'active' AND (a.name LIKE ?1 ESCAPE '\\' OR a.email LIKE ?1 ESCAPE '\\')
-    ORDER BY lower(a.name), a.id LIMIT 20`).bind(like).all<{ id: string; name: string | null; email: string | null }>();
+  const { results } = await database.prepare(`SELECT a.id, a.name, a.email FROM account a WHERE a.role = 'player' AND a.status = 'active' AND (${containsSql("a.name", "?1")} OR ${containsSql("a.email", "?1")})
+    ORDER BY lower(a.name), a.id LIMIT 20`).bind(text).all<{ id: string; name: string | null; email: string | null }>();
   return results.map(row => ({ accountId: row.id, name: row.name?.trim() || "Player", email: row.email ?? "" }));
 }
 

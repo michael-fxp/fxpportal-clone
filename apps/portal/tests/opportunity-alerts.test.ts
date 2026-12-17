@@ -246,4 +246,6 @@ test("the Respond card: a club response waiting leads the Requested tab with Int
   const fits = render("fits");
   assert.match(fits, /A club responded/);
   assert.match(fits, /Answer now/);
+  // Issue #628: Answer now is a link-styled button, not a filled one.
+  assert.match(fits, /<button type="button" class="link">Answer now<\/button>/);
 });
