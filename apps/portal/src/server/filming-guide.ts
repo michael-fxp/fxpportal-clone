@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import { FILMING_GUIDE_SETTING, filmingGuideSchema, filmingGuideStatus, filmingGuideUrl } from "@/lib/filming-guide";
 import type { FilmingGuideGate, FilmingGuideStatus } from "@/lib/filming-guide";
 import { can } from "@/lib/permissions";
@@ -33,7 +34,7 @@ export async function guideBlocks(database: D1Database, accountId: string): Prom
   return !!gate && !gate.watchedAt;
 }
 
-type GuideUser = { id: string; role: string; status: string; mustChangePassword?: boolean | null; hubs?: readonly string[] | null };
+type GuideUser = { id: string; actorId?: string; role: string; status: string; mustChangePassword?: boolean | null; hubs?: readonly string[] | null };
 
 /**
  * POST /api/player/video/filming-guide `{ watched: true }`: the signed-in player ticked the box after the guide played to the end. Same origin (403), an active player past any
@@ -55,7 +56,7 @@ export async function recordFilmingGuide(request: Request, deps: { database: D1D
     // The evidence first, only while no time is stored; then the time. A second tick (or two at once) stores and logs nothing more.
     const results = await database.batch([
       ...(submission ? [database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'filming_guide_watched',?,? WHERE NOT EXISTS (SELECT 1 FROM player_filming_guide WHERE account_id = ?)")
-        .bind(crypto.randomUUID(), submission.id, at, user.id, JSON.stringify({ videoUrl }), user.id)] : []),
+        .bind(crypto.randomUUID(), submission.id, at, actorIdOf(user), JSON.stringify({ videoUrl }), user.id)] : []),
       database.prepare("INSERT INTO player_filming_guide(account_id, watched_at, video_url) VALUES (?,?,?) ON CONFLICT(account_id) DO NOTHING").bind(user.id, at, videoUrl),
     ]);
     const stored = results.at(-1)?.meta.changes === 1;

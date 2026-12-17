@@ -13,7 +13,7 @@ import { cx } from "./utils";
  * current stop's title and "2/6". Its popover (Radix, portalled, so a scrolling or clipped parent cannot cut it off, and themed by `usePortalTheme`) lists every stop.
  * It opens on hover, keyboard focus and click; Escape, an outside click or Tab out close it, and Escape returns focus to the chip. A click pins it open and moves focus
  * into it, so a screen reader reads the list; hover and focus open it without moving focus. The chip's accessible name says the step in words
- * ("Onboarding progress: Step 2 of 6, Payment").
+ * ("Payment · 2/6, onboarding progress step 2 of 6").
  */
 export function ProgressStepsPopover({ steps, current, states: given, error = false, label = "Onboarding progress", heading = "Pathway", className }: {
   steps: readonly ProgressStep[];

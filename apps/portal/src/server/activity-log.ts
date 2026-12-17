@@ -38,7 +38,7 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
     FROM player_videos v WHERE v.label_decided_at IS NOT NULL AND v.label_state IN ('approved', 'declined')` },
   { key: "stage", playerTab: true, sql: `SELECT 'stage-' || h.id, ${iso("h.set_at")}, 'stage', 'stage_' || h.stage, 'status', ${contactOfAccount("h.account_id")}, NULL, h.account_id, h.set_by, json_object('stage', h.stage, 'cause', h.cause) FROM player_stage_history h` },
   // A request, then its current status (the table keeps the latest status only).
-  { key: "opportunity", playerTab: true, sql: `SELECT 'opp-' || r.id, ${iso("r.created_at")}, 'opportunity', 'requested', 'opportunities', ${contactOfAccount("r.account_id")}, NULL, r.opportunity_id, r.account_id,
+  { key: "opportunity", playerTab: true, sql: `SELECT 'opp-' || r.id, ${iso("r.created_at")}, 'opportunity', 'requested', 'opportunities', ${contactOfAccount("r.account_id")}, NULL, r.opportunity_id, COALESCE(r.requested_by, r.account_id),
       json_object('country', o.country, 'position', o.position) FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id` },
   { key: "opportunity", playerTab: true, sql: `SELECT 'opp-status-' || r.id, ${iso("r.status_at")}, 'opportunity', r.status, 'opportunities', ${contactOfAccount("r.account_id")}, NULL, r.opportunity_id, r.status_by,
       json_object('country', o.country, 'position', o.position) FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id WHERE r.status <> 'requested'` },

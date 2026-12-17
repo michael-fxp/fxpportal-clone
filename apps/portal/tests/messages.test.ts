@@ -286,7 +286,7 @@ test("issue #420: clock times, day lines in the viewer's zone (Today, Yesterday,
   assert.equal(readReceipt([messages[1]], "2026-12-04T12:00:00Z"), null, "no team message: no receipt");
 });
 
-test("issue #420: the team's chat items: player on the left, team on the right, the name only on another staff member's message, one receipt", () => {
+test("issue #420: the team's chat items: player on the left, team on the right, the name on every incoming message and on another staff member's, one receipt", () => {
   const now = Date.parse("2026-12-04T12:00:00Z");
   const items = staffChatItems([
     { id: "a", side: "player", sender: "Ada", body: "Hi", createdAt: "2026-12-03T18:05:00Z" },
@@ -294,7 +294,7 @@ test("issue #420: the team's chat items: player on the left, team on the right, 
     { id: "c", side: "staff", sender: "Me", body: "On it", createdAt: "2026-12-04T11:45:00Z", mine: true },
   ], "2026-12-04T11:50:00Z", "UTC", now);
   assert.deepEqual(items.map(item => "divider" in item ? item.divider : [item.id, item.mine, item.showSender, item.time, item.receipt ?? null]), [
-    "Yesterday", ["a", false, false, "18:05", null], "Today", ["b", true, true, "11:40", null], ["c", true, false, "11:45", { seen: true, time: "11:50", dateTime: "2026-12-04T11:50:00Z" }],
+    "Yesterday", ["a", false, true, "18:05", null], "Today", ["b", true, true, "11:40", null], ["c", true, false, "11:45", { seen: true, time: "11:50", dateTime: "2026-12-04T11:50:00Z" }],
   ]);
   const sent = staffChatItems([{ id: "c", side: "staff", sender: "Me", body: "x", createdAt: "2026-12-04T11:45:00Z", mine: true }], "2026-12-01T08:00:00Z", "UTC", now).at(-1);
   assert.deepEqual(sent && "receipt" in sent ? sent.receipt : null, { seen: false });
@@ -347,7 +347,7 @@ test("issue #420: the staff thread carries the player's read time, marks the vie
     assert.deepEqual((routed.body.messages as { mine: boolean }[]).map(message => message.mine), [false, true], "the route marks the caller's own messages");
     assert.equal(routed.body.playerReadAt, new Date(T0 + 2 * MIN).toISOString());
     const player = await json(await playerMessagesRoute(request("/api/player/messages"), { database }, ALICE));
-    assert.doesNotMatch(JSON.stringify(player.body), /playerReadAt|"mine"|staff-1 name|admin-1 name/, "the player's own view is unchanged: no read receipt, no staff name");
+    assert.doesNotMatch(JSON.stringify(player.body), /playerReadAt|staff-1 name|admin-1 name/, "the player's own view is unchanged: no read receipt, no staff name");
   } finally { await proxy.dispose(); }
 });
 

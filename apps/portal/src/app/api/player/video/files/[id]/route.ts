@@ -1,5 +1,5 @@
 import { canManageVideos, canUseEditingBoard } from "@/lib/video";
-import { getAuth } from "@/server/auth";
+import { playerApiGate, portalForRequest } from "@/server/portal-context";
 import { cvFiles } from "@/server/cv-routes";
 import { db } from "@/server/db";
 import { ghlConfig } from "@/server/ghl";
@@ -15,8 +15,9 @@ import { can } from "@/lib/permissions";
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
-    if (!user || user.status !== "active" || user.mustChangePassword) return footageNotFound();
+    // Issue #605: the owning player, or the child a guardian acts for; staff pass through as before. A guardian with no usable child gets the same 404 as a missing file.
+    const user = playerApiGate(await portalForRequest(request), new URL(request.url).pathname);
+    if (user instanceof Response || !user || user.status !== "active" || user.mustChangePassword) return footageNotFound();
     const database = await db();
     let viewer: FootageViewer | undefined;
     if (can(user, "player.self")) {

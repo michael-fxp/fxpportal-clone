@@ -9,8 +9,6 @@ import { invoicingOn } from "../src/server/zoho-books";
 import { INVOICE_CONFIRM_TEXT, INVOICE_SCREEN_TITLE, INVOICE_SUBMIT_LABEL, parentInviteLine } from "../src/lib/invoice";
 import { InvoiceDetailsScreen } from "../src/components/invoice-details-screen";
 import { PaymentPlanReview } from "../src/components/payment-plan-review";
-import { ParentPage } from "../src/components/parent-page";
-import { PARENT_COPY } from "../src/lib/parent-view";
 import { openPortalDb } from "./portal-db";
 
 /* Issue #285: the invoice copy follows the ZOHO_BOOKS_ENABLED switch. Off, nothing promises an invoice now or by email; on, the copy is unchanged. */
@@ -69,13 +67,8 @@ test("issue #285: staff Invoices card: Invoicing is off with the switch off; the
   } finally { await proxy.dispose(); }
 });
 
-test("issue #285 with #270: the parent view's empty documents line does not promise issued invoices with the switch off", () => {
-  const child = { id: "kid", name: "Pay Funds", payment: { label: "Paid in full", detail: null, overdue: null, tone: "success" }, readiness: null, stage: null,
-    documents: { letter: null, invoices: [] } } as unknown as Parameters<typeof ParentPage>[0]["items"][number];
-  const page = (invoicing: boolean) => renderToStaticMarkup(createElement(ParentPage, { parentName: "Gina Guardian", items: [child], invoicing }));
-  const off = page(false), on = page(true);
-  assert.ok(off.includes(PARENT_COPY.noInvoiceOff)); assert.ok(!off.includes(PARENT_COPY.noInvoice));
-  assert.ok(on.includes(PARENT_COPY.noInvoice)); assert.ok(!on.includes(PARENT_COPY.noInvoiceOff));
-  assert.equal(parentInviteLine(true), "The parent gets their own login. They see payments, progress, the status, the Acceptance Letter and invoices; never club feedback, messages, requests or CV answers.");
-  assert.equal(parentInviteLine(false), "The parent gets their own login. They see payments, progress, the status and the Acceptance Letter; never club feedback, messages, requests or CV answers.");
+test("issue #285 with #270: the staff Invite parent line promises invoices only with the switch on", () => {
+  assert.match(parentInviteLine(true), /with the Acceptance Letter and invoices\./);
+  assert.match(parentInviteLine(false), /with the Acceptance Letter\. What they do/);
+  assert.doesNotMatch(parentInviteLine(false), /invoices/);
 });

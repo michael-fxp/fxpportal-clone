@@ -21,6 +21,7 @@ import { NEW_FLOW_INVITE_HOURS, parentInviteMail, playerInviteMail } from "../sr
 import { staffAuthMail } from "../src/lib/staff-auth-mail";
 import { checkinMail } from "../src/server/checkins";
 import { unreadMessageMail } from "../src/server/messages";
+import { supportNudgeMail } from "../src/server/support-messaging";
 import { clubRespondedMail, matchedAlertMail, openAlertMail, reminderMail } from "../src/lib/opportunity-mail";
 
 export const BASE = "http://localhost:3000";
@@ -114,6 +115,8 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "x-opportunity-club-responded.html", design: null, to: "player", mail: clubRespondedMail({ to: "ana@example.test", name: "Ana Silva", facts: opportunityFacts, replyBy: "18/12/2026, 14:30 your time", baseUrl: BASE }) },
   { file: "x-opportunity-reminder.html", design: null, to: "player", mail: reminderMail({ to: "ana@example.test", name: "Ana Silva", replyBy: "18/12/2026, 14:30 your time", hoursLeft: 6, baseUrl: BASE }) },
   { file: "x-unread-message.html", design: null, to: "player", mail: unreadMessageMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
+  // Issue #438: the team's nudge when a player's message has had no reply for 15 minutes (behind `support_messaging`); to the support address, a staff email.
+  { file: "x-support-nudge.html", design: null, to: "staff", mail: supportNudgeMail({ to: "onboarding@example.test", playerName: "Ana Silva", accountId: "11111111-2222-3333-4444-555555555555", context: "payment-trouble", baseUrl: BASE }) },
   ...(["proof", "split", "card", "due_date"] as const).map(kind => ({ file: `x-reviewer-${kind}.html`, design: null, to: "staff" as const, mail: reviewerAlertMail({ to: "jaden@example.test", kind, playerName: "Ana Silva", reviewUrl: review, amountMinor: 250000, reason: kind === "card" || kind === "due_date" ? "Salary date" : undefined, seq: kind === "proof" ? 2 : undefined }) })),
   ...(["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const).map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: review, expiry: kind === "closer" ? { date: "2026-11-30", today: "2026-11-29" } : undefined }) })),
   // Issue #592: the six admin flags of the Flags list (R3 spec 7.3), the same staff email with its own button.

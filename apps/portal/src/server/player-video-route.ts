@@ -1,5 +1,5 @@
 import type { VideoActor } from "@/lib/video";
-import { getAuth } from "./auth";
+import { playerApiGate, portalForRequest } from "./portal-context";
 import { db } from "./db";
 import { GhlError, ghlConfig } from "./ghl";
 import { resolveOwnContact } from "./own-contact";
@@ -11,6 +11,7 @@ import { readOnlyRefusal } from "./migrated-access";
 import { VideoError } from "./videos";
 import { videoAnswer, videoMailDeps } from "./videos-route";
 import { can } from "@/lib/permissions";
+import { actsAsGuardian } from "@/lib/portal-context";
 
 type Run = (own: OwnContact, actor: VideoActor, database: D1Database, account: { id: string; email: string; name: string }) => Promise<Response>;
 
@@ -25,10 +26,13 @@ export const playerVideoMail = (request: Request) => videoMailDeps(request).catc
 export async function withOwnVideo(request: Request, run: Run, before?: (actor: VideoActor, database: D1Database) => Promise<Response | undefined>): Promise<Response> {
   try {
     if (request.method !== "GET") requireSameOrigin(request);
-    const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
+    // Issue #605: the player this request serves (the child, for a guardian: a refused guardian is the 403 of `playerApiGate`). `actor.id` stays the player's account (the footage, the
+    // rate limits and the mails are the player's); `by` is the guardian's own account, which the events record as the actor.
+    const user = playerApiGate(await portalForRequest(request), new URL(request.url).pathname);
+    if (user instanceof Response) return user;
     if (!user || user.status !== "active") return videoAnswer({ error: "Sign in required." }, 401);
     if (user.mustChangePassword || !can(user, "player.self")) return videoAnswer({ error: "Not allowed." }, 403);
-    const actor: VideoActor = { kind: "player", id: user.id }, database = await db();
+    const actor: VideoActor = { kind: "player", id: user.id, ...(actsAsGuardian(user) ? { by: user.actorId } : {}) }, database = await db();
     // Issue #502: a write by a Paused or Completed migrated player is refused (409) before anything else is read.
     const stop = (request.method !== "GET" ? await readOnlyRefusal(database, user.id) : null) ?? await before?.(actor, database);
     if (stop) return stop;

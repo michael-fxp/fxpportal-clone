@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { Alert, Card, PropertyList, PropertyRow, PublicLayout, buttonClass } from "@fxp/design-system";
 import { playerDate } from "@/lib/dates";
 import { TERMS_PATH } from "@/lib/payment-plan";
-import { session } from "@/server/auth";
+import { playerForPage } from "@/server/portal-page";
 import { db } from "@/server/db";
 import { agreementView } from "@/server/payment-flow";
-import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your Player Agreement · FUTXPERFORM" };
@@ -16,10 +14,9 @@ export const metadata: Metadata = { title: "Your Player Agreement · FUTXPERFORM
  * points to. Outside the (app) group, so a player who has not paid yet (the payment gate) can open it too. Jaden's per-player agreement PDF can be added here later.
  */
 export default async function PlayerAgreement() {
-  const current = await session();
-  if (!current?.user || current.user.status === "disabled") redirect("/login?next=/player/agreement");
-  if (!can(current.user, "player.self")) redirect("/");
-  const view = await agreementView(await db(), current.user.id).catch(() => null);
+  // Issue #605: for a guardian this is the child's agreement (a guardian with no usable child leaves; anyone signed out is sent to sign in through `/`).
+  const { player } = await playerForPage();
+  const view = await agreementView(await db(), player.id).catch(() => null);
   return (
     <PublicLayout brandLabel="Player Agreement" brandHref="/player/home" playerTheme>
       <Card className="terms-card">
