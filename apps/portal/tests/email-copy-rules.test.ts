@@ -14,10 +14,11 @@ import { FOOTER_LEGAL_LINE_DEFAULT } from "../src/lib/r3-settings";
 
 type Rule = "footer" | "headline" | "button" | "date" | "time" | "word" | "zone" | "timewords" | "dash";
 const R601_56 = "rewritten by #601 (spec 5.6)", R601_57 = "rewritten by #601 (spec 5.7)", R602_63 = "rewritten by #602 (spec 6.3: the email stops sending)";
-const R602_64 = "rewritten by #602 (spec 6.4)", R602_65 = "rewritten by #602 (spec 6.5)", R602_69 = "rewritten by #602 (spec 6.9)", R602_610 = "rewritten by #602 (spec 6.10)";
+const R602_64 = "rewritten by #602 (spec 6.4)", R602_65 = "rewritten by #602 (spec 6.5)", R602_610 = "rewritten by #602 (spec 6.10)";
 const ALLOWED: readonly { sample: string; rule: Rule; reason: string }[] = [
   { sample: "19-cv-ready.html", rule: "word", reason: R601_56 },
   { sample: "20-cv-approved.html", rule: "word", reason: R601_56 },
+  { sample: "20-cv-approved-split.html", rule: "word", reason: R601_56 },
   { sample: "21-footage-received.html", rule: "word", reason: R601_56 },
   { sample: "21-footage-received-no-length.html", rule: "word", reason: R601_56 },
   { sample: "25-offer-ended.html", rule: "word", reason: R601_57 },
@@ -29,10 +30,7 @@ const ALLOWED: readonly { sample: string; rule: Rule; reason: string }[] = [
   { sample: "x-cv-failed.html", rule: "headline", reason: R602_64 },
   { sample: "x-cv-failed.html", rule: "button", reason: R602_64 },
   { sample: "x-onboard-reminder.html", rule: "headline", reason: R602_65 },
-  { sample: "x-opportunity-alert.html", rule: "headline", reason: R602_69 },
-  { sample: "x-opportunity-club-responded.html", rule: "headline", reason: R602_69 },
-  { sample: "x-opportunity-reminder.html", rule: "headline", reason: R602_69 },
-  { sample: "x-opportunity-reminder.html", rule: "word", reason: R602_69 },
+  { sample: "x-onboard-reminder-split.html", rule: "headline", reason: R602_65 },
   { sample: "x-unread-message.html", rule: "headline", reason: R602_610 },
   { sample: "x-unread-message.html", rule: "word", reason: R602_610 },
 ];
