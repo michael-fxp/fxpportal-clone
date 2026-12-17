@@ -10,8 +10,9 @@ Rerunnable. Run it before the work lands and it reports the failures that remain
 Files in this folder:
 
 - `check-bundle.mjs`: checks a preview bundle. Plain Node 22, no new dependencies.
-- `check-staging.mjs`: runs `read` (read-only D1 checks) or `scenario <name>` (writes test data, only with `--yes`).
-- `selftest.mjs`: the controls. A synthetic R3.1 bundle must PASS, and each of 33 seeded mistakes must turn its own check to FAIL. Run it after you change a check.
+- `check-staging.mjs`: runs `read` (read-only D1 checks), `scenario <name|all>` (writes test data, only with `--yes`) or `cleanup` (removes that test data, only with `--yes`).
+- `fixtures.mts`: the `r3verify-*` test players for `scenario --fixtures`, built from the payment-flow seed shapes.
+- `selftest.mjs`: the controls. A synthetic R3.1 bundle must PASS, and each of 33 seeded mistakes must turn its own check to FAIL. One more control builds every test player. Run it after you change a check.
 
 Run all commands from the repo root with Node 22 (`mise exec node@22.13.0 -- ...`). Run `pnpm install` first, because the scripts load Playwright, pdf-lib and wrangler from `apps/portal`.
 
@@ -91,40 +92,44 @@ Section 9 checks on the email side, by id:
 
 ```sh
 node .agent/skills/fxp-email-r3-verify/check-staging.mjs read --since <staging release time, ISO>
-node .agent/skills/fxp-email-r3-verify/check-staging.mjs scenario smoke
+node .agent/skills/fxp-email-r3-verify/check-staging.mjs scenario all --fixtures --staff-email-file F --staff-password-file F --yes --out DIR --shots DIR/shots
+node .agent/skills/fxp-email-r3-verify/check-staging.mjs read --since <staging release time, ISO>   # again: the scenarios' rows are now in the window
+node .agent/skills/fxp-email-r3-verify/check-staging.mjs cleanup --yes
 ```
 
 - Staging only. The script refuses any argument that names production and any URL that is not `https://portal-staging.futxperform1.workers.dev`. It queries `portal-db-staging` only, with `wrangler d1 execute ... --env staging --remote`. `read` accepts only SELECT, WITH and PRAGMA statements.
 - Staging holds a copy of production data. The script prints only counts and amounts, never names, emails or bank details.
-- Staging mail goes only to `delivered@resend.dev` and `chpecson+…@gmail.com` aliases (`apps/portal/src/lib/mail-guard.ts`). Use test players whose addresses are on that list.
+- Staging mail goes only to `delivered@resend.dev`, its `delivered+label@resend.dev` labels and `chpecson+…@gmail.com` aliases (`apps/portal/src/lib/mail-guard.ts`). The test players use `delivered+r3verify-<slot>@resend.dev`.
 - Set `--since` to the staging release that carries R3. The default is the last 7 days. A row that finds nothing in the window is SKIP, because no rows prove nothing.
 
 `read` checks:
 
 | Id | Spec | Passes when |
 |---|---|---|
-| migrations | plan | Migrations 0111 to 0115 are applied. |
-| guarantee-line | 4.6, 7.4 | `portal_settings.checkin_guarantee_line` exists and is off. |
-| tolerance-field | 4.3 | `plan_payments` has a `written_off*` column. Then this check is SKIP until scenario tolerance runs. |
-| card-price | 4.5, 9 | Every card link in the window costs the amount of a plan payment (full, first, second or next due). |
-| link-floor | 4.4, 9 | Every login token, invitation and payment link minted in the window lives 72 hours or more. |
-| welcome-pack | 6.3 | No `welcome_pack*` send (except resends), and no recipient got the pack twice. |
+| migrations | plan | Migrations 0111_r3_settings_flags, 0112_opportunity_rules and 0113_payment_written_off are applied. |
+| guarantee-line | 4.6, 7.4 | `portal_settings.checkin_guarantee_line` is not "on". No row is the default, off (`src/lib/r3-settings.ts`). |
+| tolerance-field | 4.3 | `plan_payments.written_off_minor` exists and every write-off in the window is EUR and at most the cap (`short_payment_tolerance_cap_minor`, default 1500). SKIP with no write-off. |
+| card-price | 4.5, 9 | Every card link in the window costs the plan's full price (`fullPriceMinor`) or one of its payment amounts. |
+| link-floor | 4.4, 9 | Every invite token (`auth_tokens` kind invite), invitation and payment link minted in the window lives 72 hours or more. A "Forgot password" reset (kind reset, 1 hour) is not an R3 link. |
+| welcome-pack | 6.3 | No send with the subject "Your FUTXPERFORM Welcome Pack" (x-welcome-pack), and no recipient got the pack attached twice outside a staff resend. `welcome_pack_parent` is the parent's 17, not x-welcome-pack. |
 | split-requests | 4.7, 9 | Unpaid split or custom players made no opportunity request. If none is found, the check is SKIP. |
-| decline-storage | 7.1, 7.2 | A guarantee status and a presentation log exist. |
+| decline-storage | 7.1, 7.2 | `player_guarantee`, `opportunity_presentations` and `opportunity_declines` exist (migration 0112). |
 
 ### Scenarios (they write test data on staging)
 
-Each scenario first checks its preconditions read-only and prints its steps. It writes nothing until you add `--yes`. Credentials come from files. Ask the operator for them with the secret prompt (`request_secret`, `delivery: "file"`, one field each for email and password), pass the file paths, and never print or log the contents.
+Each scenario first checks its preconditions read-only and prints its steps. It writes nothing until you add `--yes`. Staff credentials come from files: ask the operator with the secret prompt (`request_secret`, `delivery: "file"`, one field each for email and password), pass the file paths, and never print the contents. The staff account must be an admin and a funds reviewer.
 
-| Scenario | Spec | Needs | Proves |
+`--fixtures` makes the scenario's test players again from nothing (`fixtures.mts`: the payment-flow seed shapes under `r3verify-*`, one fresh random password per run, held in memory only), so the scenario needs no `--submission` or player credential files and a rerun starts from the same rows. `scenario all` runs every scenario in one browser: the portal allows 10 sign-ins per account per 15 minutes, so separate runs can hit a 429. `cleanup --yes` deletes every `r3verify-*` account, its rows and the two test opportunities.
+
+| Scenario | Spec | Fixture (or flags) | Proves |
 |---|---|---|---|
-| `tolerance` | 4.3, 9 | `--submission-a`, `--submission-b`: €2,500.00 plans at proof_uploaded. Staff with funds reviewer rights. | €2,486.00: payment received email, written off 1400, no 28. €2,480.00: 28 to the player and the payer, and a team flag. |
-| `card` | 4.5, 9 | `--submission`: a €2,500.00 plan awaiting payment. Staff. Its player. `--other-player-*`: another player awaiting payment. | The card link and its email are €2,500.00. The payment screen shows €2,500.00. No player sees a card option. |
-| `split-outreach` | 4.7, 9 | `--submission`: a split plan with payment 1 in. Its player. | No request button, and the request API refuses with 4xx and writes no row. |
-| `decline` | 7.2, 9 | A player with two "Matched for you" opportunities. Staff. `--staff-player-path` (the staff page of that player). | Tell us why makes a review item and the status stays the same. Decline anyway sets "Ended: declined matched opportunity" and both actions are logged. |
-| `link-expiry` | 4.4, 9 | `--submission`: a plan whose place is held 2 days from today. Staff. | A resent login link is stored with 72 hours or more of life, and does not end before the held deadline. |
+| `tolerance` | 4.3, 9 | tola, tolb: €2,500.00 at proof_uploaded (`--submission-a`, `--submission-b`) | €2,486.00 then Funds received: youre_in sent, `written_off_minor` 1400 EUR, no 28. €2,480.00: 28 (`small_balance`) to player and payer, admin flag `short_payment_over_tolerance`, nothing written off. |
+| `card` | 4.5, 9 | card and other: awaiting payment (`--submission`, `--player-*`, `--other-player-*`) | The card link (`card_links.price_minor`) and its email are €2,500.00, no €2,625.00, 5% or fee. The card player's payment step shows €2,500.00. The other player's payment step has no card button or link. |
+| `split-outreach` | 4.7, 9 | split: split plan, payment 1 in, live, Semi pro striker (`--submission`, `--player-*`, `--opportunity`) | Opportunities shows "Plan not fully paid" and a fitting role's "Request this opportunity" is disabled. The request API answers 409 "not fully paid" and writes no row. |
+| `decline` | 7.2, 9 | decline: paid, live (`--player-contact`, `--player-*`, `--opportunities a,b`) | Staff Match to player twice. Tell us why (Injury and a note): the reason waits for a decision on the staff card, flag `decline_reason_review`, guarantee not ended. Decline anyway: "Ended: declined matched opportunity", `player_guarantee` ended_declined_matched, flag `matched_opportunity_declined`, both declines in `opportunity_declines` and `opportunity_response_answered`. |
+| `link-expiry` | 4.4, 9 | link: invited, place held 2 days from today (`--submission`) | Staff Resend login link: the invite token lives 72 hours or more, covers the held date's end (23:59 Asia/Manila for a date-only plan) and matches its invitation row. |
 
-The credential flags are `--staff-email-file`, `--staff-password-file`, `--player-email-file`, `--player-password-file`, `--other-player-email-file` and `--other-player-password-file`. Get test players from `pnpm --filter @fxp/portal staging:seed` (seed-* accounts) or create them in the staging admin. Staff calls use the portal's own routes (`/api/approvals/<id>/plan`, `/api/approvals/<id>/login`). Player screens use Playwright (Flashwright, through `apps/portal`'s `@playwright/test`).
+The test opportunities are open, so every live staging player sees them on the All tab until `cleanup`. They are inserted by SQL, so no new-opportunity email goes out. Staff calls use the portal's own routes (`/api/approvals/<id>/plan`, `/api/approvals/<id>/login`, `/api/players/<contact>/opportunity-match`). Player screens use Playwright through `apps/portal`'s `@playwright/test`. `--shots DIR` saves a screenshot of each screen the scenarios read (test players only).
 
 ## 3. Report
 
