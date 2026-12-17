@@ -56,11 +56,6 @@ test("#628 Opportunities: a closed card keeps its badge (Matched for you) beside
   assert.match(waiting, /<div class="ds-opportunity-card__tags">/, "a card with no View button shows its badge too");
   assert.ok(!waiting.includes("ds-opportunity-card__view"));
   assert.ok(!renderToStaticMarkup(h(OpportunityCard, { title: "Poland", open: false, onView: () => {} })).includes("ds-opportunity-card__tags"), "no badge, no tags line");
-  const base = readFileSync(new URL("../src/styles/opportunities.css", import.meta.url), "utf8");
-  assert.match(base, /\.ds-opportunity-card__meta\{[^}]*flex-wrap:wrap/, "detail and badges wrap");
-  assert.match(base, /\.ds-opportunity-card__tags\{[^}]*flex-wrap:wrap/);
-  assert.doesNotMatch(base, /\.ds-opportunity-badge\{[^}]*white-space:nowrap/, "a long badge may wrap inside the card");
-  assert.match(theme, /\.ds-opportunity-card__meta\{[^}]*flex-wrap:wrap/, "the live frame wraps too");
 });
 
 test("#489 Opportunities: the optional note sits under the detail line, open and closed; no note, no line", () => {

@@ -130,12 +130,12 @@
 .ds-thread-list__icon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:var(--gold-surface);color:var(--gold-text)}
 .ds-thread-list__text{display:grid;gap:2px;min-width:0}
 .ds-thread-list__top,.ds-thread-list__bottom{display:flex;align-items:center;gap:var(--space-2);min-width:0}
-/* Issue 618: the name never shrinks to nothing. It keeps its own line (ellipsis when it is longer than the row) and the badge, the tag and the time wrap to a second line. */
+/* Issue 618: the header stays on one line (name, badge, time). The name takes the free space but keeps at least 8ch (ellipsis beyond that), so the badge never squeezes it to nothing. The tag ("Payment pending") sits on its own second line, so it cannot push the time off the first. */
 .ds-thread-list__top{flex-wrap:wrap;row-gap:2px}
-.ds-thread-list__name{max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:500;color:var(--ink)}
+.ds-thread-list__name{flex:1 1 0;min-width:min(100%,8ch);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:500;color:var(--ink)}
 .ds-thread-list>li[data-unread] .ds-thread-list__name{font-weight:600}
-.ds-thread-list__meta{flex:none;font-size:12px;color:var(--muted)}
-.ds-thread-list__time{flex:none;margin-left:auto;font-family:var(--font-mono,inherit);font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
+.ds-thread-list__meta{order:2;flex:0 0 100%;font-size:12px;color:var(--muted)}
+.ds-thread-list__time{flex:none;order:1;margin-left:auto;font-family:var(--font-mono,inherit);font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
 .ds-thread-list__preview{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--muted)}
 .ds-thread-list>li[data-unread] .ds-thread-list__preview{color:var(--text-secondary)}
 .ds-thread-list__count{flex:none;min-width:18px;height:18px;padding:0 6px;border-radius:999px;background:var(--action);color:var(--btn-primary-ink);font-family:var(--font-mono,inherit);font-variant-numeric:tabular-nums;font-size:11px;font-weight:600;line-height:18px;text-align:center;box-sizing:border-box}
