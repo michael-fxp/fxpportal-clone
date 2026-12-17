@@ -1,5 +1,5 @@
 import { applicantName } from "@/lib/player-approvals";
-import { levelTier } from "@/lib/registration";
+import { accountTier } from "./player-tier";
 import { getPassportRegion, parsePassportCountries } from "@/lib/passport-region";
 import { OPPORTUNITY_DAYS, OPPORTUNITY_LIMIT, matchOpportunities, opportunityCard, regionOpportunities } from "@/lib/opportunities";
 import type { OpportunityCard } from "@/lib/opportunities";
@@ -96,7 +96,8 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
   const database = deps.database, plan = await database.prepare(JOURNEY_PLAN_SQL).bind(account.id).first<JourneyPlan>().catch(() => null);
   // "Today" in the plan's own time zone (the offer's), else the business one.
   const nowMs = (deps.now ?? Date.now)(), today = todayIn(plan?.offer_zone || deps.zone, nowMs);
-  const tier = levelTier(plan?.playing_level), country = targetCountryOf(plan);
+  // Issue #635: the GHL tier first (the level an admin sets), then the plan's.
+  const tier = await accountTier(database, account.id, plan?.playing_level), country = targetCountryOf(plan);
   const regions = savedRegions(plan?.regions_json);
   // Issue #362: the Opportunities card counts the target regions' rows whatever the tier, so the rows are read for every player (the profile match still needs a tier).
   const [videoUrl, windows, recent, results, mapping, pathwayRow] = await Promise.all([

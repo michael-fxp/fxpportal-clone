@@ -25,7 +25,7 @@ import { resetFieldCache } from "../src/server/ghl";
 import type { FakeGhl } from "./player-import-fixtures";
 import { applyMigrationFile, openPortalDb } from "./portal-db";
 import { mapPlayer, matchFieldDefs, PLAYING_LEVEL_FIELD_ID } from "../src/lib/players";
-import { migratedTier } from "../src/server/migrated-access";
+import { accountTier } from "../src/server/player-tier";
 import { playerActivity } from "../src/server/activity-log";
 
 Object.assign(globalThis, { React });
@@ -308,12 +308,12 @@ test("tier (#502): the import keeps the Application Playing Level's tier, else G
 test("tier (#502): a migrated player with no plan fits by the stored GHL level (the Semi pro opportunity is Fits me and Apply goes through); with none, Playing level is on the card and nothing fits", async () => {
   const s = await migrated({ status: "active", cv: true, video: true });
   try {
-    assert.equal(await migratedTier(s.database, "p-mig"), "Semi pro");
+    assert.equal(await accountTier(s.database, "p-mig", null), "Semi pro");
     const context = await fitContext(s.database, "p-mig", { positions: ["ST"], passports: ["Brazil"] }, ZONE, NOW);
     assert.equal(context.player.tier, "Semi pro");
     assert.deepEqual((await s.page()).fits.map(item => item.id), ["se"], "Fits me");
     assert.equal((await s.ask()).status, 200, "Apply goes through");
-    assert.equal(await migratedTier(s.database, "nobody"), null, "not a migrated player: no stored tier");
+    assert.equal(await accountTier(s.database, "nobody", null), null, "no such account: no stored tier");
   } finally { await s.proxy.dispose(); }
   const none = await migrated({ status: "active", cv: true, video: true, level: "" });
   try {
@@ -352,7 +352,7 @@ test("tier (#502 QA fix): staff set Application Playing Level on Player Detail (
     const saved = await withBindings(database, files, async () => editRoute(routeRequest("/api/players/c-l", { changes: { [`cf.${PLAYING_LEVEL_FIELD_ID}`]: "Semi pro" } }, await cookieFor(database, "admin-1"), "PATCH"), { params: Promise.resolve({ id: "c-l" }) }));
     assert.equal(saved.status, 200, "the staff save goes through (GHL mocked to accept the write)");
     assert.ok(ghl.calls.some(call => call.method === "PUT"), "the level is written to GHL");
-    assert.equal(await migratedTier(database, accountId), "Semi pro", "the copy stores the tier");
+    assert.equal(await accountTier(database, accountId, null), "Semi pro", "the copy stores the tier");
     assert.deepEqual(await requestLock(deps, accountId), { locked: false }, "Apply unlocks");
     assert.equal((await fitContext(database, accountId, { positions: ["ST"], passports: ["Brazil"] }, ZONE, NOW)).player.tier, "Semi pro");
   } finally { await proxy.dispose(); }

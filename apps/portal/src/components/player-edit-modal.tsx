@@ -1,8 +1,9 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Alert, Button, ChangeLedger, CountryPicker, DatePicker, FormField, Input, Modal, ModalFooter, PositionPicker, Tabs, TextareaField } from "@fxp/design-system";
+import { Alert, Button, ChangeLedger, CountryPicker, DatePicker, Dropdown, FormField, Input, Modal, ModalFooter, PositionPicker, Tabs, TextareaField } from "@fxp/design-system";
 import type { LedgerItem } from "@fxp/design-system";
-import { EDIT_TABS, EDIT_LONG_MAX, LIST_KINDS, editPositionsProblem, editProblem, normalizeEdit } from "@/lib/player-edit";
+import { EDIT_TABS, EDIT_LONG_MAX, LIST_KINDS, PICKED_KINDS, editPositionsProblem, editProblem, normalizeEdit } from "@/lib/player-edit";
+import { LEVEL_OPTIONS, levelTier } from "@/lib/registration";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionChoices } from "@/lib/field-lists";
 import type { EditField, EditForm, EditTab } from "@/lib/player-edit";
 import type { GuardianDetails } from "@/lib/guardian";
@@ -23,9 +24,9 @@ export function PlayerEditModal({ playerName, contactId, form, guardian, onClose
   const [tab, setTab] = useState<EditTab>(initialTab), [busy, setBusy] = useState(false), [error, setError] = useState(""), [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({}), [submitted, setSubmitted] = useState(false), [leaving, setLeaving] = useState(false);
   const dirty = useMemo(() => form.fields.filter(field => normalizeEdit(field.kind, values[field.key] ?? "") !== normalizeEdit(field.kind, field.value)), [form.fields, values]);
-  // Issue #277: an untouched list field (positions, passports) may hold older free text; it only needs a fix once it is changed.
+  // Issue #277: an untouched list field (positions, passports, issue #635: the tier) may hold older free text; it only needs a fix once it is changed.
   const problems = useMemo(() => {
-    const found: Record<string, string> = Object.fromEntries(form.fields.map(field => [field.key, LIST_KINDS.has(field.kind) && !dirty.includes(field) ? "" : editProblem(field, normalizeEdit(field.kind, values[field.key] ?? ""))]).filter(([, problem]) => problem));
+    const found: Record<string, string> = Object.fromEntries(form.fields.map(field => [field.key, PICKED_KINDS.has(field.kind) && !dirty.includes(field) ? "" : editProblem(field, normalizeEdit(field.kind, values[field.key] ?? ""))]).filter(([, problem]) => problem));
     // Issue #360: the positions as one set; a saved set that breaks a rule blocks the save until it is fixed, as the server does.
     const positions = editPositionsProblem(form.fields, key => values[key] ?? "");
     if (positions) found[positions.key] ??= positions.problem;
@@ -101,7 +102,10 @@ export function EditFieldsPanel({ fields, values, errorOf, dirtyKeys, busy, guar
               <FormField key={field.key} label={field.label} required={field.required} help={field.help ?? (field.kind === "list" ? "Separate entries with commas." : undefined)} error={errorOf(field)}
                 wide={field.kind === "textarea" || field.kind === "list" || field.kind === "link"} className={dirtyKeys.has(field.key) ? "is-dirty" : undefined}>
                 {/* Issue #365: a date shows DD/MM/YYYY in every locale (the design-system date picker); the value stays YYYY-MM-DD. */}
-                {field.kind === "date"
+                {/* Issue #635: the 6 tiers and no empty option; a value that is not a tier shows nothing picked and stays as it is until a tier is picked. */}
+                {field.kind === "tier"
+                  ? <Dropdown name={field.key} options={LEVEL_OPTIONS} value={levelTier(values[field.key]) ?? ""} disabled={busy} placeholder="Choose a level" onChange={value => { onChange(field.key, value); onBlur(field.key); }} />
+                  : field.kind === "date"
                   ? <DatePicker name={field.key} value={values[field.key] ?? ""} disabled={busy} yearMenus={field.key === "std.dateOfBirth"} max={field.key === "std.dateOfBirth" ? todayIso() : undefined} placeholder="Pick a date" onChange={value => { onChange(field.key, value); onBlur(field.key); }} />
                   : field.kind === "textarea"
                   ? <TextareaField name={field.key} rows={4} maxLength={EDIT_LONG_MAX} value={values[field.key] ?? ""} disabled={busy} onChange={event => onChange(field.key, event.target.value)} onBlur={() => onBlur(field.key)} />

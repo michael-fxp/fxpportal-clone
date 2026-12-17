@@ -6,8 +6,9 @@ import type { FlowDeps } from "../src/server/payment-flow";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { resolveOwnContact } from "../src/server/own-contact";
 import { getOwnPlayerDetail, getOwnPlayerJourney, getPlayerDetail } from "../src/server/player-detail";
-import { contactBalance, migratedBalance, migratedContactIds, migratedContactSql, migratedLocks, migratedTier, readOnlyAccount, readOnlyMembership } from "../src/server/migrated-access";
+import { contactBalance, migratedBalance, migratedContactIds, migratedContactSql, migratedLocks, readOnlyAccount, readOnlyMembership } from "../src/server/migrated-access";
 import { migratedLiveSql } from "../src/lib/player-stage";
+import { accountTier } from "../src/server/player-tier";
 import { playerIsLive, readLiveState, readMigratedLiveAt } from "../src/server/player-stage";
 import { runSync, syncGhlStatuses } from "../src/server/player-sync";
 import { runCheckinJobs } from "../src/server/checkins";
@@ -317,8 +318,8 @@ test("QA round 2: every migrated read uses the shared new-flow rule, so an accou
     assert.equal(await readOnlyMembership(database, "c-m"), "paused");
     assert.equal(await readOnlyAccount(database, "acc-al"), null);
     assert.equal(await readOnlyAccount(database, "acc-m"), "paused");
-    assert.equal(await migratedTier(database, "acc-al"), null, "migratedTier");
-    assert.notEqual(await migratedTier(database, "acc-m"), null);
+    // Issue #635: the GHL tier is read for every player (it comes before the plan's), so the new-flow login has its stored tier too.
+    assert.deepEqual([await accountTier(database, "acc-al", null), await accountTier(database, "acc-m", null)], ["Semi pro", "Semi pro"], "accountTier");
     assert.deepEqual(await migratedLocks(database, "acc-al"), [], "no migrated locks");
     assert.deepEqual(await launchCounts(database), { finished: 0, total: 1, pilots: 0 }, "the launch denominator counts the migrated login only");
     assert.equal((await launchAccount(database, "acc-al@example.test")).kind, "none", "the flow-2 login cannot launch");
