@@ -13,6 +13,11 @@
 - Always run `pnpm run check` (typecheck, lint, test) at the repo root before pushing. The `.githooks/pre-push` hook (enabled by `pnpm install`) does it on every push; do not bypass it with `--no-verify` unless the owner asks. GitHub Actions only deploys (plan 0041).
 - Always read aloud a concise summary of completed results, in addition to providing the written summary. Limit narration to one or two short sentences covering the main outcome and any essential unresolved issue; do not read full tables, detailed findings or the entire written response unless requested. Use available text-to-speech playback; if playback is unavailable or fails, say so clearly.
 
+## Browser verification
+
+- On macOS, verify in the browser with Ardia by default (the `ardia` skill: `ardia browse` / `ardia repl`), in its **FXP QA** profile, in tabs the agent opens. Never use the Personal profile or the user's own tabs for testing. Use Helium or Playwright Chromium only when Ardia is not reachable (`ardia windows` exits 2) or on Linux. `/fxp-qa` follows the same rule.
+- The Playwright e2e suite (`apps/portal/e2e`) still runs on Playwright Chromium.
+
 ## UI conventions
 
 - Always use [Phosphor icons](https://phosphoricons.com) (`@phosphor-icons/react`). Do not hand-draw inline SVG icons or add another icon library.
@@ -38,7 +43,7 @@ Skills live in `.agent/skills/<name>/SKILL.md` so every agent can use them (Clau
 
 - `/fxp-full-send <issue | epic | issues | tasks>` detects whether it got one issue, an epic, several issues or free-text tasks, then a Chief of Staff, a Technical Writer, a Senior Developer and up to 2 Full-Stack Developers in worktrees build each one, QA it with a demo video (`/fxp-qa`, Antigravity Neon Medium) and squash-merge each PR to `main`. It never releases to production.
 - `/fxp-full-stop <task>` takes a task from plan to a reviewed PR with a Senior Developer, a Technical Spec Writer, an Options Advisor, a Full-Stack Developer and QA, with a retro and up to 3 fix rounds after QA. The Senior Developer makes routine decisions; it asks the human about env, secrets, security, paid or hard-to-reverse changes and deviations from the workflow, and stops at the staging deploy and merge gates. It never merges or releases to production (plan 0066).
-- `/fxp-qa <what to check>` checks a change with Playwright against the local server (Helium on macOS, headless Chromium on Linux; runs without the dotenvx key via `scripts/dev-no-key.sh`), using its feature map of roles, routes and flows (`features/`): a `qa-screenshot` subagent takes Playwright screenshots (fewer than 8 pages), a `qa-video` subagent records a silent Playwright demo video (8 pages or more), and posts the report and the evidence on the PR.
+- `/fxp-qa <what to check>` checks a change in the browser against the local server (Ardia's FXP QA profile on macOS, Helium if Ardia is not running, headless Chromium on Linux; runs without the dotenvx key via `scripts/dev-no-key.sh`), using its feature map of roles, routes and flows (`features/`): a `qa-screenshot` subagent takes Playwright screenshots (fewer than 8 pages), a `qa-video` subagent records a silent Playwright demo video (8 pages or more), and posts the report and the evidence on the PR.
 - `/fxp-to-prd <idea>` interviews a business owner with one question at a time (4 options, the recommended one first, plus a typed answer), then writes one PRD HTML file in `docs/prd/` with Mermaid diagrams that also show when saved as PDF.
 - `fxp-council` (say "fxp-council") reviews work with Opus 5.5 High until it scores 9/10 or higher, then GPT Sol High as a final check, until both score 9/10 or higher on the same commit.
 - `fxp-grilling` (say "fxp-grilling") grills the user about a plan, decision or idea one question at a time with `AskUserQuestion` (4 options, the recommended one first, plus a typed answer), until every branch is settled. It creates no files; it writes the result as one GitHub issue.

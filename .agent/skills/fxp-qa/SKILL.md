@@ -1,6 +1,6 @@
 ---
 name: fxp-qa
-description: Check a FutXPerform portal change like a user, driven by Playwright in a throwaway Helium window (macOS) or headless Chromium (Linux/cloud) against the local dev server, via a subagent that captures Playwright screenshots (under 8 pages) or a silent Playwright demo video (8+ pages). Uses a feature map of roles, routes and flows (features/). Reports what was seen, failed requests and console errors. Use when asked to QA, verify, check or try a change in the browser. Posts report and evidence on the PR; never fixes, commits, pushes or merges.
+description: Check a FutXPerform portal change like a user, driven in the user's Ardia browser, in its separate FXP QA profile, with `ardia browse` (macOS, the default), or by Playwright in headless Chromium (Linux/cloud) or a throwaway Helium window (macOS fallback when Ardia is not reachable) against the local dev server, via a subagent that captures screenshots (under 8 pages) or a silent demo video (8+ pages). Uses a feature map of roles, routes and flows (features/). Reports what was seen, failed requests and console errors. Use when asked to QA, verify, check or try a change in the browser. Posts report and evidence on the PR; never fixes, commits, pushes or merges.
 ---
 
 # fxp-qa
@@ -16,9 +16,10 @@ Files: `features/README.md` (feature map: roles, routes, flows; read before writ
 - Sign in only as throwaway local admin. Never read or print `.env.keys`, `.env*` values, tokens, cookies, headers. Never type real credentials.
 - Report only. Outward writes: PR comments + GitHub `user-attachments` (run steps 6, 7). No fix, commit, push, merge, deploy.
 - No key (cloud agents): `pnpm dev` starts but every value stays ciphertext and sign-in returns 500 (`DOTENV_PRIVATE_KEY is not set.`). Use `scripts/dev-no-key.sh`: plain local stand-ins, GHL to a dead port + `GHL_READ_ONLY=true`, fake mail/payment keys. Sign-in, local D1, pages work; GHL data, mail, payments, CV generator, search do not: list flows needing them under Not checked.
-- Helium = separate throwaway profile (no logins, no extensions). User's Helium untouched; stop only the helper's process.
+- Ardia (macOS default) = the user's running Ardia, always in its **FXP QA** profile (own cookies and logins; never the Personal profile, never the user's tabs). Get its id: `ardia call profiles.list --json` (name `FXP QA`); missing → `ardia call profiles.create -p name="FXP QA" -p color=green`. Use `--profile <id>`: the name does not resolve. `export AGENT_BROWSER_SESSION=fxp-qa` first so every `ardia browse` works only in tabs it opened (a `$A`-style command variable does not split in zsh). The helper's localhost guard does not apply here: check every URL is `http://localhost:3000` before you open it.
+- Helium (macOS fallback) = separate throwaway profile (no logins, no extensions). User's Helium untouched; stop only the helper's process.
 - Playwright = **Flashwright** (`flashwright-test`, a faster drop-in fork of Playwright 1.64.1). The portal's `@playwright/test` dependency is an alias to it, so import from `@playwright/test` as before and run on **Node 22** (`node -v`; never Bun). Missing browser → `pnpm --filter @fxp/portal exec playwright install chromium`.
-- Browser by OS: macOS → `verify:helium` (hardcodes `/Applications/Helium.app`). Linux → `scripts/chromium-cdp.sh start|stop` + walk records network/console itself (`walk-template.mjs`); `--video` needs Helium helper, so on Linux a video run records with Playwright `recordVideo` or reports no video.
+- Browser by OS: macOS → Ardia (`ardia --version` works and `ardia windows` exits 0; exit 2 = Ardia not running or its command control is off in Settings, then fall back to `verify:helium`, which hardcodes `/Applications/Helium.app`, and say so in the report). Linux → `scripts/chromium-cdp.sh start|stop` + walk records network/console itself (`walk-template.mjs`); `--video` needs Helium helper, so on Linux a video run records with Playwright `recordVideo` or reports no video.
 - Dark mode only, unless request asks dark and light. Then finish whole walk dark, then light.
 
 ## Pick role
@@ -49,7 +50,17 @@ Choose by page count only. Report page count, step count, role.
 
 ## Run steps (role follows)
 
-1. Start browser helper in background (port 9222 free). Linux: `.agent/skills/fxp-qa/scripts/chromium-cdp.sh start`, sign in inside the walk (template does it). macOS, plus role flags:
+Ardia (macOS default). `export AGENT_BROWSER_SESSION=fxp-qa`, `QA=<FXP QA profile id>`, evidence in `$OUT` (`mktemp -d`).
+
+1. Open: `ardia browse open http://localhost:3000/login --profile $QA --capture-console`, then `ardia browse set media dark` (light pass: `set media light`). Sign in through the form (`ardia browse fill 'role=textbox[name="Email"]' ...`, password from the handoff, never echoed or captured; take no evidence of the sign-in). `ardia browse network requests --clear` after sign-in so the log starts with the walk. `--blur` equivalent: pipe a script into `ardia browse addinitscript --stdin` that appends `<style><selectors> { filter: blur(8px) !important }</style>` once the DOM exists (on `DOMContentLoaded` while loading); check one blurred element with `ardia browse eval 'getComputedStyle(document.querySelector("<sel>")).filter'`; point at real names, emails, figures (e.g. `table td`).
+2. Walk with `ardia browse` only (no computer use, not the user's own tabs): `open <localhost url>` for each new path, role selectors (`role=button[name="Save"]`, `find role button click --name "Save"`, `fill`, `select`, `check`), `wait --load` or `wait <sel>` before each capture. Each action prints what it changed (new nodes, URL, POSTs); read that. Look at every capture for layout, spacing, wording, states DOM tests miss. Expectations in order, capture per role. A command fails → say so; no visual claim (network/console part still stands).
+3. Logs, then stop: `ardia browse network requests --json | jq '[.data.requests[] | {method, url, resourceType, status, failed}]' > $OUT/network.json` (the raw JSON holds request and response headers: never save, print or post it), `ardia browse console > $OUT/console.txt`, `ardia browse errors > $OUT/errors.txt`. Then `ardia browse close` and confirm `Session fxp-qa closed`. Never close or navigate other tabs; never touch the Personal profile.
+4. Read the logs: every request with status ≥ 400 or a failure, every console error/warning, every page error. 307 to `/login` = normal. Redact secret-looking query values (token, code, key, secret, password, signature) before any of it goes in the report.
+5. Check evidence per role. Nothing unblurred may show real name, email, figure, token, cookie, header, credential. If so, delete and recapture with a wider blur.
+
+Playwright (Linux, and macOS when Ardia is not reachable):
+
+1. Start browser helper in background (port 9222 free). Linux: `.agent/skills/fxp-qa/scripts/chromium-cdp.sh start`, sign in inside the walk (template does it). macOS fallback, plus role flags:
 
    ```sh
    VERIFY_EMAIL=... VERIFY_PASSWORD=... pnpm --filter @fxp/portal verify:helium \
