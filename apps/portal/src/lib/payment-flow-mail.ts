@@ -4,7 +4,7 @@ import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
 import { PLAYER_TIME_WORDS, copyTimeWords } from "./letter-fields";
 import { PAYMENT_METHOD_LINE, amountMinorOk, euro, packageLabel, planPaymentsMinor, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
-import { PAYER_RECOVERY_LINE, SET_PASSWORD_BUTTON, setPasswordLinkLine } from "./player-invite-mail";
+import { PAYER_RECOVERY_LINE, PLAYER_RECOVERY_LINE, SET_PASSWORD_BUTTON, setPasswordLinkLine } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
 import { cardDeclineSentence } from "./card-decline";
 import type { CardDeclineReason } from "./card-decline";
@@ -111,8 +111,9 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
   const program = packageLabel(input.package);
   const signIn = new URL("/login", input.baseUrl).href;
   const rows = emailRows(letterSummary(input));
-  // Issue #595 (R3 5.1): designs 01 to 04 say how long the link works: until the place held date (the same day as the "Place held until" row), 23:59 the player's time.
-  const note = login ? [emailNote(setPasswordLinkLine({ heldUntil: playerDate(input.deadlineOn ?? input.offerExpiresOn), city: input.city ?? "" }, input.parent ? firstWord(input.playerName) : undefined))] : [];
+  // Issue #595 (R3 5.1): designs 01 to 04 say how long the link works: until the place held date (the same day as the "Place held until" row), 23:59 the player's time. Issue #603: an active account
+  // (design 03, and 04 for a parent who already has a login) has the sign in button only, so it carries the one recovery line of 4.4 and no expiry date.
+  const note = login ? [emailNote(setPasswordLinkLine({ heldUntil: playerDate(input.deadlineOn ?? input.offerExpiresOn), city: input.city ?? "" }, input.parent ? firstWord(input.playerName) : undefined))] : [emailNote(PLAYER_RECOVERY_LINE)];
   if (input.parent) {
     const player = firstWord(input.playerName) || "Your child";
     const blocks = [
@@ -443,11 +444,17 @@ export const ASK_TO_REOPEN_BUTTON = "Ask to reopen";
 /**
  * Email 25, offer ended. `endedOn`: the deadline's day as the reminders word it. `canReopen`: the player can still ask for the one reopen (`reopenState` is "available"); without
  * it the email has no reopen button and no reopen offer. Only the player's version has the button (only the player can ask, from their payment screen). `city`: the city of the zone
- * the reopen deadline runs in (the player's country), for a copy's "{first name}'s time ({city})".
+ * the reopen deadline runs in (the player's country), for a copy's "{first name}'s time ({city})". `parent` (spec 8.1): the linked parent's own wording, with the parent page button
+ * while a reopen is allowed and none otherwise.
  */
-export function offerEndedMail(input: { to: string; playerName: string; copy: boolean; endedOn: string; canReopen: boolean; city: string; baseUrl: string }): Mail {
-  const link = new URL("/player/payment", input.baseUrl).href, first = firstWord(input.playerName);
-  const blocks = input.copy ? [
+export function offerEndedMail(input: { to: string; playerName: string; copy: boolean; parent?: boolean; endedOn: string; canReopen: boolean; city: string; baseUrl: string }): Mail {
+  const link = new URL(input.parent ? "/parent" : "/player/payment", input.baseUrl).href, first = firstWord(input.playerName);
+  const blocks = input.parent ? [
+    emailParagraph(`The place held in ${possessive(input.playerName)} Acceptance Letter ended on ${input.endedOn}. ${input.canReopen
+      ? `${capital(first || "the player")} can ask to reopen it once from their portal. If they do, the place and price are held until 23:59 the next day, ${copyTimeWords(first, input.city)}.`
+      : `It can't be reopened from the portal. To talk about ${possessive(input.playerName)} place, email ${EMAIL_SUPPORT_ADDRESS}.`}`),
+    ...(input.canReopen ? [emailButton(link, "Open your parent page")] : []),
+  ] : input.copy ? [
     emailParagraph(`The offer in ${possessive(input.playerName)} Acceptance Letter ended on ${input.endedOn}.`),
     emailParagraph(input.canReopen
       ? `${capital(first || "the player")} can ask to reopen it once from their portal. If they do, the place and price are held until 23:59 the day after the reopen, ${copyTimeWords(first, input.city)}.`

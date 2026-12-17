@@ -261,7 +261,7 @@ const CHECKS = [
     }
     return out;
   } },
-  { id: "headline", ref: "3.1", rule: "Headline ends with a full stop", run: perEmail(email => { const text = headline(email); return text != null && !/\.$/.test(text) ? text : null; }) },
+  { id: "headline", ref: "3.1", rule: "Headline ends with a full stop", run: perEmail(email => { const text = headline(email); return text != null && !/\.$/.test(text) && !/^\d{6}$/.test(text) ? text : null; }) },
   { id: "button-your", ref: "3.1", rule: "Buttons say YOUR, never MY", run: perEmail(email => buttons(email).find(label => /\bmy\b/i.test(label)) ?? null) },
   { id: "dates", ref: "3.1", rule: "Every date is DD/MM/YYYY", run: perEmail(datesProblem) },
   { id: "times", ref: "3.1", rule: "Times are 24 hour", run: perEmail(timesProblem) },

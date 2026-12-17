@@ -56,7 +56,7 @@ Global checks run over every audited email. The copy is the subject, the text pa
 | footer | 3.2 | The text part and the HTML footer are exactly the three 3.2 lines. The text part may put the Privacy Policy URL after `Privacy Policy`. |
 | layout | 3.1 | The email has the logo, a gold (`#C9A050`) label right before the `<h1>`, one `<h1>`, at most one button (an `inline-block` link) and "The FUTXPERFORM Team". At most one button, because the spec keeps some emails without a button (21, 8.1 no reopen). |
 | x-emails | 3.1, 6 | All 11 sendable x- emails are present (variants count, for example `x-opportunity-alert-matched`) and pass `layout` with exactly one button. |
-| headline | 3.1 | The `<h1>` ends with ".". |
+| headline | 3.1 | The `<h1>` ends with ".". The 6-digit activation code of `x-launch-code` is the headline there (data the player copies, as `tests/email-copy-rules.test.ts` allows) and passes. |
 | button-your | 3.1 | No button label has the word MY. |
 | dates | 3.1 | Every date is DD/MM/YYYY. ISO dates, D/M/YY dates and month-name dates such as "Wed 2 Dec" fail. A month with a year only ("January 2028") is a window name, not a date. |
 | times | 3.1 | No am/pm and no hour above 23. |

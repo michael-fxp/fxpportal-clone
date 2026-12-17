@@ -59,7 +59,7 @@ export async function offerEndsSoonCopies(deps: FlowDeps, plan: PlanRow, input: 
 export async function offerEndedMails(deps: FlowDeps, plan: PlanRow, input: { event: string; at: string }): Promise<number> {
   const canReopen = reopenState(plan) === "available", endedOn = timedDeadlineDate(plan) ?? playerDate(plan.offer_expires_on);
   return sendOnce(deps.database, { email: "25", event: input.event, targets: await offerTargets(deps.database, plan), at: input.at, guard: unpaidOfferGuard(plan.submission_id, plan.offer_expires_on, plan.offer_deadline_at),
-    deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerEndedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", endedOn, canReopen, city: zoneCity(countryZone(plan.country)), baseUrl: deps.baseUrl }), "offer_ended") });
+    deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerEndedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", parent: target.audience === "parent", endedOn, canReopen, city: zoneCity(countryZone(plan.country)), baseUrl: deps.baseUrl }), "offer_ended") });
 }
 
 /**
