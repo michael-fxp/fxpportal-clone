@@ -227,6 +227,9 @@ test("issue #414: Message and Edit are icon-only buttons named for screen reader
   if (await edit.isEnabled()) {
     await edit.click();
     await expect(page.getByRole("dialog")).toBeVisible();
+  } else {
+    await edit.hover();
+    await expect(page.getByRole("tooltip").first(), "why Edit is off: a portal-only player has no GHL contact to save to").toContainText("The player is not in GHL yet");
   }
 });
 
