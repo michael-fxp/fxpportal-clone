@@ -7,7 +7,7 @@ import { setPasswordStatement, storedPassword } from "./credentials";
 import { requireSameOrigin } from "./security";
 import { recordSignIn } from "./sign-in-sessions";
 import type { SignInCfMetadata } from "./sign-in-sessions";
-import { DEFAULT_PASSWORD } from "./default-password";
+import { defaultPassword, defaultPasswordIfSet } from "./default-password";
 import { effectiveHubs, MANAGED_ROLES } from "../lib/hubs";
 import { STAFF_INVITE_SECONDS, STAFF_RESET_SECONDS, staffAuthMail } from "../lib/staff-auth-mail";
 import type { HubKey } from "../lib/hubs";
@@ -129,10 +129,10 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
     if (!current || !can(current.user, "users.manage")) throw new Response("Forbidden", { status: 403 });
     if (!(MANAGED_ROLES as readonly string[]).includes(body.role)) throw new Error("Invalid role.");
     if (!stagingEmailAllowed(environment, body.email)) throw new Error(STAGING_EMAIL_MESSAGE);
-    const id = crypto.randomUUID();
+    const id = crypto.randomUUID(), password = defaultPassword();
     await database.batch([
       database.prepare("INSERT INTO account(id,name,email,emailVerified,role,status,password_reset_required,must_change_password) VALUES (?,?,?,0,?,'invited',0,1)").bind(id, body.name, body.email.trim().toLowerCase(), body.role),
-      setPasswordStatement(database, id, await hashPassword(DEFAULT_PASSWORD)),
+      setPasswordStatement(database, id, await hashPassword(password)),
     ]);
     return { user: { id } };
   }
@@ -207,7 +207,7 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
           if (typeof body.currentPassword !== "string" || body.currentPassword.length > 256 || !(await verifyPassword(body.currentPassword, await storedPassword(database, current.user.id)))) return Response.json({ error: "Current password is incorrect." }, { status: 401 });
           if (body.newPassword === body.currentPassword) return Response.json({ error: "Choose a password different from the current one." }, { status: 400 });
         }
-        if (body.newPassword === DEFAULT_PASSWORD) return Response.json({ error: "Choose a password different from the default." }, { status: 400 });
+        if (body.newPassword === defaultPasswordIfSet()) return Response.json({ error: "Choose a password different from the default." }, { status: 400 });
         const hash = await hashPassword(body.newPassword);
         await database.batch([
           database.prepare("UPDATE account SET must_change_password=0,password_reset_required=0,status='active',emailVerified=1,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(current.user.id),
@@ -280,10 +280,14 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
    * and acts for the linked child, so /parent, the (app) layout, `/player/*` and `/api/player/*` see a guardian.
    * Issue #268: a partner session works the same way with `allowPartner`, passed only by /partner, the partner APIs and the (app) layout (which sends a partner to /partner).
    * The two flags are separate, so a route that lets a parent in still sees no session for a partner.
+   * An account that must still change its password (an invited one on the default password, or one an admin reset to it) holds a session only to reach /change-password:
+   * every caller sees no session for it unless it passes `allowPasswordChange` (the `(app)` gates, which send it to /change-password, and that page). The authentication
+   * routes above (change-password, sign-out) use the inner `getSession`.
    */
-  const apiSession = async (input: { headers: Headers; allowParent?: boolean; allowPartner?: boolean }) => {
+  const apiSession = async (input: { headers: Headers; allowParent?: boolean; allowPartner?: boolean; allowPasswordChange?: boolean }) => {
     const found = await getSession(input);
     if (!found) return null;
+    if (found.user.mustChangePassword && !input.allowPasswordChange) return null;
     if (can(found.user, "parent.self") && !input.allowParent) return null;
     if (can(found.user, "partner.self") && !input.allowPartner) return null;
     return found;

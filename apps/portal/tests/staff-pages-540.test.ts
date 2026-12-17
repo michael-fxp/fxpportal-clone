@@ -76,7 +76,7 @@ test("the staff page sections refuse a session the gates send away, or a role th
 
 test("approvals: only the tab-deciding reads run before the page, side by side; the other tabs load when they open and their counts stream", () => {
   const page = read("src/app/(app)/approvals/page.tsx"), body = page.slice(page.indexOf("export default async function"));
-  assert.deepEqual(body.match(/await [\w.]+/g), ["await session", "await Promise.all", "await Promise.all"]);
+  assert.deepEqual(body.match(/await [\w.]+/g), ["await appPage", "await Promise.all", "await Promise.all"]);
   assert.match(body, /reportTab\(database, user\),\n\s+admin \? null : approvalCards\(database, user\)/, "the funds reviewer check and a closer's own requests, together");
   for (const read of ["cardQueue", "vatQueue", "monthlyReport", "isVatReviewer"]) assert.doesNotMatch(page, new RegExp(`\\b${read}\\(`), `${read} is not read with the page`);
   assert.match(body, /<PanelTabs [^>]*\blazy\b/, "a tab mounts when it opens");
@@ -89,7 +89,7 @@ test("approvals: only the tab-deciding reads run before the page, side by side; 
 test("players: the header paints before the role line's D1 read, which streams with a one-line placeholder", () => {
   const page = read("src/app/(app)/players/page.tsx");
   assert.doesNotMatch(page, /db\(\)|prepare\(/, "no D1 read in the page");
-  assert.deepEqual(page.slice(page.indexOf("export default async function")).match(/await [\w.]+/g), ["await session"]);
+  assert.deepEqual(page.slice(page.indexOf("export default async function")).match(/await [\w.]+/g), ["await staffPage"]);
   assert.match(page, /<Suspense fallback=\{<Skeleton variant="line"[^}]*\}><RoleLine \/><\/Suspense>/);
   assert.match(read("src/app/globals.css"), /\.players-head__role\{[^}]*min-height:1\.4em/, "the line keeps its height while it loads");
 });

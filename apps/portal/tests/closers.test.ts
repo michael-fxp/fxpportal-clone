@@ -99,7 +99,7 @@ test("a closer only ever receives their own players; an admin sees every closer'
       assert.equal((await list("")).status, 401, "signed out");
       assert.equal((await listPlayers(get("/api/closers/players", ann, { "sec-fetch-site": "cross-site" }))).status, 403, "a page on another site cannot read it with the cookie");
       await database.prepare("UPDATE account SET must_change_password=1 WHERE id='ann'").run();
-      assert.equal((await list(ann)).status, 403, "a closer on the default password is refused");
+      assert.equal((await list(ann)).status, 401, "a closer on the default password is refused (no session while the password must change)");
     });
   } finally { await proxy.dispose(); }
 });
