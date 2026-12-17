@@ -622,7 +622,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   // a task that already has its email and flag sends and raises nothing again).
   await job("shortBalances", async () => {
     const { results } = await database.prepare(`SELECT id, submission_id, seq, eur_minor, due_minor, currency FROM payment_tasks t WHERE kind = 'short_payment' AND status = 'open' AND submission_id IS NOT NULL AND eur_minor IS NOT NULL AND due_minor IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM scheduled_sends WHERE key LIKE 'mail:28:' || t.submission_id || ':' || COALESCE(t.seq, 1) || ':' || t.eur_minor || ':%') ORDER BY created_at`)
+      AND NOT EXISTS (SELECT 1 FROM scheduled_sends WHERE instr(key, 'mail:28:' || t.submission_id || ':' || COALESCE(t.seq, 1) || ':' || t.eur_minor || ':') = 1) ORDER BY created_at`)
       .all<{ id: string; submission_id: string; seq: number | null; eur_minor: number; due_minor: number; currency: string | null }>();
     for (const row of results) {
       try {
