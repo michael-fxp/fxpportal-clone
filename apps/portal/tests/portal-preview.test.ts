@@ -165,7 +165,8 @@ test("no other player's data: building the unpaid Home and the five previews rea
     assert.equal(statements.length, before, "the previews read nothing");
     const tables = new Set(statements.flatMap(sql => [...sql.matchAll(/\b(?:FROM|JOIN)\s+([a-z_]+)/gi)].map(match => match[1]!.toLowerCase())));
     // Issue #362: plan_pathway is the player's own plan's pathway (Your pathway card), read by the plan's id.
-    const allowed = ["onboarding_submissions", "payment_plans", "player_goals", "plan_pathway", "portal_settings", "window_dates", "opportunities", "results", "country_regions"];
+    // Issue #635: the tier reads the player's own contact copy (the GHL level, before the plan's), found by this account's link or submission.
+    const allowed = ["onboarding_submissions", "payment_plans", "player_goals", "plan_pathway", "portal_settings", "window_dates", "opportunities", "results", "country_regions", "player_contacts", "player_account_contacts"];
     for (const table of tables) assert.ok(allowed.includes(table), `unexpected read: ${table}`);
     assert.ok(!tables.has("account") && !tables.has("opportunity_requests") && !tables.has("club_feedback"));
   } finally { await proxy.dispose(); }

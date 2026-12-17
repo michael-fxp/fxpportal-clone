@@ -223,7 +223,7 @@ test("a player card shows the name, status, the facts and the Actions menu", () 
 const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", PASSWORD = "players-table-b-password";
 const CONTEXT = Symbol.for("__cloudflare-context__");
 
-test("GET /api/players: the newest linked plan's level beats GHL's; payment per flow; video, player number and YouTube for the page; no GHL call", async () => {
+test("GET /api/players: GHL's tier beats the newest linked plan's, which fills in when GHL has none (issue #635 AC 4, 5); payment per flow; video, player number and YouTube for the page; no GHL call", async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () => { throw new Error("Network is off"); }) as typeof fetch;
   const { proxy, database, files } = await openPortalDb();
@@ -237,7 +237,7 @@ test("GET /api/players: the newest linked plan's level beats GHL's; payment per 
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
     await run("INSERT INTO player_seed(id,apply_id,applied_by,applied_at) VALUES (1,'a','adm','t')");
     const snapshot = (name: string, patch: object = {}) => JSON.stringify({ name, window: "Single", passportRegion: "", passportCountry: [], positions: ["ST"], primaryPositions: ["ST"], secondaryPositions: [], partners: [], paymentPlan: "full", preferredCountries: [], club: "", cvUrl: "", videoUrl: "", tmUrl: "", dateOfBirth: null, level: "Amateur", ...patch });
-    for (const [id, name, patch] of [["c-two", "Bea Two", {}], ["c-one", "Cal One", { level: "" }], ["c-none", "Dee None", { videoUrl: "https://v.test/x" }]] as const)
+    for (const [id, name, patch] of [["c-two", "Bea Two", { level: "Mid pro" }], ["c-one", "Cal One", { level: "" }], ["c-none", "Dee None", { level: "", videoUrl: "https://v.test/x" }]] as const)
       await run("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,list_json,added_by,created_at,updated_at) VALUES (?,?,?,?,'active',?,'a','t','t')", id, name.split(" ")[0], name.split(" ")[1], `${id}@example.test`, snapshot(name, patch));
     const submission = (id: string, contact: string | null, flow: number, answers: object, status = "approved", at = "2026-02-01T00:00:00Z") =>
       run("INSERT INTO onboarding_submissions(id,player_email,ghl_contact_id,answers_json,files_json,status,submitted_at,flow_version) VALUES (?,?,?,?,'[]',?,?,?)", id, `${id}@example.test`, contact, JSON.stringify(answers), status, at, flow);
@@ -245,12 +245,14 @@ test("GET /api/players: the newest linked plan's level beats GHL's; payment per 
       run(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, split_first_minor, split_second_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, playing_level, created_at, updated_at${extra ? ", overdue_flag_at" : ""})
         VALUES (?, ?, ?, 'one_window', '[]', ?, 250000, 263000, 13000, ?, ?, '2026-12-31', 'PH', 'EUR', 'Payer', 'p@example.test', '+63900', ?, 't', 't'${extra ? ", 't'" : ""})`,
       id, id.slice(-6).toUpperCase().padEnd(6, "X"), `REF-${id}`, option, option === "split" ? 100000 : null, option === "split" ? 150000 : null, level);
-    // Bea: flow 2 split, first payment recorded, overdue; the plan's level beats the snapshot's Amateur.
+    // Bea: flow 2 split, first payment recorded, overdue; GHL's Mid pro beats the plan's Semi pro (AC 4).
     await submission("s-two", "c-two", 2, { firstName: "Bea" });
-    await paymentPlan("s-two", "split", "Mid pro", "overdue");
+    await paymentPlan("s-two", "split", "Semi pro", "overdue");
     await run("INSERT INTO plan_payments(id,submission_id,seq,amount_minor,recorded_at,created_at) VALUES ('pp1','s-two',1,100000,'t','t')");
     // Cal: flow 1 Custom, a reported and verified part payment.
     await submission("s-one", "c-one", 1, { firstName: "Cal", paymentPlan: "custom" });
+    // Cal has no GHL tier, so the plan's Amateur is the level (AC 5).
+    await paymentPlan("s-one", "full", "Amateur");
     for (const [entryId, type, side, account, related] of [["e1", "price", "debit", "receivable", null], ["e1", "price", "credit", "sales", null], ["e2", "payment_reported", "debit", "unverified_receipts", null], ["e2", "payment_reported", "credit", "receivable", null], ["e3", "payment_verified", "debit", "bank", "e2"], ["e3", "payment_verified", "credit", "unverified_receipts", "e2"]] as const) {
       const amount = type === "price" ? 1000 : 400;
       await run("INSERT INTO payments(id,entry_id,side,account,amount_minor,currency,submission_id,entry_type,related_entry_id,actor_user_id,created_at) VALUES (?,?,?,?,?,'EUR','s-one',?,?,'adm','t')", `${entryId}-${side}`, entryId, side, account, amount, type, related);
@@ -266,7 +268,7 @@ test("GET /api/players: the newest linked plan's level beats GHL's; payment per 
     const response = await GET(new Request(`${ORIGIN}/api/players?sort=level`, { headers: { host: "portal.test", cookie } }));
     assert.equal(response.status, 200);
     const body = await response.json() as { rows: Player[] };
-    assert.deepEqual(body.rows.map(row => [row.id, row.level]), [["c-two", "Mid pro"], ["r-flow2", "Low semi pro"], ["c-none", "Amateur"], ["c-one", ""]], "level sort, highest first, blanks last");
+    assert.deepEqual(body.rows.map(row => [row.id, row.level]), [["c-two", "Mid pro"], ["r-flow2", "Low semi pro"], ["c-one", "Amateur"], ["c-none", ""]], "level sort, highest first, blanks last");
     const byId = Object.fromEntries(body.rows.map(row => [row.id, row]));
     assert.deepEqual(byId["c-two"].payment, { plan: "Split", state: "Overdue" });
     assert.deepEqual(byId["c-one"].payment, { plan: "Custom", state: "Payment recorded" });
@@ -275,7 +277,9 @@ test("GET /api/players: the newest linked plan's level beats GHL's; payment per 
     assert.deepEqual([byId["c-two"].video, byId["c-one"].video, byId["c-none"].video, byId["r-flow2"].video], ["Broken", "OK", "Link only", undefined], "the newest video row counts");
     assert.deepEqual([byId["c-one"].playerNumber, byId["c-one"].youtubeUrl, byId["c-two"].playerNumber, byId["c-two"].youtubeUrl], [12, "https://www.youtube.com/watch?v=abc", null, ""]);
     const filtered = await (await GET(new Request(`${ORIGIN}/api/players?level=Mid%20pro`, { headers: { host: "portal.test", cookie } }))).json() as { rows: Player[]; total: number };
-    assert.deepEqual([filtered.total, filtered.rows.map(row => row.id)], [1, ["c-two"]], "the level filter uses the plan's level");
+    assert.deepEqual([filtered.total, filtered.rows.map(row => row.id)], [1, ["c-two"]], "the level filter uses GHL's tier");
+    const planOnly = async (level: string) => (await (await GET(new Request(`${ORIGIN}/api/players?level=${encodeURIComponent(level)}`, { headers: { host: "portal.test", cookie } }))).json() as { rows: Player[] }).rows.map(row => row.id);
+    assert.deepEqual([await planOnly("Semi pro"), await planOnly("Amateur")], [[], ["c-one"]], "the plan's tier only fills in when GHL has none");
   } finally {
     global[CONTEXT] = previous; globalThis.fetch = realFetch;
     await proxy.dispose();

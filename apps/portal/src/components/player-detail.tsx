@@ -169,6 +169,8 @@ function PlayerInformation({ detail, audience, titled = true, grid = false }: { 
   const rows: [string, ReactNode][] = [
     ["Date of Birth", orMissing(birthLabel(player.dateOfBirth, player.age, audience === "player"))],
     ["Position", orMissing(player.positions.map(positionLabel).join(", "))],
+    // Issue #635: the tier matching uses (the GHL level an admin sets, else the plan's), staff only. Edit player sets it.
+    ...(audience === "admin" ? [["Level", orMissing(player.level ?? "")] as [string, ReactNode]] : []),
     ["Passport", orMissing(player.passportRegion)],
     // No source holds the current location yet (plan 0068).
     ["Current Location", missing],

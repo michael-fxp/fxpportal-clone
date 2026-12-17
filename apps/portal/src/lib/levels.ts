@@ -42,3 +42,10 @@ export function levelRank(tier: string | null | undefined): number | null {
   if (!tier || !tierOk(tier)) return null;
   return tier === "College or academy" ? 0 : LEVEL_TIERS.indexOf(tier) + 1;
 }
+
+/**
+ * Issue #635 decision 2: THE precedence of a player's tier, wherever the portal reads one (matching, the Players list, Player Detail, both Homes and the level lock). The GHL
+ * tier (the Application Playing Level an admin sets, as `mapPlayer` stores it in the contact copy's `level`) comes first; the newest plan's `playing_level` only when GHL has
+ * no tier; else null. Free text that is not a tier counts as none on both sides (issue #179). The club card and the acceptance letter keep the plan's level.
+ */
+export const playerTier = (ghlLevel: string | null | undefined, planLevel: string | null | undefined): LevelTier | null => levelTier(ghlLevel) ?? levelTier(planLevel);

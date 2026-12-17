@@ -27,6 +27,8 @@ import { cvSectionsDone, readCvAnswers } from "@/lib/cv-answers";
 import { cvPrefillFor } from "./cv-prefill";
 import { loadLedger } from "./payments-ledger";
 import { contactBalance } from "./migrated-access";
+import { contactPlanTier } from "./player-list-extras";
+import { playerTier } from "@/lib/levels";
 import { newFlowSummary } from "./new-flow-summary";
 import { playerTasks } from "./player-tasks";
 import { playerChanges } from "./player-edit";
@@ -79,7 +81,9 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const registration = newest ? { status: newest.status as RegistrationStatus, linkState: link ? paymentLinkState(link, Date.now()) : null } : null;
   // Issue #501 (QA fix): the GHL balance only for a migrated contact (`migratedContactSql`, the rule the lock uses); a new-flow player's money is their plan's (Payment Status).
   const balance = portalOnly ? null : await contactBalance(database, contactId);
-  detail.player = { ...detail.player, balance: balance ?? undefined };
+  // Issue #635: the summary's Level is `playerTier`, as the Players list and matching read it: the GHL tier first, then the newest linked plan's.
+  const planTier = await contactPlanTier(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_tier_failed" })); return null; });
+  detail.player = { ...detail.player, balance: balance ?? undefined, level: playerTier(detail.player.level, planTier) ?? "" };
   if (!balance) delete detail.player.balance;
   return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields)), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId),
     // Issue #228: the filming guide line on the Assets tab, through the same player account as the guardian.

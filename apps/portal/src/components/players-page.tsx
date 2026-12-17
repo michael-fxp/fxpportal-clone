@@ -23,6 +23,7 @@ import { PlayerPartnersEditor } from "./player-partners-editor";
 import { PlayerViewsMenu } from "./player-views";
 import { CopyButton, ExportButton } from "./player-bulk-actions";
 import { ManagerPicker, useManagers } from "./player-manager-picker";
+import { LevelPicker } from "./player-level-picker";
 import { NavLink } from "./nav-link";
 
 const DONE: Record<WorkflowAction, string> = { activate: "was activated", complete: "was marked complete", pause: "was paused", unpause: "was unpaused", renew: "was renewed" };
@@ -59,6 +60,8 @@ export type PlayerMenuHandlers = {
   editPartners?: (player: Player) => void;
   /** Issue #356: opens the Manager picker. Without it the menu has no Set manager item. */
   setManager?: (player: Player) => void;
+  /** Issue #635: opens the Level picker. Without it the menu has no Set level item. */
+  setLevel?: (player: Player) => void;
 };
 
 /** The player's detail page (plan 0068), keyed by GHL contact ID; a saved registration not approved yet opens its Approvals page instead. */
@@ -66,7 +69,7 @@ export const playerHref = (player: Pick<Player, "id" | "registration">) => `${pl
 
 /**
  * The items of a row's Actions menu (plan 0044): View details (plan 0068), then Open and Copy for the CV, video and TM links (disabled without that link),
- * Copy profile (always), Set manager (issue #356) and Edit partners (when the page offers them), then a divider and the workflow actions of the row's own status (issue #153: on every tab,
+ * Copy profile (always), Set manager (issue #356), Set level (issue #635) and Edit partners (when the page offers them), then a divider and the workflow actions of the row's own status (issue #153: on every tab,
  * All included; Onboarding: Activate, plan 0083). A saved registration has View registration only (a manager is set after approval). A row with no status has no workflow actions.
  */
 export function playerMenuItems(player: Player, handlers: PlayerMenuHandlers): ActionMenuEntry[] {
@@ -78,6 +81,7 @@ export function playerMenuItems(player: Player, handlers: PlayerMenuHandlers): A
   ]);
   links.push({ label: "Copy profile", onSelect: () => handlers.copy(profileText(player), "Profile copied") });
   if (handlers.setManager) links.push({ label: "Set manager…", onSelect: () => handlers.setManager!(player) });
+  if (handlers.setLevel) links.push({ label: "Set level…", onSelect: () => handlers.setLevel!(player) });
   // The Partners column is off by default, so its Edit partners button is in the menu too.
   if (handlers.editPartners) links.push({ label: "Edit partners…", onSelect: () => handlers.editPartners!(player) });
   links.unshift({ label: "View details", onSelect: () => handlers.view(player) });
@@ -244,7 +248,7 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: ReactNode } = {}) {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<{ player: Player; action: WorkflowAction } | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
-  const [partnersFor, setPartnersFor] = useState<Player | null>(null), [managerFor, setManagerFor] = useState<Player | null>(null);
+  const [partnersFor, setPartnersFor] = useState<Player | null>(null), [managerFor, setManagerFor] = useState<Player | null>(null), [levelFor, setLevelFor] = useState<Player | null>(null);
   const managers = useManagers();
   const narrow = useNarrow(), cards = narrow || query.view === "cards", [filtersOpen, setFiltersOpen] = useState(false);
   useEffect(() => {
@@ -294,6 +298,7 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: ReactNode } = {}) {
     workflow: (player, action) => { setNotice(""); setActionError(""); setPending({ player, action }); },
     editPartners: player => setPartnersFor(player),
     setManager: player => setManagerFor(player),
+    setLevel: player => setLevelFor(player),
   };
 
   function closeAction() { setPending(null); setActionError(""); }
@@ -417,6 +422,12 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: ReactNode } = {}) {
         const { id, name } = managerFor;
         setData(current => ({ ...current, rows: current.rows.map(row => row.id === id ? { ...row, manager } : row) }));
         setManagerFor(null); toast(manager ? `Manager set to ${manager.name} for ${name}` : `Manager cleared for ${name}`);
+      }} />}
+      {levelFor && <LevelPicker contactId={levelFor.id} playerName={levelFor.name} current={levelFor.level} onClose={() => setLevelFor(null)} onSaved={level => {
+        const { id, name } = levelFor;
+        // The Issues cell loses "Level not set" with it.
+        setData(current => ({ ...current, rows: current.rows.map(row => row.id === id ? { ...row, level, ...(row.issues ? { issues: { ...row.issues, issues: row.issues.issues.filter(issue => issue.code !== "level_missing") } } : {}) } : row) }));
+        setLevelFor(null); toast(`Level set to ${level} for ${name}`);
       }} />}
     </div>
   );

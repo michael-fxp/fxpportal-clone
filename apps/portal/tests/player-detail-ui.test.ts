@@ -116,7 +116,7 @@ test("seven tabs in order (GHL Details after Overview: plan 0086's Intake, renam
 test("Overview > Player Information: the rows with real values; Current Location is always Not recorded; the Guardian row is read only (plan 0073)", () => {
   const markup = html(full);
   const labels = [...markup.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]);
-  assert.deepEqual(labels, ["Date of Birth", "Position", "Passport", "Current Location", "Pathway", "Payment Status", "Assigned Staff", "Target Markets", "Guardian"]);
+  assert.deepEqual(labels, ["Date of Birth", "Position", "Level", "Passport", "Current Location", "Pathway", "Payment Status", "Assigned Staff", "Target Markets", "Guardian"]);
   assert.match(row(markup, "Guardian"), /Not recorded/);
   // Issue #501: only a migrated player carries a GHL balance (a new-flow player's detail has none: no rows). Empty fields read "Balance unknown".
   const unknown = html({ ...full, player: { ...full.player, balance: { totalMinor: null, paidMinor: null, dueOn: null } } });
@@ -321,7 +321,7 @@ test("issue #394: the Overview's section cards in the Stitch order, each with it
   assert.doesNotMatch(section("Profile & Status"), /ds-next-action|player-profile__next/, "issue #414: no Next Action inside Profile & Status");
   // Issue #414: every row stays in the grid, Payment Status and the full Guardian line included.
   const grid = section("Profile & Status").match(/<dl class="player-info player-info--grid">(.*?)<\/dl>/)?.[1] ?? "";
-  assert.deepEqual([...grid.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]), ["Date of Birth", "Position", "Passport", "Current Location", "Pathway", "Payment Status", "Assigned Staff", "Target Markets", "Guardian"]);
+  assert.deepEqual([...grid.matchAll(/<dt>([^<]+)<\/dt>/g)].map(match => match[1]), ["Date of Birth", "Position", "Level", "Passport", "Current Location", "Pathway", "Payment Status", "Assigned Staff", "Target Markets", "Guardian"]);
   assert.equal(markup.match(/class="ds-next-action[ "]/g)?.length, 1, "the Next Action shows once");
   assert.match(section("Market & Opportunities"), /slot-market.*slot-requests.*slot-shortlist.*slot-windows/);
   // Stitch container card: Check-ins and Manager side by side, Holds under them.

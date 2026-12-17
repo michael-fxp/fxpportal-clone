@@ -2,8 +2,7 @@ import { migratedContactSql } from "@/lib/player-stage";
 import { MIGRATED_LOCKS, isReadOnlyMembership, migratedLockReasons, readOnlyLine } from "@/lib/migrated-access";
 import type { MigratedLockReason, ReadOnlyMembership } from "@/lib/migrated-access";
 import { profileHasVideo } from "./staff-readiness";
-import { levelTier } from "@/lib/levels";
-import type { LevelTier } from "@/lib/levels";
+import { playerTier } from "@/lib/levels";
 import { storedBalance } from "@/lib/ghl-balance";
 import type { GhlBalance } from "@/lib/ghl-balance";
 
@@ -14,11 +13,12 @@ import type { GhlBalance } from "@/lib/ghl-balance";
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
 
-type MigratedRow = { contact_id: string; status: string; cv_approved: number; youtube: number; level: string | null; has_plan: number };
+type MigratedRow = { contact_id: string; status: string; cv_approved: number; youtube: number; level: string | null; plan_level: string | null };
 /** The account's migrated contact and the facts behind its locks, or null (not a migrated player). */
 async function migratedFacts(database: D1Database, accountId: string): Promise<{ contactId: string; status: string; cvApproved: boolean; videoLinked: boolean; levelKnown: boolean } | null> {
   const row = await database.prepare(`SELECT c.contact_id, c.status, ${LEVEL_SQL} AS level,
-      EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_account_id = l.account_id AND p.playing_level IS NOT NULL AND trim(p.playing_level) <> '') AS has_plan,
+      (SELECT p.playing_level FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_account_id = l.account_id AND s.flow_version = 2
+        ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1) AS plan_level,
       EXISTS (SELECT 1 FROM player_cvs v WHERE v.contact_id = c.contact_id AND v.status = 'approved') AS cv_approved,
       EXISTS (SELECT 1 FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = c.contact_id) AS youtube
     FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
@@ -26,21 +26,14 @@ async function migratedFacts(database: D1Database, accountId: string): Promise<{
   if (!row) return null;
   // Decision 1 of the build notes: a GHL highlight video link in the contact copy counts as linked, as it counts as done for the video step (#474).
   const videoLinked = row.youtube === 1 || await profileHasVideo(database, row.contact_id).catch(() => { log("migrated_video_read_failed"); return false; });
-  return { contactId: row.contact_id, status: row.status, cvApproved: row.cv_approved === 1, videoLinked, levelKnown: row.has_plan === 1 || levelTier(row.level) !== null };
+  return { contactId: row.contact_id, status: row.status, cvApproved: row.cv_approved === 1, videoLinked, levelKnown: playerTier(row.level, row.plan_level) !== null };
 }
 
-/** The stored GHL level of the contact copy (`list_json.level`, a tier or ""). */
-const LEVEL_SQL = "CASE WHEN json_valid(c.list_json) THEN json_extract(c.list_json, '$.level') END";
 /**
- * Senior Developer decision (9 Dec 2026, #502 PR A): the tier of a migrated player, from the GHL level stored in their contact copy (the Application Playing Level, else
- * GHL's "Level"), or null (not a migrated player, or no level). The fit uses it only when the player has no plan with a playing level: a plan's level always wins.
+ * The stored GHL level of the contact copy (`list_json.level`, a tier or ""). Issue #635: the level is known when `playerTier` finds one from it and the newest plan's
+ * level (the plan `fitContext` reads), so the lock goes exactly when matching has a tier.
  */
-export async function migratedTier(database: D1Database, accountId: string): Promise<LevelTier | null> {
-  const row = await database.prepare(`SELECT ${LEVEL_SQL} AS level FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
-    WHERE l.account_id = ? AND ${migratedContactSql("c")}`)
-    .bind(accountId).first<{ level: string | null }>();
-  return levelTier(row?.level);
-}
+const LEVEL_SQL = "CASE WHEN json_valid(c.list_json) THEN json_extract(c.list_json, '$.level') END";
 
 /** One lock reason as the player pages, Home and the API show it. */
 export type MigratedLockItem = { reason: MigratedLockReason; message: string; title: string; href: string };

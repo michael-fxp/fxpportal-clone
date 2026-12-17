@@ -32,7 +32,7 @@ export const MIGRATED_LOCKS: Record<MigratedLockReason, { title: string; message
   },
   level_missing: {
     title: "Playing level", message: "Apply opens once the team records your playing level.", href: CONTACT_TEAM_HREF, action: "Message the team",
-    staff: "Requests locked: no playing level", staffBody: "The player has no playing level, so no opportunity fits. Set Application Playing Level on Player Detail (Edit details).",
+    staff: "Requests locked: no playing level", staffBody: "The player has no playing level, so no opportunity fits. Set it with Set level on Players, or Application Playing Level in Edit player.",
   },
   cv_missing: {
     title: "Approved CV", message: "Apply opens once your CV is approved.", href: PLAYER_CV_STEP, action: "Go to your CV",

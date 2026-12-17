@@ -4,7 +4,7 @@ import {
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
 } from "@/lib/opportunities";
 import type { FitPlayer, LiveOpportunityCard, RequestStatus } from "@/lib/opportunities";
-import { ageOn, levelTier } from "@/lib/registration";
+import { ageOn } from "@/lib/registration";
 import { getPassportRegion } from "@/lib/passport-region";
 import { savedRegions } from "@/lib/player-goals";
 import { addDays, countryName, todayIn } from "@/lib/payment-plan";
@@ -37,7 +37,8 @@ import { clubOutreachRefusal } from "@/lib/ghl-balance";
 import { accountNotFullyPaid, submissionNotFullyPaid } from "./plan-paid";
 import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
-import { migratedLocks, migratedTier } from "./migrated-access";
+import { migratedLocks } from "./migrated-access";
+import { accountTier } from "./player-tier";
 import type { SettleCard } from "./shortlist";
 
 /**
@@ -59,8 +60,8 @@ export async function fitContext(database: D1Database, accountId: string, profil
   const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
   const mapping = await countryRegions(database).catch(() => { log("opportunity_regions_failed"); return regionOf; });
   return {
-    // Issue #502: a migrated player with no plan level takes the GHL level stored in their contact copy.
-    player: { positions, passport: getPassportRegion(passports), tier: levelTier(plan?.playing_level) ?? await migratedTier(database, accountId).catch(() => { log("opportunity_tier_failed"); return null; }), age: ageOn(lead.dateOfBirth, today) ?? null },
+    // Issue #635: the GHL tier first (the level an admin sets), then the plan's.
+    player: { positions, passport: getPassportRegion(passports), tier: await accountTier(database, accountId, plan?.playing_level), age: ageOn(lead.dateOfBirth, today) ?? null },
     regions: savedRegions(plan?.regions_json), mapping,
   };
 }

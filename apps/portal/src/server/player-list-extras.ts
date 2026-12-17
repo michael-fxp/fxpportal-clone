@@ -1,4 +1,4 @@
-import { asTier } from "@/lib/levels";
+import { levelTier } from "@/lib/levels";
 import type { LevelTier } from "@/lib/levels";
 import { businessToday, paymentStatus, scheduleOf as flow1Schedule, summarize } from "@/lib/payments";
 import type { InstallmentRow, LedgerLine } from "@/lib/payments";
@@ -14,22 +14,31 @@ import { onboardStateOf } from "./onboard-by";
 
 const NOT_SUPERSEDED = "NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)";
 
+const PLAN_LEVELS_SQL = `SELECT s.id, s.ghl_contact_id, p.playing_level FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
+  WHERE p.playing_level IS NOT NULL AND trim(p.playing_level) <> '' AND ${NOT_SUPERSEDED}`;
+const NEWEST = "ORDER BY s.submitted_at DESC, s.rowid DESC";
+
 /**
- * Levels from `payment_plans.playing_level` (decision 2: it comes before GHL's Application Playing Level): per contact the newest linked submission's plan with a level,
- * and per submission (a registration row). Read for every row, because the Level filter and sort run over the whole set. Free text that names no tier is left out.
+ * The plan tiers from `payment_plans.playing_level`: per contact the newest linked submission's plan with a tier, and per submission (a registration row). Read for every row,
+ * because the Level filter and sort run over the whole set. Free text that names no tier is left out (issue #179). Issue #635 decision 2: a contact's plan tier is only the
+ * fallback; the store puts it through `playerTier` after the snapshot's GHL tier.
  */
 export async function planLevels(database: D1Database): Promise<{ contacts: Map<string, LevelTier>; submissions: Map<string, LevelTier> }> {
-  const { results } = await database.prepare(`SELECT s.id, s.ghl_contact_id, p.playing_level FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
-    WHERE p.playing_level IS NOT NULL AND trim(p.playing_level) <> '' AND ${NOT_SUPERSEDED} ORDER BY s.submitted_at DESC, s.rowid DESC`)
-    .all<{ id: string; ghl_contact_id: string | null; playing_level: string }>();
+  const { results } = await database.prepare(`${PLAN_LEVELS_SQL} ${NEWEST}`).all<{ id: string; ghl_contact_id: string | null; playing_level: string }>();
   const contacts = new Map<string, LevelTier>(), submissions = new Map<string, LevelTier>();
   for (const row of results) {
-    const tier = asTier(row.playing_level);
+    const tier = levelTier(row.playing_level);
     if (!tier) continue;
     submissions.set(row.id, tier);
     if (row.ghl_contact_id && !contacts.has(row.ghl_contact_id)) contacts.set(row.ghl_contact_id, tier);
   }
   return { contacts, submissions };
+}
+
+/** Issue #635: one contact's plan tier as `planLevels` reads it (the newest linked plan with a tier), for Player Detail; null when none. */
+export async function contactPlanTier(database: D1Database, contactId: string): Promise<LevelTier | null> {
+  const { results } = await database.prepare(`${PLAN_LEVELS_SQL} AND s.ghl_contact_id = ? ${NEWEST}`).bind(contactId).all<{ playing_level: string }>();
+  return results.map(row => levelTier(row.playing_level)).find(tier => tier !== null) ?? null;
 }
 
 /** The flow 1 state: as `paymentsDetail` works it out (reversals netted by `summarize`, the effective schedule only), mapped to the column's words. */
