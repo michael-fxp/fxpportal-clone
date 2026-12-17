@@ -201,6 +201,11 @@ test("footage and CV: the guardian sends the child's footage and approves or ask
     assert.deepEqual(cv, { player_account_id: CHILD, status: "form_sent" });
     assert.equal((await s.database.prepare("SELECT actor_account_id FROM player_cv_events WHERE contact_id = ? AND to_status = 'form_sent'").bind(CONTACT).first<{ actor_account_id: string }>())?.actor_account_id, "parent-pat");
     assert.ok((await s.log()).some(line => line.endsWith(`| ${GUARDIAN}`) && /cv/i.test(line)), (await s.log()).join("; "));
+
+    // The evidence export reads the guardian the same way in the CV and video rows as in the plan rows.
+    await s.database.prepare("INSERT INTO player_cv_events(contact_id, actor_account_id, from_status, to_status, note, created_at) VALUES (?, 'parent-pat', 'for_review', 'approved', NULL, ?)").bind(CONTACT, AT).run();
+    const rows = (await evidenceRows(s.database, seedSubmissionId("funds_received")))!;
+    for (const kind of ["cv_approved", "video_revision"]) assert.equal(rows.find(row => row.kind === kind)?.actor, GUARDIAN, kind);
   } finally { await s.proxy.dispose(); }
 });
 

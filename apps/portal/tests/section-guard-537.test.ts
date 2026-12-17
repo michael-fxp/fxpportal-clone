@@ -35,10 +35,10 @@ test("the gates send a session that may not see an (app) page away before any re
     assert.deepEqual(await gateFor(resolution(session)), { kind: "redirect", to }, who);
   }
   assert.deepEqual(await gateFor({ kind: "signed_out" }), { kind: "redirect", to: "/login" });
-  // Issue #605: a guardian with no linked child, or whose cookie names a child who is not linked, gets the not-found page; one who has not picked goes to /parent.
+  // Issue #605: a guardian with no linked child gets the not-found page; one who has not picked, or whose cookie names a child who is not linked, goes to /parent to pick.
   const parent = user("parent");
-  for (const reason of ["no_child", "unlinked"] as const) assert.deepEqual(await gateFor({ kind: "refused", reason, actor: parent, children: [] }), { kind: "not_found" }, reason);
-  assert.deepEqual(await gateFor({ kind: "refused", reason: "choose", actor: parent, children: [] }), { kind: "redirect", to: "/parent" });
+  assert.deepEqual(await gateFor({ kind: "refused", reason: "no_child", actor: parent, children: [] }), { kind: "not_found" });
+  for (const reason of ["choose", "unlinked"] as const) assert.deepEqual(await gateFor({ kind: "refused", reason, actor: parent, children: [] }), { kind: "redirect", to: "/parent" }, reason);
   for (const role of ["admin", "staff", "player"]) assert.equal(gateRedirect(user(role)), null, `${role} passes on to the redirect gates`);
 });
 

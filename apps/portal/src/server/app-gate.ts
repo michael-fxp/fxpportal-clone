@@ -20,8 +20,8 @@ type SessionUser = Account & { actorId?: string };
 /**
  * Issue #537 (PRD #535, decisions 3 and 11): the `(app)` layout's gates, run once per request (`cache`) and shared by the layout and every streamed section and page that
  * calls it. Only these run before the shell: the session, the role and the redirect gates (`playerRedirect`, `paymentScreen`, `unpaidHome`).
- * - `redirect`: where the layout sends the request (signed out or disabled, a guardian who has not picked a child, a partner, a password to change).
- * - `not_found`: a guardian with no usable child (none linked, or the cookie names a child who is not linked): the layout answers 404 (issue #605).
+ * - `redirect`: where the layout sends the request (signed out or disabled, a guardian who has not picked a child or whose cookie names a child who is no longer linked (both go to the picker), a partner, a password to change).
+ * - `not_found`: a guardian with no usable child (none linked): the layout answers 404 (issue #605).
  * - `open`: the signed-in user: for a guardian, the child they act for (`user`), with `guardian` holding the banner's facts (who acts, the linked children, the active one). `locked` is true while the payment or the invoice details gate holds every page; then the layout shows the gate in place of the page,
  *   so a streamed section or a page renders nothing (Next.js renders a page's RSC even when the layout does not show it: a page that skips its reads keeps locked values
  *   out of the payload).
@@ -50,7 +50,7 @@ export function gateRedirect(user: SessionUser | null | undefined): string | nul
 /** The gates for this portal resolution (see `AppGate`; `server/portal-context.ts` says who is acting and for whom). */
 export async function gateFor(portal: PortalResolution): Promise<AppGate> {
   if (portal.kind === "signed_out") return { kind: "redirect", to: "/login" };
-  if (portal.kind === "refused") return portal.reason === "no_child" || portal.reason === "unlinked" ? { kind: "not_found" } : { kind: "redirect", to: "/parent" };
+  if (portal.kind === "refused") return portal.reason === "no_child" ? { kind: "not_found" } : { kind: "redirect", to: "/parent" };
   const user = portal.kind === "context" ? portal.context.player : portal.user;
   const to = gateRedirect(user);
   if (to) return { kind: "redirect", to };

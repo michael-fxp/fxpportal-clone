@@ -3,7 +3,7 @@ import {
   groupNoticeTitle, isPlayer, messageText, parseAudience, playerGroupHref, senderLabel, staffGroupHref,
 } from "@/lib/messages";
 import type { Viewer } from "@/lib/messages";
-import { actsAsGuardian } from "@/lib/portal-context";
+import { PORTAL_REFUSALS, actsAsGuardian } from "@/lib/portal-context";
 import { directConversation } from "@/lib/inbox-rows";
 import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import type { Mail } from "@/lib/approval-notice";
@@ -458,6 +458,8 @@ function playerGate(request: Request, deps: RouteDeps, user: Viewer | null | und
   if (request.method !== "GET" && !sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
   const viewer = groupViewer(user);
   if (!viewer || viewer.side !== "player") return denied(user);
+  // Issue #605: the player's group chats are not a guardian's (the API boundary refuses them first; this keeps the handler safe when called on its own).
+  if (viewer.guardian) return answer({ error: PORTAL_REFUSALS.player_only }, 403);
   return deps.enabled ? viewer : OFF();
 }
 

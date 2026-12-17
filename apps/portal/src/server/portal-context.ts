@@ -1,4 +1,4 @@
-import { ACTIVE_CHILD_COOKIE, PORTAL_REFUSALS, cookieValue, playerOnlySurface } from "@/lib/portal-context";
+import { ACTIVE_CHILD_COOKIE, ACTIVE_CHILD_HEADER, PORTAL_REFUSALS, cookieValue, isWriteMethod, playerOnlySurface, portalRefusalStatus } from "@/lib/portal-context";
 import type { GuardianChild, PortalRefusal } from "@/lib/portal-context";
 import { can } from "@/lib/permissions";
 import type { SessionUser } from "./account-auth";
@@ -41,8 +41,9 @@ const asPlayer = (child: ChildRow, actor: SessionUser): PortalUser => ({
 
 /**
  * Who is acting, and for whom. `cookie` is the value of the active-child cookie (an id the guardian once picked: never trusted). Reads D1 only for a guardian.
+ * `write` is given for a request that changes data: `claimedChild` is the child its page showed (`ACTIVE_CHILD_HEADER`, undefined when the request sent none). A player's session ignores it.
  */
-export async function resolvePortalContext(getDatabase: () => Promise<D1Database>, user: SessionUser | null | undefined, cookie: string | undefined): Promise<PortalResolution> {
+export async function resolvePortalContext(getDatabase: () => Promise<D1Database>, user: SessionUser | null | undefined, cookie: string | undefined, write?: { claimedChild: string | undefined }): Promise<PortalResolution> {
   if (!user || user.status === "disabled") return { kind: "signed_out" };
   if (can(user, "player.self")) return { kind: "context", context: { actor: user, player: { ...user, actorId: user.id, actorName: user.name }, guardian: false }, children: [] };
   if (!can(user, "parent.self")) return { kind: "other", user };
@@ -51,8 +52,10 @@ export async function resolvePortalContext(getDatabase: () => Promise<D1Database
   // The guardian's own session must be one that may act: an active account with its password set.
   if (user.status !== "active" || user.mustChangePassword) return refused("inactive");
   if (!rows.length) return refused("no_child");
-  const chosen = rows.length === 1 ? rows[0] : cookie ? rows.find(row => row.id === cookie) : undefined;
-  if (!chosen) return refused(rows.length > 1 && !cookie ? "choose" : "unlinked");
+  // A cookie that names a child decides, linked or not: an unlinked one is refused even when exactly one other child is linked (a write must never be retargeted).
+  const chosen = cookie ? rows.find(row => row.id === cookie) : rows.length === 1 ? rows[0] : undefined;
+  if (!chosen) return refused(cookie ? "unlinked" : "choose");
+  if (write && write.claimedChild !== chosen.id) return refused("switched");
   return { kind: "context", context: { actor: user, player: asPlayer(chosen, user), guardian: true }, children };
 }
 
@@ -69,16 +72,20 @@ const refusal = (message: string, status = 403) => Response.json({ error: messag
  * `can(user, "player.self")`) exactly as before.
  */
 export function playerApiGate(portal: PortalResolution, pathname: string): PortalUser | null | Response {
-  if (portal.kind === "refused") return refusal(PORTAL_REFUSALS[portal.reason]);
+  if (portal.kind === "refused") return refusal(PORTAL_REFUSALS[portal.reason], portalRefusalStatus(portal.reason));
   if (portal.kind === "context") return portal.context.guardian && playerOnlySurface(pathname) ? refusal(PORTAL_REFUSALS.player_only) : portal.context.player;
   return portal.kind === "other" ? { ...portal.user, actorId: portal.user.id, actorName: portal.user.name } : null;
 }
 
-/** The portal for an API request: the session (a parent counts here, and only here) and the active-child cookie. */
+/** What a request that changes data says about the child it is for: undefined for a read (nothing to check), else the child its page named (undefined inside when it sent none). */
+export const writeClaim = (request: Request): { claimedChild: string | undefined } | undefined =>
+  isWriteMethod(request.method) ? { claimedChild: request.headers.get(ACTIVE_CHILD_HEADER)?.trim() || undefined } : undefined;
+
+/** The portal for an API request: the session (a parent counts here, and only here), the active-child cookie and, for a write, the child the page named (`ACTIVE_CHILD_HEADER`). */
 export async function portalForRequest(request: Request): Promise<PortalResolution> {
   const [{ getAuth }, { db }] = await Promise.all([import("./auth"), import("./db")]);
   const user = (await (await getAuth()).api.getSession({ headers: request.headers, allowParent: true }))?.user;
-  return resolvePortalContext(db, user, cookieValue(request.headers.get("cookie"), ACTIVE_CHILD_COOKIE));
+  return resolvePortalContext(db, user, cookieValue(request.headers.get("cookie"), ACTIVE_CHILD_COOKIE), writeClaim(request));
 }
 
 /**

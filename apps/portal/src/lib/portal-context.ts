@@ -9,6 +9,11 @@ import { roleCan } from "./permissions";
 
 /** The HttpOnly cookie that holds the child a guardian is acting for. It is never trusted: every request checks it against `parent_links` (`resolvePortalContext`). */
 export const ACTIVE_CHILD_COOKIE = "fxp_active_child";
+/**
+ * The header every non-GET request of a guardian's page carries (`installActiveChildHeader`): the child that was on screen when the page loaded. The cookie is shared by every tab,
+ * so a switch in another tab changes it under an open page; the server refuses a write whose header does not name the child the cookie now picks (`resolvePortalContext`).
+ */
+export const ACTIVE_CHILD_HEADER = "x-fxp-child";
 /** A month: the choice is a convenience, and a stale one is refused by the link check, never honoured. */
 export const ACTIVE_CHILD_MAX_AGE = 60 * 60 * 24 * 30;
 
@@ -75,8 +80,14 @@ export const PORTAL_REFUSALS = {
   unlinked: "That child is not linked to your account.",
   inactive: "Your account cannot act for a child right now.",
   player_only: "This is only available to the player.",
+  switched: "You switched to another player. Reload the page.",
 } as const;
 export type PortalRefusal = Exclude<keyof typeof PORTAL_REFUSALS, "player_only">;
+/** The HTTP status of a refused guardian request: a switch is a conflict (409), every other refusal is 403. */
+export const portalRefusalStatus = (reason: keyof typeof PORTAL_REFUSALS): number => (reason === "switched" ? 409 : 403);
+
+/** True for a method that changes data: the requests that must name the child they are for (`ACTIVE_CHILD_HEADER`). */
+export const isWriteMethod = (method: string): boolean => !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 
 /** The cookie value of `name` in a Cookie header, or undefined. */
 export function cookieValue(header: string | null | undefined, name: string): string | undefined {

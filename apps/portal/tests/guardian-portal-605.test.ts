@@ -9,7 +9,9 @@ import { GuardianBanner } from "@fxp/design-system";
 import { GuardianEntry } from "../src/components/guardian-entry";
 import { ACTIVE_CHILD_COOKIE, PLAYER_ONLY_SURFACES, actorIdOf, actsAsGuardian, cookieValue, guardianBannerLine, playerOnlySurface } from "../src/lib/portal-context";
 import { activeChildRoute } from "../src/server/active-child";
-import { resolvePortalContext, playerApiGate } from "../src/server/portal-context";
+import { deleteMessageRoute, groupReadRoute, playerConversationsRoute, playerGroupRoute } from "../src/server/group-messages";
+import { deletionRequestRoute, exportRoute } from "../src/server/privacy";
+import { resolvePortalContext, playerApiGate, writeClaim } from "../src/server/portal-context";
 import type { PortalResolution } from "../src/server/portal-context";
 import type { SessionUser } from "../src/server/account-auth";
 import { openPortalDb } from "./portal-db";
@@ -53,9 +55,10 @@ test("a player acts as themselves; a guardian with one linked child acts for tha
     assert.deepEqual([pat.guardian, pat.actor.id, pat.player.id, pat.player.role, pat.player.name], [true, PAT.id, ALEX.id, "player", "Alex Player"]);
     assert.deepEqual([actorIdOf(pat.player), actsAsGuardian(pat.player), pat.player.actorName], [PAT.id, true, "Pat Parent"], "the records of who did it name the guardian");
     assert.equal(guardianBannerLine(pat.player.name), "Acting as Guardian for Alex Player");
-    // A cookie that names a child who is not Pat's changes nothing with exactly one linked child: Pat is never taken to another player.
-    assert.equal(contextOf(await s.resolve(PAT, CAL.id)).player.id, ALEX.id);
-    assert.equal(contextOf(await s.resolve(PAT, BEA.id)).player.id, ALEX.id);
+    assert.equal(contextOf(await s.resolve(PAT, ALEX.id)).player.id, ALEX.id, "a cookie that names the one linked child");
+    // A cookie that names a child who is not Pat's is refused, even with exactly one linked child: Pat is never taken to another player.
+    assert.equal(refusalOf(await s.resolve(PAT, CAL.id)), "unlinked");
+    assert.equal(refusalOf(await s.resolve(PAT, BEA.id)), "unlinked");
     // Another role is not a portal player or guardian.
     for (const user of [account("admin-1", "Ada", "admin"), account("staff-1", "Sam", "staff"), account("partner-1", "Lee", "partner")]) assert.equal((await s.resolve(user)).kind, "other", user.role);
     assert.equal((await s.resolve(null)).kind, "signed_out");
@@ -78,7 +81,8 @@ test("two or more linked children need the cookie; a stale or unlinked cookie is
     // Staff unlink Bea: the very next request refuses the cookie that named her.
     await s.unlink(OLA, BEA);
     assert.equal(contextOf(await s.resolve(OLA, ALEX.id)).player.id, ALEX.id);
-    assert.equal(contextOf(await s.resolve(OLA, BEA.id)).player.id, ALEX.id, "one child left: the one linked child, never Bea");
+    assert.equal(refusalOf(await s.resolve(OLA, BEA.id)), "unlinked", "one child left: the cookie that named Bea is refused, never answered with Alex");
+    assert.equal(contextOf(await s.resolve(OLA)).player.id, ALEX.id, "no cookie: the one linked child");
     await s.unlink(OLA, ALEX);
     assert.equal(refusalOf(await s.resolve(OLA, ALEX.id)), "no_child");
     assert.equal(refusalOf(await s.resolve(NIL)), "no_child", "no linked child: the empty state");
@@ -88,6 +92,74 @@ test("two or more linked children need the cookie; a stale or unlinked cookie is
     // A guardian session that may not act (password to change, not active) acts for nobody.
     assert.equal(refusalOf(await s.resolve({ ...PAT, mustChangePassword: true })), "inactive");
     assert.equal(refusalOf(await s.resolve({ ...PAT, status: "invited" })), "inactive");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a guardian's write names the child its page showed: a missing header, another tab's switch and an unlinked cookie are refused and never retarget the write", async () => {
+  const s = await seeded();
+  try {
+    const write = (user: SessionUser, cookie: string | undefined, claimedChild: string | undefined) => resolvePortalContext(async () => s.database, user, cookie, { claimedChild });
+    // The page shows Alex, the cookie says Alex: the write lands on Alex.
+    assert.equal(contextOf(await write(OLA, ALEX.id, ALEX.id)).player.id, ALEX.id);
+    assert.equal(contextOf(await write(PAT, undefined, ALEX.id)).player.id, ALEX.id, "one linked child, no cookie");
+    // Tab 1 shows Alex, the guardian switched to Bea in tab 2 (the cookie is shared): tab 1's write is refused, and so is a write that names nobody.
+    assert.equal(refusalOf(await write(OLA, BEA.id, ALEX.id)), "switched");
+    assert.equal(refusalOf(await write(OLA, ALEX.id, undefined)), "switched");
+    assert.equal(refusalOf(await write(PAT, undefined, undefined)), "switched");
+    assert.equal(refusalOf(await write(PAT, undefined, BEA.id)), "switched", "a child the guardian does not act for");
+    // Staff unlink Alex while the cookie still names him: refused, not answered with Bea.
+    await s.unlink(OLA, ALEX);
+    assert.equal(refusalOf(await write(OLA, ALEX.id, ALEX.id)), "unlinked");
+    assert.equal(refusalOf(await write(OLA, ALEX.id, BEA.id)), "unlinked");
+    // A player's own session needs no header, and a read needs none either.
+    assert.equal(contextOf(await write(ALEX, undefined, undefined)).player.id, ALEX.id);
+    assert.equal(contextOf(await s.resolve(PAT)).player.id, ALEX.id);
+
+    // The API answer: 409 with the reload message for a switch; 403 for the other refusals.
+    const switched = playerApiGate(await write(OLA, BEA.id, ALEX.id), "/api/player/check-in");
+    assert.ok(switched instanceof Response);
+    assert.deepEqual([(switched as Response).status, ((await (switched as Response).json()) as { error: string }).error], [409, "You switched to another player. Reload the page."]);
+    assert.equal((playerApiGate(await write(OLA, ALEX.id, ALEX.id), "/api/player/check-in") as Response).status, 403);
+
+    // The header of a real request: only a write is checked.
+    const request = (method: string, headers: Record<string, string> = {}) => new Request(`${ORIGIN}/api/player/check-in`, { method, headers });
+    assert.equal(writeClaim(request("GET")), undefined);
+    assert.equal(writeClaim(request("HEAD")), undefined);
+    assert.deepEqual(writeClaim(request("POST")), { claimedChild: undefined });
+    assert.deepEqual(writeClaim(request("PUT", { "x-fxp-child": ` ${BEA.id} ` })), { claimedChild: BEA.id });
+    assert.deepEqual(writeClaim(request("DELETE", { "x-fxp-child": "" })), { claimedChild: undefined });
+  } finally { await s.proxy.dispose(); }
+});
+
+test("the handlers refuse a guardian themselves, not only the API boundary: group chats, the data export and the deletion request answer 403; the player is served", async () => {
+  const s = await seeded();
+  try {
+    const guardian = contextOf(await s.resolve(PAT)).player, player = contextOf(await s.resolve(ALEX)).player;
+    const headers = { origin: ORIGIN, host: "localhost:3000", "content-type": "application/json" };
+    const call = (method: string, path: string) => new Request(`${ORIGIN}${path}`, { method, headers, body: method === "GET" ? undefined : "{}" });
+    const deps = { database: s.database, enabled: true };
+    const groups = [
+      (user: SessionUser) => playerConversationsRoute(call("GET", "/api/player/messages/conversations"), deps, user),
+      (user: SessionUser) => playerGroupRoute(call("GET", "/api/player/messages/groups/g1"), deps, user, "g1"),
+      (user: SessionUser) => playerGroupRoute(call("POST", "/api/player/messages/groups/g1"), deps, user, "g1"),
+      (user: SessionUser) => groupReadRoute(call("POST", "/api/player/messages/groups/g1/read"), deps, user, "g1", "player"),
+      (user: SessionUser) => deleteMessageRoute(call("DELETE", "/api/player/messages/groups/g1/messages/m1"), deps, user, "g1", "m1", "player"),
+    ];
+    for (const handler of groups) {
+      const refused = await handler(guardian);
+      assert.deepEqual([refused.status, ((await refused.json()) as { error: string }).error], [403, "This is only available to the player."]);
+      assert.notEqual((await handler(player)).status, 403, "the player is not refused");
+    }
+    const privacy = [
+      (user: SessionUser) => exportRoute(call("GET", "/api/player/privacy/export"), { database: s.database }, user),
+      (user: SessionUser) => deletionRequestRoute(call("POST", "/api/player/privacy/deletion"), { database: s.database }, user),
+    ];
+    for (const handler of privacy) {
+      const refused = await handler(guardian);
+      assert.deepEqual([refused.status, ((await refused.json()) as { error: string }).error], [403, "This is only available to the player."]);
+      assert.equal((await handler(player)).status, 200, "the player is served");
+    }
+    assert.equal(await s.database.prepare("SELECT COUNT(*) n FROM deletion_requests WHERE account_id = ?").bind(ALEX.id).first<number>("n"), 1, "only the player's own request exists");
   } finally { await s.proxy.dispose(); }
 });
 

@@ -20,7 +20,7 @@ export const portalForPage = cache(async (): Promise<PortalResolution> => {
 });
 
 /**
- * The context of a `/player/*` page: the player (for a guardian, the child) and who acts. Anyone else leaves: a guardian who has not picked a child goes to /parent; a
+ * The context of a `/player/*` page: the player (for a guardian, the child) and who acts. Anyone else leaves: a guardian who has not picked a child, or whose cookie names a child no longer linked, goes to /parent to pick; a
  * guardian with no usable child, or on a surface that stays with the player (`surface`), gets the not-found page; any other session goes to `/`, as before.
  */
 export async function playerForPage(options: { surface?: PlayerOnlySurface } = {}): Promise<PortalContext> {
@@ -29,7 +29,7 @@ export async function playerForPage(options: { surface?: PlayerOnlySurface } = {
     if (portal.context.guardian && options.surface) notFound();
     return portal.context;
   }
-  if (portal.kind === "refused") { if (portal.reason === "choose") redirect("/parent"); notFound(); }
+  if (portal.kind === "refused") { if (portal.reason === "choose" || portal.reason === "unlinked") redirect("/parent"); notFound(); }
   return redirect("/");
 }
 
