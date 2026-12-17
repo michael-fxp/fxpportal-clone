@@ -11,16 +11,16 @@
  * `to` is the audience (player, parent, payer, staff or partner), `address` the recipient. The samples use neutral @example.test addresses; MAIL_PREVIEW_TO_PLAYER, MAIL_PREVIEW_TO_PARENT and
  * MAIL_PREVIEW_TO_PAYER show other addresses (in the "to" of the gallery, the manifest and the letter's player table) without committing them.
  *
- * Open the HTML files with file:// while `pnpm dev` runs, so the logo (http://localhost:3000/email/futxperform-logo.png) loads.
+ * The logo is copied into the bundle (email/futxperform-logo.png), so the HTML files show it from file:// or a static host; buttons still point at http://localhost:3000.
  *
  * It also writes the shared template for the GHL messages (REYNOLD) to docs/email/fxp-email-template.html: GHL merge fields such as {{contact.first_name}} and absolute image
  * addresses on the production portal. That file is committed; docs/email/README.md explains it.
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { escapeHtml } from "../src/lib/email-layout";
 import { LETTER_FILE_NAME, attachmentsOf } from "./mail-attachments";
-import { MAIL_SAMPLES, SAMPLE_CLUB_NAMES, ghlTemplate } from "./mail-samples";
+import { BASE, MAIL_SAMPLES, SAMPLE_CLUB_NAMES, ghlTemplate } from "./mail-samples";
 
 const OUT = process.env.MAIL_PREVIEW_DIR || "/tmp/fxp-mail-preview";
 
@@ -30,10 +30,15 @@ await writeFile(new URL("fxp-email-template.html", docs), `${ghlTemplate()}\n`);
 console.log(new URL("fxp-email-template.html", docs).pathname);
 
 await mkdir(OUT, { recursive: true });
+// The logo ships inside the bundle (email/futxperform-logo.png) and the HTML points at it relatively, so the preview shows the logo from file:// or any static host
+// (the Netlify preview site) without a running portal.
+const LOGO = "email/futxperform-logo.png";
+await mkdir(join(OUT, "email"), { recursive: true });
+await copyFile(new URL(`../public/${LOGO}`, import.meta.url), join(OUT, LOGO));
 const emails = [];
 for (const sample of MAIL_SAMPLES) {
   const id = sample.file.replace(/\.html$/, ""), path = join(OUT, sample.file);
-  await writeFile(path, sample.mail.html);
+  await writeFile(path, sample.mail.html.replaceAll(`${BASE}/${LOGO}`, LOGO));
   await writeFile(join(OUT, `${id}.txt`), `Subject: ${sample.mail.subject}\n\n${sample.mail.text}\n`);
   const attachments = [];
   for (const file of await attachmentsOf(id)) {
@@ -52,7 +57,7 @@ const rows = emails.map(email => {
   return `<li><a href="${escapeHtml(email.file)}">${escapeHtml(email.design ? `${email.design}.` : "Not in design:")} ${escapeHtml(email.subject)}</a> <small>(${email.to}${email.off ? ", switched off: never sent" : ""})</small>`
     + `<br><small>To ${escapeHtml(email.address)} · <a href="${escapeHtml(`${email.id}.txt`)}">text part</a>${files ? ` · attached: ${files}` : ""}</small></li>`;
 }).join("");
-await writeFile(join(OUT, "index.html"), `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FXP email previews</title>
+await writeFile(join(OUT, "index.html"), `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FUTXPERFORM email previews</title>
 <style>body{font-family:Arial,sans-serif;background:#111;color:#ddd;margin:0 auto;padding:24px 16px;max-width:880px}a{color:#c9a050}li{margin:0 0 12px}small{color:#99a}</style>
-<body><h1>FXP email previews</h1><p>${emails.length} emails with the same sample data (player Christian Pecson, Lisbon). Switched off emails are kept as templates and never sent. PDFs are attached where the portal attaches them (${escapeHtml(LETTER_FILE_NAME)}, the Welcome Pack).</p><ol>${rows}</ol></body></html>`);
+<body><h1>FUTXPERFORM email previews</h1><p>${emails.length} emails with the same sample data (player Christian Pecson, Lisbon). Switched off emails are kept as templates and never sent. PDFs are attached where the portal attaches them (${escapeHtml(LETTER_FILE_NAME)}, the Welcome Pack).</p><ol>${rows}</ol></body></html>`);
 console.log(`${MAIL_SAMPLES.length} emails written (HTML, text, attachments and manifest.json) to ${OUT}; no email was sent.`);

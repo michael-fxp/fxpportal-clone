@@ -254,7 +254,7 @@ test("the admin field check lists only players with a position or passport not o
 
 test("the CV form's Send to team: the position and passports must come from the lists; a draft may still hold older text", () => {
   const answers = (patch: Partial<CvAnswers> = {}, passport = "Philippines"): CvAnswers => ({
-    name: "Ann Lee", position: "CB", aboutMe: "x".repeat(250), personal: { dob: "2008-03-14", pob: "Manila", passport, currentClub: "", height: "182 cm", weight: "", foot: "Right" },
+    name: "Ann Lee", position: "CB", aboutMe: "x".repeat(250), personal: { dob: "2008-03-14", pob: "Manila", passport, currentClub: "", height: "182 cm", weight: "76 kg", foot: "Right" },
     contact: { phone: "+63 900 000 0000", email: "ann@example.test" }, clubs: [{ name: "FC One", country: "Philippines", years: "2022 to 2024" }], languages: [{ name: "English", level: "Native" }],
     achievementTitle: "", achievements: [], references: [], photoFileId: "0123456789abcdef0123456789abcdef.jpg", ...patch,
   });

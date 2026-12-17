@@ -1,3 +1,5 @@
+import { BODY_MEASURE_KEYS, resolveMeasure } from "@/lib/body-measures";
+import type { BodyMeasure, MeasureSources } from "@/lib/body-measures";
 import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/lib/players";
 import type { PaymentCell, Player, PlayerFacets, PlayerTab } from "@/lib/players";
 import { filtersOf, rankOf, sortRows } from "@/lib/player-query";
@@ -28,7 +30,7 @@ export async function isSeeded(database: D1Database): Promise<boolean> {
 }
 
 /** `migrated` (issue #501): 1 when the contact is a migrated player (`migratedContactSql`); only then does the row carry the GHL balance. */
-type Row = { contact_id: string; first_name: string; last_name: string; list_json: string; migrated?: number };
+type Row = { contact_id: string; first_name: string; last_name: string; list_json: string; migrated?: number; /** Issue #622: the CV and GHL values the snapshot may lack, read by the Players list (`bodySources`). */ body?: Record<BodyMeasure, MeasureSources> };
 
 /** One stored row as a Players table row: the snapshot with the age worked out from the date of birth today. A broken snapshot still lists the player by name. */
 export function rowToPlayer(row: Row, now = new Date()): Player {
@@ -49,6 +51,8 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
     paymentPlan: snapshot.paymentPlan === "full" || snapshot.paymentPlan === "split" || snapshot.paymentPlan === "custom" ? snapshot.paymentPlan : "",
     // Issue #501: the GHL balance, for a migrated player only (QA fix: a new-flow player's money is their plan's). Empty before #501 until the next sync or import.
     ...(row.migrated === 1 ? { balance: storedBalance(snapshot.balance) } : {}),
+    // Issue #622: the player's CV answers (submitted, then draft), else GHL: the snapshot's copy, else the contact's own `contact_json` (a snapshot that predates the change).
+    heightCm: resolveMeasure("height", { ...row.body?.height, snapshot: snapshot.heightCm }), weightKg: resolveMeasure("weight", { ...row.body?.weight, snapshot: snapshot.weightKg }),
   };
 }
 
@@ -73,7 +77,20 @@ const snap = (path: string) => `CASE WHEN json_valid(list_json) THEN json_extrac
 const SEARCH = `((first_name || ' ' || last_name) LIKE ?1 ESCAPE '\\' OR last_name LIKE ?1 ESCAPE '\\' OR email LIKE ?1 ESCAPE '\\'
   OR ${snap("$.club")} LIKE ?1 ESCAPE '\\' OR ${snap("$.passportCountry")} LIKE ?1 ESCAPE '\\')`;
 
-type ContactRow = Row & { status: PlayerTab; created_at: string; manager_account_id: string | null; manager_name: string | null; vsl_only: number };
+/**
+ * Issue #622: the height and weight sources of a contact row, read in SQL so the list never loads `contact_json` or the CV answers whole. A malformed JSON column
+ * reads as nothing (`json_extract` fails the whole query on one). Answers: `$.personal.height`; the contact copy: GHL's field keys `contact.height_cm` and `contact.weight_kg`.
+ */
+const BODY_COLUMNS = { height: { cv: "height", ghl: "contact.height_cm" }, weight: { cv: "weight", ghl: "contact.weight_kg" } } as const satisfies Record<BodyMeasure, { cv: string; ghl: string }>;
+const cvAnswer = (column: "submitted_answers" | "answers", field: string) => `(SELECT CASE WHEN json_valid(x.${column}) THEN json_extract(x.${column}, '$.personal.${field}') END FROM player_cv_answers x WHERE x.contact_id = player_contacts.contact_id)`;
+const BODY_SQL = BODY_MEASURE_KEYS.map(measure => { const { cv, ghl } = BODY_COLUMNS[measure];
+  return `${cvAnswer("submitted_answers", cv)} AS ${measure}_submitted, ${cvAnswer("answers", cv)} AS ${measure}_draft, CASE WHEN json_valid(contact_json) THEN json_extract(contact_json, '$.custom."${ghl}"') END AS ${measure}_ghl`; }).join(", ");
+type BodyColumns = { [K in `${BodyMeasure}_${"submitted" | "draft" | "ghl"}`]: unknown };
+const bodySources = (row: BodyColumns): NonNullable<Row["body"]> => ({
+  height: { submitted: row.height_submitted, draft: row.height_draft, ghl: row.height_ghl }, weight: { submitted: row.weight_submitted, draft: row.weight_draft, ghl: row.weight_ghl },
+});
+
+type ContactRow = Row & BodyColumns & { status: PlayerTab; created_at: string; manager_account_id: string | null; manager_name: string | null; vsl_only: number };
 /** Tab counts (issue #153): the whole tab, whatever the search and filters; All is the four tabs together (they do not overlap). */
 export type TabCounts = Record<ViewTab, number>;
 /** Rows of the filtered set by passport region. Rows with no passport (every registration, and contacts with none) are `unknown`, in neither badge. */
@@ -91,14 +108,14 @@ async function contactRows(database: D1Database, tab: ViewTab, q: string): Promi
   const binds = [...(q ? [likePattern(q)] : []), ...(tab === "all" ? [] : [tab])];
   const where = [q ? SEARCH : "", tab === "all" ? "" : `status = ?${binds.length}`].filter(Boolean).join(" AND ");
   // Issue #356: the manager's name from `account` (a subquery, so the search's bare column names stay unambiguous). A manager whose account is gone shows by ID.
-  const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, status, created_at, list_json, manager_account_id, vsl_only,
+  const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, status, created_at, list_json, manager_account_id, vsl_only, ${BODY_SQL},
       (SELECT m.name FROM account m WHERE m.id = player_contacts.manager_account_id) AS manager_name FROM player_contacts${where ? ` WHERE ${where}` : ""}`)
     .bind(...binds).all<ContactRow>();
   // Issue #501: the GHL balance shows only on migrated contacts. Read apart, so a failure there hides the balances and still lists everyone.
   const migrated = await migratedContactIds(database).catch(() => { console.error(JSON.stringify({ event: "players_migrated_lookup_failed" })); return new Set<string>(); });
   return results.map(row => {
     const manager = row.manager_account_id ? { id: row.manager_account_id, name: row.manager_name?.trim() || row.manager_account_id } : null;
-    const player = { ...rowToPlayer({ ...row, migrated: migrated.has(row.contact_id) ? 1 : 0 }), status: row.status, manager, ...(row.vsl_only === 1 ? { vslOnly: true } : {}) };
+    const player = { ...rowToPlayer({ ...row, migrated: migrated.has(row.contact_id) ? 1 : 0, body: bodySources(row) }), status: row.status, manager, ...(row.vsl_only === 1 ? { vslOnly: true } : {}) };
     return { player, added: row.created_at, firstName: row.first_name, lastName: row.last_name, level: rankOf(player) };
   });
 }

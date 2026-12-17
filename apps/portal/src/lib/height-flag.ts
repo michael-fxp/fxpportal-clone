@@ -1,5 +1,5 @@
 import { normalizePositions } from "./field-lists";
-import { readHeight } from "./cv-import";
+import { readHeight } from "./body-measures";
 
 /**
  * Issue #360 (R2 §6.3): the height flag of CV Review. Clubs reject a goalkeeper or centre back under 175 cm and a striker under 170 cm, so staff check the height before they

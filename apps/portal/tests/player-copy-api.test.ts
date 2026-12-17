@@ -269,9 +269,11 @@ test("Refresh from GHL: 401 signed out, 403 staff, closer, player and cross-orig
   } finally { await proxy.dispose(); }
 });
 
-test("the Players list never carries the copy: its SQL names no contact_json, its answer has no copied value; approvals never write player_contacts", async () => {
+test("the Players list never carries the copy: its SQL reads contact_json only through json_extract (issue #622: the height and weight keys), its answer has no copied value; approvals never write player_contacts", async () => {
   const store = await readFile("src/server/players-store.ts", "utf8");
-  assert.doesNotMatch(store, /contact_json|SELECT \*/);
+  assert.doesNotMatch(store, /SELECT \*/);
+  const code = store.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "").replace(/json_(valid|extract)\(contact_json\b/g, "");
+  assert.doesNotMatch(code, /contact_json/, "no read of the whole copy");
   for (const file of ["src/server/player-approvals.ts", "src/server/player-approvals-runtime.ts"]) assert.doesNotMatch(await readFile(file, "utf8"), /player_contacts|contact_json/, file);
   const { proxy, database, files } = await importWorld();
   try {

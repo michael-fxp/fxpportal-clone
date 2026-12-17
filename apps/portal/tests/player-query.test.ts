@@ -19,6 +19,7 @@ test("new keys are read and written back in a fixed order with the defaults left
   assert.deepEqual(query, {
     tab: "paused", q: "ana", region: "Non-EU", age: "22-25", pos: ["GK", "ST"], secondary: true, countries: ["Italian"], partners: ["Club A"], preferred: ["Spain"],
     tm: "1", club: "signed", sort: "age", dir: "desc", page: 3, pageSize: 50, level: "", view: "table", cols: null, issues: "", manager: "", vsl: "",
+    heightMin: null, heightMax: null, weightMin: null, weightMax: null,
   });
   assert.equal(playerQueryString(query), "tab=paused&q=ana&region=Non-EU&age=22-25&pos=GK&pos=ST&secondary=1&countries=Italian&partners=Club+A&preferred=Spain&tm=1&club=signed&sort=age&dir=desc&page=3&pageSize=50");
   assert.deepEqual(parsePlayerQuery(playerQueryString(query)), query, "round trip");
@@ -28,7 +29,7 @@ test("new keys are read and written back in a fixed order with the defaults left
 });
 
 test("bad or unknown values fall back to their defaults, never an error", () => {
-  const query = parsePlayerQuery("tab=archived&region=Asia&age=old&pos=XX&tm=yes&club=maybe&sort=height&dir=up&page=0&pageSize=500&q=" + "x".repeat(150) + "&unknown=1");
+  const query = parsePlayerQuery("tab=archived&region=Asia&age=old&pos=XX&tm=yes&club=maybe&sort=speed&dir=up&page=0&pageSize=500&q=" + "x".repeat(150) + "&unknown=1");
   assert.deepEqual({ ...query, q: "" }, DEFAULT_QUERY);
   assert.equal(query.q.length, 100, "the search is cut to 100 characters");
   assert.equal(parsePlayerQuery("page=abc&pageSize=-1").page, 1);

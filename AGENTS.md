@@ -13,6 +13,11 @@
 - Always run `pnpm run check` (typecheck, lint, test) at the repo root before pushing. The `.githooks/pre-push` hook (enabled by `pnpm install`) does it on every push; do not bypass it with `--no-verify` unless the owner asks. GitHub Actions only deploys (plan 0041).
 - Always read aloud a concise summary of completed results, in addition to providing the written summary. Limit narration to one or two short sentences covering the main outcome and any essential unresolved issue; do not read full tables, detailed findings or the entire written response unless requested. Use available text-to-speech playback; if playback is unavailable or fails, say so clearly.
 
+## Browser verification
+
+- On macOS, verify in the browser with Ardia by default (the `ardia` skill: `ardia browse` / `ardia repl`), in its **FXP QA** profile, in tabs the agent opens. Never use the Personal profile or the user's own tabs for testing. Use Helium or Playwright Chromium only when Ardia is not reachable (`ardia windows` exits 2) or on Linux. `/fxp-qa` follows the same rule.
+- The Playwright e2e suite (`apps/portal/e2e`) still runs on Playwright Chromium.
+
 ## UI conventions
 
 - Always use [Phosphor icons](https://phosphoricons.com) (`@phosphor-icons/react`). Do not hand-draw inline SVG icons or add another icon library.
@@ -20,18 +25,32 @@
 - Brand logos (for example the messaging provider marks in `src/data/channel-icons.ts`) are not icons from this set and stay as supplied by their owners.
 - Build UI from `@fxp/design-system` components and keep reusable pieces in the design system, not in the app.
 
+## Effect 4 (server only)
+
+`effect` 4 is in `@fxp/portal` for new server code (issue #627, epic #626). It is not a rewrite: do not move working code to it.
+
+- Import `effect` only in `apps/portal/src/server/`, `apps/portal/src/app/api/` and `apps/portal/tests/`. The `no-restricted-imports` rule in `apps/portal/eslint.config.mjs` fails the lint anywhere else, so Effect never reaches a client bundle. Never import it in `@fxp/design-system`.
+- Services: `Context.Service`, built with `.of()`.
+- Errors: `Data.TaggedError`. Use the six in `src/server/effect-http.ts` (`UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `ConflictError`, `ValidationError`, `UpstreamError`). Their messages reach the user, so keep them free of secrets and ids.
+- Logic: `Effect.gen`.
+- Input: keep Zod 4 and parse it with `parseWithZod(schema, input)`. Do not translate schemas.
+- Handlers: build one `Effect<Response, AppError>` and `return runEffectRoute(effect, { event: "..._failed" })`. This is the only place that runs it. Never call `Effect.runPromise` inside an effect. A defect gives a 500 and a log line with the event name only.
+- Boy Scout rule: use Effect in a new feature, and in a bug fix to code you already touch. Leave other code as it is.
+
 ## Skills
 
 Skills live in `.agent/skills/<name>/SKILL.md` so every agent can use them (Claude Code, Codex, Antigravity and others). `.claude/skills` is a symlink to it for Claude Code; add or edit skills only under `.agent/skills`.
 
 - `/fxp-full-send <issue | epic | issues | tasks>` detects whether it got one issue, an epic, several issues or free-text tasks, then a Chief of Staff, a Technical Writer, a Senior Developer and up to 2 Full-Stack Developers in worktrees build each one, QA it with a demo video (`/fxp-qa`, Antigravity Neon Medium) and squash-merge each PR to `main`. It never releases to production.
 - `/fxp-full-stop <task>` takes a task from plan to a reviewed PR with a Senior Developer, a Technical Spec Writer, an Options Advisor, a Full-Stack Developer and QA, with a retro and up to 3 fix rounds after QA. The Senior Developer makes routine decisions; it asks the human about env, secrets, security, paid or hard-to-reverse changes and deviations from the workflow, and stops at the staging deploy and merge gates. It never merges or releases to production (plan 0066).
-- `/fxp-qa <what to check>` checks a change with Playwright against the local server (Helium on macOS, headless Chromium on Linux; runs without the dotenvx key via `scripts/dev-no-key.sh`), using its feature map of roles, routes and flows (`features/`): a `qa-screenshot` subagent takes Playwright screenshots (fewer than 8 pages), a `qa-video` subagent records a silent Playwright demo video (8 pages or more), and posts the report and the evidence on the PR.
+- `/fxp-qa <what to check>` checks a change in the browser against the local server (Ardia's FXP QA profile on macOS, Helium if Ardia is not running, headless Chromium on Linux; runs without the dotenvx key via `scripts/dev-no-key.sh`), using its feature map of roles, routes and flows (`features/`): a `qa-screenshot` subagent takes Playwright screenshots (fewer than 8 pages), a `qa-video` subagent records a silent Playwright demo video (8 pages or more), and posts the report and the evidence on the PR.
 - `/fxp-to-prd <idea>` interviews a business owner with one question at a time (4 options, the recommended one first, plus a typed answer), then writes one PRD HTML file in `docs/prd/` with Mermaid diagrams that also show when saved as PDF.
 - `fxp-council` (say "fxp-council") reviews work with Opus 5.5 High until it scores 9/10 or higher, then GPT Sol High as a final check, until both score 9/10 or higher on the same commit.
 - `fxp-grilling` (say "fxp-grilling") grills the user about a plan, decision or idea one question at a time with `AskUserQuestion` (4 options, the recommended one first, plus a typed answer), until every branch is settled. It creates no files; it writes the result as one GitHub issue.
 - `fxp-email-r3-verify` (say "verify R3") checks the R3.1 emails revision against every Section 3 rule and Section 9 check: `check-bundle.mjs` over a preview bundle (folder or Netlify URL, PDFs included; bundle contract in its SKILL.md) and `check-staging.mjs` on staging (read-only D1 checks, plus scenarios that write only with `--yes`). It refuses production.
 - `fxp-guardian-messaging-verify` (say "verify #606") drives staging like a user and checks every acceptance criterion of #605, #604 and #438 with screenshots, then prints a pass/fail table and JSON for a PR comment. It reads only, except with `--yes` (prefixed `e606verify` test accounts; `support_messaging` restored after). It refuses production.
+- `fxp-shell-perf-verify` (say "verify #535") checks the shell-under-1-second epic #535 and its done slice #551 on production or staging: the `web_vitals` columns (no user or account id), the 7-day window, p75 FCP and CLS for each of the 10 pages, and Server-Timing. With `--measure` it also runs `perf:baseline` with test accounts for the after-table. It reads only.
+- `fxp-effect-http-verify` (say "verify #627") proves the Effect 4 bridge on the real artifacts: `effect` ^4 installed, the bridge answering success, each tagged error, a defect and a Zod failure inside workerd (Miniflare), no Effect in the client chunks of a Worker build (plus the `handler.mjs` size), and the lint rule rejecting an `effect` import outside the server paths. It writes only scratch files under `$TMPDIR` and keeps its report there.
 
 - pstack (69 vendored skills from michael-denyer/pstack-claude, MIT, pinned in `.agent/skills/pstack/VERSION`): engineering playbooks such as `architect`, `tdd`, `thermos`, `babysit`, `create-verification-skill`, plus `principle-*` skills. Re-sync with `.agent/skills/pstack/install.sh [ref]`. See `.agent/skills/pstack/README.md`.
 - `asd-ste100` clarifies technical English. Use STE-flavored mode for READMEs. Preserve meaning, commands, conditions and warnings. See `.agent/skills/asd-ste100/SKILL.md`.

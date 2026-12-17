@@ -169,5 +169,13 @@ await writeBundle(join(root, "no-manifest"), baseBundle().filter(mail => !mail.o
 const bare = check(join(root, "no-manifest"));
 expect("no manifest -> PDF checks SKIP, verdict INCOMPLETE", bare.results["split-letter-pdf"] === "SKIP" && bare.results["upgrade-pdf"] === "SKIP" && bare.verdict === "INCOMPLETE" && bare.status === 2, JSON.stringify(bare));
 
+// check-staging.mjs --fixtures: every test player builds from the current seed shapes with no seed token left, under the r3verify prefix, and the link slot is invited
+// (a staff resend of the login link needs an account with no password set).
+const portal = resolve(here, "../../../apps/portal");
+const fixtures = spawnSync(join(portal, "node_modules/.bin/tsx"), [join(here, "fixtures.mts")], { cwd: portal, encoding: "utf8", env: { ...process.env, R3_PASSWORD: "selftest-password-0123456789" } });
+const built = fixtures.status === 0 ? JSON.parse(fixtures.stdout) : null;
+expect("fixtures build every slot from the seed", !!built && built.slots.length === 7 && Object.values(built.create).every(sql => !/seed|example\.test/i.test(sql) && /r3verify/.test(sql))
+  && /'player', 'invited'/.test(built.create.link) && !/'player', 'invited'/.test(built.create.card), fixtures.stderr.split("\n").find(Boolean) ?? "");
+
 console.log(failed ? `${failed} control(s) failed.` : "All controls hold.");
 process.exit(failed ? 1 : 0);
