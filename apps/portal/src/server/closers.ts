@@ -15,6 +15,7 @@ import { withinRateLimit } from "./onboarding";
 import { LEDGER_CURRENCY, LEDGER_TOTAL, loadLedger } from "./payments-ledger";
 import { newFlowSummary } from "./new-flow-summary";
 import { can } from "@/lib/permissions";
+import { containsSql } from "./sql-text";
 
 /**
  * Closer Dashboard API (plan 0031): the signed-in closer's players with their approval status and balance, and one player's read-only summary.
@@ -52,10 +53,11 @@ export async function gate(request: Request, deps: CloserDeps) {
   return { user };
 }
 
-const likePattern = (term: string) => `%${term.toLowerCase().replace(/[\\%_]/g, character => `\\${character}`)}%`;
-const SEARCH = `(lower(s.player_email) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.guardian_email, '')) LIKE ? ESCAPE '\\'
-  OR lower(trim(COALESCE(json_extract(s.answers_json, '$.firstName'), '') || ' ' || COALESCE(json_extract(s.answers_json, '$.lastName'), ''))) LIKE ? ESCAPE '\\'
-  OR lower(COALESCE(json_extract(s.answers_json, '$.program'), '')) LIKE ? ESCAPE '\\')`;
+const SEARCH = `(${[
+  "s.player_email", "COALESCE(s.guardian_email, '')",
+  "trim(COALESCE(json_extract(s.answers_json, '$.firstName'), '') || ' ' || COALESCE(json_extract(s.answers_json, '$.lastName'), ''))",
+  "COALESCE(json_extract(s.answers_json, '$.program'), '')",
+].map(column => containsSql(column)).join(" OR ")})`;
 
 /**
  * Amounts are stored as plain decimals ("1200.50"), so SQLite can compare them. Both must be given for a balance to exist. The price and its currency come from the
@@ -107,7 +109,7 @@ export async function listCloserPlayers(request: Request, deps: CloserDeps) {
     const scope = [NOT_REPLACED, "s.purged_at IS NULL"], scopeBinds: string[] = [];
     if (!admin) { scope.push("s.submitted_by_user_id = ?"); scopeBinds.push(user.id); }
     else if (closer) { scope.push("s.submitted_by_user_id = ?"); scopeBinds.push(closer); }
-    const term = q ? likePattern(q) : undefined;
+    const term = q || undefined;
     const where = [...scope, TAB_SQL[tab], ...(term ? [SEARCH] : [])].join(" AND ");
     const binds = [...scopeBinds, ...(term ? [term, term, term, term] : [])];
     const scopeWhere = scope.join(" AND ");

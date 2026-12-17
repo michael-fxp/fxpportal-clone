@@ -217,7 +217,7 @@ test("GET /api/players Onboarding: saved registrations not approved yet list wit
       assert.deepEqual(search.rows.filter(row => row.registration).map(row => row.id), ["r-pending"], "the search matches a registration's name");
       assert.deepEqual((await onboarding("q=r-new%40example&pageSize=100", admin)).rows.filter(row => row.registration).map(row => row.id), ["r-new"], "and its email");
       assert.deepEqual((await onboarding("q=100%25&pageSize=100", admin)).rows.filter(row => row.registration), [], "LIKE wildcards are matched literally");
-      // The registrations search is the same plain LIKE as the players' (`likePattern`): the accented name as typed finds it, "álvaro" does not.
+      // The registrations search is the same plain match as the players' (`containsSql`): the accented name as typed finds it, "álvaro" does not.
       await registration(database, "r-alvaro", "pending_review", "2026-01-01T00:00:00.000Z", { firstName: "Álvaro", lastName: "Núñez" });
       for (const q of ["Álvaro", "ÁLVARO", "Álvaro Núñez"]) assert.deepEqual((await onboarding(`q=${encodeURIComponent(q)}&pageSize=100`, admin)).rows.map(row => row.id), ["r-alvaro"], q);
       assert.deepEqual((await onboarding(`q=${encodeURIComponent("álvaro")}&pageSize=100`, admin)).rows, [], "álvaro");
@@ -433,6 +433,23 @@ test("GET /api/players (issue #153): sort by name, age, status and date added, b
       const all = await listing("", admin) as Board;
       assert.deepEqual(all.rows.map(row => [row.id, row.status, row.pauseReason]), [["a1", "active", undefined], ["p1", "paused", "Injured"], ["c1", "completed", undefined], ["r1", undefined, undefined]],
         "each row carries its own status; the paused one its reason, on All");
+    });
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #637: a 120-character search is not a server error on the players list or the Onboarding registrations (D1 refuses a LIKE pattern over 50 bytes) and finds the row it spells", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings(bindings(database, files), async () => {
+      const admin = await signedIn(database, "admin-l", "admin"), longEmail = `${"e".repeat(105)}@example.test`, longName = "Q".repeat(120);
+      await seedPlayers(database, [{ id: "long-p", first: "Lo", last: "Ng", email: longEmail, status: "active" }, { id: "short-p", first: "Ana", last: "Silva", status: "active" }]);
+      await registration(database, "r-long", "pending_review", "2026-03-02T00:00:00.000Z", { firstName: longName, lastName: "" });
+      const ids = async (query: string) => { const response = await ask(query, admin); assert.equal(response.status, 200, query); return (await response.json() as { rows: Row[] }).rows.map(row => row.id); };
+      assert.deepEqual(await ids(`tab=active&q=${longEmail.toUpperCase()}`), ["long-p"], "players: a long term finds its row, any case");
+      assert.deepEqual(await ids(`tab=active&q=${"z".repeat(120)}`), [], "players: and a long term that matches nothing is an empty list");
+      assert.deepEqual(await ids("tab=active&q=ana%20silva"), ["short-p"], "players: a short term works as before");
+      assert.deepEqual(await ids(`tab=onboarding&pageSize=100&q=${longName.toLowerCase()}`), ["r-long"], "registrations: a long name finds its row");
+      assert.deepEqual(await ids(`tab=onboarding&pageSize=100&q=${"z".repeat(120)}`), [], "registrations: and nothing is an empty list");
     });
   } finally { await proxy.dispose(); }
 });

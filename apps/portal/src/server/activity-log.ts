@@ -4,6 +4,7 @@ import { byNewest, describeRow, isActivityType, planKindTypeSql, readFilters } f
 import type { ActivityFilters, ActivityPage, ActivityRow, ActivitySourceKey, ActivityType, ActorOption, LogEntry } from "@/lib/activity-log";
 import { zonedInstant } from "@/lib/letter-fields";
 import { workflowDenied } from "./player-workflow";
+import { containsSql } from "./sql-text";
 
 /**
  * Issue #275: the activity log, read only from the portal's own event tables (D1). Nothing is written, no GHL call, no migration.
@@ -164,7 +165,7 @@ export async function activityPage(database: D1Database, filters: ActivityFilter
   const where: string[] = [], binds: unknown[] = [];
   if (filters.type) { where.push("type = ?"); binds.push(filters.type); }
   if (filters.contactId) { where.push("contact_id = ?"); binds.push(filters.contactId); }
-  if (filters.q) { where.push("lower(COALESCE(player_name, '')) LIKE ? ESCAPE '\\'"); binds.push(`%${filters.q.toLowerCase().replace(/[\\%_]/g, char => `\\${char}`)}%`); }
+  if (filters.q) { where.push(containsSql("COALESCE(player_name, '')")); binds.push(filters.q); }
   if (filters.actor === "system") where.push("(actor_id IS NULL OR (actor_role IS NULL AND actor_name IS NULL))");
   else if (filters.actor === "player") where.push("actor_role IN ('player', 'parent')");
   else if (filters.actor) { where.push("actor_id = ?"); binds.push(filters.actor); }

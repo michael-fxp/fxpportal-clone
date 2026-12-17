@@ -155,6 +155,8 @@ test("/activity: every player, newest first, paged; filters by type, player, nam
     assert.deepEqual((await activityPage(database, { contactId: "c2", page: 1, size: 25 })).entries.map(entry => entry.id), ["plan-ben", "submitted-s2"]);
     assert.equal((await activityPage(database, { q: "ben", page: 1, size: 25 })).total, 2, "name search");
     assert.equal((await activityPage(database, { q: "%", page: 1, size: 25 })).total, 0, "a wildcard is a plain character");
+    assert.equal((await activityPage(database, { q: "z".repeat(100), page: 1, size: 25 })).total, 0, "issue #637: a 100-character term is an empty page, not a D1 error (LIKE patterns over 50 bytes are refused)");
+    assert.equal((await activityPage(database, { q: "BEN ODE", page: 1, size: 25 })).total, 2, "a full name, any case");
     assert.deepEqual((await activityPage(database, { actor: "player", page: 1, size: 25 })).entries.map(entry => entry.title), ["WhatsApp opened to the closer", "Opportunity requested (ST, SE)", "Highlight footage sent", "CV uploaded"]);
     assert.deepEqual((await activityPage(database, { actor: "system", page: 1, size: 25 })).entries.map(entry => entry.id), ["plan-ben"]);
     assert.equal((await activityPage(database, { actor: "closer-1", page: 1, size: 25 })).total, 3, "Jaden: setup saved and the two registrations");

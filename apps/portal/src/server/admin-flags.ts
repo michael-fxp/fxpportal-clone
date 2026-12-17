@@ -4,6 +4,7 @@ import { applicantName } from "@/lib/player-approvals";
 import { can } from "@/lib/permissions";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
+import { startsWithSql } from "./sql-text";
 
 /**
  * Issue #592 (R3.1 spec 7.3): the admin flags. The later R3 work raises a flag with `raiseAdminFlag` and clears it with `resolveAdminFlag`; the Flags page reads `listAdminFlags`.
@@ -52,12 +53,6 @@ export async function resolveAdminFlag(database: D1Database, flag: { id: string 
   const result = await database.prepare(`UPDATE admin_flags SET resolved_at = ?, resolved_by = ? WHERE ${column} = ? AND resolved_at IS NULL`).bind(at, by, value).run();
   return result.meta.changes > 0;
 }
-
-/**
- * SQL for "`column` starts with the bound prefix" (one bind: the prefix). Never LIKE here: D1 refuses a LIKE pattern over 50 bytes, and a flag's once key starts with a submission id
- * (a UUID, 36 bytes) plus the kind, so every such LIKE fails on real data (issue #633) while the short seed ids hide it.
- */
-export const startsWithSql = (column: string) => `instr(${column}, ?) = 1`;
 
 /**
  * Issue #594: the "Short payment over tolerance" flags of instalment `seq` (one per shortfall, each keyed `short_payment:<submission>:<seq>:<recorded total>` by `shortPaymentNotices`)

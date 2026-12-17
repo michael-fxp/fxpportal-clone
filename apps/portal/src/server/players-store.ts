@@ -13,6 +13,7 @@ import { playerNumbersFor } from "./player-numbers";
 import { youtubeLinksFor } from "./shortlist";
 import { storedBalance } from "@/lib/ghl-balance";
 import { migratedContactIds } from "./migrated-access";
+import { containsSql } from "./sql-text";
 
 /**
  * Players from D1 (plan 0083 PR B): `player_contacts` decides who is a player, the tab (status) and the list columns (`list_json`, the snapshot an import wrote).
@@ -59,19 +60,13 @@ async function withPartners(database: D1Database, players: Player[]): Promise<Pl
   return players.map(player => ({ ...player, partners: (byPlayer.get(player.id) ?? []).map(partner => partner.name) }));
 }
 
-/**
- * The search as a LIKE pattern, the term as typed with its wildcards escaped (use with `ESCAPE '\\'`). SQLite's LIKE ignores case for A-Z only and folds no accents
- * (the plan's LIKE search): "Álvaro" and "ÁLVARO" find "Álvaro", "álvaro" does not. Shared with the Onboarding registrations search.
- */
-export const likePattern = (q: string) => `%${q.trim().replace(/[\\%_]/g, match => `\\${match}`)}%`;
 /** A snapshot text read only from valid JSON: `json_extract` fails the whole query on a malformed snapshot, and such a row must still list and match by name (issue #153). */
 const snap = (path: string) => `CASE WHEN json_valid(list_json) THEN json_extract(list_json, '${path}') END`;
 /**
  * First and last name together (so a full-name search works), the last name alone, the email, and (issue #153) the club and the passport countries of the snapshot.
  * Search uses these, not the shown name. There is no phone column. Passport countries are a JSON list, so a part of one country's name matches.
  */
-const SEARCH = `((first_name || ' ' || last_name) LIKE ?1 ESCAPE '\\' OR last_name LIKE ?1 ESCAPE '\\' OR email LIKE ?1 ESCAPE '\\'
-  OR ${snap("$.club")} LIKE ?1 ESCAPE '\\' OR ${snap("$.passportCountry")} LIKE ?1 ESCAPE '\\')`;
+const SEARCH = `(${["first_name || ' ' || last_name", "last_name", "email", snap("$.club"), snap("$.passportCountry")].map(column => containsSql(`(${column})`, "?1")).join(" OR ")})`;
 
 type ContactRow = Row & { status: PlayerTab; created_at: string; manager_account_id: string | null; manager_name: string | null; vsl_only: number };
 /** Tab counts (issue #153): the whole tab, whatever the search and filters; All is the four tabs together (they do not overlap). */
@@ -88,7 +83,7 @@ export type ListContext = { viewerId?: string; zone?: string; nowMs?: number };
 /** The contacts of a tab (every tab for All) that match the search, with their D1 status and when they were added. */
 async function contactRows(database: D1Database, tab: ViewTab, q: string): Promise<SortableRow[]> {
   // The search is ?1 when there is one; the status takes the next number. Only the numbers used are bound.
-  const binds = [...(q ? [likePattern(q)] : []), ...(tab === "all" ? [] : [tab])];
+  const binds = [...(q ? [q.trim()] : []), ...(tab === "all" ? [] : [tab])];
   const where = [q ? SEARCH : "", tab === "all" ? "" : `status = ?${binds.length}`].filter(Boolean).join(" AND ");
   // Issue #356: the manager's name from `account` (a subquery, so the search's bare column names stay unambiguous). A manager whose account is gone shows by ID.
   const { results } = await database.prepare(`SELECT contact_id, first_name, last_name, status, created_at, list_json, manager_account_id, vsl_only,
