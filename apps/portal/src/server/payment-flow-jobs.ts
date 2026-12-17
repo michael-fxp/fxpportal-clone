@@ -252,7 +252,6 @@ async function raiseSecondOverdueFlag(deps: FlowDeps, plan: PlanRow, input: { se
  * the instalment is still short and no proof waits to be recorded (`secondGuard`, checked again in the claim); the flag and the request pause do not wait for the proof.
  */
 async function secondOverdueNotices(deps: FlowDeps, plan: PlanRow, input: { seq: number; due: string; amountMinor: number; at: string }) {
-  const id = plan.submission_id, name = nameOf(plan);
   await raiseSecondOverdueFlag(deps, plan, input);
   await secondOverdueEmail(deps, plan, input);
 }
