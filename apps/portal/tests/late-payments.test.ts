@@ -199,6 +199,16 @@ test("a proof waiting for the team to record stops email 8.2 but not the flag, t
     assert.equal((await s.lock() as { reason?: string }).reason, "payment_overdue");
     await s.jobs();
     assert.equal(s.overdueMails().length, 0);
+    // The proof is rejected: the next run sends 8.2 (player and payer, once); more runs, also at the same time, do not resend.
+    await s.database.prepare("UPDATE plan_payments SET rejected_at = '2026-11-15T08:00:00Z' WHERE id = 'wait'").run();
+    s.setDay("2026-11-15");
+    await s.jobs();
+    const first = s.overdueMails().length;
+    assert.ok(first >= 1, "sent once the proof is gone");
+    await s.jobs();
+    await Promise.all([s.jobs(), s.jobs()]);
+    assert.equal(s.overdueMails().length, first, "no resend");
+    assert.equal((await s.flags("second_payment_overdue")).length, 1);
   } finally { await s.proxy.dispose(); }
 });
 

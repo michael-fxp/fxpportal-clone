@@ -254,6 +254,11 @@ async function raiseSecondOverdueFlag(deps: FlowDeps, plan: PlanRow, input: { se
 async function secondOverdueNotices(deps: FlowDeps, plan: PlanRow, input: { seq: number; due: string; amountMinor: number; at: string }) {
   const id = plan.submission_id, name = nameOf(plan);
   await raiseSecondOverdueFlag(deps, plan, input);
+  await secondOverdueEmail(deps, plan, input);
+}
+/** Email 8.2 alone. Safe to call on every run: the claim inserts its key only while `secondGuard` holds, in the same statement, so a skipped email is claimed by a later run once no proof waits. */
+async function secondOverdueEmail(deps: FlowDeps, plan: PlanRow, input: { seq: number; due: string; amountMinor: number; at: string }) {
+  const id = plan.submission_id, name = nameOf(plan);
   await sendOnce(deps.database, { email: "8.2", event: `${id}:${input.seq}:${input.due}`, at: input.at, guard: secondGuard(id),
     targets: recipients([{ audience: "player", to: plan.player_email }, { audience: "payer", to: plan.payer_email }]),
     deliver: target => sendLogged(deps, id, target.audience === "player" ? "player" : "payer", secondPaymentOverdueMail({ to: target.to, playerName: name, payer: target.audience !== "player", amount: euro(input.amountMinor),
@@ -460,6 +465,8 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       } else if (row.overdue_flag_at && today >= addDays(due, 1) && await holds(database, owingGuard(row.id))) {
         // A plan the old job flagged at 4 days before this release has its stamp already, so the claim above never runs for it: the team's flag is raised here (once; no email, the player was told by the old one).
         await raiseSecondOverdueFlag(deps, plan, { seq, due, amountMinor: amount });
+        // A plan this job flagged (its `flag:overdue` key exists) whose 8.2 email was skipped while a proof waited: send it now if no proof waits (once per recipient; repeated runs claim nothing).
+        if (await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ?").bind(`flag:overdue:${row.id}:${seq}:${due}`).first()) await secondOverdueEmail(deps, plan, { seq, due, amountMinor: amount, at });
       }
       // Issue #599 (spec 4.8): 28 days late the program pauses fully (`requestLock` computes it from the due date, so it lifts the moment the balance is recorded) and the team gets
       // the flag "Payment 28 days overdue: send written end notice". Once per instalment and due date (the flag's once key); nothing ends automatically.
