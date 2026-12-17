@@ -33,7 +33,7 @@ test("the summary card leads: the player's name as the one h1, the status badge,
   assert.match(html, /^<div class="admin-grid plan-review approval-detail"><section class="form-card ds-record-summary"/);
   assert.equal(html.match(/<h1/g)?.length, 1);
   assert.match(html, new RegExp(`class="ds-record-summary__title">${review.playerName}</h1>`));
-  assert.match(html, /<div class="ds-record-summary__chips"><span class="fxp-status[^"]*">Awaiting payment<\/span><button type="button" class="ds-steps-chip" aria-label="Onboarding progress: Step \d of 6, [^"]+"/, "the badge, then the ProgressStepsPopover chip");
+  assert.match(html, /<div class="ds-record-summary__chips"><span class="fxp-status[^"]*">Awaiting payment<\/span><button type="button" class="ds-steps-chip" aria-label="[^"]+ · \d\/6, onboarding progress step \d of 6"/, "the badge, then the ProgressStepsPopover chip");
   assert.match(html, /<div role="group" aria-label="Actions" class="ds-record-summary__actions"><span class="ds-action-menu-wrap"><button type="button" class="ds-action-trigger" aria-label="More actions"/, "a menu only, so no phone action bar");
   assert.deepEqual([...html.matchAll(/<dt>([^<]+)<\/dt>/g)].slice(0, 5).map(match => match[1]), ["Registration ID", "Package", "Offer expiry", "Email", review.payer.separate ? "Payer WhatsApp" : "WhatsApp"]);
   assert.match(html, /Window readiness<\/p>[\s\S]*?60 of 100 points\. The rows are in the Player section below\./);

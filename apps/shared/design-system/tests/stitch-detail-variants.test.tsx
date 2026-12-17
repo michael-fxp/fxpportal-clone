@@ -26,7 +26,7 @@ test("DetailHeader card: the badges beside the title in one row and the footer u
 test("DetailHeader card (issue #413): titleAside sits right after the title, before the badges; the progress chip goes there; the band has no aside", () => {
   const chip = h(ProgressStepsPopover, { steps: [{ title: "Onboarding" }, { title: "Payment" }], current: 1 });
   const card = renderToStaticMarkup(h(DetailHeader, { title: "Ana", variant: "card", titleAside: chip, badges: h("span", null, "Active") }));
-  assert.match(card, /<div class="ds-detail-header__title-row"><h1 [^>]*class="ds-detail-header__title">Ana<\/h1><div class="ds-detail-header__aside"><button type="button" class="ds-steps-chip" aria-label="Onboarding progress: Step 2 of 2, Payment"[^>]*>.*?<\/button><\/div><div class="ds-detail-header__badges"><span>Active<\/span><\/div><\/div>/);
+  assert.match(card, /<div class="ds-detail-header__title-row"><h1 [^>]*class="ds-detail-header__title">Ana<\/h1><div class="ds-detail-header__aside"><button type="button" class="ds-steps-chip" aria-label="Payment · 2\/2, onboarding progress step 2 of 2"[^>]*>.*?<\/button><\/div><div class="ds-detail-header__badges"><span>Active<\/span><\/div><\/div>/);
   assert.doesNotMatch(card, /ds-detail-header__footer/);
   assert.doesNotMatch(renderToStaticMarkup(h(DetailHeader, { title: "Ana", variant: "card" })), /__aside/);
   const css = readFileSync(new URL("../src/styles/detail.css", import.meta.url), "utf8");

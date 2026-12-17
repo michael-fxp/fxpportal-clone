@@ -15,6 +15,10 @@
   .ds-record-summary__head{flex-direction:column;align-items:flex-start}
   .ds-record-summary__identity{flex-direction:column;align-items:flex-start;flex-basis:auto}
   .ds-record-summary__actions{margin-left:0}
+  /* Actions that stay in place (stickyActions={false}, e.g. one ⋯ menu) sit beside the name, top right, instead of alone on a row. */
+  .ds-record-summary__head:has(>.ds-record-summary__actions:not(.ds-record-summary__actions--sticky)){flex-direction:row;align-items:flex-start}
+  .ds-record-summary__head:has(>.ds-record-summary__actions:not(.ds-record-summary__actions--sticky))>.ds-record-summary__identity{flex:1 1 160px}
+  .ds-record-summary__head>.ds-record-summary__actions:not(.ds-record-summary__actions--sticky){margin-left:auto}
   /* The actions become a bar fixed to the bottom of the screen; the page keeps room for it. */
   .ds-record-summary__actions--sticky{position:fixed;right:0;bottom:0;left:0;z-index:30;flex-wrap:nowrap;justify-content:stretch;padding:var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));border-top:var(--ds-rule);background:var(--surface)}
   .ds-record-summary__actions--sticky>.btn{flex:1 1 0;min-width:0}
@@ -25,7 +29,7 @@
 @media(min-width:640px){.ds-fact-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:1024px){.ds-fact-grid--3{grid-template-columns:repeat(3,minmax(0,1fr))}.ds-fact-grid--5{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .ds-fact-grid__item{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
-.ds-fact-grid dt{color:var(--muted);font-size:12px;font-weight:500;letter-spacing:.02em}
+.ds-fact-grid dt{color:var(--text-secondary);font-size:12px;font-weight:500;letter-spacing:.02em}
 .ds-fact-grid dd{display:flex;align-items:flex-start;gap:var(--space-1);margin:0;color:var(--ink);font-size:14px;font-weight:500;line-height:1.4;overflow-wrap:anywhere}
 .ds-fact-grid dd>a{color:inherit;text-underline-offset:3px}
 .ds-fact-grid__icon{flex:none;margin-top:1px;color:var(--muted)}
@@ -37,5 +41,5 @@
 
 .ds-card-zone{display:grid;gap:var(--space-4);min-width:0}
 .ds-card-zone__title{margin:0;color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
-.ds-card-header__count{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 var(--space-2);border-radius:999px;background:var(--surface-subtle);color:var(--muted);font-family:var(--font-mono);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.ds-card-header__count{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 var(--space-2);border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font-family:var(--font-mono);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .ds-card-header__title{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-width:0}.ds-card-header__title>h2{margin:0}

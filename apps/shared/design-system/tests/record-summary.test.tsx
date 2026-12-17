@@ -45,6 +45,8 @@ test("the phone layout: under 640px the sticky actions are fixed to the bottom a
   const phone = css.slice(css.indexOf("@media(max-width:639px){"));
   assert.match(phone, /\.ds-record-summary__actions--sticky\{position:fixed;right:0;bottom:0;left:0;z-index:30;/);
   assert.match(phone, /body:has\(\.ds-record-summary__actions--sticky\)\{padding-bottom:/);
+  // PR #612 QA L4: actions that stay in place (one ⋯ menu) keep the head a row, so the menu sits beside the name, not alone on its own line.
+  assert.match(phone, /\.ds-record-summary__head:has\(>\.ds-record-summary__actions:not\(\.ds-record-summary__actions--sticky\)\)\{flex-direction:row;/);
   assert.match(css, /\.ds-fact-grid\{display:grid;grid-template-columns:minmax\(0,1fr\);/);
   assert.match(css, /@media\(min-width:640px\)\{\.ds-fact-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
   assert.match(css, /@media\(min-width:1024px\)\{\.ds-fact-grid--3\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}\.ds-fact-grid--5\{grid-template-columns:repeat\(5,minmax\(0,1fr\)\)\}\}/);
@@ -58,4 +60,24 @@ test("FactGrid stats, CardZone and the CardHeader count", () => {
   assert.equal(renderToStaticMarkup(h(CardHeader, { title: "Payments" })), '<div class="ds-card-header"><h2 class="section-title">Payments</h2></div>', "unchanged without a count or badge");
   assert.equal(renderToStaticMarkup(h(CardHeader, { title: "Activity history", count: 4 })), '<div class="ds-card-header"><div class="ds-card-header__title"><h2 class="section-title">Activity history</h2><span class="ds-card-header__count">4</span></div></div>');
   assert.match(renderToStaticMarkup(h(CardHeader, { title: "Payments", badge: h("span", null, "Paid") }, h("button", null, "Edit"))), /<div class="ds-card-header__title"><h2 class="section-title">Payments<\/h2><span>Paid<\/span><\/div><div class="ds-card-header__actions"><button>Edit<\/button><\/div>/);
+});
+
+// PR #612 QA M1: 12px text on the raised tile (--surface-subtle) needs 4.5:1 in both themes; --muted on it is 4.48:1 in light, so these use --text-secondary.
+test("12px labels on a raised tile pass WCAG AA in both themes: stat labels, the CardHeader count, the pathway chip count", () => {
+  const theme = readFileSync(new URL("../src/styles/theme.css", import.meta.url), "utf8");
+  const steps = readFileSync(new URL("../src/styles/progress-steps.css", import.meta.url), "utf8");
+  const token = (block: RegExp, name: string) => new RegExp(`--${name}:(#[0-9a-f]{6})`, "i").exec(block.exec(theme)?.[1] ?? "")?.[1] ?? "";
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  for (const [theme_, block] of [["light", /:root\{([^}]*)\}/], ["dark", /:root\[data-theme=dark\]\{([^}]*)\}/]] as const) {
+    const fg = token(block, "text-secondary"), bg = token(block, "surface-subtle");
+    assert.ok(fg && bg, `${theme_}: both tokens are hex`);
+    assert.ok(contrast(fg, bg) >= 4.5, `${theme_}: --text-secondary on --surface-subtle is ${contrast(fg, bg).toFixed(2)}:1`);
+  }
+  assert.match(css, /\.ds-fact-grid dt\{color:var\(--text-secondary\)/);
+  assert.match(css, /\.ds-card-header__count\{[^}]*color:var\(--text-secondary\)/);
+  assert.match(steps, /\.ds-steps-chip__count\{[^}]*color:var\(--text-secondary\)/);
 });
