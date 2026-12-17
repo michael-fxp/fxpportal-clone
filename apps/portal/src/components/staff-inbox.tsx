@@ -23,9 +23,21 @@ import { usePoll, useZone } from "./messages";
  * groups. Its links do not prefetch (#533). Issue #540: the list and the newest announcement stream in (a placeholder shaped like the list holds their place), and the
  * archived groups load when ?archived=1 opens.
  */
+/** Issue #438: the tag on the row of a player the payment gate still holds, so the team can put payment help first. */
+export const PAYMENT_PENDING = "Payment pending";
 export const ANNOUNCEMENTS_HREF = `${STAFF_MESSAGES_HREF}/announcements`;
 type Latest = { body: string; createdAt: string } | null;
 
+/** One row of the list: a player thread or a group. Issue #438: a player the payment gate still holds has the "Payment pending" tag after the name. */
+export function conversationListItem(row: ConversationRow, { archived, zone, pathname }: { archived: boolean; zone: string; pathname: string }): ThreadListItem {
+  return {
+    key: row.key, name: row.name, preview: row.preview, time: row.lastAt ? messageTime(row.lastAt, zone) : "", dateTime: row.lastAt, unreadCount: row.unread ? Math.max(1, row.unreadCount) : 0,
+    href: archived ? `${row.href}?archived=1` : row.href, current: decoded(row.href) === pathname, archived: row.archived, ...(row.paymentPending ? { meta: PAYMENT_PENDING } : {}),
+    // Issue #604: the badge of who wrote the newest message (a Player or a Guardian); none when the team wrote it.
+    ...(row.kind === "direct" && senderBadge(row.lastRole) ? { badge: senderBadge(row.lastRole) } : {}),
+    ...(row.kind === "group" ? { icon: "group" as const, iconLabel: "Group" } : {}),
+  };
+}
 const decoded = (path: string) => { try { return decodeURIComponent(path); } catch { return path; } };
 const matches = (item: ThreadListItem, text: string) => !text || `${item.name}\n${item.preview}`.toLocaleLowerCase().includes(text);
 
@@ -115,16 +127,7 @@ function ConversationList({ initial, latest, live, archived, pathname, query }: 
   usePoll(load);
 
   const items = useMemo(() => {
-    const listed: ThreadListItem[] = (rows ?? []).map(row => {
-      const href = archived ? `${row.href}?archived=1` : row.href;
-      return {
-        key: row.key, name: row.name, preview: row.preview, time: row.lastAt ? messageTime(row.lastAt, zone) : "", dateTime: row.lastAt, unreadCount: row.unread ? Math.max(1, row.unreadCount) : 0,
-        href, current: decoded(row.href) === pathname, archived: row.archived,
-        // Issue #604: the badge of who wrote the newest message (a Player or a Guardian); none when the team wrote it.
-        ...(row.kind === "direct" && senderBadge(row.lastRole) ? { badge: senderBadge(row.lastRole) } : {}),
-        ...(row.kind === "group" ? { icon: "group" as const, iconLabel: "Group" } : {}),
-      };
-    });
+    const listed = (rows ?? []).map(row => conversationListItem(row, { archived, zone, pathname }));
     const announcements: ThreadListItem = {
       key: "announcements", name: "Announcements", preview: latestRow?.body.replace(/\s+/g, " ") ?? "No announcements yet.", time: latestRow ? messageTime(latestRow.createdAt, zone) : "",
       dateTime: latestRow?.createdAt ?? "", unreadCount: 0, href: ANNOUNCEMENTS_HREF, current: pathname === ANNOUNCEMENTS_HREF, icon: "megaphone", iconLabel: "Announcements",

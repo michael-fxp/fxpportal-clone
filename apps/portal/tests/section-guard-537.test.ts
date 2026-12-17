@@ -14,7 +14,7 @@ import { InvoiceSection, UpgradeSection } from "../src/components/layout-section
  */
 type User = Parameters<typeof gateRedirect>[0] & object;
 const user = (role: string, extra: Record<string, unknown> = {}) => ({ id: `acc-${role}`, name: role, email: `${role}@example.test`, role, status: "active", hubs: [], ...extra }) as unknown as User;
-const open = (who: User, locked = false): AppGate => ({ kind: "open", user: who, deps: null, screen: null, home: null, invoice: locked, locked, guardian: null });
+const open = (who: User, locked = false): AppGate => ({ kind: "open", user: who, deps: null, screen: null, home: null, invoice: locked, locked, messaging: false, guardian: null });
 /** What `portalForPage` answers for a session: a player acts as themselves, a parent has not picked a child (issue #605), any other role passes through. */
 const resolution = (session: User | null): PortalResolution => !session || session.status === "disabled" ? { kind: "signed_out" }
   : session.role === "player" ? { kind: "context", context: { actor: session, player: { ...session, actorId: session.id, actorName: session.name }, guardian: false }, children: [] }

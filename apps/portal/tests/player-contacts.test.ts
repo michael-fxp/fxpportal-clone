@@ -88,7 +88,7 @@ test("issue #364: after funds are confirmed, the card has only the onboarding li
     await seed(database, "+12025550148");
     await addPlan(database, AT);
     const after = await ownContacts(database, PLAYER);
-    assert.deepEqual(after, { reference: "FXP-7K2Q9M", fundsConfirmed: true, closer: null, support: null });
+    assert.deepEqual(after, { reference: "FXP-7K2Q9M", fundsConfirmed: true, closer: null, support: null, messaging: false });
     assert.deepEqual(playerContactRows(after), [], "no rows: no closer, no FXP Support");
     const html = card(after);
     assert.match(html, /<p class="ds-contacts-card__message">Questions or problems with the portal\? Email <a href="mailto:onboarding@futxperform\.com">onboarding@futxperform\.com<\/a>\.<\/p>/);
@@ -109,12 +109,41 @@ test("issue #364: after funds are confirmed, the card has only the onboarding li
   const layout = readFileSync(new URL("../src/app/(app)/layout.tsx", import.meta.url), "utf8");
   // One player frame for all: `body` is the unpaid Home or the payment gate (before payment), the invoice details gate (#176) or the page (after); the contacts do not depend on the gate
   // and are not one of the unpaid Home's blocks.
-  assert.match(layout, /const body = payment \? home \? <UnpaidGate [^\n]*\n\s*: invoice \? <PlayerPaymentStep>.*: children;/);
+  assert.match(layout, /const held = payment \? home \? <UnpaidGate [^\n]*\n\s*: invoice \? <PlayerPaymentStep>.*: children;/);
+  // Issue #438: with `support_messaging` on, the team thread shows through the gate; the page is `held` otherwise.
+  assert.match(layout, /const body = messaging \? <SupportThreadGate gate=\{held\}>\{children\}<\/SupportThreadGate> : held;/);
   // Issue #537: the contacts stream (contactsSection, with the guard but not the gate's lock).
   assert.match(readFileSync(new URL("../src/server/shell-sections.ts", import.meta.url), "utf8"), /export async function contactsSection\(guard: SectionGuard = sectionUser\)[\s\S]*?const user = await guard\(\);[\s\S]*?ownContacts\(await db\(\), user\)/);
   // Issue #363: `page` is `body` with the streamed upgrade banner above it (none while a gate holds the pages).
   assert.match(layout, /const page = !locked && player \? <><Suspense fallback=\{null\}><UpgradeSection \/><\/Suspense>\{body\}<\/> : body;/);
   assert.match(layout, /<PlayerPortalShell [^>]*contacts=\{contactsSection\(\)\}[^>]*>\{page\}<\/PlayerPortalShell>/);
+});
+
+test("issue #438: with support_messaging on, the card's support entry is Message the team, a link to the player's thread, before and after funds; no onboarding mailto is left", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    await seed(database, null);
+    await addPlan(database, null);
+    await database.prepare("INSERT INTO portal_settings(key,value,updated_at,updated_by) VALUES ('support_messaging','on','2026-12-16T00:00:00Z','test')").run();
+    // Before funds: the closer's own email stays (a person); the team row opens the thread, with the screen it came from.
+    const before = await ownContacts(database, PLAYER);
+    assert.equal(before?.messaging, true);
+    assert.deepEqual(playerContactRows(before).map(row => row.key), ["closer", "support"]);
+    const html = card(before);
+    assert.match(html, /href="mailto:closer-1@example\.test\?[^"]*"/, "the closer's email");
+    assert.match(html, /<a class="ds-contacts-card__action" href="\/player\/messages\/team\?from=contacts-card" aria-label="Message: FUTXPERFORM Team">.*<span>Message<\/span><\/a>/);
+    assert.doesNotMatch(html, /onboarding@futxperform\.com/);
+    // After funds: the line with a link on "Message the team".
+    await database.prepare("UPDATE payment_plans SET funds_received_at = ?").bind(AT).run();
+    const after = await ownContacts(database, PLAYER);
+    const message = card(after);
+    assert.match(message, /<p class="ds-contacts-card__message">Questions or problems with the portal\? <a href="\/player\/messages\/team\?from=contacts-card">Message the team<\/a>\.<\/p>/);
+    assert.doesNotMatch(message, /mailto:|onboarding@futxperform\.com/);
+    assert.deepEqual(playerContactRows(after), []);
+    // Off again: today's card.
+    await database.prepare("UPDATE portal_settings SET value = 'off' WHERE key = 'support_messaging'").run();
+    assert.match(card(await ownContacts(database, PLAYER)), /Email <a href="mailto:onboarding@futxperform\.com">/);
+  } finally { await proxy.dispose(); }
 });
 
 test("the closer and an admin see the same contact log entries; another closer and the player cannot read it", async () => {

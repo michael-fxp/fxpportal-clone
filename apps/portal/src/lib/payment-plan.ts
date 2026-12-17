@@ -69,6 +69,10 @@ export function playerGate(record: { flowVersion: number; status: string; invoic
   return (record.status === "proof_uploaded" || record.status === "funds_received") && !record.invoiceDetails ? "/player/invoice-details" : null;
 }
 
+/** `playerGate` in SQL (alias `s`; issue #438: moved here from the window reads so the staff inbox can use it): old-flow passes; new-flow is not payment-only and, after the payment, has sent the invoice details. */
+export const GATE_SQL = `(s.flow_version <> 2 OR (s.status NOT IN (${PAYMENT_ONLY.map(status => `'${status}'`).join(", ")})
+  AND NOT (s.status IN ('proof_uploaded', 'funds_received') AND NOT EXISTS (SELECT 1 FROM invoice_details d WHERE d.submission_id = s.id))))`;
+
 /* ---------- Pricing ---------- */
 
 /**

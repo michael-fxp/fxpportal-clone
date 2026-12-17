@@ -26,6 +26,7 @@ import { markGate } from "@/server/server-timing";
 import { appGate, playerLiveNow } from "@/server/app-gate";
 import { contactsSection, countedNavSection, ghlSyncSection, identitySection, inboxSection, journeySection } from "@/server/shell-sections";
 import { INVOICE_PLACEHOLDER, InvoiceSection, UpgradeSection } from "@/components/layout-sections";
+import { SupportThreadGate } from "@/components/support-thread-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (gate.kind === "redirect") redirect(gate.to);
   // Issue #605: a guardian with no usable child gets the not-found page (a cookie naming an unlinked child is sent to /parent by the gate first).
   if (gate.kind === "not_found") notFound();
-  const { user, deps, screen, home, invoice, locked, guardian } = gate;
+  const { user, deps, screen, home, invoice, locked, messaging, guardian } = gate;
   // Issue #536: the session, role and redirect gates are done (the same point as before #537); the Worker reports this time as `gate` in the Server-Timing header (src/server/server-timing.ts).
   markGate();
   const playerShell = usesPlayerShell(user.role), player = can(user, "player.self");
@@ -55,11 +56,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ]);
   // Issue #272: the portal preview (`?preview=<area>`), built only from this unpaid Home's own values and the fictional sample module: no other read.
   const previews = home && screen && deps ? portalPreviewBodies(portalPreviews(home, screen, PREVIEW_PAY_HREF, { zone: deps.zone, nowMs: Date.now() })) : undefined;
-  // Issue #364: Released's "Speak to the team" is the onboarding email before funds are confirmed (the payment gate holds every page, Messages too).
-  const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded /></PlayerPaymentStep> : null;
+  // Issue #364: Released's "Speak to the team" is the onboarding email before funds are confirmed. Issue #438: with `support_messaging` on it opens the team thread.
+  const payment = screen ? <PlayerPaymentStep><PaymentScreenView screen={screen} embedded messaging={messaging} /></PlayerPaymentStep> : null;
   // Issue #176: after the payment, the compulsory invoice details screen in place of any page, until it is sent (no skip, no close). Its prefill streams.
-  const body = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} name={user.name} />} payment={payment} previews={previews} /> : payment
+  const held = payment ? home ? <UnpaidGate home={<UnpaidHomeView home={home} name={user.name} />} payment={payment} previews={previews} /> : payment
     : invoice ? <PlayerPaymentStep><Suspense fallback={INVOICE_PLACEHOLDER}><InvoiceSection /></Suspense></PlayerPaymentStep> : children;
+  // Issue #438: with `support_messaging` on, the player's own team thread shows through the gate (by its path); every other page stays held.
+  const body = messaging ? <SupportThreadGate gate={held}>{children}</SupportThreadGate> : held;
   // Issue #363: a One Window member's Two Window upgrade offer (never while a gate holds the pages), streamed.
   const page = !locked && player ? <><Suspense fallback={null}><UpgradeSection /></Suspense>{body}</> : body;
   // Issue #536: <WebVitalsReporter /> sends this page load's web-vitals for the 10 pages of PRD #535 (route, metric and value only).
@@ -71,7 +74,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Issue #181: the contacts card is part of the player frame, before payment (the gate) and after (streamed; a failure only hides it).
     const journey = locked ? { steps: paymentGateSteps(), tracker: frameJourney(screen ? "wizard" : "invoice", undefined, false) } : journeySection(live);
     const groups = locked ? lockNav(buildNav(user)) : playerNav(live, player ? { unread: 0 } : undefined);
-    return <InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} live={live} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider>;
+    return <InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} messaging={messaging} live={live} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider>;
   }
   const collapsed = cookieStore.get("fxp_sidebar")?.value === "1";
   const groups = locked ? lockNav(buildNav(user)) : buildNav({ ...user, fundsReviewer }, COUNTS_PENDING);

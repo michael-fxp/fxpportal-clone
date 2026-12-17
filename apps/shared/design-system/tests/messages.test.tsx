@@ -172,6 +172,15 @@ test("issue #420: the chat thread has day lines, the other side's bubbles on the
   assert.equal(renderToStaticMarkup(createElement(MessageThread, { variant: "chat", items: [{ divider: "Today", key: "d" }], empty: "Say hello" })), '<p class="ds-message-thread__empty">Say hello</p>', "day lines alone are empty");
 });
 
+
+test("issue #438: a chat message can carry a small note under its bubble (\"Sent from: payment screen\"); only that message", () => {
+  const html = renderToStaticMarkup(createElement(MessageThread, { variant: "chat", items: [
+    { id: "m1", mine: false, sender: "Ada", body: "Help", time: "10:02", dateTime: "2026-12-16T10:02:00Z", note: "Sent from: payment screen" },
+    { id: "m2", mine: true, sender: "Team", body: "On it", time: "10:03", dateTime: "2026-12-16T10:03:00Z" },
+  ] }));
+  assert.equal((html.match(/class="ds-message__note"/g) ?? []).length, 1);
+  assert.match(html, /<p class="ds-message__note">Sent from: payment screen<\/p>/);
+});
 test("issue #420: a deleted chat message keeps its row; Delete shows for the allowed ones", () => {
   const html = renderToStaticMarkup(createElement(MessageThread, { variant: "chat", onDelete: () => undefined, items: [
     { id: "1", mine: false, sender: "Ada", body: "", time: "10:00", dateTime: "t1", deleted: true, canDelete: true, showSender: true },

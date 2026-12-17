@@ -8,8 +8,7 @@ import { PaymentWizard } from "./payment-wizard";
 import { PlanChangeRequestButton } from "./plan-change-request";
 import { YoureInView } from "./youre-in";
 import { PRIVACY_COPY, PRIVACY_URL, PRIVACY_TITLE } from "@/lib/privacy";
-import { PLAYER_MESSAGES_HREF } from "@/lib/messages";
-import { EMAIL_SUPPORT_ADDRESS } from "@/lib/email-layout";
+import { supportTarget } from "@/lib/support-target";
 
 /**
  * The player's payment page at /player/payment (plan 0108): "Complete your payment": the stepper in a card at the top, the title inside the step card and the offer expiry below it (owner, 19 Nov);
@@ -33,12 +32,6 @@ export const REOPEN_PENDING_TEXT = "Request received. Our team is checking wheth
 export const REOPEN_TERMS = { label: "If reopened", value: "Same price, 24 hours", note: "If it expires again, you will need to speak to the team before you can join." } as const;
 export const SPEAK_TO_TEAM = "Speak to the team";
 
-/**
- * Issue #309: where "Speak to the team" goes. Issue #364: no chat app link. Before funds are confirmed, the onboarding email (a mailto: link); after, the player's portal Messages.
- */
-export function speakToTeamHref(fundsConfirmed: boolean): string {
-  return fundsConfirmed ? PLAYER_MESSAGES_HREF : `mailto:${EMAIL_SUPPORT_ADDRESS}`;
-}
 /** Issue #364 (R2 §6.2): the box once the plan is fully paid, word for word, in place of the old club outreach title (issue #391: outreach starts at CV and video approval). */
 export const NEXT_CV_AND_VIDEO = "Next: your CV and highlight video. Once both are approved, we start presenting you to clubs.";
 
@@ -84,11 +77,13 @@ function SecondDateRequest({ second }: { second: NonNullable<Screen["second"]> }
   </>;
 }
 
-export function PaymentScreenView({ screen, playerName, embedded = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean }) {
-  return <PaymentScreenBody screen={screen} playerName={playerName} embedded={embedded} />;
+export function PaymentScreenView({ screen, playerName, embedded = false, messaging = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean;
+  /** Issue #438: `support_messaging` is on, so "Speak to the team" and "Having trouble paying?" open the player's team thread (a guardian on the child's screen gets the same thread, issue #605). */
+  messaging?: boolean }) {
+  return <PaymentScreenBody screen={screen} playerName={playerName} embedded={embedded} messaging={messaging} />;
 }
 
-function PaymentScreenBody({ screen, playerName, embedded }: { screen: Screen; playerName?: string; embedded: boolean }) {
+function PaymentScreenBody({ screen, playerName, embedded, messaging }: { screen: Screen; playerName?: string; embedded: boolean; messaging: boolean }) {
   // Issue #428: EUR with both accounts shows "From the EU (SEPA)" and "From outside the EU (SWIFT)" as tabs, opening on the player's default (by country).
   const toAccounts = (blocks: Screen["banks"]) => blocks.map(block => ({
     currency: block.currency, primary: block.primary, amounts: block.amounts, rows: bankRows(block.details),
@@ -111,7 +106,7 @@ function PaymentScreenBody({ screen, playerName, embedded }: { screen: Screen; p
   return (
     <div className="admin-grid">
       {!wizard && !verifying && !card && !paid && !screen.reopen && <h1 className="ds-display">{title}</h1>}
-      {screen.reopen && <ExpiredOffer screen={screen} speakHref={speakToTeamHref(paid)} />}
+      {screen.reopen && <ExpiredOffer screen={screen} speakHref={supportTarget("player", paid ? "funds-confirmed" : "released", messaging, "released").href} />}
       {verifying && !screen.canUpload || screen.reopen ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended {screen.timed ? "at" : "on"} {screen.expiresText}. Contact your closer for a new offer.</Alert>
         : !wizard && !paid && !card && !verifying && offerOpen}
       {verifying && (
@@ -180,7 +175,7 @@ function PaymentScreenBody({ screen, playerName, embedded }: { screen: Screen; p
         <PaymentWizard title={title} after={offerOpen} price={screen.price} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
           payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"} secondPick={screen.secondPick}
           reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} payInFull={screen.payInFull}
-          termsPath={screen.termsPath}
+          termsPath={screen.termsPath} support={supportTarget("player", "gated", messaging, "payment-trouble")}
           planChange={<PlanChangeRequestButton request={screen.planChangeRequest} />}
           notice={(screen.rejection || screen.card.declined || screen.planChanged) ? <>
             {/* Issue #449 (R2 §5.2): the old and the new total after a change from paying in full to a split, until the first payment is sent. */}

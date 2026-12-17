@@ -15,7 +15,7 @@ import { applyMigrationFile, openPortalDb } from "./portal-db";
  * them with no repair: a player's message is a Player, the team's is staff, so Admin Messages shows the Player badge on every old player message.
  */
 Object.assign(globalThis, { React });
-const M0120 = "0120_opportunity_requested_by.sql", M0121 = "0121_guardian_message_roles.sql";
+const M0120 = "0120_opportunity_requested_by.sql", M0121 = "0121_guardian_message_roles.sql", M0122 = "0122_support_messages.sql";
 const columns = async (database: D1Database, table: string) => (await database.prepare(`PRAGMA table_info(${table})`).all<{ name: string; notnull: number }>()).results.map(column => column.name);
 
 test("migration 0121: a message from before it keeps its row, reads as a Player in the team's thread and inbox, and shows the Player badge with no repair", async () => {
@@ -30,6 +30,7 @@ test("migration 0121: a message from before it keeps its row, reads as a Player 
     ]);
     assert.ok(!(await columns(database, "messages")).includes("sender_role"), "not before the migration");
     await applyMigrationFile(database, M0121);
+    await applyMigrationFile(database, M0122); // the team thread reads messages.context (issue #438)
     assert.ok((await columns(database, "messages")).includes("sender_role"));
     assert.deepEqual((await database.prepare("SELECT id, sender_role FROM messages ORDER BY id").all()).results, [{ id: "m-1", sender_role: null }, { id: "m-2", sender_role: null }], "nothing is rewritten");
 
@@ -116,6 +117,7 @@ test("migration 0121: a guardian's message from before it is marked Guardian; a 
       database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES ('m-s','p-1','staff','a-1','Ada Admin','From Ada','2026-06-02T10:02:00.000Z')"),
     ]);
     await applyMigrationFile(database, M0121);
+    await applyMigrationFile(database, M0122);
     assert.deepEqual((await database.prepare("SELECT id, sender_role FROM messages ORDER BY id").all()).results, [{ id: "m-g", sender_role: "guardian" }, { id: "m-p", sender_role: null }, { id: "m-s", sender_role: null }]);
     assert.deepEqual((await staffThread(database, "p-1", "a-1"))?.messages.map(message => [message.id, message.role]), [["m-g", "guardian"], ["m-p", "player"], ["m-s", "staff"]]);
   } finally { await proxy.dispose(); }

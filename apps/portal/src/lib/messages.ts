@@ -22,6 +22,17 @@ export const staffThreadHref = (accountId: string) => `${STAFF_MESSAGES_HREF}/${
 export const EMAIL_AFTER_MS = 15 * 60_000;
 export const EMAIL_EVERY_MS = 60 * 60_000;
 
+/** Issue #438: the screens that link to the player's thread (`lib/support-target.ts`), and the label the team sees ("Sent from: <label>"). A message stores the key (`messages.context`). */
+export const SUPPORT_CONTEXT_LABEL = {
+  "payment-trouble": "payment screen",
+  released: "released offer screen",
+  "contacts-card": "contacts card",
+} as const;
+export type SupportContext = keyof typeof SUPPORT_CONTEXT_LABEL;
+export const isSupportContext = (value: unknown): value is SupportContext => typeof value === "string" && Object.hasOwn(SUPPORT_CONTEXT_LABEL, value);
+/** "Sent from: payment screen" for a stored key; null for none or an unknown key. */
+export const sentFromNote = (context: string | null | undefined): string | null => (isSupportContext(context) ? `Sent from: ${SUPPORT_CONTEXT_LABEL[context]}` : null);
+
 /** `actorId` (issue #605): the guardian's own account when a guardian acts for this player; absent for anyone else. */
 export type Viewer = { id: string; role: string; status: string; mustChangePassword?: boolean | number | null; name?: string | null; actorId?: string; actorName?: string };
 /** Admins and staff read the inbox and reply. */
@@ -138,7 +149,7 @@ export function readReceipt(messages: readonly { id: string; side: "player" | "s
 
 /** "Seen 11:45" today, "Seen 3 Dec, 11:45" on an earlier day: the receipt's time in the viewer's zone. */
 export const seenTime = (at: string, zone: string, now: number) => (dayIn(at, zone) === dayIn(now, zone) ? messageClock(at, zone) : messageTime(at, zone));
-type ChatMessage = { id: string; side: "player" | "staff"; /** Issue #604: absent reads as the side. */ role?: SenderRole; sender: string; body: string; createdAt: string; mine?: boolean };
+type ChatMessage = { id: string; side: "player" | "staff"; /** Issue #604: absent reads as the side. */ role?: SenderRole; sender: string; body: string; createdAt: string; mine?: boolean; context?: string | null };
 /**
  * Issue #420: a direct thread in the team's chat pane: the player's messages on the left, the team's on the right with the name only on another staff member's message, the
  * clock time under each (the day is on the day line), and the read receipt under the newest team message.
@@ -149,6 +160,7 @@ export function staffChatItems(messages: readonly ChatMessage[], playerReadAt: s
     id: message.id, mine: message.side === "staff", sender: message.sender, body: message.body, time: messageClock(message.createdAt, zone), dateTime: message.createdAt,
     // Issue #604: an incoming message shows its sender's name and Player or Guardian badge; the team's own show no badge, and a name only for another staff member.
     showSender: message.side === "player" || !message.mine, badge: senderBadge(roleOfMessage(message.side, message.role)),
+    ...(message.side === "player" && sentFromNote(message.context) ? { note: sentFromNote(message.context)! } : {}),
     ...(receipt?.id === message.id ? { receipt: receipt.seen && playerReadAt ? { seen: true, time: seenTime(playerReadAt, zone, now), dateTime: playerReadAt } : { seen: false } } : {}),
   })), zone, now);
 }
