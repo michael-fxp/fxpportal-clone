@@ -1,3 +1,4 @@
+import { CV_PREFILL_UPLOADED } from "@/lib/cv";
 import { INTERNAL_EVENTS_SQL } from "@/lib/internal-events";
 import { byNewest, describeRow, isActivityType, planKindTypeSql, readFilters } from "@/lib/activity-log";
 import type { ActivityFilters, ActivityPage, ActivityRow, ActivitySourceKey, ActivityType, ActorOption, LogEntry } from "@/lib/activity-log";
@@ -31,6 +32,9 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
       e.submission_id AS submission_id, e.submission_id AS ref_id, e.actor_user_id AS actor_id, CASE WHEN json_valid(e.detail_json) THEN e.detail_json ELSE '{}' END AS detail_json
     FROM plan_events e JOIN onboarding_submissions s ON s.id = e.submission_id WHERE e.kind NOT IN (${PLAN_DUPLICATES.map(kind => `'${kind}'`).join(", ")}) AND e.kind NOT IN ${INTERNAL_EVENTS_SQL}` },
   { key: "cv", playerTab: true, sql: `SELECT 'cv-' || rowid, ${iso("created_at")}, 'cv', to_status, 'cv', contact_id, NULL, contact_id, actor_account_id, json_object('from', from_status) FROM player_cv_events` },
+  // Issue #619: a PDF the player or their guardian uploaded to prefill the CV form (an audit row: no CV status moves).
+  { key: "cv_upload", playerTab: true, sql: `SELECT 'cv-upload-' || id, ${iso("created_at")}, 'cv_upload', 'prefill_uploaded', 'cv', json_extract(metadata_json, '$.contactId'), NULL, json_extract(metadata_json, '$.contactId'), actor_user_id, '{}'
+    FROM audit_events WHERE action = '${CV_PREFILL_UPLOADED}' AND json_valid(metadata_json)` },
   { key: "video", playerTab: true, sql: `SELECT 'video-' || e.id, ${iso("e.created_at")}, 'video', COALESCE(e.event_kind, e.to_status), 'video', v.ghl_contact_id, NULL, e.video_id, e.actor_id, json_object('from', e.from_status, 'to', e.to_status)
     FROM player_video_events e JOIN player_videos v ON v.id = e.video_id` },
   // Issue #367: the latest decision on a player's suggested on-screen label (who and when are stored on the video; a new suggestion replaces the old one).

@@ -1,6 +1,7 @@
 import { readPdfText } from "@fxp/cv-info-redact/text";
 import type { PdfText } from "@fxp/cv-info-redact/text";
-import { checkCvFile } from "@/lib/cv";
+import { CV_PREFILL_UPLOADED, checkCvFile } from "@/lib/cv";
+import { actorIdOf } from "@/lib/portal-context";
 import { CV_IMPORT_MESSAGES, factFields, readCvFacts } from "@/lib/cv-import";
 import type { CvFacts, CvImportField } from "@/lib/cv-import";
 import { contactIntakeCv, ghlCurrentClub, isExplicitFreeAgent } from "@/lib/cv-prefill";
@@ -19,7 +20,8 @@ import type { OwnAccount } from "./own-contact";
 /**
  * Issue #235: the player's own CV, uploaded to prefill the FXP CV form. It never becomes the CV: the CV stays on the FXP template (owner decision 1).
  * The file is kept in the private bucket under `cv-upload/<contact>/`, apart from `cv/` (the made CVs, which partners and the redaction read), and only admins open it (decision 5).
- * The key starts with the upload time in milliseconds, so the newest sorts last. Nothing is written to D1 and the CV status does not move.
+ * The key starts with the upload time in milliseconds, so the newest sorts last. The CV status does not move. Issue #619: the file's metadata names the account that uploaded it (`actorId`:
+ * the guardian's own account when a guardian acts for the player) and one `cv.prefill_uploaded` audit row says the same, for the CV history and the activity log.
  */
 export const CV_UPLOAD_KEY = /^cv-upload\/([A-Za-z0-9_-]{1,120})\/(\d{13})-[0-9a-f]{32}\.pdf$/;
 export const cvUploadPrefix = (contactId: string) => `cv-upload/${contactId}/`;
@@ -51,7 +53,12 @@ export async function importOwnCv(config: GhlConfig, database: D1Database, files
     throw new CvError(REFUSED[text.reason], 422);
   }
   const facts = readCvFacts(text.rows);
-  await files.put(newCvUploadKey(own.contactId), bytes, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { fileName: cleanFileName(file.name), accountId: account.id } });
+  const now = Date.now(), key = newCvUploadKey(own.contactId, now), actor = actorIdOf(account);
+  await files.put(key, bytes, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { fileName: cleanFileName(file.name), accountId: account.id, actorId: actor } });
+  try {
+    await database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(crypto.randomUUID(), actor, CV_PREFILL_UPLOADED, account.id, JSON.stringify({ contactId: own.contactId, key }), new Date(now).toISOString()).run();
+  } catch { console.error(JSON.stringify({ event: "cv_prefill_upload_audit_failed" })); }
   return { facts, found: factFields(facts) };
 }
 
@@ -106,7 +113,7 @@ export async function importIntakeCv(config: GhlConfig, database: D1Database, fi
   } catch { return skip("fetch"); }
   if (!bytes) return skip("too_large");
   if (sniffReceipt(bytes.subarray(0, 16)) !== "pdf") return skip("not_pdf");
-  if (files) await keepIntakeCopy(files, own.contactId, account.id, file.fileName, await intakeKeyOf(own.contactId, file.url), bytes);
+  if (files) await keepIntakeCopy(files, own.contactId, account.id, actorIdOf(account), file.fileName, await intakeKeyOf(own.contactId, file.url), bytes);
   let text: PdfText;
   try { text = await (options.read ?? readPdfText)(bytes); } catch { text = { ok: false, reason: "invalid_pdf" }; }
   if (!text.ok) return skip(text.reason);
@@ -116,11 +123,11 @@ export async function importIntakeCv(config: GhlConfig, database: D1Database, fi
 }
 
 /** Keeps one copy of an intake PDF per file: skipped when an upload with the same key is already there. A failed list or put is logged only. */
-async function keepIntakeCopy(files: Pick<R2Bucket, "put" | "list">, contactId: string, accountId: string, fileName: string, intakeKey: string, bytes: Uint8Array) {
+async function keepIntakeCopy(files: Pick<R2Bucket, "put" | "list">, contactId: string, accountId: string, actorId: string, fileName: string, intakeKey: string, bytes: Uint8Array) {
   try {
     const listed = await files.list({ prefix: cvUploadPrefix(contactId), include: ["customMetadata"] } as R2ListOptions);
     if (listed.objects.some(object => object.customMetadata?.intakeKey === intakeKey)) return;
-    await files.put(newCvUploadKey(contactId), bytes, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { fileName: cleanFileName(fileName), accountId, source: "intake", intakeKey } });
+    await files.put(newCvUploadKey(contactId), bytes, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { fileName: cleanFileName(fileName), accountId, actorId, source: "intake", intakeKey } });
   } catch { console.error(JSON.stringify({ event: "cv_intake_archive_failed" })); }
 }
 
