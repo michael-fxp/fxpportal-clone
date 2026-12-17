@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { GET as listRoute } from "../src/app/api/players/route";
 import { POST as exportRoute } from "../src/app/api/players/export/route";
 import { cellText, exportColumns, playersCsv } from "../src/lib/player-export";
@@ -9,12 +11,16 @@ import type { SortableRow } from "../src/lib/player-query";
 import { importContact } from "../src/lib/player-import";
 import { hasAdvanced, matchFieldDefs, matchesAdvanced } from "../src/lib/players";
 import type { GhlContact, GhlField, Player, PlayerTab } from "../src/lib/players";
+import { PlayerFilterPanel } from "../src/components/player-filter-panel";
+import { playerColumns } from "../src/components/players-page";
+import type { PlayerMenuHandlers } from "../src/components/players-page";
 import { openPortalDb, sessionCookieFor } from "./portal-db";
 
 /*
  * Issue #622: Height and Weight on the Players table. The query keys, the filter, the sort (blanks last), the columns and the CSV are checked as pure rules; the source
  * priority (submitted CV, draft CV, GHL, also for a snapshot that predates the change) and the whole path through GET /api/players and the export route run on a local D1.
  */
+Object.assign(globalThis, { React }); // the design system's components use the classic JSX runtime
 const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000";
 const CONTEXT = Symbol.for("__cloudflare-context__");
 const realFetch = globalThis.fetch;
@@ -100,6 +106,28 @@ test("the snapshot: GHL's Height (cm) and Weight (kg) are kept as whole numbers;
   assert.deepEqual([snapshot({ h: "tall", w: 300 }).heightCm, snapshot({ h: "tall", w: 300 }).weightKg], [null, null]);
   assert.deepEqual([snapshot({}).heightCm, snapshot({}).weightKg], [null, null]);
   assert.deepEqual(importContact({ id: "c1", customFields: [{ id: "h", value: 178 }] } as GhlContact, matchFieldDefs(fields), fields).copy.custom, { "contact.height_cm": 178 }, "contact_json keeps the field by key");
+});
+
+// ---------- the table and the filter panel ----------
+
+const handlers: PlayerMenuHandlers = { view: () => undefined, open: () => undefined, copy: () => undefined, workflow: () => undefined };
+const cell = (key: "height" | "weight", row: Player) => renderToStaticMarkup(React.createElement(React.Fragment, null, playerColumns("all", handlers, [key]).find(column => column.key === key)!.render(row)));
+
+test("table cells: '182 cm' and '76 kg', or a dash when the player has no value (a registration too)", () => {
+  assert.match(cell("height", player("a", 182, 76)), /^182 cm$/); assert.match(cell("weight", player("a", 182, 76)), /^76 kg$/);
+  assert.match(cell("height", player("a", null, null)), /^<span class="muted">—<\/span>$/); assert.match(cell("weight", player("a", undefined, undefined)), /^<span class="muted">—<\/span>$/);
+});
+
+test("filter panel: Min and Max boxes for Height (cm) and Weight (kg) under More filters, filled from the URL query, and the hint names height and weight", () => {
+  const panel = (query: string) => renderToStaticMarkup(React.createElement(PlayerFilterPanel, { query: parsePlayerQuery(query), search: "", onSearch: () => undefined, onChange: () => undefined, onClear: () => undefined }));
+  const html = panel("heightMin=175&heightMax=190&weightMin=70");
+  assert.match(html, /Height \(cm\)/); assert.match(html, /Weight \(kg\)/);
+  for (const name of ["Minimum height in cm", "Maximum height in cm", "Minimum weight in kg", "Maximum weight in kg"]) assert.match(html, new RegExp(`aria-label="${name}"`), name);
+  assert.match(html, /aria-label="Minimum height in cm"[^>]*value="175"/); assert.match(html, /aria-label="Maximum height in cm"[^>]*value="190"/);
+  assert.match(html, /aria-label="Minimum weight in kg"[^>]*value="70"/); assert.match(html, /aria-label="Maximum weight in kg"[^>]*value=""/);
+  assert.match(html, /More filters<span[^>]*>2<\/span>/, "the badge counts the two groups in use");
+  assert.match(html, /Saved registrations have no passport, positions, age, height, weight, club or Transfermarkt link yet/);
+  assert.doesNotMatch(panel(""), /More filters<span/, "no badge without a filter");
 });
 
 // ---------- the list, through the route ----------

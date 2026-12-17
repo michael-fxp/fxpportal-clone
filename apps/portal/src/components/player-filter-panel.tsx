@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useId, useState } from "react";
 import type { Ref } from "react";
-import { Button, Card, Checkbox, ChipToggleGroup, Dropdown, Icon, SearchField, SegmentedControl, SelectionDropdown, TagInput } from "@fxp/design-system";
+import { Button, Card, Checkbox, ChipToggleGroup, Dropdown, Field, Icon, SearchField, SegmentedControl, SelectionDropdown, TagInput } from "@fxp/design-system";
+import { BODY_MEASURES } from "@/lib/body-measures";
+import type { BodyMeasure } from "@/lib/body-measures";
 import { POSITIONS } from "@/lib/players";
 import { LEVEL_TIERS } from "@/lib/levels";
 import type { LevelTier } from "@/lib/levels";
@@ -14,12 +16,41 @@ type Facets = { countries: string[]; partners: string[]; preferred: string[] };
 const LEVELS = [{ value: "", label: "Any level" }, ...LEVEL_TIERS.map(tier => ({ value: tier, label: tier }))];
 const REGIONS = [{ value: "all", label: "All" }, { value: "EU", label: "EU" }, { value: "Non-EU", label: "Non-EU" }] as const;
 
+/** A whole number from 1 to 999 typed in a range box, else null (blank or not a number: no limit). */
+const limitOf = (text: string) => (/^\d{1,3}$/.test(text.trim()) && Number(text) > 0 ? Number(text) : null);
+
+/**
+ * Issue #622: the Min and Max boxes of one measure. The URL is the source of truth, so Back, Clear and a saved view put their values in the boxes; typing waits for Enter or blur.
+ * A Min above the Max is swapped, as the URL parser does.
+ */
+function RangeFilter({ measure, min, max, onChange }: { measure: BodyMeasure; min: number | null; max: number | null; onChange: (change: Partial<PlayerQuery>) => void }) {
+  const { label, unit } = BODY_MEASURES[measure], id = useId().replaceAll(":", "");
+  const [low, setLow] = useState(min === null ? "" : String(min)), [high, setHigh] = useState(max === null ? "" : String(max));
+  useEffect(() => { setLow(min === null ? "" : String(min)); setHigh(max === null ? "" : String(max)); }, [min, max]);
+  function apply() {
+    let a = limitOf(low), b = limitOf(high);
+    if (a !== null && b !== null && a > b) [a, b] = [b, a];
+    setLow(a === null ? "" : String(a)); setHigh(b === null ? "" : String(b));
+    if (a !== min || b !== max) onChange(measure === "height" ? { heightMin: a, heightMax: b } : { weightMin: a, weightMax: b });
+  }
+  const box = (side: "Minimum" | "Maximum", value: string, set: (text: string) => void) => (
+    <Field variant="plain" label={`${side} ${label.toLowerCase()} in ${unit}`} type="text" inputMode="numeric" autoComplete="off" maxLength={3} placeholder={side === "Minimum" ? "Min" : "Max"}
+      value={value} onChange={event => set(event.target.value.replace(/\D/g, ""))} onBlur={apply} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); apply(); } }} />
+  );
+  return (
+    <div className="players-filters__field"><span className="players-filters__label" id={`${id}-range`}>{label} ({unit})</span>
+      <div className="players-filters__range" role="group" aria-labelledby={`${id}-range`}>{box("Minimum", low, setLow)}<span aria-hidden="true">to</span>{box("Maximum", high, setHigh)}</div>
+    </div>
+  );
+}
+
 /**
  * The inline filter panel of the Players page (issue #153, plan 0115 PR A; it replaces the Advanced filters modal). First row: a search bound to the same `q` as the
  * header search, EU or Non-EU, Age, More filters and Clear. Second row: the position chips. More filters opens, in the panel, the groups that had no room in the first
  * row: passport and preferred countries, partners, Transfermarkt link and club. Every change goes straight to the URL through `onChange`.
  * PR B adds Level to the first row and "Include secondary" after the position chips (positions match the main position only without it). `folded` hides the panel at
  * 700px and under, where the page's Filters button opens it.
+ * Issue #622: More filters adds Height (cm) and Weight (kg), each a Min and a Max (metric only). A box applies on Enter or when it loses focus, so a number of three digits is one URL change.
  * Issue #356: More filters adds Issues (any issue, critical) and Manager (None, Me, then each active admin or staff account; `managers` from the page). Issue #532 adds VSL only.
  */
 export function PlayerFilterPanel({ id: panelId, folded = false, managers = null, query, search, searchRef, onSearch, onChange, onClear }: {
@@ -85,6 +116,8 @@ export function PlayerFilterPanel({ id: panelId, folded = false, managers = null
         <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">Club</span>
           <SegmentedControl label="Club" options={[{ value: "signed", label: "Signed" }, { value: "free_agent", label: "Free agent" }]} value={query.club} onChange={club => onChange({ club })} />
         </div>
+        <RangeFilter measure="height" min={query.heightMin} max={query.heightMax} onChange={onChange} />
+        <RangeFilter measure="weight" min={query.weightMin} max={query.weightMax} onChange={onChange} />
         <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">Issues</span>
           <SegmentedControl label="Issues" options={[{ value: "any", label: "Any issue" }, { value: "critical", label: "Critical" }]} value={query.issues} onChange={issues => onChange({ issues: issues as IssuesFilter })} />
         </div>
@@ -94,7 +127,7 @@ export function PlayerFilterPanel({ id: panelId, folded = false, managers = null
         <div className="players-filters__field"><span className="players-filters__label" id={`${id}-manager`}>Manager</span>
           <Dropdown aria-labelledby={`${id}-manager`} size="sm" options={managerChoices} value={query.manager} onChange={manager => onChange({ manager })} />
         </div>
-        <p className="players-filters__hint"><Icon name="info" size={14} />Saved registrations have no passport, positions, age, club or Transfermarkt link yet, so these filters leave them out.</p>
+        <p className="players-filters__hint"><Icon name="info" size={14} />Saved registrations have no passport, positions, age, height, weight, club or Transfermarkt link yet, so these filters leave them out.</p>
       </div>
     </Card>
     </div>
