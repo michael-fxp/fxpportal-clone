@@ -168,7 +168,7 @@ test("the admin approves the CV, or asks for changes: the player gets one notice
     await replayPlayerNotice(database, "c-bob", "bob", "revision_requested", "cv_changes_requested");
     assert.equal((await notices(database, "cv_changes_requested")).length, 1, "a replayed write is ignored");
     // Issue #337 (PR C): the approval sends email 20 once (the retried move is a 409 and sends nothing more); a change request sends no email, as before.
-    assert.deepEqual(mails.map(mail => [mail.to, mail.subject]), [[["ann@example.test"], "Your FXP CV is approved"]]);
+    assert.deepEqual(mails.map(mail => [mail.to, mail.subject]), [[["ann@example.test"], "Your CV is approved"]]);
   });
 });
 

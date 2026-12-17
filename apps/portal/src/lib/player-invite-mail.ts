@@ -63,11 +63,12 @@ export function playerInviteMail(input: { to: string; firstName: string; link: s
   const contact = bodyLine(input.contact ?? "");
   const intro = input.intro ?? "Your FUTXPERFORM registration is approved. Activate your Player Portal and choose your own password.";
   const expiry = `This link works ${lifeText(input.life ?? DEFAULT_LINK_LIFE)}. ${PAYER_RECOVERY_LINE}`;
-  const help = contact ? `Questions? Contact us: ${contact}` : "Questions? Reply to the FUTXPERFORM team.";
+  // No "Reply to the team" fallback: replies are not known to reach a monitored inbox (spec 6.4). Without a contact the footer's onboarding address is the only line.
+  const help = contact ? `Questions? Contact us: ${contact}` : "";
   const never = "We never email passwords. If you did not expect this message, you can ignore it.";
   return { to: input.to, subject: input.subject, ...renderEmail({
     preheader: input.preheader ?? "Set your password to open your Player Portal.", logoUrl, headline: name ? `${name}, your FUTXPERFORM login is ready.` : "Your FUTXPERFORM login is ready.",
-    blocks: [emailParagraph(`Hi ${name || "there"},`), emailParagraph(intro), emailButton(input.link, input.newFlow ? SET_PASSWORD_BUTTON : "Activate portal"), ...(input.welcomePdfUrl ? [emailLink(input.welcomePdfUrl, "Welcome guide (PDF)")] : []), emailNote(expiry), emailNote(help), emailNote(never)],
+    blocks: [emailParagraph(`Hi ${name || "there"},`), emailParagraph(intro), emailButton(input.link, input.newFlow ? SET_PASSWORD_BUTTON : "Activate portal"), ...(input.welcomePdfUrl ? [emailLink(input.welcomePdfUrl, "Welcome guide (PDF)")] : []), emailNote(expiry), ...(help ? [emailNote(help)] : []), emailNote(never)],
   }) };
 }
 

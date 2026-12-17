@@ -7,20 +7,20 @@ import { bodyLine, emailButton, emailLogoUrl, emailNote, emailParagraph, renderE
  */
 export const CV_MAIL_BUTTON = "Open my CV";
 export const CV_READY_BUTTON = "Check your CV";
-export const CV_READY_SUBJECT = "Your FXP CV is ready to check";
+export const CV_READY_SUBJECT = "Your CV is ready to check";
 export const CV_FAILED_SUBJECT = "Your CV needs a change";
 /** Design 20 (issue #337, PR C). */
-export const CV_APPROVED_SUBJECT = "Your FXP CV is approved";
+export const CV_APPROVED_SUBJECT = "Your CV is approved";
 export const CV_APPROVED_BUTTON = "View your CV";
 export const cvTabLink = (baseUrl: string) => new URL("/player/home?step=cv", baseUrl).href;
 const first = (name: string) => bodyLine(name).split(" ")[0] ?? "";
 
-/** An admin uploaded the PDF: the player approves it or asks for a change (design 19: "Ana, your FXP CV is ready to check"). */
+/** An admin uploaded the PDF: the player approves it or asks for a change (design 19: "Ana, your CV is ready to check"). */
 export function cvReadyMail(input: { to: string; firstName: string; baseUrl: string }): Mail {
   const link = cvTabLink(input.baseUrl), name = first(input.firstName);
-  return { to: input.to, subject: name ? `${name}, your FXP CV is ready to check` : CV_READY_SUBJECT, ...renderEmail({
+  return { to: input.to, subject: name ? `${name}, your CV is ready to check` : CV_READY_SUBJECT, ...renderEmail({
     preheader: "Check every detail before we approve it.", logoUrl: emailLogoUrl(link), label: "Your CV", headline: name ? `${name}, your CV is ready to check.` : "Your CV is ready to check.",
-    blocks: [emailParagraph("Your FXP CV is ready. Check every detail, your clubs, years, positions and height, then approve it or ask for a change in your portal."), emailButton(link, CV_READY_BUTTON)],
+    blocks: [emailParagraph("Your CV is ready. Check every detail, your clubs, years, positions and height, then approve it or ask for a change in your portal."), emailButton(link, CV_READY_BUTTON)],
   }) };
 }
 /**
@@ -33,7 +33,7 @@ export function cvApprovedMail(input: { to: string; baseUrl: string; /** The pla
   const link = cvTabLink(input.baseUrl);
   return { to: input.to, subject: CV_APPROVED_SUBJECT, ...renderEmail({
     preheader: "One step done.", logoUrl: emailLogoUrl(link), label: "Your CV", headline: "Your CV is approved.",
-    blocks: [emailParagraph(`Your FXP CV is approved and saved to your profile. ${input.notFullyPaid ? CV_APPROVED_CLUBS_LINE_UNPAID : CV_APPROVED_CLUBS_LINE}`), emailButton(link, CV_APPROVED_BUTTON)],
+    blocks: [emailParagraph(`Your CV is approved and saved to your profile. ${input.notFullyPaid ? CV_APPROVED_CLUBS_LINE_UNPAID : CV_APPROVED_CLUBS_LINE}`), emailButton(link, CV_APPROVED_BUTTON)],
   }) };
 }
 /** Issue #490: staff replaced a live player's approved CV after their update request. The button opens Me, where Download CV and Share card are. */

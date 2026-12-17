@@ -1,6 +1,7 @@
 import { euro, packageLabel, todayIn } from "@/lib/payment-plan";
 import { playerDate } from "@/lib/dates";
-import { deadlineText, timedDeadlineDate } from "@/lib/letter-fields";
+import { deadlineText, timedDeadlineDate, zoneCity } from "@/lib/letter-fields";
+import { countryZone } from "@/lib/registration";
 import { fullyPaidMail, offerEndedMail, offerReopenedMail, payerReminderMail, smallBalanceMail } from "@/lib/payment-flow-mail";
 import { raiseAdminFlag } from "./admin-flags";
 import { normalAddress, recipients, sendOnce } from "./mail-once";
@@ -53,12 +54,12 @@ export async function offerEndsSoonCopies(deps: FlowDeps, plan: PlanRow, input: 
 
 /**
  * Email 25 when an unpaid offer passes its deadline: once per deadline (`event`: `<submission>:<deadline epoch>`) and recipient. The reopen button and wording only while the
- * player can still ask (`reopenState` "available"). The guard re-checks that the offer is unpaid, with no proof, in the same deadline.
+ * player can still ask (`reopenState` "available"). A copy names the city of the zone the reopen runs in (the player's country, as `reopenOnRequest` takes it). The guard re-checks that the offer is unpaid, with no proof, in the same deadline.
  */
 export async function offerEndedMails(deps: FlowDeps, plan: PlanRow, input: { event: string; at: string }): Promise<number> {
   const canReopen = reopenState(plan) === "available", endedOn = timedDeadlineDate(plan) ?? playerDate(plan.offer_expires_on);
   return sendOnce(deps.database, { email: "25", event: input.event, targets: await offerTargets(deps.database, plan), at: input.at, guard: unpaidOfferGuard(plan.submission_id, plan.offer_expires_on, plan.offer_deadline_at),
-    deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerEndedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", endedOn, canReopen, baseUrl: deps.baseUrl }), "offer_ended") });
+    deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerEndedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", endedOn, canReopen, city: zoneCity(countryZone(plan.country)), baseUrl: deps.baseUrl }), "offer_ended") });
 }
 
 /**

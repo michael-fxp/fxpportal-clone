@@ -2,6 +2,7 @@ import type { Mail } from "./approval-notice";
 import { EMAIL_SUPPORT_ADDRESS, bodyLine, emailButton, emailLink, emailLogoUrl, emailNote, emailParagraph, emailRows, emailSteps, renderEmail } from "./email-layout";
 import type { EmailRow } from "./email-layout";
 import { playerDate } from "./dates";
+import { PLAYER_TIME_WORDS, copyTimeWords } from "./letter-fields";
 import { PAYMENT_METHOD_LINE, amountMinorOk, euro, packageLabel, planPaymentsMinor, planTotalMinor, priceLine, scheduleText, secondDueText } from "./payment-plan";
 import { PAYER_RECOVERY_LINE, SET_PASSWORD_BUTTON, setPasswordLinkLine } from "./player-invite-mail";
 import type { LetterPlan } from "./payment-plan";
@@ -228,7 +229,7 @@ export function youreInMail(input: { to: string; playerName: string; copy: boole
     const name = first || "Your child";
     const page = new URL("/parent", input.baseUrl).href;
     const blocks = [
-      emailParagraph(`We've received the payment and our team starts work on ${possessive(input.playerName)} program now.${input.packAttached ? " The Welcome Pack is attached so you can follow each step with them." : ""}`),
+      emailParagraph(`We've received the payment. ${name} now completes their steps in the portal, and our team starts setting them up within 2 business days of them submitting them.${input.packAttached ? " The Welcome Pack is attached so you can follow each step with them." : ""}`),
       emailParagraph("Your parent page shows payments, progress and status."),
       emailButton(page, "Open your parent page"), ...(program.length ? [emailRows(program)] : []),
     ];
@@ -238,7 +239,7 @@ export function youreInMail(input: { to: string; playerName: string; copy: boole
     const full = bodyLine(input.playerName) || "the player";
     const portal = new URL("/login", input.baseUrl).href;
     const blocks = [
-      emailParagraph(`We've received your payment for ${full}, and our team starts work on their program now. ${capital(first || "the player")} can follow each step in their Player Portal.`),
+      emailParagraph(`We've received your payment for ${full}. ${capital(first || "the player")} now completes their steps in the Player Portal, and our team starts setting them up within 2 business days of them submitting them.`),
       emailLink(portal, "Open the portal"),
       ...(input.program || input.reference ? [emailRows([["Player", full], ...program, ...reference])] : []),
     ];
@@ -246,7 +247,7 @@ export function youreInMail(input: { to: string; playerName: string; copy: boole
   }
   const start = new URL(START_PROFILE_PATH, input.baseUrl).href;
   const blocks = [
-    emailParagraph("Your payment is confirmed. Over the next 2 working days our team opens your player file and starts work on your program. Here's what to do now."),
+    emailParagraph("Your payment is confirmed. Complete your steps below in your portal. Our team starts setting you up within 2 business days of you submitting them."),
     emailSteps(YOURE_IN_STEPS), emailButton(start, START_PROFILE_BUTTON),
     ...(input.packAttached ? [emailParagraph("Your Welcome Pack is attached.")] : []),
     ...(program.length || reference.length ? [emailRows([...program, ...reference])] : []),
@@ -390,7 +391,7 @@ export function payerReminderMail(input: { to: string; kind: ReminderKind; playe
       emailParagraph(SECOND_PAYMENT_REQUESTS_LINE), emailButton(link, input.payer ? "Open the payment screen" : "Open your payment screen"),
       emailRows([["Amount", input.amount], ...reference, ["Due", due, true]]),
     ];
-    return { to: input.to, subject, ...renderEmail({ preheader: "Pay by bank transfer with your reference.", logoUrl: emailLogoUrl(link), label: "Second payment", headline: `${capital(whose)} second payment is due soon.`, blocks }) };
+    return { to: input.to, subject, ...renderEmail({ preheader: "Pay by bank transfer with your reference.", logoUrl: emailLogoUrl(link), label: "Second payment", headline: input.kind === "second_1d" ? `${capital(whose)} second payment is due tomorrow.` : input.kind === "second_7d" ? `${capital(whose)} second payment is due in 7 days.` : `${capital(whose)} second payment is due soon.`, blocks }) };
   }
   if (input.kind === "expiry") {
     const until = input.deadline ?? `the end of ${expiryWhen(input.date, input.today)}`;
@@ -435,23 +436,24 @@ export function secondPaymentOverdueMail(input: { to: string; playerName: string
 export const OFFER_ENDED_SUBJECT = "Your FUTXPERFORM offer has ended";
 /** PRD section 8: email 26's subject; it states today's reopen deadline, never "24 hours". */
 export const OFFER_REOPENED_SUBJECT = "Your FUTXPERFORM offer is open again";
-/** Today's reopen rule (`reopenDeadline` in lib/letter-fields.ts): 23:59 the day after the reopen, in the player's time zone. Not "24 hours". */
-export const REOPEN_HOLD_RULE = "until 23:59 the day after the reopen, in your time zone";
+/** Today's reopen rule (`reopenDeadline` in lib/letter-fields.ts): 23:59 the day after the reopen, in the player's time zone, worded as spec 3.3 says. Not "24 hours". */
+export const REOPEN_HOLD_RULE = `until 23:59 the day after the reopen, ${PLAYER_TIME_WORDS}`;
 export const ASK_TO_REOPEN_BUTTON = "Ask to reopen";
 
 /**
  * Email 25, offer ended. `endedOn`: the deadline's day as the reminders word it. `canReopen`: the player can still ask for the one reopen (`reopenState` is "available"); without
- * it the email has no reopen button and no reopen offer. Only the player's version has the button (only the player can ask, from their payment screen).
+ * it the email has no reopen button and no reopen offer. Only the player's version has the button (only the player can ask, from their payment screen). `city`: the city of the zone
+ * the reopen deadline runs in (the player's country), for a copy's "{first name}'s time ({city})".
  */
-export function offerEndedMail(input: { to: string; playerName: string; copy: boolean; endedOn: string; canReopen: boolean; baseUrl: string }): Mail {
+export function offerEndedMail(input: { to: string; playerName: string; copy: boolean; endedOn: string; canReopen: boolean; city: string; baseUrl: string }): Mail {
   const link = new URL("/player/payment", input.baseUrl).href, first = firstWord(input.playerName);
   const blocks = input.copy ? [
     emailParagraph(`The offer in ${possessive(input.playerName)} Acceptance Letter ended on ${input.endedOn}.`),
     emailParagraph(input.canReopen
-      ? `${capital(first || "the player")} can ask to reopen it once from their portal. If they do, the place and price are held until 23:59 the day after the reopen, in ${possessive(input.playerName)} time zone.`
+      ? `${capital(first || "the player")} can ask to reopen it once from their portal. If they do, the place and price are held until 23:59 the day after the reopen, ${copyTimeWords(first, input.city)}.`
       : `The offer can't be reopened from the portal. To talk about the place, speak with the team at ${EMAIL_SUPPORT_ADDRESS}.`),
   ] : [
-    emailParagraph(`The offer in your Acceptance Letter ended on ${input.endedOn}, so onboarding is now locked.`),
+    emailParagraph(`The offer in your Acceptance Letter ended on ${input.endedOn}, so your place is no longer held.`),
     ...(input.canReopen
       ? [emailParagraph(`You can ask to reopen it once from your portal. If you do, your place and price are held ${REOPEN_HOLD_RULE}.`), emailButton(link, ASK_TO_REOPEN_BUTTON)]
       : [emailParagraph(`Your offer can't be reopened from your portal. To talk about your place, speak with the team at ${EMAIL_SUPPORT_ADDRESS}.`)]),
@@ -496,6 +498,8 @@ export function smallBalanceMail(input: { to: string; playerName: string; payer:
 
 /** PRD section 8: email 30's line about opportunities (in place of "You can now request any opportunity in your portal"). */
 export const FULLY_PAID_OPPORTUNITIES_LINE = "Open your portal to see the opportunities open to you.";
+/** Issue #601 (R3.1 spec 5.8): the line of a Custom plan's final payment, and the payer's version of it. */
+export const FULLY_PAID_NEXT_STEPS_LINE = "Open your portal to see your next steps.";
 /**
  * Email 30, fully paid: the last instalment recorded in full. `final`: a Custom plan whose last instalment is 3 or later ("your final payment"); else a two-payment split
  * ("your second payment"). `paid`: the total recorded for the plan.
@@ -506,13 +510,13 @@ export function fullyPaidMail(input: { to: string; playerName: string; payer: bo
   const rows: EmailRow[] = [...(input.program ? [["Program", input.program] as EmailRow] : []), ["Paid in total", input.paid], ...(input.reference ? [["Reference", input.reference] as EmailRow] : [])];
   if (input.payer) {
     const blocks = [
-      emailParagraph(`We've received your ${which} payment for ${bodyLine(input.playerName) || "the player"}, so the program is fully paid. ${capital(first || "the player")} can open their portal to see the opportunities open to them.`),
+      emailParagraph(`We've received your ${which} payment for ${bodyLine(input.playerName) || "the player"}, so the program is fully paid. ${capital(first || "the player")} can follow the next steps in their Player Portal.`),
       emailLink(link, "Open the portal"), emailRows(rows),
     ];
     return { to: input.to, subject: first ? `${first} is fully paid` : "The program is fully paid", ...renderEmail({ preheader: "The program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: first ? `${first} is fully paid.` : "The program is fully paid.", blocks }) };
   }
   const blocks = [
-    emailParagraph(`We've received your ${which} payment, so your program is fully paid. ${FULLY_PAID_OPPORTUNITIES_LINE}`),
+    emailParagraph(`We've received your ${which} payment, so your program is fully paid. ${input.final ? FULLY_PAID_NEXT_STEPS_LINE : FULLY_PAID_OPPORTUNITIES_LINE}`),
     emailButton(link, OPEN_PORTAL_BUTTON), emailRows(rows),
   ];
   return { to: input.to, subject: subjectFor(input.playerName, "you're fully paid"), ...renderEmail({ preheader: "Your program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: "You're fully paid.", blocks }) };

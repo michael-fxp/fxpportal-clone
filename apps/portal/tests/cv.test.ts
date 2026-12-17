@@ -113,9 +113,9 @@ test("the schemas: a revision and a failed check need a note of at most 2,000 ch
 test("the emails link to the CV Upload tab (plan 0091) on APP_URL and never carry a note", () => {
   const input = { to: "ana@example.test", firstName: "<b>Ana</b>", baseUrl: "https://portal.example.test" };
   assert.equal(cvTabLink(input.baseUrl), "https://portal.example.test/player/home?step=cv");
-  assert.equal(cvReadyMail({ ...input, firstName: "Ana" }).subject, "Ana, your FXP CV is ready to check", "issue #337, design 19");
+  assert.equal(cvReadyMail({ ...input, firstName: "Ana" }).subject, "Ana, your CV is ready to check", "issue #337, design 19");
   assert.equal(cvReadyMail({ ...input, firstName: "" }).subject, CV_READY_SUBJECT);
-  for (const [mail, subject] of [[cvReadyMail(input), `<b>Ana</b>, your FXP CV is ready to check`], [cvFailedMail(input), CV_FAILED_SUBJECT]] as const) {
+  for (const [mail, subject] of [[cvReadyMail(input), `<b>Ana</b>, your CV is ready to check`], [cvFailedMail(input), CV_FAILED_SUBJECT]] as const) {
     assert.equal(mail.subject, subject);
     assert.ok(mail.html.includes("https://portal.example.test/player/home?step=cv")); assert.ok(mail.text.includes("https://portal.example.test/player/home?step=cv"));
     assert.doesNotMatch(mail.html, /<b>Ana/, "the name is escaped");

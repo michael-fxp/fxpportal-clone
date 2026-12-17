@@ -8,23 +8,14 @@ import { FOOTER_LEGAL_LINE_DEFAULT } from "../src/lib/r3-settings";
  * writes), so a new email or a later copy change that breaks a rule fails here. Staff emails (`to: "staff"`) are outside the rules, and so is a sample marked `off: true` (an email
  * that is switched off).
  *
- * A rule an email cannot meet yet is listed in ALLOWED with the sample, the rule and the reason. Each entry says which issue removes it. When #601 and #602 land the list is empty,
+ * A rule an email cannot meet yet is listed in ALLOWED with the sample, the rule and the reason. Each entry says which issue removes it (#601 removed its entries: the CV, footage and offer ended emails). When #602 lands the list is empty,
  * and `an allowed entry still breaks its rule` fails for any entry that no longer needs its place.
  */
 
 type Rule = "footer" | "headline" | "button" | "date" | "time" | "word" | "zone" | "timewords" | "dash";
-const R601_56 = "rewritten by #601 (spec 5.6)", R601_57 = "rewritten by #601 (spec 5.7)", R602_63 = "rewritten by #602 (spec 6.3: the email stops sending)";
+const R602_63 = "rewritten by #602 (spec 6.3: the email stops sending)";
 const R602_64 = "rewritten by #602 (spec 6.4)", R602_65 = "rewritten by #602 (spec 6.5)", R602_610 = "rewritten by #602 (spec 6.10)";
 const ALLOWED: readonly { sample: string; rule: Rule; reason: string }[] = [
-  { sample: "19-cv-ready.html", rule: "word", reason: R601_56 },
-  { sample: "20-cv-approved.html", rule: "word", reason: R601_56 },
-  { sample: "20-cv-approved-split.html", rule: "word", reason: R601_56 },
-  { sample: "21-footage-received.html", rule: "word", reason: R601_56 },
-  { sample: "21-footage-received-no-length.html", rule: "word", reason: R601_56 },
-  { sample: "25-offer-ended.html", rule: "word", reason: R601_57 },
-  { sample: "25-offer-ended.html", rule: "timewords", reason: R601_57 },
-  { sample: "25-offer-ended-no-reopen.html", rule: "word", reason: R601_57 },
-  { sample: "25-offer-ended-payer.html", rule: "timewords", reason: R601_57 },
   { sample: "x-welcome-pack.html", rule: "headline", reason: R602_63 },
   { sample: "x-welcome-pack-parent.html", rule: "headline", reason: R602_63 },
   { sample: "x-cv-failed.html", rule: "headline", reason: R602_64 },
@@ -79,7 +70,9 @@ function findings(sample: (typeof MAIL_SAMPLES)[number]): Finding[] {
   for (const match of all.matchAll(new RegExp(ZONE, "g"))) add("zone", match[0]);
   for (const match of written.matchAll(/\b(?:[01]\d|2[0-3]):[0-5]\d\b(?!:)([^\n]{0,60})/g)) {
     const after = match[1] ?? "";
-    const ok = sample.to === "parent" || sample.to === "payer" ? /^ (?:[^\s,.]+|the player)'s time \([^()]+\)/.test(after) : /^ your time\b/.test(after);
+    // The reopen deadline reads "23:59 the day after the reopen, your time" (spec 5.7): that phrase may sit between the time and the time words.
+    const words = after.replace(/^ the day after the reopen,/, "");
+    const ok = sample.to === "parent" || sample.to === "payer" ? /^ (?:[^\s,.]+|the player)'s time \([^()]+\)/.test(words) : /^ your time\b/.test(words);
     if (!ok) add("timewords", `${match[0]}${after}`);
   }
   return found;

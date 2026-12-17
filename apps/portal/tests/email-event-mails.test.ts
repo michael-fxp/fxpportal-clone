@@ -148,7 +148,7 @@ test("email 25: only deadlines that pass after the first run; once per deadline 
     assert.deepEqual(to(w.sent, OFFER_ENDED_SUBJECT), [seedEmail("awaiting_payment"), "pat-parent@example.test", "payer@example.test"].sort(), "one copy each, none for the offer that ended before");
     const player = w.sent.find(mail => mail.to === seedEmail("awaiting_payment"))!;
     assert.match(player.text, new RegExp(`${ASK_TO_REOPEN_BUTTON}: ${ORIGIN}/player/payment`));
-    assert.match(player.text, /until 23:59 the day after the reopen, in your time zone/);
+    assert.match(player.text, /until 23:59 the day after the reopen, your time\./);
     assert.doesNotMatch(player.text + player.html, /24 hours/);
     const payer = w.sent.find(mail => mail.to === "payer@example.test")!;
     assert.match(payer.text, /can ask to reopen it once from their portal/); assert.doesNotMatch(payer.text, new RegExp(ASK_TO_REOPEN_BUTTON));
@@ -276,11 +276,11 @@ test("email 30: a separate payer gets it for the second payment (issue #344: als
     // Issue #344: €10 short of the rest is within the tolerance, so the plan is fully paid now.
     assert.equal((await w.act("funds_received_split", { action: "record_payment", seq: 2, method: "bank_transfer", amount: euros(4000), receivedOn: "2026-12-11" })).status, 200);
     assert.deepEqual(w.sent.map(mail => [mail.to, mail.subject]), [["payer@example.test", `${w.sent[0]!.subject.split(" ")[0]} is fully paid`]]);
-    assert.match(w.sent[0]!.text, /We've received your second payment for .+, so the program is fully paid\./);
+    assert.match(w.sent[0]!.text, /We've received your second payment for .+, so the program is fully paid\. .+ can follow the next steps in their Player Portal\./);
   } finally { await w.proxy.dispose(); }
   const custom = fullyPaidMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, final: true, paid: "€2,500.00", baseUrl: ORIGIN });
   assert.equal(custom.subject, "Ana, you're fully paid");
-  assert.match(custom.text, /We've received your final payment, so your program is fully paid\. Open your portal to see the opportunities open to you\./);
+  assert.match(custom.text, /We've received your final payment, so your program is fully paid\. Open your portal to see your next steps\./);
 });
 
 /* ---------- The mail guard (criterion 10) ---------- */
@@ -307,6 +307,6 @@ test("outside production every new email goes through the recipient guard and ge
     assert.ok(skipped.some(row => row.template === "reminder_expiry_player" && row.reason === "mail_guard"));
   } finally { await w.proxy.dispose(); }
   const local: string[] = [];
-  await captureMailer("local", TEST_MAIL_RECIPIENTS, line => { local.push((JSON.parse(line) as { subject: string }).subject); })({ ...offerEndedMail({ to: "delivered@resend.dev", playerName: "Ana", copy: false, endedOn: "Monday 30 November 2026", canReopen: true, baseUrl: ORIGIN }) });
+  await captureMailer("local", TEST_MAIL_RECIPIENTS, line => { local.push((JSON.parse(line) as { subject: string }).subject); })({ ...offerEndedMail({ to: "delivered@resend.dev", playerName: "Ana", copy: false, endedOn: "Monday 30 November 2026", canReopen: true, city: "Lisbon", baseUrl: ORIGIN }) });
   assert.deepEqual(local, [`[local] ${OFFER_ENDED_SUBJECT}`]);
 });
