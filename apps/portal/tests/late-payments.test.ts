@@ -7,6 +7,7 @@ import { MAIL_SAMPLES } from "../scripts/mail-samples";
 import { listAdminFlags } from "../src/server/admin-flags";
 import { matchOpportunity } from "../src/server/opportunity-matches";
 import { adminPlayerRequests, requestLock } from "../src/server/opportunity-requests";
+import { accountNotFullyPaid } from "../src/server/plan-paid";
 import { planAction } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
@@ -42,7 +43,8 @@ async function world() {
   const events = async (kind: string) => (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = ?").bind(SUB, kind).all<{ detail_json: string }>()).results;
   const pay = (amount: string) => planAction(new Request(`${ORIGIN}/api/approvals/${SUB}/plan`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" },
     body: JSON.stringify({ action: "record_payment", seq: 2, method: "bank_transfer", amount, receivedOn: "2026-11-13" }) }), flow, REVIEWER, SUB);
-  return { ...opened, database, sent, flow, jobs, lock, overdueMails, flags, events, pay, setDay: (day: string) => { clock = at(day); } };
+  const act = (body: object) => planAction(new Request(`${ORIGIN}/api/approvals/${SUB}/plan`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) }), flow, REVIEWER, SUB);
+  return { ...opened, database, sent, flow, jobs, lock, overdueMails, flags, events, pay, act, setDay: (day: string) => { clock = at(day); } };
 }
 
 test("spec 8.2 copy, word for word: player and payer, rows Amount, Reference, Was due", () => {
@@ -164,5 +166,98 @@ test("paying the balance lifts the pause and resolves both flags; voiding that p
     assert.deepEqual((await s.flags("second_payment_overdue")).map(flag => flag.resolved_at), [null]);
     await s.jobs();
     assert.equal(s.overdueMails().length, 2, "no second email");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("voiding the last payment before its due date puts the plan back in not fully paid (the stamp stays, the amount decides)", async () => {
+  const s = await world();
+  try {
+    s.setDay("2026-11-10");
+    assert.equal((await s.lock() as { reason?: string }).reason, "plan_not_paid");
+    assert.equal((await s.pay("1250")).status, 200);
+    const stamp = () => s.database.prepare("SELECT club_outreach_started_at AS at FROM payment_plan_extras WHERE submission_id = ?").bind(SUB).first<{ at: string | null }>();
+    assert.ok((await stamp())?.at, "paying the last payment stamps the plan fully paid");
+    assert.deepEqual(await s.lock(), { locked: false });
+    assert.equal(await accountNotFullyPaid(s.database, ACCOUNT), false);
+
+    const part = await s.database.prepare("SELECT id FROM plan_payments WHERE submission_id = ? AND seq = 2 AND recorded_at IS NOT NULL").bind(SUB).first<{ id: string }>();
+    assert.equal((await s.act({ action: "void_payment", paymentId: part!.id, reason: "Wrong player" })).status, 200);
+    assert.ok((await stamp())?.at, "the void does not clear the stamp");
+    assert.equal(await accountNotFullyPaid(s.database, ACCOUNT), true, "short again: not fully paid, so no requests, matching, Sent to club or the club lines of the emails");
+    assert.equal((await s.lock() as { reason?: string }).reason, "plan_not_paid");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a proof waiting for the team to record stops email 8.2 but not the flag, the pause or the lock", async () => {
+  const s = await world();
+  try {
+    await s.database.prepare("INSERT INTO plan_payments(id, submission_id, seq, uploaded_at, created_at) VALUES ('wait', ?, 2, '2026-11-14T08:00:00Z', '2026-11-14T08:00:00Z')").bind(SUB).run();
+    s.setDay("2026-11-14");
+    assert.equal((await s.jobs()).overdue, 1);
+    assert.equal(s.overdueMails().length, 0, "no email while a proof waits");
+    assert.equal((await s.flags("second_payment_overdue")).length, 1, "the team still gets the flag");
+    assert.equal((await s.lock() as { reason?: string }).reason, "payment_overdue");
+    await s.jobs();
+    assert.equal(s.overdueMails().length, 0);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a plan the old job flagged at 4 days before this release gets the team's flag (no email), once", async () => {
+  const s = await world();
+  try {
+    await s.database.prepare("UPDATE payment_plans SET overdue_flag_at = '2026-11-17T09:00:00Z' WHERE submission_id = ?").bind(SUB).run();
+    s.setDay("2026-11-18");
+    await s.jobs();
+    assert.equal((await s.flags("second_payment_overdue")).length, 1);
+    assert.equal((await listAdminFlags(s.database)).open.filter(flag => flag.kind === "second_payment_overdue").length, 1, "on the Flags page");
+    assert.equal(s.overdueMails().length, 0, "the player was told by the old job");
+    await s.jobs();
+    await Promise.all([s.jobs(), s.jobs()]);
+    assert.equal((await s.flags("second_payment_overdue")).length, 1);
+    assert.equal((await s.events("flag_raised")).length, 1);
+    // Paying resolves it like any other.
+    assert.equal((await s.pay("1250")).status, 200);
+    assert.ok((await s.flags("second_payment_overdue"))[0]!.resolved_at);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("two Custom instalments with the same due date each get their own flag and email 8.2", async () => {
+  const s = await world();
+  try {
+    const first = (await s.database.prepare("SELECT split_first_minor AS n FROM payment_plans WHERE submission_id = ?").bind(SUB).first<{ n: number }>())!.n;
+    const schedule = [{ amountMinor: first, dueOn: "2026-10-01" }, { amountMinor: 80000, dueOn: DUE }, { amountMinor: 90000, dueOn: DUE }];
+    await s.database.prepare("UPDATE payment_plans SET schedule_json = ?, next_seq = 2, next_due_minor = 80000, split_due_date = ? WHERE submission_id = ?").bind(JSON.stringify(schedule), DUE, SUB).run();
+    s.setDay("2026-11-14");
+    assert.equal((await s.jobs()).overdue, 1);
+    assert.equal(s.overdueMails().length, 2);
+    assert.equal((await s.flags("second_payment_overdue")).length, 1);
+
+    assert.equal((await s.pay("800")).status, 200, "instalment 2 recorded in full: instalment 3 is now payable, due the same day");
+    assert.equal((await s.flags("second_payment_overdue")).filter(flag => flag.resolved_at).length, 1);
+    assert.equal((await s.jobs()).overdue, 1);
+    assert.equal(s.overdueMails().length, 4, "instalment 3 gets its own email to the player and the payer");
+    assert.ok(s.overdueMails().slice(2).every(mail => mail.text.includes("€900.00")), "for what is due");
+    const flags = await s.flags("second_payment_overdue");
+    assert.deepEqual(flags.map(flag => !!flag.resolved_at).sort(), [false, true]);
+    await s.jobs();
+    assert.equal(s.overdueMails().length, 4);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a due date change resolves the late-payment flags of the old date", async () => {
+  const s = await world();
+  try {
+    s.setDay("2026-12-11");
+    await s.jobs();
+    assert.equal((await s.flags("second_payment_overdue")).length, 1);
+    assert.equal((await s.flags("payment_28_days_overdue")).length, 1);
+    await s.database.prepare("INSERT INTO due_date_requests(id, submission_id, seq, requested_on, current_on, reason, requested_at, requested_by) VALUES ('dd', ?, 2, '2027-01-10', ?, 'Salary', '2026-12-11T08:00:00Z', ?)").bind(SUB, DUE, ACCOUNT).run();
+    assert.equal((await s.act({ action: "approve_due_date", requestId: "dd" })).status, 200);
+    for (const kind of ["second_payment_overdue", "payment_28_days_overdue"]) {
+      const flags = await s.flags(kind);
+      assert.ok(flags.length === 1 && flags[0]!.resolved_at && flags[0]!.resolved_by === "system", `${kind} resolved`);
+    }
+    assert.equal((await listAdminFlags(s.database)).open.length, 0);
+    assert.equal((await s.lock() as { reason?: string }).reason, "plan_not_paid");
   } finally { await s.proxy.dispose(); }
 });

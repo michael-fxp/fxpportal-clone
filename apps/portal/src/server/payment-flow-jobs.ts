@@ -114,7 +114,7 @@ const secondGuard = (id: string): Guard => ({
     AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = p.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NULL))`,
   binds: [id],
 });
-/** Issue #599: the payment now payable is still short, whether or not a proof waits (a proof the team has not recorded yet does not stop the late-payment notices). */
+/** Issue #599: the payment now payable is still short, whether or not a proof waits (a proof the team has not recorded yet does not stop the flags). */
 const owingGuard = (id: string): Guard => ({ sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE ${OWING_SQL})`, binds: [id] });
 
 /**
@@ -238,15 +238,23 @@ async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountM
   await record(deps, plan.submission_id, "reminder_sent", { kind, recipient: "payer", date });
 }
 /**
- * Issue #599 (R3.1 spec 4.8 and 8.2), the day after a payment's due date: the team's `second_payment_overdue` flag (once per instalment and due date) and email 8.2 to the player and, when
- * someone else pays, the payer (once per recipient, through the claim of mail-once.ts; the claim re-checks that the payment is still short). The amount is what is still due.
+ * Issue #599 (R3.1 spec 4.8), the day after a payment's due date: the team's `second_payment_overdue` flag, once per instalment and due date (the flag's once key; raising it again does
+ * nothing). The amount is what is still due.
+ */
+async function raiseSecondOverdueFlag(deps: FlowDeps, plan: PlanRow, input: { seq: number; due: string; amountMinor: number }) {
+  const id = plan.submission_id;
+  const raised = await raiseAdminFlag(deps, { kind: "second_payment_overdue", submissionId: id, onceKey: `second_payment_overdue:${id}:${input.seq}:${input.due}`, details: { due_minor: input.amountMinor, was_due: playerDate(input.due) } })
+    .catch(() => { log("overdue_flag_failed"); return null; });
+  if (raised?.raised) await record(deps, id, "flag_raised", { kind: "second_payment_overdue", audience: "funds_reviewers", seq: input.seq });
+}
+/**
+ * The flag above and email 8.2 (R3.1 spec 8.2) to the player and, when someone else pays, the payer (once per recipient, through the claim of mail-once.ts). The email goes only while
+ * the instalment is still short and no proof waits to be recorded (`secondGuard`, checked again in the claim); the flag and the request pause do not wait for the proof.
  */
 async function secondOverdueNotices(deps: FlowDeps, plan: PlanRow, input: { seq: number; due: string; amountMinor: number; at: string }) {
   const id = plan.submission_id, name = nameOf(plan);
-  await raiseAdminFlag(deps, { kind: "second_payment_overdue", submissionId: id, onceKey: `second_payment_overdue:${id}:${input.seq}:${input.due}`, details: { due_minor: input.amountMinor, was_due: playerDate(input.due) } })
-    .catch(() => log("overdue_flag_failed"));
-  await record(deps, id, "flag_raised", { kind: "second_payment_overdue", audience: "funds_reviewers", seq: input.seq });
-  await sendOnce(deps.database, { email: "8.2", event: `${id}:${input.seq}:${input.due}`, at: input.at, guard: owingGuard(id),
+  await raiseSecondOverdueFlag(deps, plan, input);
+  await sendOnce(deps.database, { email: "8.2", event: `${id}:${input.seq}:${input.due}`, at: input.at, guard: secondGuard(id),
     targets: recipients([{ audience: "player", to: plan.player_email }, { audience: "payer", to: plan.payer_email }]),
     deliver: target => sendLogged(deps, id, target.audience === "player" ? "player" : "payer", secondPaymentOverdueMail({ to: target.to, playerName: name, payer: target.audience !== "player", amount: euro(input.amountMinor),
       dueOn: input.due, reference: plan.reference, baseUrl: deps.baseUrl }), "second_payment_overdue") });
@@ -445,10 +453,13 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
           AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = payment_plans.submission_id AND pp.seq = payment_plans.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("payment_plans")}
           AND ${stateSql("payment_plans.submission_id")} = ?`)
           .bind(at, row.id, row.state).run();
-        if (flagged.meta.changes === 1 && await once(deps, `flag:overdue:${row.id}:${due}`, at, null, async () => {
+        if (flagged.meta.changes === 1 && await once(deps, `flag:overdue:${row.id}:${seq}:${due}`, at, null, async () => {
           await record(deps, row.id, "overdue_set", { dueOn: due });
           await secondOverdueNotices(deps, plan, { seq, due, amountMinor: amount, at });
         })) counts.overdue++;
+      } else if (row.overdue_flag_at && today >= addDays(due, 1) && await holds(database, owingGuard(row.id))) {
+        // A plan the old job flagged at 4 days before this release has its stamp already, so the claim above never runs for it: the team's flag is raised here (once; no email, the player was told by the old one).
+        await raiseSecondOverdueFlag(deps, plan, { seq, due, amountMinor: amount });
       }
       // Issue #599 (spec 4.8): 28 days late the program pauses fully (`requestLock` computes it from the due date, so it lifts the moment the balance is recorded) and the team gets
       // the flag "Payment 28 days overdue: send written end notice". Once per instalment and due date (the flag's once key); nothing ends automatically.

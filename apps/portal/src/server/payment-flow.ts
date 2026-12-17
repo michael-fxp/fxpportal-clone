@@ -2345,6 +2345,9 @@ async function dueDateAction(deps: FlowDeps, plan: PlanRow, body: DueDateBody, c
         updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(request.requested_on, at, id, eventId),
     database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'instalment_due_set',?,? WHERE ${claimed}`)
       .bind(crypto.randomUUID(), id, at, actor, JSON.stringify({ seq: 2, of: 2, amount: euro(second.amountMinor), dueOn: request.requested_on, source: "change_approved" }), eventId),
+    // Issue #599: the date moved, so the late-payment flags of the old date (day after, 28 days) are stale; the new date raises its own.
+    database.prepare(`UPDATE admin_flags SET resolved_at = ?, resolved_by = 'system' WHERE submission_id = ? AND resolved_at IS NULL AND kind IN ('second_payment_overdue', 'payment_28_days_overdue')
+      AND (once_key LIKE ? OR once_key LIKE ?) AND ${claimed}`).bind(at, id, `second_payment_overdue:${id}:%`, `payment_28_days_overdue:${id}:%`, eventId),
     ...notify("Your payment date changed", `Your second payment is now due on ${playerDate(request.requested_on)}.`),
   ]);
   if (results[0].meta.changes !== 1) return ctx.stale();
