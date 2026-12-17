@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
-import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, DatePicker, DetailHeader, Dropdown, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, Select, StatusBadge, TextareaField, buttonClass } from "@fxp/design-system";
+import { ActionMenu, ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardHeader, CardZone, DatePicker, Dropdown, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, RecordSummary, Select, StatusBadge, TextareaField, buttonClass } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
-import type { StatusTone } from "@fxp/design-system";
+import type { ActionMenuEntry, RecordField, StatusTone } from "@fxp/design-system";
 import { PAYMENT_METHODS, RECEIVED_IN, countryName, moneyMinor } from "@/lib/payment-plan";
 import { CARD_DECLINE_NOTE_MAX, CARD_DECLINE_REASONS, cardDeclineSentence } from "@/lib/card-decline";
 import type { CardDeclineReason } from "@/lib/card-decline";
@@ -13,7 +13,7 @@ import { ONBOARDING_OVERDUE, STAFF_ONBOARDING_BODY } from "@/lib/onboard-by";
 import type { PlanReview, ProofSender } from "@/server/payment-flow";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { journeyProgress } from "@/lib/onboarding-progress";
-import { OnboardingSteps } from "./onboarding-steps";
+import { PathwayChip } from "./pathway-chip";
 import { OfferTimeFields } from "./letter-setup-section";
 import { emptySetup } from "@/lib/payment-plan";
 import { PlanChangeCard } from "./plan-change-card";
@@ -48,7 +48,7 @@ const revolutNote = (done: string, revolut: boolean, currency: string) => revolu
  */
 /** Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server; off, the Invoices card says "Invoicing is off". */
 /** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
-export function PaymentPlanReview({ initial, invoicing, planChange, readiness, airwallex = null }: { initial: PlanReview; invoicing: boolean; /** Issue #448: the Airwallex web app for the staff links (funds reviewers only; the page passes null to anyone else). */ airwallex?: AirwallexWeb | null; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null }; /** Issue #250: the Window readiness card, built on the server for the viewers allowed to see it. */ readiness?: ReactNode }) {
+export function PaymentPlanReview({ initial, invoicing, planChange, readiness, readinessNote, airwallex = null }: { /** Issue #543: the readiness card's chip ("Live" or "60 of 100") for the notice in the summary card. */ readinessNote?: string; initial: PlanReview; invoicing: boolean; /** Issue #448: the Airwallex web app for the staff links (funds reviewers only; the page passes null to anyone else). */ airwallex?: AirwallexWeb | null; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null }; /** Issue #250: the Window readiness card, built on the server for the viewers allowed to see it. */ readiness?: ReactNode }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "error"; text: string; at: Spot; row?: string } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState<CardDeclineReason | "">(""), [cardNote, setCardNote] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
@@ -63,6 +63,11 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   // Issue #270: the parent staff invite (prefilled with the guardian answer, when there is one).
   const [parentEmail, setParentEmail] = useState(initial.login.parent?.linked ? "" : initial.login.parent?.email ?? ""), [parentName, setParentName] = useState("");
   const { reviewer } = review;
+  // Issue #543: Copy registration ID answers under the summary's actions.
+  const [copied, setCopied] = useState<"done" | "failed" | null>(null);
+  async function copyReference() {
+    try { await navigator.clipboard.writeText(review.reference); setCopied("done"); } catch { setCopied("failed"); }
+  }
   // UI refresh: each result shows under the button that caused it (repo rule: alerts below the button), not at the top of the page.
   const notice = (at: Spot, row?: string) => message?.at === at && message.row === row ? <Alert tone={message.tone} title={message.tone === "error" ? "Not saved" : "Saved"}>{message.text}</Alert> : undefined;
   // `row`: the list row the result belongs to (a GHL update), so it shows under that row.
@@ -177,21 +182,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     </>;
   };
   const firstCurrency = method === "card" ? "EUR" : currency;
-  return (
-    <div className="admin-grid plan-review">
-      <DetailHeader title={review.playerName || review.playerEmail} meta={[review.playerEmail]} badges={<StatusBadge tone={TONE[review.status] ?? "neutral"}>{review.statusLabel}</StatusBadge>} />
-      <EmailAlerts alerts={review.emailAlerts} />
-      {/* Issue #355: the GHL contact link, when it failed or went without the phone. */}
-      {review.contactNotice && <Alert tone={review.contactNotice.tone} title={review.contactNotice.title}>{review.contactNotice.body}</Alert>}
-      {!reviewer && <Alert tone="info">Only the Head of Ops or Lore (funds reviewers) can check proofs, record payments and tick Funds received.</Alert>}
-      <OnboardingSteps progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, video: review.videoStatus })} />
-      {/* Issue #276: a paid player not live after the onboard-by date. Requests stay locked until onboarding is complete; the lock lifts by itself. */}
-      {review.onboardingOverdue && <Alert tone="error" title={ONBOARDING_OVERDUE}>{STAFF_ONBOARDING_BODY}</Alert>}
-      {/* Issue #250: the player's Window ready score under the onboarding steps (new flow, admins and the closer who onboarded the player). */}
-      {readiness}
-      <ReceiptSlip title="Payment plan" layout="columns" details={setup} total={{ label: amountLabel(review), value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} />
-      {/* Issue #225: the Acceptance Letter as first made and sent (stored PDF). */}
-      {review.letterStored && <div className="fxp-row"><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(review.id)}/letter`} target="_blank" rel="noopener">Open the Acceptance Letter{review.letterRef ? ` ${review.letterRef}` : ""} (PDF)</a></div>}
+  const goalsCard = <>
         {/* Issue #198: the goal, target regions and struggles confirmed on the call. Staff only: the player never sees the struggles. */}
         {review.goals && (
           <Card className="plan-goals">
@@ -212,6 +203,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             )}
           </Card>
         )}
+  </>;
+  const pathwayCard = <>
         {/* Issue #223: the Pathway section the closer saved, with the letter version and the list prices the server froze. */}
         {review.pathway && (
           <Card className="plan-goals">
@@ -225,6 +218,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             </PropertyList>
           </Card>
         )}
+  </>;
+  const activationCard = <>
         {review.activationFailedAt && (
           <Card>
             {/* Issue #359: a letter held for a missing amount names it (no "€NaN" email goes out). */}
@@ -232,12 +227,16 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {reviewer && <ActionStack notice={notice("activation")}><Button variant="secondary" disabled={busy} onClick={() => void act({ action: "retry_activation" }, "Setup emails retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.", "activation")}>Retry setup emails</Button></ActionStack>}
           </Card>
         )}
+  </>;
+  const welcomeCard = <>
         {review.welcomeFailedAt && (
           <Card>
             <Alert tone="warning" title="Welcome not sent">The You&apos;re in email or the WhatsApp request could not be sent after several tries ({when(review.welcomeFailedAt)}). Check the email address and the mail service, then retry.</Alert>
             {reviewer && <ActionStack notice={notice("welcome")}><Button variant="secondary" disabled={busy} onClick={() => void act({ action: "retry_welcome" }, "Welcome retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.", "welcome")}>Retry welcome</Button></ActionStack>}
           </Card>
         )}
+  </>;
+  const welcomePackCard = <>
         {/* Issue #307: the Welcome Pack sends, the warning when one went without it, and Resend (admins, after Funds received). */}
         {(review.welcomePack.sends.length > 0 || review.welcomePack.canResend) && (
           <Card className="plan-welcome-pack">
@@ -262,6 +261,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             )}
           </Card>
         )}
+  </>;
+  const cardCard = <>
         {review.card && (
           <Card className="card-review">
             <div className="plan-review__head"><h2>Card request</h2><StatusBadge tone={review.card.open ? "info" : "neutral"}>{review.card.open ? review.statusLabel : "Closed"}</StatusBadge></div>
@@ -307,6 +308,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {!(reviewer && review.card.open) && notice("card")}
           </Card>
         )}
+  </>;
+  const cardLinkCard = <>
         {(review.cardLinks.length > 0 || review.canIssueCardLink) && (
           <Card className="card-review">
             <div className="plan-review__head"><h2>Card link</h2>{review.cardLinks[0] && <StatusBadge tone={review.cardLinks[0].open ? "info" : "neutral"}>{review.cardLinks[0].open ? (review.cardLinks[0].cancelledAt ? "Invoice cancelled" : "Open") : "Closed"}</StatusBadge>}</div>
@@ -338,6 +341,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {!reviewer && notice("cardLink")}
           </Card>
         )}
+  </>;
+  const splitCard = <>
         {review.split?.custom && (
           <Card>
             <h2>{review.priceOverride ? "Custom price approval" : "Split approval"}</h2>
@@ -360,6 +365,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {(review.split.approvedAt || review.split.declinedAt) && notice("split")}
           </Card>
         )}
+  </>;
+  const loginsCard = <>
         <Card>
           <h2>Logins</h2>
           <PropertyList aria-label="Logins" labelWidth={160}>
@@ -385,6 +392,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             </ActionStack>
           ) : notice("login")}
         </Card>
+  </>;
+  const proofsCard = <>
         <Card>
           <h2>Proofs and payments</h2>
           <div className="fxp-stack">
@@ -440,6 +449,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
           )}
           {!recordable && notice("record")}{!recordable && notice("funds")}
         </Card>
+  </>;
+  const secondCard = <>
         {review.second && (
           <Card>
             <h2>{review.second.title}</h2>
@@ -491,6 +502,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             </div>
           </Card>
         )}
+  </>;
+  const invoicesCard = <>
         <Card>
           <h2>Invoices</h2>
           <div className="fxp-stack">
@@ -517,6 +530,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {notice("invoice")}
           </div>
         </Card>
+  </>;
+  const ghlCard = <>
         {/* Issue #506: a payment's GHL write that failed for good, or that needs a person because GHL's total changed (funds reviewers). The card stays while a Retry or
             Mark resolved result is shown (under the buttons), so the result does not disappear with the last row; a reload clears it. */}
         {reviewer && (review.ghlFailed.length > 0 || message?.at === "ghl") && (
@@ -542,6 +557,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {message?.at === "ghl" && !review.ghlFailed.some(item => item.depositId === message.row) && notice("ghl", message.row)}
           </Card>
         )}
+  </>;
+  const tasksCard = <>
         {/* Issue #344: this plan's payment tasks (funds reviewers): short and over payments and convert tasks, with their actions. */}
         {reviewer && review.tasks.length > 0 && (
           <Card>
@@ -549,11 +566,17 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             <PaymentTaskList tasks={review.tasks} approver={review.approver} showPlayer={false} airwallex={airwallex} onAnswer={answer => { if (answer.review) setReview(answer.review); }} />
           </Card>
         )}
+  </>;
+  const adjustDueCard = <>
         {/* Issue #344: the funds approver changes the amount due by up to the tolerance before payment (a new letter version and email 27). */}
         {review.canAdjustDue && <AdjustDueCard id={review.id} amountDue={review.amountDue} agreed={review.adjustDue?.agreed ?? review.amountDue} tolerance={review.adjustDue?.tolerance ?? review.tolerance} onSaved={setReview} />}
+  </>;
+  const planChangeCard = <>
         {planChange && review.status === "awaiting_payment" && (
           <PlanChangeCard id={review.id} book={planChange.book} start={planChange.start} versions={planChange.versions} letterRef={review.letterRef} onSaved={setReview} approval={planChange.approval} approver={review.approver} />
         )}
+  </>;
+  const expiryCard = <>
         {review.canSetExpiry && (
           <Card>
             <h2>Offer expiry</h2>
@@ -565,9 +588,71 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             </form>
           </Card>
         )}
-        <EvidenceLog id={review.id} events={review.events} reviewer={reviewer} airwallex={reviewer ? airwallex : null} />
+  </>;
+  const splitPending = !!review.split?.custom && !review.split.approvedAt && !review.split.declinedAt;
+  const ghlOpen = reviewer && (review.ghlFailed.length > 0 || message?.at === "ghl");
+  // Issue #543 (decision 5): the cards that wait for someone lead, in their own zone.
+  const needsAction = !!review.activationFailedAt || !!review.welcomeFailedAt || ghlOpen || splitPending || recordable;
+  const canChangePlan = !!planChange && review.status === "awaiting_payment";
+  const jump = (target: string) => document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const shortcuts: ActionMenuEntry[] = [
+    ...(canChangePlan ? [{ label: "Change plan", icon: "edit" as const, onSelect: () => jump("plan-change") }] : []),
+    ...(review.canAdjustDue ? [{ label: "Adjust amount due", icon: "currency-eur" as const, onSelect: () => jump("adjust-due") }] : []),
+  ];
+  const menu: ActionMenuEntry[] = [...shortcuts, ...(shortcuts.length ? [{ divider: true as const }] : []),
+    { label: "Open player detail", icon: "user", onSelect: () => window.location.assign(`/closers/${encodeURIComponent(review.id)}`) },
+    { label: "Copy registration ID", icon: "copy", onSelect: () => void copyReference() }];
+  return (
+    <div className="admin-grid plan-review approval-detail">
+      <RecordSummary title={review.playerName || review.playerEmail} stickyActions={false}
+        badge={<StatusBadge tone={TONE[review.status] ?? "neutral"}>{review.statusLabel}</StatusBadge>}
+        aside={<PathwayChip progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, video: review.videoStatus })} />}
+        actions={<ActionMenu label="More actions" items={menu} />}
+        actionsNotice={copied ? <Alert tone={copied === "done" ? "success" : "error"}>{copied === "done" ? `Registration ID ${review.reference} copied.` : "Could not copy the registration ID."}</Alert> : undefined}
+        note={reviewer ? undefined : FUNDS_REVIEWERS_NOTE} details={planDetails(review)}>
+        <EmailAlerts alerts={review.emailAlerts} />
+        {/* Issue #355: the GHL contact link, when it failed or went without the phone. */}
+        {review.contactNotice && <Alert tone={review.contactNotice.tone} title={review.contactNotice.title}>{review.contactNotice.body}</Alert>}
+        {/* Issue #276: a paid player not live after the onboard-by date. Requests stay locked until onboarding is complete; the lock lifts by itself. */}
+        {review.onboardingOverdue && <Alert tone="error" title={ONBOARDING_OVERDUE}>{STAFF_ONBOARDING_BODY}</Alert>}
+        {/* Issue #250 and #543: the player's Window ready score as a notice; the full card is in the Player zone. */}
+        {readinessNote && <Alert tone={readinessNote === "Live" ? "success" : "info"} title="Window readiness">{readinessNote === "Live" ? "The profile is live." : `${readinessNote} points.`} The rows are in the Player section below.</Alert>}
+      </RecordSummary>
+      {needsAction && <CardZone title="Needs action">
+        {activationCard}{welcomeCard}{splitPending && splitCard}{recordable && proofsCard}{ghlCard}
+      </CardZone>}
+      <CardZone title="Payment plan">
+        <ReceiptSlip title="Payment plan" layout="columns" details={setup} total={{ label: amountLabel(review), value: review.amountDue, note: review.amountStillDue ? `${review.amountStillDue} still due` : undefined }} />
+        {/* Issue #225: the Acceptance Letter as first made and sent (stored PDF). */}
+        {review.letterStored && <div className="fxp-row"><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(review.id)}/letter`} target="_blank" rel="noopener">Open the Acceptance Letter{review.letterRef ? ` ${review.letterRef}` : ""} (PDF)</a></div>}
+        {!recordable && proofsCard}{!splitPending && splitCard}{secondCard}{invoicesCard}{tasksCard}
+        {review.canAdjustDue && <div id="adjust-due" className="plan-review__anchor">{adjustDueCard}</div>}
+        {canChangePlan && <div id="plan-change" className="plan-review__anchor">{planChangeCard}</div>}
+        {expiryCard}
+      </CardZone>
+      <CardZone title="Player">
+        {/* Issue #250: the Window ready score (new flow, admins and the closer who onboarded the player). */}
+        {readiness}
+        {goalsCard}{pathwayCard}{welcomePackCard}{cardCard}{cardLinkCard}{loginsCard}
+      </CardZone>
+      <EvidenceLog id={review.id} events={review.events} reviewer={reviewer} airwallex={reviewer ? airwallex : null} />
     </div>
   );
+}
+
+/** Issue #543: who may act on the payments, as the summary's one-line note for everyone else. */
+export const FUNDS_REVIEWERS_NOTE = "Only the Head of Ops or Lore (funds reviewers) can check proofs, record payments and tick Funds received.";
+
+/** Issue #543: the details row of the v2 summary card: the reference, the package and windows, the offer expiry, the player's email and the payer's WhatsApp number. */
+export function planDetails(review: Pick<PlanReview, "reference" | "package" | "windows" | "offerDeadlineText" | "offerExpiresOn" | "playerEmail" | "payer">): RecordField[] {
+  const phone = review.payer.whatsapp;
+  return [
+    { label: "Registration ID", value: review.reference, icon: "tag", figure: true },
+    { label: "Package", value: [review.package, review.windows].filter(Boolean).join(" · "), icon: "map-pin" },
+    { label: "Offer expiry", value: review.offerDeadlineText ?? longDate(review.offerExpiresOn), icon: "calendar" },
+    { label: "Email", value: review.playerEmail ? <a href={`mailto:${review.playerEmail}`}>{review.playerEmail}</a> : "", icon: "mail" },
+    { label: review.payer.separate ? "Payer WhatsApp" : "WhatsApp", value: phone ? <a href={`tel:${phone.replace(/[^\d+]/g, "")}`}><span className="fxp-figure">{phone}</span></a> : "", icon: "whatsapp" },
+  ];
 }
 
 type PlanEvent = PlanReview["events"][number];
@@ -615,9 +700,10 @@ function EvidenceLog({ id, events, reviewer, airwallex }: { id: string; events: 
   const kinds = [...new Set(events.map(event => event.kind))].sort();
   return (
     <Card className="users-table-card">
-      <div className="plan-review__head"><h2>Evidence log</h2>
-        {reviewer && <div className="fxp-row"><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(id)}/evidence?format=csv`}>Export CSV</a><a className={buttonClass({ variant: "clear", size: "small" })} href={`/api/approvals/${encodeURIComponent(id)}/evidence?format=json`}>Export JSON</a></div>}
-      </div>
+      {/* Issue #543: the bottom card is the Activity history (the evidence log), with its count. */}
+      <CardHeader title="Activity history" count={events.length}>
+        {reviewer && <><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(id)}/evidence?format=csv`}>Export CSV</a><a className={buttonClass({ variant: "clear", size: "small" })} href={`/api/approvals/${encodeURIComponent(id)}/evidence?format=json`}>Export JSON</a></>}
+      </CardHeader>
       <RecordDataTable label="Evidence log" columns={[
         { key: "event", header: "Event", render: (event: PlanEvent) => <EvidenceEvent event={event} airwallex={airwallex} /> },
         { key: "by", header: "By", render: (event: PlanEvent) => event.actor ?? <span className="muted">System</span> },

@@ -122,13 +122,10 @@
 
 .settings-theme-selector{max-width:240px}[data-theme=dark] .sign-in-status[data-status="success"]{color:var(--success)}[data-theme=dark] .sign-in-status[data-status="failure"]{color:var(--muted)}
 .approval-status{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}.approval-email{overflow-wrap:anywhere}.approval-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:14px}.approval-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.payment-link-action{display:flex;flex-direction:column;align-items:stretch;gap:16px;width:100%}.admin-grid>.page-title+.fxp-alert{margin-top:-18px}.payment-link-action>.btn{align-self:flex-start}.back-link{display:inline-flex;align-items:center;gap:6px;margin-bottom:14px;color:var(--muted);font-weight:600;font-size:14px;text-decoration:none}.back-link:hover,.back-link:focus-visible{color:var(--ink)}
-/* The review page's status card (plan 0080): no heading, so its first and last parts sit on the card's padding. */
-.approval-status-card>:first-child{margin-top:0}
-.approval-status-card>:last-child{margin-bottom:0}
-/* Approval review: the progress stepper and the actions card in two columns (the stepper takes the room the actions leave), equal heights, the actions centred; stacked below 1100px. */
-.approval-progress{display:grid;gap:20px;min-width:0}.approval-progress:empty{display:none}
-.approval-progress>.approval-status-card{display:grid;align-content:center;gap:12px}.approval-progress>.approval-status-card>:is(.fxp-alert,p){margin-block:0}
-@media(min-width:1100px){.approval-progress{grid-template-columns:minmax(0,1fr) auto;align-items:stretch}.approval-progress>:only-child{grid-column:1 / -1}.approval-progress>.approval-status-card{max-width:560px}}
+/* Issue #543: Approval Details is one column: the summary card, Application, Payments and the Activity history (legacy); the summary, the three zones and the Activity history (v2). */
+.approval-detail{gap:var(--space-6)}.approval-detail .ds-card-zone>.form-card{margin:0}
+.approval-receipt{display:grid;gap:var(--space-3);margin-top:var(--space-6);padding-top:var(--space-6);border-top:var(--ds-rule)}.approval-receipt>h3{margin:0}.approval-receipt>.fxp-empty{margin:0}
+.payments-card__due,.payments-card__link{margin:var(--space-3) 0 0}.plan-review__anchor{scroll-margin-top:var(--space-6)}
 @media(max-width:760px){.approval-actions .btn{flex:1 1 100%}}
 
 /* Player Detail (plan 0068): the dark header card, then the light card with the tabs. Overview: Player Information and Next Action side by side, Recent Activity below. */

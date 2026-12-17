@@ -69,6 +69,10 @@ export function playerGate(record: { flowVersion: number; status: string; invoic
   return (record.status === "proof_uploaded" || record.status === "funds_received") && !record.invoiceDetails ? "/player/invoice-details" : null;
 }
 
+/** `playerGate` in SQL (alias `s`; issue #438: moved here from the window reads so the staff inbox can use it): old-flow passes; new-flow is not payment-only and, after the payment, has sent the invoice details. */
+export const GATE_SQL = `(s.flow_version <> 2 OR (s.status NOT IN (${PAYMENT_ONLY.map(status => `'${status}'`).join(", ")})
+  AND NOT (s.status IN ('proof_uploaded', 'funds_received') AND NOT EXISTS (SELECT 1 FROM invoice_details d WHERE d.submission_id = s.id))))`;
+
 /* ---------- Pricing ---------- */
 
 /**
@@ -567,7 +571,6 @@ export function validatePlanChange(input: unknown, today: string, book: readonly
  * Issue #186: a plan that needs the player's pick (`pickRequired`) has no 28-day default: before the pick it says the player chooses the date in the portal.
  */
 /** Issue #359: `money` writes the amount in the agreed currency (the letter email); euros without it. */
-/** Issue #502 (PR B, QA F4): `pickWhen` is the parent's wording on /parent (`PARENT_PICK_WHEN`). */
 export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }, dateText: (iso: string) => string = longDate, money: (minor: number) => string = euro, pickWhen = PICK_WHEN): string {
   const amount = money(plan.splitSecondMinor);
   if (plan.splitDueDate) return `${amount} by ${dateText(plan.splitDueDate)}`;
@@ -577,8 +580,6 @@ export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: st
 }
 /** Issue #186: the second payment line of a plan whose date the player picks (letter and screens, before the pick). */
 export const PICK_WHEN = "due on a date you choose in your portal, within 6 weeks";
-/** Issue #502 (PR B, QA F4): the same line for a parent paying on /parent, who picks the date with the first payment. */
-export const PARENT_PICK_WHEN = "due on a date you pick with the first payment, within 6 weeks";
 /** The second due date as a date, once known. Issue #186: a plan that needs the player's pick has no fallback (null until a date is stored). */
 export const secondDueOn = (plan: { splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }) =>
   plan.splitDueDate ?? (plan.firstFundsOn && !plan.pickRequired ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null);

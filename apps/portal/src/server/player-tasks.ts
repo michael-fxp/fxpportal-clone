@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import { PLAYER_RULES, RULES_VERSION, WELCOME_VIDEO_SETTING, playerTaskSchema, welcomeVideoUrl } from "@/lib/player-tasks";
 import type { PlayerTask, PlayerTasksView } from "@/lib/player-tasks";
 import { NEW_FLOW_OPEN } from "@/lib/player-wizard";
@@ -57,7 +58,7 @@ export async function playerTasks(database: D1Database, accountId: string): Prom
 }
 
 /** POST /api/player/tasks: `{ task: "confirm_details" }` or `{ task: "rules", version, ticked: [every rule id] }`. */
-export async function completePlayerTask(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; role: string; status: string } | null): Promise<Response> {
+export async function completePlayerTask(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; actorId?: string; role: string; status: string } | null): Promise<Response> {
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
     if (!user || user.status !== "active" || !can(user, "player.self")) return json({ error: "Sign in required." }, 401);
@@ -70,7 +71,7 @@ export async function completePlayerTask(request: Request, deps: { database: D1D
     // The evidence first, only while the task is not stored yet; then the task. A second click (or two at once) stores and logs nothing more.
     const results = await database.batch([
       database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'task_completed',?,? WHERE NOT EXISTS (SELECT 1 FROM player_tasks WHERE submission_id = ? AND task = ?)")
-        .bind(crypto.randomUUID(), row.id, at, user.id, JSON.stringify({ task: body.task, ...detail }), row.id, body.task),
+        .bind(crypto.randomUUID(), row.id, at, actorIdOf(user), JSON.stringify({ task: body.task, ...detail }), row.id, body.task),
       database.prepare("INSERT INTO player_tasks(submission_id, account_id, task, completed_at, detail_json) VALUES (?,?,?,?,?) ON CONFLICT(submission_id, task) DO NOTHING").bind(row.id, user.id, body.task, at, JSON.stringify(detail)),
     ]);
     return json({ ok: true, task: body.task, stored: results[1].meta.changes === 1 });

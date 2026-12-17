@@ -6,9 +6,9 @@ import type { BankAccountBlock } from "@fxp/design-system";
 import { PAYMENT_METHOD_LINE } from "@/lib/payment-plan";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
 import { CurrencyChoice, SENT_TICK_MISSING, SentTick, sendProof } from "./payment-forms";
-import { usePaymentTarget } from "./payment-target";
-import { DUE_HELP, PARENT_DUE_HELP } from "@/lib/payment-target";
+import { DUE_HELP, PLAYER_PAYMENT_TARGET as target } from "@/lib/payment-target";
 import { TroublePanel } from "./payment-help";
+import type { SupportTarget } from "@/lib/support-target";
 import { PAYMENT_WIZARD_STEPS } from "@/lib/journey-tracker";
 import type { PaymentWizardKey } from "@/lib/journey-tracker";
 import { useJourneyLive } from "./journey-live";
@@ -32,6 +32,8 @@ export type PaymentWizardProps = {
   canUpload: boolean; notice?: ReactNode;
   /** Issue #180: the Terms of Service page. Issue #428: no Revolut tag (the Revolut card is gone). */
   termsPath: string;
+  /** Issue #438: where "Having trouble paying?" sends the player for help (the team thread with `support_messaging` on, else the onboarding email). */
+  support?: SupportTarget;
   /**
    * Issue #178: on a 2-payment split, "I paid in full" against the full-price quote; null when not offered. `amounts`: the full price in each currency the player can pay in, at the
    * locked rate (issue #180), so the tick names the full amount in the chosen currency.
@@ -85,8 +87,6 @@ export function PaidActions({ busy, ready, onBack, onSend }: { busy: boolean; re
 
 export function PaymentWizard(props: PaymentWizardProps) {
   const { accounts, canUpload } = props;
-  // Issue #502 (PR B): the player's routes, or the parent's on /parent.
-  const target = usePaymentTarget();
   const [index, setIndex] = useState(0);
   const offer = (accounts.find(account => account.primary) ?? accounts[0])?.currency ?? "";
   const [currency, setCurrency] = useState(offer), [switching, setSwitching] = useState(false);
@@ -187,9 +187,9 @@ export function PaymentWizard(props: PaymentWizardProps) {
                 placeholder="Choose a date" required aria-invalid={stepError === PICK_MISSING || undefined} onChange={value => { setDueOn(value); setStepError(""); }} />
             </FormField>
             <button type="button" className="link" aria-expanded={dueHelp} onClick={() => setDueHelp(!dueHelp)}>Need a different date?</button>
-            {dueHelp && <p className="muted">{target.parent ? PARENT_DUE_HELP : DUE_HELP}</p>}
+            {dueHelp && <p className="muted">{DUE_HELP}</p>}
           </div>}
-          <TroublePanel onOtherCurrency={otherCurrency} canSwitch={accounts.length > 1} />
+          <TroublePanel onOtherCurrency={otherCurrency} canSwitch={accounts.length > 1} support={props.support} />
           <UploadDropzone id="proof" label="Proof of payment *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}
             prompt="Drag your proof here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={file ? [file] : []} onChange={files => void choose(files)} error={fileError} />
         </>)}

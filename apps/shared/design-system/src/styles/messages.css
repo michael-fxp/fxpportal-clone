@@ -183,6 +183,9 @@
 .ds-message--chat{max-width:min(85%,480px);gap:var(--space-1)}
 .ds-message--chat[data-side=mine]{text-align:left;justify-items:end}
 .ds-message__from{margin:0;padding:0 var(--space-1);font-size:12px;font-weight:600;color:var(--text-secondary)}
+/* Issue 604: the Player / Guardian badge by an incoming sender's name (chat) and by a conversation's name (list). */
+.ds-message__from .fxp-status{margin-left:var(--space-2);padding:1px 8px;font-size:11px;vertical-align:1px}
+.ds-thread-list__top .fxp-status{flex:none;padding:1px 8px;font-size:11px}
 .ds-message--chat[data-side=theirs] .ds-message__from{padding-left:calc(28px + var(--space-2) + var(--space-1))}
 .ds-message__row{display:flex;align-items:flex-start;gap:var(--space-2);min-width:0}
 .ds-message__avatar{flex:none;margin-top:2px}
@@ -192,6 +195,8 @@
 .ds-message--chat .ds-message__meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);padding:0 var(--space-1);font-family:var(--font-mono,inherit);font-size:12px;font-variant-numeric:tabular-nums}
 .ds-message--chat[data-side=theirs] .ds-message__meta{padding-left:calc(28px + var(--space-2) + var(--space-1))}
 .ds-message--chat .ds-message__delete{font-family:var(--font,inherit)}
+.ds-message--chat .ds-message__note{margin:0;padding:0 var(--space-1);font-size:12px;color:var(--muted)}
+.ds-message--chat[data-side=theirs] .ds-message__note{padding-left:calc(28px + var(--space-2) + var(--space-1))}
 .ds-read-receipt{display:inline-flex;align-items:center;gap:3px;color:var(--muted)}
 .ds-read-receipt[data-seen]{color:var(--gold-text)}
 

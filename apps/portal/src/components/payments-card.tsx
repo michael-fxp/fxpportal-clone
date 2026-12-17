@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink } from "./nav-link";
-import { Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardHeader, CardNotices, ConfirmModal, DataTable, DatePicker, Divider, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardHeader, CardNotices, ConfirmModal, DataTable, DatePicker, Divider, FactGrid, Figure, FormField, Input, Item, ItemGroup, Modal, ModalFooter, ReasonModal, ReceiptSlip, ReviewSections, StatusBadge, TextareaField } from "@fxp/design-system";
 import type { ReceiptLine, StatusTone } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { longDay } from "@/lib/dates";
@@ -62,9 +62,10 @@ async function send(path: string, payload: unknown, fallback: string): Promise<s
  * The `review` variant is the Payments section of an Approvals review page (plan 0039): the same figures and the Verify action, but nothing that changes what the
  * closer reported (no Add payment, Reverse or schedule changes). `onLoaded` hands the page every freshly loaded detail, so the approve dialog shows the same figures.
  * A closer opening their own submission in Approvals (plan 0053) sees the figures and the history only: Verify and Edit price are admin-only in the API too. An admin also gets Edit price (both variants) while the application is pending or has changes requested (plan 0049). `initial` is a detail to show before the first
- * load finishes (the markup tests render with it; the page does not pass it). Since plan 0079 the `review` and `view` variants show Payment history as a receipt (`ReceiptSlip`) with monospace figures, and `full` keeps the table. The `view` variant (Player Detail > Payments, plan 0068) is read only: the figures, the history and the schedule, no button at all.
+ * load finishes (the markup tests render with it; the page does not pass it). Issue #543 (Approval Details redesign): the `review` variant has the payment status badge in its header,
+ * Total price, Verified and Remaining as three figures, the receipt, then one line with the provisional amount and the next due payment; `footer` (the payment-link line) follows it. Since plan 0079 the `review` and `view` variants show Payment history as a receipt (`ReceiptSlip`) with monospace figures, and `full` keeps the table. The `view` variant (Player Detail > Payments, plan 0068) is read only: the figures, the history and the schedule, no button at all.
  */
-export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: string; variant?: "full" | "review" | "view"; onLoaded?: (detail: PaymentsDetail) => void; initial?: PaymentsDetail }) {
+export function PaymentsCard({ id, variant = "full", onLoaded, initial, footer }: { id: string; variant?: "full" | "review" | "view"; onLoaded?: (detail: PaymentsDetail) => void; initial?: PaymentsDetail; /** Under the figures of the `review` variant: the payment-link line (issue #543). */ footer?: ReactNode }) {
   const focusRevision = usePageFocus();
   const [detail, setDetail] = useState<PaymentsDetail | null>(initial ?? null), [loading, setLoading] = useState(!initial), [error, setError] = useState(""), [reload, setReload] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
@@ -107,7 +108,7 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
   const figure = (content: ReactNode) => (receipt ? <Figure>{content}</Figure> : content);
   return (
     <Card>
-      <CardHeader title="Payments">
+      <CardHeader title="Payments" badge={review ? <StatusBadge tone={STATUS_TONE[detail.status]} icon={detail.status === "Fully Paid" ? "check-circle" : detail.status === "Overdue" ? "warning" : undefined}>{detail.status}</StatusBadge> : undefined}>
         {!review && !view && can.add !== "no" && <Button onClick={() => { setNotice(""); setDialog({ type: "add" }); }} disabled={can.add === "covered"} icon="plus">Add payment</Button>}
         {!review && !view && can.propose && <Button variant="secondary" onClick={() => { setNotice(""); setDialog({ type: "propose" }); }} icon="calendar">Propose schedule</Button>}
         {!view && can.editPrice && <Button variant="secondary" onClick={() => { setNotice(""); setDialog({ type: "price" }); }} icon="edit">Edit price</Button>}
@@ -119,19 +120,26 @@ export function PaymentsCard({ id, variant = "full", onLoaded, initial }: { id: 
         {error && <Alert tone="error">{error}</Alert>}
         {summary.priceMinor === 0 && <Alert tone="warning" title="No price set">Payments can't be recorded without a price and currency.</Alert>}
       </CardNotices>}
+      {review && <FactGrid variant="stats" aria-label="Payment summary" fields={[
+        { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "", figure: true },
+        { label: "Verified", value: money(summary.verifiedMinor), figure: true },
+        { label: "Remaining", value: money(summary.remainingMinor), figure: true },
+      ]} />}
       {receipt && <ReceiptSlip title="Payment history" emptyText="No payments recorded yet."
         lines={receiptLines(detail, id, view ? undefined : row => { setNotice(""); setDialog({ type: "verify", row }); })}
         total={{ label: "Remaining balance", value: money(summary.remainingMinor), note: summary.provisionalMinor > 0 && summary.remainingMinor > 0 ? <><Figure>{money(summary.unreportedMinor)}</Figure> once reported payments are verified</> : undefined }} />}
-      {/* Plan 0088: the Summary has no box of its own. On the review page and the player page a dashed line, like the receipt total's, separates it from the receipt; the closer page is flat with no line (PR #98). */}
-      {(review || view) && <Divider />}
-      <ReviewSections variant="flat" sections={[{ title: "Summary", rows: [
+      {/* Plan 0088: the Summary has no box of its own. On the player page a dashed line, like the receipt total's, separates it from the receipt; the closer page is flat with no line (PR #98). Issue #543: the review page has the three figures above the receipt and one line under it instead. */}
+      {review && <p className="payments-card__due muted">Provisional {figure(money(summary.provisionalMinor))}{summary.provisionalMinor > 0 && <> <StatusBadge tone="warning">Provisional</StatusBadge></>} · Next due: {next}</p>}
+      {review && footer}
+      {view && <Divider />}
+      {!review && <ReviewSections variant="flat" sections={[{ title: "Summary", rows: [
         { label: "Total price", value: summary.priceMinor ? money(summary.priceMinor) : "", figure: receipt },
         { label: "Verified", value: money(summary.verifiedMinor), figure: receipt },
         { label: "Provisional", value: <>{figure(money(summary.provisionalMinor))}{summary.provisionalMinor > 0 && <> <StatusBadge tone="warning">Provisional</StatusBadge></>}</> },
         { label: "Remaining balance", value: <>{figure(money(summary.remainingMinor))}{summary.provisionalMinor > 0 && summary.remainingMinor > 0 && <span className="muted"><br />{figure(money(summary.unreportedMinor))} once reported payments are verified</span>}</> },
         { label: "Payment status", value: <StatusBadge tone={STATUS_TONE[detail.status]} icon={detail.status === "Fully Paid" ? "check-circle" : detail.status === "Overdue" ? "warning" : undefined}>{detail.status}</StatusBadge> },
         { label: "Next payment due", value: next },
-      ] }]} />
+      ] }]} />}
       {!receipt && <>
       <h3>Payment history</h3>
       <DataTable>

@@ -37,7 +37,7 @@ export async function getAuth() {
 }
 
 /**
- * The signed-in account of a page. A parent session counts only where `allowParent` is passed (plan 0109: /parent and the (app) layout, which sends a parent there).
+ * The signed-in account of a page. A parent session counts only where `allowParent` is passed (issue #605: `portalForPage`, the Player Portal's page boundary).
  * A partner session counts only where `allowPartner` is passed (issue #268: /partner and the (app) layout, which sends a partner there).
  */
 export async function session(options: { allowParent?: boolean; allowPartner?: boolean } = {}) {

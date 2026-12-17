@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import {
   AUTO_PAUSE_REASON, KIND_LABEL, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
@@ -213,7 +214,8 @@ export type RequestResult = { ok: true; id: string } | { ok: false; status: 400 
  * The player's request (decision 5): refused while locked (issue #264, 409, the lock's message), while paused (409), without the tick (400), for a row that is not open (404), that does not fit (409) or already requested (409).
  * The row and its plan event are one batch; the unique key also refuses a second request sent at the same moment.
  */
-export async function requestOpportunity(deps: { database: D1Database; zone?: string; now?: () => number }, accountId: string, context: FitContext, body: unknown): Promise<RequestResult> {
+/** `actorId` (issue #605): who sent the request, the guardian's own account when a guardian sends it for the player (`accountId`); the player by default. */
+export async function requestOpportunity(deps: { database: D1Database; zone?: string; now?: () => number }, accountId: string, context: FitContext, body: unknown, actorId: string = accountId): Promise<RequestResult> {
   const database = deps.database, input = (body && typeof body === "object" ? body : {}) as { opportunityId?: unknown; confirmed?: unknown };
   const lock = await requestLock(deps, accountId);
   if (lock.locked) return { ok: false, status: 409, error: lockMessage(lock), reasons: lock.reasons };
@@ -227,8 +229,8 @@ export async function requestOpportunity(deps: { database: D1Database; zone?: st
   const requestId = crypto.randomUUID(), at = new Date((deps.now ?? Date.now)()).toISOString(), submission = await newestSubmission(database, accountId);
   try {
     await database.batch([
-      database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) VALUES (?,?,?,'requested',?,?,?)").bind(requestId, row.id, accountId, at, at, accountId),
-      ...(submission ? [planEvent(database, submission.id, at, "opportunity_requested", accountId, { requestId, opportunityId: row.id, country: row.country })] : []),
+      database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by, requested_by) VALUES (?,?,?,'requested',?,?,?,?)").bind(requestId, row.id, accountId, at, at, actorId, actorId),
+      ...(submission ? [planEvent(database, submission.id, at, "opportunity_requested", actorId, { requestId, opportunityId: row.id, country: row.country })] : []),
       adminRequestNotice(database, requestId, titleOf(row), at),
     ]);
   } catch (error) {
@@ -372,7 +374,7 @@ type Viewer = Parameters<typeof workflowDenied>[0] & { id: string };
 const answer = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: NO_STORE });
 
 /** POST /api/player/opportunities/requests `{ opportunityId, confirmed: true }`: an active live player, same origin. The account is the session's, never the body's. */
-export async function playerRequestRoute(request: Request, deps: { database: D1Database; zone?: string; now?: () => number }, user: { id: string; role: string; status: string } | null | undefined,
+export async function playerRequestRoute(request: Request, deps: { database: D1Database; zone?: string; now?: () => number }, user: { id: string; actorId?: string; role: string; status: string } | null | undefined,
   live: () => Promise<boolean>, context: () => Promise<FitContext>): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
   if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
@@ -384,7 +386,7 @@ export async function playerRequestRoute(request: Request, deps: { database: D1D
   }
   const body = await request.json().catch(() => undefined);
   try {
-    const result = await requestOpportunity(deps, user.id, await context(), body);
+    const result = await requestOpportunity(deps, user.id, await context(), body, actorIdOf(user));
     return result.ok ? answer({ ok: true, id: result.id }) : answer({ error: result.error, ...(result.reasons ? { reasons: result.reasons } : {}) }, result.status);
   } catch { log("opportunity_request_failed"); return answer({ error: "The request could not be sent. Try again." }, 500); }
 }
