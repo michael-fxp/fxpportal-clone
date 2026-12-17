@@ -1,5 +1,6 @@
 import { mailRefusalMessage } from "@/lib/mail-guard";
-import { welcomePackMail } from "@/lib/payment-flow-mail";
+import { packageLabel } from "@/lib/payment-plan";
+import { youreInMail } from "@/lib/payment-flow-mail";
 import { can } from "@/lib/permissions";
 import { claimPackSend, readCurrentPack, releasePackSend } from "./welcome-pack";
 import { isFundsReviewer, loadPlan, nameOf, planReview, record, sendLoggedResult } from "./payment-flow";
@@ -11,8 +12,8 @@ const json = (body: Record<string, unknown>, status = 200) => Response.json(body
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
 /**
- * POST /api/approvals/[id]/welcome-pack/resend `{ recipient: "player" | "parent" }` (issue #307): an admin (`welcomePack.manage`) sends the short Welcome Pack email with the
- * current pack attached, after Funds received. Through `sendLoggedResult` (mail guard and evidence log); a `welcome_pack_sends` row (`kind = 'resend'`, the admin) and a
+ * POST /api/approvals/[id]/welcome-pack/resend `{ recipient: "player" | "parent" }` (issue #307): an admin (`welcomePack.manage`) sends the recipient's "You're in" email (16 or 17, issue #602: the
+ * stand-alone Welcome Pack email no longer goes) with the current pack attached, after Funds received. Through `sendLoggedResult` (mail guard and evidence log); a `welcome_pack_sends` row (`kind = 'resend'`, the admin) and a
  * `welcome_pack_resent` event. 409 when no pack can be read. Answers the updated review.
  */
 export async function packResendRoute(request: Request, deps: FlowDeps, user: { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null, id: string): Promise<Response> {
@@ -36,7 +37,7 @@ export async function packResendRoute(request: Request, deps: FlowDeps, user: { 
     const pack = await readCurrentPack(deps);
     if (pack.state !== "ready") return json({ error: pack.state === "none" ? "No Welcome Pack is uploaded. Upload a version in Settings first." : "The Welcome Pack file could not be read. Try again." }, 409);
     const claim = await claimPackSend(deps, { submissionId: id, recipient, kind: "resend", status: "attached", versionId: pack.versionId, actorId: user.id });
-    const mail = { ...welcomePackMail({ to, playerName: nameOf(plan), parent: recipient === "parent", baseUrl: deps.baseUrl }), attachments: [pack.attachment] };
+    const mail = { ...youreInMail({ to, playerName: nameOf(plan), copy: false, parent: recipient === "parent", packAttached: true, baseUrl: deps.baseUrl, program: packageLabel(plan.package), ...(recipient === "player" ? { reference: plan.reference } : {}) }), attachments: [pack.attachment] };
     const result = await sendLoggedResult(deps, id, recipient, mail, recipient === "parent" ? "welcome_pack_resend_parent" : "welcome_pack_resend");
     if (result !== "sent") {
       if (claim) await releasePackSend(deps.database, claim);

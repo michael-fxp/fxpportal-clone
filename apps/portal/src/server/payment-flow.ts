@@ -18,7 +18,7 @@ import {
   publicCode, quoteMinor, quoteTotalMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PICK_WHEN,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, BankKey, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
-import { SETUP_INVITE_INTRO, welcomePackMail, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
+import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
 import type { LetterInput, Recipient, VersionTotal } from "@/lib/payment-flow-mail";
 import { cardDeclineSentence } from "@/lib/card-decline";
 import type { Mailer } from "./approval-notice";
@@ -912,7 +912,7 @@ export const inviteDepsOf = (deps: FlowDeps): InviteDeps => ({
 });
 
 /**
- * Issue #307, decision D4: the short Welcome Pack email to a parent already active when linked after Funds received, once per registration (`kind = 'parent_invite'`). No readable
+ * Issue #307, decision D4: the parent's "You're in" (design 17) with the Welcome Pack attached, for a parent already active when linked after Funds received, once per registration (`kind = 'parent_invite'`). Issue #602 (spec 6.3): the stand-alone Welcome Pack email no longer goes. No readable
  * pack: no email, a `missing` row and the admins' notice. Never throws. Answers what happened, for the staff message: "not_due" (already had their automatic pack, or its
  * missing row), "sent", "no_version" (none uploaded), or "not_sent" (the file could not be read, or the email was refused or failed).
  */
@@ -928,7 +928,7 @@ async function activeParentPack(deps: FlowDeps, plan: PlanRow, email: string): P
     }
     const sent: { outcome: Awaited<ReturnType<typeof sendLoggedResult>> } = { outcome: "failed" };
     await sendWithPack(deps, { submissionId: plan.submission_id, recipient: "parent", kind: "parent_invite", pack, waitOver: true },
-      async attachments => (sent.outcome = await sendLoggedResult(deps, plan.submission_id, "parent", { ...welcomePackMail({ to: email, playerName: name, parent: true, baseUrl: deps.baseUrl }), attachments }, "welcome_pack_parent")));
+      async attachments => (sent.outcome = await sendLoggedResult(deps, plan.submission_id, "parent", { ...youreInMail({ to: email, playerName: name, copy: false, parent: true, packAttached: attachments.length > 0, baseUrl: deps.baseUrl, program: packageLabel(plan.package) }), attachments }, "welcome_pack_parent")));
     return sent.outcome === "sent" ? "sent" : "not_sent";
   } catch { log("payment_parent_pack_failed"); return "not_sent"; }
 }

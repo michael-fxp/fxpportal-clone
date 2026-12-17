@@ -386,14 +386,13 @@ export async function listAnnouncements(database: D1Database): Promise<Announcem
 /* ---------- The unread email ---------- */
 
 export type MessageMailDeps = MessageDeps & { mailer?: (mail: Mail) => Promise<void>; baseUrl: string };
-export const UNREAD_MAIL_SUBJECT = "You have a new message from the FXP team";
-/** The email names no message text: the player signs in to read it. */
+export const UNREAD_MAIL_SUBJECT = "You have a new message";
+/** The email names no message text: the player signs in to read it. Issue #602 (R3.1 spec 6.10): the main layout, word for word. */
 export function unreadMessageMail(input: { to: string; firstName: string; baseUrl: string }): Mail {
   const link = new URL(PLAYER_MESSAGES_HREF, input.baseUrl).href;
-  const lead = "The FXP team sent you a message in the portal. Sign in to read it and reply.";
   const first = input.firstName.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
-  return { to: input.to, subject: UNREAD_MAIL_SUBJECT, ...renderEmail({ preheader: UNREAD_MAIL_SUBJECT, logoUrl: emailLogoUrl(link), headline: first ? `Hi ${first}` : UNREAD_MAIL_SUBJECT,
-    blocks: [emailParagraph(lead), emailButton(link, "Open messages")] }) };
+  return { to: input.to, subject: UNREAD_MAIL_SUBJECT, ...renderEmail({ preheader: UNREAD_MAIL_SUBJECT, logoUrl: emailLogoUrl(link), label: "New message", headline: first ? `${first}, you have a new message.` : "You have a new message.",
+    blocks: [emailParagraph("Our team sent you a message in your portal. Sign in to read it and reply."), emailButton(link, "Open messages")] }) };
 }
 
 /**
