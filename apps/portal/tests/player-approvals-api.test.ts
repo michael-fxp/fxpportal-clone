@@ -644,6 +644,12 @@ test("queue: views, search across name, email, guardian and program, newest firs
     assert.equal((await list("view=pending_review&q=_")).total, 0, "an underscore is literal too");
     assert.equal((await list("view=pending_review&q=zzz")).total, 0);
     assert.equal(await pendingApprovalCount(database), 30, "the sidebar count");
+    const longEmail = `${"a".repeat(70)}@example.com`;
+    await seed(database, bucket, { id: "long-email", email: longEmail, submitted: "2026-10-29T09:00:00.000Z" });
+    const longFound = await listApprovals(get(`/api/approvals?view=pending_review&q=${longEmail.toUpperCase()}`), viewer);
+    assert.deepEqual([longFound.status, ((await longFound.json()) as { rows: { id: string }[] }).rows.map(row => row.id)], [200, ["long-email"]], "issue #637: an 82-character term finds its row (D1 refuses a LIKE pattern over 50 bytes)");
+    const longNone = await listApprovals(get(`/api/approvals?view=pending_review&q=${"b".repeat(100)}`), viewer);
+    assert.deepEqual([longNone.status, ((await longNone.json()) as { total: number }).total], [200, 0]);
   } finally { await proxy.dispose(); }
 });
 

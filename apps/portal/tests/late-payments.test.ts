@@ -10,6 +10,7 @@ import { adminPlayerRequests, requestLock } from "../src/server/opportunity-requ
 import { accountNotFullyPaid } from "../src/server/plan-paid";
 import { planAction } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
+import { paymentTaskAction } from "../src/server/payment-tasks";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { openPortalDb } from "./portal-db";
@@ -25,13 +26,14 @@ const REVIEWER = { id: "lore", role: "admin", status: "active", mustChangePasswo
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error; console.log = () => undefined; console.error = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; } };
 
-async function world() {
+/** `sub` is the submission id: real ones are UUIDs (36 characters); the seed's short id hides anything that depends on its length (issue #633). */
+async function world(sub: string = SUB) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)").run();
   await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
-  await run(database, seedPlayerSql(STATE, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-25" }));
-  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), SUB).run();
-  await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?)").bind(SUB, "2026-11-10T00:00:00Z").run();
+  await run(database, seedPlayerSql(STATE, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-25" }).replaceAll(SUB, sub));
+  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), sub).run();
+  await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?)").bind(sub, "2026-11-10T00:00:00Z").run();
   await database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
     VALUES ('se','SE','Semi pro','ST','trial','2026-12-20','any','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','Division 2',?,'open')`).bind(JSON.stringify(["ST"])).run();
   let clock = at("2026-11-13");
@@ -39,11 +41,11 @@ async function world() {
   const jobs = () => quietly(() => runPaymentJobs(flow));
   const lock = () => requestLock({ database, zone: "UTC", now: () => clock }, ACCOUNT);
   const overdueMails = () => sent.filter(mail => /second payment is overdue/.test(mail.subject));
-  const flags = async (kind: string) => (await database.prepare("SELECT resolved_at, resolved_by FROM admin_flags WHERE kind = ? AND submission_id = ?").bind(kind, SUB).all<{ resolved_at: string | null; resolved_by: string | null }>()).results;
-  const events = async (kind: string) => (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = ?").bind(SUB, kind).all<{ detail_json: string }>()).results;
-  const pay = (amount: string) => planAction(new Request(`${ORIGIN}/api/approvals/${SUB}/plan`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" },
-    body: JSON.stringify({ action: "record_payment", seq: 2, method: "bank_transfer", amount, receivedOn: "2026-11-13" }) }), flow, REVIEWER, SUB);
-  const act = (body: object) => planAction(new Request(`${ORIGIN}/api/approvals/${SUB}/plan`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) }), flow, REVIEWER, SUB);
+  const flags = async (kind: string) => (await database.prepare("SELECT resolved_at, resolved_by FROM admin_flags WHERE kind = ? AND submission_id = ?").bind(kind, sub).all<{ resolved_at: string | null; resolved_by: string | null }>()).results;
+  const events = async (kind: string) => (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = ?").bind(sub, kind).all<{ detail_json: string }>()).results;
+  const pay = (amount: string) => planAction(new Request(`${ORIGIN}/api/approvals/${sub}/plan`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" },
+    body: JSON.stringify({ action: "record_payment", seq: 2, method: "bank_transfer", amount, receivedOn: "2026-11-13" }) }), flow, REVIEWER, sub);
+  const act = (body: object) => planAction(new Request(`${ORIGIN}/api/approvals/${sub}/plan`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) }), flow, REVIEWER, sub);
   return { ...opened, database, sent, flow, jobs, lock, overdueMails, flags, events, pay, act, setDay: (day: string) => { clock = at(day); } };
 }
 
@@ -270,4 +272,62 @@ test("a due date change resolves the late-payment flags of the old date", async 
     assert.equal((await listAdminFlags(s.database)).open.length, 0);
     assert.equal((await s.lock() as { reason?: string }).reason, "plan_not_paid");
   } finally { await s.proxy.dispose(); }
+});
+
+test("issue #633: a short second payment (email 28) is finished by the rest or by the approver's override, with a real (UUID) submission id: paid in full, email 30, flags resolved, pause lifted", async () => {
+  const uuid = "3f2c9d1e-7a54-4b8e-9c21-5d6e8f0a1b34";
+  for (const route of ["top-up", "override"] as const) {
+    const s = await world(uuid);
+    try {
+      s.setDay("2026-12-11");
+      await s.jobs();
+      assert.equal((await s.lock() as { reason?: string }).reason, "program_paused");
+      const short = await s.pay("1000");
+      assert.equal(short.status, 200, `${route}: ${await short.clone().text()}`);
+      assert.ok(s.sent.some(mail => /small balance/.test(mail.subject)), "email 28 went");
+      assert.equal((await s.flags("short_payment_over_tolerance")).length, 1);
+      if (route === "top-up") {
+        const rest = await s.pay("250");
+        assert.equal(rest.status, 200, `${route}: ${await rest.clone().text()}`);
+      } else {
+        await s.database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer,is_funds_approver) VALUES ('jaden','Jaden','jaden@example.test','admin','active',1,1,1)").run();
+        const task = await s.database.prepare("SELECT id FROM payment_tasks WHERE submission_id = ? AND kind = 'short_payment' AND status = 'open'").bind(uuid).first<{ id: string }>();
+        assert.ok(task, "an open short payment task");
+        const override = await paymentTaskAction(new Request(`${ORIGIN}/api/payment-tasks/${task!.id}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" },
+          body: JSON.stringify({ action: "override", reason: "Agreed with the family" }) }), s.flow, { ...REVIEWER, id: "jaden" }, task!.id);
+        assert.equal(override.status, 200, `${route}: ${await override.clone().text()}`);
+      }
+      assert.deepEqual(await s.lock(), { locked: false }, `${route}: the pause is lifted`);
+      for (const kind of ["second_payment_overdue", "payment_28_days_overdue", "short_payment_over_tolerance"]) {
+        const flags = await s.flags(kind);
+        assert.ok(flags.length === 1 && flags[0]!.resolved_at, `${route}: ${kind} resolved`);
+      }
+      assert.equal((await s.events("program_pause_lifted")).length, 1);
+      const open = await s.database.prepare("SELECT COUNT(*) AS n FROM payment_tasks WHERE submission_id = ? AND status = 'open'").bind(uuid).first<{ n: number }>();
+      assert.equal(open!.n, 0, "the short payment task is closed");
+      assert.ok(s.sent.some(mail => /paid in full|fully paid/i.test(mail.subject + mail.text)), "email 30 went");
+    } finally { await s.proxy.dispose(); }
+  }
+});
+
+test("issue #633: with a real (UUID) submission id a void brings the flags back and a due date change resolves them", async () => {
+  const uuid = "9b1d4c7a-2e68-4f35-a0b9-6c3d7e8f1a02", s = await world(uuid);
+  try {
+    s.setDay("2026-12-11");
+    await s.jobs();
+    assert.equal((await s.pay("1250")).status, 200);
+    assert.ok((await s.flags("second_payment_overdue")).every(flag => flag.resolved_at));
+    const part = await s.database.prepare("SELECT id FROM plan_payments WHERE submission_id = ? AND seq = 2 AND recorded_at IS NOT NULL").bind(uuid).first<{ id: string }>();
+    assert.equal((await s.act({ action: "void_payment", paymentId: part!.id, reason: "Wrong player" })).status, 200);
+    for (const kind of ["second_payment_overdue", "payment_28_days_overdue"]) assert.deepEqual((await s.flags(kind)).map(flag => flag.resolved_at), [null], `${kind} is open again`);
+    await s.database.prepare("INSERT INTO due_date_requests(id, submission_id, seq, requested_on, current_on, reason, requested_at, requested_by) VALUES ('dd', ?, 2, '2027-01-10', ?, 'Salary', '2026-12-11T08:00:00Z', ?)").bind(uuid, DUE, ACCOUNT).run();
+    assert.equal((await s.act({ action: "approve_due_date", requestId: "dd" })).status, 200);
+    for (const kind of ["second_payment_overdue", "payment_28_days_overdue"]) assert.ok((await s.flags(kind)).every(flag => flag.resolved_at), `${kind} resolved by the new date`);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("issue #633: no server query matches a flag's once key with LIKE (D1 refuses a pattern over 50 bytes, and the key starts with a UUID)", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs"), dir = new URL("../src/server/", import.meta.url);
+  const offenders = readdirSync(dir).filter(name => name.endsWith(".ts") && /once_key\s+LIKE/i.test(readFileSync(new URL(name, dir), "utf8")));
+  assert.deepEqual(offenders, []);
 });

@@ -8,7 +8,7 @@ import { cx } from "./utils";
  * the page keeps the state and passes the handlers.
  * - `PillTabs`: boxed tabs, the selected one gold ("Fits me", "All", "Requested"). A real tablist: `aria-selected`, and each tab controls `${idPrefix}-panel`.
  * - `OpportunityCard`: "COUNTRY · DIVISION" over "Position · Kind · Timing", a badge on the right (STRONG FIT, or a request status), requirement chips and the action
- *   when open; closed, it shows the lines and a "View" button that opens it. Issue #489: an optional `note` line under the detail (the live card's "Salary: …").
+ *   when open; closed, it shows the lines, the badge and a "View" button that opens it. Issue #489: an optional `note` line under the detail (the live card's "Salary: …").
  *   Issue #482: optional labelled `facts` under the chips when open (the live card's "Perks" and "Requirements").
  * - `RequirementChips`: the outlined chips ("Age 19 to 24", "Non EU ok", "Semi pro").
  * - `OpportunityBadge`: gold (Strong fit) or muted (a status). Issue #300: `positive` is an outlined green badge with a dot (Strong fit in the player frame); there the gold
@@ -45,7 +45,7 @@ export function OpportunityCard({ title, detail, note, badge, chips = [], facts 
   /** Issue #300: a gold hairline and a soft gold light from the top (the Strong fit card), styled inside the player frame. */
   highlight?: boolean; children?: ReactNode; className?: string;
 }) {
-  // Screen 10: open, the title takes the whole first line and the detail shares the second with the badge; closed, one compact row (title and detail | View >).
+  // Screen 10: open, the title takes the whole first line and the detail shares the second with the badge; closed, one compact row (title, detail and the badge | View >). Issue #628: the badge stays on a closed card, under the detail, so "Matched for you" shows before the card is opened.
   return (
     <article className={cx("ds-opportunity-card", className)} data-open={open ? "" : undefined} data-highlight={highlight ? "" : undefined} aria-label={title}>
       {open ? (
@@ -60,8 +60,9 @@ export function OpportunityCard({ title, detail, note, badge, chips = [], facts 
             <h2 className="ds-opportunity-card__title ds-display">{title}</h2>
             {detail ? <p className="ds-opportunity-card__detail">{detail}</p> : null}
             {note ? <p className="ds-opportunity-card__note">{note}</p> : null}
+            {badge ? <div className="ds-opportunity-card__tags">{badge}</div> : null}
           </div>
-          {onView ? <button type="button" className="ds-opportunity-card__view" onClick={onView} aria-label={`${viewLabel} ${title}`}>{viewLabel}<Icon name="right" size={16} /></button> : badge ?? null}
+          {onView ? <button type="button" className="ds-opportunity-card__view" onClick={onView} aria-label={`${viewLabel} ${title}`}>{viewLabel}<Icon name="right" size={16} /></button> : null}
         </header>
       )}
       {open && chips.length ? <RequirementChips chips={chips} /> : null}

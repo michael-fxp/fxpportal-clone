@@ -33,10 +33,14 @@ export const CV_MAIL_NOTICE: Record<CvMailResult, string> = {
 };
 
 /** The history as `Timeline` rows, newest first: admins only, so names and notes are shown. */
-export const cvHistoryItems = (history: CvReview["history"], now: number): TimelineItem[] => history.map(event => ({
+export const cvHistoryItems = (history: CvReview["history"], now: number, prefillUploads: CvReview["prefillUploads"] = []): TimelineItem[] => [...history.map(event => ({
   id: event.id, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now), tone: event.firstUpload ? "neutral" : CV_STATUS_TONE[event.to],
   title: event.firstUpload ? "First upload" : `${CV_STATUS_LABEL[event.from]} to ${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}${event.heightCheck ? ` · Height flag checked (${event.heightCheck})` : ""}`,
-}));
+})), ...prefillUploads.map(upload => ({
+  // Issue #619: the player's or their guardian's PDF that prefills the form; it moves no status.
+  id: `prefill-${upload.id}`, date: eventDate(upload.at), dateTime: upload.at, time: relativeTime(upload.at, now), tone: "neutral" as const,
+  title: `CV uploaded to prefill the form${upload.actorName ? ` by ${upload.actorName}` : ""}`,
+}))].sort((a, b) => (b.dateTime ?? "").localeCompare(a.dateTime ?? ""));
 
 /** The Source row: issue #488 names an approved CV imported from GHL or attached by staff, which are stored as own CVs. */
 export const cvSourceLabel = (review: Pick<CvReview, "source" | "history">) => {
@@ -311,7 +315,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
       )}
       <Card>
         <h2 className="section-title">History</h2>
-        <Timeline items={cvHistoryItems(review.history, now)} label="CV history" />
+        <Timeline items={cvHistoryItems(review.history, now, review.prefillUploads)} label="CV history" />
       </Card>
       {pdfOpen && <CvPdfModal title={review.fileName || "CV PDF"} src={fileHref} copyLink={cvCopyLink(review)} downloadHref={`${fileHref}?download=1`} onClose={() => setPdfOpen(false)} onLoad={setOpened} />}
       {/* A new PDF (new key) while the dialog is open relocks Approve: the dialog closes and its confirm is guarded too (plan 0087, final QA). */}

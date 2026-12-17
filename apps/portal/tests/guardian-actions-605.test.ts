@@ -6,7 +6,9 @@ import { proofSenderLabel, rejectedNotice } from "../src/components/payment-plan
 import { actorIdOf } from "../src/lib/portal-context";
 import { activityPage } from "../src/server/activity-log";
 import { playerCheckinRoute, runCheckinJobs } from "../src/server/checkins";
-import { chooseCvForm } from "../src/server/cv";
+import { cvHistoryItems } from "../src/components/cv-review-detail";
+import { chooseCvForm, readCvReview } from "../src/server/cv";
+import { cvUploadPrefix, importOwnCv } from "../src/server/cv-import";
 import type { GhlConfig } from "../src/server/ghl";
 import { listNotifications } from "../src/server/notifications";
 import { playerMessagesRoute, playerReadRoute } from "../src/server/messages";
@@ -19,6 +21,7 @@ import { resolvePortalContext } from "../src/server/portal-context";
 import type { PortalUser } from "../src/server/portal-context";
 import type { SessionUser } from "../src/server/account-auth";
 import { decidePlayerVideo, readPlayerVideo, submitPlayerVideo } from "../src/server/videos";
+import { SAMPLE_CV_ROWS } from "./cv-import-pdfs";
 import { receiptFile, seedTestPriceList } from "./onboarding-fixtures";
 import { openPortalDb } from "./portal-db";
 
@@ -261,5 +264,32 @@ test("payment, staff and mail: staff read the guardian as the sender; a rejected
     assert.equal(rejectedNotice("parent"), "Proof rejected. The parent who sent it and the player were told why.");
     // No other email goes to the guardian: only the rejection above.
     assert.equal(s.sent.filter(mail => mail.to === "parent-pat@example.test").length, 1);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("issue #619: the CV prefill upload stores who uploaded it (the player, or the guardian) on the file and shows it in the CV history and the activity log", async () => {
+  const s = await seeded();
+  try {
+    const guardian = await s.guardianFor(CHILD), config = { token: "", locationId: "", contactType: "customer" } as GhlConfig;
+    const asGuardian = { id: CHILD, email: guardian.email, name: guardian.name, actorId: guardian.actorId }, asPlayer = { id: CHILD, email: guardian.email, name: guardian.name };
+    assert.equal((await quietly(() => chooseCvForm(config, s.database, asGuardian))).status, "form_sent");
+    const upload = (account: typeof asGuardian | typeof asPlayer, name: string) => quietly(() => importOwnCv(config, s.database, s.files, account, new File([new TextEncoder().encode("%PDF-1.7 sample")], name, { type: "application/pdf" }),
+      async () => ({ ok: true as const, rows: SAMPLE_CV_ROWS })));
+    const stored = async () => (await s.files.list({ prefix: cvUploadPrefix(CONTACT), include: ["customMetadata"] } as R2ListOptions)).objects.map(object => ({ name: object.customMetadata?.fileName, actor: object.customMetadata?.actorId, account: object.customMetadata?.accountId })).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
+    assert.ok((await upload(asGuardian, "guardian.pdf")).found.includes("dob"));
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await upload(asPlayer, "player.pdf");
+    assert.deepEqual(await stored(), [{ name: "guardian.pdf", actor: "parent-pat", account: CHILD }, { name: "player.pdf", actor: CHILD, account: CHILD }], "each file names who uploaded it; the data stays the child's");
+    const audit = (await s.database.prepare("SELECT actor_user_id, affected_user_id FROM audit_events WHERE action = 'cv.prefill_uploaded' ORDER BY created_at, rowid").all<{ actor_user_id: string; affected_user_id: string }>()).results;
+    assert.deepEqual(audit, [{ actor_user_id: "parent-pat", affected_user_id: CHILD }, { actor_user_id: CHILD, affected_user_id: CHILD }]);
+    assert.equal((await s.database.prepare("SELECT status FROM player_cvs WHERE contact_id = ?").bind(CONTACT).first<{ status: string }>())?.status, "form_sent", "no CV status moved");
+
+    const log = (await s.log()).filter(line => line.startsWith("CV uploaded to prefill the form"));
+    assert.deepEqual(log.sort(), [`CV uploaded to prefill the form | ${GUARDIAN}`, "CV uploaded to prefill the form | Player"]);
+    const review = (await readCvReview(s.database, CONTACT))!, titles = cvHistoryItems(review.history, NOW, review.prefillUploads).map(item => item.title);
+    assert.ok(titles.includes(`CV uploaded to prefill the form by ${GUARDIAN}`), titles.join("; "));
+    const child = (await s.database.prepare("SELECT name FROM account WHERE id = ?").bind(CHILD).first<{ name: string }>())!.name;
+    assert.ok(titles.includes(`CV uploaded to prefill the form by ${child}`), titles.join("; "));
   } finally { await s.proxy.dispose(); }
 });

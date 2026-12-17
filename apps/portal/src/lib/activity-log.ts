@@ -64,7 +64,7 @@ export type ActivityRow = {
  * The sources (issue #275). A new source adds its own key here, a describer in `DESCRIBE` and a source in `server/activity-log.ts` (`ACTIVITY_SOURCES`); nothing else changes.
  * Messaging (#266: message, announcement), fixed prices (#257: price), privacy requests (#279: privacy) and player withdrawals (#163: withdrawal) came this way.
  */
-export type ActivitySourceKey = "plan" | "cv" | "video" | "stage" | "opportunity" | "contact" | "submission" | "decision" | "link" | "pause" | "resume" | "edit"
+export type ActivitySourceKey = "plan" | "cv" | "cv_upload" | "video" | "stage" | "opportunity" | "contact" | "submission" | "decision" | "link" | "pause" | "resume" | "edit"
   | "message" | "announcement" | "price" | "privacy" | "withdrawal" | "welcome_pack" | "checkin" | "partner_opportunity" | "ghl_sync" | "launch" | "ghl_status" | "decline";
 
 /** One entry as the pages show it. `actor` is a name, "Player" or "System"; `href` the related page. */
@@ -114,6 +114,7 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
     const to = row.kind as CvStatus, label = CV_STATUS_LABEL[to] ?? kindLabel(row.kind);
     return { title: to === "own_check" ? "CV uploaded" : `CV moved to ${label}`, tone: to === "approved" ? "success" : to === "own_failed" ? "danger" : "info", href: row.contactId ? `/cv-review/${enc(row.contactId)}` : undefined };
   },
+  cv_upload: row => ({ title: "CV uploaded to prefill the form", tone: "info", href: row.contactId ? `/cv-review/${enc(row.contactId)}` : undefined }),
   video: row => {
     const assigned = { assigned: "Video editor assigned", reassigned: "Video editor changed", capcut: "Video CapCut link added", label_approved: "Video label suggestion approved", label_declined: "Video label suggestion declined" } as Record<string, string>;
     const label = VIDEO_STATUS_LABEL[row.kind as VideoStatus];

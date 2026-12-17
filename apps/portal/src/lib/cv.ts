@@ -155,12 +155,18 @@ export type CvQueueRow = { contactId: string; playerName: string; source: CvSour
 export type CvVersionTrigger = "form_submit" | "video_approved" | "admin_regenerate" | "admin_upload";
 export type CvVersion = { id: string; versionNumber: number; fileName: string; highlightVideoUrl: string | null; trigger: CvVersionTrigger; createdAt: string };
 
+/** Issue #619: the audit action written when a player or guardian uploads a PDF to prefill the CV form (metadata `{ contactId, key }`); the actor is the account that acted. */
+export const CV_PREFILL_UPLOADED = "cv.prefill_uploaded";
+/** Who uploaded a prefill PDF and when, for the review page's CV history (the upload moves no status, so it is no `history` entry). */
+export type CvPrefillUpload = { id: string; actorName: string | null; at: string };
+
 /** The admin's review page. `history` is newest first. */
 /** `firstUpload` marks an entry derived from the record itself (plan 0087): an older record whose first upload has no event, so with no events at all the history shows one "First upload" entry at `created_at`. */
 /** Issue #164: `answers` is the submitted copy (never the live draft), `submissionId` the submission it belongs to, `latestNote` the newest change-request note. */
 export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; firstUpload?: boolean; /** Issue #360: the height flag ticked on this approval. */ heightCheck?: string | null }[]; answers?: CvAnswers | null;
   /** Issue #360: the height flag of the submitted answers (staff only), null when there is nothing to check. */ heightFlag?: HeightFlag | null; submissionId?: string | null; latestNote?: string | null; generatorUrl?: string; versions?: CvVersion[];
   /** Issue #366: the player's first funds are not confirmed yet: Approve shows "Waiting for funds" and the server refuses it. */ waitingForFunds?: boolean;
+  /** Issue #619: the prefill PDFs the player or their guardian uploaded, newest first. */ prefillUploads?: CvPrefillUpload[];
   /** Issue #490: the live player's open CV update request (what should change), staff only. */ updateRequest?: { id: string; note: string; createdAt: string } | null };
 
 /** What became of the email that follows a move. A failed email never undoes the move. */
