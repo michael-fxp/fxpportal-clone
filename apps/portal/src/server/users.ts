@@ -2,6 +2,7 @@ import { db } from "./db";
 import { effectiveHubs, ROLES } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
 import { can } from "@/lib/permissions";
+import { containsSql } from "./sql-text";
 
 export { ROLES };
 export type { Role };
@@ -47,7 +48,7 @@ async function withHubs(users: StoredUser[], database?: D1Database): Promise<Use
 
 export async function listUsers(q: string, role: string, status: string, page: number, sort = "createdAt", direction = "desc", pageSize = 25) {
   const where: string[] = [], values: unknown[] = [];
-  if (q) { where.push("(u.name LIKE ? OR u.email LIKE ?)"); values.push(`%${q}%`, `%${q}%`); }
+  if (q) { where.push(`(${containsSql("u.name")} OR ${containsSql("u.email")})`); values.push(q, q); }
   if ((ROLES as readonly string[]).includes(role)) { where.push("u.role=?"); values.push(role); }
   if (["invited", "active", "disabled"].includes(status)) { where.push("u.status=?"); values.push(status); }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";

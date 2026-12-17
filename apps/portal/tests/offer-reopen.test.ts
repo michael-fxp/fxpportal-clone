@@ -11,7 +11,7 @@ import { runPaymentJobs } from "../src/server/payment-flow-jobs";
 import { FAKE_RATES, fakeSource } from "../src/server/fx-rates";
 import type { LockedRates } from "../src/lib/fx";
 import { reopenDeadline } from "../src/lib/letter-fields";
-import { FLAG_BODY, FLAG_TITLE, staffFlagMail } from "../src/lib/payment-flow-mail";
+import { FLAG_BODY, FLAG_TITLE, OFFER_ENDED_SUBJECT, OFFER_REOPENED_SUBJECT, staffFlagMail } from "../src/lib/payment-flow-mail";
 import { countryZone } from "../src/lib/registration";
 import { PaymentScreenView, RELEASED_EYEBROW, RELEASED_TITLE, REOPEN_HOLD, REOPEN_PENDING_TEXT, REOPEN_TERMS, SPEAK_TO_TEAM } from "../src/components/payment-screen";
 import { openPortalDb } from "./portal-db";
@@ -50,8 +50,8 @@ async function world() {
     settingStatement(database, "bank:EUR", bank("EU Bank"), "2026-11-01", "lore"), settingStatement(database, "bank:USD", bank("US Bank"), "2026-11-01", "lore"),
   ]);
   const fx = { ratesNow: () => source.ratesNow() };
-  const sent: { to: string; subject: string }[] = [];
-  const flow: FlowDeps = { database, files, mailer: async mail => { sent.push({ to: mail.to, subject: mail.subject }); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => clock, fx };
+  const sent: { to: string; subject: string; text: string }[] = [];
+  const flow: FlowDeps = { database, files, mailer: async mail => { sent.push({ to: mail.to, subject: mail.subject, text: mail.text }); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => clock, fx };
   const deps = { database, session: async () => KAZ, newFlow: true, flowDeps: async () => flow, zone: "UTC", now: () => clock, fx };
   const quiet = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error; console.log = () => undefined; console.error = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; } };
   const form = new FormData();
@@ -137,6 +137,35 @@ test("a request reopens the offer on the first job run 25 minutes later, not bef
     const refused = await w.ask();
     assert.equal(refused.status, 409); assert.match(((await refused.json()) as { error: string }).error, /Speak with your closer/);
     assert.equal((await w.events("offer_reopen_requested")).length, 1);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("issue #621: the reopen deadline and emails 25 and 26 use the stored offer zone staff corrected, not the country's zone", async () => {
+  const w = await world();
+  try {
+    // A US player (New York by country) whom staff corrected to Los Angeles on the letter setup.
+    await w.database.prepare("UPDATE payment_plans SET offer_zone = 'America/Los_Angeles' WHERE submission_id = ?").bind(w.id).run();
+    const expired = Date.parse("2026-11-27T12:00:00Z");
+    await w.jobs(); // the first run sets the launch time of email 25 (no backfill of older deadlines)
+    w.setClock(Date.parse("2026-11-26T06:00:00Z"));
+    await w.jobs();
+    w.setClock(expired);
+    const ended = w.sent.filter(mail => mail.subject === OFFER_ENDED_SUBJECT && mail.to === "parent@example.test");
+    assert.equal(ended.length, 1);
+    assert.match(ended[0].text, /\(Los Angeles\)/, "email 25 names the corrected zone's city");
+    assert.doesNotMatch(ended[0].text, /New York/);
+    assert.equal((await w.ask()).status, 200);
+    w.setClock(expired + 25 * MINUTE);
+    assert.equal((await w.jobs()).reopens, 1);
+    const reopened = await w.plan();
+    assert.equal(reopened?.offer_zone, "America/Los_Angeles", "the corrected zone is kept");
+    assert.equal(reopened?.offer_deadline_at, "2026-11-29T07:59:00.000Z", "23:59 on 28 November in Los Angeles, not New York");
+    const mails = w.sent.filter(mail => mail.subject === OFFER_REOPENED_SUBJECT);
+    assert.ok(mails.length >= 2, "email 26 to the player and the payer");
+    for (const mail of mails) {
+      assert.match(mail.text, /28\/11\/2026, 23:59/, mail.text);
+      if (mail.to === "parent@example.test") { assert.match(mail.text, /\(Los Angeles\)/); assert.doesNotMatch(mail.text, /New York/); }
+    }
   } finally { await w.proxy.dispose(); }
 });
 
