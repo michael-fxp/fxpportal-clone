@@ -48,7 +48,7 @@ test("each streamed part has its own Suspense or Promise with a fitted placehold
 
 test("every streamed section runs the per-request guard itself, and the guard is cached with React cache()", () => {
   const gate = read("src/server/app-gate.ts"), sections = read("src/server/shell-sections.ts"), components = read("src/components/layout-sections.tsx");
-  assert.match(gate, /export const appGate = cache\(async \(\): Promise<AppGate> => gateFor\(await session\(/);
+  assert.match(gate, /export const appGate = cache\(async \(\): Promise<AppGate> => gateFor\(await portalForPage\(\)\)/);
   assert.match(gate, /export const sectionUser: SectionGuard = async \(options = \{\}\) => userOfGate\(await appGate\(\), options\);/);
   for (const source of [sections, components]) {
     const bodies = source.split(/export async function /).slice(1);

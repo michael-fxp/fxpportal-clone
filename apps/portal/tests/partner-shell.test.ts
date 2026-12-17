@@ -100,7 +100,7 @@ test("partner session isolation: only the partner pages, the partner APIs and th
   for (const page of files("src/app/(partner)").filter(path => path.endsWith("page.tsx"))) assert.match(readFileSync(page, "utf8"), /await partnerPage\(\)/, page);
   // A partner session is no session for any caller that does not pass allowPartner (tested in partner-logins.test.ts). These are the only ones that pass it.
   const passing = files("src").filter(path => /allowPartner: true/.test(readFileSync(path, "utf8"))).sort();
-  assert.deepEqual(passing, ["src/server/app-gate.ts", "src/server/partner-page.ts", "src/server/partner-session.ts"]);
+  assert.deepEqual(passing, ["src/server/partner-page.ts", "src/server/partner-session.ts", "src/server/portal-page.ts"]);
   const apiUsers = files("src/app").filter(path => /partnerSessionUser/.test(readFileSync(path, "utf8")));
   assert.ok(apiUsers.length > 0 && apiUsers.every(path => path.startsWith("src/app/api/partner/")), apiUsers.join(", "));
   const pageUsers = files("src/app").filter(path => /partnerPage\(/.test(readFileSync(path, "utf8")));

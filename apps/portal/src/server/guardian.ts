@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import { GUARDIAN_MESSAGES, guardianAccess, guardianPhonePrefill } from "@/lib/guardian";
 import type { GhlContact, GhlField } from "@/lib/players";
 import { missingSources, prefillLogLines, slotText } from "@/lib/prefill-sources";
@@ -77,9 +78,9 @@ export async function saveGuardian(config: GhlConfig, database: D1Database, acco
     database.prepare(`INSERT INTO guardian_contacts(id,player_profile_id,name,email,phone,relationship,created_at,updated_at) VALUES (?,(SELECT id FROM player_profiles WHERE user_id = ?),?,?,?,?,?,?)
       ON CONFLICT(player_profile_id) DO UPDATE SET name = excluded.name, email = excluded.email, phone = excluded.phone, relationship = excluded.relationship, updated_at = excluded.updated_at`)
       .bind(crypto.randomUUID(), account.id, input.name, input.email, input.phone, input.relationship, now, now),
-    database.prepare("INSERT INTO audit_events(id,actor_user_id,action,affected_user_id,metadata_json) VALUES (?,?,'player.guardian_saved',?,'{}')").bind(crypto.randomUUID(), account.id, account.id),
+    database.prepare("INSERT INTO audit_events(id,actor_user_id,action,affected_user_id,metadata_json) VALUES (?,?,'player.guardian_saved',?,'{}')").bind(crypto.randomUUID(), actorIdOf(account), account.id),
     // Issue #279: the player (16 or under) ticked that their guardian agreed to the Privacy Policy: a consent row with the version and the time.
-    ...(options.guardianConsent ? [consentStatement(database, { kind: "guardian", at: now, actorId: account.id, accountId: account.id, respondent: "guardian" })] : []),
+    ...(options.guardianConsent ? [consentStatement(database, { kind: "guardian", at: now, actorId: actorIdOf(account), accountId: account.id, respondent: "guardian" })] : []),
   ]);
   return input;
 }

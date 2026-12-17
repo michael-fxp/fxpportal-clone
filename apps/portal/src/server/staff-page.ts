@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { can, type Action } from "@/lib/permissions";
 import { appGate } from "./app-gate";
 
@@ -10,6 +10,8 @@ import { appGate } from "./app-gate";
 export async function staffPage(action: Action) {
   const gate = await appGate();
   if (gate.kind === "redirect") redirect(gate.to);
+  // Issue #605: a guardian with no usable child gets the not-found page, as in the layout.
+  if (gate.kind === "not_found") notFound();
   if (!can(gate.user, action)) redirect("/forbidden");
   return gate.user;
 }

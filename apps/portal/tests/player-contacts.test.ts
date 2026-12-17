@@ -116,7 +116,7 @@ test("issue #364: after funds are confirmed, the card has only the onboarding li
   assert.match(readFileSync(new URL("../src/server/shell-sections.ts", import.meta.url), "utf8"), /export async function contactsSection\(guard: SectionGuard = sectionUser\)[\s\S]*?const user = await guard\(\);[\s\S]*?ownContacts\(await db\(\), user\)/);
   // Issue #363: `page` is `body` with the streamed upgrade banner above it (none while a gate holds the pages).
   assert.match(layout, /const page = !locked && player \? <><Suspense fallback=\{null\}><UpgradeSection \/><\/Suspense>\{body\}<\/> : body;/);
-  assert.match(layout, /<PlayerPortalShell [^>]*contacts=\{contactsSection\(\)\}>\{page\}<\/PlayerPortalShell>/);
+  assert.match(layout, /<PlayerPortalShell [^>]*contacts=\{contactsSection\(\)\}[^>]*>\{page\}<\/PlayerPortalShell>/);
 });
 
 test("issue #438: with support_messaging on, the card's support entry is Message the team, a link to the player's thread, before and after funds; no onboarding mailto is left", async () => {

@@ -275,8 +275,9 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
     }
   }
   /**
-   * Plan 0109: a parent session is read only and reaches only the authentication routes (above, through the inner `getSession`) and /parent. Every other caller of `api.getSession`
-   * (every player, staff and admin page and API) sees no session for a parent, so they refuse it; /parent and the (app) layout pass `allowParent`.
+   * Plan 0109: a parent session reaches only the authentication routes (above, through the inner `getSession`) and what passes `allowParent`. Every other caller of `api.getSession`
+   * (every staff and admin page and API) sees no session for a parent, so they refuse it. Issue #605: the Player Portal's one boundary (`server/portal-context.ts`) passes `allowParent`
+   * and acts for the linked child, so /parent, the (app) layout, `/player/*` and `/api/player/*` see a guardian.
    * Issue #268: a partner session works the same way with `allowPartner`, passed only by /partner, the partner APIs and the (app) layout (which sends a partner to /partner).
    * The two flags are separate, so a route that lets a parent in still sees no session for a partner.
    */

@@ -186,7 +186,7 @@ export class MarketError extends Error { constructor(message: string, readonly s
  * Stores the player's extra clips as pending review items. An uploaded file must be in the player's own folder (`resolveFootage`). A feedback card named by the player must be theirs;
  * its "Upload extra clips" action is then done, so it leaves Home's "One thing today". Logged as `extra_clips_sent` on the newest submission.
  */
-export async function submitExtraClips(deps: { database: D1Database; files: Pick<R2Bucket, "head"> | undefined; now?: () => number }, own: { accountId: string; contactId: string }, body: unknown): Promise<{ count: number }> {
+export async function submitExtraClips(deps: { database: D1Database; files: Pick<R2Bucket, "head"> | undefined; now?: () => number }, own: { accountId: string; contactId: string; actorId?: string }, body: unknown): Promise<{ count: number }> {
   const parsed = extraClipsSchema.safeParse(body);
   if (!parsed.success) throw new MarketError(parsed.error.issues[0]?.message ?? "Check the clips.", 400);
   const database = deps.database, input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString();
@@ -198,7 +198,7 @@ export async function submitExtraClips(deps: { database: D1Database; files: Pick
     ...clips.map(clip => database.prepare(`INSERT INTO player_extra_clips(id, account_id, contact_id, feedback_id, url, file_key, title, timestamps, duration_seconds, status, created_at)
       VALUES (?,?,?,?,?,?,?,?,?,'pending_review',?)`).bind(crypto.randomUUID(), own.accountId, own.contactId, input.feedbackId, clip.url, clip.fileKey, clip.title, clip.timestamps, clip.durationSeconds, at)),
     ...(input.feedbackId ? [database.prepare("UPDATE club_feedback SET action_done_at = ? WHERE id = ? AND action = 'upload_extra_clips' AND action_done_at IS NULL").bind(at, input.feedbackId)] : []),
-    ...(submission ? [event(database, submission.id, at, "extra_clips_sent", own.accountId, { count: clips.length, feedbackId: input.feedbackId })] : []),
+    ...(submission ? [event(database, submission.id, at, "extra_clips_sent", own.actorId ?? own.accountId, { count: clips.length, feedbackId: input.feedbackId })] : []),
   ]);
   return { count: clips.length };
 }

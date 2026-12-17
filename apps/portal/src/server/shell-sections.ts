@@ -3,6 +3,7 @@ import { canView } from "@/lib/player-approvals";
 import { buildNav } from "@/lib/nav";
 import { canUseInbox } from "@/lib/messages";
 import { can } from "@/lib/permissions";
+import { actsAsGuardian, guardianOf } from "@/lib/portal-context";
 import { frameJourney } from "@/lib/journey-tracker";
 import type { JourneyInput } from "@/lib/journey-tracker";
 import { usesPlayerShell } from "@/lib/player-wizard";
@@ -36,8 +37,8 @@ export async function inboxSection(side: "player" | "staff", guard: SectionGuard
   const staff = side === "staff";
   if (!user || !(staff ? canUseInbox(user) : can(user, "player.self"))) return none;
   const live = await messagesV2Enabled(await db()).catch(() => false);
-  // A failed count shows no badge.
-  const unread = await (staff ? staffUnread(await db(), { groups: live }) : playerUnread(await db(), user.id, { groups: live })).catch(() => { log("messages_unread_failed")(); return 0; });
+  // A failed count shows no badge. Issue #605: a guardian's count leaves out the player's group chats (they stay with the player). Issue #604: and it is the guardian's own (what they have read of the child's thread).
+  const unread = await (staff ? staffUnread(await db(), { groups: live }) : playerUnread(await db(), user.id, { groups: live && !actsAsGuardian(user), guardianId: guardianOf(user) })).catch(() => { log("messages_unread_failed")(); return 0; });
   return { live, unread };
 }
 

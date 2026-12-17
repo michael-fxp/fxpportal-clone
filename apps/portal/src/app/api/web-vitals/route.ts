@@ -18,7 +18,8 @@ export async function POST(request: Request) {
     if (!sameOrigin(request)) return status(403);
     const declared = Number(request.headers.get("content-length") ?? 0);
     if (declared > VITALS_BODY_LIMIT) return status(413);
-    const current = await (await getAuth()).api.getSession({ headers: request.headers });
+    // Issue #605: a guardian sees the player's frame, so their page loads report too (route, metric and value only).
+    const current = await (await getAuth()).api.getSession({ headers: request.headers, allowParent: true });
     if (!current?.user || current.user.status === "disabled") return status(401);
     const bytes = await readCapped(request, VITALS_BODY_LIMIT);
     if (!bytes) return status(413);
