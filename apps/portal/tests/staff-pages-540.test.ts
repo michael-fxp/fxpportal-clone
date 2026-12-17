@@ -68,7 +68,7 @@ test("the staff page sections refuse a session the gates send away, or a role th
     assert.equal(await VatCount({ guard }), null);
     assert.equal(await RoleLine({ guard }), null);
   }
-  const open = (who: ApprovalsUser): SectionGuard => guardOf({ kind: "open", user: who as never, deps: null, screen: null, home: null, invoice: false, locked: false });
+  const open = (who: ApprovalsUser): SectionGuard => guardOf({ kind: "open", user: who as never, deps: null, screen: null, home: null, invoice: false, locked: false, messaging: false });
   assert.equal(await CardCount({ guard: open(PLAYER) }), null, "a player: no card count");
   assert.equal(await VatCount({ guard: open(CLOSER) }), null, "a closer: no VAT count");
   assert.equal(await RoleLine({ guard: open(CLOSER) }), null, "the role line is for the Players page (admins)");

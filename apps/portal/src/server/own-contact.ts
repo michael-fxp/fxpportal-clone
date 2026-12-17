@@ -12,7 +12,8 @@ import type { Defer, PlayerProfile } from "./ghl-copy";
 export const CONTACT_ID = /^[A-Za-z0-9_-]{1,120}$/;
 
 /** The signed-in account. It always comes from the session, never from a URL or a request body. */
-export type OwnAccount = { id: string; email: string; name: string };
+/** `actorId` (issue #605): the guardian's own account when a guardian acts for this player; absent otherwise (the player acts as themselves). */
+export type OwnAccount = { id: string; email: string; name: string; actorId?: string };
 export type OwnContact = { status: "ready"; contactId: string; player: GhlPlayerDetail; copiedAt: string | null; contact: GhlContact; fields: GhlField[]; portalOnly?: boolean } | { status: "not_linked" | "not_ready" | "mismatch" };
 
 /**

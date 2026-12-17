@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import { MEMBERSHIP_COPY, UPGRADE_CURRENCY, UPGRADE_REQUEST_MESSAGES, isOneWindow, membershipView } from "@/lib/membership";
 import type { MembershipView } from "@/lib/membership";
 import { euro } from "@/lib/payment-plan";
@@ -61,7 +62,7 @@ export type UpgradeRequestResult = { ok: true; requestedAt: string; created: boo
  * so the page shows "Request sent". Refused: no new-flow plan (404), funds not received, a Two Window plan, no open upgrade offer (issue #363: 3 days from the video delivery) or no price (409). No payment, price or package changes.
  * The first request logs `membership_upgrade_requested` on the plan and tells the closer and the funds reviewers (else the Player Approvers) in one batch with the row.
  */
-export async function requestMembershipUpgrade(deps: { database: D1Database; now?: () => number }, account: { id: string }): Promise<UpgradeRequestResult> {
+export async function requestMembershipUpgrade(deps: { database: D1Database; now?: () => number }, account: { id: string; actorId?: string }): Promise<UpgradeRequestResult> {
   const database = deps.database, plan = await playerPlan(database, account.id);
   if (!plan) return { ok: false, status: 404, error: UPGRADE_REQUEST_MESSAGES.notMember };
   if (!plan.funds_received_at) return { ok: false, status: 409, error: UPGRADE_REQUEST_MESSAGES.notMember };
@@ -84,11 +85,11 @@ export async function requestMembershipUpgrade(deps: { database: D1Database; now
   try {
     await database.batch([
       database.prepare("INSERT INTO membership_upgrade_requests(submission_id, requested_at, requested_by, price_minor, currency) VALUES (?,?,?,?,?) ON CONFLICT(submission_id) DO NOTHING")
-        .bind(plan.submission_id, at, account.id, price, UPGRADE_CURRENCY),
+        .bind(plan.submission_id, at, actorIdOf(account), price, UPGRADE_CURRENCY),
       database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?4, ?3, ?1, 'membership_upgrade_requested', ?2, ?5 WHERE ${inserted}`)
-        .bind(at, account.id, plan.submission_id, crypto.randomUUID(), JSON.stringify({ priceMinor: price, currency: UPGRADE_CURRENCY, offerClosesAt: offer.closesAt })),
+        .bind(at, actorIdOf(account), plan.submission_id, crypto.randomUUID(), JSON.stringify({ priceMinor: price, currency: UPGRADE_CURRENCY, offerClosesAt: offer.closesAt })),
       ...recipients.map(id => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT ?4, ?5, 'membership_upgrade', ?6, ?7, ?8, ?1 WHERE ${inserted}`)
-        .bind(at, account.id, plan.submission_id, crypto.randomUUID(), id, `${name} asked to upgrade to Two Window`, body, `/approvals/${plan.submission_id}`)),
+        .bind(at, actorIdOf(account), plan.submission_id, crypto.randomUUID(), id, `${name} asked to upgrade to Two Window`, body, `/approvals/${plan.submission_id}`)),
     ]);
   } catch (error) { log("membership_upgrade_request_failed"); throw error; }
   const saved = await upgradeRequest(database, plan.submission_id);
@@ -96,7 +97,7 @@ export async function requestMembershipUpgrade(deps: { database: D1Database; now
 }
 
 /** POST /api/player/membership/upgrade: an active player, same origin. The plan is the session's, never the body's. */
-export async function membershipUpgradeRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; role: string; status: string } | null | undefined): Promise<Response> {
+export async function membershipUpgradeRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: { id: string; actorId?: string; role: string; status: string } | null | undefined): Promise<Response> {
   const answer = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: NO_STORE });
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
   if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);

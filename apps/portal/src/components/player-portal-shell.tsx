@@ -18,10 +18,13 @@ import { journeyTracker, withLive } from "@/lib/journey-tracker";
 import type { JourneyInput, TrackerLive } from "@/lib/journey-tracker";
 import { JourneyLiveContext } from "./journey-live";
 import type { JourneyPublish } from "./journey-live";
-import { CONTACTS_AFTER_FUNDS } from "@/lib/player-contacts";
+import { CONTACTS_AFTER_FUNDS, CONTACTS_AFTER_FUNDS_MESSAGING, CONTACTS_TEAM_ROW } from "@/lib/player-contacts";
+import { supportTarget } from "@/lib/support-target";
 import type { OwnContacts } from "@/server/own-contacts";
 import { StreamedSection, useStreamed } from "./streamed";
 import type { Streamed } from "./streamed";
+import { GuardianFrameBanner } from "./guardian-frame";
+import type { GuardianBannerFrame } from "./guardian-frame";
 
 /** Issue #537: what the layout streams for the player frame: the wizard steps and the journey tracker's input (one read), and the identity's flags and position. */
 export type PlayerJourneyFrame = { steps?: readonly WizardStep[]; tracker: JourneyInput | null };
@@ -42,13 +45,18 @@ export function playerContactRows(contacts: OwnContacts | null | undefined): Pla
     rows.push({ key: "closer", role: "Your closer", name: closer.name, href: closer.href, actionLabel: "Email", actionIcon: "mail",
       avatar: <Avatar name={closer.name} src={closer.image ?? undefined} seed={closer.image ? undefined : closer.id} decorative /> });
   }
-  if (contacts.support) rows.push({ key: "support", role: "Questions", name: contacts.support.email, icon: "mail", href: contacts.support.href, actionLabel: "Email", actionIcon: "mail" });
+  // Issue #438: with `support_messaging` on, the team row opens the player's team thread; the closer's own email above stays (a person, not the support address).
+  const team = supportTarget("player", "before-funds", contacts.messaging, "contacts-card");
+  if (team.kind === "thread") rows.push({ key: "support", ...CONTACTS_TEAM_ROW, icon: "messages", href: team.href, actionIcon: "messages" });
+  else if (contacts.support) rows.push({ key: "support", role: "Questions", name: contacts.support.email, icon: "mail", href: contacts.support.href, actionLabel: "Email", actionIcon: "mail" });
   return rows;
 }
 
-/** Issue #364: after funds are confirmed, the card's only text, with the onboarding address as a mailto: link. */
+/** Issue #364: after funds are confirmed, the card's only text, with the onboarding address as a mailto: link. Issue #438: with `support_messaging` on, "Message the team" links to the team thread. */
 export function playerContactsMessage(contacts: OwnContacts | null | undefined): ReactNode {
   if (!contacts?.fundsConfirmed) return null;
+  const team = supportTarget("player", "funds-confirmed", contacts.messaging, "contacts-card");
+  if (team.kind === "thread") return <>{CONTACTS_AFTER_FUNDS_MESSAGING.before}<a href={team.href}>{CONTACTS_AFTER_FUNDS_MESSAGING.link}</a>{CONTACTS_AFTER_FUNDS_MESSAGING.after}</>;
   return <>{CONTACTS_AFTER_FUNDS.before}<a href={`mailto:${CONTACTS_AFTER_FUNDS.email}`}>{CONTACTS_AFTER_FUNDS.email}</a>{CONTACTS_AFTER_FUNDS.after}</>;
 }
 
@@ -92,7 +100,7 @@ export function showsContacts(has: boolean, liveFrame: boolean, pathname: string
 
 /**
  * Issue #563: the Messages pages (the list and each conversation) keep the top bar in the live frame: the round logo to Home and the bell. A conversation (any page under
- * the list) puts "< All messages" on its left.
+ * the list) puts "< All messages" on its left. Issue #438: not while a gate holds the pages and `support_messaging` is on (the held player has the one thread, and "Back to payment" in it).
  */
 export const isMessagesPage = (pathname: string) => pathname === PLAYER_MESSAGES || pathname.startsWith(`${PLAYER_MESSAGES}/`);
 export const isConversationPage = (pathname: string) => pathname.startsWith(`${PLAYER_MESSAGES}/`);
@@ -122,17 +130,21 @@ export function playerTabs(groups: readonly SidebarGroupData[], pathname: string
  * so the address alone cannot tell Home from a step screen; the choice is kept in state and follows client navigation without a reload.
  * Issue #537: the tabs, the top bar and the page paint first; the journey (the tracker and the steps), the identity, the contacts and the Messages count stream in.
  */
-export function PlayerPortalShell({ name, accountId, email, identity, groups, notifications, journey, payment = false, live = false, contacts, children }: { name: string; accountId: string; email: string;
+export function PlayerPortalShell({ name, accountId, email, identity, groups, notifications, journey, payment = false, messaging = false, live = false, contacts, guardian, children }: { name: string; accountId: string; email: string;
   /** The identity's flags and position (issue #171), streamed. */
   identity?: Streamed<PlayerIdentityFrame>; groups: readonly SidebarGroupData[]; notifications: boolean;
   /** Issue #143 and #368: the wizard steps and the journey tracker's input (tracker null: no tracker), streamed. */
   journey?: Streamed<PlayerJourneyFrame>;
   /** The payment step (the gate before the payment is sent: terms, the payment wizard, proof sent): no hero; the tracker shows the payment's parts. */
   payment?: boolean;
+  /** Issue #438: `support_messaging` is on while a gate holds the pages, so the held player has the one team thread (with "Back to payment" in it) and no "< All messages". */
+  messaging?: boolean;
   /** Issue #229: the profile is live, so plain Home is the live Home (its own greeting and status): no hero there. */
   live?: boolean;
   /** Issue #181, #364: the contacts card (the closer before funds are confirmed, the onboarding email after), loaded by the layout; part of the frame, not of the page's blocks. */
-  contacts?: Streamed<OwnContacts | null>; children: ReactNode }) {
+  contacts?: Streamed<OwnContacts | null>;
+  /** Issue #605: a guardian acts for this player (the player's name and id above are the child's): the banner, with the child switcher for two or more linked children. */
+  guardian?: GuardianBannerFrame; children: ReactNode }) {
   const pathname = usePathname(), params = useSearchParams(), router = useRouter();
   const frame = useStreamed<PlayerJourneyFrame | undefined>(journey), steps = frame.value?.steps;
   const who = useStreamed<PlayerIdentityFrame | undefined>(identity), countries = who.value?.countries, position = who.value?.position;
@@ -186,10 +198,10 @@ export function PlayerPortalShell({ name, accountId, email, identity, groups, no
   </StreamedSection>;
   return (
     <ToastProvider>
-      <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} brand={logo => <NavLink href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</NavLink>}
+      <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} banner={guardian ? <GuardianFrameBanner frame={guardian} /> : undefined} brand={logo => <NavLink href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</NavLink>}
         actions={notifications ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined}
         topBar={isMessagesPage(pathname)}
-        back={isConversationPage(pathname) ? <NavLink href={PLAYER_MESSAGES}><Icon name="left" size={18} weight="bold" />All messages</NavLink> : undefined}
+        back={isConversationPage(pathname) && !guardian && !(payment && messaging) ? <NavLink href={PLAYER_MESSAGES}><Icon name="left" size={18} weight="bold" />All messages</NavLink> : undefined}
         tracker={trackerSlot}
         contacts={contactsCard} live={liveFrame} lean={leanFrame}
         tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <NavLink href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</NavLink>} />}>

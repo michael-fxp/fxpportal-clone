@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import { CV_UPDATE_NO_CV, CV_UPDATE_OPEN, NO_SELF_SERVICE, SELF_SERVICE_NOT_LIVE, cvUpdateRequestSchema, selfServiceActions } from "@/lib/live-self-service";
 import type { SelfService } from "@/lib/live-self-service";
 import type { VideoStatus } from "@/lib/video";
@@ -65,7 +66,7 @@ export async function requestCvUpdate(config: GhlConfig, database: D1Database, a
     const [insert] = await database.batch([
       database.prepare(`INSERT INTO player_cv_update_requests (id, contact_id, account_id, note, status, created_at) SELECT ?, ?, ?, ?, 'open', ?
         WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = 'approved') AND NOT EXISTS (SELECT 1 FROM player_cv_update_requests WHERE contact_id = ? AND status = 'open')`)
-        .bind(id, own.contactId, account.id, input.data.note, now, own.contactId, own.contactId),
+        .bind(id, own.contactId, actorIdOf(account), input.data.note, now, own.contactId, own.contactId),
       ...notices,
     ]);
     written = insert.meta.changes === 1;

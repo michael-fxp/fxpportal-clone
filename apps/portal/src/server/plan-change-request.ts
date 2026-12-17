@@ -1,3 +1,4 @@
+import { actorIdOf } from "@/lib/portal-context";
 import { z } from "zod";
 import { can } from "@/lib/permissions";
 import { PAYMENT_ONLY } from "@/lib/payment-plan";
@@ -66,7 +67,7 @@ export async function requestPlanChange(request: Request, deps: FlowDeps, user: 
           AND NOT EXISTS (SELECT 1 FROM payment_tasks WHERE submission_id = ? AND kind = 'plan_change_request' AND status = 'open')`)
           .bind(taskId, id, text, at, id, id),
         database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'plan_change_requested',?,? WHERE EXISTS (SELECT 1 FROM payment_tasks WHERE id = ?)")
-          .bind(crypto.randomUUID(), id, at, user.id, JSON.stringify({ taskId, text }), taskId),
+          .bind(crypto.randomUUID(), id, at, actorIdOf(user), JSON.stringify({ taskId, text }), taskId),
       ]);
       created = results[0].meta.changes === 1;
     } catch { log("plan_change_request_conflict"); }

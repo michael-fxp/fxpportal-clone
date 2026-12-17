@@ -1,3 +1,5 @@
+import { guardianActorLabel, isGuardianRole } from "@/lib/portal-context";
+import { actorIdOf } from "@/lib/portal-context";
 import { CV_OWN_UPLOAD_REMOVED, CV_REVIEW_URL_MESSAGE, canMoveCv, checkCvFile, cvAdminMoveSchema, cvDecisionSchema, cvFormAddress, cvReviewUrl } from "@/lib/cv";
 import type { CvMailResult, CvQueueRow, CvReview, CvSource, CvStatus, CvStoredStatus, PlayerCv } from "@/lib/cv";
 import { cvApprovedMail, cvFailedMail, cvReadyMail, cvUpdatedMail } from "@/lib/cv-mail";
@@ -143,7 +145,7 @@ export async function chooseCvForm(config: GhlConfig, database: D1Database, acco
   // Issue #334: the same prefill as the form's first load (`cvPrefillFor`), so the two paths cannot differ.
   const answers = JSON.stringify((await cvPrefillFor(database, own, account)).answers);
   const moved = await applyMove(database, {
-    contactId: own.contactId, actorId: account.id, from, to: "form_sent", fields: { source: "generated", file_key: null, file_name: null }, create: { ...create, source: "generated" },
+    contactId: own.contactId, actorId: actorIdOf(account), from, to: "form_sent", fields: { source: "generated", file_key: null, file_name: null }, create: { ...create, source: "generated" },
     after: at => [database.prepare("INSERT OR REPLACE INTO player_cv_answers(contact_id,answers,revision,portal_flow,updated_at) SELECT ?,?,0,1,? WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = 'form_sent' AND updated_at = ?)")
       .bind(own.contactId, answers, at, own.contactId, at)],
   });
@@ -188,7 +190,7 @@ export async function decideCv(config: GhlConfig, database: D1Database, account:
   if (!row?.file_key || await cvPdfRef(row.file_key) !== input.data.pdfRef) throw new CvError(STALE, 409);
   // Issue #269: a change request tells the admins in-app, in the move's batch and only if the move happened.
   const notices = to === "revision_requested" ? await cvAdminNotices(database, { kind: "cv_change_request", eventKey: cvEventKey(own.contactId, from, to, at), contactId: own.contactId, player: row.player_name, at, when: cvMoved(own.contactId, to, at) }) : [];
-  const moved = await applyMove(database, { contactId: own.contactId, actorId: account.id, from, to, at, note: input.data.action === "revise" ? input.data.note : null, fields: to === "approved" ? { approved_at: at } : {}, guard: { sql: "file_key = ?", values: [row.file_key] }, after: () => notices });
+  const moved = await applyMove(database, { contactId: own.contactId, actorId: actorIdOf(account), from, to, at, note: input.data.action === "revise" ? input.data.note : null, fields: to === "approved" ? { approved_at: at } : {}, guard: { sql: "file_key = ?", values: [row.file_key] }, after: () => notices });
   if (!moved) throw new CvError(STALE, 409);
   if (to === "approved") await approved(database, own.contactId, afterApprove);
   return { status: to };
@@ -236,10 +238,11 @@ export async function readStaffCv(database: D1Database, contactId: string) {
 export async function readCvReview(database: D1Database, contactId: string): Promise<CvReview | undefined> {
   const row = await readStaffCv(database, contactId);
   if (!row) return undefined;
-  const { results } = await database.prepare(`SELECT e.rowid AS id, e.from_status, e.to_status, e.note, e.height_check, e.created_at, a.name AS actor_name
+  const { results } = await database.prepare(`SELECT e.rowid AS id, e.from_status, e.to_status, e.note, e.height_check, e.created_at, a.name AS actor_name, a.role AS actor_role
       FROM player_cv_events e LEFT JOIN account a ON a.id = e.actor_account_id WHERE e.contact_id = ? ORDER BY e.created_at DESC, e.rowid DESC`).bind(contactId)
-    .all<{ id: number; from_status: CvStatus; to_status: CvStoredStatus; note: string | null; height_check: string | null; created_at: string; actor_name: string | null }>();
-  const history: CvReview["history"] = results.map(event => ({ id: String(event.id), from: event.from_status, to: event.to_status, note: event.note, actorName: event.actor_name, at: event.created_at, ...(event.height_check ? { heightCheck: event.height_check } : {}) }));
+    .all<{ id: number; from_status: CvStatus; to_status: CvStoredStatus; note: string | null; height_check: string | null; created_at: string; actor_name: string | null; actor_role: string | null }>();
+  // Issue #605: a guardian's move is shown as "<Parent Name> (Guardian)".
+  const history: CvReview["history"] = results.map(event => ({ id: String(event.id), from: event.from_status, to: event.to_status, note: event.note, actorName: isGuardianRole(event.actor_role) ? guardianActorLabel(event.actor_name) : event.actor_name, at: event.created_at, ...(event.height_check ? { heightCheck: event.height_check } : {}) }));
   if (cvNeedsUploadEntry(row, history.length)) history.push({ id: "first-upload", from: "not_started", to: "own_check", note: null, actorName: null, at: row.created_at, firstUpload: true });
   // Issue #164: the submitted copy only, never the live draft; the newest note is the player's latest change request.
   const answers = await database.prepare("SELECT submitted_answers, submission_id, portal_flow FROM player_cv_answers WHERE contact_id = ?").bind(contactId).first<{ submitted_answers: string | null; submission_id: string | null; portal_flow: number }>();

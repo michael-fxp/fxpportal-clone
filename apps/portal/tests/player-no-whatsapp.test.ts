@@ -8,6 +8,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NEXT_TWO_DAYS } from "../src/lib/payment-flow-mail";
 import { NEXT_CV_AND_VIDEO, PaymentScreenView } from "../src/components/payment-screen";
 import type { PaymentScreen } from "../src/server/payment-flow";
+import { TroublePanel } from "../src/components/payment-help";
+import { supportTarget } from "../src/lib/support-target";
+import type { SupportTarget } from "../src/lib/support-target";
 
 // tsx compiles the components with the classic JSX runtime, which looks up a global React (see payment-flow-wording.test.ts).
 Object.assign(globalThis, { React });
@@ -56,8 +59,14 @@ test("issue #364: once fully paid, the payment screen's box reads the CV and vid
   assert.ok(!visible(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ clubOutreachStartedAt: null }), embedded: true }))).includes(NEXT_CV_AND_VIDEO));
 });
 
-test("issue #364: Having trouble paying? offers the onboarding email (the player has not paid), not WhatsApp", () => {
-  const source = readFileSync(resolve("src/components/payment-help.tsx"), "utf8");
-  assert.match(source, /href=\{`mailto:\$\{EMAIL_SUPPORT_ADDRESS\}`\}><Icon name="mail" size=\{16\} \/> Email \{EMAIL_SUPPORT_ADDRESS\}<\/a>/);
-  assert.doesNotMatch(source, /Message us/);
+test("issue #364: Having trouble paying? offers the onboarding email (the player has not paid), not WhatsApp; issue #438: \"Message the team\" with the setting on, no mailto left", () => {
+  const panel = (support?: SupportTarget) => renderToStaticMarkup(createElement(TroublePanel, { onOtherCurrency: () => undefined, canSwitch: false, defaultOpen: true, ...(support ? { support } : {}) }));
+  const email = panel();
+  assert.match(email, /<a class="btn btn-secondary btn-sm" href="mailto:onboarding@futxperform\.com">.*Email onboarding@futxperform\.com<\/a>/);
+  assert.match(email, /Still stuck\? We(&#x27;|')ll help you by email\./);
+  assert.doesNotMatch(email, /wa\.me|whatsapp/i);
+  const thread = panel(supportTarget("player", "gated", true, "payment-trouble"));
+  assert.match(thread, /<a class="btn btn-secondary btn-sm" href="\/player\/messages\/team\?from=payment-trouble">.*Message the team<\/a>/);
+  assert.match(thread, /Still stuck\? Message the team and we(&#x27;|')ll help\./);
+  assert.doesNotMatch(thread, /mailto:|onboarding@futxperform\.com/);
 });

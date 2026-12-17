@@ -106,6 +106,7 @@ export * from "./player-identity";
 export { ClubCard, ClubCardFace, ClubHighlight, ShareLinkButton } from "./club-card";
 export type { ClubCardFact, ClubCardTile } from "./club-card";
 export * from "./player-shell";
+export * from "./guardian-banner";
 export * from "./player-contacts-card";
 // Issue #368: the one journey tracker on player pages (replaces the player step strip).
 export * from "./journey-tracker";

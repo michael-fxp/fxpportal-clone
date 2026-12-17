@@ -1,3 +1,4 @@
+import { videoActorId } from "@/lib/video";
 import { withinRateLimit } from "@/server/onboarding";
 import { cvFiles } from "@/server/cv-routes";
 import { MarketError, submitExtraClips } from "@/server/market";
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
   return withOwnVideo(request, async (own, actor, database) => {
     if (own.status !== "ready") return videoAnswer({ error: SETTING_UP }, 409);
     const body = await request.json().catch(() => undefined);
-    try { return videoAnswer({ ok: true, ...await submitExtraClips({ database, files: await cvFiles() }, { accountId: actor.id, contactId: own.contactId }, body) }); }
+    try { return videoAnswer({ ok: true, ...await submitExtraClips({ database, files: await cvFiles() }, { accountId: actor.id, contactId: own.contactId, actorId: videoActorId(actor) }, body) }); }
     catch (error) { if (error instanceof MarketError) return videoAnswer({ error: error.message }, error.status); throw error; }
   }, async (actor, database) => (await withinRateLimit(database, actor.id, Date.now(), "player-extra-clips", RATE_LIMIT) ? undefined : videoAnswer({ error: "Too many attempts. Try again later." }, 429)));
 }

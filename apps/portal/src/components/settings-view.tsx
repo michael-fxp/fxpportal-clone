@@ -66,6 +66,7 @@ export function SettingsView({
   contactSyncCron = null,
   guardian,
   privacy,
+  note,
   initialOpen,
 }: {
   sound: boolean | null;
@@ -78,6 +79,8 @@ export function SettingsView({
   contactSyncCron?: ContactSyncCronState | null;
   guardian?: ReactNode;
   privacy?: ReactNode;
+  /** Issue #605: a line above the sections for a guardian (these settings are their own login's, not the player's). */
+  note?: string;
   /** Optional override for initial open sections (used in tests). */
   initialOpen?: string[];
 }) {
@@ -118,6 +121,8 @@ export function SettingsView({
       </Card>
 
       {guardian}
+
+      {note && <p className="muted settings-guardian-note">{note}</p>}
 
       <SectionCards className="settings-sections" value={open} onValueChange={setOpen}>
         <SectionCard

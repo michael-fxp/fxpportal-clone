@@ -48,7 +48,7 @@ test("each streamed part has its own Suspense or Promise with a fitted placehold
 
 test("every streamed section runs the per-request guard itself, and the guard is cached with React cache()", () => {
   const gate = read("src/server/app-gate.ts"), sections = read("src/server/shell-sections.ts"), components = read("src/components/layout-sections.tsx");
-  assert.match(gate, /export const appGate = cache\(async \(\): Promise<AppGate> => gateFor\(await session\(/);
+  assert.match(gate, /export const appGate = cache\(async \(\): Promise<AppGate> => gateFor\(await portalForPage\(\)\)/);
   assert.match(gate, /export const sectionUser: SectionGuard = async \(options = \{\}\) => userOfGate\(await appGate\(\), options\);/);
   for (const source of [sections, components]) {
     const bodies = source.split(/export async function /).slice(1);
@@ -67,7 +67,8 @@ test("a player page reads nothing while a gate holds the pages: pageHeld() comes
   assert.ok(pages.length >= 8);
   for (const page of pages) {
     const source = readFileSync(join(root, page), "utf8"), body = source.slice(source.indexOf("export default async function"));
-    const first = body.indexOf("if (await pageHeld()) return null;");
+    // Issue #438: the team thread is the one page a gate lets through (`threadHeld`: held unless `support_messaging` is on).
+    const first = Math.max(body.indexOf("if (await pageHeld()) return null;"), body.indexOf("if (await threadHeld()) return null;"));
     assert.ok(first > 0, `${page} calls pageHeld`);
     const before = body.slice(0, first).match(/await [\w.]+\(/g) ?? [];
     assert.ok(before.every(call => /await (searchParams|refusePasswordInUrl)\b/.test(call) || call === "await searchParams("), `${page}: ${before.join(", ")} before pageHeld`);
