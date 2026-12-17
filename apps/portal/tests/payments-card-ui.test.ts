@@ -119,7 +119,11 @@ test("the receipt has no Reported or Verified rows; Remaining balance stays with
 
 test("the review and view variants mark their figures; the full variant, the Edit price dialog on its own and the free text do not", () => {
   const scheduled = detail({ plan: "custom", installments: [{ seq: 1, dueDate: "2026-11-20", amountMinor: 70000, revision: 1, status: "approved" }] as never });
-  for (const variant of ["review", "view"] as const) {
+  const reviewed = card(scheduled, "review");
+  assert.match(reviewed, /<dt>Total price<\/dt><dd class="fxp-figure">\$1,200\.00<\/dd>/);
+  assert.match(reviewed, /Provisional <span class="fxp-figure">\$500\.00<\/span>[\s\S]*Next due: <span class="fxp-figure">\$700\.00<\/span> on <span class="fxp-figure">November 20, 2026<\/span>/, "review: the due line");
+  assert.match(reviewed, /<td><span class="fxp-figure">November 20, 2026<\/span><\/td><td><span class="fxp-figure">\$700\.00<\/span><\/td>/, "review: the instalment schedule");
+  for (const variant of ["view"] as const) {
     const markup = card(scheduled, variant);
     assert.match(markup, /<dt>Total price<\/dt><dd class="fxp-figure">\$1,200\.00<\/dd>/, variant);
     assert.match(markup, /<dt>Verified<\/dt><dd class="fxp-figure">\$0\.00<\/dd>/, variant);
@@ -237,15 +241,19 @@ test("the view variant shows the same receipt as the review variant, read only",
   assert.match(slipOf(card(detail({ lines: blank }), "view")), /No payments recorded yet\./);
 });
 
-test("plan 0088: on the review page the Summary has no box and a dashed line separates it from the receipt; Player Detail > Payments is flat with the same line; the closer's page is flat with no line (PR #98)", () => {
-  const review = card(detail(), "review");
-  assert.match(review, /<hr class="ds-divider ds-divider--solid"\/><div class="review-sections review-sections--flat"><section class="review-section"[^>]*><h3[^>]*>Summary<\/h3>/);
-  assert.ok(review.indexOf("Payment history") < review.indexOf("ds-divider") && review.indexOf("ds-divider") < review.indexOf(">Summary<"), "receipt, line, Summary");
-  assert.match(card(detail({ admin: false, own: true }), "review"), /review-sections--flat/, "a closer's read-only review too");
+test("issue #543: the review page's Payments card has the status badge in its header, Total price, Verified and Remaining as figures, the receipt, then the Provisional and Next due line and the footer; Player Detail > Payments keeps its flat Summary after a line, the closer's page has no line (PR #98)", () => {
+  const review = html(createElement(PaymentsCard, { id: "s1", variant: "review", initial: detail(), footer: createElement("p", { className: "link-line" }, "Payment link: Sent") }));
+  assert.match(review, /<div class="ds-card-header__title"><h2 class="section-title">Payments<\/h2><span class="fxp-status fxp-status--neutral">Unverified<\/span><\/div>/);
+  assert.match(review, /<dl class="ds-fact-grid ds-fact-grid--3 ds-fact-grid--stats" aria-label="Payment summary"><div class="ds-fact-grid__item"><dt>Total price<\/dt><dd class="fxp-figure">\$1,200\.00<\/dd><\/div><div class="ds-fact-grid__item"><dt>Verified<\/dt><dd class="fxp-figure">\$0\.00<\/dd><\/div><div class="ds-fact-grid__item"><dt>Remaining<\/dt><dd class="fxp-figure">\$1,200\.00<\/dd><\/div><\/dl>/);
+  assert.match(review, /<p class="payments-card__due muted">Provisional <span class="fxp-figure">\$500\.00<\/span> <span class="fxp-status fxp-status--warning">Provisional<\/span> · Next due: None scheduled<\/p><p class="link-line">Payment link: Sent<\/p>/);
+  const order = ["ds-fact-grid--stats", "Payment history", "payments-card__due", "link-line"].map(part => review.indexOf(part));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), "figures, receipt, the due line, the footer");
+  assert.doesNotMatch(review, /ds-divider|>Summary<|Payment status/, "no Summary section on the review page");
+  assert.match(card(detail({ admin: false, own: true }), "review"), /ds-fact-grid--stats/, "a closer's read-only review too");
   const view = card(detail(), "view");
   assert.match(view, /<hr class="ds-divider ds-divider--solid"\/><div class="review-sections review-sections--flat"><section class="review-section"/);
-  assert.doesNotMatch(view, /<div class="review-sections">/);
+  assert.doesNotMatch(view, /<div class="review-sections">|ds-fact-grid/);
   const full = card(detail(), "full");
   assert.match(full, /<div class="review-sections review-sections--flat"><section class="review-section"/);
-  assert.doesNotMatch(full, /ds-divider/);
+  assert.doesNotMatch(full, /ds-divider|ds-fact-grid/);
 });

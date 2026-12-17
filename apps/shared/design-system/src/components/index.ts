@@ -114,6 +114,7 @@ export * from "./locked-preview";
 export * from "./waiting-card";
 export * from "./chip-toggle-group";
 export * from "./fact-strip";
+export * from "./record-summary";
 export * from "./task-panel";
 export * from "./position-chips";
 export * from "./column-picker";
