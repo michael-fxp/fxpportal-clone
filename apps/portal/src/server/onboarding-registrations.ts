@@ -3,7 +3,7 @@ import type { OnboardingAnswers } from "@/lib/onboarding";
 import { REGISTRATION_STATUSES, registrationRow } from "@/lib/players";
 import type { Player, RegistrationStatus } from "@/lib/players";
 import type { SortableRow } from "@/lib/player-query";
-import { likePattern } from "./players-store";
+import { containsSql } from "./sql-text";
 
 /**
  * Saved onboarding registrations that are not approved yet, for the Players Onboarding and All tabs: flow 1 (awaiting payment, pending review, changes requested)
@@ -14,13 +14,13 @@ import { likePattern } from "./players-store";
 const WHERE = `s.status IN (${REGISTRATION_STATUSES.map(status => `'${status}'`).join(", ")})
   AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)
   AND (s.ghl_contact_id IS NULL OR NOT EXISTS (SELECT 1 FROM player_contacts c WHERE c.contact_id = s.ghl_contact_id))`;
-/** The name the search matches (with the player's email), by plain LIKE: case-insensitive for A-Z only, accents as typed (see `likePattern`). */
+/** The name the search matches (with the player's email), case-insensitive for A-Z only, accents as typed (see `containsSql`). */
 const NAME = "trim(coalesce(json_extract(s.answers_json, '$.firstName'), '') || ' ' || coalesce(json_extract(s.answers_json, '$.lastName'), ''))";
 type Stored = { id: string; status: RegistrationStatus; submitted_at: string; answers_json: string };
 
 const search = (q: string | undefined) => {
   const text = q?.trim();
-  return text ? { where: `${WHERE} AND (${NAME} LIKE ?1 ESCAPE '\\' OR s.player_email LIKE ?1 ESCAPE '\\')`, binds: [likePattern(text)] } : { where: WHERE, binds: [] as string[] };
+  return text ? { where: `${WHERE} AND (${containsSql(NAME, "?1")} OR ${containsSql("s.player_email", "?1")})`, binds: [text] } : { where: WHERE, binds: [] as string[] };
 };
 const answersOf = (row: Stored) => {
   try { return withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>); } catch { return withDefaults({}); }

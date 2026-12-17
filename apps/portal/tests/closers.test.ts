@@ -208,3 +208,19 @@ test("migration 0012 removes only the Closers hub rows and adds the correction l
     assert.deepEqual(await database.prepare("SELECT id,resubmitted_from FROM onboarding_submissions").first(), { id: "x", resubmitted_from: null }, "existing submissions keep a null link");
   } finally { await proxy.dispose(); }
 });
+
+test("issue #637: a 100-character search term is not a server error (D1 refuses a LIKE pattern over 50 bytes) and still finds the row it spells", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const ann = await signedIn(database, "ann", "closer"), long = "x".repeat(90);
+      await seed(database, [{ id: "p1", by: "ann", status: "pending_review", first: long }, { id: "p2", by: "ann", status: "pending_review", first: "Pia" }]);
+      const found = await list(ann, `?q=${long.toUpperCase()}`);
+      assert.deepEqual([found.status, found.body.rows.map(row => row.id)], [200, ["p1"]], "case-insensitive, found by its long name");
+      const none = await list(ann, `?q=${"y".repeat(100)}`);
+      assert.deepEqual([none.status, none.body.total], [200, 0]);
+      assert.deepEqual((await list(ann, "?q=pia")).body.rows.map(row => row.id), ["p2"], "a short term works as before");
+      assert.equal((await list(ann, `?q=${"p1".repeat(60)}`)).status, 400, "the input limit is still 100");
+    });
+  } finally { await proxy.dispose(); }
+});

@@ -4,6 +4,7 @@ import { applicantName } from "@/lib/player-approvals";
 import { can } from "@/lib/permissions";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
+import { startsWithSql } from "./sql-text";
 
 /**
  * Issue #592 (R3.1 spec 7.3): the admin flags. The later R3 work raises a flag with `raiseAdminFlag` and clears it with `resolveAdminFlag`; the Flags page reads `listAdminFlags`.
@@ -60,8 +61,8 @@ export async function resolveAdminFlag(database: D1Database, flag: { id: string 
 export async function resolveShortPaymentFlags(database: D1Database, submissionId: string, seq: number, by: string, at = new Date().toISOString()): Promise<number> {
   let resolved = 0;
   try {
-    const { results } = await database.prepare("SELECT once_key FROM admin_flags WHERE kind = 'short_payment_over_tolerance' AND submission_id = ? AND once_key LIKE ? AND resolved_at IS NULL")
-      .bind(submissionId, `short_payment:${submissionId}:${seq}:%`).all<{ once_key: string }>();
+    const { results } = await database.prepare(`SELECT once_key FROM admin_flags WHERE kind = 'short_payment_over_tolerance' AND submission_id = ? AND ${startsWithSql("once_key")} AND resolved_at IS NULL`)
+      .bind(submissionId, `short_payment:${submissionId}:${seq}:`).all<{ once_key: string }>();
     for (const row of results) if (await resolveAdminFlag(database, { onceKey: row.once_key }, by, at)) resolved++;
   } catch { log("short_payment_flag_resolve_failed"); }
   return resolved;

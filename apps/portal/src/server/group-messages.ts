@@ -13,6 +13,7 @@ import { signTicket } from "@fxp/portal-chat/signing";
 import type { Publisher } from "./chat";
 import { PLAYER_GROUP_UNREAD_SQL, audienceSql, inbox, playerUnread, staffUnread, threadPlayer } from "./messages";
 import { requireSameOrigin } from "./security";
+import { containsSql } from "./sql-text";
 
 /**
  * Issue #375: group chats and live messages, on top of #266 (migration 0095). Everything here runs only while the `messages_v2` switch is on; the routes answer 404 when it is off.
@@ -167,10 +168,9 @@ export type Candidate = { accountId: string; name: string; email: string; member
 export async function groupCandidates(database: D1Database, query: string, groupId?: string): Promise<Candidate[]> {
   const text = query.replace(/\s+/g, " ").trim().slice(0, 60);
   if (text.length < 2) return [];
-  const like = `%${text.replace(/[\\%_]/g, character => `\\${character}`)}%`;
   const { results } = await database.prepare(`SELECT a.id, a.name, a.email, EXISTS (SELECT 1 FROM message_group_members m WHERE m.group_id = ?1 AND m.account_id = a.id) AS member
-    FROM account a WHERE a.role = 'player' AND a.status = 'active' AND (a.name LIKE ?2 ESCAPE '\\' OR a.email LIKE ?2 ESCAPE '\\') ORDER BY lower(a.name), a.id LIMIT 20`)
-    .bind(groupId ?? "", like).all<{ id: string; name: string | null; email: string | null; member: number }>();
+    FROM account a WHERE a.role = 'player' AND a.status = 'active' AND (${containsSql("a.name", "?2")} OR ${containsSql("a.email", "?2")}) ORDER BY lower(a.name), a.id LIMIT 20`)
+    .bind(groupId ?? "", text).all<{ id: string; name: string | null; email: string | null; member: number }>();
   return results.map(row => ({ accountId: row.id, name: row.name?.trim() || "Player", email: row.email ?? "", member: !!row.member }));
 }
 
