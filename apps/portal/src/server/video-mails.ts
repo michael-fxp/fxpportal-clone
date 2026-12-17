@@ -4,6 +4,7 @@ import { MAX_REVISIONS } from "@/lib/video";
 import { footageReceivedMail, videoReadyMail } from "@/lib/video-mail";
 import { recipients, sendOnce } from "./mail-once";
 import { deliverPlayerMail, playerAccountsOfContact } from "./player-event-mail";
+import { contactNotFullyPaid } from "./plan-paid";
 import type { PlayerMailDeps } from "./player-event-mail";
 
 /**
@@ -46,9 +47,11 @@ export async function videoReadyMails(database: D1Database, deps: PlayerMailDeps
   if (!deps) return 0;
   try {
     const accounts = await playerAccountsOfContact(database, input.contactId), at = new Date(nowOf(deps)).toISOString();
+    // Issue #598 (spec 4.7): a plan not fully paid gets the "fully paid" line, in all three variants.
+    const notFullyPaid = await contactNotFullyPaid(database, input.contactId);
     const names = new Map(accounts.map(account => [account.email.trim().toLowerCase(), account.name]));
     return await sendOnce(database, { email: "22", event: input.eventId, targets: recipients(accounts.map(account => ({ audience: "player" as const, to: account.email }))), at,
       guard: { sql: "EXISTS (SELECT 1 FROM player_videos WHERE id = ? AND status = 'player_review' AND review_sent_at = ?)", binds: [input.videoId, input.passedAt] },
-      deliver: target => deliverPlayerMail(database, deps, videoReadyMail({ to: target.to, firstName: firstName(names.get(target.to.trim().toLowerCase()) ?? ""), revisionsLeft: MAX_REVISIONS - input.revisionCount, baseUrl: deps.baseUrl }), "video_ready") });
+      deliver: target => deliverPlayerMail(database, deps, videoReadyMail({ to: target.to, firstName: firstName(names.get(target.to.trim().toLowerCase()) ?? ""), revisionsLeft: MAX_REVISIONS - input.revisionCount, baseUrl: deps.baseUrl, notFullyPaid }), "video_ready") });
   } catch { console.error(JSON.stringify({ event: "video_ready_mail_failed" })); return 0; }
 }

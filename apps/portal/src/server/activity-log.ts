@@ -75,6 +75,11 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   // Issue #265: the bi-weekly check-ins: sent, answered, missed, reminder, skips, holds, final notice and Mark complete (never the answers' text).
   { key: "checkin", playerTab: true, sql: `SELECT 'checkin-' || e.id, ${iso("e.at")}, 'checkin', e.kind, 'status', ${contactOfAccount("e.account_id")}, NULL, e.account_id, e.actor_id,
       CASE WHEN json_valid(e.detail_json) THEN e.detail_json ELSE '{}' END FROM checkin_events e` },
+  // Issue #593 (spec 7.2): the player's decline of a matched opportunity, then the team's decision on a reason (the table keeps both on one row; the note is never read here). `shown` is the opportunity as the player saw it.
+  { key: "decline", playerTab: true, sql: `SELECT 'decline-' || d.id, ${iso("d.created_at")}, 'decline', d.action, 'opportunities', ${contactOfAccount("d.account_id")}, NULL, d.opportunity_id, COALESCE(d.declined_by, d.account_id),
+      json_object('reason', d.reason, 'shown', d.shown) FROM opportunity_declines d` },
+  { key: "decline", playerTab: true, sql: `SELECT 'decline-decided-' || d.id, ${iso("d.decided_at")}, 'decline', d.decision, 'opportunities', ${contactOfAccount("d.account_id")}, NULL, d.opportunity_id, d.decided_by,
+      json_object('reason', d.reason, 'shown', d.shown) FROM opportunity_declines d WHERE d.decision IS NOT NULL` },
   // Issue #268: a partner's opportunity submission, then its Publish or Decline (each once; the audit rows are not read here). Not one player's: /activity only.
   { key: "partner_opportunity", playerTab: false, sql: `SELECT 'partner-opp-' || po.id, ${iso("po.created_at")}, 'partner_opportunity', 'submitted', 'opportunities', NULL, NULL, po.id, po.submitted_by,
       json_object('partner', p.name, 'country', po.country) FROM partner_opportunities po JOIN partners p ON p.id = po.partner_id` },

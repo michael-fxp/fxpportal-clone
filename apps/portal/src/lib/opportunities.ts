@@ -252,11 +252,30 @@ export const PAYMENT_HREF = "/player/payment";
 export const overdueLockMessage = (title: string) => `Your ${title.charAt(0).toLowerCase()}${title.slice(1)} is overdue, so new requests are locked. Pay it to request again.`;
 /** The staff line on /approvals/<id> and the player record. */
 export const STAFF_LOCK_LINE = "Requests locked: payment overdue";
+/**
+ * Issue #598 (R3.1 spec 4.7, decision D2: reverses the 25 Nov decision of #264): a new-flow split or Custom plan with payment 1 in is not fully paid, so requests, matching and Sent to
+ * club wait for the last payment. The player's line says why in plain words and links to the payment screen.
+ */
+export const PLAN_NOT_PAID_TITLE = "Plan not fully paid";
+export const PLAN_NOT_PAID_MESSAGE = "Your plan is not fully paid yet. We start presenting you to clubs, and you can request opportunities, once your program is fully paid.";
+export const STAFF_PLAN_NOT_PAID_LINE = "Requests locked: plan not fully paid";
+export const STAFF_PLAN_NOT_PAID_BODY = "The first payment is in but the plan is not fully paid. Under the Program Terms, club outreach starts only after full payment, so requests, matching and Sent to club wait until the last payment is recorded.";
+/** The 409 when staff move a request to Sent to club, or match an opportunity to a player, for a player whose plan is not fully paid. */
+export const CLUB_OUTREACH_UNPAID_REFUSAL = "Club outreach is locked: the plan is not fully paid. Try again once the last payment is recorded.";
+/**
+ * Issue #599 (R3.1 spec 4.8, decision D5): 28 days after a payment's due date unpaid, the program pauses fully. A plan-level pause that keeps requests locked, refuses matching and shows
+ * to staff; it is computed from the due date, so recording the balance lifts it. Nothing ends automatically: the team sends the written notice.
+ */
+export const PROGRAM_PAUSE_DAYS = 28;
+export const PROGRAM_PAUSED_TITLE = "Program paused";
+export const PROGRAM_PAUSED_MESSAGE = "Your program is paused because a payment is more than 28 days overdue. Pay the balance and it starts again.";
+export const STAFF_PROGRAM_PAUSED_LINE = "Program paused: payment 28 days overdue";
+export const STAFF_PROGRAM_PAUSED_BODY = "A payment is 28 days overdue, so the whole program is paused and requests and matching are refused. Send the written end notice; the program can end 7 days after it. Nothing ends automatically, and recording the balance in full lifts the pause.";
 /** The link under the lock's line, per reason (issue #276 adds the onboarding lock): to the payment page, or to Home's readiness score. */
 /** Issue #297: the balance lock links to the payment page (new flow) or to the player's messages with the team (old flow, no payment page). */
 /** Issue #502: the migrated player's four reasons link to the messages (membership) or to the CV and video steps. */
-export const LOCK_ACTION: Record<"payment_overdue" | "onboarding_overdue" | "balance_outstanding" | MigratedLockReason, string> = {
-  payment_overdue: "Go to payment", onboarding_overdue: "Finish onboarding", balance_outstanding: "Go to payment",
+export const LOCK_ACTION: Record<"payment_overdue" | "onboarding_overdue" | "balance_outstanding" | "plan_not_paid" | "program_paused" | MigratedLockReason, string> = {
+  payment_overdue: "Go to payment", onboarding_overdue: "Finish onboarding", balance_outstanding: "Go to payment", plan_not_paid: "Go to payment", program_paused: "Go to payment",
   membership_paused: MIGRATED_LOCKS.membership_paused.action, membership_completed: MIGRATED_LOCKS.membership_completed.action,
   level_missing: MIGRATED_LOCKS.level_missing.action, cv_missing: MIGRATED_LOCKS.cv_missing.action, video_missing: MIGRATED_LOCKS.video_missing.action,
 };
@@ -274,14 +293,15 @@ export const pausedLine = (reason: string | null) => `Your requests are paused${
 export type LiveOpportunityCard = {
   id: string; title: string; detail: string; salary: string | null; chips: string[]; facts: { label: string; text: string }[]; fits: boolean; strong: boolean;
   /** The player's request status for this row, or null. */ request: RequestStatus | null;
+  /** Issue #593 (spec 7.1): the team matched this opportunity to the player; the card is tagged "Matched for you". */ matched: boolean;
 };
-export function liveOpportunityCard(row: LiveOpportunity, player: FitPlayer, regions: readonly string[], mapping: RegionMapping, request: RequestStatus | null): LiveOpportunityCard {
+export function liveOpportunityCard(row: LiveOpportunity, player: FitPlayer, regions: readonly string[], mapping: RegionMapping, request: RequestStatus | null, matched = false): LiveOpportunityCard {
   return {
     id: row.id, title: [countryName(row.country), row.division].filter(Boolean).join(" · "),
     detail: [positionsText(row.positions), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "), salary: row.salary ?? null,
     chips: [ageChip(row.ageMin, row.ageMax), PASSPORT_CHIP[row.passport], row.levelTier].filter((chip): chip is string => !!chip),
     facts: opportunityFacts(row),
-    fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), request,
+    fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), request, matched,
   };
 }
 

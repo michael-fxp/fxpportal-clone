@@ -37,7 +37,7 @@ export function previewSample(href: string) {
     ],
   };
   const opportunity = (id: string, title: string, timing: string, chips: string[], fits: boolean, strong = false) =>
-    ({ id: `sample-opportunity-${id}`, title, detail: timing, salary: null, chips, facts: [], fits, strong, request: null });
+    ({ id: `sample-opportunity-${id}`, title, detail: timing, salary: null, chips, facts: [], fits, strong, request: null, matched: false });
   const fits = [
     opportunity("1", "Sweden · Second tier", "Trial · January", ["Age 18 to 24", "Any passport", "Semi pro"], true, true),
     opportunity("2", "Portugal · Third tier", "Signing · Summer", ["Age 18 to 26", "Any passport", "Semi pro"], true),
@@ -47,8 +47,8 @@ export function previewSample(href: string) {
     fits,
     all: [...fits, opportunity("4", "Japan · Regional league", "Signing · Spring", ["Age 20 to 28", "Non-EU", "Mid pro"], false)],
     requested: [
-      { id: "sample-request-1", title: "Norway · Second tier", detail: "Trial · January", status: "sent_to_club", statusLabel: "Sent to club", stage: "sent_to_club", response: null },
-      { id: "sample-request-2", title: "Denmark · Third tier", detail: "Signing · Summer", status: "requested", statusLabel: "Requested", stage: "requested", response: null },
+      { id: "sample-request-1", title: "Norway · Second tier", detail: "Trial · January", status: "sent_to_club", statusLabel: "Sent to club", stage: "sent_to_club", response: null, opportunityId: "sample-opportunity-5", matched: false },
+      { id: "sample-request-2", title: "Denmark · Third tier", detail: "Signing · Summer", status: "requested", statusLabel: "Requested", stage: "requested", response: null, opportunityId: "sample-opportunity-6", matched: false },
     ],
     pause: { paused: false, reason: null, automatic: false, pausedAt: null },
     lock: { locked: false },

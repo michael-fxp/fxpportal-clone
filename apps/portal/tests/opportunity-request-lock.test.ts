@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PlayerOpportunitiesView } from "../src/components/player-opportunities";
-import { PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage } from "../src/lib/opportunities";
+import { PAYMENT_HREF, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, STAFF_LOCK_LINE, STAFF_PLAN_NOT_PAID_LINE, overdueLockMessage } from "../src/lib/opportunities";
 import { addDays } from "../src/lib/payment-plan";
 import { paidHome } from "../src/server/paid-home";
 import { adminPlayerRequests, fitContext, playerOpportunities, playerRequestRoute, requestLock, lockOf } from "../src/server/opportunity-requests";
@@ -16,7 +16,7 @@ import { openPortalDb } from "./portal-db";
 import { seedTestPriceList } from "./onboarding-fixtures";
 
 /*
- * Issue #264 (owner decision 25 Nov 2026): full access once payment 1 is in; opportunity requests lock only while a payment is overdue (#186: from the day after its due date until it
+ * Issue #264 (owner decision 25 Nov 2026; issue #598 reverses its "full access once payment 1 is in": a split or Custom plan is locked until fully paid): opportunity requests also lock while a payment is overdue (#186: from the day after its due date until it
  * is recorded in full) and unlock as soon as it is recorded. Split and Custom instalments; the API's 409, the page's line and link, Home's one thing, the staff line, one plan event
  * per instalment.
  */
@@ -55,15 +55,20 @@ async function seeded(state: SeedState) {
   return { ...opened, database, submission, accountId, contactId: seedContactId(state), deps, ask, record, lockEvents, home, page };
 }
 
-test("not overdue: a split before its due date has full access", async () => {
+test("not overdue, payment 1 only: a split is locked as not fully paid (issue #598, reverses the 25 Nov rule); recording the last payment opens requests", async () => {
   const s = await seeded("funds_received_split");
   try {
-    assert.deepEqual(await requestLock(s.deps, s.accountId), { locked: false }, "first funds 24 days ago: the second payment is due in 4 days");
-    assert.equal((await s.page()).lock.locked, false);
+    const item = { reason: "plan_not_paid" as const, message: PLAN_NOT_PAID_MESSAGE, title: PLAN_NOT_PAID_TITLE, href: PAYMENT_HREF };
+    assert.deepEqual(await requestLock(s.deps, s.accountId), lockOf([item]), "first funds 24 days ago: the second payment is due in 4 days, and the plan is not fully paid");
+    assert.deepEqual(await s.ask("se"), { status: 409, body: { error: PLAN_NOT_PAID_MESSAGE, reasons: [item] } }, "a direct POST is refused");
+    assert.equal((await s.page()).lock.locked, true);
+    assert.notEqual((await s.home())?.title, PLAN_NOT_PAID_MESSAGE, "Home keeps the player's next step (the CV and video are covered by payment 1); Opportunities says why requests wait");
+    assert.equal((await adminPlayerRequests(s.database, s.contactId, s.deps))?.locked, STAFF_PLAN_NOT_PAID_LINE);
+    assert.deepEqual(await s.lockEvents(), [], "not logged: it is a state, not an overdue event");
+    const plan = await s.database.prepare("SELECT split_second_minor FROM payment_plans WHERE submission_id = ?").bind(s.submission).first<{ split_second_minor: number }>();
+    await s.record(2, plan!.split_second_minor);
+    assert.deepEqual(await requestLock(s.deps, s.accountId), { locked: false }, "fully paid");
     assert.equal((await s.ask("se")).status, 200);
-    assert.notEqual((await s.home())?.action.href, PAYMENT_HREF);
-    assert.equal((await adminPlayerRequests(s.database, s.contactId, s.deps))?.locked, null);
-    assert.deepEqual(await s.lockEvents(), []);
   } finally { await s.proxy.dispose(); }
 });
 
@@ -104,14 +109,17 @@ test("Custom instalment overdue: locked with the instalment's title; the next in
     // Recorded in full: the plan moves on to instalment 3 (as `advanceStatements` does), due 20 December.
     await s.record(2, 80000);
     await s.database.prepare("UPDATE payment_plans SET next_seq = 3, next_due_minor = 90000, split_due_date = '2026-12-20' WHERE submission_id = ?").bind(s.submission).run();
-    assert.deepEqual(await requestLock(s.deps, s.accountId), { locked: false });
-    assert.equal((await s.ask("se")).status, 200);
+    const notPaid = { reason: "plan_not_paid", message: PLAN_NOT_PAID_MESSAGE, title: PLAN_NOT_PAID_TITLE, href: PAYMENT_HREF };
+    assert.deepEqual(await requestLock(s.deps, s.accountId), lockOf([notPaid as never]), "instalment 3 is not due yet, but the plan is not fully paid (issue #598)");
+    assert.equal((await s.ask("se")).status, 409);
 
     const later = { ...s.deps, now: () => Date.parse(`${addDays("2026-12-20", 1)}T10:00:00Z`) };
     const lock = await requestLock(later, s.accountId);
     assert.equal(lock.locked && lock.message, overdueLockMessage("Instalment 3 of 3"));
     assert.deepEqual((await s.lockEvents()).map(event => event.seq), [2, 3], "one event per instalment");
-    assert.equal((await requestLock({ ...s.deps, now: () => Date.parse("2026-12-20T10:00:00Z") }, s.accountId)).locked, false, "the due day itself is not overdue");
+    assert.deepEqual(await requestLock({ ...s.deps, now: () => Date.parse("2026-12-20T10:00:00Z") }, s.accountId), lockOf([notPaid as never]), "the due day itself is not overdue: only the not-fully-paid reason");
+    await s.record(3, 90000);
+    assert.deepEqual(await requestLock(later, s.accountId), { locked: false }, "the last instalment recorded: fully paid");
   } finally { await s.proxy.dispose(); }
 });
 

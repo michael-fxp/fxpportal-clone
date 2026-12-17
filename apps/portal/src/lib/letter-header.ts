@@ -70,8 +70,8 @@ export function letterHeader(letterRef: string, fullName: string, closer: string
 /* ---------- Section 7, investment and payment (pack p.5) ---------- */
 
 export type LetterPayment = { pathway: string; investment: string; youPay: string; rateOn: string; planLine: string; planNote: string };
-/** The note after a split or custom plan line (pack p.5). Issue #391 (R2 §6.2): club outreach starts once the CV and the video are approved, not at payment. */
-export const SPLIT_NOTE = "Your first payment covers your CV, profile and highlight video. Once your CV and highlight video are approved, we start presenting you to clubs.";
+/** The note after a split or custom plan line (pack p.5). Issue #598 (R3.1 spec 4.7, reverses #391 for split plans): club outreach starts only after full payment. */
+export const SPLIT_NOTE = "Your first payment covers your CV, profile and highlight video. Club outreach starts only after full payment.";
 /** "USD 2,935.00": another currency by its code, so the dollars stay apart; EUR with its sign ("€2,500.00"). */
 export const codeMoney = (minor: number, currency: string) => (currency === "EUR" ? euro(minor) : `${currency} ${(minor / 100).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 /** The plan's payments in EUR cents with their "when" words, in order (the letter's plan shape carries the words; the row carries the amounts). */

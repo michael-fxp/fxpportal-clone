@@ -17,16 +17,16 @@ import { deadlineText, zoneCity } from "../src/lib/letter-fields";
 import { playerDate } from "../src/lib/dates";
 import {
   SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, invoiceMail, letterMail, packageUpgradedMail, payerReminderMail,
-  proofRejectedMail, reviewerAlertMail, staffFlagMail, welcomePackMail, youreInMail, offerEndedMail, offerReopenedMail, smallBalanceMail, fullyPaidMail, updatedLetterMail,
+  proofRejectedMail, reviewerAlertMail, secondPaymentOverdueMail, staffFlagMail, welcomePackMail, youreInMail, offerEndedMail, offerReopenedMail, smallBalanceMail, fullyPaidMail, updatedLetterMail,
 } from "../src/lib/payment-flow-mail";
 import { parentInviteMail, playerInviteMail } from "../src/lib/player-invite-mail";
 import { staffAuthMail } from "../src/lib/staff-auth-mail";
 import { checkinMail } from "../src/server/checkins";
 import { unreadMessageMail } from "../src/server/messages";
 import { supportNudgeMail } from "../src/server/support-messaging";
-import { alertMail, clubRespondedMail, reminderMail } from "../src/server/opportunity-responses";
 import { guardianGroupMail } from "../src/server/group-messages";
 import { launchActiveMail, launchCodeMail, useLaunchMail } from "../src/lib/launch-mail";
+import { clubRespondedMail, matchedAlertMail, openAlertMail, reminderMail } from "../src/lib/opportunity-mail";
 
 export const BASE = "http://localhost:3000";
 const token = "0123456789abcdef".repeat(4);
@@ -40,6 +40,8 @@ const letter = {
 const reminder = { playerName: "Ana Silva", amount: "€2,500.00", date: "2026-11-30", baseUrl: BASE, reference: "FXP-TRGYT4", program: "Two Window" };
 // Issue #337, PR D: email 27, the plan changed before payment (design 27: Two Window, a split of €1,600 now and €1,000 later, the place held until 30/11/2026).
 const updated = { playerName: "Ana Silva", program: "Two Window", payment: "Split, €1,600.00 now and €1,000.00 later", investment: "€2,600.00", heldUntilOn: "2026-11-30", baseUrl: BASE };
+// Issue #593: the opportunity in the opportunity emails (country, league, position, type).
+const opportunityFacts = { country: "Sweden", league: "Division 2", position: "Striker", type: "Trial" };
 const invoiceFile = { filename: "FXP-invoice-INV-000123.pdf", content: "" };
 
 /** `off`: the template is kept but the portal never sends it (13 card link request, retired by spec 4.5); the preview lists it as switched off. */
@@ -69,11 +71,16 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "18-youre-in-payer.html", design: "18", to: "payer", mail: youreInMail({ to: "payer@example.test", playerName: "Ana Silva", copy: true, baseUrl: BASE, program: "Two Window", reference: "FXP-TRGYT4" }) },
   { file: "19-cv-ready.html", design: "19", to: "player", mail: cvReadyMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
   { file: "20-cv-approved.html", design: "20", to: "player", mail: cvApprovedMail({ to: "ana@example.test", baseUrl: BASE }) },
+  // Issue #598 (R3.1 spec 4.7): a player whose plan is not fully paid gets the "fully paid" line.
+  { file: "20-cv-approved-split.html", design: "20", to: "player", mail: cvApprovedMail({ to: "ana@example.test", baseUrl: BASE, notFullyPaid: true }) },
   { file: "21-footage-received.html", design: "21", to: "player", mail: footageReceivedMail({ to: "ana@example.test", firstName: "Ana", clips: 8, totalSeconds: 220, sentOn: "27/11/2026", baseUrl: BASE }) },
   { file: "21-footage-received-no-length.html", design: "21", to: "player", mail: footageReceivedMail({ to: "ana@example.test", firstName: "Ana", clips: 3, totalSeconds: null, sentOn: "27/11/2026", baseUrl: BASE }) },
   { file: "22-video-ready.html", design: "22", to: "player", mail: videoReadyMail({ to: "ana@example.test", firstName: "Ana", revisionsLeft: 3, baseUrl: BASE }) },
   { file: "22-video-ready-revised.html", design: "22", to: "player", mail: videoReadyMail({ to: "ana@example.test", firstName: "Ana", revisionsLeft: 2, baseUrl: BASE }) },
   { file: "22-video-ready-last.html", design: "22", to: "player", mail: videoReadyMail({ to: "ana@example.test", firstName: "Ana", revisionsLeft: 0, baseUrl: BASE }) },
+  { file: "22-video-ready-split.html", design: "22", to: "player", mail: videoReadyMail({ to: "ana@example.test", firstName: "Ana", revisionsLeft: 3, baseUrl: BASE, notFullyPaid: true }) },
+  { file: "22-video-ready-revised-split.html", design: "22", to: "player", mail: videoReadyMail({ to: "ana@example.test", firstName: "Ana", revisionsLeft: 2, baseUrl: BASE, notFullyPaid: true }) },
+  { file: "22-video-ready-last-split.html", design: "22", to: "player", mail: videoReadyMail({ to: "ana@example.test", firstName: "Ana", revisionsLeft: 0, baseUrl: BASE, notFullyPaid: true }) },
   { file: "23-upgrade-offer.html", design: "23", to: "player", mail: upgradeOfferMail({ to: "ana@example.test", firstName: "Ana", price: "€900.00", endsOn: "30/11/2026", baseUrl: BASE }) },
   { file: "24-offer-ends-soon-player.html", design: "24", to: "player", mail: payerReminderMail({ ...reminder, to: "ana@example.test", kind: "expiry", payer: false, today: "2026-11-29", deadline: "30/11/2026" }) },
   { file: "24-offer-ends-soon-payer.html", design: "24", to: "payer", mail: payerReminderMail({ ...reminder, to: "payer@example.test", kind: "expiry", payer: true, today: "2026-11-30" }) },
@@ -109,19 +116,25 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "x-welcome-pack-parent.html", design: null, to: "parent", mail: welcomePackMail({ to: "pat@example.test", playerName: "Ana Silva", parent: true, baseUrl: BASE }) },
   { file: "x-cv-failed.html", design: null, to: "player", mail: cvFailedMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
   { file: "x-onboard-reminder.html", design: null, to: "player", mail: onboardReminderMail({ to: "ana@example.test", playerName: "Ana Silva", days: 2, onboardBy: "2026-12-02", baseUrl: BASE }) },
+  { file: "x-onboard-reminder-split.html", design: null, to: "player", mail: onboardReminderMail({ to: "ana@example.test", playerName: "Ana Silva", days: 2, onboardBy: "2026-12-02", baseUrl: BASE, notFullyPaid: true }) },
+  // Issue #599 (R3.1 spec 8.2): second payment overdue, to the player and to the payer (the day after the due date; requests are paused).
+  { file: "8-2-second-payment-overdue.html", design: null, to: "player", mail: secondPaymentOverdueMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, amount: "€1,000.00", dueOn: "2026-12-28", reference: "FXP-TRGYT4", baseUrl: BASE }) },
+  { file: "8-2-second-payment-overdue-payer.html", design: null, to: "payer", mail: secondPaymentOverdueMail({ to: "payer@example.test", playerName: "Ana Silva", payer: true, amount: "€1,000.00", dueOn: "2026-12-28", reference: "FXP-TRGYT4", baseUrl: BASE }) },
   { file: "x-checkin-due.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "due", baseUrl: BASE }) },
   { file: "x-checkin-missed.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "missed", baseUrl: BASE }) },
   { file: "x-checkin-final.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "final", baseUrl: BASE }) },
   // Issue #597 (R3 4.6): the same email with the guarantee line, which shows only while the `checkin_guarantee_line` setting is on (off by default).
   { file: "x-checkin-final-guarantee.html", design: null, to: "player", mail: checkinMail({ to: "ana@example.test", name: "Ana Silva", kind: "final", baseUrl: BASE, guaranteeLine: true }) },
-  { file: "x-opportunity-alert.html", design: null, to: "player", mail: alertMail({ to: "ana@example.test", name: "Ana Silva", line: "Sweden · Division 2: Striker · Trial", baseUrl: BASE }) },
-  { file: "x-opportunity-club-responded.html", design: null, to: "player", mail: clubRespondedMail({ to: "ana@example.test", name: "Ana Silva", baseUrl: BASE }) },
-  { file: "x-opportunity-reminder.html", design: null, to: "player", mail: reminderMail({ to: "ana@example.test", name: "Ana Silva", baseUrl: BASE }) },
+  // Issue #593 (R3.1 spec 6.9): the four opportunity emails. Country, league, position and type only: never a club name. Reply by is in the player's own time, DD/MM/YYYY on a 24-hour clock.
+  { file: "x-opportunity-alert-matched.html", design: null, to: "player", mail: matchedAlertMail({ to: "ana@example.test", name: "Ana Silva", facts: opportunityFacts, replyBy: "18/12/2026, 14:30 your time", baseUrl: BASE }) },
+  { file: "x-opportunity-alert-open.html", design: null, to: "player", mail: openAlertMail({ to: "ana@example.test", name: "Ana Silva", facts: opportunityFacts, baseUrl: BASE }) },
+  { file: "x-opportunity-club-responded.html", design: null, to: "player", mail: clubRespondedMail({ to: "ana@example.test", name: "Ana Silva", facts: opportunityFacts, replyBy: "18/12/2026, 14:30 your time", baseUrl: BASE }) },
+  { file: "x-opportunity-reminder.html", design: null, to: "player", mail: reminderMail({ to: "ana@example.test", name: "Ana Silva", replyBy: "18/12/2026, 14:30 your time", hoursLeft: 6, baseUrl: BASE }) },
   { file: "x-unread-message.html", design: null, to: "player", mail: unreadMessageMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
   // Issue #438: the team's nudge when a player's message has had no reply for 15 minutes (behind `support_messaging`); to the support address, a staff email.
   { file: "x-support-nudge.html", design: null, to: "staff", mail: supportNudgeMail({ to: "onboarding@example.test", playerName: "Ana Silva", accountId: "11111111-2222-3333-4444-555555555555", context: "payment-trouble", baseUrl: BASE }) },
   ...(["proof", "split", "card", "due_date"] as const).map(kind => ({ file: `x-reviewer-${kind}.html`, design: null, to: "staff" as const, mail: reviewerAlertMail({ to: "jaden@example.test", kind, playerName: "Ana Silva", reviewUrl: review, amountMinor: 250000, reason: kind === "card" || kind === "due_date" ? "Salary date" : undefined, seq: kind === "proof" ? 2 : undefined }) })),
-  ...(["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const).map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: review, expiry: kind === "closer" ? { date: "2026-11-30", today: "2026-11-29" } : undefined }) })),
+  ...(["check", "funds", "card", "closer", "expired_invoice"] as const).map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: review, expiry: kind === "closer" ? { date: "2026-11-30", today: "2026-11-29" } : undefined }) })),
   // Issue #592: the six admin flags of the Flags list (R3 spec 7.3), the same staff email with its own button.
   ...ADMIN_FLAG_KINDS.map(kind => ({ file: `x-staff-flag-${kind}.html`, design: null, to: "staff" as const, mail: staffFlagMail({ to: "admin@example.test", kind, playerName: "Ana Silva", reviewUrl: new URL("/flags", review).href, open: "Open the flags" }) })),
   // Issue #600: the emails that had no sample (the /launch emails of #478, the guardian's group chat notice of #605), so the global rules cover them too.

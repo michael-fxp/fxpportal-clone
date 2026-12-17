@@ -122,8 +122,11 @@ test("ceiling and overrides: staff stages 4 and 5 are never moved by events; sta
     assert.equal(await s.stage("fit"), 2);
     assert.deepEqual((await s.history("fit")).map(row => [row[0], row[2]]), [[4, null], [5, null], [1, null], [2, "sent_to_club"]]);
 
-    const split = await s.requestFor("split");
-    assert.ok((await changeRequestStatus(s.deps(NOW), ADMIN, split, "sent_to_club")).ok);
+    // Issue #598: a plan not fully paid cannot request or be sent to a club any more, so this request is one made before the rule (inserted by hand); the stage still never moves.
+    const split = "request-before-598", splitAt = new Date(NOW).toISOString();
+    await s.database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) VALUES (?, 'opp-1', ?, 'requested', ?, ?, ?)").bind(split, s.account("split"), splitAt, splitAt, s.account("split")).run();
+    assert.equal((await changeRequestStatus(s.deps(NOW), ADMIN, split, "sent_to_club")).ok, false, "refused: the plan is not fully paid");
+    await s.database.prepare("UPDATE opportunity_requests SET status = 'sent_to_club' WHERE id = ?").bind(split).run();
     assert.ok((await quietly(() => markClubResponded(s.deps(NOW + HOUR), ADMIN, split))).ok);
     assert.equal(await s.stage("split"), 1, "a split plan not fully paid stays at Profile live");
     assert.deepEqual(await s.history("split"), []);
@@ -165,7 +168,7 @@ test("revert: a response nobody answered counts from its expiry; a stage 3 staff
     assert.ok((await quietly(() => markClubResponded(s.deps(NOW), ADMIN, id))).ok);
     const flow = (ms: number): FlowDeps => ({ database: s.database, mailer: async () => undefined, environment: "production", testRecipients: [], baseUrl: "http://localhost:3000", zone: ZONE, now: () => ms });
     // The cron at the deadline marks the response expired (no answer); 30 days after that, stage 3 returns to 2.
-    const expired = NOW + DAY;
+    const expired = NOW + 2 * DAY; // the reply window is 48 hours (R3.1 spec 6.9)
     const first = await quietly(() => runScheduledJobs(flow(expired)));
     assert.equal(first.stagesReverted, 0);
     assert.equal((await quietly(() => runScheduledJobs(flow(expired + AUTO_REVERT_MS - HOUR)))).stagesReverted, 0);
