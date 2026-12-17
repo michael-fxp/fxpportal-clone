@@ -390,6 +390,26 @@ test("Decline anyway: logged with its date and time, the guarantee ends at once 
   } finally { await s.proxy.dispose(); }
 });
 
+test("a guardian declines for their child (issue #605): the guarantee and the decline stay the child's, the guardian is the one who declined", async () => {
+  const s = await seeded();
+  try {
+    await s.row("se");
+    const made = await match(s, "fit", "se");
+    assert.ok(made.ok);
+    const guardian = "parent-pat";
+    const sent = await quietly(() => playerDeclineRoute(request(`/api/player/opportunities/requests/${made.requestId}/decline`, "POST", { action: "decline_anyway" }), { ...s.flow, now: () => NOW + HOUR },
+      { id: s.account("fit"), actorId: guardian, role: "player", status: "active" }, made.requestId));
+    assert.equal(sent.status, 200);
+    const row = (await declineRow(s, "fit"))!;
+    assert.deepEqual([row.account_id, row.declined_by], [s.account("fit"), guardian], "the decline is the child's, made by the guardian");
+    const guarantee = await readGuarantee(s.database, s.account("fit"));
+    assert.deepEqual([guarantee.status, guarantee.changedBy], ["ended_declined_matched", guardian], "the child's guarantee ends; the guardian is who ended it");
+    const event = await s.database.prepare("SELECT actor_user_id FROM plan_events WHERE kind = 'opportunity_response_answered' ORDER BY rowid DESC").first<{ actor_user_id: string }>();
+    assert.equal(event?.actor_user_id, guardian, "the answer's plan event names the guardian");
+    assert.equal((await readGuarantee(s.database, s.account("other"))).status, "active");
+  } finally { await s.proxy.dispose(); }
+});
+
 test("both actions are in the player's activity log, with the decision after the decline", async () => {
   const s = await seeded();
   try {

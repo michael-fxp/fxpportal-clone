@@ -22,8 +22,21 @@ export function CardNotices({ children }: { children: ReactNode }) {
   return <div className="ds-card-notices">{children}</div>;
 }
 
-export function CardHeader({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="ds-card-header"><h2 className="section-title">{title}</h2>{children && <div className="ds-card-header__actions">{children}</div>}</div>;
+/** Issue #543: `count` is a small pill after the title (a number, or a placeholder such as "…" while it loads); `badge` sits after it, such as a `StatusBadge`. */
+export function CardHeader({ title, count, badge, children }: { title: string; count?: ReactNode; badge?: ReactNode; children?: ReactNode }) {
+  const heading = <h2 className="section-title">{title}</h2>;
+  return (
+    <div className="ds-card-header">
+      {count === undefined && !badge ? heading : <div className="ds-card-header__title">{heading}{count !== undefined && <span className="ds-card-header__count">{count}</span>}{badge}</div>}
+      {children && <div className="ds-card-header__actions">{children}</div>}
+    </div>
+  );
+}
+
+/** Issue #543: a titled group of cards on a single-column page (Needs action, Payment plan, Player). Render it only when it holds a card. */
+export function CardZone({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+  const titleId = useId();
+  return <section className={cx("ds-card-zone", className)} aria-labelledby={titleId}><h2 id={titleId} className="ds-card-zone__title">{title}</h2>{children}</section>;
 }
 
 /** Modal guide viewer (the onboarding welcome dialog). Without `pdfUrl` it shows an "unavailable" message. Escape, ×, the footer button and a backdrop click all close it. */

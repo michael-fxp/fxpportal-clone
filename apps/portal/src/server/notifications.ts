@@ -1,3 +1,5 @@
+import { PLAYER_ONLY_NOTICE_KINDS } from "@/lib/portal-context";
+import { LINK_BASELINE, guardianNoticeReadStatements } from "./guardian-reads";
 import { clipCount, type VideoActor, type VideoStatus } from "@/lib/video";
 import { can } from "@/lib/permissions";
 
@@ -78,10 +80,24 @@ export async function notifyVideoMove(database: D1Database, videoId: string, to:
 
 type NoticeRow = { id: string; kind: string; title: string; body: string | null; href: string | null; created_at: string; read_at: string | null };
 
-/** The account's own notifications, newest first, at most `limit` (capped at 50), its unread count and its sound setting, from one D1 batch (one snapshot, so badge and list agree). */
-export async function listNotifications(database: D1Database, accountId: string, limit = NOTICE_LIMIT): Promise<NoticeList> {
+/**
+ * The account's own notifications, newest first, at most `limit` (capped at 50), its unread count and its sound setting, from one D1 batch (one snapshot, so badge and list agree).
+ * Issue #605: a guardian reads the child's bell without the notices that point into a player-only surface (group chats). Issue #604: `guardian` is the guardian's own account id: the
+ * notices are the child's, but what is read is the guardian's (`guardian_notice_reads`, never the child's `read_at`), and a notice made before the guardian was linked is not unread.
+ */
+export async function listNotifications(database: D1Database, accountId: string, limit = NOTICE_LIMIT, { guardian }: { guardian?: string } = {}): Promise<NoticeList> {
+  const skip = guardian ? PLAYER_ONLY_NOTICE_KINDS : [], left = skip.length ? ` AND n.kind NOT IN (${skip.map(() => "?").join(", ")})` : "";
   const take = Math.max(1, Math.min(NOTICE_LIMIT, Math.floor(limit) || NOTICE_LIMIT));
-  const [rows, count, account] = await database.batch<unknown>([
+  const [rows, count, account] = await database.batch<unknown>(guardian ? [
+    database.prepare(`SELECT n.id, n.kind, n.title, n.body, n.href, n.created_at, CASE WHEN g.read_at IS NOT NULL THEN g.read_at WHEN n.created_at <= ${LINK_BASELINE} THEN ${LINK_BASELINE} END AS read_at
+      FROM notifications n JOIN parent_links l ON l.parent_account_id = ? AND l.player_account_id = n.account_id
+      LEFT JOIN guardian_notice_reads g ON g.parent_account_id = l.parent_account_id AND g.notification_id = n.id
+      WHERE n.account_id = ?${left} ORDER BY n.created_at DESC, n.rowid DESC LIMIT ?`).bind(guardian, accountId, ...skip, take),
+    database.prepare(`SELECT COUNT(*) AS n FROM notifications n JOIN parent_links l ON l.parent_account_id = ? AND l.player_account_id = n.account_id
+      LEFT JOIN guardian_notice_reads g ON g.parent_account_id = l.parent_account_id AND g.notification_id = n.id
+      WHERE n.account_id = ? AND g.read_at IS NULL AND n.created_at > ${LINK_BASELINE}${left}`).bind(guardian, accountId, ...skip),
+    database.prepare("SELECT notification_sound AS sound FROM account WHERE id = ?").bind(accountId),
+  ] : [
     database.prepare("SELECT id, kind, title, body, href, created_at, read_at FROM notifications WHERE account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?").bind(accountId, take),
     database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL").bind(accountId),
     database.prepare("SELECT notification_sound AS sound FROM account WHERE id = ?").bind(accountId),
@@ -109,4 +125,14 @@ export async function markNotificationsRead(database: D1Database, accountId: str
   if (!target.ids.length) return 0;
   const marks = target.ids.map((_, index) => `?${index + 3}`).join(",");
   return (await database.prepare(`UPDATE notifications SET read_at = ?1 WHERE account_id = ?2 AND read_at IS NULL AND id IN (${marks})`).bind(now, accountId, ...target.ids).run()).meta.changes ?? 0;
+}
+
+/**
+ * Issue #604: a guardian marks the child's notices read for themselves: the given ids, or all of them (the ones they see). Another account's ids, notices already read and notices
+ * from before the link change nothing. Answers how many changed. The child's own `read_at` is never written.
+ */
+export async function markGuardianNoticesRead(database: D1Database, guardianId: string, childId: string, target: { ids: readonly string[] } | { all: true }, now = new Date().toISOString()) {
+  const statements = guardianNoticeReadStatements(database, guardianId, childId, now, "all" in target ? { skip: PLAYER_ONLY_NOTICE_KINDS } : { ids: target.ids, skip: PLAYER_ONLY_NOTICE_KINDS });
+  if (!statements.length) return 0;
+  return (await database.batch(statements)).reduce((sum, result) => sum + (result.meta.changes ?? 0), 0);
 }

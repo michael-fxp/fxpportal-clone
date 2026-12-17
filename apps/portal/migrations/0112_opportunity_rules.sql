@@ -44,6 +44,8 @@ CREATE TABLE opportunity_declines (
   reason TEXT CHECK (reason IS NULL OR reason IN ('injury', 'availability_changed', 'plans_changed', 'other')),
   note TEXT CHECK (note IS NULL OR length(note) <= 500),
   created_at TEXT NOT NULL,
+  -- The account that declined: the player, or the guardian's own account when a guardian declines for the player (issue #605). NULL reads as `account_id`.
+  declined_by TEXT,
   shown TEXT NOT NULL,
   decision TEXT CHECK (decision IS NULL OR decision IN ('reason_accepted', 'guarantee_ended')),
   decided_by TEXT,

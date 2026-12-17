@@ -2,6 +2,7 @@ import { DECLINE_ERRORS, DECLINE_DECISION_LABEL, DECLINE_REASON_LABEL, GUARANTEE
 import type { DeclineAction, DeclineDecision, DeclineInput, DeclineReason, GuaranteeStatus } from "@/lib/opportunity-decline";
 import { RESPONSE_MESSAGES } from "@/lib/opportunity-responses";
 import { can } from "@/lib/permissions";
+import { actorIdOf } from "@/lib/portal-context";
 import { raiseAdminFlag, resolveAdminFlag } from "./admin-flags";
 import { sendStaffMessage } from "./messages";
 import { isMatched, opportunitySentence } from "./opportunity-record";
@@ -59,7 +60,8 @@ export type DeclineResult = { ok: true; action: DeclineAction; guarantee: Guaran
 type RequestRow = { status: string; opportunity_id: string; name: string | null; deadline_at: string | null; answer: string | null; closed_at: string | null; submission_id: string | null;
   country: string | null; division: string | null; positions_json: string | null; position: string | null; kind: "trial" | "signing" | null; timing: string | null };
 
-export async function declineMatched(deps: FlowDeps, accountId: string, requestId: string, body: unknown): Promise<DeclineResult> {
+/** `actorId` (issue #605): who declined, the guardian's own account when a guardian declines for the player (`accountId`, whose guarantee it is); the player by default. */
+export async function declineMatched(deps: FlowDeps, accountId: string, requestId: string, body: unknown, actorId: string = accountId): Promise<DeclineResult> {
   const parsed = parseDeclineInput(body);
   if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
   const input: DeclineInput = parsed.input, database = deps.database;
@@ -79,14 +81,14 @@ export async function declineMatched(deps: FlowDeps, accountId: string, requestI
   const claimed = `EXISTS (SELECT 1 FROM opportunity_responses WHERE request_id = ? AND answer = 'not_interested' AND answered_at = ?)`;
   const results = await database.batch([
     database.prepare("UPDATE opportunity_responses SET answer = 'not_interested', answered_at = ? WHERE request_id = ? AND answer IS NULL AND closed_at IS NULL AND deadline_at > ?").bind(at, requestId, at),
-    database.prepare(`INSERT INTO opportunity_declines (id, opportunity_id, account_id, action, reason, note, created_at, shown) SELECT ?,?,?,?,?,?,?,? WHERE ${claimed}`)
-      .bind(declineId, row.opportunity_id, accountId, input.action, input.action === "tell_us_why" ? input.reason : null, input.action === "tell_us_why" ? input.note : null, at, what, requestId, at),
+    database.prepare(`INSERT INTO opportunity_declines (id, opportunity_id, account_id, action, reason, note, created_at, declined_by, shown) SELECT ?,?,?,?,?,?,?,?,? WHERE ${claimed}`)
+      .bind(declineId, row.opportunity_id, accountId, input.action, input.action === "tell_us_why" ? input.reason : null, input.action === "tell_us_why" ? input.note : null, at, actorId, what, requestId, at),
     // Only Decline anyway ends the guarantee, and an ended guarantee keeps its first record.
     ...(input.action === "decline_anyway" ? [database.prepare(`INSERT INTO player_guarantee (account_id, status, changed_at, changed_by, reason) SELECT ?,'ended_declined_matched',?,?,? WHERE ${claimed}
       ON CONFLICT (account_id) DO UPDATE SET status = excluded.status, changed_at = excluded.changed_at, changed_by = excluded.changed_by, reason = excluded.reason WHERE player_guarantee.status = 'active'`)
-      .bind(accountId, at, accountId, `Declined anyway: ${what}`, requestId, at)] : []),
+      .bind(accountId, at, actorId, `Declined anyway: ${what}`, requestId, at)] : []),
     ...(row.submission_id ? [database.prepare(`INSERT INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE ${claimed}`)
-      .bind(crypto.randomUUID(), row.submission_id, at, "opportunity_response_answered", accountId, JSON.stringify({ requestId, opportunityId: row.opportunity_id, answer: "not_interested", matched: true, action: input.action }), requestId, at)] : []),
+      .bind(crypto.randomUUID(), row.submission_id, at, "opportunity_response_answered", actorId, JSON.stringify({ requestId, opportunityId: row.opportunity_id, answer: "not_interested", matched: true, action: input.action }), requestId, at)] : []),
   ]);
   if (results[0].meta.changes !== 1 || results[1].meta.changes !== 1) return { ok: false, status: 409, error: DECLINE_ERRORS.answered };
 
@@ -140,13 +142,13 @@ const answer = (body: Record<string, unknown>, status = 200) => Response.json(bo
 type Viewer = Parameters<typeof workflowDenied>[0] & { id: string; name?: string | null };
 
 /** POST /api/player/opportunities/requests/<id>/decline `{ action, reason?, note? }`: an active player, same origin, their own request only. */
-export async function playerDeclineRoute(request: Request, deps: FlowDeps, user: { id: string; role: string; status: string } | null | undefined, requestId: string): Promise<Response> {
+export async function playerDeclineRoute(request: Request, deps: FlowDeps, user: { id: string; actorId?: string; role: string; status: string } | null | undefined, requestId: string): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
   if (!user || user.status !== "active") return answer({ error: "Sign in required." }, 401);
   if (!can(user, "player.self")) return answer({ error: "Not allowed." }, 403);
   const body = await request.json().catch(() => undefined);
   try {
-    const result = await declineMatched(deps, user.id, requestId, body);
+    const result = await declineMatched(deps, user.id, requestId, body, actorIdOf(user));
     return result.ok ? answer({ ok: true, action: result.action, guarantee: result.guarantee }) : answer({ error: result.error }, result.status);
   } catch { log("opportunity_decline_failed"); return answer({ error: "Your answer could not be saved. Try again." }, 500); }
 }

@@ -38,7 +38,7 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
     FROM player_videos v WHERE v.label_decided_at IS NOT NULL AND v.label_state IN ('approved', 'declined')` },
   { key: "stage", playerTab: true, sql: `SELECT 'stage-' || h.id, ${iso("h.set_at")}, 'stage', 'stage_' || h.stage, 'status', ${contactOfAccount("h.account_id")}, NULL, h.account_id, h.set_by, json_object('stage', h.stage, 'cause', h.cause) FROM player_stage_history h` },
   // A request, then its current status (the table keeps the latest status only).
-  { key: "opportunity", playerTab: true, sql: `SELECT 'opp-' || r.id, ${iso("r.created_at")}, 'opportunity', 'requested', 'opportunities', ${contactOfAccount("r.account_id")}, NULL, r.opportunity_id, r.account_id,
+  { key: "opportunity", playerTab: true, sql: `SELECT 'opp-' || r.id, ${iso("r.created_at")}, 'opportunity', 'requested', 'opportunities', ${contactOfAccount("r.account_id")}, NULL, r.opportunity_id, COALESCE(r.requested_by, r.account_id),
       json_object('country', o.country, 'position', o.position) FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id` },
   { key: "opportunity", playerTab: true, sql: `SELECT 'opp-status-' || r.id, ${iso("r.status_at")}, 'opportunity', r.status, 'opportunities', ${contactOfAccount("r.account_id")}, NULL, r.opportunity_id, r.status_by,
       json_object('country', o.country, 'position', o.position) FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id WHERE r.status <> 'requested'` },
@@ -76,7 +76,7 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   { key: "checkin", playerTab: true, sql: `SELECT 'checkin-' || e.id, ${iso("e.at")}, 'checkin', e.kind, 'status', ${contactOfAccount("e.account_id")}, NULL, e.account_id, e.actor_id,
       CASE WHEN json_valid(e.detail_json) THEN e.detail_json ELSE '{}' END FROM checkin_events e` },
   // Issue #593 (spec 7.2): the player's decline of a matched opportunity, then the team's decision on a reason (the table keeps both on one row; the note is never read here). `shown` is the opportunity as the player saw it.
-  { key: "decline", playerTab: true, sql: `SELECT 'decline-' || d.id, ${iso("d.created_at")}, 'decline', d.action, 'opportunities', ${contactOfAccount("d.account_id")}, NULL, d.opportunity_id, d.account_id,
+  { key: "decline", playerTab: true, sql: `SELECT 'decline-' || d.id, ${iso("d.created_at")}, 'decline', d.action, 'opportunities', ${contactOfAccount("d.account_id")}, NULL, d.opportunity_id, COALESCE(d.declined_by, d.account_id),
       json_object('reason', d.reason, 'shown', d.shown) FROM opportunity_declines d` },
   { key: "decline", playerTab: true, sql: `SELECT 'decline-decided-' || d.id, ${iso("d.decided_at")}, 'decline', d.decision, 'opportunities', ${contactOfAccount("d.account_id")}, NULL, d.opportunity_id, d.decided_by,
       json_object('reason', d.reason, 'shown', d.shown) FROM opportunity_declines d WHERE d.decision IS NOT NULL` },
