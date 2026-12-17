@@ -1,9 +1,10 @@
-import { actorIdOf, actorNameOf, actsAsGuardian } from "@/lib/portal-context";
+import { actorIdOf, actorNameOf, actsAsGuardian, guardianOf } from "@/lib/portal-context";
 import {
-  ANNOUNCEMENT_NOTICE_TITLE, EMAIL_AFTER_MS, EMAIL_EVERY_MS, MESSAGE_ERRORS, PLAYER_MESSAGES_HREF, TEAM_NAME, audienceLabel, audienceValue, canAnnounce, canUseInbox, isPlayer, messageText,
-  parseAudience, playerNoticeTitle, staffNoticeTitle, staffThreadHref,
+  ANNOUNCEMENT_NOTICE_TITLE, EMAIL_AFTER_MS, EMAIL_EVERY_MS, MESSAGE_ERRORS, PLAYER_MESSAGES_HREF, TEAM_NAME, audienceLabel, audienceValue, canAnnounce, canUseInbox, guardianNoticeTitle,
+  isPlayer, messageText, parseAudience, playerNoticeTitle, roleOfMessage, staffNoticeTitle, staffThreadHref,
 } from "@/lib/messages";
-import type { Audience, Viewer } from "@/lib/messages";
+import type { Audience, SenderRole, Viewer } from "@/lib/messages";
+import { guardianThreadReadStatements, guardianThreadUnread } from "./guardian-reads";
 import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import type { Mail } from "@/lib/approval-notice";
 import { requireSameOrigin } from "./security";
@@ -42,29 +43,47 @@ const nowOf = (deps: MessageDeps) => (deps.now ?? Date.now)();
 
 /* ---------- Reads ---------- */
 
-export type ThreadMessage = { id: string; side: "player" | "staff"; /** The player sees "FXP team" for staff; the team sees the staff member's name. */ sender: string; body: string; createdAt: string;
-  /** Issue #420, the team's view only: a team message the viewing staff member sent (their name is not shown on it). */ mine?: boolean };
+export type ThreadMessage = { id: string; side: "player" | "staff"; /** Issue #604: who wrote it. A guardian's message has side "player" (it is the player's side of the thread). */ role: SenderRole;
+  /** The player sees "FXP team" for staff; the team sees the staff member's name. */ sender: string; body: string; createdAt: string;
+  /** Issue #420, the team's view: a team message the viewing staff member sent (their name is not shown on it). Issue #604, the player's and the guardian's view: a message the viewer wrote ("You"). */ mine?: boolean };
 export type PlayerAnnouncement = { id: string; body: string; createdAt: string; read: boolean };
 export type PlayerMessages = { messages: ThreadMessage[]; announcements: PlayerAnnouncement[]; unread: number;
   /** Issue #563: when the team last read the thread (the "Seen" receipt on the player's screen), or null. Read only. */ staffReadAt: string | null };
-type MessageRow = { id: string; sender_side: "player" | "staff"; sender_account_id: string | null; sender_name: string | null; body: string; created_at: string };
+type MessageRow = { id: string; sender_side: "player" | "staff"; sender_role: string | null; sender_account_id: string | null; sender_name: string | null; body: string; created_at: string };
 const THREAD_LIMIT = 500;
 
 const threadRows = (database: D1Database, accountId: string) =>
-  database.prepare(`SELECT * FROM (SELECT id, sender_side, sender_account_id, sender_name, body, created_at, rowid AS r FROM messages WHERE player_account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ${THREAD_LIMIT})
+  database.prepare(`SELECT * FROM (SELECT id, sender_side, sender_role, sender_account_id, sender_name, body, created_at, rowid AS r FROM messages WHERE player_account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ${THREAD_LIMIT})
     ORDER BY created_at ASC, r ASC`).bind(accountId).all<MessageRow>().then(rows => rows.results);
 
-/** The player's own thread and announcements, newest announcement first. Only the session's account is read. */
-export async function playerMessages(database: D1Database, accountId: string, { groups = false }: { groups?: boolean } = {}): Promise<PlayerMessages> {
-  const [rows, announcements, unread, thread] = await Promise.all([
+/**
+ * What the player or a guardian sees of a message. Staff are "FXP team"; the viewer's own are "You"; the other side is named: the player by their account name, a guardian by the
+ * name stored on the message (kept after an unlink). `viewerId` is the signed-in account (a guardian's own, else the player's).
+ */
+function sharedMessage(row: MessageRow, thread: { playerId: string; playerName: string }, viewerId: string): ThreadMessage {
+  const role = roleOfMessage(row.sender_side, row.sender_role);
+  const mine = role === "player" ? viewerId === thread.playerId : role === "guardian" && !!row.sender_account_id && row.sender_account_id === viewerId;
+  const sender = role === "staff" ? TEAM_NAME : mine ? "You" : role === "guardian" ? row.sender_name?.trim() || "Guardian" : thread.playerName;
+  return { id: row.id, side: row.sender_side, role, sender, body: row.body, createdAt: row.created_at, mine };
+}
+
+/**
+ * The player's own thread and announcements, newest announcement first. Only the session's account is read. Issue #604: `guardianId` (the guardian's own account, when one acts for
+ * the player) reads the thread as that guardian: the same messages, "You" on their own, the guardian's unread count (the team's messages since they last read, no announcements: those
+ * stay with the player) and no announcements.
+ */
+export async function playerMessages(database: D1Database, accountId: string, { groups = false, guardianId }: { groups?: boolean; guardianId?: string } = {}): Promise<PlayerMessages> {
+  const [rows, announcements, unread, thread, player] = await Promise.all([
     threadRows(database, accountId),
-    database.prepare(`SELECT a.id, a.body, a.created_at, r.read_at FROM announcement_recipients r JOIN announcements a ON a.id = r.announcement_id WHERE r.account_id = ?
+    guardianId ? Promise.resolve([]) : database.prepare(`SELECT a.id, a.body, a.created_at, r.read_at FROM announcement_recipients r JOIN announcements a ON a.id = r.announcement_id WHERE r.account_id = ?
       ORDER BY a.created_at DESC LIMIT 50`).bind(accountId).all<{ id: string; body: string; created_at: string; read_at: string | null }>().then(result => result.results),
-    playerUnread(database, accountId, { groups }),
+    playerUnread(database, accountId, { groups, guardianId }),
     database.prepare("SELECT staff_read_at FROM message_threads WHERE player_account_id = ?").bind(accountId).first<{ staff_read_at: string | null }>(),
+    database.prepare("SELECT name FROM account WHERE id = ?").bind(accountId).first<{ name: string | null }>(),
   ]);
+  const shared = { playerId: accountId, playerName: player?.name?.trim() || "Player" };
   return {
-    messages: rows.map(row => ({ id: row.id, side: row.sender_side, sender: row.sender_side === "staff" ? TEAM_NAME : "You", body: row.body, createdAt: row.created_at })),
+    messages: rows.map(row => sharedMessage(row, shared, guardianId ?? accountId)),
     announcements: announcements.map(row => ({ id: row.id, body: row.body, createdAt: row.created_at, read: !!row.read_at })),
     unread,
     staffReadAt: thread?.staff_read_at ?? null,
@@ -81,8 +100,12 @@ export const PLAYER_GROUP_UNREAD_SQL = `(SELECT COUNT(*) FROM message_group_memb
 /** Issue #375: the team's unread groups: a player wrote after the team last read the group. */
 export const STAFF_GROUP_UNREAD_SQL = "(SELECT COUNT(*) FROM message_groups WHERE archived_at IS NULL AND last_player_message_at IS NOT NULL AND last_player_message_at > COALESCE(staff_read_at, ''))";
 
-/** The player's unread count: staff messages after the player last read the thread, and announcements not read yet; with `groups` (messages_v2), group messages too. */
-export async function playerUnread(database: D1Database, accountId: string, { groups = false }: { groups?: boolean } = {}): Promise<number> {
+/**
+ * The player's unread count: staff messages after the player last read the thread, and announcements not read yet; with `groups` (messages_v2), group messages too.
+ * Issue #604: for a guardian (`guardianId`, their own account) it is the team's messages after the guardian last read the child's thread: their own read state, no announcements, no groups.
+ */
+export async function playerUnread(database: D1Database, accountId: string, { groups = false, guardianId }: { groups?: boolean; guardianId?: string } = {}): Promise<number> {
+  if (guardianId) return guardianThreadUnread(database, guardianId, accountId);
   const row = await database.prepare(`SELECT
     (SELECT COUNT(*) FROM messages m JOIN message_threads t ON t.player_account_id = m.player_account_id
       WHERE m.player_account_id = ?1 AND m.sender_side = 'staff' AND m.created_at > COALESCE(t.player_read_at, '')) +
@@ -147,24 +170,28 @@ export async function staffThread(database: D1Database, accountId: string, viewe
   ]);
   return {
     player: { ...player, ...facts }, playerReadAt: read?.player_read_at ?? null,
-    messages: rows.map(row => ({ id: row.id, side: row.sender_side, sender: row.sender_side === "staff" ? row.sender_name?.trim() || TEAM_NAME : player.name, body: row.body, createdAt: row.created_at,
-      mine: row.sender_side === "staff" && !!viewerId && row.sender_account_id === viewerId })),
+    messages: rows.map(row => {
+      const role = roleOfMessage(row.sender_side, row.sender_role);
+      return { id: row.id, side: row.sender_side, role, sender: role === "staff" ? row.sender_name?.trim() || TEAM_NAME : role === "guardian" ? row.sender_name?.trim() || "Guardian" : player.name, body: row.body,
+        createdAt: row.created_at, mine: role === "staff" && !!viewerId && row.sender_account_id === viewerId };
+    }),
   };
 }
 
-export type InboxRow = { accountId: string; name: string; preview: string; lastSide: "player" | "staff"; lastAt: string; unread: boolean; /** Issue #419: the player's messages since the team last read the thread. */ unreadCount: number };
+export type InboxRow = { accountId: string; name: string; preview: string; lastSide: "player" | "staff"; /** Issue #604: who wrote the newest message. */ lastRole: SenderRole; lastAt: string; unread: boolean; /** Issue #419: the player's messages since the team last read the thread. */ unreadCount: number };
 /** The team's inbox: unread threads first, then newest first. The preview is the newest message, cut to 120 characters. Issue #419: with each thread's unread count. */
 export async function inbox(database: D1Database): Promise<InboxRow[]> {
   const { results } = await database.prepare(`SELECT t.player_account_id AS id, a.name, t.last_message_at,
       (t.last_player_message_at IS NOT NULL AND t.last_player_message_at > COALESCE(t.staff_read_at, '')) AS unread,
       (SELECT COUNT(*) FROM messages m WHERE m.player_account_id = t.player_account_id AND m.sender_side = 'player' AND m.created_at > COALESCE(t.staff_read_at, '')) AS unread_count,
       (SELECT m.body FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS body,
-      (SELECT m.sender_side FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS side
+      (SELECT m.sender_side FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS side,
+      (SELECT m.sender_role FROM messages m WHERE m.player_account_id = t.player_account_id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS role
     FROM message_threads t JOIN account a ON a.id = t.player_account_id ORDER BY unread DESC, t.last_message_at DESC LIMIT 200`)
-    .all<{ id: string; name: string | null; last_message_at: string; unread: number; unread_count: number; body: string | null; side: "player" | "staff" | null }>();
+    .all<{ id: string; name: string | null; last_message_at: string; unread: number; unread_count: number; body: string | null; side: "player" | "staff" | null; role: string | null }>();
   return results.map(row => {
     const text = (row.body ?? "").replace(/\s+/g, " ").trim();
-    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastAt: row.last_message_at, unread: !!row.unread, unreadCount: row.unread ? Math.max(1, row.unread_count) : 0 };
+    return { accountId: row.id, name: row.name?.trim() || "Player", preview: text.length > 120 ? `${text.slice(0, 119)}…` : text, lastSide: row.side ?? "player", lastRole: roleOfMessage(row.side ?? "player", row.role), lastAt: row.last_message_at, unread: !!row.unread, unreadCount: row.unread ? Math.max(1, row.unread_count) : 0 };
   });
 }
 
@@ -178,25 +205,34 @@ const notice = (database: D1Database, accountId: string, kind: string, title: st
   database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,NULL,?,?)").bind(crypto.randomUUID(), accountId, kind, title, href, at);
 
 /** The player writes to the FXP team, in their own thread. The message, the thread's times and the admins' notices are one batch; the player has read their own thread. */
-/** Issue #605: when a guardian writes for the player, `actorId` and `actorName` are the guardian's own (the sender of the row); the thread is the player's. */
+/**
+ * Issue #605: when a guardian writes for the player, `actorId` and `actorName` are the guardian's own (the sender of the row); the thread is the player's.
+ * Issue #604: the row says who wrote it (`sender_role` 'player' or 'guardian'). A guardian's message does not mark the thread read for the player (`player_read_at` is the player's
+ * own, and the team's "Seen" receipt shows it); it is read for that guardian only (`guardian_reads`). The admins' bell notice names the guardian and the player.
+ */
 export async function sendPlayerMessage(deps: MessageDeps, player: { id: string; name?: string | null; actorId?: string; actorName?: string | null }, body: unknown): Promise<SendResult> {
   const text = messageText((body as { body?: unknown } | undefined)?.body);
   if (!text.ok) return { ok: false, status: 400, error: text.error };
   const database = deps.database, at = iso(nowOf(deps)), id = crypto.randomUUID(), name = player.name?.trim() || "a player";
+  const guardian = actsAsGuardian(player), role: SenderRole = guardian ? "guardian" : "player", authorId = actorIdOf(player), authorName = actorNameOf(player);
   await database.batch([
     ensureThread(database, player.id, at),
-    database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES (?,?,'player',?,?,?,?)").bind(id, player.id, actorIdOf(player), actorNameOf(player), text.text, at),
-    database.prepare("UPDATE message_threads SET last_message_at = ?1, last_player_message_at = ?1, player_read_at = ?1 WHERE player_account_id = ?2").bind(at, player.id),
+    database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_role, sender_account_id, sender_name, body, created_at) VALUES (?,?,'player',?,?,?,?,?)").bind(id, player.id, role, authorId, authorName, text.text, at),
+    database.prepare(`UPDATE message_threads SET last_message_at = ?1, last_player_message_at = ?1${guardian ? "" : ", player_read_at = ?1"} WHERE player_account_id = ?2`).bind(at, player.id),
+    ...(guardian ? guardianThreadReadStatements(database, authorId, player.id, at) : []),
     database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
-      SELECT lower(hex(randomblob(16))), id, 'message', ?, NULL, ?, ? FROM account WHERE role = 'admin' AND status = 'active'`).bind(staffNoticeTitle(name), staffThreadHref(player.id), at),
+      SELECT lower(hex(randomblob(16))), id, 'message', ?, NULL, ?, ? FROM account WHERE role = 'admin' AND status = 'active'`)
+      .bind(guardian ? guardianNoticeTitle(authorName ?? "", name) : staffNoticeTitle(name), staffThreadHref(player.id), at),
   ]);
-  // Issue #375: live. The player's own view ("You") and the team's (the player's name); the team's unread count.
-  const event = { type: "message" as const, id, side: "player" as const, body: text.text, createdAt: at };
+  // Issue #375: live. The player's side (the player and any guardian: each socket gets `mine` from the author, so the sender is named for the others) and the team's view; the team's
+  // unread count. Issue #604: the event says who wrote it. No unread count goes to the player's side: only the team's messages are unread for them.
+  const event = { type: "message" as const, id, side: "player" as const, role, body: text.text, createdAt: at };
+  const sender = guardian ? authorName?.trim() || "Guardian" : player.name?.trim() || "Player";
   await publishWith(deps, async () => [
-    { conversation: dmConversation(player.id), events: [{ to: "player", author: player.id, event: { ...event, sender: "You" } }, { to: "staff", author: player.id, event: { ...event, sender: player.name?.trim() || "Player" } }] },
+    { conversation: dmConversation(player.id), events: [{ to: "player", author: authorId, event: { ...event, sender } }, { to: "staff", author: authorId, event: { ...event, sender } }] },
     { conversation: STAFF_INBOX, events: [{ to: "staff", event: { type: "unread", count: await staffUnread(database, { groups: deps.groups }) } }] },
   ]);
-  return { ok: true, message: { id, side: "player", sender: "You", body: text.text, createdAt: at } };
+  return { ok: true, message: { id, side: "player", role, sender: "You", body: text.text, createdAt: at, mine: true } };
 }
 
 /** A staff member replies as the FXP team. Refused for an account that is not an active player (404). The team has read the thread; the player gets a notice. */
@@ -208,18 +244,23 @@ export async function sendStaffMessage(deps: MessageDeps, staff: { id: string; n
   const database = deps.database, at = iso(nowOf(deps)), id = crypto.randomUUID(), name = staff.name?.trim() || TEAM_NAME;
   await database.batch([
     ensureThread(database, accountId, at),
-    database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES (?,?,'staff',?,?,?,?)").bind(id, accountId, staff.id, name, text.text, at),
+    database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_role, sender_account_id, sender_name, body, created_at) VALUES (?,?,'staff','staff',?,?,?,?)").bind(id, accountId, staff.id, name, text.text, at),
     database.prepare("UPDATE message_threads SET last_message_at = ?1, last_staff_message_at = ?1, staff_read_at = ?1 WHERE player_account_id = ?2").bind(at, accountId),
     notice(database, accountId, "message", playerNoticeTitle(), PLAYER_MESSAGES_HREF, at),
   ]);
   // Issue #375: live. The player sees "FXP team", the team sees the staff member's name; the player's badge gets their new count.
-  const event = { type: "message" as const, id, side: "staff" as const, body: text.text, createdAt: at };
+  // Issue #604: a linked guardian's count is their own, so the player's room reloads its badge from the server for the whole player side; the player's socket gets its count at once.
+  const event = { type: "message" as const, id, side: "staff" as const, role: "staff" as const, body: text.text, createdAt: at };
+  const linked = await database.prepare("SELECT 1 AS n FROM parent_links WHERE player_account_id = ?").bind(accountId).first().catch(() => null);
   await publishWith(deps, async () => [
     { conversation: dmConversation(accountId), events: [{ to: "player", author: staff.id, event: { ...event, sender: TEAM_NAME } }, { to: "staff", author: staff.id, event: { ...event, sender: name } }] },
-    { conversation: playerInbox(accountId), events: [{ to: "all", event: { type: "unread", count: await playerUnread(database, accountId, { groups: deps.groups }) } }] },
+    { conversation: playerInbox(accountId), events: [
+      { to: `account:${accountId}`, event: { type: "unread", count: await playerUnread(database, accountId, { groups: deps.groups }) } },
+      ...(linked ? [{ to: "player" as const, event: { type: "changed" as const } }] : []),
+    ] },
     { conversation: STAFF_INBOX, events: [{ to: "staff", event: { type: "changed" } }] },
   ]);
-  return { ok: true, message: { id, side: "staff", sender: name, body: text.text, createdAt: at, mine: true } };
+  return { ok: true, message: { id, side: "staff", role: "staff", sender: name, body: text.text, createdAt: at, mine: true } };
 }
 
 /**
@@ -235,6 +276,14 @@ export async function markPlayerRead(deps: MessageDeps, accountId: string, scope
   ]);
   // Issue #420: the team's open thread reloads, so its read receipt turns to "Seen" live.
   if (scope === "all") await publishWith(deps, async () => [{ conversation: dmConversation(accountId), events: [{ to: "staff", event: { type: "changed" } }] }]);
+}
+
+/**
+ * Issue #604: a guardian has read their child's thread (and the bell's message notices). Only the guardian's own read state changes: the player's `player_read_at` (the team's "Seen"
+ * receipt, the unread email) and their notices stay as they are. A parent not linked to the child changes nothing.
+ */
+export async function markGuardianRead(deps: MessageDeps, guardianId: string, accountId: string) {
+  await deps.database.batch(guardianThreadReadStatements(deps.database, guardianId, accountId, iso(nowOf(deps))));
 }
 
 /** The team has read a player's thread; the reader's own notices for it are read too. */
@@ -374,7 +423,7 @@ const guarded = async (event: string, error: string, run: () => Promise<Response
 export async function playerMessagesRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined): Promise<Response> {
   if (request.method !== "GET" && !sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
   if (!isPlayer(user)) return denied(user);
-  if (request.method === "GET") return guarded("player_messages_failed", "Your messages could not be loaded. Try again.", async () => answer(await playerMessages(deps.database, user!.id, { groups: deps.groups })));
+  if (request.method === "GET") return guarded("player_messages_failed", "Your messages could not be loaded. Try again.", async () => answer(await playerMessages(deps.database, user!.id, { groups: deps.groups, guardianId: guardianOf(user!) })));
   const body = await request.json().catch(() => undefined);
   return guarded("player_message_failed", "The message could not be sent. Try again.", async () => {
     const result = await sendPlayerMessage(deps, user!, body);
@@ -386,8 +435,11 @@ export async function playerMessagesRoute(request: Request, deps: MessageDeps, u
 export async function playerReadRoute(request: Request, deps: MessageDeps, user: Viewer | null | undefined): Promise<Response> {
   if (!sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
   if (!isPlayer(user)) return denied(user);
-  // Issue #605: a guardian reads the player's thread but marks nothing: the player's unread state is not the guardian's to clear (the guardian's own read state is issue #604).
-  if (actsAsGuardian(user!)) return answer({ ok: true });
+  // Issue #604: a guardian's read is their own (`guardian_reads`); the announcements stay with the player.
+  if (actsAsGuardian(user!)) return guarded("player_messages_read_failed", "Could not mark as read.", async () => {
+    if (new URL(request.url).searchParams.get("scope") !== "announcements") await markGuardianRead(deps, user!.actorId!, user!.id);
+    return answer({ ok: true });
+  });
   const scope = new URL(request.url).searchParams.get("scope") === "announcements" ? "announcements" : "all";
   return guarded("player_messages_read_failed", "Could not mark as read.", async () => { await markPlayerRead(deps, user!.id, scope); return answer({ ok: true }); });
 }

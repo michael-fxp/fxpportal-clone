@@ -1,6 +1,8 @@
 import { can } from "./permissions";
 import { isStage, stageName } from "./player-stage";
 import { windowLabel } from "./pathway";
+import type { SenderRole } from "@fxp/portal-chat/protocol";
+export type { SenderRole };
 
 /**
  * Issue #266: messaging inside the portal, pure. Direct messages between a player and the FXP team, and one-way announcements from an admin to a group of players
@@ -66,7 +68,18 @@ export function audienceLabel(kind: string, value: string | null): string {
 /** The in-app notices. Titles carry no message text. */
 export const playerNoticeTitle = () => `New message from the ${TEAM_NAME}`;
 export const staffNoticeTitle = (playerName: string) => `New message from ${playerName.trim() || "a player"}`;
+/** Issue #604: a guardian wrote to the team in their child's thread: the bell names both. */
+export const guardianNoticeTitle = (guardianName: string, playerName: string) => `New message from ${guardianName.trim() || "a guardian"}, guardian of ${playerName.trim() || "a player"}`;
 export const ANNOUNCEMENT_NOTICE_TITLE = "New announcement from the FXP team";
+
+/**
+ * Issue #604: who wrote a stored 1:1 message. `sender_role` is NULL on every message from before migration 0121, which reads as its side ('player' is a Player), so old messages
+ * show the Player badge with no repair.
+ */
+export const roleOfMessage = (side: "player" | "staff", stored: string | null | undefined): SenderRole => stored === "guardian" || stored === "player" || stored === "staff" ? stored : side;
+/** Issue #604: the badge the team sees by the name of an incoming message (a Player's or a Guardian's); none on the team's own messages. */
+export const SENDER_BADGES = { player: { label: "Player", tone: "neutral" }, guardian: { label: "Guardian", tone: "info" } } as const;
+export const senderBadge = (role: SenderRole | undefined) => (role === "player" || role === "guardian" ? SENDER_BADGES[role] : undefined);
 
 /** "24 Nov, 10:02" in the zone (the browser's once the page is on screen; UTC before, so the server and the first client render agree). */
 export function messageTime(at: string, zone = "UTC"): string {
@@ -125,7 +138,7 @@ export function readReceipt(messages: readonly { id: string; side: "player" | "s
 
 /** "Seen 11:45" today, "Seen 3 Dec, 11:45" on an earlier day: the receipt's time in the viewer's zone. */
 export const seenTime = (at: string, zone: string, now: number) => (dayIn(at, zone) === dayIn(now, zone) ? messageClock(at, zone) : messageTime(at, zone));
-type ChatMessage = { id: string; side: "player" | "staff"; sender: string; body: string; createdAt: string; mine?: boolean };
+type ChatMessage = { id: string; side: "player" | "staff"; /** Issue #604: absent reads as the side. */ role?: SenderRole; sender: string; body: string; createdAt: string; mine?: boolean };
 /**
  * Issue #420: a direct thread in the team's chat pane: the player's messages on the left, the team's on the right with the name only on another staff member's message, the
  * clock time under each (the day is on the day line), and the read receipt under the newest team message.
@@ -134,7 +147,8 @@ export function staffChatItems(messages: readonly ChatMessage[], playerReadAt: s
   const receipt = readReceipt(messages, playerReadAt);
   return withDayLines(messages.map(message => ({
     id: message.id, mine: message.side === "staff", sender: message.sender, body: message.body, time: messageClock(message.createdAt, zone), dateTime: message.createdAt,
-    showSender: message.side === "staff" && !message.mine,
+    // Issue #604: an incoming message shows its sender's name and Player or Guardian badge; the team's own show no badge, and a name only for another staff member.
+    showSender: message.side === "player" || !message.mine, badge: senderBadge(roleOfMessage(message.side, message.role)),
     ...(receipt?.id === message.id ? { receipt: receipt.seen && playerReadAt ? { seen: true, time: seenTime(playerReadAt, zone, now), dateTime: playerReadAt } : { seen: false } } : {}),
   })), zone, now);
 }

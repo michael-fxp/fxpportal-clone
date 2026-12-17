@@ -27,6 +27,8 @@ export const actorNameOf = (user: { name?: string | null; actorName?: string | n
 
 /** True when `user` is a player seen through a guardian: its `actorId` is another account. */
 export const actsAsGuardian = (user: { id: string; actorId?: string }): boolean => !!user.actorId && user.actorId !== user.id;
+/** Issue #604: the guardian's own account id when `user` is a player seen through a guardian, else undefined: whose read state a guardian's unread count and mark-read use. */
+export const guardianOf = (user: { id: string; actorId?: string }): string | undefined => (actsAsGuardian(user) ? user.actorId : undefined);
 
 /**
  * The surfaces that stay with the player (PRD #605, decision 2): a guardian is refused with 403 at the API and the UI does not show them. Each names the paths it covers, so one

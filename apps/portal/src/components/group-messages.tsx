@@ -102,7 +102,7 @@ export function PlayerTeamThreadView({ initial, accountId }: { initial: PlayerMe
   const add = (message: ThreadMessage) => setMessages(current => current.some(item => item.id === message.id) ? current : [...current, message]);
   const socket = useChatSocket(`dm:${accountId}`, event => {
     if (event.type !== "message") return;
-    add({ id: event.id, side: event.side, sender: event.side === "staff" ? TEAM_NAME : "You", body: event.body, createdAt: event.createdAt });
+    add({ id: event.id, side: event.side, role: event.role ?? event.side, sender: event.side === "staff" ? TEAM_NAME : event.mine ? "You" : event.sender, body: event.body, createdAt: event.createdAt, mine: !!event.mine });
     if (event.side === "staff") void read();
   });
   usePoll(async () => {
@@ -120,7 +120,7 @@ export function PlayerTeamThreadView({ initial, accountId }: { initial: PlayerMe
     setDraft(""); add(result.message);
   }
   const box = useBoxEnd(messages.length), now = useNow(messages);
-  const items = playerChatItems(messages.map(message => ({ ...message, mine: message.side === "player", team: message.side === "staff" })), staffReadAt, zone, now);
+  const items = playerChatItems(messages.map(message => ({ ...message, mine: message.mine ?? message.side === "player", team: message.side === "staff" })), staffReadAt, zone, now);
   return (
     <div className="admin-grid ds-messages-page ds-messages-page--player">
       <ConversationTitle name={PLAYER_TEAM_NAME} verified />

@@ -343,3 +343,20 @@ test("issue #563: the staff variants do not change: the default and chat threads
   assert.doesNotMatch(renderToStaticMarkup(createElement(MessageComposer, { variant: "chat", value: "", onChange: () => undefined, onSend: () => undefined })), /--player|ds-message-composer__row/);
   assert.match(renderToStaticMarkup(createElement(MessageComposer, { value: "", onChange: () => undefined, onSend: () => undefined })), /^<form class="ds-message-composer">/);
 });
+
+test("issue 604: a sender badge sits after the name on a chat bubble (with the name) and on a thread list row; no badge, none shown", () => {
+  const thread = renderToStaticMarkup(createElement(MessageThread, { variant: "chat", items: [
+    { id: "a", mine: false, sender: "Alex Player", body: "Hi", time: "10:00", dateTime: "2026-12-01T10:00:00Z", showSender: true, badge: { label: "Player", tone: "neutral" } },
+    { id: "b", mine: false, sender: "Pat Parent", body: "Hello", time: "10:01", dateTime: "2026-12-01T10:01:00Z", showSender: true, badge: { label: "Guardian", tone: "info" } },
+    { id: "c", mine: true, sender: "Ada", body: "Reply", time: "10:02", dateTime: "2026-12-01T10:02:00Z" },
+  ] }));
+  assert.match(thread, /Alex Player<span class="fxp-status fxp-status--neutral">Player<\/span>/);
+  assert.match(thread, /Pat Parent<span class="fxp-status fxp-status--info">Guardian<\/span>/);
+  assert.equal((thread.match(/fxp-status--/g) ?? []).length, 2, "none on the team's own bubble");
+  const list = renderToStaticMarkup(createElement(ThreadList, { items: [
+    { key: "1", name: "Alex Player", preview: "x", time: "", dateTime: "", unreadCount: 0, href: "#1", badge: { label: "Guardian", tone: "info" } },
+    { key: "2", name: "Bea Player", preview: "y", time: "", dateTime: "", unreadCount: 0, href: "#2" },
+  ] }));
+  assert.match(list, /Alex Player<\/span><span class="fxp-status fxp-status--info">Guardian<\/span>/);
+  assert.equal((list.match(/fxp-status/g) ?? []).length, 2, "one badge: the row without one shows none");
+});

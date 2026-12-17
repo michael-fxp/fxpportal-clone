@@ -215,7 +215,8 @@ test("the child's bell: a guardian's list leaves out the group chat notices, whi
     for (const [id, kind, title] of [["n1", "video_ready", "Your video is ready for review"], ["n2", "group_message", "New message in Under 18s"], ["n3", "group_added", "You were added to Under 18s"]]) {
       await s.database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,NULL,?,?)").bind(id, CHILD, kind, title, "/player/home", AT).run();
     }
-    const guardian = await listNotifications(s.database, CHILD, 50, { guardian: true }), player = await listNotifications(s.database, CHILD, 50);
+    await s.database.prepare("UPDATE parent_links SET created_at = '2026-11-01 00:00:00'").run();
+    const guardian = await listNotifications(s.database, CHILD, 50, { guardian: "parent-pat" }), player = await listNotifications(s.database, CHILD, 50);
     assert.deepEqual(guardian.items.map(item => item.kind), ["video_ready"]);
     assert.equal(guardian.unread, 1, "the unread count leaves them out too");
     assert.deepEqual(player.items.map(item => item.kind).sort(), ["group_added", "group_message", "video_ready"]);

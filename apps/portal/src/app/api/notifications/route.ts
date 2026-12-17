@@ -5,6 +5,6 @@ import { noticeAnswer, withOwnNotifications } from "@/server/notifications-route
 export async function GET(request: Request) {
   return withOwnNotifications(request, async (accountId, database, guardian) => {
     const limit = Number(new URL(request.url).searchParams.get("limit") ?? NOTICE_LIMIT);
-    return noticeAnswer(await listNotifications(database, accountId, limit, { guardian }));
+    return noticeAnswer(await listNotifications(database, accountId, limit, { guardian: guardian ?? undefined }));
   });
 }

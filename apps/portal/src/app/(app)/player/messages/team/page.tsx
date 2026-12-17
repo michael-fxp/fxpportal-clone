@@ -6,6 +6,7 @@ import { playerForPage } from "@/server/portal-page";
 import { messagesV2Enabled } from "@/server/chat";
 import { db } from "@/server/db";
 import { playerMessages } from "@/server/messages";
+import { guardianOf } from "@/lib/portal-context";
 import { PLAYER_TEAM_NAME } from "@/lib/messages";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ export default async function PlayerTeamThread() {
   const { player, guardian } = await playerForPage();
   const database = await db();
   if (!await messagesV2Enabled(database)) redirect("/player/messages");
-  const data = await playerMessages(database, player.id, { groups: !guardian }).catch(() => { console.error(JSON.stringify({ event: "player_messages_page_failed" })); return null; });
+  const data = await playerMessages(database, player.id, { groups: !guardian, guardianId: guardianOf(player) }).catch(() => { console.error(JSON.stringify({ event: "player_messages_page_failed" })); return null; });
   if (!data) return <div className="admin-grid"><h1 className="sr-only">{PLAYER_TEAM_NAME}</h1><Alert tone="error">Your messages could not be loaded. Try again.</Alert></div>;
   return <PlayerTeamThreadView initial={data} accountId={player.id} />;
 }
