@@ -275,10 +275,10 @@ export type PickerPerson = { id: string; name: string; /** A second line, for ex
  * Search for players and pick them (issue #375: add members to a group). Controlled: the caller runs the search and keeps the picked list. Picked people show as removable chips
  * above the results; a result already picked or `disabled` has no Add button. `max` caps the picked list.
  */
-export function MemberPicker({ query, onQuery, results, picked, onPick, onUnpick, searching = false, max, label = "Search players", placeholder = "Name or email", empty = "No player matches.", pickLabel = "Add", pickIcon = "user-plus", className }: {
+export function MemberPicker({ query, onQuery, results, picked, onPick, onUnpick, searching = false, max, label = "Search players", placeholder = "Name or email", empty = "No player matches.", pickLabel = "Add", pickIcon = "user-plus", maxLength, className }: {
   query: string; onQuery: (value: string) => void; results: readonly PickerPerson[]; picked: readonly PickerPerson[]; onPick: (person: PickerPerson) => void; onUnpick: (id: string) => void;
   searching?: boolean; max?: number; label?: string; placeholder?: string; empty?: ReactNode;
-  /** Issue #419: the result button's text and icon ("Message" to open a thread with one player). */ pickLabel?: string; pickIcon?: IconName; className?: string;
+  /** Issue #419: the result button's text and icon ("Message" to open a thread with one player). */ pickLabel?: string; pickIcon?: IconName; /** The most characters the search box takes. */ maxLength?: number; className?: string;
 }) {
   const full = max !== undefined && picked.length >= max, chosen = new Set(picked.map(person => person.id));
   return (
@@ -296,7 +296,7 @@ export function MemberPicker({ query, onQuery, results, picked, onPick, onUnpick
       <label className="ds-member-picker__search">
         <span className="sr-only">{label}</span>
         <Icon name="search" size={18} />
-        <input type="search" value={query} placeholder={placeholder} aria-label={label} autoComplete="off" onChange={event => onQuery(event.target.value)} />
+        <input type="search" value={query} placeholder={placeholder} aria-label={label} maxLength={maxLength} autoComplete="off" onChange={event => onQuery(event.target.value)} />
       </label>
       {query.trim() && (searching
         ? <p className="ds-member-picker__status" role="status">Searching…</p>

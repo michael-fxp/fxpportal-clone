@@ -1,3 +1,4 @@
+import { searchText } from "./search-term";
 import { POSITIONS, REGISTRATION_STATUSES } from "./players";
 import type { AdvancedFilters, Player, PlayerTab } from "./players";
 import { LEVEL_TIERS, levelRank } from "./levels";
@@ -146,7 +147,7 @@ export function parsePlayerQuery(input: Source): PlayerQuery {
   const sort = SORT_KEYS.find(value => value === get("sort")) ?? DEFAULT_QUERY.sort;
   const dir = (["asc", "desc"] as const).find(value => value === get("dir")) ?? DEFAULT_DIR[sort];
   return {
-    tab, q: (get("q") ?? "").trim().slice(0, 100), region, age,
+    tab, q: searchText(get("q")), region, age,
     pos: usePos ? pos : legacyPositions, secondary: usePos ? get("secondary") === "1" : legacyPositions.length > 0,
     heightMin: height.min, heightMax: height.max, weightMin: weight.min, weightMax: weight.max,
     level: LEVEL_TIERS.find(tier => tier.toLowerCase() === (get("level") ?? "").trim().toLowerCase()) ?? "",

@@ -11,6 +11,7 @@ import { activeFilterCount, AGE_BANDS, ageRange, moreFilterCount, POSITION_NAMES
 import type { PlayerQuery, Region } from "@/lib/player-query";
 import type { IssuesFilter } from "@/lib/player-issues";
 import type { PlayerManager } from "@/lib/players";
+import { SEARCH_CAP } from "@/lib/search-term";
 
 type Facets = { countries: string[]; partners: string[]; preferred: string[] };
 const LEVELS = [{ value: "", label: "Any level" }, ...LEVEL_TIERS.map(tier => ({ value: tier, label: tier }))];
@@ -78,7 +79,7 @@ export function PlayerFilterPanel({ id: panelId, folded = false, managers = null
     <div className={`players-filters-wrap${folded ? " players-filters-wrap--folded" : ""}`} id={panelId}>
     <Card className="players-filters">
       <div className="players-filters__row">
-        <SearchField className="players-filters__search" variant="outline" label="Search players" placeholder="Name, email, club, country" value={search} onChange={onSearch} shortcut={null} hint="/" inputRef={searchRef} />
+        <SearchField className="players-filters__search" variant="outline" label="Search players" placeholder="Name, email, club, country" maxLength={SEARCH_CAP} value={search} onChange={onSearch} shortcut={null} hint="/" inputRef={searchRef} />
         <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">Passport</span>
           <SegmentedControl label="Passport region" clearable={false} options={REGIONS} value={query.region || "all"} onChange={value => onChange({ region: (value === "all" ? "" : value) as Region })} />
         </div>

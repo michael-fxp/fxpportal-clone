@@ -8,12 +8,14 @@ import { emptyAnswers } from "../src/lib/onboarding";
 const jane: LookupContact = { id: "c1", email: "jane@example.com", firstName: "Jane", lastName: "Doe" };
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
 
-test("the text to search is trimmed with its spacing collapsed, 2 to 100 characters in up to 3 words; anything else is not worth asking", () => {
+test("the text to search is trimmed with its spacing collapsed and cut to 100 characters and 3 words; under 2 characters is not worth asking", () => {
   assert.equal(suggestQuery("  Jane   Doe "), "Jane Doe");
   assert.equal(suggestQuery("ja"), "ja");
   assert.equal(suggestQuery("jane@example.com"), "jane@example.com");
   assert.equal(suggestQuery("a b c"), "a b c");
-  for (const text of ["", " ", "j", " j ", "a b c d", "x".repeat(SUGGEST_MAX_CHARS + 1), undefined, null, 5]) assert.equal(suggestQuery(text), undefined, String(text));
+  for (const text of ["", " ", "j", " j ", undefined, null, 5]) assert.equal(suggestQuery(text), undefined, String(text));
+  assert.equal(suggestQuery("a b c d"), "a b c", "a fourth word is cut (issue #642)");
+  assert.equal(suggestQuery("x".repeat(SUGGEST_MAX_CHARS + 1)), "x".repeat(SUGGEST_MAX_CHARS), "a longer text is cut to the cap");
   assert.equal(suggestQuery("x".repeat(SUGGEST_MAX_CHARS))?.length, SUGGEST_MAX_CHARS);
   assert.equal(suggestUrl("jane doe"), "/api/onboarding/contacts/suggest?q=jane%20doe");
   assert.equal(suggestUrl("a+b@example.com"), "/api/onboarding/contacts/suggest?q=a%2Bb%40example.com");

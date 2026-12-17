@@ -220,7 +220,7 @@ test("issue #637: a 100-character search term is not a server error (D1 refuses 
       const none = await list(ann, `?q=${"y".repeat(100)}`);
       assert.deepEqual([none.status, none.body.total], [200, 0]);
       assert.deepEqual((await list(ann, "?q=pia")).body.rows.map(row => row.id), ["p2"], "a short term works as before");
-      assert.equal((await list(ann, `?q=${"p1".repeat(60)}`)).status, 400, "the input limit is still 100");
+      for (const term of ["p1".repeat(60), "x".repeat(500)]) assert.deepEqual([(await list(ann, `?q=${term}`)).status, (await list(ann, `?q=${term}`)).body.total], [200, 0], "issue #642: a term over 100 characters is cut to 100, not refused");
     });
   } finally { await proxy.dispose(); }
 });

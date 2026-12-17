@@ -12,6 +12,7 @@ import { APPROVAL_TONE, APPROVAL_VIEWS, approvalStatusLabel, receiptTypeLabel, s
 import type { ApprovalRow, ApprovalView, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
 import { PlayerApproverStatus } from "./player-approver-status";
+import { SEARCH_CAP } from "@/lib/search-term";
 
 const PAGE_SIZES = [25, 50, 100] as const;
 /** `approvers` is left out for a closer (plan 0053). */
@@ -80,7 +81,7 @@ export function PlayerApprovalsPage({ readOnly = false }: { readOnly?: boolean }
       <Card className="users-table-card">
         <RecordDataTable label="Player approvals" toolbarStart={<Tabs tabs={tabs} active={view} onChange={value => { setView(value as ApprovalView); setPage(1); }} label="Approval status" id="approvals-tabs" />}
           columns={approvalColumns(row => router.push(`/approvals/${row.id}`), setProof, row => router.push(`/onboarding?from=${encodeURIComponent(row.id)}`))} rows={data.rows} rowKey={row => row.id}
-          search={search} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
+          search={search} searchMaxLength={SEARCH_CAP} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}
           pageSize={pageSize} pageSizeOptions={PAGE_SIZES} onPageSizeChange={size => { setPageSize(size); setPage(1); }} recordNoun={["submission", "submissions"]}
           loading={loading} error={error} onRetry={() => setRetry(value => value + 1)} emptyMessage={q ? "No submissions match this search." : `No ${APPROVAL_VIEWS.find(item => item.value === view)?.label.toLowerCase()} submissions.`} />

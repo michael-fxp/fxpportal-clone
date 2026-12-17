@@ -1,3 +1,4 @@
+import { searchText } from "./search-term";
 import { guardianActorLabel, isGuardianRole } from "./portal-context";
 import type { StatusTone } from "@fxp/design-system";
 import { CV_STATUS_LABEL } from "./cv";
@@ -261,11 +262,11 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export function readFilters(params: URLSearchParams): ActivityFilters {
   const value = (key: string) => params.get(key)?.trim() || undefined;
   const type = value("type"), size = Number(value("size")), page = Math.floor(Number(value("page")));
-  const contactId = value("player"), actor = value("actor"), from = value("from"), to = value("to"), q = value("q");
+  const contactId = value("player"), actor = value("actor"), from = value("from"), to = value("to"), q = searchText(params.get("q")) || undefined;
   return {
     ...(isActivityType(type) ? { type } : {}),
     ...(contactId && /^[A-Za-z0-9_-]{1,120}$/.test(contactId) ? { contactId } : {}),
-    ...(q ? { q: q.slice(0, 100) } : {}),
+    ...(q ? { q } : {}),
     ...(actor && /^[A-Za-z0-9_-]{1,64}$/.test(actor) ? { actor } : {}),
     ...(from && DAY.test(from) ? { from } : {}),
     ...(to && DAY.test(to) ? { to } : {}),

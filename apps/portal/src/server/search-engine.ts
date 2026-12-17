@@ -12,7 +12,7 @@ import { can } from "@/lib/permissions";
  * through the service binding SEARCH_ENGINE, with a bearer token, and the browser never does.
  *
  *  - GET /api/onboarding/contacts/suggest?q=  suggestions for the onboarding form. The gate is the contact lookup's (same origin 403, session 401, an admin or
- *    closer past the first password change 403), then a valid text (400: 2 to 100 characters, up to 3 words), then a rate limit on its own bucket (429).
+ *    closer past the first password change 403), then a text of 2 characters at least (400; a longer one is cut to 3 words and 100 characters, issue #642), then a rate limit on its own bucket (429).
  *    Answers id, email, firstName and lastName of at most five contacts, nothing else. Any engine failure answers a generic 502; the form then shows no matches.
  *  - POST /api/search/seed  starts a full load of the contact copy now (admins only, same origin, 3 an hour). GET /api/search/status shows the last run.
  *
@@ -64,7 +64,7 @@ export async function handleContactSuggest(request: Request, deps: SearchDeps): 
   const checked = await gate(request, deps, "contact_suggest_failed", actor => canOnboard(actor.role), "Only admins and closers can onboard players.", SUGGEST_FAILED);
   if ("response" in checked) return checked.response;
   const query = suggestQuery(new URL(request.url).searchParams.get("q"));
-  if (!query) return denied(400, "Type at least 2 characters, in up to 3 words.");
+  if (!query) return denied(400, "Type at least 2 characters.");
   try {
     if (!(await withinRateLimit(deps.database, checked.actor.id, now(), "onboarding-suggest", SUGGEST_RATE_LIMIT))) return json({ error: "Too many searches. Try again later." }, 429, { "retry-after": "3600" });
   } catch { fail("contact_suggest_failed", "rate_limit", 500); return denied(500, SUGGEST_FAILED); }

@@ -13,6 +13,7 @@ import { signTicket } from "@fxp/portal-chat/signing";
 import type { Publisher } from "./chat";
 import { PLAYER_GROUP_UNREAD_SQL, audienceSql, inbox, playerUnread, staffUnread, threadPlayer } from "./messages";
 import { requireSameOrigin } from "./security";
+import { PICKER_SEARCH_CAP, searchText } from "@/lib/search-term";
 import { containsSql } from "./sql-text";
 
 /**
@@ -166,7 +167,7 @@ export async function playerConversations(database: D1Database, viewer: GroupVie
 /** Active players matching a name or email, for the member picker (20 at most), with whether each is in the group already. */
 export type Candidate = { accountId: string; name: string; email: string; member: boolean };
 export async function groupCandidates(database: D1Database, query: string, groupId?: string): Promise<Candidate[]> {
-  const text = query.replace(/\s+/g, " ").trim().slice(0, 60);
+  const text = searchText(query.replace(/\s+/g, " "), PICKER_SEARCH_CAP);
   if (text.length < 2) return [];
   const { results } = await database.prepare(`SELECT a.id, a.name, a.email, EXISTS (SELECT 1 FROM message_group_members m WHERE m.group_id = ?1 AND m.account_id = a.id) AS member
     FROM account a WHERE a.role = 'player' AND a.status = 'active' AND (${containsSql("a.name", "?2")} OR ${containsSql("a.email", "?2")}) ORDER BY lower(a.name), a.id LIMIT 20`)
