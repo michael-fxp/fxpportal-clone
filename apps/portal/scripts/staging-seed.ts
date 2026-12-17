@@ -7,9 +7,11 @@
  *   --rehearse DIR  wrangler's local simulator in DIR; --base-url names the local Worker for --fill-search
  *
  * STAGING_SEED_PASSWORD is strong and random, and never committed or printed: seed-admin can read every real contact, and staging has no Cloudflare Access (Decision 17).
+ * The invited seed account gets staging's default invite password, DEFAULT_INVITE_PASSWORD, read from the process environment: run it under
+ * `dotenvx run -f .env.staging -- ...` (or export it). Without it the seed stops and names the setting.
  * If the fill fails: stop and report. Do not copy the search table by hand: `staging-check` fails on a contact from no seed run.
  */
-import { DEFAULT_PASSWORD } from "../src/server/default-password";
+import { defaultPassword } from "../src/server/default-password";
 import { hashPassword } from "../src/server/password";
 import { SEED_ACCOUNT_IDS, SEED_PASSWORD_MINIMUM, seedObjects, seedStatements } from "./lib/staging-seed-data";
 import { flag, isEntry, option, runMain, stagingTarget } from "./lib/staging-target";
@@ -21,7 +23,7 @@ export async function seed(target: Target, bucket: Bucket, options: { yes: boole
   const log = options.log ?? ((line: string) => console.log(line));
   if (options.password.length < SEED_PASSWORD_MINIMUM) throw new Error(`Set STAGING_SEED_PASSWORD to at least ${SEED_PASSWORD_MINIMUM} random characters.`);
   const tables = (await target.query("portal", "SELECT name FROM sqlite_master WHERE type='table'") as { name: string }[]).map(row => row.name);
-  const statements = seedStatements({ passwordHash: await hashPassword(options.password), defaultPasswordHash: await hashPassword(DEFAULT_PASSWORD), tables }), objects = seedObjects();
+  const statements = seedStatements({ passwordHash: await hashPassword(options.password), defaultPasswordHash: await hashPassword(defaultPassword()), tables }), objects = seedObjects();
   log(`Seed: ${SEED_ACCOUNT_IDS.length} accounts, ${statements.length} statements, ${objects.length} files.${tables.includes("player_videos") ? "" : " Video tables are absent, so no video rows."}`);
   if (!options.yes) { log("Dry run: nothing changed. --yes writes it."); return { written: false, statements: statements.length }; }
   await target.execute("portal", statements.join("\n"));

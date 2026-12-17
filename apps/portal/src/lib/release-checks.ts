@@ -85,6 +85,19 @@ export function chatKeyEqualCheck(portal: OpenedSettings, chat: OpenedSettings):
   if (!a || !b) return { name, status: "info", detail: "not checked (setting missing)" };
   return a === b ? { name, status: "pass", detail: "yes" } : { name, status: "fail", detail: "no" };
 }
+/**
+ * Settings an app must have in every environment's committed file, with what breaks without them. Checked by name only, never a value.
+ * DEFAULT_INVITE_PASSWORD: the shared password of a newly invited staff account (it was hard-coded until v0.187.2, and production showed it to signed-out visitors).
+ */
+export const REQUIRED_KEYS: Partial<Record<EnvApp, Record<string, string>>> = {
+  portal: { DEFAULT_INVITE_PASSWORD: "inviting or resetting a staff account fails and /users does not load; add it in apps/portal with `dotenvx set DEFAULT_INVITE_PASSWORD <value> -f .env.<env>`" },
+};
+/** Each required setting of the app in the target environment's file: set passes, missing fails with what breaks. */
+export function requiredKeyChecks(app: EnvApp, env: ReleaseEnv, names: readonly string[]): Check[] {
+  return Object.entries(REQUIRED_KEYS[app] ?? {}).map(([key, why]): Check => has(names, key)
+    ? { name: `${app} ${key}`, status: "pass", detail: "set (required)" }
+    : { name: `${app} ${key}`, status: "fail", detail: `missing in .env.${env} (required): ${why}` });
+}
 /** PRD story 4a: keys the code reads that may stay unset in both files, by decision. Issue #375: MESSAGES_V2 (the D1 switch is used instead). */
 /**
  * Issue #468: AIRWALLEX_WEB_URL and the two path settings only override safe built-in defaults (the live Airwallex web app in production, the sandbox elsewhere).
@@ -118,7 +131,8 @@ export const hasPublicKeyHeader = (text: string, env: ReleaseEnv) => new RegExp(
 /** Compares the key names of the target env with the other env's. `set` or `missing` and a reason; never a value. */
 export function keyParity(app: EnvApp, env: ReleaseEnv, names: Record<ReleaseEnv, readonly string[]>): Check[] {
   const mine = names[env], theirs = names[otherEnv(env)], other = otherEnv(env);
-  const all = [...new Set([...mine, ...theirs])].sort();
+  // A required key has its own check (`requiredKeyChecks`), in both environments.
+  const all = [...new Set([...mine, ...theirs])].filter(key => !(key in (REQUIRED_KEYS[app] ?? {}))).sort();
   return all.map((key): Check => {
     const name = `${app} ${key}`, stagingOnly = has(STAGING_ONLY, key), optional = has(OPTIONAL_KEYS, key);
     if (has(LOCAL_ONLY, key)) return has(mine, key)

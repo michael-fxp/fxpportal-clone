@@ -1,5 +1,5 @@
 import type { createAccountAuth } from "./account-auth";
-import { DEFAULT_PASSWORD } from "./default-password";
+import { defaultPassword } from "./default-password";
 import { hashPassword } from "./password";
 import { setPasswordStatement } from "./credentials";
 import { requireSameOrigin } from "./security";
@@ -16,7 +16,7 @@ export async function resetDefaultPassword(database: D1Database, auth: ReturnTyp
     if (!target) return Response.json({ error: "User not found." }, { status: 404 });
     // A player never gets a shared password (plan 0059): they set their own from an activation link, which an admin can resend.
     if (can(target, "player.self")) return Response.json({ error: "Players do not use the default password. Resend the invite instead." }, { status: 409 });
-    const hash = await hashPassword(DEFAULT_PASSWORD);
+    const hash = await hashPassword(defaultPassword());
     await database.batch([
       database.prepare("UPDATE account SET must_change_password=1,password_reset_required=0,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(id),
       setPasswordStatement(database, id, hash),

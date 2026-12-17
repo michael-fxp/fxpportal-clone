@@ -3,7 +3,7 @@ import test from "node:test";
 import { DEFAULT_STAFF_HUB_KEYS } from "../src/lib/hubs";
 import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword } from "../src/server/password";
-import { DEFAULT_PASSWORD } from "../src/server/default-password";
+import { defaultPassword } from "../src/server/default-password";
 import { GET as listPlayers } from "../src/app/api/players/route";
 import { GET as playerFacets } from "../src/app/api/players/facets/route";
 import { POST as runWorkflow } from "../src/app/api/players/[id]/workflow/route";
@@ -22,6 +22,9 @@ import { GET as cvFile, POST as cvUpload } from "../src/app/api/cv-review/[id]/f
 import { POST as cvStatus } from "../src/app/api/cv-review/[id]/status/route";
 import { openPortalDb, carryOverPasswords } from "./portal-db";
 import { validAnswers } from "./onboarding-fixtures";
+
+/** The made-up default invite password of the tests (tests/setup-env.ts). */
+const DEFAULT_PASSWORD = defaultPassword();
 
 /*
  * Route-level checks for the closer role (plan 0026). Each test calls the Next route handler itself, with the Worker's bindings
@@ -126,7 +129,7 @@ test("a closer reads their own Approvals through the real routes (plan 0053): th
       assert.equal(decision.status, 403);
       assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id='mine'").first<{ status: string }>())?.status, "pending_review");
       await database.prepare("UPDATE account SET must_change_password=1 WHERE id='closer-a'").run();
-      assert.equal((await approvalQueue(request("/api/approvals", { cookie: closer }))).status, 403, "a closer on the default password is refused");
+      assert.equal((await approvalQueue(request("/api/approvals", { cookie: closer }))).status, 401, "a closer on the default password is refused (no session while the password must change)");
     });
   } finally { await proxy.dispose(); }
 });
@@ -147,7 +150,7 @@ test("a closer submits onboarding through the real route and is recorded as the 
       assert.equal(accepted.status, 200, "a closer can submit");
       assert.deepEqual(await database.prepare("SELECT status,submitted_by_user_id,submitted_by_email FROM onboarding_submissions").first(), { status: "awaiting_payment", submitted_by_user_id: "closer-a", submitted_by_email: "closer-a@example.test" });
       await database.prepare("UPDATE account SET must_change_password=1 WHERE id='closer-a'").run();
-      assert.equal((await submitOnboarding(submit(closer))).status, 403, "a closer who has not changed the default password is refused");
+      assert.equal((await submitOnboarding(submit(closer))).status, 401, "a closer who has not changed the default password is refused (no session while the password must change)");
       assert.equal((await database.prepare("SELECT count(*) n FROM onboarding_submissions").first<{ n: number }>())?.n, 1, "only the accepted submission is stored");
     });
   } finally { await proxy.dispose(); }
@@ -181,7 +184,8 @@ test("an admin invites a closer; the closer signs in on the default password, se
       const first = await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: DEFAULT_PASSWORD }) }));
       assert.equal(first.status, 200, "the default password signs the closer in");
       const invitedCookie = first.headers.get("set-cookie")!.split(";")[0];
-      const pending = await auth.api.getSession({ headers: new Headers({ cookie: invitedCookie }) });
+      assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: invitedCookie }) }), null, "no staff session until the password changes");
+      const pending = await auth.api.getSession({ headers: new Headers({ cookie: invitedCookie }), allowPasswordChange: true });
       assert.deepEqual([pending?.user.role, pending?.user.hubs, pending?.user.mustChangePassword], ["closer", ["closers"], true]);
       const changed = await auth.handler(new Request(`${LOCAL}/api/auth/change-password`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL, cookie: invitedCookie }, body: JSON.stringify({ newPassword: "Cy-closer-pass-1" }) }));
       assert.equal(changed.status, 200, "the first change needs no current password");

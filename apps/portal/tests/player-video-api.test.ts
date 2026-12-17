@@ -222,7 +222,7 @@ test("the player routes: same origin, a session, the player role, and a usable c
     assert.equal((await send(pia, VALID, "https://evil.test")).status, 403, "cross origin");
     assert.equal((await decision(pia, { decision: "approve" }, "https://evil.test")).status, 403, "cross origin");
     await database.prepare("UPDATE account SET must_change_password = 1 WHERE id = 'pia'").run();
-    assert.equal((await send(pia)).status, 403, "a pending password change");
+    assert.equal((await send(pia)).status, 401, "a pending password change (no session while the password must change)");
     await database.prepare("UPDATE account SET must_change_password = 0 WHERE id = 'pia'").run();
 
     contacts["c-pia"].email = "guardian@example.test";

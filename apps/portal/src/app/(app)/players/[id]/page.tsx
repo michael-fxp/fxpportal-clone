@@ -1,11 +1,10 @@
 import { cache } from "react";
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { notFoundMetadata } from "@/lib/not-found";
 import { Alert } from "@fxp/design-system";
 import { PlayerDetail } from "@/components/player-detail";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
-import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { envValue } from "@/server/runtime-env";
 import { GhlError, ghlConfig } from "@/server/ghl";
@@ -26,6 +25,8 @@ import { playerAdminSlots } from "@/components/player-admin-slots";
 import { contactReadiness } from "@/server/staff-readiness";
 import { launchPilotPicked } from "@/server/launch";
 import { vslOnly } from "@/server/player-vsl";
+import { staffPage } from "@/server/staff-page";
+import { sectionUser } from "@/server/app-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -42,9 +43,9 @@ const loadDetail = cache(async (id: string): Promise<{ detail?: Detail; failure:
   }
 });
 
-/** A missing player gets the not-found title (Next ignores `metadata` in a nested not-found.tsx). Same access as the page. */
+/** A missing player gets the not-found title (Next ignores `metadata` in a nested not-found.tsx). Same access as the page: the `(app)` gates (`sectionUser`), then the permission. */
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
-  if (!can((await session())?.user, "players.detail")) return {};
+  if (!can(await sectionUser(), "players.detail")) return {};
   const { detail, failure } = await loadDetail((await params).id);
   return !detail && !failure ? notFoundMetadata : {};
 }
@@ -58,9 +59,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * staff with only `players.detail` keep their reduced view with the same cards as before.
  */
 export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
-  const current = await session();
-  if (!current || !can(current.user, "players.detail")) redirect("/forbidden");
-  const user = current!.user, full = can(user, "players.list");
+  const user = await staffPage("players.detail");
+  const full = can(user, "players.list");
   const { detail, failure } = await loadDetail((await params).id);
   if (failure) return <div className="admin-grid"><h1 className="sr-only">Player</h1><Alert tone="error">{failure}</Alert></div>;
   if (!detail) notFound();

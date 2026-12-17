@@ -3,11 +3,11 @@ import { StaffMessagesShell } from "@/components/staff-inbox";
 import { directConversation } from "@/lib/inbox-rows";
 import { canManageGroups, canUseInbox } from "@/lib/messages";
 import { can } from "@/lib/permissions";
-import { session } from "@/server/auth";
 import { messagesV2Enabled } from "@/server/chat";
 import { db } from "@/server/db";
 import { groupViewer, staffConversations } from "@/server/group-messages";
 import { inbox, latestAnnouncement } from "@/server/messages";
+import { appPage } from "@/server/staff-page";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +19,10 @@ export const dynamic = "force-dynamic";
  * shell shows a placeholder shaped like the list); a failed read shows an empty list, and the 30-second reload fills it.
  */
 export default async function MessagesLayout({ children }: { children: ReactNode }) {
-  const current = await session();
-  if (!canUseInbox(current?.user) || can(current?.user, "player.self")) return children;
-  const database = await db(), user = current!.user, live = await messagesV2Enabled(database), viewer = groupViewer(user)!;
+  // The `(app)` gates first, before the inbox reads (signed out, a parent, a partner, a password to change).
+  const user = await appPage();
+  if (!canUseInbox(user) || can(user, "player.self")) return children;
+  const database = await db(), live = await messagesV2Enabled(database), viewer = groupViewer(user)!;
   const failed = (event: string) => () => { console.error(JSON.stringify({ event })); return null; };
   const initial = (live ? staffConversations(database, viewer) : inbox(database).then(rows => rows.map(directConversation))).catch(() => (failed("messages_list_failed")(), []));
   const latest = latestAnnouncement(database).catch(failed("messages_latest_failed"));

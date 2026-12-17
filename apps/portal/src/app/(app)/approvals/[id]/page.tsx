@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { PlayerApprovalDetail } from "@/components/player-approval-detail";
 import { PaymentPlanReview } from "@/components/payment-plan-review";
 import { canViewApprovals } from "@/lib/player-approvals";
-import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { planReview } from "@/server/payment-flow";
 import { airwallexWebLinks, flowDeps } from "@/server/payment-flow-runtime";
@@ -14,6 +13,7 @@ import { StaffReadinessCard, staffReadinessSummary } from "@/components/staff-re
 import { bookFor } from "@/server/price-book";
 import { openPlanChangeApproval, planVersions } from "@/server/plan-change";
 import type { PlanReview } from "@/server/payment-flow";
+import { appPage } from "@/server/staff-page";
 
 export const dynamic = "force-dynamic";
 
@@ -22,9 +22,9 @@ export const dynamic = "force-dynamic";
  * A new-flow registration (plan 0108) shows its payment plan instead: the setup, the proofs, the payment record and Funds received, with actions for funds reviewers only.
  */
 export default async function PlayerApprovalReview({ params }: { params: Promise<{ id: string }> }) {
-  const current = await session();
-  if (!current?.user || !canViewApprovals(current.user)) redirect("/forbidden");
-  const { id } = await params, database = await db(), user = current.user;
+  const user = await appPage();
+  if (!canViewApprovals(user)) redirect("/forbidden");
+  const { id } = await params, database = await db();
   const reviewer = await canWithSettings(database, user, "funds.review"), zone = (await flowDeps()).zone;
   const approver = reviewer && await canWithSettings(database, user, "funds.approve");
   const review = await planReview(database, id, { id: user.id, reviewer, approver, owner: can(user, "registrations.all") ? undefined : user.id, admin: can(user, "registrations.all") && user.status === "active", welcomePack: can(user, "welcomePack.manage") && user.status === "active" }, { zone });

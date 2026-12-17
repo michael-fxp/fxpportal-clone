@@ -47,7 +47,7 @@ test("no player, parent, partner or Home code reads the bank", () => {
 test("every bank route and page gates on opportunities.manage", () => {
   const server = readFileSync(join(ROOT, "src/server/opportunity-bank.ts"), "utf8");
   assert.equal((server.match(/gate\(request, user, "opportunities\.manage"\)/g) ?? []).length, 3, "every route handler (list, row, publish) calls gate first");
-  assert.match(readFileSync(join(ROOT, "src/app/(app)/opportunity-bank/layout.tsx"), "utf8"), /can\(current\.user, "opportunities\.manage"\)/);
+  assert.match(readFileSync(join(ROOT, "src/app/(app)/opportunity-bank/layout.tsx"), "utf8"), /await staffPage\("opportunities\.manage"\)/);
   // Next.js renders a page even when its layout redirects, so the layout alone leaked every row (pay included) to signed-out visitors (see staff-page-guard.test.ts).
   const page = readFileSync(join(ROOT, "src/app/(app)/opportunity-bank/page.tsx"), "utf8");
   assert.ok(page.indexOf('await staffPage("opportunities.manage")') >= 0 && page.indexOf('await staffPage("opportunities.manage")') < page.indexOf("listBank("), "the page checks access before it reads a row");

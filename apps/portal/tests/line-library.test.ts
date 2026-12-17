@@ -67,7 +67,7 @@ test("role check: only an active admin who changed the password reads and edits;
     assert.equal((await lineRoute(patch("age", edit(), "https://evil.test"), deps, admin, "age")).status, 403, "a write needs the same origin");
     assert.equal(((await (await lineLibraryRoute(get(), deps, admin)).json()) as { rows: unknown[] }).rows.length, 16);
     const layout = readFileSync(resolve("src/app/(app)/line-library/layout.tsx"), "utf8");
-    assert.ok(layout.includes('if (!current || !can(current.user, "lineLibrary.manage")) redirect("/forbidden");'));
+    assert.ok(layout.includes('await staffPage("lineLibrary.manage");'));
 
     // Invalid input: an empty or too long line, a group outside 1 to 3, no sort order. Errors are keyed by field (shown under it).
     const refused = await lineRoute(patch("age", edit({ problemLine: "   ", fixLine: "x".repeat(201), fixGroup: 4, sortOrder: "" })), deps, admin, "age");

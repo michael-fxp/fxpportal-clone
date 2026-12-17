@@ -1,10 +1,8 @@
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
 import { Skeleton } from "@fxp/design-system";
 import { PlayersPage } from "@/components/players-page";
-import { session } from "@/server/auth";
-import { can } from "@/lib/permissions";
 import { RoleLine } from "@/components/staff-page-sections";
+import { staffPage } from "@/server/staff-page";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +12,7 @@ export const dynamic = "force-dynamic";
  * Issue #540 (PRD #535): the header paints at once; the role line streams in its own Suspense with a one-line placeholder.
  */
 export default async function Players() {
-  const current = await session();
-  if (!current || !can(current.user, "players.list")) redirect("/forbidden");
+  await staffPage("players.list");
   const line = <Suspense fallback={<Skeleton variant="line" width="min(420px, 100%)" label="Loading your role" />}><RoleLine /></Suspense>;
   return (
     <div className="admin-grid">
