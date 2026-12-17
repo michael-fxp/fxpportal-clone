@@ -322,6 +322,6 @@ test("email 13 card link issued (spec 5.4): the copy word for word, the amount o
   assert.ok(second.text.includes("secure card payment of €1,250.00. It covers your second payment and"), "a split payment: the amount of that payment");
   assert.deepEqual(Object.values(CARD_COVERS), ["your program in full", "your first payment", "your second payment"]);
   const off = MAIL_SAMPLES.filter(sample => sample.off);
-  assert.deepEqual(off.map(sample => sample.file), ["13-card-link-request.html"], "only the retired template is off");
+  assert.deepEqual(off.map(sample => sample.file), ["13-card-link-request.html", "x-welcome-pack.html", "x-welcome-pack-parent.html"], "only the retired templates are off (13 card link request, and the two stand-alone Welcome Pack emails of #602)");
   assert.ok(MAIL_SAMPLES.some(sample => sample.file === "13-card-link-issued.html" && !sample.off));
 });

@@ -455,10 +455,10 @@ test("the four opportunity emails keep to the spec: labels, headlines, rows, but
     assert.ok(mail.text.startsWith(parts.headline), "the headline leads the text");
     assert.match(mail.html, parts.button);
   };
-  check(matched, { label: /MATCHED FOR YOU|Matched for you/i, headline: "Ana, we've matched you to an opportunity.", button: /View opportunity/i });
-  check(open, { label: /New opportunity/i, headline: "Ana, a new opportunity is open.", button: /View opportunity/i });
-  check(responded, { label: /Club response/i, headline: "Ana, a club has responded.", button: /Answer in your portal/i });
-  check(reminder, { label: /6 hours left/i, headline: "Ana, 6 hours left to answer the club.", button: /Answer in your portal/i });
+  check(matched, { label: /MATCHED FOR YOU|Matched for you/i, headline: "Christian, we've matched you to an opportunity.", button: /View opportunity/i });
+  check(open, { label: /New opportunity/i, headline: "Christian, a new opportunity is open.", button: /View opportunity/i });
+  check(responded, { label: /Club response/i, headline: "Christian, a club has responded.", button: /Answer in your portal/i });
+  check(reminder, { label: /6 hours left/i, headline: "Christian, 6 hours left to answer the club.", button: /Answer in your portal/i });
   assert.match(matched.text, /Country: Sweden\nLeague: Division 2\nPosition: Striker\nType: Trial\nReply by: 18\/12\/2026, 14:30 your time\n\nWe only match you to opportunities we've checked fit your level\. You decide in your portal\./);
   assert.match(open.text, /Country: Sweden\nLeague: Division 2\nPosition: Striker\nType: Trial\n\nIf you're interested, request it in your portal\./);
   assert.doesNotMatch(open.text, /Reply by/);

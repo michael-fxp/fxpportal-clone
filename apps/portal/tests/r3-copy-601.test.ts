@@ -15,18 +15,18 @@ const never = (file: string, copy: RegExp) => assert.doesNotMatch(`${sample(file
 
 test("5.5: payment received says the player completes their steps first, then the team sets them up within 2 business days", () => {
   says("16-youre-in", "Your payment is confirmed. Complete your steps below in your portal. Our team starts setting you up within 2 business days of you submitting them.");
-  says("17-youre-in-parent", "We've received the payment. Ana now completes their steps in the portal, and our team starts setting them up within 2 business days of them submitting. The Welcome Pack is attached so you can follow each step with them.");
-  says("18-youre-in-payer", "We've received your payment for Ana Silva. Ana now completes their steps in the Player Portal, and our team starts setting them up within 2 business days of them submitting.");
+  says("17-youre-in-parent", "We've received the payment. Christian now completes their steps in the portal, and our team starts setting them up within 2 business days of them submitting. The Welcome Pack is attached so you can follow each step with them.");
+  says("18-youre-in-payer", "We've received your payment for Christian Pecson. Christian now completes their steps in the Player Portal, and our team starts setting them up within 2 business days of them submitting.");
   for (const file of ["16-youre-in", "17-youre-in-parent", "18-youre-in-payer"]) never(file, /starts work|working days|now\./);
 });
 
 test("5.6: CV, footage and video copy", () => {
-  assert.equal(sample("19-cv-ready").subject, "Ana, your CV is ready to check");
+  assert.equal(sample("19-cv-ready").subject, "Christian, your CV is ready to check");
   says("19-cv-ready", "Your CV is ready. Check every detail");
   for (const file of ["20-cv-approved", "20-cv-approved-split"]) { assert.equal(sample(file).subject, "Your CV is approved"); says(file, "Your CV is approved and saved to your profile."); }
   for (const file of ["19-cv-ready", "20-cv-approved", "20-cv-approved-split", "21-footage-received", "21-footage-received-no-length"]) never(file, /\bFXP\b|\badmin\b/i);
   for (const file of ["21-footage-received", "21-footage-received-no-length"]) says(file, "Our team checks your clips first, then your editor starts.");
-  for (const file of ["22-video-ready", "22-video-ready-split", "22-video-ready-revised", "22-video-ready-revised-split", "22-video-ready-last", "22-video-ready-last-split"]) assert.equal(headline(file), "Ana, your highlight video is ready.", file);
+  for (const file of ["22-video-ready", "22-video-ready-split", "22-video-ready-revised", "22-video-ready-revised-split", "22-video-ready-last", "22-video-ready-last-split"]) assert.equal(headline(file), "Christian, your highlight video is ready.", file);
   for (const file of ["22-video-ready-last", "22-video-ready-last-split"]) says(file, "Watch it in your portal, then approve it. You've used all 3 change requests. If something on it is factually wrong, like your name, club or shirt number, message us in your portal and we'll fix it.");
   says("23-upgrade-offer", "Nothing is charged now. Ask for the upgrade on your Membership page and your next steps appear in your portal.");
 });
@@ -34,17 +34,17 @@ test("5.6: CV, footage and video copy", () => {
 test("5.7: offer ended says the place is no longer held, and a copy names the player's time and city", () => {
   for (const file of ["25-offer-ended", "25-offer-ended-no-reopen"]) { says(file, "so your place is no longer held."); never(file, /locked/i); }
   says("25-offer-ended", "held until 23:59 the day after the reopen, your time.");
-  says("25-offer-ended-payer", "held until 23:59 the day after the reopen, Ana's time (Lisbon).");
+  says("25-offer-ended-payer", "held until 23:59 the day after the reopen, Christian's time (Lisbon).");
   never("25-offer-ended-payer", /time zone|Europe\//);
-  says("26-offer-reopened-parent", "Complete the payment before 02/12/2026, 23:59 Ana's time (Lisbon).");
+  says("26-offer-reopened-parent", "Complete the payment before 02/12/2026, 23:59 Christian's time (Lisbon).");
 });
 
 test("5.8: second payment headlines and the fully paid next steps", () => {
   assert.equal(headline("29-second-payment-7d"), "Your second payment is due in 7 days.");
-  assert.equal(headline("29-second-payment-1d-payer"), "Ana's second payment is due tomorrow.");
+  assert.equal(headline("29-second-payment-1d-payer"), "Christian's second payment is due tomorrow.");
   says("30-fully-paid-custom-final", "Open your portal to see your next steps.");
   never("30-fully-paid-custom-final", /opportunities open/);
-  says("30-fully-paid-payer", "Ana can follow the next steps in their Player Portal.");
+  says("30-fully-paid-payer", "Christian can follow the next steps in their Player Portal.");
   never("30-fully-paid-payer", /opportunities open/);
 });
 

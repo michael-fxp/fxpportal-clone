@@ -60,8 +60,8 @@ function findings(sample: (typeof MAIL_SAMPLES)[number]): Finding[] {
   for (const match of all.matchAll(new RegExp(ZONE, "g"))) add("zone", match[0]);
   for (const match of written.matchAll(/\b(?:[01]\d|2[0-3]):[0-5]\d\b(?!:)([^\n]{0,60})/g)) {
     const after = match[1] ?? "";
-    // The reopen deadline reads "23:59 the day after the reopen, your time" (spec 5.7): that phrase may sit between the time and the time words.
-    const words = after.replace(/^ the day after the reopen,/, "");
+    // The reopen deadline reads "23:59 the day after the reopen, your time" (spec 5.7) or, to the parent, "23:59 the next day, Ana's time (Lisbon)" (spec 8.1): that phrase may sit between the time and the time words.
+    const words = after.replace(/^ the (?:day after the reopen|next day),/, "");
     const ok = sample.to === "parent" || sample.to === "payer" ? /^ (?:[^\s,.]+|the player)'s time \([^()]+\)/.test(words) : /^ your time\b/.test(words);
     if (!ok) add("timewords", `${match[0]}${after}`);
   }

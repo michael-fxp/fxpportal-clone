@@ -152,6 +152,11 @@ test("email 25: only deadlines that pass after the first run; once per deadline 
     assert.doesNotMatch(player.text + player.html, /24 hours/);
     const payer = w.sent.find(mail => mail.to === "payer@example.test")!;
     assert.match(payer.text, /can ask to reopen it once from their portal/); assert.doesNotMatch(payer.text, new RegExp(ASK_TO_REOPEN_BUTTON));
+    // Spec 8.1: the linked parent gets their own wording, once, with the parent page button while a reopen is allowed.
+    const parent = w.sent.filter(mail => mail.to === "pat-parent@example.test" && mail.subject === OFFER_ENDED_SUBJECT);
+    assert.equal(parent.length, 1, "once per parent");
+    assert.match(parent[0].text, /The place held in \w+'s Acceptance Letter ended on \d{2}\/\d{2}\/2026\. \w+ can ask to reopen it once from their portal\. If they do, the place and price are held until 23:59 the next day, \w+'s time \([A-Za-z ]+\)\./);
+    assert.match(parent[0].text, new RegExp(`Open your parent page: ${ORIGIN}/parent`)); assert.doesNotMatch(parent[0].text, new RegExp(ASK_TO_REOPEN_BUTTON));
     w.setClock(DEADLINE + 2 * DAY);
     assert.equal((await w.jobs()).offerEnded, 0, "not again for the same deadline");
   } finally { await w.proxy.dispose(); }
