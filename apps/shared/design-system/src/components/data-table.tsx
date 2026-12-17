@@ -12,7 +12,7 @@ export type TableSort = { key: string; direction: "asc" | "desc" };
 export type DataTableColumn<T> = { key: string; header: string; render: (row: T) => ReactNode; sortable?: boolean; className?: string };
 export type DataTableProps<T> = {
   label: string; columns: DataTableColumn<T>[]; rows: T[]; rowKey: (row: T) => string;
-  search?: string; onSearchChange?: (value: string) => void; searchPlaceholder?: string;
+  search?: string; onSearchChange?: (value: string) => void; searchPlaceholder?: string; /** The most characters the search box takes. */ searchMaxLength?: number;
   onAdd?: () => void; addLabel?: string; filters?: ReactNode;
   /** Make the filter button call this (for example to open a modal) instead of toggling `filters`. `activeFilters` shows a count on it. */
   onFilterClick?: () => void; activeFilters?: number; filterLabel?: string;
@@ -86,7 +86,7 @@ const glyphs = { add: "plus", filter: "filter", sort: "sort", search: "search", 
 function Glyph({ type }: { type: keyof typeof glyphs }) { return <Icon name={glyphs[type]} size={18} />; }
 
 /** Controlled remote-data table: the consumer owns filtering, sorting and pagination. */
-export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found.", stackOnMobile = false, onRowClick, rowLabel, rowName, skeletonRows = 0, selectedCount: showSelected = true, renderSubRow, paginationVariant = "default" }: DataTableProps<T>) {
+export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", onSearchChange, searchPlaceholder = "Search", searchMaxLength, onAdd, addLabel = "Add record", filters, onFilterClick, activeFilters = 0, filterLabel = "Advanced filter", toolbarStart, pageSize, pageSizeOptions = [10, 20, 25, 50, 100], onPageSizeChange, recordNoun = ["record", "records"], sort, onSortChange, page = 1, pages = 1, total = rows.length, onPageChange, selectable = false, selectedKeys, onSelectionChange, isRowSelectable, rowActions, loading = false, error, onRetry, emptyMessage = "No records found.", stackOnMobile = false, onRowClick, rowLabel, rowName, skeletonRows = 0, selectedCount: showSelected = true, renderSubRow, paginationVariant = "default" }: DataTableProps<T>) {
   const id = useId();
   const selectAllRef = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false), [localSelection, setLocalSelection] = useState(new Set<string>());
@@ -115,7 +115,7 @@ export function RecordDataTable<T>({ label, columns, rows, rowKey, search = "", 
           {onSortChange && sortable && <IconButton className="ds-table-tool" aria-label={`Sort ${columns.find(c => c.key === sort?.key)?.header ?? sortable.header} ${sort?.direction === "asc" ? "descending" : "ascending"}`} onClick={() => changeSort(sort?.key ?? sortable.key)}><Glyph type="sort" /></IconButton>}
           {showSelected && selectedCount > 0 && <span className="ds-table-selected" role="status">{selectedCount} selected</span>}
         </div>
-        {onSearchChange && <SearchField className="ds-table-search" variant="outline" label={`Search ${label}`} value={search} onChange={onSearchChange} placeholder={searchPlaceholder} shortcut="mod+k" />}
+        {onSearchChange && <SearchField className="ds-table-search" variant="outline" label={`Search ${label}`} value={search} onChange={onSearchChange} placeholder={searchPlaceholder} maxLength={searchMaxLength} shortcut="mod+k" />}
       </div>}
       {/* Kept mounted while closed (as before), so filter inputs keep what was typed; the hidden attribute hides the closed panel. */}
       {filters && <CollapsibleContent forceMount className="ds-table-filters" id={`${id}-filters`} hidden={!filtersOpen}>{filters}</CollapsibleContent>}

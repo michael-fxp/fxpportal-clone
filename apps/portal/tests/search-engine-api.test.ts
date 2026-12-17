@@ -69,15 +69,17 @@ test("suggest: a cross-site or same-site request, or a foreign Origin, is refuse
   } finally { await proxy.dispose(); }
 });
 
-test("suggest: a missing, short, long or many-worded text is 400 and never reaches the engine", async () => {
+test("suggest: a missing or short text is 400 and never reaches the engine; a long or many-worded one is cut, not refused (issue #642)", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     const engine = fakeEngine();
-    for (const query of ["", "q=", "q=a", "q=%20a%20", "q=a%20b%20c%20d", `q=${"x".repeat(101)}`, "other=jane"]) {
+    for (const query of ["", "q=", "q=a", "q=%20a%20", "other=jane"]) {
       assert.equal((await handleContactSuggest(suggest(query), deps(database, engine.engine))).status, 400, query);
     }
     assert.equal(engine.calls.length, 0);
     assert.equal((await handleContactSuggest(suggest(`q=${"x".repeat(100)}`), deps(database, engine.engine))).status, 200, "100 characters is allowed");
+    assert.equal((await handleContactSuggest(suggest(`q=${"x".repeat(101)}`), deps(database, engine.engine))).status, 200, "101 characters are cut to 100");
+    assert.equal((await handleContactSuggest(suggest("q=a%20b%20c%20d"), deps(database, engine.engine))).status, 200, "a fourth word is cut");
     assert.equal((await handleContactSuggest(suggest("q=a%20b%20c"), deps(database, engine.engine))).status, 200, "three words are allowed");
   } finally { await proxy.dispose(); }
 });

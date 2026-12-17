@@ -14,6 +14,7 @@ import { useInboxEvents } from "./inbox-live";
 import { NavLink } from "./nav-link";
 import { NewGroupModal, useCandidates } from "./group-messages";
 import { usePoll, useZone } from "./messages";
+import { PICKER_SEARCH_CAP } from "@/lib/search-term";
 
 /**
  * Issue #419: the team's Messages page as two panes in the portal shell. The list (search, New message, New group for admins with messages.groups, the Announcements row and
@@ -149,7 +150,7 @@ function NewMessageModal({ onClose }: { onClose: () => void }) {
   const { results, searching } = useCandidates(query, undefined, "/api/messages/players");
   return (
     <Modal open onClose={onClose} title="New message" size="lg" description="Find a player by name or email. Their conversation opens; nothing is sent until you write and press Send.">
-      <MemberPicker query={query} onQuery={setQuery} results={results} searching={searching} picked={[]} pickLabel="Message" pickIcon="messages"
+      <MemberPicker maxLength={PICKER_SEARCH_CAP} query={query} onQuery={setQuery} results={results} searching={searching} picked={[]} pickLabel="Message" pickIcon="messages"
         onPick={person => { onClose(); router.push(staffThreadHref(person.id)); }} onUnpick={() => undefined} empty="No active player matches." />
     </Modal>
   );

@@ -22,6 +22,7 @@ import { useCrumbTitle } from "./crumb-title";
 import { useAfterRead, useInboxEvents } from "./inbox-live";
 import { NavLink } from "./nav-link";
 import { ChatMenu, OFFLINE, markRead, players, post, useBottom, useNow, usePoll, useZone } from "./messages";
+import { PICKER_SEARCH_CAP } from "@/lib/search-term";
 
 /**
  * Issue #375: the messaging screens with the messages_v2 switch on. One mixed list of 1:1 threads and groups for the team and for each player, the player's thread with the
@@ -325,7 +326,7 @@ function MembersModal({ groupId, members, canManage, options, archived, onChange
         {canManage && !archived && (
           <>
             <FormField label="Add players by name">
-              <MemberPicker query={query} onQuery={setQuery} results={results} searching={searching} picked={picked} max={room}
+              <MemberPicker maxLength={PICKER_SEARCH_CAP} query={query} onQuery={setQuery} results={results} searching={searching} picked={picked} max={room}
                 onPick={person => setPicked(current => [...current, person])} onUnpick={id => setPicked(current => current.filter(person => person.id !== id))} />
             </FormField>
             <div className="ds-messages-announce__actions">
@@ -373,7 +374,7 @@ export function NewGroupModal({ onClose }: { onClose: () => void }) {
           <Input type="text" value={name} maxLength={GROUP_NAME_MAX} autoComplete="off" autoFocus onChange={event => setName(event.target.value)} />
         </FormField>
         <FormField label="Players">
-          <MemberPicker query={query} onQuery={setQuery} results={results} searching={searching} picked={picked} max={GROUP_MAX_MEMBERS}
+          <MemberPicker maxLength={PICKER_SEARCH_CAP} query={query} onQuery={setQuery} results={results} searching={searching} picked={picked} max={GROUP_MAX_MEMBERS}
             onPick={person => setPicked(current => [...current, person])} onUnpick={id => setPicked(current => current.filter(person => person.id !== id))} />
         </FormField>
         {error && <Alert tone="error">{error}</Alert>}

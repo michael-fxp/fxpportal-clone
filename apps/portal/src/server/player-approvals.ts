@@ -18,7 +18,7 @@ import { journeyAssets } from "./journey-assets";
 import { loadLinkTarget, parseSendBody, sendLink } from "./payment-links";
 import type { IssueDeps } from "./payment-links";
 import { can } from "@/lib/permissions";
-import { containsSql } from "./sql-text";
+import { containsSql, searchTerm } from "./sql-text";
 
 /**
  * Approvals API: the queue, one submission with its decision history, the receipt, and the decisions. Every handler checks, in order:
@@ -123,7 +123,7 @@ const NEW_FLOW_MONEY = `(SELECT CASE WHEN EXISTS (SELECT 1 FROM plan_payments pp
 
 const listQuery = z.object({
   view: z.enum(APPROVAL_VIEW_VALUES).default("pending_review"),
-  q: z.string().trim().max(100).optional(),
+  q: searchTerm(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });

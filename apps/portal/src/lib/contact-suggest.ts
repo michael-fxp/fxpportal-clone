@@ -1,3 +1,4 @@
+import { searchText } from "./search-term";
 import type { OnboardingAnswers } from "./onboarding";
 import { lookupFill, lookupFillHint } from "./email-lookup";
 import type { LookupContact } from "./email-lookup";
@@ -8,14 +9,14 @@ import type { LookupContact } from "./email-lookup";
  * (src/lib/email-lookup.ts); the React hook that holds the state is components/use-contact-suggest.ts.
  */
 
-/** What the search engine accepts: 2 to 100 characters in up to 3 words. The server checks the same, so a text that passes here is never refused there. */
+/** What the search engine accepts: 2 to 100 characters in up to 3 words. A longer text is cut to that (issue #642), so only a text under 2 characters is refused, here and in the route. */
 export const SUGGEST_MIN_CHARS = 2, SUGGEST_MAX_CHARS = 100, SUGGEST_MAX_WORDS = 3;
 
-/** The text to search for: trimmed, inner spacing collapsed. Undefined when it is not worth asking (too short or too long, or too many words). */
+/** The text to search for: trimmed, inner spacing collapsed, cut to 3 words and 100 characters. Undefined when it is not worth asking (under 2 characters). */
 export function suggestQuery(text: unknown): string | undefined {
   if (typeof text !== "string") return undefined;
-  const words = text.trim().split(/\s+/).filter(Boolean), query = words.join(" ");
-  return query.length >= SUGGEST_MIN_CHARS && query.length <= SUGGEST_MAX_CHARS && words.length <= SUGGEST_MAX_WORDS ? query : undefined;
+  const query = searchText(text.trim().split(/\s+/).slice(0, SUGGEST_MAX_WORDS).join(" "), SUGGEST_MAX_CHARS);
+  return query.length >= SUGGEST_MIN_CHARS ? query : undefined;
 }
 
 export const suggestUrl = (query: string) => `/api/onboarding/contacts/suggest?q=${encodeURIComponent(query)}`;
