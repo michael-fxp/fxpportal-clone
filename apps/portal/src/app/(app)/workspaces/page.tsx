@@ -1,16 +1,14 @@
-import { redirect } from "next/navigation";
 import { buttonClass } from "@fxp/design-system";
 import { HUBS, canUseCloserDashboard } from "@/lib/hubs";
-import { session } from "@/server/auth";
 import { can } from "@/lib/permissions";
+import { appPage } from "@/server/staff-page";
 
 /**
  * Workspace chooser: each signed-in user sees only the hubs they have access to. A closer's only hub is Closers, from their role (plans 0031, 0032).
  */
 export default async function Workspaces() {
-  // Issue #605: a guardian's session sees no staff session here (they act through /player/*); it goes to `/`, which sends it on.
-  const user = (await session())?.user;
-  if (!user) redirect("/");
+  // The `(app)` gates first. Issue #605: a guardian acts for their child here (a player has no hub, so the page lists none).
+  const user = await appPage();
   const allowed = HUBS.filter(hub => user.hubs.includes(hub.key));
   return (
     <>

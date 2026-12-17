@@ -239,8 +239,8 @@ test("closers reach only their own players; staff, signed-out, cross-site and de
     assert.equal((await postPayment(postJson(`/api/closers/players/${a}/payments`, ann, { amount: "10", paidOn: TODAY }, { origin: "https://evil.test" }), params(a))).status, 403, "cross-origin write");
     assert.equal((await verify(b, "x", ann)).status, 403);
     await database.prepare("UPDATE account SET must_change_password=1 WHERE id='ann'").run();
-    assert.equal((await read(a, ann)).status, 403, "a closer on the default password is refused");
-    assert.equal((await add(a, ann, { amount: "10", paidOn: TODAY })).status, 403);
+    assert.equal((await read(a, ann)).status, 401, "a closer on the default password is refused (no session while the password must change)");
+    assert.equal((await add(a, ann, { amount: "10", paidOn: TODAY })).status, 401);
     // Nothing above wrote to the ledger.
     assert.equal((await loadLedger(database, a)).length, 4); assert.equal((await loadLedger(database, b)).length, 4);
   });
@@ -522,7 +522,7 @@ test("Edit price is admin only: a closer, even on their own player, staff, signe
     assert.equal((await detailOf(id, ann)).can.editPrice, false, "a closer is not offered the button");
     assert.equal((await detailOf(id, admin)).can.editPrice, true);
     await database.prepare("UPDATE account SET must_change_password=1 WHERE id='ada'").run();
-    assert.equal((await editPrice(id, admin, payload)).status, 403, "an admin on the default password");
+    assert.equal((await editPrice(id, admin, payload)).status, 401, "an admin on the default password (no session while the password must change)");
     await check(database);
   });
 });

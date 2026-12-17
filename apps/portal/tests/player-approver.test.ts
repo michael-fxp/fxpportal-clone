@@ -158,7 +158,7 @@ test("setting the flag: signed out is 401; staff, a cross-origin request and an 
     const boss = await sessionCookie(database, "boss"), staff = await sessionCookie(database, "staffer"), pending = await sessionCookie(database, "pending");
     assert.equal((await approverPut(database, "newadmin", true)).status, 401, "signed out");
     assert.equal((await approverPut(database, "newadmin", true, staff)).status, 403, "staff with the hub");
-    assert.equal((await approverPut(database, "newadmin", true, pending)).status, 403, "admin who has not finished the password change");
+    assert.equal((await approverPut(database, "newadmin", true, pending)).status, 401, "admin who has not finished the password change (no session while the password must change)");
     assert.equal((await approverPut(database, "newadmin", true, boss, "https://evil.test")).status, 403, "cross-origin");
     assert.equal(await flagOf(database, "newadmin"), 0);
     assert.equal((await approverPut(database, "newadmin", "yes", boss)).status, 400, "the body must be a boolean");
@@ -267,7 +267,7 @@ test("the user PATCH cannot set the flag, and it refuses a signed-out, staff or 
     assert.equal(await flagOf(database, "staff-target"), 0, "the flag field is ignored by PATCH");
     assert.equal((await userPatch(database, "staff-target", { name: "y" })).status, 401, "signed out");
     assert.equal((await userPatch(database, "staff-target", { name: "y" }, staff)).status, 403, "staff");
-    assert.equal((await userPatch(database, "staff-target", { name: "y" }, pending)).status, 403, "pending password change");
+    assert.equal((await userPatch(database, "staff-target", { name: "y" }, pending)).status, 401, "pending password change (no session while the password must change)");
   } finally { await proxy.dispose(); }
 });
 
@@ -315,9 +315,9 @@ test("approval decisions read the stored flag on every request: removing it refu
     await database.prepare("UPDATE account SET role='admin' WHERE id='approver'").run();
     await database.prepare("DELETE FROM user_hub_access WHERE user_id='approver'").run();
 
-    // Pending password change: the session still exists but the gate refuses.
+    // Pending password change: the session still exists but no route sees it.
     await database.prepare("UPDATE account SET must_change_password=1 WHERE id='approver'").run();
-    assert.equal((await reject("s4", approver)).status, 403, "pending password change");
+    assert.equal((await reject("s4", approver)).status, 401, "pending password change (no session while the password must change)");
     await database.prepare("UPDATE account SET must_change_password=0 WHERE id='approver'").run();
 
     // Disabled: the session stops working at once.

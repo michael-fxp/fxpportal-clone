@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { CORRECTION_ID, ONBOARDING_PLACEHOLDER, OnboardingFormSection } from "@/components/onboarding-sections";
 import { canOnboard } from "@/lib/hubs";
-import { session } from "@/server/auth";
+import { appPage } from "@/server/staff-page";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +13,8 @@ export const dynamic = "force-dynamic";
  * (the parent prefill), streams in its own Suspense with a fitted placeholder that already draws the page title, so neither the shell nor the title waits for GHL.
  */
 export default async function Onboarding({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
-  const current = await session();
-  if (!current?.user || !canOnboard(current.user.role)) redirect("/forbidden");
+  const user = await appPage();
+  if (!canOnboard(user.role)) redirect("/forbidden");
   const { from } = await searchParams;
   if (from && CORRECTION_ID.test(from)) return <Suspense fallback={ONBOARDING_PLACEHOLDER}><OnboardingFormSection from={from} /></Suspense>;
   return <OnboardingFormSection />;

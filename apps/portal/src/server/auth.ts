@@ -39,11 +39,12 @@ export async function getAuth() {
 /**
  * The signed-in account of a page. A parent session counts only where `allowParent` is passed (issue #605: `portalForPage`, the Player Portal's page boundary).
  * A partner session counts only where `allowPartner` is passed (issue #268: /partner and the (app) layout, which sends a partner there).
+ * A session that must still change its password counts only where `allowPasswordChange` is passed (the (app) gates, which send it to /change-password, and that page).
  */
-export async function session(options: { allowParent?: boolean; allowPartner?: boolean } = {}) {
+export async function session(options: { allowParent?: boolean; allowPartner?: boolean; allowPasswordChange?: boolean } = {}) {
   const { headers } = await import("next/headers");
   return (await getAuth()).api.getSession({
-    headers: new Headers(await headers()), allowParent: options.allowParent, allowPartner: options.allowPartner,
+    headers: new Headers(await headers()), allowParent: options.allowParent, allowPartner: options.allowPartner, allowPasswordChange: options.allowPasswordChange,
   });
 }
 

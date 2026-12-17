@@ -1,10 +1,7 @@
-import { redirect } from "next/navigation";
-import { session } from "@/server/auth";
-import { can } from "@/lib/permissions";
+import { staffPage } from "@/server/staff-page";
 
 /** User management is for admins only. */
 export default async function UsersLayout({ children }: { children: React.ReactNode }) {
-  const current = await session();
-  if (!current || !can(current.user, "users.manage")) redirect("/forbidden");
+  await staffPage("users.manage");
   return children;
 }

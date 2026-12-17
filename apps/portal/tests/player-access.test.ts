@@ -160,11 +160,11 @@ test("the Welcome PDF route is public like /pay and /accept-invite: a signed-in 
 });
 
 test("CV Review (plan 0075) is for admins and, since issue #274, Creatives staff: anyone else is redirected to /forbidden before anything is read; the sidebar item follows", () => {
-  const rule = 'if (!current || !can(current.user, "cv.review")) redirect("/forbidden");';
+  const rule = 'await staffPage("cv.review");';
   for (const [file, read] of [["src/app/(app)/cv-review/page.tsx", "listCvQueue("], ["src/app/(app)/cv-review/[id]/page.tsx", "loadReview("]] as const) {
     const page = readFileSync(resolve(file), "utf8");
     assert.ok(page.includes(rule), file); assert.ok(page.indexOf(rule, page.indexOf("export default")) < page.indexOf(read, page.indexOf("export default")), `${file}: the check runs first`);
-    if (page.includes("generateMetadata")) assert.match(page, /generateMetadata[^\n]*\n  if \(!can\(\(await session\(\)\)\?\.user, "cv\.review"\)\) return \{\};/, `${file}: the title reads nothing for anyone refused`);
+    if (page.includes("generateMetadata")) assert.match(page, /generateMetadata[^\n]*\n  if \(!can\(await sectionUser\(\), "cv\.review"\)\) return \{\};/, `${file}: the title reads nothing for anyone refused`);
   }
   const labels = (role: string, hubs: string[]) => buildNav({ role, hubs }).flatMap(group => group.items.map(item => item.label));
   assert.ok(labels("admin", []).includes("CV Review"));
@@ -175,12 +175,12 @@ test("CV Review (plan 0075) is for admins and, since issue #274, Creatives staff
 
 test("Player Detail (plan 0068): admins, and since issue #274 Recruitment or Creatives staff (their cards only); anyone else is redirected to /forbidden before anything is loaded", () => {
   const list = readFileSync(resolve("src/app/(app)/players/page.tsx"), "utf8"), detail = readFileSync(resolve("src/app/(app)/players/[id]/page.tsx"), "utf8");
-  assert.ok(list.includes('if (!current || !can(current.user, "players.list")) redirect("/forbidden");'), "the list page stays admin-only");
-  const rule = 'if (!current || !can(current.user, "players.detail")) redirect("/forbidden");';
+  assert.ok(list.includes('await staffPage("players.list");'), "the list page stays admin-only");
+  const rule = 'await staffPage("players.detail");';
   assert.ok(detail.includes(rule), "the detail page uses players.detail");
   const page = detail.indexOf("export default");
   assert.ok(detail.indexOf(rule, page) < detail.indexOf("loadDetail(", page), "the check runs before GHL or D1 is read");
-  assert.match(detail, /generateMetadata[^\n]*\n  if \(!can\(\(await session\(\)\)\?\.user, "players\.detail"\)\) return \{\};/, "the title reads nothing for anyone refused");
+  assert.match(detail, /generateMetadata[^\n]*\n  if \(!can\(await sectionUser\(\), "players\.detail"\)\) return \{\};/, "the title reads nothing for anyone refused");
   assert.match(detail, /if \(!detail\) notFound\(\);/, "an unknown ID is the not-found page");
   assert.ok(detail.indexOf("if (!full) return") < detail.indexOf("<PlayerDetail "), "staff never get the full Player Detail");
 });

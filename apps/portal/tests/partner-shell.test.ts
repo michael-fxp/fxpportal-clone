@@ -109,7 +109,7 @@ test("partner session isolation: only the partner pages, the partner APIs and th
   const appGate = readFileSync("src/server/app-gate.ts", "utf8"), appLayout = readFileSync("src/app/(app)/layout.tsx", "utf8");
   assert.match(appGate, /if \(can\(user, "partner\.self"\)\) return "\/partner";/, "a partner on /players or /settings goes to /partner");
   assert.ok(appLayout.indexOf("redirect(gate.to)") > 0 && appLayout.indexOf("redirect(gate.to)") < appLayout.indexOf("buildNav("), "before any staff navigation is built");
-  assert.match(readFileSync("src/app/(app)/partners/layout.tsx", "utf8"), /can\(current\.user, "partners\.manage"\)\) redirect\("\/forbidden"\)/, "/partners stays admins only");
+  assert.match(readFileSync("src/app/(app)/partners/layout.tsx", "utf8"), /await staffPage\("partners\.manage"\)/, "/partners stays admins only");
 });
 
 const partner = (id: string, extra: Partial<Partner>): Partner => ({ id, name: id, archived: false, players: 0, accountId: null, updatedAt: "2026-12-01T10:00:00Z", countries: [], login: null, ...extra });

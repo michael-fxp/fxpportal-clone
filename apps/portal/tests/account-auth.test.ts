@@ -5,10 +5,13 @@ import { resolve } from "node:path";
 import { getPlatformProxy } from "wrangler";
 import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword, ITERATIONS, verifyPassword } from "../src/server/password";
-import { DEFAULT_PASSWORD } from "../src/server/default-password";
+import { defaultPassword } from "../src/server/default-password";
 import { resetDefaultPassword } from "../src/server/reset-default-password";
 import { HUB_KEYS } from "../src/lib/hubs";
 import { carryOverPasswords } from "./portal-db";
+
+/** The made-up default invite password of the tests (tests/setup-env.ts). */
+const DEFAULT_PASSWORD = defaultPassword();
 
 test("account migration and opaque-session/invitation/reset lifecycle", async () => {
   const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: resolve("wrangler.jsonc"), persist: false });
@@ -123,7 +126,9 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal((await post("sign-in/email", { email: "newhire@example.test", password: "wrong-password-1" })).status, 401);
     const hireLogin = await post("sign-in/email", { email: "newhire@example.test", password: DEFAULT_PASSWORD }); assert.equal(hireLogin.status, 200);
     const hireCookie = hireLogin.headers.get("set-cookie")!.split(";")[0];
-    const hireSession = await auth.api.getSession({ headers: new Headers({ cookie: hireCookie }) });
+    // The session reaches /change-password only: every other caller (staff pages and APIs) sees none until the password changes.
+    assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: hireCookie }) }), null, "no session for staff pages and APIs while the password must change");
+    const hireSession = await auth.api.getSession({ headers: new Headers({ cookie: hireCookie }), allowPasswordChange: true });
     assert.equal(hireSession?.user.mustChangePassword, true); assert.equal(hireSession?.user.status, "invited");
     assert.equal((await post("change-password", { newPassword: "short" }, hireCookie)).status, 400, "too short");
     assert.equal((await post("change-password", { newPassword: DEFAULT_PASSWORD }, hireCookie)).status, 400, "cannot keep the default");
@@ -167,7 +172,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal((await resetDefault("not-a-user", adminCookie)).status, 404);
     assert.equal(await verifyPassword("Another-new-pass2", (await database.prepare("SELECT password FROM credential WHERE userId=?").bind(created.user.id).first<{ password: string }>())!.password), true, "denied requests leave credentials unchanged");
     await database.prepare("UPDATE account SET must_change_password=1 WHERE id='admin'").run();
-    assert.equal((await resetDefault(created.user.id, adminCookie)).status, 403, "admin must complete password change first");
+    assert.equal((await resetDefault(created.user.id, adminCookie)).status, 401, "admin must complete password change first (no session for the route until then)");
     await database.prepare("UPDATE account SET must_change_password=0 WHERE id='admin'").run();
     await database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES ('reset-before-admin',?,'reset',9999999999,1)").bind(created.user.id).run();
     assert.equal((await resetDefault(created.user.id, adminCookie)).status, 200);
@@ -184,7 +189,10 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     const resetLogin = await post("sign-in/email", { email: "newhire@example.test", password: DEFAULT_PASSWORD });
     assert.equal(resetLogin.status, 200);
     const resetCookie = resetLogin.headers.get("set-cookie")!.split(";")[0];
-    assert.equal((await auth.api.getSession({ headers: new Headers({ cookie: resetCookie }) }))!.user.mustChangePassword, true);
+    // An active account reset to the default is held the same way: no session for staff pages and APIs until it changes the password.
+    assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: resetCookie }) }), null, "an active account on the default password gets no staff session");
+    const resetSession = await auth.api.getSession({ headers: new Headers({ cookie: resetCookie }), allowPasswordChange: true });
+    assert.equal(resetSession!.user.mustChangePassword, true); assert.equal(resetSession!.user.status, "active");
     assert.equal((await post(settingsPath, settingsBody, resetCookie)).status, 403, "Settings cannot bypass required change");
     assert.equal((await post("change-password", { newPassword: "After-admin-reset-123" }, resetCookie)).status, 200);
     // Resetting a disabled account never re-enables it.

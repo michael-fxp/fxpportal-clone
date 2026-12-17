@@ -9,7 +9,7 @@ import { launchActiveMail, launchCodeMail, useLaunchMail } from "@/lib/launch-ma
 import type { AppEnvironment } from "@/lib/version";
 import type { Mailer } from "./approval-notice";
 import { setPasswordStatement } from "./credentials";
-import { DEFAULT_PASSWORD } from "./default-password";
+import { defaultPasswordIfSet } from "./default-password";
 import { hashPassword, randomToken } from "./password";
 import { requireSameOrigin } from "./security";
 
@@ -302,7 +302,7 @@ export async function setPasswordRoute(request: Request, deps: LaunchDeps): Prom
   // Checked before the token is used, so a typo costs nothing.
   if (password.length < PASSWORD_MIN || password.length > PASSWORD_MAX) return json({ error: `Use a password of ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.` }, 400);
   if (body.confirmPassword !== password) return json({ error: "The passwords do not match." }, 400);
-  if (password === DEFAULT_PASSWORD) return json({ error: "Choose a different password." }, 400);
+  if (password === defaultPasswordIfSet()) return json({ error: "Choose a different password." }, 400);
   const { database } = deps, now = seconds(deps), digest = await launchDigest(deps.secret, "handoff", token);
   const row = await database.prepare(`SELECT c.account_id FROM launch_verification_codes c JOIN account a ON a.id = c.account_id
     WHERE c.handoff_token_hash = ? AND c.handoff_used_at IS NULL AND c.handoff_expires_at > ? AND c.revoked_at IS NULL AND ${LAUNCH_ELIGIBLE("a")}`).bind(digest, now).first<{ account_id: string }>();

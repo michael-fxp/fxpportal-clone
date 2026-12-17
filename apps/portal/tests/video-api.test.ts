@@ -159,7 +159,7 @@ test("access: staff with no hub, a closer, a player and a signed-out caller are 
       assert.equal((await post("start", "v", idle)).status, 404, "and opens nothing");
 
       await database.prepare("UPDATE account SET must_change_password=1 WHERE id='idle'").run();
-      assert.equal((await editingBoard(request("/api/videos/editing", { cookie: idle }))).status, 403);
+      assert.equal((await editingBoard(request("/api/videos/editing", { cookie: idle }))).status, 401, "a pending password change has no session for the route");
       assert.equal((await post("start", "v", admin, {}, "https://evil.test")).status, 403, "a cross-site write is refused, even for an admin");
       assert.equal(await statusOf(database, "v"), "ready_for_editing");
       const seen = await editingBoard(request("/api/videos/editing", { cookie: admin }));
@@ -357,7 +357,7 @@ test("activity route: the newest 100 rows at most, in time order with the insert
 });
 
 test("the page rules run before anything loads, with the same helpers as the routes (acceptance 5, 7)", () => {
-  for (const [file, rule] of [["src/app/(app)/video/page.tsx", 'if (!current?.user || !canManageVideos(current.user)) redirect("/forbidden");'], ["src/app/(app)/video/editing/page.tsx", 'if (!current?.user || !canUseEditingBoard(current.user)) redirect("/forbidden");']] as const) {
+  for (const [file, rule] of [["src/app/(app)/video/page.tsx", 'const user = await appPage();\n  if (!canManageVideos(user)) redirect("/forbidden");'], ["src/app/(app)/video/editing/page.tsx", 'const user = await appPage();\n  if (!canUseEditingBoard(user)) redirect("/forbidden");']] as const) {
     assert.ok(readFileSync(resolve(file), "utf8").includes(rule), file);
   }
 });

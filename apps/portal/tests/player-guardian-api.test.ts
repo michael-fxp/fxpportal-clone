@@ -164,7 +164,7 @@ test("admin, staff and closer 403; signed out 401; another origin 403; a must-ch
       }
       assert.equal((await put(cookie, "not an object")).status, 400);
       await database.prepare("UPDATE account SET must_change_password=1 WHERE id='p15'").run();
-      assert.equal((await put(cookie)).status, 403);
+      assert.equal((await put(cookie)).status, 401, "no session while the password must change");
       assert.deepEqual(await stored(database), [0, 0, 0]);
     });
   } finally { await proxy.dispose(); }
