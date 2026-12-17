@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHECKS, STAGING_URL, cleanupSql, cleanupTargets, combine, exitCodeOf, gate, isReadOnlySql, markdown, parseArgs, refusal, verdictOf } from "./lib.mjs";
+import { CHECKS, CLEANUP_COLUMNS_SQL, FOREIGN_KEYS_SQL, PREFIX, STAGING_URL, actionResetSql, cleanupSql, cleanupTargets, combine, exitCodeOf, gate, isReadOnlySql, markdown, parseArgs, r2Prefixes, refusal, verdictOf } from "./lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url)), PORTAL = resolve(HERE, "../../../apps/portal");
 let failures = 0, passes = 0;
@@ -33,7 +33,7 @@ expect("parseArgs unknown flag", parseArgs(["--prod"]).unknown.includes("--prod"
 
 // Catalog: every acceptance criterion the brief names has a row.
 const ids = new Set(CHECKS.map(check => check.id));
-for (const id of ["605-ac1", "605-ac2", "605-ac3", "605-ac4", "605-ac5", "605-ac6", "605-ac7", "605-stale-tab", "604-ac2", "604-ac3", "604-ac4", "604-ac5", "604-ac6", "604-ac7", "438-trouble", "438-gated-thread", "438-sent-from", "438-payment-pending", "438-setting-off", "setting-restored", "smoke", "refuse-production"]) expect(`catalog has ${id}`, ids.has(id));
+for (const id of ["605-ac1", "605-ac2", "605-ac3", "605-ac4-message", "605-ac4-checkin", "605-ac4-cv", "605-ac4-cv-approve", "605-ac4-footage", "605-ac4-video-approve", "605-ac4-opportunity", "605-ac4-payment", "605-ac5", "605-ac6", "605-ac7", "605-stale-tab", "604-ac2", "604-ac3", "604-ac4", "604-ac5", "604-ac6", "604-ac7", "438-trouble", "438-gated-thread", "438-sent-from", "438-payment-pending", "438-setting-off", "setting-restored", "smoke", "refuse-production"]) expect(`catalog has ${id}`, ids.has(id));
 expect("ids unique", ids.size === CHECKS.length);
 expect("every non-read check names its deployments", CHECKS.every(check => check.phase === "read" || Array.isArray(check.needs)));
 
@@ -66,14 +66,37 @@ expect("combine not seen", combine([{ label: "a", ok: true }, { label: "b", ok: 
 const md = markdown("T", [row("PASS"), { ...row("FAIL"), detail: "a | b" }], { shotsBase: "shots/" });
 expect("markdown table", md.includes("| Issue | AC | Check | Result | Detail | Evidence |") && md.includes("[01-x.png](shots/01-x.png)") && md.includes("a / b") && md.includes("Verdict: **FAIL** (1 PASS, 1 FAIL, 0 SKIP)"));
 
-// Cleanup SQL: deletes only, by test ids, accounts last.
+// Cleanup SQL: deletes only, by test ids, children before parents (D1 does not defer foreign keys in a remote file), accounts last.
 const targets = cleanupTargets(["4b0f-guardian-uuid", "bad id'; DROP"]);
 expect("cleanup ignores a malformed id", !targets.accounts.some(id => id.includes("DROP")));
 const sql = cleanupSql([{ t: "messages", c: "player_account_id" }, { t: "account", c: "id" }, { t: "bad;name", c: "x" }], targets);
 const statements = sql.trim().replace(/;$/, "").split(";\n");
-expect("cleanup is PRAGMA then DELETEs", statements[0] === "PRAGMA defer_foreign_keys = ON" && statements.slice(1).every(statement => statement.startsWith("DELETE FROM ")));
-expect("cleanup deletes accounts last, only test ids", statements.at(-1).startsWith("DELETE FROM account WHERE id IN ('e606verify-alex'") && !statements.slice(1, -1).some(statement => statement.startsWith("DELETE FROM \"account\"")));
+expect("cleanup is DELETEs only", statements.every(statement => statement.startsWith("DELETE FROM ")));
+expect("cleanup deletes accounts last, only test ids", statements.at(-1).startsWith("DELETE FROM \"account\" WHERE id IN ('e606verify-alex'") && !statements.slice(0, -1).some(statement => statement.startsWith("DELETE FROM \"account\"")));
 expect("cleanup skips an unsafe table name", !sql.includes("bad;name"));
+expect("cleanup clears a camelCase id column (credential.userId)", cleanupSql([{ t: "credential", c: "userId" }], cleanupTargets([])).includes(`DELETE FROM "credential" WHERE "userId" IN ('e606verify-alex'`));
+const FKS = [
+  { t: "player_video_events", c: "video_id", r: "player_videos", rc: "id" }, { t: "opportunity_responses", c: "request_id", r: "opportunity_requests", rc: "id" },
+  { t: "opportunity_requests", c: "account_id", r: "account", rc: "id" }, { t: "plan_payments", c: "submission_id", r: "onboarding_submissions", rc: "id" },
+  { t: "onboarding_submissions", c: "player_account_id", r: "account", rc: "id" }, { t: "guardian_notice_reads", c: "notification_id", r: "notifications", rc: "id" },
+];
+const COLUMNS = [{ t: "player_videos", c: "ghl_contact_id" }, { t: "player_video_events", c: "video_id" }, { t: "opportunity_requests", c: "account_id" }, { t: "opportunity_responses", c: "request_id" },
+  { t: "onboarding_submissions", c: "id" }, { t: "plan_payments", c: "submission_id" }, { t: "deleted_file_keys", c: "file_key" }, { t: "notifications", c: "account_id" }, { t: "guardian_notice_reads", c: "parent_account_id" }, { t: "account", c: "id" }];
+const order = text => text.trim().replace(/;$/, "").split(";\n").map(statement => statement.match(/^DELETE FROM "([a-z_]+)"/)?.[1]);
+const full = cleanupSql(COLUMNS, cleanupTargets(["g-1"]), FKS), fullOrder = order(full), before = (child, parent) => fullOrder.indexOf(child) >= 0 && fullOrder.indexOf(child) < fullOrder.indexOf(parent);
+expect("every child table before its parent", before("player_video_events", "player_videos") && before("opportunity_responses", "opportunity_requests") && before("plan_payments", "onboarding_submissions") && before("guardian_notice_reads", "notifications") && fullOrder.at(-1) === "account", fullOrder.join());
+expect("a video's events go through the test contact", full.includes(`DELETE FROM "player_video_events" WHERE "video_id" IN ('e606verify-alex'`) && /"player_video_events"[^;]*"video_id" IN \(SELECT "id" FROM "player_videos" WHERE [^;]*'skipped-e606verify-alex'/.test(full));
+expect("key rows that name a test id go", /DELETE FROM "deleted_file_keys" WHERE [^;]*"file_key" LIKE '%skipped-e606verify-dana%'/.test(full));
+expect("the full cleanup clears notices that name the guardian", /DELETE FROM "notifications" WHERE [^;]*title LIKE '%E606 Verify Guardian%'/.test(full));
+const danaSql = cleanupSql(COLUMNS, cleanupTargets([], ["dana"]), FKS);
+expect("dana's reset names only dana", !/alex|blair|casey|Verify Guardian/i.test(danaSql) && danaSql.includes("'e606verify-dana'"), danaSql);
+expect("dana's reset clears a guardian's read marks on her notices", /DELETE FROM "guardian_notice_reads" WHERE [^;]*"notification_id" IN \(SELECT "id" FROM "notifications" WHERE [^;]*e606verify-dana/.test(danaSql));
+const reset = actionResetSql([{ t: "player_cvs", c: "contact_id" }, ...COLUMNS], FKS), resetOrder = order(reset);
+expect("the AC4 reset deletes only Alex's rows and their children", reset.trim().split(";\n").every(statement => statement.startsWith("DELETE FROM ") && /e606verify-alex/.test(statement)) && !/blair|casey|dana/.test(reset), reset);
+expect("the AC4 reset never reaches a parent", !resetOrder.includes("account") && !resetOrder.includes("onboarding_submissions") && !resetOrder.includes("notifications"), resetOrder.join());
+expect("the AC4 reset deletes children first", resetOrder.indexOf("player_video_events") < resetOrder.indexOf("player_videos") && resetOrder.indexOf("opportunity_responses") < resetOrder.indexOf("opportunity_requests"));
+expect("the AC4 reset names no missing table", !reset.includes("player_cv_events"));
+expect("R2 folders all hold a test id and end in /", r2Prefixes(cleanupTargets([])).every(prefix => prefix.includes(PREFIX) && prefix.endsWith("/")) && r2Prefixes(cleanupTargets([])).includes("plans/e606verify-sub-dana/"));
 
 // Fixtures (tsx): three slots, renamed, staging-mailable addresses.
 const fixture = spawnSync(join(PORTAL, "node_modules/.bin/tsx"), [join(HERE, "fixtures.mts")], { cwd: PORTAL, encoding: "utf8", env: { ...process.env, E606_PASSWORD: "selftest-password-0123456789" } });
@@ -83,12 +106,13 @@ expect("fixtures.mts refuses a short password", short.status === 3);
 let plan = null;
 if (fixture.status === 0) {
   plan = JSON.parse(fixture.stdout);
-  expect("three slots", plan.slots.map(slot => slot.slot).join() === "alex,blair,casey");
+  expect("four slots", plan.slots.map(slot => slot.slot).join() === "alex,blair,casey,dana");
   expect("addresses pass the staging mail guard", plan.slots.every(slot => /^delivered\+[a-z0-9._-]+@resend\.dev$/.test(slot.email)));
   const created = Object.values(plan.create).join("\n");
   expect("no seed token left", !/seed|example\.test|QA[A-Z]{4}/i.test(created));
-  expect("distinct public codes", new Set(created.match(/'E6V[A-Z]{3}'/g)).size === 3);
+  expect("distinct public codes", new Set(created.match(/'E6V[A-Z]{3}'/g)).size === 4);
   expect("casey is held by the payment gate", /'e606verify-sub-casey'[^;]*'awaiting_payment'/.test(plan.create.casey));
+  expect("dana waits for the Terms and the first proof", /'e606verify-sub-dana'[^;]*'awaiting_payment'/.test(plan.create.dana) && !/terms-of-service/.test(plan.create.dana.split("INSERT INTO payment_plans")[1]?.split(";")[0] ?? "x"));
   expect("alex and blair are past funds", ["alex", "blair"].every(slot => new RegExp(`'${`e606verify-sub-${slot}`}'[^;]*'funds_received'`).test(plan.create[slot])));
   expect("password SQL is the credential row only", Object.values(plan.passwordFor).every(statement => statement.startsWith("INSERT INTO credential") && statement.split(";").filter(part => part.trim()).length === 1));
   expect("the hash is not the password", !created.includes("selftest-password-0123456789"));
@@ -105,12 +129,14 @@ if (process.argv.includes("--d1") && plan) {
     const file = join(dir, "create.sql");
     writeFileSync(file, Object.values(plan.create).join("\n"));
     expect("fixture SQL applies", exec(["--file", file]).status === 0);
-    expect("three test accounts", count("SELECT count(*) n FROM account WHERE id LIKE 'e606verify-%'") === 3);
-    expect("three plans", count("SELECT count(*) n FROM payment_plans WHERE submission_id LIKE 'e606verify-sub-%'") === 3);
+    expect("four test accounts", count("SELECT count(*) n FROM account WHERE id LIKE 'e606verify-%'") === 4);
+    expect("four plans", count("SELECT count(*) n FROM payment_plans WHERE submission_id LIKE 'e606verify-sub-%'") === 4);
     writeFileSync(file, Object.values(plan.passwordFor).join("\n"));
     expect("password reset applies on a rerun", exec(["--file", file]).status === 0);
-    const columns = JSON.parse(exec(["--json", "--command", "SELECT m.name t, p.name c FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' AND (p.name LIKE '%id' OR p.name LIKE '%_by')"]).stdout)[0].results;
-    writeFileSync(file, cleanupSql(columns, cleanupTargets([])));
+    const columns = JSON.parse(exec(["--json", "--command", CLEANUP_COLUMNS_SQL]).stdout)[0].results, fks = JSON.parse(exec(["--json", "--command", FOREIGN_KEYS_SQL]).stdout)[0].results;
+    writeFileSync(file, actionResetSql(columns, fks));
+    expect("the AC4 reset applies", exec(["--file", file]).status === 0);
+    writeFileSync(file, cleanupSql(columns, cleanupTargets([]), fks));
     const cleaned = exec(["--file", file]);
     expect("cleanup SQL applies", cleaned.status === 0, (cleaned.stderr || "").split("\n").find(line => /ERROR/.test(line)));
     expect("no test account left", count("SELECT count(*) n FROM account WHERE id LIKE 'e606verify-%'") === 0);

@@ -4,13 +4,13 @@
 //   node verify.mjs cleanup [--yes]
 // Without --yes nothing is written: the read-only checks run and every scenario row says why it did not. Production is refused before anything runs.
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHECKS, GUARDIAN, PREFIX, STAGING_DB, STAGING_URL, cleanupSql, cleanupTargets, combine, exitCodeOf, gate, isReadOnlySql, markdown, parseArgs, refusal, verdictOf } from "./lib.mjs";
+import { CHECKS, CLEANUP_COLUMNS_SQL, FOREIGN_KEYS_SQL, GUARDIAN, PREFIX, STAGING_DB, STAGING_URL, actionResetSql, cleanupSql, cleanupTargets, combine, exitCodeOf, gate, isReadOnlySql, markdown, parseArgs, r2Prefixes, refusal, verdictOf } from "./lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORTAL = resolve(HERE, "../../../apps/portal");
@@ -19,7 +19,9 @@ const refused = refusal(argv);
 if (refused) { console.error(`Refusing to run: ${refused}`); process.exit(3); }
 const options = parseArgs(argv);
 if (options.unknown.length || !["run", "cleanup"].includes(options.command)) { console.error(`Usage: node verify.mjs [run|cleanup] [--yes] [--staff-email-file F --staff-password-file F] [--out DIR] [--only 605,604,438]. Unknown: ${options.unknown.join(" ") || options.command}`); process.exit(3); }
-if (!readFileSync(join(PORTAL, "wrangler.jsonc"), "utf8").includes(`"database_name": "${STAGING_DB}"`)) { console.error(`Refusing to run: wrangler.jsonc has no ${STAGING_DB}.`); process.exit(3); }
+const STAGING_BUCKET = "portal-files-staging";
+const wranglerConfig = readFileSync(join(PORTAL, "wrangler.jsonc"), "utf8");
+if (!wranglerConfig.includes(`"database_name": "${STAGING_DB}"`) || !wranglerConfig.includes(`"bucket_name": "${STAGING_BUCKET}"`)) { console.error(`Refusing to run: wrangler.jsonc has no ${STAGING_DB} or ${STAGING_BUCKET}.`); process.exit(3); }
 
 // ---------- staging D1: reads always, writes only with --yes ----------
 const WRANGLER = join(PORTAL, "node_modules/.bin/wrangler");
@@ -40,9 +42,48 @@ function write(sql) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 const quote = value => `'${String(value).replace(/'/g, "''")}'`;
+
+// ---------- staging R2: the files the portal stores for the test players (CV, photos, footage, proofs) ----------
+// Wrangler has no object list, so the Cloudflare API lists them with wrangler's own login (the token is held in memory, never printed). Only keys that hold a test id are deleted.
+let cloudflare;
+async function r2(method, path) {
+  cloudflare ??= await (async () => {
+    const auth = spawnSync(WRANGLER, ["auth", "token", "--json"], { cwd: PORTAL, encoding: "utf8" });
+    if (auth.status !== 0) throw new Error("wrangler auth token failed; run `wrangler login`");
+    const headers = { authorization: `Bearer ${JSON.parse(auth.stdout).token}` };
+    const accounts = await (await fetch("https://api.cloudflare.com/client/v4/accounts", { headers })).json();
+    if (!accounts.success || accounts.result.length !== 1) throw new Error("cannot tell the Cloudflare account");
+    return { headers, base: `https://api.cloudflare.com/client/v4/accounts/${accounts.result[0].id}/r2/buckets/${STAGING_BUCKET}/objects` };
+  })();
+  const res = await fetch(`${cloudflare.base}${path}`, { method, headers: cloudflare.headers });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || body?.success === false) throw new Error(`R2 ${method} answered ${res.status}: ${body?.errors?.[0]?.message ?? ""}`);
+  return body;
+}
+async function r2List(prefix) {
+  const keys = [];
+  let cursor;
+  do {
+    const page = await r2("GET", `?prefix=${encodeURIComponent(prefix)}&per_page=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    keys.push(...(page.result ?? []).map(item => item.key));
+    cursor = page.result_info?.is_truncated ? page.result_info.cursor : undefined;
+  } while (cursor);
+  return keys;
+}
+/** Deletes every object under the test folders of `targets`; answers the keys it deleted. Refuses a key without a test id. */
+async function r2Clear(targets) {
+  if (!options.yes) throw new Error("an R2 delete was attempted without --yes");
+  const deleted = [];
+  for (const prefix of r2Prefixes(targets)) for (const key of await r2List(prefix)) {
+    if (!key.includes(PREFIX)) throw new Error(`refusing to delete ${key}: no test id`);
+    await r2("DELETE", `/${key.split("/").map(encodeURIComponent).join("/")}`);
+    deleted.push(key);
+  }
+  return deleted;
+}
 const secret = path => (path ? readFileSync(path, "utf8").trim() : "");
 
-if (options.command === "cleanup") process.exit(cleanup());
+if (options.command === "cleanup") process.exit(await cleanup());
 
 // ---------- report ----------
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -66,8 +107,10 @@ const { chromium } = createRequire(join(PORTAL, "package.json"))("@playwright/te
 const browser = await chromium.launch({ headless: !options.headed });
 const desk = () => browser.newContext({ baseURL: STAGING_URL, viewport: { width: 1280, height: 900 }, colorScheme: "dark" });
 const phone = () => browser.newContext({ baseURL: STAGING_URL, viewport: { width: 390, height: 844 }, colorScheme: "dark", isMobile: true, hasTouch: true });
+/** `body`: JSON, `{ multipart }` (a form, as the upload forms send it) or `{ raw, type }` (a raw file body, as the footage and photo uploads send it). */
 async function api(context, method, path, body, headers = {}) {
-  const res = await context.request.fetch(path, { method, data: body === undefined ? undefined : body, headers: { origin: STAGING_URL, ...headers }, failOnStatusCode: false, maxRedirects: 0 });
+  const data = body?.multipart ? { multipart: body.multipart } : body?.raw ? { data: body.raw, headers: { "content-type": body.type } } : { data: body };
+  const res = await context.request.fetch(path, { method, failOnStatusCode: false, maxRedirects: 0, ...data, headers: { origin: STAGING_URL, ...data.headers, ...headers } });
   let json = null;
   try { json = await res.json(); } catch { /* not JSON */ }
   return { status: res.status(), json };
@@ -82,6 +125,30 @@ const textOf = page => page.locator("body").innerText().catch(() => "");
 const short = error => String(error?.message ?? error).split("\n")[0].slice(0, 180);
 
 const started = new Date().toISOString();
+
+// ---------- the files the guardian uploads (#605 AC4): tiny and generated, nothing real ----------
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+/** An MP4 head (the `ftyp` box the upload checks) and nothing more: the run never plays it. */
+const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypisom"), Buffer.from([0, 0, 2, 0]), Buffer.from("isomiso2"), Buffer.from([0, 0, 0, 8]), Buffer.from("free")]);
+/** A one-page PDF with a text layer (the CV upload refuses a scan), built with its cross-reference table. */
+function textPdf(lines) {
+  const text = `BT /F1 12 Tf 72 720 Td 16 TL ${lines.map(line => `(${line.replace(/[\\()]/g, char => `\\${char}`)}) Tj T*`).join(" ")} ET`;
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => { const at = pdf.length; pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; return at; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(at => `${String(at).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
+}
+/** What the CV page sends with a decision: the first 8 bytes of the SHA-256 of the PDF's key, in hex (`cvPdfRef` in src/server/cv.ts). */
+const pdfRef = key => createHash("sha256").update(key).digest().subarray(0, 8).toString("hex");
+/** About me: 200 to 400 characters to send (issue #365). */
+const CV_ABOUT = "Test player of the e606verify staging run. Striker who presses high, attacks the near post and links play with quick one-twos. Strong in the air for his height and calm in front of goal. Looking for regular senior minutes abroad.";
+/** The current Terms version, read from the portal so the tick matches what the payment page sends. */
+const TERMS_VERSION = readFileSync(join(PORTAL, "src/lib/payment-plan.ts"), "utf8").match(/export const TERMS_VERSION = "([^"]+)"/)?.[1];
+const AC4_ACTIONS = ["605-ac4-cv", "605-ac4-cv-approve", "605-ac4-footage", "605-ac4-video-approve", "605-ac4-opportunity", "605-ac4-payment"];
 const deployed = {};
 const env = { deployed, yes: options.yes, staff: !!(options.staffEmailFile && options.staffPasswordFile) };
 const wanted = id => { const check = checkOf(id); return !options.only || check.issue === "harness" || options.only.has(check.issue); };
@@ -170,18 +237,23 @@ async function scenario() {
       env: { ...process.env, E606_PASSWORD: password, E606_PASSWORD_ACCOUNTS: guardianRow?.status === "active" ? guardianRow.id : "" } });
     if (fixture.status !== 0) throw new Error(`fixtures.mts failed: ${fixture.stderr.split("\n").find(Boolean)}`);
     const plan = JSON.parse(fixture.stdout), have = new Set(existing.map(row => row.id));
-    const sql = [...plan.slots.map(slot => (have.has(slot.accountId) ? plan.passwordFor[slot.accountId] : plan.create[slot.slot])),
+    // Dana's Terms and proof are sent by the guardian (#605 AC4): she starts again from Terms open on every run, files included.
+    const fresh = new Set(["dana"]), danaTargets = cleanupTargets([], ["dana"]);
+    if (have.has(danaTargets.accounts[0])) write(cleanupSql(read(CLEANUP_COLUMNS_SQL), danaTargets, read(FOREIGN_KEYS_SQL)));
+    t.danaFilesCleared = (await r2Clear(danaTargets)).length;
+    have.delete(danaTargets.accounts[0]);
+    const sql = [...plan.slots.map(slot => (have.has(slot.accountId) && !fresh.has(slot.slot) ? plan.passwordFor[slot.accountId] : plan.create[slot.slot])),
       ...(guardianRow?.status === "active" ? [plan.passwordFor[guardianRow.id]] : [])].join("\n");
     write(sql);
     t.slots = Object.fromEntries(plan.slots.map(slot => [slot.slot, slot]));
     t.guardianBefore = guardianRow ?? null;
-    record("fixtures", { result: "PASS", detail: `${plan.slots.filter(slot => !have.has(slot.accountId)).length} created, ${plan.slots.filter(slot => have.has(slot.accountId)).length} reused${guardianRow ? `; guardian ${guardianRow.status}` : ""}` });
+    record("fixtures", { result: "PASS", detail: `${plan.slots.filter(slot => !have.has(slot.accountId)).length} created, ${plan.slots.filter(slot => have.has(slot.accountId)).length} reused${t.danaFilesCleared === undefined ? "" : `; dana made again (${t.danaFilesCleared} files removed)`}${guardianRow ? `; guardian ${guardianRow.status}` : ""}` });
   } catch (error) { record("fixtures", { result: "FAIL", detail: short(error) }); return; }
 
   const staff = await signIn(await desk(), secret(options.staffEmailFile), secret(options.staffPasswordFile)).catch(error => { record("guardian", { result: "FAIL", detail: `staff ${short(error)}` }); return null; });
   if (!staff) return;
   const staffPage = await staff.newPage();
-  const { alex, blair, casey } = t.slots;
+  const { alex, blair, casey, dana } = t.slots;
   const linkedParent = slot => read(`SELECT parent_account_id p FROM payment_plans WHERE submission_id = ${quote(slot.submissionId)}`)[0]?.p ?? null;
   const staffLogin = (slot, body) => api(staff, "POST", `/api/approvals/${slot.submissionId}/login`, body);
   const link = async slot => { if (linkedParent(slot)) return { status: 200, json: { message: "already linked" } }; return staffLogin(slot, { action: "invite_parent", email: GUARDIAN.email, name: GUARDIAN.name }); };
@@ -190,7 +262,7 @@ async function scenario() {
   const inboxRow = async slot => ((await api(staff, "GET", "/api/messages")).json?.threads ?? []).find(row => row.accountId === slot.accountId);
 
   // ---- #605 and #604: the guardian ----
-  const guardianChecks = ["guardian", "605-ac1", "605-ac2", "605-ac4", "604-ac2", "604-ac3", "604-ac4", "605-ac5", "605-ac7", "604-ac6", "605-ac6", "605-stale-tab", "605-ac3", "604-ac7"];
+  const guardianChecks = ["guardian", "605-ac1", "605-ac2", "605-ac4-message", "605-ac4-checkin", ...AC4_ACTIONS, "604-ac2", "604-ac3", "604-ac4", "605-ac5", "605-ac7", "604-ac6", "605-ac6", "605-stale-tab", "605-ac3", "604-ac7"];
   if (guardianChecks.some(can)) await guardianScenario().catch(error => console.error(`Guardian scenario stopped: ${short(error)}`));
   if (["438-trouble", "438-gated-thread", "438-sent-from", "438-payment-pending", "438-setting-off"].some(can)) await supportScenario().catch(error => console.error(`Support scenario stopped: ${short(error)}`));
   await staff.close();
@@ -259,27 +331,36 @@ async function scenario() {
 
     // AC4 and #604 AC2: the guardian writes to Alex's team thread from the page.
     const guardianText = `${RUN}: guardian message`;
-    if (can("605-ac4")) try {
+    if (can("605-ac4-message")) try {
       await visit(gPage, "/player/messages/team");
       await gPage.getByRole("textbox").last().fill(guardianText);
       await gPage.getByRole("button", { name: /^Send/ }).click();
       await gPage.getByText(guardianText).first().waitFor({ timeout: 20000 });
-      const shots = [await shot(gPage, "605-ac4", "guardian-sent")];
+      const shots = [await shot(gPage, "605-ac4-message", "guardian-sent")];
       const player = await signIn(await phone(), alex.email, password);
+      t.player = player;
       const seen = ((await api(player, "GET", "/api/player/messages")).json?.messages ?? []).some(message => message.body === guardianText);
+      const stored = read(`SELECT player_account_id p, sender_account_id s FROM messages WHERE body = ${quote(guardianText)}`)[0];
+      record("605-ac4-message", { ...combine([
+        { label: "sent from the page and seen by Alex", ok: seen },
+        { label: "stored in Alex's thread, sender the guardian", ok: stored?.p === alex.accountId && stored?.s === t.guardianId, note: stored ? `thread ${stored.p}, sender ${stored.s === t.guardianId ? "the guardian" : stored.s}` : "no row" },
+      ]), shots });
+    } catch (error) { record("605-ac4-message", { result: "FAIL", detail: short(error), shots: [await shot(gPage, "605-ac4-message", "error")] }); }
+
+    if (can("605-ac4-checkin")) try {
       // Only the 15-minute cron opens a cycle (live profile, 14 days apart), so the run opens today's cycle for Alex the way the cron's insert does.
       const today = new Date().toISOString().slice(0, 10), sentAt = new Date().toISOString(), dueAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
       write(`INSERT INTO checkins (id, account_id, cycle_on, sent_at, due_at, outcome) VALUES (${quote(`${PREFIX}-ck-${today}`)}, ${quote(alex.accountId)}, ${quote(today)}, ${quote(sentAt)}, ${quote(dueAt)}, 'open')
         ON CONFLICT(account_id, cycle_on) DO UPDATE SET sent_at = excluded.sent_at, due_at = excluded.due_at, answered_at = NULL, outcome = 'open';`);
       const checkin = await api(g, "POST", "/api/player/check-in", { games: 1, minutes: 90, news: `${RUN}: check-in by the guardian`, needs: "" }, childHeader(alex));
-      const answered = read(`SELECT actor_id a FROM checkin_events WHERE account_id = ${quote(alex.accountId)} AND kind = 'answered' AND checkin_id = ${quote(`${PREFIX}-ck-${today}`)} ORDER BY at DESC LIMIT 1`)[0];
-      t.player = player;
-      record("605-ac4", { ...combine([
-        { label: "team message sent and seen by Alex", ok: seen },
-        { label: "check-in answered for Alex by the guardian", ok: checkin.status === 200 && answered?.a === t.guardianId, note: `HTTP ${checkin.status}${checkin.json?.error ? `: ${checkin.json.error}` : ""}; answered by ${answered?.a === t.guardianId ? "the guardian" : answered?.a ?? "nobody"}` },
-        { label: "uploads, CV and video approvals, opportunities, payment", ok: null, note: "not driven: they need files or staff steps; check by hand" },
-      ]), shots });
-    } catch (error) { record("605-ac4", { result: "FAIL", detail: short(error), shots: [await shot(gPage, "605-ac4", "error")] }); }
+      const answered = read(`SELECT e.actor_id a, c.account_id p, c.outcome o FROM checkin_events e JOIN checkins c ON c.id = e.checkin_id WHERE e.account_id = ${quote(alex.accountId)} AND e.kind = 'answered' AND e.checkin_id = ${quote(`${PREFIX}-ck-${today}`)} ORDER BY e.at DESC LIMIT 1`)[0];
+      await visit(gPage, "/player/check-in");
+      record("605-ac4-checkin", { ...combine([
+        { label: "answered", ok: checkin.status === 200 && answered?.o === "answered", note: `HTTP ${checkin.status}${checkin.json?.error ? `: ${checkin.json.error}` : ""}` },
+        { label: "Alex's check-in, actor the guardian", ok: answered?.p === alex.accountId && answered?.a === t.guardianId, note: `answered by ${answered?.a === t.guardianId ? "the guardian" : answered?.a ?? "nobody"}` },
+      ]), shots: [await shot(gPage, "605-ac4-checkin", "check-in")] });
+    } catch (error) { record("605-ac4-checkin", { result: "FAIL", detail: short(error) }); }
+    t.player ??= await signIn(await phone(), alex.email, password).catch(() => undefined);
 
     if (can("604-ac2")) try {
       const mine = (await thread(alex)).find(message => message.body === guardianText);
@@ -385,6 +466,9 @@ async function scenario() {
       ]), shots: [groupsShot, await shot(gPage, "605-ac6", "settings")] });
     } catch (error) { record("605-ac6", { result: "FAIL", detail: short(error) }); }
 
+    // #605 AC4 and AC5: the other guardian actions, each its own row. Each goes through the API its page calls, with the x-fxp-child header the shell adds to every write.
+    if (AC4_ACTIONS.some(can)) await guardianActions().catch(error => console.error(`Guardian actions stopped: ${short(error)}`));
+
     // Stale tab: the cookie says Blair, the page said Alex. Then a guardian message in Blair's thread for #604 AC7.
     const blairText = `${RUN}: guardian message to Blair`;
     if (can("605-stale-tab")) try {
@@ -425,6 +509,157 @@ async function scenario() {
     } catch (error) { record(can("605-ac3") ? "605-ac3" : "604-ac7", { result: "FAIL", detail: short(error) }); }
     await t.player?.close();
     await g.close();
+
+    async function guardianActions() {
+      const contactOf = slot => `skipped-${PREFIX}-${slot.slot}`;
+      const ofGuardian = actor => (actor === t.guardianId ? "the guardian" : actor ?? "nobody");
+      await act(alex);
+      // A rerun starts each action from the state it needs: no CV, no video, no request for Alex (Alex's rows and files only).
+      write(actionResetSql(read(CLEANUP_COLUMNS_SQL), read(FOREIGN_KEYS_SQL)));
+      const cleared = await r2Clear({ accounts: [], submissions: [], contacts: [contactOf(alex)] });
+      console.log(`Alex reset for the AC4 actions (${cleared.length} files removed).`);
+
+      // CV: Create CV with us, the PDF upload that prefills the form, the photo, the answers (edit), Send to team.
+      let cvSubmission;
+      if (can("605-ac4-cv") || can("605-ac4-cv-approve")) try {
+        const choice = await api(g, "POST", "/api/player/cv/choice", {}, childHeader(alex));
+        const upload = await api(g, "POST", "/api/player/cv/upload", { multipart: { file: { name: `${PREFIX}-cv.pdf`, mimeType: "application/pdf", buffer: textPdf([alex.name, "Position: Striker", "Date of birth: 2004-05-01", "Current club: E606 Verify FC"]) } } }, childHeader(alex));
+        const uploadedKeys = await r2List(`cv-upload/${contactOf(alex)}/`);
+        const photo = await api(g, "POST", "/api/player/cv/photo", { raw: PNG, type: "image/png" }, childHeader(alex));
+        const loaded = await api(g, "GET", "/api/player/cv/answers");
+        const answers = { ...loaded.json?.answers, name: alex.name, position: "ST", aboutMe: CV_ABOUT, photoFileId: photo.json?.id ?? null,
+          personal: { ...loaded.json?.answers?.personal, dob: "2004-05-01", pob: "Testville", passport: "Spain", currentClub: "E606 Verify FC", height: "180 cm", weight: "75 kg", foot: "Right" },
+          contact: { phone: "+12025550100", email: alex.email }, clubs: [{ name: "E606 Verify FC", country: "Testland", years: "2022 to 2026" }], languages: [{ name: "English", level: "Native" }] };
+        const saved = await api(g, "PUT", "/api/player/cv/answers", { answers, revision: loaded.json?.revision ?? 0 }, childHeader(alex));
+        const submitted = await api(g, "POST", "/api/player/cv/answers/submit", { revision: saved.json?.revision }, childHeader(alex));
+        cvSubmission = submitted.json?.submissionId;
+        const events = read(`SELECT to_status s, actor_account_id a FROM player_cv_events WHERE contact_id = ${quote(contactOf(alex))} ORDER BY created_at, rowid`);
+        const cv = read(`SELECT player_account_id p, status s FROM player_cvs WHERE contact_id = ${quote(contactOf(alex))}`)[0];
+        const by = status => events.filter(event => event.s === status).at(-1)?.a;
+        await visit(gPage, "/player/home?step=cv");
+        if (can("605-ac4-cv")) record("605-ac4-cv", { ...combine([
+          { label: "Create CV", ok: choice.status === 200, note: `HTTP ${choice.status}${choice.json?.error ? `: ${choice.json.error}` : ""}` },
+          { label: "PDF upload read and kept in Alex's folder", ok: upload.status === 200 && uploadedKeys.length > 0, note: `HTTP ${upload.status}${upload.json?.error ? `: ${upload.json.error}` : ""}; ${uploadedKeys.length} file in cv-upload/${contactOf(alex)}/; the product stores no actor for this prefill file` },
+          { label: "photo", ok: photo.status === 200 && !!photo.json?.id, note: `HTTP ${photo.status}` },
+          { label: "answers saved (edit)", ok: saved.status === 200, note: `HTTP ${saved.status}${saved.json?.error ? `: ${saved.json.error} ${JSON.stringify(saved.json.errors ?? {})}` : ""}` },
+          { label: "Send to team", ok: submitted.status === 200 && cv?.s === "for_review", note: `HTTP ${submitted.status}${submitted.json?.error ? `: ${submitted.json.error} ${JSON.stringify(submitted.json.errors ?? {})}` : ""}; status ${cv?.s ?? "none"}` },
+          { label: "Alex's CV, moves by the guardian", ok: cv?.p === alex.accountId && by("form_sent") === t.guardianId && by("for_review") === t.guardianId, note: `form_sent by ${ofGuardian(by("form_sent"))}, for_review by ${ofGuardian(by("for_review"))}` },
+        ]), shots: [await shot(gPage, "605-ac4-cv", "cv-step")] });
+      } catch (error) { record("605-ac4-cv", { result: "FAIL", detail: short(error), shots: [await shot(gPage, "605-ac4-cv", "error")] }); }
+
+      // CV approval: staff upload the prepared PDF (Sent to Player), then the guardian approves the PDF the page shows (its pdfRef, the SHA-256 of the file key).
+      if (can("605-ac4-cv-approve")) try {
+        if (!cvSubmission) throw new Error("no CV was sent to the team (see the CV row)");
+        const sent = await api(staff, "POST", `/api/cv-review/${contactOf(alex)}/file?submission=${encodeURIComponent(cvSubmission)}`, { multipart: { file: { name: `${PREFIX}-cv-final.pdf`, mimeType: "application/pdf", buffer: textPdf([`${alex.name} CV`, "Prepared by staff for the e606verify run"]) } } });
+        const fileKey = read(`SELECT file_key k FROM player_cvs WHERE contact_id = ${quote(contactOf(alex))} AND status = 'ready_for_player'`)[0]?.k;
+        await visit(gPage, "/player/home?step=cv");
+        const shots = [await shot(gPage, "605-ac4-cv-approve", "sent-to-player")];
+        const decided = await api(g, "POST", "/api/player/cv/decision", { action: "approve", pdfRef: fileKey ? pdfRef(fileKey) : "" }, childHeader(alex));
+        const cv = read(`SELECT player_account_id p, status s FROM player_cvs WHERE contact_id = ${quote(contactOf(alex))}`)[0];
+        const approvedBy = read(`SELECT actor_account_id a FROM player_cv_events WHERE contact_id = ${quote(contactOf(alex))} AND to_status = 'approved' ORDER BY created_at DESC, rowid DESC LIMIT 1`)[0]?.a;
+        await visit(gPage, "/player/home?step=cv");
+        shots.push(await shot(gPage, "605-ac4-cv-approve", "approved"));
+        record("605-ac4-cv-approve", { ...combine([
+          { label: "staff sent the PDF to Alex", ok: sent.status === 200 && !!fileKey, note: `HTTP ${sent.status}${sent.json?.error ? `: ${sent.json.error}` : ""}` },
+          { label: "guardian approved", ok: decided.status === 200 && cv?.s === "approved", note: `HTTP ${decided.status}${decided.json?.error ? `: ${decided.json.error}` : ""}; status ${cv?.s ?? "none"}` },
+          { label: "Alex's CV, approved by the guardian", ok: cv?.p === alex.accountId && approvedBy === t.guardianId, note: `by ${ofGuardian(approvedBy)}` },
+        ]), shots });
+      } catch (error) { record("605-ac4-cv-approve", { result: "FAIL", detail: short(error), shots: [await shot(gPage, "605-ac4-cv-approve", "error")] }); }
+
+      // Footage: the filming guide tick when the gate is on, two photos and one clip uploaded as files, then the footage form.
+      if (can("605-ac4-footage") || can("605-ac4-video-approve")) try {
+        const card = await api(g, "GET", "/api/player/video");
+        const guide = card.json?.guide && !card.json.guide.watchedAt ? await api(g, "POST", "/api/player/video/filming-guide", { watched: true }, childHeader(alex)) : null;
+        const files = [];
+        for (const [raw, type] of [[PNG, "image/png"], [PNG, "image/png"], [MP4, "video/mp4"]]) files.push(await api(g, "POST", "/api/player/video/upload", { raw, type }, childHeader(alex)));
+        const [photoA, photoB, clip] = files.map(file => file.json?.url);
+        const sent = await api(g, "POST", "/api/player/video", { photos: [photoA, photoB], clips: [{ url: clip, title: "E606 Verify highlights", timestamps: "0:05 - 0:10 Goal", durationSeconds: 130 }], clipNote: `${RUN}: footage sent by the guardian` }, childHeader(alex));
+        const video = read(`SELECT id, status FROM player_videos WHERE ghl_contact_id = ${quote(contactOf(alex))} ORDER BY created_at DESC LIMIT 1`)[0];
+        const actors = video ? read(`SELECT DISTINCT actor_id a FROM player_video_events WHERE video_id = ${quote(video.id)}`).map(row => row.a) : [];
+        const stored = video ? read(`SELECT count(*) n FROM player_video_files WHERE video_id = ${quote(video.id)} AND file_key LIKE ${quote(`videos/${contactOf(alex)}/%`)}`)[0]?.n : 0;
+        t.video = video;
+        await visit(gPage, "/player/home?step=video");
+        if (can("605-ac4-footage")) record("605-ac4-footage", { ...combine([
+          ...(guide ? [{ label: "filming guide ticked", ok: guide.status === 200, note: `HTTP ${guide.status}` }] : []),
+          { label: "3 files uploaded", ok: files.every(file => file.status === 200 && file.json?.url), note: files.map(file => `HTTP ${file.status}${file.json?.error ? ` ${file.json.error}` : ""}`).join(", ") },
+          { label: "footage sent", ok: sent.status === 200 && !!video, note: `HTTP ${sent.status}${sent.json?.error ? `: ${sent.json.error}` : ""}; video ${video?.status ?? "none"}` },
+          { label: "Alex's video, files in Alex's folder, events by the guardian", ok: stored === 3 && actors.length > 0 && actors.every(actor => actor === t.guardianId), note: `${stored} stored files; event actors ${actors.map(ofGuardian).join(", ") || "none"}` },
+        ]), shots: [await shot(gPage, "605-ac4-footage", "video-step")] });
+      } catch (error) { record("605-ac4-footage", { result: "FAIL", detail: short(error), shots: [await shot(gPage, "605-ac4-footage", "error")] }); }
+
+      // Video approval: the editor's work is staff-only (an editor uploads a final cut). The run moves Alex's video to Player review the way the admin's check leaves it, then the guardian approves.
+      if (can("605-ac4-video-approve")) try {
+        if (!t.video) throw new Error("no video was sent (see the footage row)");
+        write(`UPDATE player_videos SET status = 'player_review', assigned_editor_id = NULL, review_sent_at = ${quote(new Date().toISOString())} WHERE id = ${quote(t.video.id)} AND ghl_contact_id = ${quote(contactOf(alex))};`);
+        await visit(gPage, "/player/home?step=video");
+        const shots = [await shot(gPage, "605-ac4-video-approve", "player-review")];
+        const decided = await api(g, "POST", "/api/player/video/decision", { decision: "approve" }, childHeader(alex));
+        const video = read(`SELECT ghl_contact_id c, status s FROM player_videos WHERE id = ${quote(t.video.id)}`)[0];
+        const approvedBy = read(`SELECT actor_id a FROM player_video_events WHERE video_id = ${quote(t.video.id)} AND to_status = 'done' ORDER BY created_at DESC LIMIT 1`)[0]?.a;
+        await visit(gPage, "/player/home?step=video");
+        shots.push(await shot(gPage, "605-ac4-video-approve", "approved"));
+        record("605-ac4-video-approve", { ...combine([
+          { label: "guardian approved", ok: decided.status === 200 && video?.s === "done", note: `HTTP ${decided.status}${decided.json?.error ? `: ${decided.json.error}` : ""}; status ${video?.s ?? "none"}` },
+          { label: "Alex's video, approved by the guardian", ok: video?.c === contactOf(alex) && approvedBy === t.guardianId, note: `by ${ofGuardian(approvedBy)}` },
+        ]), shots });
+      } catch (error) { record("605-ac4-video-approve", { result: "FAIL", detail: short(error), shots: [await shot(gPage, "605-ac4-video-approve", "error")] }); }
+
+      // Opportunity: a live staging opportunity (read only); Alex's level, position, passport and age are set to fit it, and Alex is live. Staff send the request to the club and mark
+      // the club's response, then the guardian answers Not interested (the decline).
+      if (can("605-ac4-opportunity")) try {
+        const opportunity = read("SELECT id, level_tier, positions_json, passport, age_min, age_max FROM opportunities WHERE status = 'open' AND archived_at IS NULL AND level_tier IS NOT NULL ORDER BY opportunity_on DESC, id LIMIT 1")[0];
+        if (!opportunity) throw new Error("no open opportunity on staging");
+        const position = JSON.parse(opportunity.positions_json || "[]")[0] ?? opportunity.position;
+        const age = Math.min(Math.max(22, opportunity.age_min ?? 0), opportunity.age_max ?? 99), born = new Date(Date.now() - 30 * 86_400_000);
+        born.setUTCFullYear(born.getUTCFullYear() - age);
+        const profile = JSON.stringify({ dateOfBirth: born.toISOString().slice(0, 10), passports: "Spain", positions: [position] }), now = new Date().toISOString();
+        write(`UPDATE payment_plans SET playing_level = ${quote(opportunity.level_tier)}, profile_json = ${quote(profile)} WHERE submission_id = ${quote(alex.submissionId)};
+          INSERT INTO payment_plan_extras (submission_id, profile_live_at) VALUES (${quote(alex.submissionId)}, ${quote(now)}) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = COALESCE(payment_plan_extras.profile_live_at, excluded.profile_live_at);`);
+        const asked = await api(g, "POST", "/api/player/opportunities/requests", { opportunityId: opportunity.id, confirmed: true }, childHeader(alex));
+        const id = asked.json?.id;
+        const request = id ? read(`SELECT account_id p, requested_by r, status s FROM opportunity_requests WHERE id = ${quote(id)}`)[0] : undefined;
+        const requestedBy = id ? read(`SELECT actor_user_id a FROM plan_events WHERE kind = 'opportunity_requested' AND submission_id = ${quote(alex.submissionId)} AND detail_json LIKE ${quote(`%${id}%`)} LIMIT 1`)[0]?.a : undefined;
+        await visit(gPage, "/player/opportunities");
+        const shots = [await shot(gPage, "605-ac4-opportunity", "requested")];
+        const toClub = id ? await api(staff, "PATCH", `/api/opportunity-requests/${id}`, { status: "sent_to_club" }) : { status: 0 };
+        const responded = id ? await api(staff, "PATCH", `/api/opportunity-requests/${id}`, { status: "club_responded" }) : { status: 0 };
+        const declined = id ? await api(g, "POST", `/api/player/opportunities/requests/${id}/response`, { answer: "not_interested" }, childHeader(alex)) : { status: 0 };
+        const answer = id ? read(`SELECT answer a FROM opportunity_responses WHERE request_id = ${quote(id)}`)[0]?.a : undefined;
+        const answeredBy = id ? read(`SELECT actor_user_id a FROM plan_events WHERE kind = 'opportunity_response_answered' AND submission_id = ${quote(alex.submissionId)} AND detail_json LIKE ${quote(`%${id}%`)} LIMIT 1`)[0]?.a : undefined;
+        await visit(gPage, "/player/opportunities");
+        shots.push(await shot(gPage, "605-ac4-opportunity", "declined"));
+        record("605-ac4-opportunity", { ...combine([
+          { label: "requested", ok: asked.status === 200 && request?.p === alex.accountId, note: `HTTP ${asked.status}${asked.json?.error ? `: ${asked.json.error}` : ""}; opportunity ${opportunity.id}` },
+          { label: "requested by the guardian", ok: request?.r === t.guardianId && requestedBy === t.guardianId, note: `requested_by ${ofGuardian(request?.r)}, event ${ofGuardian(requestedBy)}` },
+          { label: "staff: sent to club, club responded", ok: toClub.status === 200 && responded.status === 200, note: `HTTP ${toClub.status}, ${responded.status}${responded.json?.error ? `: ${responded.json.error}` : ""}` },
+          { label: "guardian declined", ok: declined.status === 200 && answer === "not_interested", note: `HTTP ${declined.status}${declined.json?.error ? `: ${declined.json.error}` : ""}; answer ${answer ?? "none"}` },
+          { label: "decline by the guardian", ok: answeredBy === t.guardianId, note: `event ${ofGuardian(answeredBy)}` },
+        ]), shots });
+      } catch (error) { record("605-ac4-opportunity", { result: "FAIL", detail: short(error), shots: [await shot(gPage, "605-ac4-opportunity", "error")] }); }
+
+      // Payment and Terms: Dana (Terms open, nothing paid). Staff Invite parent links her; the guardian sends the proof with the "I sent it" tick, which accepts the Terms (issue #180).
+      if (can("605-ac4-payment")) try {
+        const linked = await link(dana);
+        if (linked.status !== 200) throw new Error(`Invite parent on Dana answered ${linked.status}: ${linked.json?.error ?? ""}`);
+        const chose = await act(dana);
+        await visit(gPage, "/player/home");
+        const shots = [await shot(gPage, "605-ac4-payment", "before")];
+        const sent = await api(g, "POST", "/api/player/payment/proof", { multipart: { proof: { name: `${PREFIX}-proof.png`, mimeType: "image/png", buffer: PNG }, terms: TERMS_VERSION } }, childHeader(dana));
+        const plan = read(`SELECT s.status st, p.terms_accepted_at ta, x.terms_accepted_by tb, pp.uploaded_by ub, pp.file_key k FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
+          LEFT JOIN payment_plan_extras x ON x.submission_id = s.id LEFT JOIN plan_payments pp ON pp.submission_id = s.id AND pp.seq = 1 WHERE s.id = ${quote(dana.submissionId)} AND s.player_account_id = ${quote(dana.accountId)}`)[0];
+        const events = read(`SELECT kind k, actor_user_id a FROM plan_events WHERE submission_id = ${quote(dana.submissionId)} AND kind IN ('proof_uploaded', 'terms_accepted')`);
+        await visit(gPage, "/player/home");
+        shots.push(await shot(gPage, "605-ac4-payment", "after"));
+        record("605-ac4-payment", { ...combine([
+          { label: "Dana chosen", ok: chose.status === 200, note: `HTTP ${chose.status}` },
+          { label: "proof sent with the Terms tick", ok: sent.status === 200 && plan?.st === "proof_uploaded" && !!plan?.ta, note: `HTTP ${sent.status}${sent.json?.error ? `: ${sent.json.error}` : ""}; status ${plan?.st ?? "none"}; Terms ${plan?.ta ? "accepted" : "open"}` },
+          { label: "Dana's plan, proof and Terms by the guardian", ok: plan?.ub === t.guardianId && plan?.tb === t.guardianId && events.length >= 2 && events.every(event => event.a === t.guardianId) && /^plans\//.test(plan?.k ?? ""),
+            note: `proof by ${ofGuardian(plan?.ub)}, Terms by ${ofGuardian(plan?.tb)}, events ${events.map(event => `${event.k} ${ofGuardian(event.a)}`).join(", ") || "none"}` },
+        ]), shots });
+      } catch (error) { record("605-ac4-payment", { result: "FAIL", detail: short(error), shots: [await shot(gPage, "605-ac4-payment", "error")] }); }
+      finally { await unlink(dana).catch(() => undefined); }
+      await act(alex);
+    }
   }
 
   // ---- #438: support through the team thread (setting on, then off, then restored) ----
@@ -513,15 +748,21 @@ async function scenario() {
 }
 
 // ---------- cleanup ----------
-function cleanup() {
+async function cleanup() {
   const guardians = read(`SELECT id FROM account WHERE email LIKE 'delivered+${PREFIX}-%@resend.dev' AND id NOT LIKE '${PREFIX}-%'`).map(row => row.id);
   const targets = cleanupTargets(guardians);
   const found = read(`SELECT count(*) n FROM account WHERE id IN (${targets.accounts.map(quote).join(",")})`)[0]?.n ?? 0;
-  const columns = read("SELECT m.name t, p.name c FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' AND (p.name LIKE '%id' OR p.name LIKE '%_by')");
-  console.log(`Test data: ${found} accounts (${targets.accounts.length - guardians.length} players, ${guardians.length} guardian), ${columns.length} id columns to clear.`);
+  const columns = read(CLEANUP_COLUMNS_SQL), fks = read(FOREIGN_KEYS_SQL);
+  const prefixes = r2Prefixes(targets), files = [];
+  for (const prefix of prefixes) files.push(...await r2List(prefix));
+  console.log(`Test data: ${found} accounts (${targets.accounts.length - guardians.length} players, ${guardians.length} guardian), ${columns.length} id and key columns to clear, ${files.length} files in ${STAGING_BUCKET}.`);
   if (!options.yes) { console.log("Dry run: nothing deleted. Add --yes to delete the e606verify test data."); return 0; }
-  write(cleanupSql(columns, targets));
+  // Files first: a failed delete leaves the rows, so a rerun still finds the files' folders.
+  const deleted = await r2Clear(targets);
+  write(cleanupSql(columns, targets, fks));
   const left = read(`SELECT count(*) n FROM account WHERE id IN (${targets.accounts.map(quote).join(",")})`)[0]?.n ?? 0;
-  console.log(left ? `Cleanup left ${left} accounts.` : "Cleanup done: no e606verify account left.");
-  return left ? 1 : 0;
+  let filesLeft = 0;
+  for (const prefix of prefixes) filesLeft += (await r2List(prefix)).length;
+  console.log(left || filesLeft ? `Cleanup left ${left} accounts and ${filesLeft} files.` : `Cleanup done: no e606verify account left; ${deleted.length} files deleted.`);
+  return left || filesLeft ? 1 : 0;
 }
