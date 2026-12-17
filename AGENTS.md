@@ -20,6 +20,18 @@
 - Brand logos (for example the messaging provider marks in `src/data/channel-icons.ts`) are not icons from this set and stay as supplied by their owners.
 - Build UI from `@fxp/design-system` components and keep reusable pieces in the design system, not in the app.
 
+## Effect 4 (server only)
+
+`effect` 4 is in `@fxp/portal` for new server code (issue #627, epic #626). It is not a rewrite: do not move working code to it.
+
+- Import `effect` only in `apps/portal/src/server/`, `apps/portal/src/app/api/` and `apps/portal/tests/`. The `no-restricted-imports` rule in `apps/portal/eslint.config.mjs` fails the lint anywhere else, so Effect never reaches a client bundle. Never import it in `@fxp/design-system`.
+- Services: `Context.Service`, built with `.of()`.
+- Errors: `Data.TaggedError`. Use the six in `src/server/effect-http.ts` (`UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `ConflictError`, `ValidationError`, `UpstreamError`). Their messages reach the user, so keep them free of secrets and ids.
+- Logic: `Effect.gen`.
+- Input: keep Zod 4 and parse it with `parseWithZod(schema, input)`. Do not translate schemas.
+- Handlers: build one `Effect<Response, AppError>` and `return runEffectRoute(effect, { event: "..._failed" })`. This is the only place that runs it. Never call `Effect.runPromise` inside an effect. A defect gives a 500 and a log line with the event name only.
+- Boy Scout rule: use Effect in a new feature, and in a bug fix to code you already touch. Leave other code as it is.
+
 ## Skills
 
 Skills live in `.agent/skills/<name>/SKILL.md` so every agent can use them (Claude Code, Codex, Antigravity and others). `.claude/skills` is a symlink to it for Claude Code; add or edit skills only under `.agent/skills`.
@@ -33,6 +45,7 @@ Skills live in `.agent/skills/<name>/SKILL.md` so every agent can use them (Clau
 - `fxp-email-r3-verify` (say "verify R3") checks the R3.1 emails revision against every Section 3 rule and Section 9 check: `check-bundle.mjs` over a preview bundle (folder or Netlify URL, PDFs included; bundle contract in its SKILL.md) and `check-staging.mjs` on staging (read-only D1 checks, plus scenarios that write only with `--yes`). It refuses production.
 - `fxp-guardian-messaging-verify` (say "verify #606") drives staging like a user and checks every acceptance criterion of #605, #604 and #438 with screenshots, then prints a pass/fail table and JSON for a PR comment. It reads only, except with `--yes` (prefixed `e606verify` test accounts; `support_messaging` restored after). It refuses production.
 - `fxp-shell-perf-verify` (say "verify #535") checks the shell-under-1-second epic #535 and its done slice #551 on production or staging: the `web_vitals` columns (no user or account id), the 7-day window, p75 FCP and CLS for each of the 10 pages, and Server-Timing. With `--measure` it also runs `perf:baseline` with test accounts for the after-table. It reads only.
+- `fxp-effect-http-verify` (say "verify #627") proves the Effect 4 bridge on the real artifacts: `effect` ^4 installed, the bridge answering success, each tagged error, a defect and a Zod failure inside workerd (Miniflare), no Effect in the client chunks of a Worker build (plus the `handler.mjs` size), and the lint rule rejecting an `effect` import outside the server paths. It writes only scratch files under `$TMPDIR` and keeps its report there.
 
 - pstack (69 vendored skills from michael-denyer/pstack-claude, MIT, pinned in `.agent/skills/pstack/VERSION`): engineering playbooks such as `architect`, `tdd`, `thermos`, `babysit`, `create-verification-skill`, plus `principle-*` skills. Re-sync with `.agent/skills/pstack/install.sh [ref]`. See `.agent/skills/pstack/README.md`.
 - `asd-ste100` clarifies technical English. Use STE-flavored mode for READMEs. Preserve meaning, commands, conditions and warnings. See `.agent/skills/asd-ste100/SKILL.md`.
