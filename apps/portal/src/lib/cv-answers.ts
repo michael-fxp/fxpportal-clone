@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canonicalMeasure, measureProblem } from "./body-measures";
 import { MAX_PASSPORTS, normalizePassports, normalizePositions, positionProblem } from "./field-lists";
 
 /**
@@ -112,7 +113,7 @@ export function cvHasAnswers(answers: CvAnswers): boolean {
 export const CV_REQUIRED_MESSAGES = {
   name: "Enter your full name.", position: "Choose your position.", photoFileId: "Add a photo of yourself.",
   "personal.dob": "Enter your date of birth.", "personal.pob": "Enter your place of birth.", "personal.passport": "Choose your passport countries.",
-  "personal.height": "Enter your height.", "personal.foot": "Choose your preferred foot.", "contact.phone": "Enter your phone number.", "contact.email": "Enter your email address.",
+  "personal.height": "Enter your height.", "personal.weight": "Enter your weight.", "personal.foot": "Choose your preferred foot.", "contact.phone": "Enter your phone number.", "contact.email": "Enter your email address.",
   clubs: "Add at least one club.", languages: "Add at least one language.",
 } as const;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -125,7 +126,9 @@ export function cvSubmitErrors(answers: CvAnswers): Record<string, string> {
   const errors: Record<string, string> = {}, need = (path: keyof typeof CV_REQUIRED_MESSAGES, value: unknown) => { if (!value || (typeof value === "string" && !value.trim())) errors[path] = CV_REQUIRED_MESSAGES[path]; };
   need("name", answers.name); need("position", answers.position); need("photoFileId", answers.photoFileId);
   need("personal.dob", answers.personal.dob); need("personal.pob", answers.personal.pob); need("personal.passport", answers.personal.passport);
-  need("personal.height", answers.personal.height); need("personal.foot", answers.personal.foot);
+  need("personal.foot", answers.personal.foot);
+  // Issue #622: height (140 to 220 cm) and weight (40 to 130 kg) are required and must read as a number in range. A draft may hold anything (autosave), older free text included.
+  for (const measure of ["height", "weight"] as const) { const problem = measureProblem(measure, answers.personal[measure]); if (problem) errors[`personal.${measure}`] = problem; }
   need("contact.phone", answers.contact.phone); need("contact.email", answers.contact.email);
   if (answers.contact.email && !EMAIL.test(answers.contact.email)) errors["contact.email"] = "Enter a valid email address.";
   // Issue #365: About me is required, 200 to 400 characters. An older, longer answer loads unchanged and must be shortened before it is sent.
@@ -154,10 +157,11 @@ export function cvSubmitErrors(answers: CvAnswers): Record<string, string> {
   return errors;
 }
 
-/** The submitted copy: blank rows dropped, so admins and the generator read only what was filled in. */
+/** The submitted copy: blank rows dropped, so admins and the generator read only what was filled in. Height and weight are written as "<cm> cm" and "<kg> kg" (issue #622). */
 export function compactCvAnswers(answers: CvAnswers): CvAnswers {
   return {
     ...answers,
+    personal: { ...answers.personal, height: canonicalMeasure("height", answers.personal.height), weight: canonicalMeasure("weight", answers.personal.weight) },
     clubs: answers.clubs.filter(row => row.name || row.country || row.years),
     languages: answers.languages.filter(row => row.name || row.level !== null),
     achievements: answers.achievements.filter(Boolean),

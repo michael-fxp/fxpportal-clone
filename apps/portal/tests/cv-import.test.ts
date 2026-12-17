@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readPdfText } from "@fxp/cv-info-redact/text";
 import { emptyCvAnswers } from "../src/lib/cv-answers";
-import { CV_IMPORT_FIELDS, applyCvFacts, cvStillNeeded, factFields, readBirthDate, readClubRow, readCvFacts, readFoot, readHeight, readPassports } from "../src/lib/cv-import";
+import { CV_IMPORT_FIELDS, applyCvFacts, cvStillNeeded, factFields, readBirthDate, readClubRow, readCvFacts, readFoot, readPassports } from "../src/lib/cv-import";
+import { readHeight, readWeight } from "../src/lib/body-measures";
 import { SAMPLE_CV_ROWS, imagePdf, textPdf } from "./cv-import-pdfs";
 
 /* Issue #235: the field rules that turn a CV's text rows into the form's facts. No AI and no paid parser: plain rules, so every case here is exact. */
@@ -93,4 +94,23 @@ test("the PDF text layer is read through the redact Worker's reader, and a scan 
   assert.deepEqual(await readPdfText(await imagePdf()), { ok: false, reason: "no_text_layer" });
   assert.deepEqual(await readPdfText(await textPdf([["CV"]])), { ok: false, reason: "no_text_layer" }, "a title alone is not usable text");
   assert.deepEqual(await readPdfText(new TextEncoder().encode("%PDF-1.7 not really")), { ok: false, reason: "invalid_pdf" });
+});
+
+test("issue #622: Weight is read like Height, in kg or lbs, into the form as '<kg> kg' within 40 to 130 kg", async () => {
+  assert.deepEqual(readCvFacts([["Height: 182 cm"], ["Weight: 78 kg"]], TODAY), { height: "182 cm", weight: "78 kg" });
+  assert.deepEqual(readCvFacts([["Weight", "172 lbs"]], TODAY), { weight: "78 kg" }, "pounds are converted and rounded; the value in the next column");
+  assert.deepEqual(readCvFacts([["Weight"], ["76kgs"]], TODAY), { weight: "76 kg" }, "the value on the next row");
+  assert.deepEqual(readCvFacts([["Height"], ["Weight"]], TODAY), {}, "stacked labels with no values read nothing");
+  assert.deepEqual(readCvFacts([["Weight: 25 kg"], ["Weight: 400 lbs"]], TODAY), {}, "outside 40 to 130 kg is left out, so the player fills it in");
+  assert.deepEqual(readCvFacts([["Weightlifting: 3 times a week"]], TODAY), {}, "a longer word is not the label");
+  const pdf = await readPdfText(await textPdf([["Sample Player"], ["PROFILE"], ["Height: 1.82 m"], ["Weight: 172 lbs"], ["Preferred foot: Right"]]));
+  assert.ok(pdf.ok); assert.deepEqual(readCvFacts(pdf.rows, TODAY), { height: "182 cm", weight: "78 kg", foot: "Right" }, "from an uploaded PDF's text layer");
+  assert.equal(readWeight("78 kg"), "78 kg");
+  const facts = readCvFacts([["Height: 182 cm"], ["Weight: 172 lbs"]], TODAY), { answers, filled } = applyCvFacts(emptyCvAnswers(), facts);
+  assert.deepEqual([answers.personal.height, answers.personal.weight, filled], ["182 cm", "78 kg", ["height", "weight"]], "Weight prefills alongside Height");
+  const typed = emptyCvAnswers(); typed.personal.weight = "80 kg";
+  assert.equal(applyCvFacts(typed, facts).answers.personal.weight, "80 kg", "what the player typed is never replaced");
+  assert.deepEqual(factFields(facts), ["height", "weight"]);
+  assert.ok(!cvStillNeeded({ ...answers, personal: { ...answers.personal } }).includes("Weight"));
+  assert.ok(cvStillNeeded(emptyCvAnswers()).includes("Weight"), "the form still needs a weight");
 });

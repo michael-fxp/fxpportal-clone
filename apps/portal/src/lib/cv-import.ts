@@ -1,3 +1,4 @@
+import { readHeight, readWeight } from "./body-measures";
 import { CV_LIMITS, cvSubmitErrors } from "./cv-answers";
 import type { CvAnswers, CvClub } from "./cv-answers";
 import { MAX_PASSPORTS, normalizePassports, passportName } from "./field-lists";
@@ -5,13 +6,13 @@ import { isFreeAgent } from "./players";
 
 /**
  * Issue #235: "Upload my CV" prefills the FXP CV form from the PDF's text layer, by field rules (no AI, no paid parser). Pure: the server reads the rows, the browser merges the facts.
- * Facts only (owner decision 4): date of birth, passports, current club, height, foot and career history. The summary, About me and every other free text are never filled:
+ * Facts only (owner decision 4): date of birth, passports, current club, height, weight, foot and career history. The summary, About me and every other free text are never filled:
  * FXP writes the summary. A value that does not pass its rule is left out, so the player fills it in.
  */
-export const CV_IMPORT_FIELDS = ["dob", "passport", "currentClub", "height", "foot", "clubs"] as const;
+export const CV_IMPORT_FIELDS = ["dob", "passport", "currentClub", "height", "weight", "foot", "clubs"] as const;
 export type CvImportField = typeof CV_IMPORT_FIELDS[number];
-export type CvFacts = { dob?: string; passport?: string; currentClub?: string; height?: string; foot?: "Right" | "Left" | "Both"; clubs?: CvClub[] };
-export const CV_IMPORT_LABEL: Record<CvImportField, string> = { dob: "Date of birth", passport: "Passports", currentClub: "Current club", height: "Height", foot: "Preferred foot", clubs: "Club history" };
+export type CvFacts = { dob?: string; passport?: string; currentClub?: string; height?: string; weight?: string; foot?: "Right" | "Left" | "Both"; clubs?: CvClub[] };
+export const CV_IMPORT_LABEL: Record<CvImportField, string> = { dob: "Date of birth", passport: "Passports", currentClub: "Current club", height: "Height", weight: "Weight", foot: "Preferred foot", clubs: "Club history" };
 
 /** What the player reads when a PDF cannot be used (owner decision 3: a scan is refused, and the player continues with the empty form). */
 export const CV_IMPORT_MESSAGES = {
@@ -49,21 +50,6 @@ export function readBirthDate(value: string, today = new Date()): string {
   match = new RegExp(`\\b${MONTH}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+((?:19|20)\\d{2})\\b`, "i").exec(value);
   if (match) return birthDay(Number(match[3]), monthOf(match[1]), Number(match[2]), today);
   return "";
-}
-
-/** Height as "<cm> cm": 1.82 m, 1,82m, 182 cm, 182cm, 6'0", 6 ft 1 in, or a bare 182. Outside 140 to 220 cm is not a player's height. */
-export function readHeight(value: string): string {
-  const cm = (() => {
-    let match = /\b([12])[.,](\d{1,2})\s*m\b/i.exec(value);
-    if (match) return Math.round(Number(`${match[1]}.${match[2].padEnd(2, "0")}`) * 100);
-    match = /\b(\d{3})\s*cm\b/i.exec(value);
-    if (match) return Number(match[1]);
-    match = /\b([4-7])\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d{1,2})\s*(?:"|”|″|''|in\.?|inch(?:es)?)?)?/i.exec(value);
-    if (match) return Math.round((Number(match[1]) * 12 + Number(match[2] ?? 0)) * 2.54);
-    match = /^\s*(\d{3})\s*$/.exec(value);
-    return match ? Number(match[1]) : 0;
-  })();
-  return cm >= 140 && cm <= 220 ? `${cm} cm` : "";
 }
 
 /** The preferred foot: Right, Left, or Both (both, either, two-footed, ambidextrous, or right and left named together). */
@@ -105,11 +91,12 @@ const LABELS: readonly Label[] = [
   { field: "currentClub", pattern: /^(?:current\s+(?:club|team)|present\s+club)/i },
   { field: "currentClub", pattern: /^(?:club|team)/i, strict: true },
   { field: "height", pattern: /^height/i },
+  { field: "weight", pattern: /^weight/i },
   { field: "foot", pattern: /^(?:preferred|strong(?:er|est)?|dominant)\s+foot|^footedness/i },
   { field: "foot", pattern: /^foot/i, strict: true },
 ];
 const READ: Record<Label["field"], (value: string, today: Date) => string> = {
-  dob: readBirthDate, passport: value => readPassports(value), currentClub: value => (isFreeAgent(value) ? "" : clubName(value)), height: value => readHeight(value), foot: value => readFoot(value) || "",
+  dob: readBirthDate, passport: value => readPassports(value), currentClub: value => (isFreeAgent(value) ? "" : clubName(value)), height: value => readHeight(value), weight: value => readWeight(value), foot: value => readFoot(value) || "",
 };
 
 /** A section heading for career history (the rows under it, until the next heading, are clubs). */
@@ -188,12 +175,12 @@ export function readCvFacts(rows: readonly (readonly string[])[], today = new Da
 export const factFields = (facts: CvFacts): CvImportField[] => CV_IMPORT_FIELDS.filter(field => field === "clubs" ? Boolean(facts.clubs?.length) : Boolean(facts[field]));
 
 /**
- * Fills only the gaps: a fact goes in where the form is blank, and clubs only when every club row is blank. Nothing the player typed is replaced, and nothing outside the six facts changes.
+ * Fills only the gaps: a fact goes in where the form is blank, and clubs only when every club row is blank. Nothing the player typed is replaced, and nothing outside the seven facts changes.
  * `filled` names what was filled. The caller shows it and does not save it: the player saves the form (owner decision 7).
  */
 export function applyCvFacts(answers: CvAnswers, facts: CvFacts): { answers: CvAnswers; filled: CvImportField[] } {
   const personal = { ...answers.personal }, filled: CvImportField[] = [];
-  for (const field of ["dob", "passport", "currentClub", "height", "foot"] as const) {
+  for (const field of ["dob", "passport", "currentClub", "height", "weight", "foot"] as const) {
     const value = facts[field];
     if (value && !personal[field].trim()) { personal[field] = value; filled.push(field); }
   }
@@ -206,14 +193,14 @@ export function applyCvFacts(answers: CvAnswers, facts: CvFacts): { answers: CvA
 export function cvStillNeeded(answers: CvAnswers): string[] {
   const names: Record<string, string> = {
     name: "Full name", position: "Position", photoFileId: "Photo", "personal.dob": "Date of birth", "personal.pob": "Place of birth", "personal.passport": "Passports",
-    "personal.height": "Height", "personal.foot": "Preferred foot", "contact.phone": "Phone", "contact.email": "Email", clubs: "Club history", languages: "Languages",
+    "personal.height": "Height", "personal.weight": "Weight", "personal.foot": "Preferred foot", "contact.phone": "Phone", "contact.email": "Email", clubs: "Club history", languages: "Languages",
   };
   const errors = Object.keys(cvSubmitErrors(answers));
   return [...new Set(errors.map(path => names[path] ?? (path.startsWith("clubs.") ? "Club history" : path.startsWith("languages.") ? "Languages" : "")).filter(Boolean))];
 }
 
 /** Issue #334: the values of the filled fields before an import, so "Clear the filled details" puts back exactly those (a blank club row too), and nothing else. */
-export type CvImportPrevious = Partial<{ dob: string; passport: string; currentClub: string; height: string; foot: string; clubs: CvClub[] }>;
+export type CvImportPrevious = Partial<{ dob: string; passport: string; currentClub: string; height: string; weight: string; foot: string; clubs: CvClub[] }>;
 export function snapshotFields(answers: CvAnswers, fields: readonly CvImportField[]): CvImportPrevious {
   const previous: CvImportPrevious = {};
   for (const field of fields) {
@@ -225,7 +212,7 @@ export function snapshotFields(answers: CvAnswers, fields: readonly CvImportFiel
 /** The answers with the fields of `previous` put back; every other field as it is now. */
 export function restoreFields(answers: CvAnswers, previous: CvImportPrevious): CvAnswers {
   const personal = { ...answers.personal };
-  for (const field of ["dob", "passport", "currentClub", "height", "foot"] as const) if (previous[field] !== undefined) personal[field] = previous[field];
+  for (const field of ["dob", "passport", "currentClub", "height", "weight", "foot"] as const) if (previous[field] !== undefined) personal[field] = previous[field];
   return { ...answers, personal, clubs: previous.clubs ? previous.clubs.map(row => ({ ...row })) : answers.clubs };
 }
 
