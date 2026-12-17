@@ -48,6 +48,21 @@ test("10 Opportunities: open, the title has its own line and the detail shares t
   assert.match(closed, /<header class="ds-opportunity-card__head ds-opportunity-card__head--row"><div class="ds-opportunity-card__lines"><h2[^>]*>Poland<\/h2><p class="ds-opportunity-card__detail">Forward<\/p><\/div><button type="button" class="ds-opportunity-card__view" aria-label="View Poland">View<svg/);
 });
 
+test("#628 Opportunities: a closed card keeps its badge (Matched for you) beside View; the badges wrap inside the card instead of running off its edge", () => {
+  const badge = h("span", { className: "ds-opportunity-badge" }, "Matched for you");
+  const closed = renderToStaticMarkup(h(OpportunityCard, { title: "Poland", detail: "Forward", badge, open: false, onView: () => {} }));
+  assert.match(closed, /<div class="ds-opportunity-card__lines"><h2[^>]*>Poland<\/h2><p class="ds-opportunity-card__detail">Forward<\/p><div class="ds-opportunity-card__tags"><span class="ds-opportunity-badge">Matched for you<\/span><\/div><\/div><button type="button" class="ds-opportunity-card__view"/);
+  const waiting = renderToStaticMarkup(h(OpportunityCard, { title: "Poland", badge, open: false }));
+  assert.match(waiting, /<div class="ds-opportunity-card__tags">/, "a card with no View button shows its badge too");
+  assert.ok(!waiting.includes("ds-opportunity-card__view"));
+  assert.ok(!renderToStaticMarkup(h(OpportunityCard, { title: "Poland", open: false, onView: () => {} })).includes("ds-opportunity-card__tags"), "no badge, no tags line");
+  const base = readFileSync(new URL("../src/styles/opportunities.css", import.meta.url), "utf8");
+  assert.match(base, /\.ds-opportunity-card__meta\{[^}]*flex-wrap:wrap/, "detail and badges wrap");
+  assert.match(base, /\.ds-opportunity-card__tags\{[^}]*flex-wrap:wrap/);
+  assert.doesNotMatch(base, /\.ds-opportunity-badge\{[^}]*white-space:nowrap/, "a long badge may wrap inside the card");
+  assert.match(theme, /\.ds-opportunity-card__meta\{[^}]*flex-wrap:wrap/, "the live frame wraps too");
+});
+
 test("#489 Opportunities: the optional note sits under the detail line, open and closed; no note, no line", () => {
   const open = renderToStaticMarkup(h(OpportunityCard, { title: "Sweden", detail: "Striker · Trial", note: "Salary: €1,500–2,000 / month" }));
   assert.match(open, /<p class="ds-opportunity-card__detail">Striker · Trial<\/p><\/div><p class="ds-opportunity-card__note">Salary: €1,500–2,000 \/ month<\/p><\/header>/);

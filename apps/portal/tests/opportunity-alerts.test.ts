@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
@@ -246,4 +247,7 @@ test("the Respond card: a club response waiting leads the Requested tab with Int
   const fits = render("fits");
   assert.match(fits, /A club responded/);
   assert.match(fits, /Answer now/);
+  // Issue #628: Answer now is a link-styled button, so the browser's grey button background must be reset.
+  assert.match(fits, /<button type="button" class="link">Answer now<\/button>/);
+  assert.match(readFileSync("src/app/globals.css", "utf8"), /button\.link\{[^}]*background:none[^}]*\}/);
 });
