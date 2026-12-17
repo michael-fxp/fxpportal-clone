@@ -38,7 +38,7 @@ export const R3_DEFINITIONS = [
   define({ key: "link_min_hours", label: "Minimum link life (hours)", kind: "hours", default: 72, min: 1, max: 720, help: "A payment link stays open at least this long." }),
   define({ key: "link_no_held_date_days", label: "Link life with no held date (days)", kind: "days", default: 30, min: 1, max: 365, help: "How long a payment link stays open when no date is held for the player." }),
   define({ key: "email_footer_legal_line", label: "Email footer legal line", kind: "text", default: FOOTER_LEGAL_LINE_DEFAULT,
-    help: "The legal lines at the bottom of every email. Two lines." }),
+    help: "The legal lines at the bottom of every email. Exactly two non-empty lines. The GHL email template (docs/email/fxp-email-template.html) is a static copy: after you change this, regenerate it (mail:preview) and paste it into GHL again." }),
 ] as const;
 
 export type R3Definition = (typeof R3_DEFINITIONS)[number];
@@ -67,7 +67,9 @@ export function parseR3Value(definition: R3Definition, raw: unknown): R3Settings
   if (definition.kind === "text") {
     if (typeof raw !== "string") return undefined;
     const text = raw.replace(/\r\n?/g, "\n").trim();
-    return text && text.length <= FOOTER_LEGAL_LINE_MAX && !/[\u0000-\u0009\u000b-\u001f\u007f]/.test(text) ? text : undefined;
+    const lines = text.split("\n").map(line => line.trim());
+    // The footer prints exactly two legal lines (spec 3.2).
+    return lines.length === 2 && lines.every(Boolean) && text.length <= FOOTER_LEGAL_LINE_MAX && !/[\u0000-\u0009\u000b-\u001f\u007f]/.test(text) ? lines.join("\n") : undefined;
   }
   return numberOf(definition, raw);
 }

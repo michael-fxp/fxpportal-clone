@@ -29,7 +29,7 @@ The layout is 600 px wide, with tables and inline styles only. There is no `<sty
 8. Optional small grey notes: link life, safety and help lines.
 9. An optional summary table: labels on the left, values on the right, thin lines between the rows. One value can be gold, for example the place-held date.
 10. The sign-off "The FUTXPERFORM Team".
-11. The footer: "Questions about the portal? onboarding@futxperform.com", then the two legal lines ("FUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U" and "20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus") with the Privacy Policy link. The legal lines are the `email_footer_legal_line` setting.
+11. The footer: "Questions about the portal? onboarding@futxperform.com", then the two legal lines ("FUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U" and "20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus") with the Privacy Policy link. The legal lines are the `email_footer_legal_line` setting (exactly two non-empty lines). The GHL template `fxp-email-template.html` is a static copy of the footer: after the setting changes, regenerate it (`mail:preview`) and paste it into GHL again.
 
 Staff emails (approvals, staff invite and password reset, reviewer alerts and staff flags) use the same card without the sign-off and without the support line.
 

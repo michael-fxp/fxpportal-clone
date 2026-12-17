@@ -12,7 +12,7 @@ import { FOOTER_LEGAL_LINE_DEFAULT } from "../src/lib/r3-settings";
  * and `an allowed entry still breaks its rule` fails for any entry that no longer needs its place.
  */
 
-type Rule = "footer" | "headline" | "button" | "date" | "time" | "word" | "zone" | "dash";
+type Rule = "footer" | "headline" | "button" | "date" | "time" | "word" | "zone" | "timewords" | "dash";
 const R601_56 = "rewritten by #601 (spec 5.6)", R601_57 = "rewritten by #601 (spec 5.7)", R602_63 = "rewritten by #602 (spec 6.3: the email stops sending)";
 const R602_64 = "rewritten by #602 (spec 6.4)", R602_65 = "rewritten by #602 (spec 6.5)", R602_69 = "rewritten by #602 (spec 6.9)", R602_610 = "rewritten by #602 (spec 6.10)";
 const ALLOWED: readonly { sample: string; rule: Rule; reason: string }[] = [
@@ -21,9 +21,9 @@ const ALLOWED: readonly { sample: string; rule: Rule; reason: string }[] = [
   { sample: "21-footage-received.html", rule: "word", reason: R601_56 },
   { sample: "21-footage-received-no-length.html", rule: "word", reason: R601_56 },
   { sample: "25-offer-ended.html", rule: "word", reason: R601_57 },
-  { sample: "25-offer-ended.html", rule: "zone", reason: R601_57 },
+  { sample: "25-offer-ended.html", rule: "timewords", reason: R601_57 },
   { sample: "25-offer-ended-no-reopen.html", rule: "word", reason: R601_57 },
-  { sample: "25-offer-ended-payer.html", rule: "zone", reason: R601_57 },
+  { sample: "25-offer-ended-payer.html", rule: "timewords", reason: R601_57 },
   { sample: "x-welcome-pack.html", rule: "headline", reason: R602_63 },
   { sample: "x-welcome-pack-parent.html", rule: "headline", reason: R602_63 },
   { sample: "x-cv-failed.html", rule: "headline", reason: R602_64 },
@@ -77,12 +77,12 @@ function findings(sample: (typeof MAIL_SAMPLES)[number]): Finding[] {
   for (const match of all.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/g)) if (match[3]!.length !== 4 || Number(match[1]) > 31 || Number(match[2]) > 12 || match[1]!.length !== 2 || match[2]!.length !== 2) add("date", match[0]);
   for (const match of all.matchAll(/\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/gi)) add("time", match[0]);
 
-  // 3.3: never a raw zone; a player's time says "your time", a parent's or payer's says "{first name}'s time ({city})".
+  // 3.3: never a raw zone (rule zone); a player's time says "your time", a parent's or payer's says "{first name}'s time ({city})".
   for (const match of all.matchAll(new RegExp(ZONE, "g"))) add("zone", match[0]);
   for (const match of written.matchAll(/\b(?:[01]\d|2[0-3]):[0-5]\d\b(?!:)([^\n]{0,60})/g)) {
     const after = match[1] ?? "";
     const ok = sample.to === "parent" || sample.to === "payer" ? /^ (?:[^\s,.]+|the player)'s time \([^()]+\)/.test(after) : /^ your time\b/.test(after);
-    if (!ok) add("zone", `${match[0]}${after}`);
+    if (!ok) add("timewords", `${match[0]}${after}`);
   }
   return found;
 }

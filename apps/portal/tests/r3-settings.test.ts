@@ -76,6 +76,7 @@ test("a stored value is parsed at the boundary: good values are used, a missing 
     { key: "not_a_setting", value: "1" },
   ]);
   assert.deepEqual(bad, R3_DEFAULTS, "every bad value is its default; an unknown key is ignored");
+  for (const value of ["One line", "A\nB\nC", "A\n\nB", "A\n "]) assert.equal(r3SettingsFrom([{ key: "email_footer_legal_line", value }]).email_footer_legal_line, FOOTER_LEGAL_LINE_DEFAULT, `not two lines: ${JSON.stringify(value)}`);
   assert.equal(r3SettingsFrom([{ key: "email_footer_legal_line", value: "x".repeat(301) }]).email_footer_legal_line, FOOTER_LEGAL_LINE_DEFAULT, "a text over 300 characters is the default");
 });
 
@@ -117,7 +118,7 @@ test("the route: a funds reviewer reads and saves the rules; the tolerance is th
     assert.equal((await w.call("lore", "PUT", { short_payment_tolerance_cap_minor: 1000 })).status, 403);
     assert.equal(await w.stored("short_payment_tolerance_percent"), null);
 
-    for (const body of [{ nope: 1 }, { checkin_interval_days: 0 }, { checkin_interval_days: "x" }, { checkin_guarantee_line: "yes" }, { email_footer_legal_line: "" }, [], "x"]) {
+    for (const body of [{ nope: 1 }, { checkin_interval_days: 0 }, { checkin_interval_days: "x" }, { checkin_guarantee_line: "yes" }, { email_footer_legal_line: "" }, { email_footer_legal_line: "One line only" }, { email_footer_legal_line: "A\nB\nC" }, { email_footer_legal_line: "A\n\nB" }, [], "x"]) {
       assert.equal((await w.call("lore", "PUT", body)).status, 400, JSON.stringify(body));
     }
     const mixed = await w.call("lore", "PUT", { checkin_missed_after_days: 5, link_min_hours: -1 });

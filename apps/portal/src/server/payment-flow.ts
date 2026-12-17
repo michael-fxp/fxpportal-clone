@@ -772,7 +772,7 @@ async function setupWhatsapp(deps: FlowDeps, submissionId: string, account: { id
 
 /**
  * Issue #155, item 7, Pre-send check `acceptance_letter`: the player letter was sent and its snapshot is frozen; read fresh before each GHL write: Funds received not ticked, the
- * offer not expired, and the effective deadline and the payment terms (price line, card switch) still the snapshot's. The payload is the snapshot, the deadline with its zone name.
+ * offer not expired, and the effective deadline and the payment terms (price line, card switch) still the snapshot's. The payload is the snapshot, the deadline in the player's wording ("{time} your time"): this message goes to the player, not to a parent or payer.
  */
 async function letterCopyWhatsapp(deps: FlowDeps, submissionId: string, name: string): Promise<WhatsappResult> {
   const plan = await loadPlan(deps.database, submissionId);
@@ -783,7 +783,7 @@ async function letterCopyWhatsapp(deps: FlowDeps, submissionId: string, name: st
   try { snapshot = plan.letter_snapshot_json ? JSON.parse(plan.letter_snapshot_json) as LetterSnapshot : null; } catch { snapshot = null; }
   if (!snapshot?.deadlineAt || !snapshot.priceLine) return skip("no_snapshot");
   const frozen = snapshot;
-  return requestWhatsapp(deps, submissionId, "acceptance_letter", { name, program: packageLabel(plan.package), windows: plan.windows, price: frozen.priceLine, offerOpenUntil: frozen.copyHeldUntil, reference: plan.reference }, { check: async () => {
+  return requestWhatsapp(deps, submissionId, "acceptance_letter", { name, program: packageLabel(plan.package), windows: plan.windows, price: frozen.priceLine, offerOpenUntil: frozen.heldUntil, reference: plan.reference }, { check: async () => {
     const live = await loadPlan(deps.database, submissionId);
     if (!live) return { skip: "no_snapshot" };
     if (live.funds_received_at) return { skip: "funds_received" };
