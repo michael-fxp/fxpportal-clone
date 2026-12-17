@@ -15,8 +15,8 @@ const never = (file: string, copy: RegExp) => assert.doesNotMatch(`${sample(file
 
 test("5.5: payment received says the player completes their steps first, then the team sets them up within 2 business days", () => {
   says("16-youre-in", "Your payment is confirmed. Complete your steps below in your portal. Our team starts setting you up within 2 business days of you submitting them.");
-  says("17-youre-in-parent", "We've received the payment. Ana now completes their steps in the portal, and our team starts setting them up within 2 business days of them submitting them. The Welcome Pack is attached so you can follow each step with them.");
-  says("18-youre-in-payer", "We've received your payment for Ana Silva. Ana now completes their steps in the Player Portal, and our team starts setting them up within 2 business days of them submitting them.");
+  says("17-youre-in-parent", "We've received the payment. Ana now completes their steps in the portal, and our team starts setting them up within 2 business days of them submitting. The Welcome Pack is attached so you can follow each step with them.");
+  says("18-youre-in-payer", "We've received your payment for Ana Silva. Ana now completes their steps in the Player Portal, and our team starts setting them up within 2 business days of them submitting.");
   for (const file of ["16-youre-in", "17-youre-in-parent", "18-youre-in-payer"]) never(file, /starts work|working days|now\./);
 });
 
