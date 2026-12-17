@@ -79,7 +79,7 @@ export const ANNOUNCEMENT_NOTICE_TITLE = "New announcement from the FXP team";
 export const roleOfMessage = (side: "player" | "staff", stored: string | null | undefined): SenderRole => stored === "guardian" || stored === "player" || stored === "staff" ? stored : side;
 /** Issue #604: the badge the team sees by the name of an incoming message (a Player's or a Guardian's); none on the team's own messages. */
 export const SENDER_BADGES = { player: { label: "Player", tone: "neutral" }, guardian: { label: "Guardian", tone: "info" } } as const;
-export const senderBadge = (role: SenderRole | undefined) => (role === "player" || role === "guardian" ? SENDER_BADGES[role] : undefined);
+export const senderBadge = (by: SenderRole | undefined) => (by === "player" || by === "guardian" ? SENDER_BADGES[by] : undefined);
 
 /** "24 Nov, 10:02" in the zone (the browser's once the page is on screen; UTC before, so the server and the first client render agree). */
 export function messageTime(at: string, zone = "UTC"): string {

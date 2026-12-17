@@ -61,10 +61,10 @@ const threadRows = (database: D1Database, accountId: string) =>
  * name stored on the message (kept after an unlink). `viewerId` is the signed-in account (a guardian's own, else the player's).
  */
 function sharedMessage(row: MessageRow, thread: { playerId: string; playerName: string }, viewerId: string): ThreadMessage {
-  const role = roleOfMessage(row.sender_side, row.sender_role);
-  const mine = role === "player" ? viewerId === thread.playerId : role === "guardian" && !!row.sender_account_id && row.sender_account_id === viewerId;
-  const sender = role === "staff" ? TEAM_NAME : mine ? "You" : role === "guardian" ? row.sender_name?.trim() || "Guardian" : thread.playerName;
-  return { id: row.id, side: row.sender_side, role, sender, body: row.body, createdAt: row.created_at, mine };
+  const by = roleOfMessage(row.sender_side, row.sender_role);
+  const mine = by === "player" ? viewerId === thread.playerId : by === "guardian" && !!row.sender_account_id && row.sender_account_id === viewerId;
+  const sender = by === "staff" ? TEAM_NAME : mine ? "You" : by === "guardian" ? row.sender_name?.trim() || "Guardian" : thread.playerName;
+  return { id: row.id, side: row.sender_side, role: by, sender, body: row.body, createdAt: row.created_at, mine };
 }
 
 /**
@@ -171,9 +171,9 @@ export async function staffThread(database: D1Database, accountId: string, viewe
   return {
     player: { ...player, ...facts }, playerReadAt: read?.player_read_at ?? null,
     messages: rows.map(row => {
-      const role = roleOfMessage(row.sender_side, row.sender_role);
-      return { id: row.id, side: row.sender_side, role, sender: role === "staff" ? row.sender_name?.trim() || TEAM_NAME : role === "guardian" ? row.sender_name?.trim() || "Guardian" : player.name, body: row.body,
-        createdAt: row.created_at, mine: role === "staff" && !!viewerId && row.sender_account_id === viewerId };
+      const by = roleOfMessage(row.sender_side, row.sender_role);
+      return { id: row.id, side: row.sender_side, role: by, sender: by === "staff" ? row.sender_name?.trim() || TEAM_NAME : by === "guardian" ? row.sender_name?.trim() || "Guardian" : player.name, body: row.body,
+        createdAt: row.created_at, mine: by === "staff" && !!viewerId && row.sender_account_id === viewerId };
     }),
   };
 }
