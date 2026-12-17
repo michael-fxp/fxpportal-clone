@@ -10,7 +10,7 @@ import { seedEmail, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../
 import type { SeedState } from "../src/server/payment-flow-seed";
 import type { Mail } from "../src/lib/approval-notice";
 import { TEST_MAIL_RECIPIENTS } from "../src/lib/mail-guard";
-import { ASK_TO_REOPEN_BUTTON, FULLY_PAID_OPPORTUNITIES_LINE, OFFER_ENDED_SUBJECT, OFFER_REOPENED_SUBJECT, fullyPaidMail, offerEndedMail, smallBalanceMail } from "../src/lib/payment-flow-mail";
+import { ASK_TO_REOPEN_BUTTON, FULLY_PAID_NEXT_STEPS_LINE, OFFER_ENDED_SUBJECT, OFFER_REOPENED_SUBJECT, fullyPaidMail, offerEndedMail, smallBalanceMail } from "../src/lib/payment-flow-mail";
 import { openPortalDb } from "./portal-db";
 
 /*
@@ -249,7 +249,7 @@ test("email 28 (issues #344, #594): no email within the tolerance; over it, it g
     const paid = w.sent.filter(mail => /fully paid/.test(mail.subject));
     assert.equal(paid.length, 1);
     assert.match(paid[0]!.text, /We've received your second payment, so your program is fully paid\./);
-    assert.ok(paid[0]!.text.includes(FULLY_PAID_OPPORTUNITIES_LINE));
+    assert.ok(paid[0]!.text.includes(FULLY_PAID_NEXT_STEPS_LINE));
   } finally { await w.proxy.dispose(); }
 });
 

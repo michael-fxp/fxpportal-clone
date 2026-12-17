@@ -115,7 +115,7 @@ export function letterMail(input: LetterInput & { to: string; copy: boolean; bas
   // (design 03, and 04 for a parent who already has a login) has the sign in button only, so it carries the one recovery line of 4.4 and no expiry date.
   const note = login ? [emailNote(setPasswordLinkLine({ heldUntil: playerDate(input.deadlineOn ?? input.offerExpiresOn), city: input.city ?? "" }, input.parent ? firstWord(input.playerName) : undefined))] : [emailNote(PLAYER_RECOVERY_LINE)];
   if (input.parent) {
-    const player = firstWord(input.playerName) || "Your child";
+    const player = firstWord(input.playerName) || bodyLine(input.playerName) || "The player";
     const blocks = [
       emailParagraph(`${player} has been accepted onto the FUTXPERFORM ${program} Program. Their Acceptance Letter is attached. ${PAYMENT_METHOD_LINE}`),
       ...(login ? [emailParagraph(`You have your own parent login, separate from ${possessive(input.playerName)}. Set your password to see payments, progress and each step of the program.`), emailButton(login, SET_PASSWORD_BUTTON)] : [emailButton(signIn, SIGN_IN_BUTTON)]),
@@ -227,10 +227,10 @@ export function youreInMail(input: { to: string; playerName: string; copy: boole
   const first = firstWord(input.playerName), label = "Payment received";
   const program: EmailRow[] = input.program ? [["Program", input.program]] : [], reference: EmailRow[] = input.reference ? [["Reference", input.reference]] : [];
   if (input.parent) {
-    const name = first || "Your child";
+    const name = first || bodyLine(input.playerName) || "The player";
     const page = new URL("/parent", input.baseUrl).href;
     const blocks = [
-      emailParagraph(`We've received the payment. ${name} now completes their steps in the portal, and our team starts setting them up within 2 business days of them submitting them.${input.packAttached ? " The Welcome Pack is attached so you can follow each step with them." : ""}`),
+      emailParagraph(`We've received the payment. ${name} now completes their steps in the portal, and our team starts setting them up within 2 business days of them submitting.${input.packAttached ? " The Welcome Pack is attached so you can follow each step with them." : ""}`),
       emailParagraph("Your parent page shows payments, progress and status."),
       emailButton(page, "Open your parent page"), ...(program.length ? [emailRows(program)] : []),
     ];
@@ -240,7 +240,7 @@ export function youreInMail(input: { to: string; playerName: string; copy: boole
     const full = bodyLine(input.playerName) || "the player";
     const portal = new URL("/login", input.baseUrl).href;
     const blocks = [
-      emailParagraph(`We've received your payment for ${full}. ${capital(first || "the player")} now completes their steps in the Player Portal, and our team starts setting them up within 2 business days of them submitting them.`),
+      emailParagraph(`We've received your payment for ${full}. ${capital(first || "the player")} now completes their steps in the Player Portal, and our team starts setting them up within 2 business days of them submitting.`),
       emailLink(portal, "Open the portal"),
       ...(input.program || input.reference ? [emailRows([["Player", full], ...program, ...reference])] : []),
     ];
@@ -504,7 +504,6 @@ export function smallBalanceMail(input: { to: string; playerName: string; payer:
 }
 
 /** PRD section 8: email 30's line about opportunities (in place of "You can now request any opportunity in your portal"). */
-export const FULLY_PAID_OPPORTUNITIES_LINE = "Open your portal to see the opportunities open to you.";
 /** Issue #601 (R3.1 spec 5.8): the line of a Custom plan's final payment, and the payer's version of it. */
 export const FULLY_PAID_NEXT_STEPS_LINE = "Open your portal to see your next steps.";
 /**
@@ -523,7 +522,7 @@ export function fullyPaidMail(input: { to: string; playerName: string; payer: bo
     return { to: input.to, subject: first ? `${first} is fully paid` : "The program is fully paid", ...renderEmail({ preheader: "The program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: first ? `${first} is fully paid.` : "The program is fully paid.", blocks }) };
   }
   const blocks = [
-    emailParagraph(`We've received your ${which} payment, so your program is fully paid. ${input.final ? FULLY_PAID_NEXT_STEPS_LINE : FULLY_PAID_OPPORTUNITIES_LINE}`),
+    emailParagraph(`We've received your ${which} payment, so your program is fully paid. ${FULLY_PAID_NEXT_STEPS_LINE}`),
     emailButton(link, OPEN_PORTAL_BUTTON), emailRows(rows),
   ];
   return { to: input.to, subject: subjectFor(input.playerName, "you're fully paid"), ...renderEmail({ preheader: "Your program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: "You're fully paid.", blocks }) };
