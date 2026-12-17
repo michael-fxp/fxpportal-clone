@@ -31,15 +31,22 @@ test("no default password value is in the code: every reader goes through the se
   }
 });
 
-test("invited:count runs one read-only query and prints the count and the ids only", async () => {
+test("invited:count runs one read-only query and prints the count per status (invited, active after a reset) and the ids only", async () => {
   const calls: string[][] = [];
-  const run: Runner = async args => { calls.push(args); return { status: 0, stderr: "", stdout: JSON.stringify([{ results: [{ id: "acc-1" }, { id: "acc-2" }] }]) }; };
-  assert.deepEqual(await invitedCount(run, "production"), ["Invited accounts still on the default password (production): 2", "- acc-1", "- acc-2"]);
+  const results = [{ status: "invited", id: "acc-1" }, { status: "active", id: "acc-2" }, { status: "invited", id: "acc-3" }];
+  const run: Runner = async args => { calls.push(args); return { status: 0, stderr: "", stdout: JSON.stringify([{ results }]) }; };
+  assert.deepEqual(await invitedCount(run, "production"), [
+    "Accounts still on the default password (production): 3",
+    "invited: 2", "- acc-1", "- acc-3",
+    "active: 1", "- acc-2",
+  ]);
   assert.equal(calls.length, 1);
   const sql = calls[0][calls[0].indexOf("--command") + 1];
   assert.equal(sql, INVITED_SQL);
-  assert.match(sql, /^SELECT id FROM account WHERE status='invited' AND must_change_password=1 /, "ids only, read-only");
+  assert.match(sql, /^SELECT status, id FROM account WHERE must_change_password=1 AND status IN \('invited','active'\) /, "status and ids only, read-only");
   assert.ok(calls[0].includes("--remote") && calls[0].includes("production"));
+  const none: Runner = async () => ({ status: 0, stderr: "", stdout: JSON.stringify([{ results: [] }]) });
+  assert.deepEqual(await invitedCount(none, "staging"), ["Accounts still on the default password (staging): 0", "invited: 0", "active: 0"]);
   const failed: Runner = async () => ({ status: 1, stderr: "boom", stdout: "" });
   assert.equal(await invitedCount(failed, "staging"), null, "an unreadable database is not a count of zero");
 });
