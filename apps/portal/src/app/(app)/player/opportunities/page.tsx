@@ -31,6 +31,6 @@ export default async function PlayerOpportunities({ searchParams }: { searchPara
     .catch(() => { console.error(JSON.stringify({ event: "player_opportunities_failed" })); return null; });
   if (!data) return <div className="admin-grid"><h1 className="sr-only">Opportunities</h1><Alert tone="error">Your opportunities could not be loaded. Try again.</Alert></div>;
   // Issue #593 (spec 7.1): the opportunities shown on Fits me, the first tab, are on record as shown in the portal (first time only; a repeat writes nothing). A failed write never reaches the player.
-  await recordPortalPresentations(deps.database, current.user.id, data.fits.map(card => ({ id: card.id, shown: shownSentence(card) })), new Date().toISOString());
+  await recordPortalPresentations(deps.database, player.id, data.fits.map(card => ({ id: card.id, shown: shownSentence(card) })), new Date().toISOString());
   return <PlayerOpportunitiesView data={data} initialTab={tab === "requested" || tab === "all" ? tab : "fits"} />;
 }
