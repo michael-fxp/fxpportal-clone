@@ -7,6 +7,7 @@ import type { ReceiptFiles } from "./on-hold-purge";
 import { withinRateLimit } from "./onboarding";
 import { requireSameOrigin } from "./security";
 import { can } from "@/lib/permissions";
+import { PORTAL_REFUSALS, actsAsGuardian } from "@/lib/portal-context";
 
 /*
  * Issue #279: GDPR basics on the server (migration 0069). Consent records, the player's own data export, the deletion request and the admin's manual "Anonymise player".
@@ -15,7 +16,7 @@ import { can } from "@/lib/permissions";
 const log = (event: string) => console.error(JSON.stringify({ event }));
 const NO_STORE = { "cache-control": "no-store" };
 const answer = (body: Record<string, unknown>, status = 200, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { ...NO_STORE, ...headers } });
-type SessionUser = { id: string; role: string; status: string; mustChangePassword?: boolean | null } | null | undefined;
+type SessionUser = { id: string; role: string; status: string; mustChangePassword?: boolean | null; actorId?: string } | null | undefined;
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // Export
@@ -109,7 +110,8 @@ export function requireSameOriginGet(request: Request) {
   if (request.headers.get("sec-fetch-site") !== "same-origin") throw new Response("Forbidden", { status: 403 });
 }
 
-const playerProblem = (user: SessionUser) => !user || user.status !== "active" ? answer({ error: "Sign in required." }, 401) : !can(user, "player.self") || user.mustChangePassword ? answer({ error: "Not allowed." }, 403) : null;
+/** Issue #605: the export and the deletion request stay with the player. A guardian (a player seen through the guardian's own session: `actorId` is another account) is refused here too, not only at the API boundary (`playerOnlySurface`). */
+const playerProblem = (user: SessionUser) => !user || user.status !== "active" ? answer({ error: "Sign in required." }, 401) : actsAsGuardian(user) ? answer({ error: PORTAL_REFUSALS.player_only }, 403) : !can(user, "player.self") || user.mustChangePassword ? answer({ error: "Not allowed." }, 403) : null;
 
 /** GET /api/player/privacy/export: the signed-in player's own data as a JSON download. Same origin, players only, EXPORT_RATE_LIMIT per hour. */
 export async function exportRoute(request: Request, deps: { database: D1Database; now?: () => number }, user: SessionUser): Promise<Response> {

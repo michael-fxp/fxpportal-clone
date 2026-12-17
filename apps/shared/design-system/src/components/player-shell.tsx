@@ -21,7 +21,7 @@ export type PlayerTab = { label: string; href: string; icon: IconName; current?:
  * A `PrimaryAction` inside is pinned to the bottom of the screen on a phone, above the tab island. Flat solid surfaces, no gradients.
  * `compact` (a step screen): on a phone the identity is one row (a small avatar, the name, the flags and the position code).
  */
-export function PlayerShell({ name, greeting, avatar, initials, countries, position, brand, actions, back, topBar = false, tracker, tabs, contacts, compact, card = true, live = false, lean = false, children, className }: {
+export function PlayerShell({ name, greeting, avatar, initials, countries, position, brand, actions, back, topBar = false, banner, tracker, tabs, contacts, compact, card = true, live = false, lean = false, children, className }: {
   name: string; greeting?: string;
   /** The avatar in the hero's card face or the compact identity row. */
   avatar?: ReactNode;
@@ -37,6 +37,8 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
   back?: ReactNode;
   /** Issue #563: keep the top bar (the logo, `back` and `actions`) on a `live` or `lean` screen, for example the player's Messages pages. No tracker or hero comes with it. */
   topBar?: boolean;
+  /** Portal issue #605: a strip above everything, on every screen (the `GuardianBanner` while a guardian acts for a child). */
+  banner?: ReactNode;
   /** Issue #368: the one journey tracker (`JourneyTracker`), on every screen right under the top bar, whether or not the hero shows. */
   tracker?: ReactNode;
   /** The bottom tab bar (`PlayerTabBar`); only with two tabs or more. With it the shell sets `--island-space` so the page and the pinned actions clear the island. */
@@ -72,6 +74,7 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
     <PortalThemeProvider value={PLAYER_PORTAL}>
     <div className={cx("ds-player-shell", tabs ? "ds-player-shell--tabs" : undefined, bare && topBar ? "ds-player-shell--top" : undefined, contacts ? "ds-player-shell--contacts" : undefined, compact ? "ds-player-shell--compact" : undefined, bare ? "ds-player-shell--lean" : undefined, live ? "ds-player-shell--live" : undefined, className)} data-theme="dark">
       <a className="ds-player-shell__skip" href="#main">Skip to content</a>
+      {banner}
       {bare ? (
         <>
         {topBar && top}

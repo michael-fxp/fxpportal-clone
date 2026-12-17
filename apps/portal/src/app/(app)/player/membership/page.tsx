@@ -3,11 +3,10 @@ import { redirect } from "next/navigation";
 import { Alert, Card } from "@fxp/design-system";
 import { MembershipPageView } from "@/components/membership-page";
 import { MEMBERSHIP_COPY } from "@/lib/membership";
-import { session } from "@/server/auth";
+import { playerForPage } from "@/server/portal-page";
 import { flowDeps } from "@/server/payment-flow-runtime";
 import { membershipState } from "@/server/membership";
 import { invoicingOn } from "@/server/zoho-books";
-import { can } from "@/lib/permissions";
 import { pageHeld } from "@/server/app-gate";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +20,8 @@ export const metadata: Metadata = { title: "Membership · FUTXPERFORM" };
 export default async function PlayerMembership() {
   // Issue #537 (PRD #535, decision 11): while a gate holds the pages the layout shows the gate, not this page, and Next.js still renders it into the payload: read nothing.
   if (await pageHeld()) return null;
-  const current = await session();
-  if (!current || !can(current.user, "player.self")) redirect("/");
-  const state = await membershipState(await flowDeps(), current.user).catch(() => { console.error(JSON.stringify({ event: "membership_failed" })); return null; });
+  const { player } = await playerForPage();
+  const state = await membershipState(await flowDeps(), player).catch(() => { console.error(JSON.stringify({ event: "membership_failed" })); return null; });
   if (state?.kind === "unpaid") redirect("/player/home");
   // Issue #285: the empty invoice line follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
   if (state?.kind === "member") return <MembershipPageView view={state.view} invoicing={await invoicingOn()} />;

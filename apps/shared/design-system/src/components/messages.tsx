@@ -4,6 +4,8 @@ import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { Avatar } from "./people";
 import { Skeleton } from "./skeleton";
+import { StatusBadge } from "./status-badge";
+import type { StatusTone } from "./status-badge";
 import { cx } from "./utils";
 export { MessageComposer } from "./message-composer";
 
@@ -22,9 +24,12 @@ export { MessageComposer } from "./message-composer";
  * Issue #563 (the player's Messages redesign, dark and gold): the `player` variants of `ConversationList`, `MessageThread` and `MessageComposer`, the compact
  * `AnnouncementCard`, `VerifiedSeal`, `ConversationTitle` and `MessageBox` (the thread's own scrolling box). The staff `default` and `chat` variants do not change.
  */
+/** Issue #604: a small pill by a sender's name (for the team: "Player" or "Guardian"), a `StatusBadge`. */
+export type SenderBadge = { label: string; tone?: StatusTone };
 export type ThreadItem = { id: string; mine: boolean; sender: string; body: string; time: string; dateTime: string; /** A deleted message: the row stays, the text is gone. */ deleted?: boolean;
   /** The FXP team's message as a player sees it: a gold team badge by the sender. */ team?: boolean; /** Shows Delete (with `onDelete` on the thread). */ canDelete?: boolean;
   /** Issue #420, `variant="chat"` only: show the sender's name over the bubble (else it is read to screen readers only). */ showSender?: boolean;
+  /** Issue #604, `variant="chat"` only: a badge after the sender's name (shown with `showSender`). */ badge?: SenderBadge;
   /** Issue #438, `variant="chat"` only: a small line under the bubble, such as "Sent from: payment screen". */ note?: string;
   /** Issue #420, `variant="chat"` and issue #563, `variant="player"`: "Sent" or "Seen <time>" under the message. */ receipt?: ReadReceiptState };
 /** Issue #420: a day line between messages ("Today", "Yesterday", "Dec 1, 2026"). */
@@ -53,7 +58,7 @@ export function MessageThread({ items, empty = "No messages yet.", label = "Mess
         : (
           <li key={entry.id} className="ds-message ds-message--chat" data-side={entry.mine ? "mine" : "theirs"} data-deleted={entry.deleted || undefined}>
             {entry.showSender
-              ? <p className="ds-message__from">{entry.sender}{entry.team && <> <span className="ds-message__team">Team</span></>}</p>
+              ? <p className="ds-message__from">{entry.sender}{entry.team && <> <span className="ds-message__team">Team</span></>}{entry.badge && <StatusBadge tone={entry.badge.tone}>{entry.badge.label}</StatusBadge>}</p>
               : <span className="sr-only">{entry.sender}: </span>}
             <div className="ds-message__row">
               {!entry.mine && <Avatar name={entry.sender} tone={toneOf(entry.sender)} size="sm" decorative className="ds-message__avatar" />}
@@ -385,6 +390,7 @@ export type ThreadListItem = {
   /** Unread messages; 0 shows no count. Above 99 shows "99+". */ unreadCount: number;
   /** An icon in place of the initials (for example a group or announcements), with its label for screen readers. */ icon?: IconName; iconLabel?: string;
   /** A short line after the name, for example "12 players" or "Archived". */ meta?: string; archived?: boolean; current?: boolean;
+  /** Issue #604: a badge after the name, for example who wrote the newest message ("Player" or "Guardian"). */ badge?: SenderBadge;
 };
 const countText = (count: number) => (count > 99 ? "99+" : String(count));
 /** Picks one of the four avatar tones from the name, so a person keeps their colour. */
@@ -406,6 +412,7 @@ export function ThreadList({ items, link, empty = "No conversations yet.", label
             <span className="ds-thread-list__text">
               <span className="ds-thread-list__top">
                 <span className="ds-thread-list__name">{item.name}</span>
+                {item.badge && <StatusBadge tone={item.badge.tone}>{item.badge.label}</StatusBadge>}
                 {item.meta && <span className="ds-thread-list__meta">{item.meta}</span>}
                 <time className="ds-thread-list__time" dateTime={item.dateTime}>{item.time}</time>
               </span>

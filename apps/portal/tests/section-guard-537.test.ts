@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { gateFor, gateRedirect, userOfGate } from "../src/server/app-gate";
+import type { PortalResolution } from "../src/server/portal-context";
 import type { AppGate, SectionGuard } from "../src/server/app-gate";
 import { contactsSection, countedNavSection, ghlSyncSection, identitySection, inboxSection, journeySection } from "../src/server/shell-sections";
 import { InvoiceSection, UpgradeSection } from "../src/components/layout-sections";
@@ -13,7 +14,11 @@ import { InvoiceSection, UpgradeSection } from "../src/components/layout-section
  */
 type User = Parameters<typeof gateRedirect>[0] & object;
 const user = (role: string, extra: Record<string, unknown> = {}) => ({ id: `acc-${role}`, name: role, email: `${role}@example.test`, role, status: "active", hubs: [], ...extra }) as unknown as User;
-const open = (who: User, locked = false): AppGate => ({ kind: "open", user: who, deps: null, screen: null, home: null, invoice: locked, locked, messaging: false });
+const open = (who: User, locked = false): AppGate => ({ kind: "open", user: who, deps: null, screen: null, home: null, invoice: locked, locked, messaging: false, guardian: null });
+/** What `portalForPage` answers for a session: a player acts as themselves, a parent has not picked a child (issue #605), any other role passes through. */
+const resolution = (session: User | null): PortalResolution => !session || session.status === "disabled" ? { kind: "signed_out" }
+  : session.role === "player" ? { kind: "context", context: { actor: session, player: { ...session, actorId: session.id, actorName: session.name }, guardian: false }, children: [] }
+  : session.role === "parent" ? { kind: "refused", reason: "choose", actor: session, children: [] } : { kind: "other", user: session };
 const guardOf = (gate: AppGate): SectionGuard => async options => userOfGate(gate, options);
 
 const refused = [
@@ -27,9 +32,13 @@ const refused = [
 test("the gates send a session that may not see an (app) page away before any read", async () => {
   for (const [who, session, to] of refused) {
     assert.equal(gateRedirect(session), to, who);
-    assert.deepEqual(await gateFor(session ? { user: session } : null), { kind: "redirect", to }, who);
+    assert.deepEqual(await gateFor(resolution(session)), { kind: "redirect", to }, who);
   }
-  assert.deepEqual(await gateFor(undefined), { kind: "redirect", to: "/login" });
+  assert.deepEqual(await gateFor({ kind: "signed_out" }), { kind: "redirect", to: "/login" });
+  // Issue #605: a guardian with no linked child gets the not-found page; one who has not picked, or whose cookie names a child who is not linked, goes to /parent to pick.
+  const parent = user("parent");
+  assert.deepEqual(await gateFor({ kind: "refused", reason: "no_child", actor: parent, children: [] }), { kind: "not_found" });
+  for (const reason of ["choose", "unlinked"] as const) assert.deepEqual(await gateFor({ kind: "refused", reason, actor: parent, children: [] }), { kind: "redirect", to: "/parent" }, reason);
   for (const role of ["admin", "staff", "player"]) assert.equal(gateRedirect(user(role)), null, `${role} passes on to the redirect gates`);
 });
 

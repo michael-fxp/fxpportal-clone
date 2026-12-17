@@ -23,6 +23,8 @@ import { supportTarget } from "@/lib/support-target";
 import type { OwnContacts } from "@/server/own-contacts";
 import { StreamedSection, useStreamed } from "./streamed";
 import type { Streamed } from "./streamed";
+import { GuardianFrameBanner } from "./guardian-frame";
+import type { GuardianBannerFrame } from "./guardian-frame";
 
 /** Issue #537: what the layout streams for the player frame: the wizard steps and the journey tracker's input (one read), and the identity's flags and position. */
 export type PlayerJourneyFrame = { steps?: readonly WizardStep[]; tracker: JourneyInput | null };
@@ -128,7 +130,7 @@ export function playerTabs(groups: readonly SidebarGroupData[], pathname: string
  * so the address alone cannot tell Home from a step screen; the choice is kept in state and follows client navigation without a reload.
  * Issue #537: the tabs, the top bar and the page paint first; the journey (the tracker and the steps), the identity, the contacts and the Messages count stream in.
  */
-export function PlayerPortalShell({ name, accountId, email, identity, groups, notifications, journey, payment = false, messaging = false, live = false, contacts, children }: { name: string; accountId: string; email: string;
+export function PlayerPortalShell({ name, accountId, email, identity, groups, notifications, journey, payment = false, messaging = false, live = false, contacts, guardian, children }: { name: string; accountId: string; email: string;
   /** The identity's flags and position (issue #171), streamed. */
   identity?: Streamed<PlayerIdentityFrame>; groups: readonly SidebarGroupData[]; notifications: boolean;
   /** Issue #143 and #368: the wizard steps and the journey tracker's input (tracker null: no tracker), streamed. */
@@ -140,7 +142,9 @@ export function PlayerPortalShell({ name, accountId, email, identity, groups, no
   /** Issue #229: the profile is live, so plain Home is the live Home (its own greeting and status): no hero there. */
   live?: boolean;
   /** Issue #181, #364: the contacts card (the closer before funds are confirmed, the onboarding email after), loaded by the layout; part of the frame, not of the page's blocks. */
-  contacts?: Streamed<OwnContacts | null>; children: ReactNode }) {
+  contacts?: Streamed<OwnContacts | null>;
+  /** Issue #605: a guardian acts for this player (the player's name and id above are the child's): the banner, with the child switcher for two or more linked children. */
+  guardian?: GuardianBannerFrame; children: ReactNode }) {
   const pathname = usePathname(), params = useSearchParams(), router = useRouter();
   const frame = useStreamed<PlayerJourneyFrame | undefined>(journey), steps = frame.value?.steps;
   const who = useStreamed<PlayerIdentityFrame | undefined>(identity), countries = who.value?.countries, position = who.value?.position;
@@ -194,10 +198,10 @@ export function PlayerPortalShell({ name, accountId, email, identity, groups, no
   </StreamedSection>;
   return (
     <ToastProvider>
-      <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} brand={logo => <NavLink href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</NavLink>}
+      <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} banner={guardian ? <GuardianFrameBanner frame={guardian} /> : undefined} brand={logo => <NavLink href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</NavLink>}
         actions={notifications ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined}
         topBar={isMessagesPage(pathname)}
-        back={isConversationPage(pathname) && !(payment && messaging) ? <NavLink href={PLAYER_MESSAGES}><Icon name="left" size={18} weight="bold" />All messages</NavLink> : undefined}
+        back={isConversationPage(pathname) && !guardian && !(payment && messaging) ? <NavLink href={PLAYER_MESSAGES}><Icon name="left" size={18} weight="bold" />All messages</NavLink> : undefined}
         tracker={trackerSlot}
         contacts={contactsCard} live={liveFrame} lean={leanFrame}
         tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <NavLink href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</NavLink>} />}>

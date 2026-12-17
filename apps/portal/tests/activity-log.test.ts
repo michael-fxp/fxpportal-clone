@@ -27,7 +27,9 @@ test("types: new-flow event kinds land in a filter type by their words; actors r
     ["payment", "payment", "payment", "payment", "video", "opportunities", "opportunities", "contact", "contact", "account", "status", "status"]);
   assert.equal(actorLabel({ actorId: "a", actorName: "Kim Admin", actorRole: "admin" }), "Kim Admin");
   assert.equal(actorLabel({ actorId: "p", actorName: "Ana Silva", actorRole: "player" }), "Player", "never the player's name as the actor");
-  assert.equal(actorLabel({ actorId: "p", actorName: "Parent", actorRole: "parent" }), "Player");
+  // Issue #605: a guardian acting for their child is named, with the role: "<Parent Name> (Guardian)".
+  assert.equal(actorLabel({ actorId: "g", actorName: "Pat Parent", actorRole: "parent" }), "Pat Parent (Guardian)");
+  assert.equal(actorLabel({ actorId: "g", actorName: " ", actorRole: "parent" }), "Parent (Guardian)");
   assert.equal(actorLabel({ actorId: null, actorName: null, actorRole: null }), "System");
   assert.equal(actorLabel({ actorId: "gone", actorName: null, actorRole: null }), "System", "an account that no longer exists");
 });

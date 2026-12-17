@@ -1,3 +1,4 @@
+import { actorIdOf, guardianActorLabel, isGuardianRole } from "@/lib/portal-context";
 import { z } from "zod";
 import { canUseCloserDashboard } from "@/lib/hubs";
 import { CONTACT_TARGETS } from "@/lib/whatsapp";
@@ -9,7 +10,7 @@ import { can } from "@/lib/permissions";
  * Admins see every registration's log; a closer only the players they onboarded (another's answers 404); players never read it. `canSeeContactLog` is the one access rule.
  * Logs carry an event name only, never a note.
  */
-export type ContactLogViewer = { id: string; role: string; status: string; mustChangePassword?: boolean | null };
+export type ContactLogViewer = { id: string; actorId?: string; role: string; status: string; mustChangePassword?: boolean | null };
 export type ContactLogDeps = { database: D1Database; session: (request: Request) => Promise<ContactLogViewer | null>; now?: () => number };
 export type ContactLogEntry = { id: string; kind: "whatsapp_tap" | "staff_note"; target: "closer" | "support" | null; body: string | null; at: string; actorName: string | null };
 
@@ -31,9 +32,9 @@ export async function canSeeContactLog(database: D1Database, viewer: ContactLogV
 }
 
 export async function contactLogEntries(database: D1Database, submissionId: string): Promise<ContactLogEntry[]> {
-  const { results } = await database.prepare(`SELECT l.id, l.kind, l.target, l.body, l.at, a.name AS actor_name FROM contact_log l LEFT JOIN account a ON a.id = l.actor_user_id
-    WHERE l.submission_id = ? ORDER BY l.at DESC, l.rowid DESC`).bind(submissionId).all<{ id: string; kind: ContactLogEntry["kind"]; target: ContactLogEntry["target"]; body: string | null; at: string; actor_name: string | null }>();
-  return results.map(row => ({ id: row.id, kind: row.kind, target: row.target, body: row.body, at: row.at, actorName: row.actor_name }));
+  const { results } = await database.prepare(`SELECT l.id, l.kind, l.target, l.body, l.at, a.name AS actor_name, a.role AS actor_role FROM contact_log l LEFT JOIN account a ON a.id = l.actor_user_id
+    WHERE l.submission_id = ? ORDER BY l.at DESC, l.rowid DESC`).bind(submissionId).all<{ id: string; kind: ContactLogEntry["kind"]; target: ContactLogEntry["target"]; body: string | null; at: string; actor_name: string | null; actor_role: string | null }>();
+  return results.map(row => ({ id: row.id, kind: row.kind, target: row.target, body: row.body, at: row.at, actorName: isGuardianRole(row.actor_role) ? guardianActorLabel(row.actor_name) : row.actor_name }));
 }
 
 const tapBody = z.strictObject({ target: z.enum(CONTACT_TARGETS) });
@@ -58,7 +59,7 @@ export async function recordContactTap(request: Request, deps: ContactLogDeps): 
     const target = parsed.data.target;
     const result = await database.prepare(`INSERT INTO contact_log(id, submission_id, player_account_id, kind, target, body, actor_user_id, at) SELECT ?, ?, ?, 'whatsapp_tap', ?, NULL, ?, ?
       WHERE NOT EXISTS (SELECT 1 FROM contact_log WHERE submission_id = ? AND player_account_id = ? AND kind = 'whatsapp_tap' AND target = ? AND at > ?)`)
-      .bind(crypto.randomUUID(), record.id, user.id, target, user.id, at, record.id, user.id, target, since).run();
+      .bind(crypto.randomUUID(), record.id, user.id, target, actorIdOf(user), at, record.id, user.id, target, since).run();
     return answer({ ok: true, logged: result.meta.changes === 1 });
   } catch { log("contact_tap_failed"); return answer({ error: "The tap could not be logged." }, 500); }
 }

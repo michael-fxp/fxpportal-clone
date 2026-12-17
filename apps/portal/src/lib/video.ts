@@ -26,7 +26,13 @@ export const NOTE_MAX = 1000;
 
 export type VideoAction = "submit" | "correct" | "mark_missing" | "assign" | "reassign" | "start" | "submit_final" | "pass_check" | "return_check" | "approve" | "request_revision";
 export type VideoActorKind = "admin" | "editor" | "player";
-export type VideoActor = { kind: VideoActorKind; id: string };
+/**
+ * `id` is the account the work belongs to (for a player: the player's own account, which the footage, the rate limits and the mails use). `by` (issue #605) is the guardian's own
+ * `parent` account when a guardian acts for the player: the event log records it as the actor (`videoActorId`).
+ */
+export type VideoActor = { kind: VideoActorKind; id: string; by?: string };
+/** The account the event log records as the one who did it. */
+export const videoActorId = (actor: VideoActor) => actor.by ?? actor.id;
 export type VideoState = { status: VideoStatus; revisionCount: number; assignedEditorId: string | null };
 export type VideoRefusal = "not_allowed" | "not_assigned" | "wrong_status" | "own_check" | "revision_limit";
 export type VideoMove = { ok: true; status: VideoStatus; revisionCount: number } | { ok: false; reason: VideoRefusal };

@@ -6,7 +6,7 @@ import { Button, Icon, MemberPicker, Modal, SearchField, ThreadList, ThreadListS
 import type { ThreadListItem } from "@fxp/design-system";
 import { useRouter } from "@/lib/router";
 import { directConversation } from "@/lib/inbox-rows";
-import { STAFF_MESSAGES_HREF, messageTime, staffThreadHref } from "@/lib/messages";
+import { STAFF_MESSAGES_HREF, messageTime, senderBadge, staffThreadHref } from "@/lib/messages";
 import type { ConversationRow } from "@/server/group-messages";
 import type { InboxRow } from "@/server/messages";
 import type { InboxHub } from "@/lib/inbox-live";
@@ -33,6 +33,8 @@ export function conversationListItem(row: ConversationRow, { archived, zone, pat
   return {
     key: row.key, name: row.name, preview: row.preview, time: row.lastAt ? messageTime(row.lastAt, zone) : "", dateTime: row.lastAt, unreadCount: row.unread ? Math.max(1, row.unreadCount) : 0,
     href: archived ? `${row.href}?archived=1` : row.href, current: decoded(row.href) === pathname, archived: row.archived, ...(row.paymentPending ? { meta: PAYMENT_PENDING } : {}),
+    // Issue #604: the badge of who wrote the newest message (a Player or a Guardian); none when the team wrote it.
+    ...(row.kind === "direct" && senderBadge(row.lastRole) ? { badge: senderBadge(row.lastRole) } : {}),
     ...(row.kind === "group" ? { icon: "group" as const, iconLabel: "Group" } : {}),
   };
 }

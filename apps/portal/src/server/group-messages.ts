@@ -2,7 +2,8 @@ import {
   DELETED_LABEL, GROUP_ERRORS, GROUP_MAX_MEMBERS, MESSAGE_ERRORS, PLAYER_TEAM_HREF, TEAM_NAME, canManageGroups, canUseInbox, contactRefusal, firstName, groupAddedTitle, groupName,
   groupNoticeTitle, isPlayer, messageText, parseAudience, playerGroupHref, senderLabel, staffGroupHref,
 } from "@/lib/messages";
-import type { Viewer } from "@/lib/messages";
+import type { SenderRole, Viewer } from "@/lib/messages";
+import { PORTAL_REFUSALS, actsAsGuardian } from "@/lib/portal-context";
 import { directConversation } from "@/lib/inbox-rows";
 import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import type { Mail } from "@/lib/approval-notice";
@@ -50,11 +51,15 @@ async function publishWith(deps: GroupDeps, build: () => Promise<Delivery[]> | D
 
 /* ---------- Who is reading ---------- */
 
-export type GroupViewer = { id: string; side: "player" | "staff"; name: string | null; manage: boolean };
+/**
+ * `guardian` (issue #605): a guardian acting for this player. The player's group chats are not theirs: only the 1:1 thread with the team is open to them.
+ * Issue #604: `actorId` is then the guardian's own account id: their socket is theirs (`mine` follows it) and their unread count is their own.
+ */
+export type GroupViewer = { id: string; side: "player" | "staff"; name: string | null; manage: boolean; guardian?: boolean; actorId?: string };
 /** The session's account as a group viewer: staff with the inbox, or an active player; else null (refused). */
 export function groupViewer(user: Viewer | null | undefined): GroupViewer | null {
   if (canUseInbox(user)) return { id: user!.id, side: "staff", name: user!.name?.trim() || null, manage: canManageGroups(user) };
-  if (isPlayer(user)) return { id: user!.id, side: "player", name: user!.name?.trim() || null, manage: false };
+  if (isPlayer(user)) return { id: user!.id, side: "player", name: user!.name?.trim() || null, manage: false, ...(actsAsGuardian(user!) ? { guardian: true, actorId: user!.actorId } : {}) };
   return null;
 }
 
@@ -108,6 +113,7 @@ export async function groupMembers(database: D1Database, groupId: string): Promi
 /** One row of the mixed list: a 1:1 thread or a group. Sorted unread first, then newest first. */
 export type ConversationRow = { key: string; kind: "direct" | "group"; id: string; name: string; preview: string; lastAt: string; unread: boolean;
   /** Issue #419: the unread messages (for the team: the players' messages since the team last read it). */ unreadCount: number; memberCount?: number; archived?: boolean; href: string;
+  /** Issue #604, a 1:1 thread in the team's list: who wrote the newest message. */ lastRole?: SenderRole;
   /** Issue #438: a player thread whose player the payment gate still holds (the staff inbox tags it "Payment pending"). */ paymentPending?: boolean };
 const cut = (text: string) => { const flat = text.replace(/\s+/g, " ").trim(); return flat.length > 120 ? `${flat.slice(0, 119)}…` : flat; };
 const sortRows = (rows: ConversationRow[]) => rows.sort((a, b) => Number(b.unread) - Number(a.unread) || b.lastAt.localeCompare(a.lastAt));
@@ -429,7 +435,7 @@ export async function socketTicket(database: D1Database, viewer: GroupViewer, re
     if (viewer.side === "player") return id === viewer.id ? dmConversation(id) : null;
     return await threadPlayer(database, id) ? dmConversation(id) : null;
   }
-  if (kind === "group") return await groupAccess(database, id, viewer) ? groupConversation(id) : null;
+  if (kind === "group") return !viewer.guardian && await groupAccess(database, id, viewer) ? groupConversation(id) : null;
   return null;
 }
 
@@ -457,6 +463,8 @@ function playerGate(request: Request, deps: RouteDeps, user: Viewer | null | und
   if (request.method !== "GET" && !sameOrigin(request)) return answer({ error: "Not allowed." }, 403);
   const viewer = groupViewer(user);
   if (!viewer || viewer.side !== "player") return denied(user);
+  // Issue #605: the player's group chats are not a guardian's (the API boundary refuses them first; this keeps the handler safe when called on its own).
+  if (viewer.guardian) return answer({ error: PORTAL_REFUSALS.player_only }, 403);
   return deps.enabled ? viewer : OFF();
 }
 
@@ -469,7 +477,7 @@ export async function socketRoute(request: Request, deps: RouteDeps, user: Viewe
     const conversation = await socketTicket(deps.database, viewer, new URL(request.url).searchParams.get("c") ?? "");
     if (!conversation) return answer({ error: "Not found." }, 404);
     if (request.headers.get("upgrade")?.toLowerCase() === "websocket" || !deps.signingKey) return answer({ error: "Live updates are not available here. Messages reload every 30 seconds." }, 503);
-    return answer({ conversation, ticket: await signTicket(deps.signingKey, { conversation, accountId: viewer.id, side: viewer.side }, nowOf(deps)) });
+    return answer({ conversation, ticket: await signTicket(deps.signingKey, { conversation, accountId: viewer.actorId ?? viewer.id, side: viewer.side }, nowOf(deps)) });
   });
 }
 
@@ -490,7 +498,7 @@ export async function unreadRoute(request: Request, deps: RouteDeps, user: Viewe
   if (!viewer) return denied(user);
   if (!deps.enabled) return OFF();
   return guarded("messages_unread_failed", "The unread count could not be loaded. Try again.", async () =>
-    answer({ unread: viewer.side === "staff" ? await staffUnread(deps.database, { groups: true }) : await playerUnread(deps.database, viewer.id, { groups: true }) }));
+    answer({ unread: viewer.side === "staff" ? await staffUnread(deps.database, { groups: true }) : await playerUnread(deps.database, viewer.id, { groups: !viewer.guardian, guardianId: viewer.actorId }) }));
 }
 
 /** GET and POST /api/messages/groups: POST `{ name, accountIds? | audience? }` creates a group (admins with messages.groups). GET lists the active groups (staff). */

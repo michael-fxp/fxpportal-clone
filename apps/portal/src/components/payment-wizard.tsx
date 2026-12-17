@@ -5,8 +5,7 @@ import { ActionStack, Alert, BackHeader, BankAccountTabs, Button, ChoiceGroup, D
 import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
 import { CurrencyChoice, SENT_TICK_MISSING, SentTick, sendProof } from "./payment-forms";
-import { usePaymentTarget } from "./payment-target";
-import { DUE_HELP, PARENT_DUE_HELP } from "@/lib/payment-target";
+import { DUE_HELP, PLAYER_PAYMENT_TARGET as target } from "@/lib/payment-target";
 import { TroublePanel } from "./payment-help";
 import type { SupportTarget } from "@/lib/support-target";
 import { PAYMENT_WIZARD_STEPS } from "@/lib/journey-tracker";
@@ -82,8 +81,6 @@ export function PaidActions({ busy, ready, onBack, onSend }: { busy: boolean; re
 
 export function PaymentWizard(props: PaymentWizardProps) {
   const { accounts, canUpload } = props;
-  // Issue #502 (PR B): the player's routes, or the parent's on /parent.
-  const target = usePaymentTarget();
   const [index, setIndex] = useState(0);
   const offer = (accounts.find(account => account.primary) ?? accounts[0])?.currency ?? "";
   const [currency, setCurrency] = useState(offer), [switching, setSwitching] = useState(false);
@@ -184,7 +181,7 @@ export function PaymentWizard(props: PaymentWizardProps) {
                 placeholder="Choose a date" required aria-invalid={stepError === PICK_MISSING || undefined} onChange={value => { setDueOn(value); setStepError(""); }} />
             </FormField>
             <button type="button" className="link" aria-expanded={dueHelp} onClick={() => setDueHelp(!dueHelp)}>Need a different date?</button>
-            {dueHelp && <p className="muted">{target.parent ? PARENT_DUE_HELP : DUE_HELP}</p>}
+            {dueHelp && <p className="muted">{DUE_HELP}</p>}
           </div>}
           <TroublePanel onOtherCurrency={otherCurrency} canSwitch={accounts.length > 1} support={props.support} />
           <UploadDropzone id="proof" label="Proof of payment *" accept={RECEIPT_ACCEPT} typeLabel={RECEIPT_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES}

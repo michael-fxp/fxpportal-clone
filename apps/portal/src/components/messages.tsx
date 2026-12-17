@@ -27,7 +27,7 @@ export function useZone() {
   return zone;
 }
 export const threadItems = (messages: readonly ThreadMessage[], mine: ThreadMessage["side"], zone: string): ThreadItem[] =>
-  messages.map(message => ({ id: message.id, mine: message.side === mine, sender: message.sender, body: message.body, time: messageTime(message.createdAt, zone), dateTime: message.createdAt }));
+  messages.map(message => ({ id: message.id, mine: message.mine ?? message.side === mine, sender: message.sender, body: message.body, time: messageTime(message.createdAt, zone), dateTime: message.createdAt }));
 
 /**
  * Reloads `load` every 30 s while visible and on return to the tab. Issue #375: `active` false (the live socket is open) stops it; when the socket opens, one reload
@@ -146,7 +146,7 @@ export function StaffThreadView({ initial, playerHref, registrationHref = null, 
     if (event.type === "changed") { void load(); return; }
     if (event.type !== "message") return;
     setThread(current => current.messages.some(message => message.id === event.id) ? current
-      : { ...current, messages: [...current.messages, { id: event.id, side: event.side, sender: event.sender, body: event.body, createdAt: event.createdAt, mine: !!event.mine, context: event.context ?? null }] });
+      : { ...current, messages: [...current.messages, { id: event.id, side: event.side, role: event.role ?? event.side, sender: event.sender, body: event.body, createdAt: event.createdAt, mine: !!event.mine, context: event.context ?? null }] });
     newest.current = event.id;
     if (event.side === "player") void read();
   });

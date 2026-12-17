@@ -9,8 +9,6 @@ import { PlanChangeRequestButton } from "./plan-change-request";
 import { YoureInView } from "./youre-in";
 import { PRIVACY_COPY, PRIVACY_URL, PRIVACY_TITLE } from "@/lib/privacy";
 import { supportTarget } from "@/lib/support-target";
-import { PaymentTargetProvider } from "./payment-target";
-import type { PaymentTarget } from "@/lib/payment-target";
 
 /**
  * The player's payment page at /player/payment (plan 0108): "Complete your payment": the stepper in a card at the top, the title inside the step card and the offer expiry below it (owner, 19 Nov);
@@ -79,19 +77,13 @@ function SecondDateRequest({ second }: { second: NonNullable<Screen["second"]> }
   </>;
 }
 
-export function PaymentScreenView({ screen, playerName, embedded = false, parent, messaging = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean;
-  /**
-   * Issue #502 (PR B): the same screen on /parent for a linked child's unpaid plan. The proof posts to the parent's route for that child, the back tile and the done link go to /parent,
-   * and "Request a change to my plan" is left out (the parent pays; plan changes stay with the player and staff). The parent page has its own sign out.
-   */
-  parent?: PaymentTarget;
-  /** Issue #438: `support_messaging` is on, so "Speak to the team" and "Having trouble paying?" open the player's team thread (the player's screen only; /parent keeps the onboarding email). */
+export function PaymentScreenView({ screen, playerName, embedded = false, messaging = false }: { screen: Screen; /** The checkout does not greet by name (UI refresh); "You're in" does (issue #181). */ playerName?: string; /** Inside the portal (step 1): the shell has its own sign out. */ embedded?: boolean;
+  /** Issue #438: `support_messaging` is on, so "Speak to the team" and "Having trouble paying?" open the player's team thread (a guardian on the child's screen gets the same thread, issue #605). */
   messaging?: boolean }) {
-  if (parent) return <PaymentTargetProvider value={parent}><PaymentScreenBody screen={screen} playerName={playerName} embedded planChange={false} viewer="parent" messaging={false} /></PaymentTargetProvider>;
-  return <PaymentScreenBody screen={screen} playerName={playerName} embedded={embedded} planChange viewer="player" messaging={messaging} />;
+  return <PaymentScreenBody screen={screen} playerName={playerName} embedded={embedded} messaging={messaging} />;
 }
 
-function PaymentScreenBody({ screen, playerName, embedded, planChange, viewer, messaging }: { screen: Screen; playerName?: string; embedded: boolean; planChange: boolean; viewer: "player" | "parent"; messaging: boolean }) {
+function PaymentScreenBody({ screen, playerName, embedded, messaging }: { screen: Screen; playerName?: string; embedded: boolean; messaging: boolean }) {
   // Issue #428: EUR with both accounts shows "From the EU (SEPA)" and "From outside the EU (SWIFT)" as tabs, opening on the player's default (by country).
   const toAccounts = (blocks: Screen["banks"]) => blocks.map(block => ({
     currency: block.currency, primary: block.primary, amounts: block.amounts, rows: bankRows(block.details),
@@ -114,7 +106,7 @@ function PaymentScreenBody({ screen, playerName, embedded, planChange, viewer, m
   return (
     <div className="admin-grid">
       {!wizard && !verifying && !card && !paid && !screen.reopen && <h1 className="ds-display">{title}</h1>}
-      {screen.reopen && <ExpiredOffer screen={screen} speakHref={supportTarget(viewer, paid ? "funds-confirmed" : "released", messaging, "released").href} />}
+      {screen.reopen && <ExpiredOffer screen={screen} speakHref={supportTarget("player", paid ? "funds-confirmed" : "released", messaging, "released").href} />}
       {verifying && !screen.canUpload || screen.reopen ? null : screen.expired && !paid ? <Alert tone="error" title="Offer expired">This offer ended {screen.timed ? "at" : "on"} {screen.expiresText}. Contact your closer for a new offer.</Alert>
         : !wizard && !paid && !card && !verifying && offerOpen}
       {verifying && (
@@ -183,8 +175,8 @@ function PaymentScreenBody({ screen, playerName, embedded, planChange, viewer, m
         <PaymentWizard title={title} after={offerOpen} price={screen.price} standardPrice={screen.standardPrice} program={`${screen.packageLabel} · ${screen.windows}`}
           payment={screen.split ? `${screen.split.first} now, then ${screen.split.secondText}` : "In full"} secondPick={screen.secondPick}
           reference={screen.reference} split={!!screen.split} accounts={accounts} canUpload={screen.canUpload} payInFull={screen.payInFull}
-          termsPath={screen.termsPath} support={supportTarget(viewer, "gated", messaging, "payment-trouble")}
-          planChange={planChange ? <PlanChangeRequestButton request={screen.planChangeRequest} /> : undefined}
+          termsPath={screen.termsPath} support={supportTarget("player", "gated", messaging, "payment-trouble")}
+          planChange={<PlanChangeRequestButton request={screen.planChangeRequest} />}
           notice={(screen.rejection || screen.card.declined || screen.planChanged) ? <>
             {/* Issue #449 (R2 §5.2): the old and the new total after a change from paying in full to a split, until the first payment is sent. */}
             {screen.planChanged && <Alert tone="info" title="Your plan changed">{screen.planChanged}</Alert>}
