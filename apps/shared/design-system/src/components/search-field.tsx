@@ -17,6 +17,8 @@ export type SearchFieldProps = {
   /** Called when Enter is pressed. */
   onSubmit?: (value: string) => void;
   placeholder?: string;
+  /** The most characters the field takes, so people see the limit while they type. */
+  maxLength?: number;
   /** Accessible name; the field shows no visible label. */
   label?: string;
   /** `filled` is a grey pill; `outline` is a white pill with a border. */
@@ -39,7 +41,7 @@ const defaultHint = (shortcut: string | null) => (shortcut === null ? null : sho
  * Pill search box with a search icon, an optional shortcut badge and a clear button once there is text.
  * Escape clears the text, or leaves the field when it is already empty.
  */
-export function SearchField({ value, onChange, onSubmit, placeholder = "Search", label = "Search", variant = "filled", shortcut = "/", hint, invalid = false, disabled = false, state, id: idProp, name, className, inputRef, results, onSelectResult, emptyText = "No matches", collapsible = false }: SearchFieldProps) {
+export function SearchField({ value, onChange, onSubmit, placeholder = "Search", maxLength, label = "Search", variant = "filled", shortcut = "/", hint, invalid = false, disabled = false, state, id: idProp, name, className, inputRef, results, onSelectResult, emptyText = "No matches", collapsible = false }: SearchFieldProps) {
   const generated = useId(), id = idProp || "search-" + generated.replaceAll(":", "");
   const local = useRef<HTMLInputElement | null>(null);
   const [focused, setFocused] = useState(false), [active, setActive] = useState(-1), [open, setOpen] = useState(false);
@@ -71,7 +73,7 @@ export function SearchField({ value, onChange, onSubmit, placeholder = "Search",
       {collapsible && <button type="button" className="search-field__toggle app-icon-button" aria-label={label} aria-expanded={open} disabled={disabled} onClick={openAndFocus}><Icon name="search" size={20} /></button>}
       <Icon name="search" size={20} />
       <Label className="sr-only" htmlFor={id}>{label}</Label>
-      <input ref={setRefs} id={id} name={name} type="search" value={value} placeholder={placeholder} disabled={disabled} aria-invalid={invalid || undefined} autoComplete="off"
+      <input ref={setRefs} id={id} name={name} type="search" value={value} placeholder={placeholder} maxLength={maxLength} disabled={disabled} aria-invalid={invalid || undefined} autoComplete="off"
         onChange={event => { setFocused(true); onChange(event.target.value); }}
         {...(results ? { role: "combobox", "aria-expanded": listed, "aria-controls": `${id}-results`, "aria-autocomplete": "list" as const, "aria-activedescendant": listed && active >= 0 ? `${id}-result-${active}` : undefined } : {})}
         onFocus={() => setFocused(true)} onBlur={() => setTimeout(() => { setFocused(false); if (!local.current?.value || document.activeElement !== local.current) setOpen(false); }, 120)}

@@ -26,3 +26,8 @@ test("the CSS hides the toggle by default and shows only it at the navbar breakp
   assert.match(css, /\.search-field \.search-field__toggle\{display:none\}/);
   assert.match(css, /@media\(max-width:700px\)\{[^@]*\.search-field\[data-collapsible\]:not\(\[data-open\]\)>:not\(\.search-field__toggle\)\{display:none\}/);
 });
+
+test("maxLength limits the input, and a field without it has no limit (issue #642)", () => {
+  assert.match(render({ maxLength: 100 }), /<input[^>]*maxLength="100"/);
+  assert.doesNotMatch(render(), /maxLength/);
+});

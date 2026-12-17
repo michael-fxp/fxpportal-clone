@@ -15,7 +15,7 @@ import { withinRateLimit } from "./onboarding";
 import { LEDGER_CURRENCY, LEDGER_TOTAL, loadLedger } from "./payments-ledger";
 import { newFlowSummary } from "./new-flow-summary";
 import { can } from "@/lib/permissions";
-import { containsSql } from "./sql-text";
+import { containsSql, searchTerm } from "./sql-text";
 
 /**
  * Closer Dashboard API (plan 0031): the signed-in closer's players with their approval status and balance, and one player's read-only summary.
@@ -87,7 +87,7 @@ const TAB_SQL: Record<CloserTab, string> = {
 
 const listQuery = z.object({
   tab: z.enum(CLOSER_TAB_VALUES).default("all"),
-  q: z.string().trim().max(100).optional(),
+  q: searchTerm(),
   closer: z.string().regex(ID).optional(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),

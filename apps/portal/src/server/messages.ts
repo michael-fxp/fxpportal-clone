@@ -9,6 +9,7 @@ import { guardianThreadReadStatements, guardianThreadUnread } from "./guardian-r
 import { emailButton, emailLogoUrl, emailParagraph, renderEmail } from "@/lib/email-layout";
 import type { Mail } from "@/lib/approval-notice";
 import { requireSameOrigin } from "./security";
+import { PICKER_SEARCH_CAP, searchText } from "@/lib/search-term";
 import { containsSql } from "./sql-text";
 import { supportMessagingEnabled } from "./support-messaging";
 import { ACCOUNT_ID, STAFF_INBOX, dmConversation, playerInbox } from "@fxp/portal-chat/protocol";
@@ -465,7 +466,7 @@ export async function inboxRoute(request: Request, deps: MessageDeps, user: View
 /** Issue #419: an active player to start a thread with (New message), by name or email (2 characters at least, 20 at most). Read only; works with messages_v2 on or off. */
 export type PlayerMatch = { accountId: string; name: string; email: string };
 export async function searchPlayers(database: D1Database, query: string): Promise<PlayerMatch[]> {
-  const text = query.replace(/\s+/g, " ").trim().slice(0, 60);
+  const text = searchText(query.replace(/\s+/g, " "), PICKER_SEARCH_CAP);
   if (text.length < 2) return [];
   const { results } = await database.prepare(`SELECT a.id, a.name, a.email FROM account a WHERE a.role = 'player' AND a.status = 'active' AND (${containsSql("a.name", "?1")} OR ${containsSql("a.email", "?1")})
     ORDER BY lower(a.name), a.id LIMIT 20`).bind(text).all<{ id: string; name: string | null; email: string | null }>();

@@ -7,6 +7,7 @@ import { canUseCloserDashboard, hubLabel, roleLabels, STAFF_HUB_KEYS } from "@/l
 import { InviteForm } from "./invite-form";
 import { actionCopy, ConfirmUserAction, EditUserForm } from "./user-actions";
 import type { UserAction, UserRow } from "./user-actions";
+import { SEARCH_CAP } from "@/lib/search-term";
 
 type Row = UserRow;
 const roleNames: Record<string, string> = roleLabels;
@@ -58,7 +59,7 @@ export function UsersPage({ defaultPassword }: { defaultPassword: string }) {
       {notice && <div role="status"><Alert>{notice}</Alert></div>}
       <Card className="users-table-card">
         <RecordDataTable label="Users" columns={columns} rows={data.rows} rowKey={row => row.id}
-          search={q} onSearchChange={value => filter(setQ, value)} searchPlaceholder="Search users"
+          search={q} searchMaxLength={SEARCH_CAP} onSearchChange={value => filter(setQ, value)} searchPlaceholder="Search users"
           onAdd={() => setInviting(true)} addLabel="Invite user"
           filters={<><FormField label="Role"><Select value={role} onChange={event => filter(setRole, event.target.value)}><option value="">All roles</option>{Object.entries(roleNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></FormField><FormField label="Status"><Select value={status} onChange={event => filter(setStatus, event.target.value)}><option value="">All statuses</option>{["invited", "active", "disabled"].map(value => <option key={value} value={value}>{value.charAt(0).toUpperCase() + value.slice(1)}</option>)}</Select></FormField></>}
           sort={sort} onSortChange={value => { setSort(value); setPage(1); }}

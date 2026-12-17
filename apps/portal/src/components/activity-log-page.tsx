@@ -4,6 +4,7 @@ import { Alert, DatePicker, Dropdown, FormField, RecordDataTable, StatusBadge } 
 import { ACTIVITY_TYPES, ACTIVITY_TYPE_LABEL, activityTime, filterQuery, PAGE_SIZES } from "@/lib/activity-log";
 import type { ActivityFilters, ActivityPage, ActorOption, LogEntry } from "@/lib/activity-log";
 import { failureMessage } from "@/lib/http";
+import { SEARCH_CAP } from "@/lib/search-term";
 
 const TYPE_OPTIONS = [{ value: "", label: "All types" }, ...ACTIVITY_TYPES.map(type => ({ value: type, label: ACTIVITY_TYPE_LABEL[type] }))];
 
@@ -38,7 +39,7 @@ export function ActivityLogPage({ initial, filters: start, actors, zone }: { ini
       <p className="muted">Everything recorded for every player, newest first. Times are in the business time zone ({zone}).</p>
       {error && <Alert tone="error">{error}</Alert>}
       <RecordDataTable<LogEntry> label="Activity log" rows={data.entries} rowKey={entry => entry.id} recordNoun={["event", "events"]} stackOnMobile loading={loading}
-        search={filters.q ?? ""} onSearchChange={q => change({ q: q || undefined })} searchPlaceholder="Search by player name"
+        searchMaxLength={SEARCH_CAP} search={filters.q ?? ""} onSearchChange={q => change({ q: q || undefined })} searchPlaceholder="Search by player name"
         filters={<div className="fxp-row">
           <FormField label="Type"><Dropdown name="type" options={TYPE_OPTIONS} value={filters.type ?? ""} onChange={value => change({ type: (value || undefined) as ActivityFilters["type"] })} /></FormField>
           <FormField label="Done by"><Dropdown name="actor" options={[{ value: "", label: "Anyone" }, ...actors]} value={filters.actor ?? ""} onChange={value => change({ actor: value || undefined })} /></FormField>

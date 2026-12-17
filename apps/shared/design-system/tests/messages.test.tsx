@@ -376,3 +376,9 @@ test("issue 604: a sender badge sits after the name on a chat bubble (with the n
   assert.match(list, /Alex Player<\/span><span class="fxp-status fxp-status--info">Guardian<\/span>/);
   assert.equal((list.match(/fxp-status/g) ?? []).length, 2, "one badge: the row without one shows none");
 });
+
+test("the member picker limits the search box when it has a maxLength (issue #642)", () => {
+  const base = { query: "ma", onQuery: () => undefined, onPick: () => undefined, onUnpick: () => undefined, results: [], picked: [] };
+  assert.match(renderToStaticMarkup(createElement(MemberPicker, { ...base, maxLength: 60 })), /<input[^>]*maxLength="60"/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(MemberPicker, base)), /maxLength/);
+});

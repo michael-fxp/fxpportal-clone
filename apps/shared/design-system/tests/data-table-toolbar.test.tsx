@@ -89,3 +89,8 @@ test("the rows-per-page menu fits its numbers on one line beside the checkmark (
   const option = css.match(/\.ds-table-size__menu \.fxp-dropdown__option\{([^}]*)\}/)?.[1] ?? "";
   for (const rule of ["white-space:nowrap", "overflow-wrap:normal", "font-variant-numeric:tabular-nums", "min-height:36px", "padding:6px 12px", "font-size:13px"]) assert.ok(option.includes(rule), rule);
 });
+
+test("searchMaxLength limits the search box of the table (issue #642)", () => {
+  assert.match(render({ onSearchChange: () => undefined, searchMaxLength: 100 }), /<input[^>]*maxLength="100"/);
+  assert.doesNotMatch(render({ onSearchChange: () => undefined }), /maxLength/);
+});

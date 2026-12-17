@@ -8,6 +8,7 @@ import { failureMessage } from "@/lib/http";
 import { CLOSER_TABS, REGISTRATION_LABEL, REGISTRATION_TONE, formatMoney, submittedDate } from "@/lib/closers";
 import type { CloserListing, CloserPlayerRow, CloserTab } from "@/lib/closers";
 import { usePageFocus } from "@/hooks/use-page-focus";
+import { SEARCH_CAP } from "@/lib/search-term";
 
 const PAGE_SIZES = [25, 50, 100] as const;
 const emptyListing = (isAdmin: boolean): CloserListing => ({ rows: [], total: 0, page: 1, pageSize: 25, counts: { all: 0, pending: 0, approved: 0, outstanding: 0, changesRequested: 0 }, closers: [], isAdmin });
@@ -74,7 +75,7 @@ export function CloserPlayers({ initialTab = "all", admin = false }: { initialTa
         <RecordDataTable label="Closer players" toolbarStart={<Tabs tabs={tabs} active={tab} onChange={value => { setTab(value as CloserTab); setPage(1); }} label="Player view" id="closer-tabs" />}
           columns={columns(data.isAdmin)} rows={data.rows} rowKey={row => row.id}
           onAdd={() => router.push("/onboarding")} addLabel="Onboard player"
-          search={search} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
+          search={search} searchMaxLength={SEARCH_CAP} onSearchChange={setSearch} searchPlaceholder="Search name, email or program"
           filters={data.isAdmin ? <FormField label="Closer"><Select value={closer} onChange={event => { setCloser(event.target.value); setPage(1); }}><option value="">All closers</option>{data.closers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></FormField> : undefined}
           activeFilters={closer ? 1 : 0}
           page={page} pages={Math.max(1, Math.ceil(data.total / pageSize))} total={data.total} onPageChange={setPage}
