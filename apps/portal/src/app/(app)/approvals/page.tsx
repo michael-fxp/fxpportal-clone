@@ -4,12 +4,12 @@ import { ApprovalsPanel } from "@/components/approvals-panel";
 import { PlayerApprovalsPage } from "@/components/player-approvals-page";
 import { COUNT_PLACEHOLDER, CardCount, VatCount } from "@/components/staff-page-sections";
 import { canViewApprovals } from "@/lib/player-approvals";
-import { session } from "@/server/auth";
 import { approvalCards, reportTab } from "@/server/approvals-panels";
 import { db } from "@/server/db";
 import { PanelTabs } from "@fxp/design-system";
 import { MONTH } from "@/server/payment-flow-report";
 import { can } from "@/lib/permissions";
+import { appPage } from "@/server/staff-page";
 
 export const dynamic = "force-dynamic";
 
@@ -22,9 +22,9 @@ export const dynamic = "force-dynamic";
  * their data when they first open (`ApprovalsPanel`, `PanelTabs lazy`).
  */
 export default async function PlayerApprovals({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; month?: string | string[] }> }) {
-  const current = await session();
-  if (!current?.user || !canViewApprovals(current.user)) redirect("/forbidden");
-  const user = current.user, admin = can(user, "registrations.all");
+  const user = await appPage();
+  if (!canViewApprovals(user)) redirect("/forbidden");
+  const admin = can(user, "registrations.all");
   const [query, database] = await Promise.all([searchParams, db()]);
   const [report, ownCards] = await Promise.all([
     reportTab(database, user),

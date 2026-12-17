@@ -42,7 +42,7 @@ const PAYMENT: PaymentSettings = {
   welcomeVideoUrl: "https://player.vimeo.com/video/123",
   firstWeekVideoUrl: "https://player.vimeo.com/video/456",
   filmingGuideVideoUrl: "https://portal.example.test/guide.mp4",
-  toleranceMinor: 1500,
+  tolerance: { short_payment_tolerance_percent: 1, short_payment_tolerance_cap_minor: 1500 },
   autoConvert: false,
 };
 

@@ -55,7 +55,8 @@ export function playerAdminSlots(input: {
   const slots: PlayerSlots = {
     ...(stage && can(user, "players.stage") ? { stage: <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} migrated={migrated} /> } : {}),
     ...(market ? { market: <MarketAdminCard contactId={contactId} market={market} /> } : {}),
-    ...(requests ? { requests: <OpportunityRequestsAdminCard contactId={contactId} data={requests} /> } : {}),
+    // Issue #593: the card also shows the guarantee, Match to player, the declines and the presentation log. The decision on a decline is for `flags.manage` (admins).
+    ...(requests ? { requests: <OpportunityRequestsAdminCard contactId={contactId} data={requests} canDecide={can(user, "flags.manage")} zone={input.zone} /> } : {}),
     ...(shortlist ? { shortlist: <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} /> } : {}),
     ...(checkins ? { checkins: <CheckinsAdminCard data={checkins} today={input.today} part="checkins" />, holds: <CheckinsAdminCard data={checkins} today={input.today} part="holds" /> } : {}),
     ...(windows.length > 0 ? { windows: <WindowsAdminCard contactId={contactId} blocks={[...windows]} /> } : {}),

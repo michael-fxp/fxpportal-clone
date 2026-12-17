@@ -1,8 +1,9 @@
 import { APPROVAL_REVIEW_LABEL } from "@/lib/approval-notice";
 import { roleLabels } from "@/lib/hubs";
 import { PROGRAMS } from "@/lib/onboarding";
-import { PAYMENT_LINK_BUTTON, PAYMENT_LINK_HOURS, PAYMENT_LINK_SUBJECT } from "@/lib/payment-link";
-import { INVITE_HOURS, NEW_FLOW_INVITE_DAYS, PLAYER_INVITE_BUTTON, PLAYER_INVITE_SUBJECT, SET_PASSWORD_BUTTON, WELCOME_GUIDE_LABEL } from "@/lib/player-invite-mail";
+import { PAYMENT_LINK_BUTTON, PAYMENT_LINK_SUBJECT } from "@/lib/payment-link";
+import { R3_DEFAULTS } from "@/lib/r3-settings";
+import { PLAYER_INVITE_BUTTON, PLAYER_INVITE_SUBJECT, SET_PASSWORD_BUTTON, WELCOME_GUIDE_LABEL } from "@/lib/player-invite-mail";
 import { NEW_LINK_LABEL } from "@/lib/login-link";
 import { PAYMENT_CHECK_LABEL } from "@/lib/player-approvals";
 import { LETTER_LIMITS } from "@/lib/letter-fields";
@@ -16,7 +17,8 @@ import type { Manual } from "./types";
  */
 const ID = "onboarding";
 const image = (name: string, alt: string, caption?: string) => shot(ID, name, alt, caption);
-const hours = (value: number) => `${value} hours`;
+/** Issue #595 (R3 4.4): how long an emailed link works (the Settings page changes the numbers). */
+const LINK_VALID = `Until the held date, 23:59 player time (at least ${R3_DEFAULTS.link_min_hours} hours); ${R3_DEFAULTS.link_no_held_date_days} days with no held date`;
 
 /** The subject of the review email. It ends with the name of the player (see `approvalMail`). */
 export const APPROVAL_SUBJECT_NEW = "New registration to review: <player name>";
@@ -120,7 +122,7 @@ export const onboardingManual: Manual = {
         { label: "Subject", value: PAYMENT_LINK_SUBJECT },
         { label: "To", value: "The player email of the registration" },
         { label: "Button", value: PAYMENT_LINK_BUTTON },
-        { label: "Link valid for", value: hours(PAYMENT_LINK_HOURS) },
+        { label: "Link valid for", value: LINK_VALID },
       ],
       image: image("email-payment-link", "The payment link email with the Upload receipt button.", EMAIL_PREVIEW_CAPTION),
     },
@@ -173,14 +175,14 @@ export const onboardingManual: Manual = {
         `The email can also have the ${WELCOME_GUIDE_LABEL} link.`,
         "The link works one time only.",
         `With the new payment flow, the portal sends no separate activation email. The Acceptance Letter email carries the ${SET_PASSWORD_BUTTON} button.`,
-        `That link is valid for ${NEW_FLOW_INVITE_DAYS} days, or until the offer deadline when that is later. A new link from a resend is the same. A new offer deadline moves the link to it.`,
+        `That link works until the place held date, 23:59 player time, and never less than ${R3_DEFAULTS.link_min_hours} hours. With no held date it works ${R3_DEFAULTS.link_no_held_date_days} days. A new link from a resend follows the same rule. A new held date moves the link to it.`,
         "After the password is set, the same link opens sign-in.",
       ],
       facts: [
         { label: "Subject", value: PLAYER_INVITE_SUBJECT },
         { label: "To", value: "The player email of the registration" },
         { label: "Button", value: PLAYER_INVITE_BUTTON },
-        { label: "Link valid for", value: hours(INVITE_HOURS) },
+        { label: "Link valid for", value: LINK_VALID },
       ],
       image: image("email-player-invite", "The activation email to the player with the Activate portal button.", EMAIL_PREVIEW_CAPTION),
     },

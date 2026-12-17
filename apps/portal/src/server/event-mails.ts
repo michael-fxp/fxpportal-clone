@@ -1,10 +1,12 @@
 import { euro, packageLabel, todayIn } from "@/lib/payment-plan";
 import { playerDate } from "@/lib/dates";
-import { deadlineText, timedDeadlineDate } from "@/lib/letter-fields";
+import { deadlineText, timedDeadlineDate, zoneCity } from "@/lib/letter-fields";
+import { countryZone } from "@/lib/registration";
 import { fullyPaidMail, offerEndedMail, offerReopenedMail, payerReminderMail, smallBalanceMail } from "@/lib/payment-flow-mail";
+import { raiseAdminFlag } from "./admin-flags";
 import { normalAddress, recipients, sendOnce } from "./mail-once";
 import type { MailGuard, MailTarget } from "./mail-once";
-import { dueOf, nameOf, nextDueSql, payerIsSeparate, reopenState, scheduleOf, sendLogged } from "./payment-flow";
+import { dueOf, judgedOf, nameOf, nextDueSql, payerIsSeparate, readTolerance, reopenState, scheduleOf, sendLogged, toleranceAccepts } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 
 /**
@@ -13,7 +15,7 @@ import type { FlowDeps, PlanRow } from "./payment-flow";
  * - 24, offer ends soon: the payer reminder keeps its own key and WhatsApp copy (payment-flow-jobs.ts); the player and the linked parent get their own copy here, deduped against
  *   the payer and each other.
  * - 25, offer ended; 26, offer reopened: the player, plus the payer and the linked parent, deduped.
- * - 28, small balance (issue #344: only from Request balance); 30, fully paid: the player, or the payer when someone else pays (PRD section 2: "Player, or payer").
+ * - 28, small balance (issue #594: at once when a bank transfer is short by more than the tolerance, to the player and the payer); 30, fully paid: the player, or the payer when someone else pays (PRD section 2: "Player, or payer").
  *
  * Every send goes through `sendLogged`, so the recipient guard outside production and the evidence log apply; the mailer adds the `[staging]` or `[local]` subject prefix.
  */
@@ -52,16 +54,16 @@ export async function offerEndsSoonCopies(deps: FlowDeps, plan: PlanRow, input: 
 
 /**
  * Email 25 when an unpaid offer passes its deadline: once per deadline (`event`: `<submission>:<deadline epoch>`) and recipient. The reopen button and wording only while the
- * player can still ask (`reopenState` "available"). The guard re-checks that the offer is unpaid, with no proof, in the same deadline.
+ * player can still ask (`reopenState` "available"). A copy names the city of the zone the reopen runs in (the player's country, as `reopenOnRequest` takes it). The guard re-checks that the offer is unpaid, with no proof, in the same deadline.
  */
 export async function offerEndedMails(deps: FlowDeps, plan: PlanRow, input: { event: string; at: string }): Promise<number> {
   const canReopen = reopenState(plan) === "available", endedOn = timedDeadlineDate(plan) ?? playerDate(plan.offer_expires_on);
   return sendOnce(deps.database, { email: "25", event: input.event, targets: await offerTargets(deps.database, plan), at: input.at, guard: unpaidOfferGuard(plan.submission_id, plan.offer_expires_on, plan.offer_deadline_at),
-    deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerEndedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", endedOn, canReopen, baseUrl: deps.baseUrl }), "offer_ended") });
+    deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerEndedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player", parent: target.audience === "parent", endedOn, canReopen, city: zoneCity(countryZone(plan.country)), baseUrl: deps.baseUrl }), "offer_ended") });
 }
 
 /**
- * Email 26 when `reopenOnRequest` reopened the offer: the new deadline (23:59 the day after the reopen in the player's zone), "your time" for the player and the zone name for a
+ * Email 26 when `reopenOnRequest` reopened the offer: the new deadline (23:59 the day after the reopen in the player's zone), "your time" for the player and "{player first name}'s time ({city})" for a
  * copy. Once per new deadline and recipient; not if the plan is paid or a proof was sent before the send. Never throws.
  */
 export async function offerReopenedMails(deps: FlowDeps, plan: PlanRow, deadline: { date: string; ms: number; zone: string }): Promise<number> {
@@ -70,7 +72,7 @@ export async function offerReopenedMails(deps: FlowDeps, plan: PlanRow, deadline
     return await sendOnce(deps.database, { email: "26", event: `${plan.submission_id}:${Math.floor(deadline.ms / 1000)}`, targets: await offerTargets(deps.database, plan), at,
       guard: unpaidOfferGuard(plan.submission_id, deadline.date, deadlineAt),
       deliver: target => sendLogged(deps, plan.submission_id, target.audience, offerReopenedMail({ to: target.to, playerName: nameOf(plan), copy: target.audience !== "player",
-        deadline: deadlineText(deadline.ms, deadline.zone, target.audience === "player" ? "player" : "copy", playerDate), deadlineOn: deadline.date, amount: euro(dueOf(plan, 1)), reference: plan.reference, baseUrl: deps.baseUrl }), "offer_reopened") });
+        deadline: deadlineText(deadline.ms, deadline.zone, target.audience === "player" ? "player" : "copy", playerDate, nameOf(plan)), deadlineOn: deadline.date, amount: euro(dueOf(plan, 1)), reference: plan.reference, baseUrl: deps.baseUrl }), "offer_reopened") });
   } catch { console.error(JSON.stringify({ event: "offer_reopened_mail_failed" })); return 0; }
 }
 
@@ -80,7 +82,7 @@ const recordedSql = (seq: number) => `(SELECT COALESCE(SUM(amount_minor), 0) FRO
 /**
  * Email 30 after a payment was recorded (`record_payment`): the last instalment (2, or a Custom plan's last) paid in full (issue #344: recorded within the tolerance, or over).
  * Once per plan; the guard re-checks that it is still covered (the allowance of an accepted instalment counts). Issue #344: email 28 no longer goes here (owner decisions 6 and 7):
- * a short payment opens a funds reviewer task, and Request balance sends it (`requestBalanceMails`). Never throws.
+ * a short payment opens a funds reviewer task and `shortPaymentNotices` sends it. Never throws.
  */
 export async function paymentRecordedMails(deps: FlowDeps, plan: PlanRow, input: { seq: number; accepted: boolean }): Promise<{ fullyPaid: number }> {
   const out = { fullyPaid: 0 };
@@ -99,17 +101,33 @@ export async function paymentRecordedMails(deps: FlowDeps, plan: PlanRow, input:
 }
 
 /**
- * Issue #344: email 28 (small balance) when a funds reviewer clicks Request balance on a short payment task: the same reference and bank details, to the payer when someone else
- * pays, else the player. Once per task (`mail:28:<task id>:<recipient hash>`); the guard re-checks that the instalment's recorded total is still the one the task holds (a further
- * recording or a void before the send stops it). Answers how many were claimed. Never throws.
+ * Issue #594 (spec 4.3): a bank transfer short by more than the tolerance. At once, with no staff click: email 28 (small balance) to the player and to the payer (one copy when they
+ * are one address), with the same reference, and the admin flag "Short payment over tolerance" with due, received and balance. Both are once per instalment and recorded total
+ * (`<id>:<seq>:<total>`), so a retry sends and raises nothing twice, and a top-up that is still short is a new shortfall with its own email and flag. The guard re-checks that the
+ * instalment's recorded total is still the one the email states (a further recording or a void before the send stops it). Answers how many emails were claimed. Never throws.
  */
-export async function requestBalanceMails(deps: FlowDeps, plan: PlanRow, task: { id: string; seq: number; dueMinor: number; eurMinor: number; currency: string | null }): Promise<number> {
+export async function shortPaymentNotices(deps: FlowDeps, plan: PlanRow, input: { seq: number; dueMinor: number; eurMinor: number; currency: string | null }): Promise<number> {
+  const id = plan.submission_id, event = `${id}:${input.seq}:${input.eurMinor}`;
+  // Issue #594 (spec 4.3): the amounts and the balance are what the family sent at the locked rate (`judgedOf`); `eurMinor` is the booked total that keys and guards the send. Nothing goes out
+  // (no flag, no email) when the booked total is no longer the one this task states (a stale task), or when the judged total is within the tolerance (a task an older release left open),
+  // so a family is never chased for money it owes no more.
+  let received: number;
   try {
-    const id = plan.submission_id, at = new Date((deps.now ?? Date.now)()).toISOString(), name = nameOf(plan), balance = task.dueMinor - task.eurMinor;
-    if (balance <= 0) return 0;
-    return await sendOnce(deps.database, { email: "28", event: task.id, targets: paymentTarget(plan), at,
-      guard: { sql: `${recordedSql(task.seq)} = ?`, binds: [id, task.eurMinor] },
-      deliver: target => sendLogged(deps, id, target.audience, smallBalanceMail({ to: target.to, playerName: name, payer: target.audience !== "player", due: euro(task.dueMinor), received: euro(task.eurMinor), balance: euro(balance),
-        reference: plan.reference, converted: !!task.currency && task.currency !== "EUR", later: task.seq >= 2, baseUrl: deps.baseUrl }), "small_balance") });
-  } catch { console.error(JSON.stringify({ event: "request_balance_mail_failed" })); return 0; }
+    const now = await judgedOf(deps.database, plan, input.seq);
+    if (now.recorded !== input.eurMinor || toleranceAccepts(now.judged, input.dueMinor, await readTolerance(deps.database))) return 0;
+    received = now.judged;
+  } catch { console.error(JSON.stringify({ event: "short_payment_judge_failed" })); return 0; }
+  const balance = input.dueMinor - received;
+  if (balance <= 0) return 0;
+  try {
+    await raiseAdminFlag(deps, { kind: "short_payment_over_tolerance", accountId: plan.player_account_id, submissionId: id, onceKey: `short_payment:${event}`,
+      details: { due_minor: input.dueMinor, received_minor: received, balance_minor: balance } });
+  } catch { console.error(JSON.stringify({ event: "short_payment_flag_failed" })); }
+  try {
+    const at = new Date((deps.now ?? Date.now)()).toISOString(), name = nameOf(plan);
+    return await sendOnce(deps.database, { email: "28", event, at, targets: recipients([{ audience: "player", to: plan.player_email }, { audience: "payer", to: plan.payer_email }]),
+      guard: { sql: `${recordedSql(input.seq)} = ?`, binds: [id, input.eurMinor] },
+      deliver: target => sendLogged(deps, id, target.audience, smallBalanceMail({ to: target.to, playerName: name, payer: target.audience !== "player", due: euro(input.dueMinor), received: euro(received), balance: euro(balance),
+        reference: plan.reference, converted: !!input.currency && input.currency !== "EUR", later: input.seq >= 2, baseUrl: deps.baseUrl }), "small_balance") });
+  } catch { console.error(JSON.stringify({ event: "short_payment_mail_failed" })); return 0; }
 }

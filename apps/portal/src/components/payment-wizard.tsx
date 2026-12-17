@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ActionStack, Alert, BackHeader, BankAccountTabs, Button, ChoiceGroup, DatePicker, Divider, FileViewerModal, FormField, Icon, formatIsoDate, PriceWithSaving, PrimaryAction, PropertyList, PropertyRow, UploadDropzone } from "@fxp/design-system";
 import type { BankAccountBlock } from "@fxp/design-system";
+import { PAYMENT_METHOD_LINE } from "@/lib/payment-plan";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
 import { CurrencyChoice, SENT_TICK_MISSING, SentTick, sendProof } from "./payment-forms";
 import { DUE_HELP, PLAYER_PAYMENT_TARGET as target } from "@/lib/payment-target";
@@ -57,7 +58,12 @@ export type PaymentWizardProps = {
  * (`active`), so after "Pay in another currency" the new currency's block shows; without it the tabs kept the offer currency from mount and hid the only block.
  */
 export function PayBankDetails({ account, reference, split }: { account?: BankAccountBlock; reference: string; split: boolean }) {
-  return <BankAccountTabs accounts={account ? [account] : []} active={account?.currency} reference={reference} referenceHelp={split ? "Use it on both transfers." : "Use it on your transfer."} card />;
+  return (
+    <>
+      <p className="muted">{PAYMENT_METHOD_LINE}</p>
+      <BankAccountTabs accounts={account ? [account] : []} active={account?.currency} reference={reference} referenceHelp={split ? "Use it on both transfers." : "Use it on your transfer."} card />
+    </>
+  );
 }
 
 /**

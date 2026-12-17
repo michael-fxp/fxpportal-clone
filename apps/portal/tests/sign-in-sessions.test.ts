@@ -76,7 +76,7 @@ test("login history records outcomes and rate limits; API isolates accounts and 
 
     for (const [range, total] of [["24h", 27], ["7d", 28], ["30d", 29]] as const) assert.equal((await (await history(`?range=${range}`)).json() as typeof first).total, total);
     await database.prepare("UPDATE account SET must_change_password=1 WHERE id='viewer'").run();
-    assert.equal((await history()).status, 403);
+    assert.equal((await history()).status, 401, "no session while the password must change");
     await database.prepare("UPDATE account SET must_change_password=0,status='disabled' WHERE id='viewer'").run();
     assert.equal((await history()).status, 401);
   } finally { await proxy.dispose(); }

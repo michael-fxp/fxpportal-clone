@@ -6,9 +6,10 @@ import { setOfferExpiry } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { getOrMintInvitation, sendLoginLink } from "../src/server/login-link";
 import { createAccountAuth } from "../src/server/account-auth";
-import { extendInvitations, inviteLanding, inviteLifetimeMs } from "../src/server/invite-landing";
+import { extendInvitations, inviteLanding } from "../src/server/invite-landing";
+import { DEFAULT_BUSINESS_ZONE, heldEndMs } from "../src/lib/link-expiry";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
-import { SET_PASSWORD_EXPIRY_NOTE, NEW_FLOW_INVITE_DAYS, playerInviteMail } from "../src/lib/player-invite-mail";
+import { setPasswordLinkLine, playerInviteMail } from "../src/lib/player-invite-mail";
 import { inviteGreeting } from "../src/lib/invite-greeting";
 import { ThemeProvider } from "@fxp/design-system";
 import { AUTH_TAGLINE, PortalAuthLayout } from "../src/components/portal-auth-layout";
@@ -16,20 +17,22 @@ import { ResetPasswordForm } from "../src/components/reset-password-form";
 import { TEST_SECRET, openPortalDb } from "./portal-db";
 
 Object.assign(globalThis, { React }); // the design system uses the classic JSX runtime under tsx
-/* Issue #172: the welcoming set-password screen and the 30-day player link. */
+/* Issue #172: the welcoming set-password screen. Issue #595 (R3 4.4): a link works to the place held date at 23:59 (never under 72 hours), or 30 days with no held date. */
 const ORIGIN = "https://portal.test", DAY = 86_400_000, NOW = Math.floor(Date.now() / 3_600_000) * 3_600_000;
 const ID = seedSubmissionId("awaiting_payment"), PLAYER = "seed-pay-awaiting_payment";
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error; console.log = console.error = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; } };
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-async function setup(offerExpiresOn = day(NOW + 7 * DAY)) {
+/** `noHeldDate`: a registration with no new-flow plan, so the account has no place held date. */
+async function setup(offerExpiresOn = day(NOW + 7 * DAY), noHeldDate = false) {
   const opened = await openPortalDb(), { database } = opened;
   await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
   await run(database, seedPlayerSql("awaiting_payment", { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn }));
   await database.batch([
     database.prepare("UPDATE payment_plans SET offer_deadline_at = NULL, offer_expires_time = NULL, offer_zone = NULL WHERE submission_id = ?").bind(ID),
     database.prepare("UPDATE account SET status = 'invited', name = 'Jamie Player' WHERE id = ?").bind(PLAYER),
+    ...(noHeldDate ? [database.prepare("UPDATE onboarding_submissions SET flow_version = 1 WHERE id = ?").bind(ID)] : []),
   ]);
   const deps = { database, mailer: async () => undefined, environment: "production" as const, testRecipients: [], baseUrl: ORIGIN, now: () => NOW };
   const tokenExpiry = async () => (await database.prepare("SELECT expires_at FROM auth_tokens WHERE account_id = ? AND kind = 'invite'").bind(PLAYER).first<{ expires_at: number }>())!.expires_at * 1000;
@@ -37,25 +40,44 @@ async function setup(offerExpiresOn = day(NOW + 7 * DAY)) {
   return { ...opened, deps, tokenExpiry, mint };
 }
 
-test("a player link lasts 30 days when the offer ends sooner", async () => {
+test("a link works until the held date at 23:59 in the player's zone", async () => {
   const { proxy, tokenExpiry, mint } = await setup();
   try {
     await mint();
-    assert.equal(NEW_FLOW_INVITE_DAYS, 30);
-    assert.equal(await tokenExpiry(), Math.floor((NOW + 30 * DAY) / 1000) * 1000);
-    assert.equal(inviteLifetimeMs(NOW, NOW + DAY), NOW + 30 * DAY);
+    assert.equal(await tokenExpiry(), heldEndMs({ date: day(NOW + 7 * DAY), zone: DEFAULT_BUSINESS_ZONE }));
   } finally { await proxy.dispose(); }
 });
 
-test("a custom offer deadline past 30 days keeps the link open until that deadline (also on a resend)", async () => {
+test("a link sent with the held date only a day away still works for 72 hours, and not after", async () => {
+  const { proxy, database, tokenExpiry, mint } = await setup(day(NOW + DAY));
+  try {
+    const token = await mint();
+    assert.equal(await tokenExpiry(), NOW + 72 * 3_600_000);
+    assert.equal((await inviteLanding(database, token, NOW + 72 * 3_600_000 - 1000)).state, "open", "still valid just before 72 hours");
+    assert.equal((await inviteLanding(database, token, NOW + 72 * 3_600_000 + 1000)).state, "none", "invalid after 72 hours");
+  } finally { await proxy.dispose(); }
+});
+
+test("a link with no held date works for 30 days", async () => {
+  const { proxy, database, tokenExpiry, mint } = await setup(day(NOW + 7 * DAY), true);
+  try {
+    const token = await mint();
+    assert.equal(await tokenExpiry(), Math.floor((NOW + 30 * DAY) / 1000) * 1000);
+    assert.equal((await inviteLanding(database, token, NOW + 29 * DAY)).state, "open");
+    assert.equal((await inviteLanding(database, token, NOW + 31 * DAY)).state, "none");
+  } finally { await proxy.dispose(); }
+});
+
+test("a held date past 30 days keeps the link open until that date (also on a resend)", async () => {
   const { proxy, database, deps, tokenExpiry, mint } = await setup();
   try {
     const deadline = NOW + 45 * DAY;
-    await database.prepare("UPDATE payment_plans SET offer_expires_on = ?, offer_deadline_at = ? WHERE submission_id = ?").bind(day(deadline), new Date(deadline).toISOString(), ID).run();
+    await database.prepare("UPDATE payment_plans SET offer_expires_on = ?, offer_deadline_at = ?, offer_zone = 'UTC' WHERE submission_id = ?").bind(day(deadline), new Date(deadline).toISOString(), ID).run();
+    const expected = heldEndMs({ date: day(deadline - 60_000), zone: "UTC" });
     await mint();
-    assert.equal(await tokenExpiry(), deadline);
+    assert.equal(await tokenExpiry(), expected);
     assert.equal(await quietly(() => sendLoginLink(deps, PLAYER, "users_resend", { skipCooldown: true })), "sent");
-    assert.equal(await tokenExpiry(), deadline, "a resent link keeps the deadline");
+    assert.equal(await tokenExpiry(), expected, "a resent link keeps the held date");
   } finally { await proxy.dispose(); }
 });
 
@@ -67,15 +89,15 @@ test("a reopen (new offer deadline) extends the link to the new deadline when it
     const response = await quietly(() => setOfferExpiry(new Request(`${ORIGIN}/api/approvals/${ID}/expiry`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: reopen }) }),
       { ...deps, zone: "UTC", flowEnabled: async () => true } as FlowDeps, { id: "admin-1", role: "admin", status: "active" }, ID));
     assert.equal(response.status, 200, await response.clone().text());
-    assert.equal(await tokenExpiry(), Date.parse(`${reopen}T23:59:59Z`));
+    assert.equal(await tokenExpiry(), Date.parse(`${reopen}T23:59:00Z`));
     assert.equal((await inviteLanding(database, token, NOW + 35 * DAY)).state, "open", "the invitation moved too");
     await extendInvitations(database, PLAYER, NOW + 2 * DAY);
-    assert.equal(await tokenExpiry(), Date.parse(`${reopen}T23:59:59Z`), "an earlier deadline changes nothing");
+    assert.equal(await tokenExpiry(), Date.parse(`${reopen}T23:59:00Z`), "an earlier deadline changes nothing");
   } finally { await proxy.dispose(); }
 });
 
 test("the invite greets the first name; after the password is set a second click opens sign-in for the whole 30 days", async () => {
-  const { proxy, database, mint } = await setup();
+  const { proxy, database, mint } = await setup(day(NOW + 7 * DAY), true);
   try {
     const token = await mint();
     assert.deepEqual(await inviteLanding(database, token, NOW), { state: "open", firstName: "Jamie" });
@@ -92,7 +114,7 @@ test("the invite greets the first name; after the password is set a second click
   } finally { await proxy.dispose(); }
 });
 
-test("the signed-out screen: player tagline, no staff chips, the greeting replaces Welcome back; the email says 30 days", () => {
+test("the signed-out screen: player tagline, no staff chips, the greeting replaces Welcome back; the email says how long the link works", () => {
   const render = (props: Parameters<typeof PortalAuthLayout>[0]) => renderToStaticMarkup(React.createElement(ThemeProvider, null, PortalAuthLayout(props)));
   const html = render({ page: "Set your password", title: inviteGreeting("Jamie"), children: null });
   assert.ok(html.includes(AUTH_TAGLINE) && AUTH_TAGLINE === "Your pathway starts here.");
@@ -106,7 +128,8 @@ test("the signed-out screen: player tagline, no staff chips, the greeting replac
     assert.ok(screen.includes('<figure class="auth-showcase"><img src="/login-player.webp" alt=""/></figure>'), "the photo panel stays");
   }
   const mail = playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true });
-  assert.ok(mail.text.includes(SET_PASSWORD_EXPIRY_NOTE) && /30 days/.test(SET_PASSWORD_EXPIRY_NOTE));
+  assert.ok(mail.text.includes(setPasswordLinkLine({ days: 30 })) && /works for 30 days/.test(mail.text));
+  assert.ok(playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true, life: { heldUntil: "30/11/2026", city: "Lisbon" } }).text.includes("This link works until 30/11/2026, 23:59 your time."));
 });
 
 /* QA on PR #193: the token is checked (read-only) before the form renders; a dead link shows "Invalid or expired link" and "Send me a new link", no password form. */

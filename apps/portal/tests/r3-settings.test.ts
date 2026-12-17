@@ -76,6 +76,7 @@ test("a stored value is parsed at the boundary: good values are used, a missing 
     { key: "not_a_setting", value: "1" },
   ]);
   assert.deepEqual(bad, R3_DEFAULTS, "every bad value is its default; an unknown key is ignored");
+  for (const value of ["One line", "A\nB\nC", "A\n\nB", "A\n "]) assert.equal(r3SettingsFrom([{ key: "email_footer_legal_line", value }]).email_footer_legal_line, FOOTER_LEGAL_LINE_DEFAULT, `not two lines: ${JSON.stringify(value)}`);
   assert.equal(r3SettingsFrom([{ key: "email_footer_legal_line", value: "x".repeat(301) }]).email_footer_legal_line, FOOTER_LEGAL_LINE_DEFAULT, "a text over 300 characters is the default");
 });
 
@@ -90,6 +91,11 @@ test("readR3Settings reads portal_settings: defaults on a fresh database, stored
     const reset = await readR3Settings(w.database);
     assert.equal(reset.opportunity_reply_hours, 48); assert.equal(reset.opportunity_reminder_hours, 42);
     await w.store("opportunity_reminder_hours", "20");
+    await w.store("checkin_interval_days", "3"); await w.store("checkin_missed_after_days", "3");
+    const checkins = await readR3Settings(w.database);
+    assert.equal(checkins.checkin_interval_days, 14); assert.equal(checkins.checkin_missed_after_days, 3, "an interval not longer than the missed-after days resets both");
+    await w.store("checkin_interval_days", "7"); await w.store("checkin_missed_after_days", "2");
+    assert.equal((await readR3Settings(w.database)).checkin_interval_days, 7);
     assert.equal((await readR3Settings(w.database)).opportunity_reminder_hours, 20);
   } finally { await w.proxy.dispose(); }
 });
@@ -112,7 +118,7 @@ test("the route: a funds reviewer reads and saves the rules; the tolerance is th
     assert.equal((await w.call("lore", "PUT", { short_payment_tolerance_cap_minor: 1000 })).status, 403);
     assert.equal(await w.stored("short_payment_tolerance_percent"), null);
 
-    for (const body of [{ nope: 1 }, { checkin_interval_days: 0 }, { checkin_interval_days: "x" }, { checkin_guarantee_line: "yes" }, { email_footer_legal_line: "" }, [], "x"]) {
+    for (const body of [{ nope: 1 }, { checkin_interval_days: 0 }, { checkin_interval_days: "x" }, { checkin_guarantee_line: "yes" }, { email_footer_legal_line: "" }, { email_footer_legal_line: "One line only" }, { email_footer_legal_line: "A\nB\nC" }, { email_footer_legal_line: "A\n\nB" }, [], "x"]) {
       assert.equal((await w.call("lore", "PUT", body)).status, 400, JSON.stringify(body));
     }
     const mixed = await w.call("lore", "PUT", { checkin_missed_after_days: 5, link_min_hours: -1 });
@@ -121,6 +127,14 @@ test("the route: a funds reviewer reads and saves the rules; the tolerance is th
     const reminder = await w.call("lore", "PUT", { opportunity_reminder_hours: 48 });
     assert.equal(reminder.status, 400, "the reminder must come before the reply window");
     assert.equal((await w.call("lore", "PUT", { opportunity_reply_hours: 24, opportunity_reminder_hours: 20 })).status, 200);
+    // The check-in interval must be longer than the days before a miss (the interval is 10 here).
+    for (const body of [{ checkin_missed_after_days: 10 }, { checkin_missed_after_days: 11 }, { checkin_interval_days: 3 }, { checkin_interval_days: 5, checkin_missed_after_days: 5 }]) {
+      const refused = await w.call("lore", "PUT", body);
+      assert.equal(refused.status, 400, JSON.stringify(body));
+      assert.ok((refused.body as { fields?: Record<string, string> }).fields?.checkin_interval_days, "names the interval field");
+    }
+    assert.equal(await w.stored("checkin_missed_after_days"), null, "a refused pair saves nothing");
+    assert.equal((await w.call("lore", "PUT", { checkin_interval_days: 7, checkin_missed_after_days: 6 })).status, 200);
   } finally { await w.proxy.dispose(); }
 });
 
@@ -131,7 +145,7 @@ test("the tolerance cap is the old flat tolerance: the funds approver saves perc
     assert.equal(saved.status, 200);
     assert.equal((saved.body.settings as R3Settings).short_payment_tolerance_percent, 2.5);
     assert.equal(await w.stored("fx_tolerance_minor"), "1000");
-    assert.equal(await readTolerance(w.database), 1000, "the code that still reads the flat tolerance sees the cap");
+    assert.equal((await readTolerance(w.database)).short_payment_tolerance_cap_minor, 1000, "the payment code reads the cap");
     assert.equal((await w.call("jaden", "PUT", { short_payment_tolerance_cap_minor: 10001 })).status, 400, "the cap is at most 100.00");
 
     const response = await quietly(() => paymentSettingsRoute(request("PUT", { tolerance: "12.00" }, "/api/settings/payment"), w.flow, STAFF.jaden));

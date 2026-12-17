@@ -5,12 +5,15 @@ import test from "node:test";
 import { createAccountAuth } from "../src/server/account-auth";
 import { createLibrary } from "../src/server/better-auth";
 import { clearPasswordStatements, setPassword } from "../src/server/credentials";
-import { DEFAULT_PASSWORD } from "../src/server/default-password";
+import { defaultPassword } from "../src/server/default-password";
 import { hashPassword, tokenHash, verifyPassword } from "../src/server/password";
 import { resetDefaultPassword } from "../src/server/reset-default-password";
 import { patchUser } from "../src/server/user-admin";
 import { POST as inviteUser } from "../src/app/api/users/route";
 import { applyMigrationFile, openPortalDb, carryOverPasswords } from "./portal-db";
+
+/** The made-up default invite password of the tests (tests/setup-env.ts). */
+const DEFAULT_PASSWORD = defaultPassword();
 
 /*
  * Plan 0081: Better Auth owns sign-in and sessions. These run the real library on a local D1 (workerd, through wrangler's simulator): the plan 0002 defects must not come back, and the
@@ -298,7 +301,8 @@ test("invited staff sign in with the default password and can only change it; th
   await database.prepare("INSERT INTO invitations(id,user_id,expires_at) VALUES ('inv',?,datetime('now','+7 days'))").bind(created.user.id).run();
   assert.equal(await count(database, "SELECT count(*) n FROM account WHERE id=? AND password_hash IS NULL", created.user.id), 1, "the frozen column stays empty for new accounts");
   const staff = cookieOf(await post(a, "sign-in/email", { email: "new.staff@example.test", password: DEFAULT_PASSWORD }));
-  assert.equal((await a.api.getSession({ headers: new Headers({ cookie: staff }) }))?.user.mustChangePassword, true);
+  assert.equal(await a.api.getSession({ headers: new Headers({ cookie: staff }) }), null, "no staff session until the password changes");
+  assert.equal((await a.api.getSession({ headers: new Headers({ cookie: staff }), allowPasswordChange: true }))?.user.mustChangePassword, true);
   assert.equal((await post(a, "settings/change-password", { newPassword: "a-new-password-22", confirmPassword: "a-new-password-22" }, staff)).status, 403);
   assert.equal((await post(a, "change-password", { newPassword: DEFAULT_PASSWORD }, staff)).status, 400);
   assert.equal((await post(a, "change-password", { newPassword: "a-new-password-22" }, staff)).status, 200);
@@ -310,7 +314,7 @@ test("invited staff sign in with the default password and can only change it; th
   assert.equal(await a.api.getSession({ headers: new Headers({ cookie: staff }) }), null, "signs them out");
   await database.prepare("DELETE FROM auth_rate_limits").run();
   const again = cookieOf(await post(a, "sign-in/email", { email: "new.staff@example.test", password: DEFAULT_PASSWORD }));
-  assert.equal((await a.api.getSession({ headers: new Headers({ cookie: again }) }))?.user.mustChangePassword, true);
+  assert.equal((await a.api.getSession({ headers: new Headers({ cookie: again }), allowPasswordChange: true }))?.user.mustChangePassword, true);
   await seed(database, "player-1", { role: "player" });
   assert.equal((await resetDefaultPassword(database, a, request, "player-1")).status, 409);
   await assert.rejects(a.api.createUser({ headers: new Headers({ cookie: admin }), body: { email: "x@example.test", name: "X", role: "superuser" } }), /Invalid role/);

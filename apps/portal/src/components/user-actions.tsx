@@ -51,7 +51,7 @@ export function EditUserForm({ user, onSaved, onCancel }: { user: UserRow; onSav
 /** What each row action asks and calls. Invited accounts revoke the invitation; others revoke sessions. */
 export function actionCopy(user: UserRow, action: UserAction) {
   if (action === "reset-password") return { title: "Reset to default password", body: `Reset the password for ${user.name} (${user.email})? They will be signed out everywhere and must choose a new password at next sign-in. Account status and access stay unchanged; disabled accounts and expired invitations remain blocked.`, confirm: "Reset password" };
-  if (action === "resend-invite") return { title: "Resend invite", body: `Send ${user.name} a new activation link? Any earlier link stops working and the new one is valid for 24 hours.`, confirm: "Resend invite" };
+  if (action === "resend-invite") return { title: "Resend invite", body: `Send ${user.name} a new activation link? Any earlier link stops working. The new one works until the place held date, or 30 days when no date is held.`, confirm: "Resend invite" };
   if (action === "disable") return { title: "Disable account", body: `${user.name} will be signed out and unable to sign in until the account is re-enabled.`, confirm: "Disable account" };
   if (user.status === "invited") return { title: "Revoke invitation", body: `The pending invitation for ${user.name} will be cancelled and the account disabled.`, confirm: "Revoke invitation" };
   return { title: "Revoke sessions", body: `${user.name} will be signed out everywhere and must sign in again.`, confirm: "Revoke sessions" };

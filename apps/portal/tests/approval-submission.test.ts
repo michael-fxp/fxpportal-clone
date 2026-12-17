@@ -239,7 +239,7 @@ test("the approvers' email (issue #337, design 31 and 32): the design wording in
     "Review registration: https://portal.example/approvals/s-1",
     "Player: Ana Player\nProgram: VSL\nList price: $1,200.00\nAmount entered: $600.50\nSubmitted by: Ann Closer",
     "The amount entered is what the closer typed. Check it before you approve.",
-    "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
+    "FUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U\n20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus · Privacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
   for (const text of ["Ann Closer submitted a registration for Ana Player. It is waiting for your decision in Approvals.", "Amount entered", "$600.50", "Submitted by", "Ann Closer", "The amount entered is what the closer typed. Check it before you approve.", ">Approval needed</div>"]) assert.ok(message.html.includes(text), text);
   assert.ok(message.html.includes('content="dark"') && !message.html.includes("The FUTXPERFORM Team") && !message.html.includes("onboarding@futxperform.com"), "the staff card: no sign-off, no support line");

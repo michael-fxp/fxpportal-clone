@@ -45,11 +45,19 @@ export const CHECKS = [
   { id: "deployed-604", issue: "604", ac: "-", phase: "read", rule: "#604 is on staging: migration 0121 (messages.sender_role, guardian_reads) is applied" },
   { id: "deployed-438", issue: "438", ac: "-", phase: "read", rule: "#438 is on staging: migration 0122 (messages.context) is applied" },
   { id: "604-ac5", issue: "604", ac: "AC5", needs: ["604"], phase: "staff-read", rule: "Messages from before #604 (no sender_role) read as Player for staff" },
-  { id: "fixtures", issue: "harness", ac: "-", needs: [], phase: "scenario", rule: "Test players e606verify-alex, -blair (funds received) and -casey (payment gate) exist with a fresh password" },
+  { id: "fixtures", issue: "harness", ac: "-", needs: [], phase: "scenario", rule: "Test players e606verify-alex, -blair (funds received), -casey (payment gate) and -dana (Terms and payment open, made again each run) exist with a fresh password" },
   { id: "guardian", issue: "harness", ac: "-", needs: ["605"], phase: "scenario", rule: "Staff Invite parent links the e606verify guardian to Alex; a new guardian sets a password from its link" },
   { id: "605-ac1", issue: "605", ac: "AC1", needs: ["605"], phase: "scenario", rule: "One child: /parent opens /player/home with \"Acting as Guardian for E606 Verify Alex\"" },
   { id: "605-ac2", issue: "605", ac: "AC2", needs: ["605"], phase: "scenario", rule: "Two children: /parent shows the picker; the choice sets an HttpOnly cookie; the switcher changes child across pages" },
-  { id: "605-ac4", issue: "605", ac: "AC4", needs: ["605"], phase: "scenario", rule: "Guardian actions succeed for the child: 1:1 team message (seen by the player), check-in" },
+  // #605 AC4 (each action succeeds for the child) with AC5 (the stored actor is the guardian, the target is the child): one row per action.
+  { id: "605-ac4-message", issue: "605", ac: "AC4, AC5", needs: ["605"], phase: "scenario", rule: "Guardian sends a 1:1 team message for Alex: stored in Alex's thread, sender the guardian, seen by Alex" },
+  { id: "605-ac4-checkin", issue: "605", ac: "AC4, AC5", needs: ["605"], phase: "scenario", rule: "Guardian answers Alex's check-in: Alex's check-in answered, event actor the guardian" },
+  { id: "605-ac4-cv", issue: "605", ac: "AC4, AC5", needs: ["605"], phase: "scenario", rule: "Guardian uploads and edits Alex's CV: Create CV, PDF upload, photo, answers, Send to team; CV events by the guardian on Alex's CV" },
+  { id: "605-ac4-cv-approve", issue: "605", ac: "AC4, AC5", needs: ["605"], phase: "scenario", rule: "Guardian approves the CV PDF staff sent to Alex: Alex's CV approved, event actor the guardian" },
+  { id: "605-ac4-footage", issue: "605", ac: "AC4, AC5", needs: ["605"], phase: "scenario", rule: "Guardian uploads highlight footage for Alex (2 photos, 1 clip) and sends it: Alex's video, events by the guardian" },
+  { id: "605-ac4-video-approve", issue: "605", ac: "AC4, AC5", needs: ["605"], phase: "scenario", rule: "Guardian approves Alex's edited video: Alex's video done, event actor the guardian" },
+  { id: "605-ac4-opportunity", issue: "605", ac: "AC4, AC5", needs: ["605"], phase: "scenario", rule: "Guardian requests a live staging opportunity for Alex, then declines the club's response: Alex's request, requested and answered by the guardian" },
+  { id: "605-ac4-payment", issue: "605", ac: "AC4, AC5", needs: ["605"], phase: "scenario", rule: "Guardian sends Dana's proof of payment with the Terms tick: Dana's plan in Proof uploaded, proof and Terms by the guardian" },
   { id: "604-ac2", issue: "604", ac: "AC2", needs: ["605", "604"], phase: "scenario", rule: "Guardian message: staff thread shows the guardian name with the Guardian badge, and staff get a bell notice" },
   { id: "604-ac3", issue: "604", ac: "AC3", needs: ["605", "604"], phase: "scenario", rule: "Player message shows the Player badge; staff message shows no badge" },
   { id: "604-ac4", issue: "604", ac: "AC4", needs: ["605", "604"], phase: "scenario", rule: "Inbox row badge follows the newest message: Guardian, Player, none for staff" },
@@ -107,24 +115,96 @@ export function combine(parts) {
   return { result: failed.length ? "FAIL" : unknown.length ? "SKIP" : "PASS", detail };
 }
 
-/** The account ids, submission ids and contact ids of the test data, for cleanup. The guardian's id is random (made by Invite parent), so the caller passes it. */
-export function cleanupTargets(guardianIds) {
-  const slots = ["alex", "blair", "casey"];
+export const SLOT_NAMES = ["alex", "blair", "casey", "dana"];
+
+/** The account ids, submission ids and contact ids of the test data, for cleanup. The guardian's id is random (made by Invite parent), so the caller passes it. `slots` narrows it (dana's reset). */
+export function cleanupTargets(guardianIds, slots = SLOT_NAMES) {
+  const ids = guardianIds.filter(id => /^[A-Za-z0-9-]{1,64}$/.test(id));
   return {
-    accounts: [...slots.map(slot => `${PREFIX}-${slot}`), ...guardianIds.filter(id => /^[A-Za-z0-9-]{1,64}$/.test(id))],
+    accounts: [...slots.map(slot => `${PREFIX}-${slot}`), ...ids],
+    /** The names in notice titles ("New message from E606 Verify Guardian, guardian of E606 Verify Alex"). */
+    names: [...slots.map(slot => `E606 Verify ${slot[0].toUpperCase()}${slot.slice(1)}`), ...(ids.length ? [GUARDIAN.name] : [])],
     submissions: slots.map(slot => `${PREFIX}-sub-${slot}`),
     contacts: slots.map(slot => `skipped-${PREFIX}-${slot}`),
   };
 }
 
-/** Cleanup SQL: deletes every row whose id-like column holds a test id, then the notices that point at the test threads, then the accounts. `columns` is [{ t, c }]. */
-export function cleanupSql(columns, targets) {
-  const ids = [...targets.accounts, ...targets.submissions, ...targets.contacts];
-  const list = ids.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
-  const skip = new Set(["account", "d1_migrations"]);
-  const statements = ["PRAGMA defer_foreign_keys = ON"];
-  for (const { t, c } of columns) if (!skip.has(t) && /^[A-Za-z0-9_]+$/.test(t) && /^[A-Za-z0-9_]+$/.test(c)) statements.push(`DELETE FROM "${t}" WHERE "${c}" IN (${list})`);
-  statements.push(`DELETE FROM notifications WHERE href LIKE '%${PREFIX}%' OR title LIKE '%E606 Verify%'`);
-  statements.push(`DELETE FROM account WHERE id IN (${targets.accounts.map(id => `'${id}'`).join(",")})`);
-  return `${statements.join(";\n")};\n`;
+const ID_COLUMN = /(id|_by)$/i, KEY_COLUMN = /key$/i; // case-blind, as the LIKE that picked them (`credential.userId`)
+const list = ids => ids.map(id => `'${id.replace(/'/g, "''")}'`).join(",");
+const safe = name => /^[A-Za-z0-9_]+$/.test(name);
+
+/**
+ * DELETE statements for the rows `own` names (table -> SQL conditions) and for every row that points at one of them by a foreign key, children first.
+ * D1 runs a remote `--file` without deferred foreign keys, so a parent deleted before its children fails the whole file: the order is the check.
+ * A child's condition takes its parent's (`col IN (SELECT key FROM parent WHERE ...)`), so a row that points at test data only through another row (a video's events, a request's club
+ * response, a guardian's read mark on a test notice) goes too. `fks` is [{ t, c, r, rc }] (child table and column, parent table and column).
+ */
+function orderedDeletes(fks, own, keep = new Set(["d1_migrations"])) {
+  const edges = fks.filter(fk => fk.t !== fk.r && [fk.t, fk.c, fk.r, fk.rc].every(safe));
+  const conditions = new Map();
+  const condition = (table, path = []) => {
+    if (conditions.has(table)) return conditions.get(table);
+    if (path.includes(table)) return null;
+    const parts = [...(own.get(table) ?? [])];
+    for (const fk of edges.filter(edge => edge.t === table)) {
+      const parent = condition(fk.r, [...path, table]);
+      if (parent) parts.push(`"${fk.c}" IN (SELECT "${fk.rc}" FROM "${fk.r}" WHERE ${parent})`);
+    }
+    const result = parts.length ? parts.join(" OR ") : null;
+    conditions.set(table, result);
+    return result;
+  };
+  const depth = (table, path = []) => path.includes(table) ? 0 : Math.max(0, ...edges.filter(edge => edge.t === table).map(edge => 1 + depth(edge.r, [...path, table])));
+  const tables = [...new Set([...own.keys(), ...edges.map(edge => edge.t), ...edges.map(edge => edge.r)])].filter(table => safe(table) && !keep.has(table) && condition(table));
+  // Deepest first; the account rows last of all, since everything else may point at them.
+  tables.sort((a, b) => (a === "account") - (b === "account") || depth(b) - depth(a) || a.localeCompare(b));
+  return tables.map(table => `DELETE FROM "${table}" WHERE ${condition(table)}`);
+}
+const addOwn = (own, table, condition) => own.set(table, [...(own.get(table) ?? []), condition]);
+
+/**
+ * Cleanup SQL: every row whose id-like column holds a test id or whose key column names one (an R2 key `videos/skipped-e606verify-alex/...`, a send key), the notices that name the
+ * targets, the rows that point at any of them, and the accounts last. `columns` is [{ t, c }] (CLEANUP_COLUMNS_SQL), `fks` is FOREIGN_KEYS_SQL's rows. The R2 files are verify.mjs's (`r2Prefixes`).
+ */
+export function cleanupSql(columns, targets, fks = []) {
+  const ids = [...targets.accounts, ...targets.submissions, ...targets.contacts], own = new Map();
+  for (const { t, c } of columns) {
+    if (!safe(t) || !safe(c) || t === "account") continue;
+    if (ID_COLUMN.test(c)) addOwn(own, t, `"${c}" IN (${list(ids)})`);
+    else if (KEY_COLUMN.test(c)) for (const id of ids) addOwn(own, t, `"${c}" LIKE '%${id}%'`);
+  }
+  // Notices that name the targets only (a staff bell notice links /messages/<test id> or names the player): a narrower reset (dana) keeps the other test players' notices.
+  for (const id of ids) addOwn(own, "notifications", `href LIKE '%${id}%'`);
+  for (const name of targets.names ?? []) addOwn(own, "notifications", `title LIKE '%${name.replace(/'/g, "''")}%'`);
+  own.set("account", [`id IN (${list(targets.accounts)})`]);
+  return `${orderedDeletes(fks, own).join(";\n")};\n`;
+}
+
+/** The columns cleanup reads: id-like (`...id`, `..._by`) and key columns of every table. */
+export const CLEANUP_COLUMNS_SQL = "SELECT m.name t, p.name c FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%' AND (p.name LIKE '%id' OR p.name LIKE '%_by' OR p.name LIKE '%key')";
+/** Every foreign key: child table and column, parent table and column. */
+export const FOREIGN_KEYS_SQL = "SELECT m.name t, f.\"from\" c, f.\"table\" r, f.\"to\" rc FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%'";
+
+/**
+ * Before #605 AC4 runs again for Alex: the CV, the video and the opportunity requests a run made, so each action starts from the state it needs (no CV, no video, no request).
+ * Only Alex's own rows (by contact or account) and the rows that point at them.
+ */
+export function actionResetSql(columns, fks = [], slot = "alex") {
+  const contact = `skipped-${PREFIX}-${slot}`, account = `${PREFIX}-${slot}`, own = new Map(), has = table => columns.some(column => column.t === table);
+  for (const table of ["player_cv_events", "player_cv_answers", "player_cv_versions", "player_cv_imports", "player_cv_update_requests", "cv_partner_copies", "cv_partner_rejected_copies", "cv_generator_tokens", "player_cvs"].filter(has)) own.set(table, [`contact_id = '${contact}'`]);
+  if (has("player_videos")) own.set("player_videos", [`ghl_contact_id = '${contact}'`]);
+  for (const table of ["opportunity_requests", "opportunity_request_pauses", "player_filming_guide"].filter(has)) own.set(table, [`account_id = '${account}'`]);
+  if (has("deleted_file_keys")) own.set("deleted_file_keys", [`file_key LIKE '%${contact}%'`]);
+  // Only the children of these tables follow; a parent (the account, the contact) never does.
+  const reach = new Set(own.keys());
+  for (let grew = true; grew;) { grew = false; for (const fk of fks) if (reach.has(fk.r) && !reach.has(fk.t)) { reach.add(fk.t); grew = true; } }
+  return `${orderedDeletes(fks.filter(fk => reach.has(fk.t) && reach.has(fk.r)), own).join(";\n")};\n`;
+}
+
+/** The R2 folders of the test data in the staging bucket (as `personalPrefixes` in src/server/privacy.ts, plus the proofs under `plans/`). Every key under them holds a test id. */
+export function r2Prefixes(targets) {
+  return [
+    ...targets.contacts.flatMap(id => [`cv/${id}/`, `cv-upload/${id}/`, `cv-redacted/${id}/`, `cvs/${id}/`, `videos/${id}/`]),
+    ...targets.submissions.flatMap(id => [`submissions/${id}/`, `letters/${id}/`, `plans/${id}/`, `invoices/${id}/`]),
+  ];
 }

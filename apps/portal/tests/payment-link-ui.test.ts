@@ -8,7 +8,7 @@ import { PayForm } from "../src/components/pay-form";
 import { PayView } from "../src/components/pay-view";
 import { PaymentLinkButton } from "../src/components/payment-link-button";
 import { ReceiptSlip } from "@fxp/design-system";
-import { PAYMENT_LINK_HOURS, PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT, canManagePaymentLink, payProfile, payReceipt, canSendPaymentLink, linkBalanceMinor, paymentLinkBlock, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
+import { PAYMENT_LINK_INVALID, PAYMENT_LINK_SUBJECT, canManagePaymentLink, payProfile, payReceipt, canSendPaymentLink, linkBalanceMinor, paymentLinkBlock, paymentLinkMail, paymentLinkState, paymentLinkUsable, validatePaymentUrl } from "../src/lib/payment-link";
 import type { PaymentLinkRow } from "../src/lib/payment-link";
 import { PAYMENT_LINK_STATE_LABEL } from "../src/lib/payment-link";
 
@@ -83,7 +83,7 @@ test("plan 0095: a link can be sent while something is left to pay, in every sta
   assert.equal(linkBalanceMinor({ priceMinor: 0, unreportedMinor: 0 }), null, "no ledger price");
 });
 
-test("a link's state: used, then revoked, then expired, then how it was sent; 24 hours", () => {
+test("a link's state: used, then revoked, then expired, then how it was sent", () => {
   const now = Date.parse("2026-10-29T12:00:00.000Z");
   const row: PaymentLinkRow = { sent_at: "2026-10-29T10:00:00.000Z", send_error: null, used_at: null, revoked_at: null, expires_at: "2026-10-30T10:00:00.000Z" };
   assert.equal(paymentLinkState(row, now), "sent");
@@ -94,17 +94,16 @@ test("a link's state: used, then revoked, then expired, then how it was sent; 24
   assert.equal(paymentLinkState(row, Date.parse(row.expires_at)), "expired", "expired the moment it reaches expires_at");
   assert.deepEqual(Object.keys(PAYMENT_LINK_STATE_LABEL).sort(), ["expired", "revoked", "send_failed", "sent", "unsent", "used"]);
   assert.deepEqual([paymentLinkUsable(row, now), paymentLinkUsable({ ...row, sent_at: null }, now), paymentLinkUsable({ ...row, revoked_at: "y" }, now), paymentLinkUsable({ ...row, used_at: "y" }, now), paymentLinkUsable(row, now + 24 * 3_600_000)], [true, true, false, false, false]);
-  assert.equal(PAYMENT_LINK_HOURS, 24);
   assert.equal(PAYMENT_LINK_INVALID, "This link is no longer valid. Ask the Fut x Perform team for a new one.");
 });
 
-test("the email carries no name (issue #337, design 09), the link and the 24 hours, and never a password", () => {
+test("the email carries no name (issue #337, design 09), the link and how long it works, and never a password", () => {
   const mail = paymentLinkMail({ to: "a@example.test", firstName: "<b>Ana</b>\r\nBcc: x@y.test", link: "https://p.example/pay/abc" });
   assert.equal(mail.subject, PAYMENT_LINK_SUBJECT, "the name never reaches the subject");
   assert.equal(mail.to, "a@example.test", "nor the recipient header");
   assert.ok(!(mail.text + mail.html).includes("Ana") && !mail.html.includes("<b>"), "no name, nothing renders as markup");
   assert.ok(mail.text.includes("https://p.example/pay/abc") && mail.html.includes('href="https://p.example/pay/abc"'));
-  assert.match(mail.text, /24 hours/); assert.match(mail.text, /We never ask for passwords/);
+  assert.match(mail.text, /works for 30 days/); assert.doesNotMatch(mail.text, /24 hours/); assert.match(mail.text, /We never ask for passwords/);
   assert.doesNotMatch(mail.text + mail.html, /password\s*:|your password is|temporary/i);
   assert.doesNotMatch(mail.text + mail.html, /program|price|amount|USD|EUR/i, "no amount or program in the email");
   assert.ok(!("attachments" in mail));
@@ -116,15 +115,24 @@ test("the payment link email (issue #337, design 09): the design wording in the 
   assert.equal(mail.subject, "Your secure FUTXPERFORM payment page");
   assert.equal(mail.text, [
     "Your payment page is ready.",
-    "Check your details, make your payment and upload your receipt on your secure page.",
+    "Check the details, make the payment and upload the receipt on this secure page.",
     `Open your payment page: ${link}`,
-    "This link expires in 24 hours and stops working once your receipt is uploaded. If it has expired, email onboarding@futxperform.com. We never ask for passwords or card details by email.",
-    "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com", "FUTXPERFORM LTD, Limassol, Cyprus\nPrivacy Policy: https://futxperform.com/pages/privacy-policy",
+    "This link works for 30 days and stops working once the receipt is uploaded. If it has expired, email onboarding@futxperform.com for a new one. We never ask for passwords or card details by email.",
+    "The FUTXPERFORM Team", "Questions about the portal? onboarding@futxperform.com\nFUTXPERFORM LTD · Company No. HE 496549 · VAT CY60385486U\n20 Dimou Irodotou, Kato Platres, 4815 Limassol, Cyprus · Privacy Policy: https://futxperform.com/pages/privacy-policy",
   ].join("\n\n"));
   for (const sentence of mail.text.split("\n\n").slice(0, 4).filter(line => !line.includes(link))) assert.ok(mail.html.includes(sentence), sentence);
   assert.match(mail.html, /<a href="https:\/\/p\.example\/pay\/abc"[^>]*>Open your payment page<\/a>/);
   assert.ok(mail.html.includes('content="dark"') && mail.html.includes("https://p.example/email/futxperform-logo.png") && mail.html.includes(">Payment</div>"));
   assert.doesNotMatch(mail.html, /<script|<b>|<img(?![^>]*futxperform-logo\.png)/);
+});
+
+test("the payment link email (R3 5.3): the player, amount, reference and pay-before rows, and the link line with the held date and the player's city", () => {
+  const mail = paymentLinkMail({ to: "a@example.test", firstName: "Ana", link: "https://p.example/pay/abc", playerName: "Ana Silva", amount: "€2,500.00", reference: "FXP-TRGYT4", life: { heldUntil: "30/11/2026", city: "Lisbon" } });
+  assert.match(mail.text, /Check the details, make the payment and upload the receipt on this secure page\./);
+  assert.match(mail.text, /This link works until 30\/11\/2026, 23:59 Ana's time \(Lisbon\) and stops working once the receipt is uploaded\. If it has expired, email onboarding@futxperform\.com for a new one\. We never ask for passwords or card details by email\./);
+  for (const row of ["Player: Ana Silva", "Amount: €2,500.00", "Reference: FXP-TRGYT4", "Pay before: 30/11/2026"]) assert.ok(mail.text.includes(row), row);
+  assert.ok(!mail.text.includes("Europe/Lisbon"), "the city, never the zone name");
+  assert.doesNotMatch(mail.text, /24 hours/);
 });
 
 test("the pay page's receipt: the program lines and the money from the ledger, closing on the remaining balance, with figures marked; with no ledger price no total (plan 0079)", () => {

@@ -188,9 +188,9 @@ test("/activity access: admins only; signed out is 401, every other role 403; th
     assert.equal(ok.status, 200);
     assert.deepEqual(((await ok.json()) as { entries: { title: string }[] }).entries.map(entry => entry.title), ["CV moved to Approved", "CV uploaded"]);
     const layout = await readFile("src/app/(app)/activity/layout.tsx", "utf8");
-    assert.ok(layout.includes('if (!current || !can(current.user, "activity.view")) redirect("/forbidden");'));
+    assert.ok(layout.includes('await staffPage("activity.view");'));
     const page = await readFile("src/app/(app)/players/[id]/page.tsx", "utf8");
-    assert.ok(page.includes('if (!current || !can(current.user, "players.detail")) redirect("/forbidden");'), "the player page refuses closers (issue #274: players.detail is admins and Recruitment or Creatives staff)");
+    assert.ok(page.includes('await staffPage("players.detail");'), "the player page refuses closers (issue #274: players.detail is admins and Recruitment or Creatives staff)");
     assert.ok(page.includes('full = can(user, "players.list")') && page.includes("if (!full) return"), "the per-player log (PlayerDetail) renders for admins only: staff see just their cards");
   } finally { await proxy.dispose(); }
 });

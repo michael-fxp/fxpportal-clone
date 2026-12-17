@@ -51,7 +51,7 @@ export function paymentSavePayload(input: { flow: boolean; banks: Record<string,
 export function PaymentSettingsCard({ initial, approver = false, sectionValue, initialBank = "EUR" }: {
   initial: PaymentSettings; approver?: boolean; sectionValue?: string; initialBank?: BankKey;
 }) {
-  const [tolerance, setTolerance] = useState((initial.toleranceMinor / 100).toFixed(2)), [autoConvert, setAutoConvert] = useState(initial.autoConvert);
+  const [tolerance, setTolerance] = useState((initial.tolerance.short_payment_tolerance_cap_minor / 100).toFixed(2)), [autoConvert, setAutoConvert] = useState(initial.autoConvert);
   const [ruleMessage, setRuleMessage] = useState<{ tone: "info" | "error"; text: string } | null>(null);
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string } | null>(null), [busy, setBusy] = useState(false);
   const [activeBank, setActiveBank] = useState<BankKey>(initialBank);
@@ -60,7 +60,7 @@ export function PaymentSettingsCard({ initial, approver = false, sectionValue, i
     try {
       const response = await fetch("/api/settings/payment", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ tolerance: tolerance.trim(), autoConvert }) });
       const data = await response.json().catch(() => ({})) as { error?: string; settings?: PaymentSettings };
-      if (response.ok && data.settings) { setTolerance((data.settings.toleranceMinor / 100).toFixed(2)); setAutoConvert(data.settings.autoConvert); }
+      if (response.ok && data.settings) { setTolerance((data.settings.tolerance.short_payment_tolerance_cap_minor / 100).toFixed(2)); setAutoConvert(data.settings.autoConvert); }
       setRuleMessage(response.ok ? { tone: "info", text: "Tolerance and conversion saved." } : { tone: "error", text: data.error || "The settings could not be saved." });
     } catch { setRuleMessage({ tone: "error", text: "We could not reach the server. Try again." }); }
     finally { setBusy(false); }
@@ -152,7 +152,7 @@ export function PaymentSettingsCard({ initial, approver = false, sectionValue, i
           <h3 id="payment-rules-title">Tolerance and conversion</h3>
           <p className="muted">{approver ? "Only you, as the funds approver, can change these." : "Only the funds approver can change these."}</p>
         </div>
-        <FormField label="Tolerance" help="A payment this far over or under the amount due counts as paid in full, by hand or from Airwallex. The difference is logged as FX variance. Default €15.00.">
+        <FormField label="Tolerance cap" help="A payment short by up to the tolerance percent of the amount due, and by no more than this cap, counts as paid in full, by hand or from Airwallex. The shortfall is written off on the payment. Default €15.00.">
           <MoneyInput name="tolerance" currency="EUR" value={tolerance} min={0} max={100} disabled={!approver || busy} onChange={setTolerance} />
         </FormField>
         <div className="settings-inline-row">

@@ -82,8 +82,9 @@ test("setup saves the letter fields, the UTC deadline with its zone and the chos
     assert.equal(w.sent[1].attachments![0].content, w.sent[0].attachments![0].content, "the copy carries the stored letter");
     assert.equal(w.rendered[0].headlineName, "Daniel"); assert.equal(w.rendered[0].pay?.bank.bankName, "Example Bank"); assert.equal(w.rendered[0].caseStudy?.sameRoute, true);
     assert.equal(Buffer.from(w.sent[0].attachments![0].content, "base64").toString().startsWith("%PDF-1.7 worker"), true);
-    // Issue #177: the email summary shows the deadline as a date only (DD/MM/YYYY); the exact time and zone stay in the attached letter.
-    assert.match(w.sent[1].text, /Place held until: 30\/11\/2026/); assert.doesNotMatch(w.sent[0].text, /23:59/);
+    // Issue #177: the email summary shows the deadline as a date only (DD/MM/YYYY); the exact time and zone stay in the attached letter. Issue #595 (R3 5.1): the link line says "until 30/11/2026, 23:59 your time".
+    assert.match(w.sent[1].text, /Place held until: 30\/11\/2026/); assert.doesNotMatch(w.sent[0].text, /Place held until: .*23:59/);
+    assert.match(w.sent[0].text, /This link works until 30\/11\/2026, 23:59 your time\./);
     const stored = await w.database.prepare("SELECT letter_issued_on, letter_snapshot_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ letter_issued_on: string; letter_snapshot_json: string }>();
     assert.equal(stored?.letter_issued_on, "2026-11-18");
     assert.equal((JSON.parse(stored!.letter_snapshot_json) as LetterSnapshot).deadlineAt, "2026-11-30T23:59:00.000Z");

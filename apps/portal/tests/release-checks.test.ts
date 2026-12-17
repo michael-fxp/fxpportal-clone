@@ -381,12 +381,18 @@ test("preflight on the committed env files prints key names and set or missing, 
 });
 
 test("preflight exits 1 on a missing key, a missing resource, a Worker without its key or no active admin, lists a first deploy, and is 0 when all is there", async () => {
-  const files: Record<string, string> = { "portal:staging": "DOTENV_PUBLIC_KEY_STAGING=02\nA=encrypted:x\nFX_FAKE_RATES=encrypted:z", "portal:production": "DOTENV_PUBLIC_KEY_PRODUCTION=03\nA=encrypted:x" };
+  const files: Record<string, string> = { "portal:staging": "DOTENV_PUBLIC_KEY_STAGING=02\nA=encrypted:x\nDEFAULT_INVITE_PASSWORD=encrypted:d\nFX_FAKE_RATES=encrypted:z", "portal:production": "DOTENV_PUBLIC_KEY_PRODUCTION=03\nA=encrypted:x\nDEFAULT_INVITE_PASSWORD=encrypted:d" };
   const read = (app: string, env: ReleaseEnv) => files[`${app}:${env}`] ?? `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02\nK=encrypted:k${app === "portal-chat" ? "\nCHAT_SIGNING_KEY=encrypted:c" : ""}`;
   const base = (run: Runner, overrides: Partial<PreflightDeps> = {}): PreflightDeps =>
     ({ run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "production", appUrl: PORTAL_APP_URL.production }) } }), readEnvFile: read, openSettings: () => null, sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS, ...overrides });
   assert.equal((await preflight("production", base(fakeAccount("production").run))).code, 0, "everything there");
-  assert.equal((await preflight("production", base(fakeAccount("production").run, { readEnvFile: (app, env) => app === "portal" && env === "production" ? "DOTENV_PUBLIC_KEY_PRODUCTION=03" : read(app, env) }))).code, 1, "A is missing");
+  assert.equal((await preflight("production", base(fakeAccount("production").run, { readEnvFile: (app, env) => app === "portal" && env === "production" ? "DOTENV_PUBLIC_KEY_PRODUCTION=03\nDEFAULT_INVITE_PASSWORD=encrypted:d" : read(app, env) }))).code, 1, "A is missing");
+  // The default invite password is required in both environments: missing fails with what breaks, even with the other file missing it too.
+  for (const env of ["staging", "production"] as const) {
+    const without = await preflight(env, base(fakeAccount(env).run, { fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: env, appUrl: PORTAL_APP_URL[env] }) } }), readEnvFile: (app, target) => app === "portal" ? read(app, target).replace("\nDEFAULT_INVITE_PASSWORD=encrypted:d", "") : read(app, target) }));
+    assert.equal(without.code, 1, `${env} without DEFAULT_INVITE_PASSWORD fails`);
+    assert.match(without.markdown, new RegExp(`\\| portal DEFAULT_INVITE_PASSWORD \\| FAIL \\| missing in \\.env\\.${env} \\(required\\): inviting or resetting a staff account fails`));
+  }
   const noChatKey = await preflight("production", base(fakeAccount("production").run, { readEnvFile: (app, env) => app === "portal-chat" ? `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02` : read(app, env) }));
   assert.equal(noChatKey.code, 1, "issue #527: production without CHAT_SIGNING_KEY fails");
   assert.match(noChatKey.markdown, /\| portal-chat CHAT_SIGNING_KEY \| FAIL \| missing: live messages are off/);
@@ -407,7 +413,7 @@ test("preflight exits 1 on a missing key, a missing resource, a Worker without i
 });
 
 test("staging preflight fails while the GHL write switch is on, and passes once it is off", async () => {
-  const deps = (run: Runner): PreflightDeps => ({ run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "staging", appUrl: PORTAL_APP_URL.staging }) } }), readEnvFile: (_app, env) => `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02\nK=encrypted:k\nCHAT_SIGNING_KEY=encrypted:c`, openSettings: () => null, sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS });
+  const deps = (run: Runner): PreflightDeps => ({ run, fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: "staging", appUrl: PORTAL_APP_URL.staging }) } }), readEnvFile: (_app, env) => `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02\nK=encrypted:k\nCHAT_SIGNING_KEY=encrypted:c\nDEFAULT_INVITE_PASSWORD=encrypted:d`, openSettings: () => null, sources: noSources, migrationFiles: () => [], version: pkg.version, now: () => NOW_MS });
   const on = await preflight("staging", deps(fakeAccount("staging", { ghlSwitchUntil: "2026-12-01T21:30:00Z" }).run));
   assert.equal(on.code, 1);
   assert.match(on.markdown, /\| staging GHL writes \(ghl_staging_writes\) \| FAIL \| on until 2026-12-01T21:30:00Z/);
@@ -417,7 +423,7 @@ test("staging preflight fails while the GHL write switch is on, and passes once 
 test("preflight's private checks run on made-up encrypted files with made-up keys and print no value", async () => {
   const pairs = { portal: keyPair(), "portal-search-engine": keyPair(), "ghl-contact-sync": keyPair() }, chatPair = keyPair();
   const settings: Record<EnvApp, Record<string, string>> = {
-    portal: { APP_URL: PORTAL_APP_URL.production, ZOHO_BOOKS_ENABLED: "false", SUPPORT_WHATSAPP: "+447700900123", SYNC_CRON_SECRET: "cron-made-up-1234567890", SEARCH_ENGINE_TOKEN: "token-made-up-1234567890", RESEND_MAIL_FROM: "a@example.com", LETTER_MAIL_FROM: "b@example.com", CHAT_SIGNING_KEY: "chat-made-up-1234567890" },
+    portal: { APP_URL: PORTAL_APP_URL.production, ZOHO_BOOKS_ENABLED: "false", SUPPORT_WHATSAPP: "+447700900123", SYNC_CRON_SECRET: "cron-made-up-1234567890", SEARCH_ENGINE_TOKEN: "token-made-up-1234567890", RESEND_MAIL_FROM: "a@example.com", LETTER_MAIL_FROM: "b@example.com", CHAT_SIGNING_KEY: "chat-made-up-1234567890", DEFAULT_INVITE_PASSWORD: "invite-made-up-1234567890" },
     "portal-search-engine": { SEARCH_ENGINE_TOKEN: "token-made-up-1234567890" },
     "ghl-contact-sync": { SYNC_CRON_SECRET: "cron-made-up-1234567890" },
   };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  BANK_CURRENCIES, CODE_PATTERN, PAYMENT_CLAUSE, TERMS_OF_SERVICE, TERMS_VERSION, addDays, amountDueMinor, bankBlocks, cardLinkPriceMinor, convertUp, defaultSplit, euro, fxCurrencyFor, lockRates, lockedRatesOf, nextPlanStatus, offerExpired, paymentReference,
+  BANK_CURRENCIES, CODE_PATTERN, PAYMENT_CLAUSE, TERMS_OF_SERVICE, TERMS_VERSION, addDays, amountDueMinor, bankBlocks, convertUp, defaultSplit, euro, fxCurrencyFor, lockRates, lockedRatesOf, nextPlanStatus, offerExpired, paymentReference,
   playerGate, quoteMinor, sentTickLabel, toEurMinor, priceLine, pricing, publicCode, secondDueText, settlementCurrency, validateSetup,
 } from "../src/lib/payment-plan";
 import type { BankDetails } from "../src/lib/payment-plan";
@@ -134,9 +134,8 @@ test("amount due: the bank transfer price in full, the first or second amount fo
   assert.equal(amountDueMinor(plan, 1), 160000); assert.equal(amountDueMinor(plan, 2), 90000);
   assert.equal(amountDueMinor({ ...plan, paymentOption: "full" }, 1), 250000);
   assert.equal(amountDueMinor({ ...plan, paidInFullCard: true }, 1), 263000);
-  // Issue #180: a staff-issued card link is the full price + 5%, exact cents, full payment only.
-  assert.equal(cardLinkPriceMinor(250000), 262500); assert.equal(cardLinkPriceMinor(99999), 104999);
-  assert.equal(amountDueMinor({ ...plan, paidInFullCard: true, cardPriceMinor: 262500 }, 1), 262500); assert.equal(amountDueMinor({ ...plan, paidInFullCard: true, cardPriceMinor: 262500 }, 2), 0);
+  // Issue #180, #596: a staff-issued card link is the full price (no card fee), full payment only.
+  assert.equal(amountDueMinor({ ...plan, standardPriceMinor: 250000, paidInFullCard: true }, 1), 250000); assert.equal(amountDueMinor({ ...plan, paidInFullCard: true }, 2), 0);
 });
 
 test("issue #180: the revised Terms of Service (new version): bank transfer only, no standard-price saving, no card on request; accepted in the tick", () => {

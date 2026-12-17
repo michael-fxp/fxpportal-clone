@@ -20,7 +20,7 @@ export const isAdminFlagKind = (value: unknown): value is AdminFlagKind => typeo
 export const ADMIN_FLAG_BODY: Record<AdminFlagKind, string> = {
   short_payment_over_tolerance: "The payment is short by more than the tolerance. Open the player to see the balance, then contact them.",
   checkins_missed_two: "The player missed two check-ins in a row. Open Check-ins to follow up.",
-  decline_reason_review: "A player gave a reason for declining an opportunity. Read it and decide what happens next.",
+  decline_reason_review: "A player gave a reason for declining a matched opportunity. Read it, then record Reason accepted or Guarantee ended.",
   matched_opportunity_declined: "A player declined an opportunity the team matched for them. Open the player to see which one.",
   second_payment_overdue: "The second payment is overdue. Open the registration to see the balance.",
   payment_28_days_overdue: "The balance is 28 days overdue. Send the written end notice.",
@@ -30,9 +30,9 @@ export const ADMIN_FLAG_BODY: Record<AdminFlagKind, string> = {
 export type AdminFlagDetails = Record<string, string | number>;
 
 const words = (key: string) => { const text = key.replace(/_minor$/, "").replaceAll("_", " "); return text.charAt(0).toUpperCase() + text.slice(1); };
-/** The details as "Due: €50.00" lines, in the order they were raised. */
+/** The details as "Due: €50.00" lines, in the order they were raised. A key ending `_id` points at a record (the decline to decide on) and is not shown. */
 export const adminFlagDetailLines = (details: AdminFlagDetails): string[] =>
-  Object.entries(details).map(([key, value]) => `${words(key)}: ${key.endsWith("_minor") && typeof value === "number" ? euro(value) : value}`);
+  Object.entries(details).filter(([key]) => !key.endsWith("_id")).map(([key, value]) => `${words(key)}: ${key.endsWith("_minor") && typeof value === "number" ? euro(value) : value}`);
 
 /** The `details_json` text as details; anything else is no details. */
 export function parseAdminFlagDetails(text: string | null | undefined): AdminFlagDetails {

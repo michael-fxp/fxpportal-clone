@@ -5,9 +5,10 @@ import { addDays } from "./payment-plan";
  * The questions live here only, so their text can change without other code changes (owner, 25 Nov: the default questions).
  */
 
-/** Days between two check-ins, days to answer before a miss, the engaged window and the flag's request window. */
-export const CYCLE_DAYS = 14;
-export const ANSWER_DAYS = 3;
+/**
+ * The engaged window and the flag's request window. The days between two check-ins and the days to answer before a miss are settings (issue #597, R3 4.6: `checkin_interval_days`,
+ * `checkin_missed_after_days`, `lib/r3-settings.ts`), read by `server/checkins.ts` and passed in.
+ */
 export const ENGAGED_DAYS = 14;
 export const FLAG_REQUEST_DAYS = 30;
 export const TEXT_MAX = 1000;
@@ -56,9 +57,9 @@ export const OUTCOME_LABEL: Record<CheckinOutcome, string> = {
   open: "Open", answered: "Answered", missed: "Missed", skipped_engaged: "Skipped: engaged", skipped_hold: "Skipped: on hold",
 };
 
-/** The business date of the next cycle: 14 days after the profile went live, then 14 days after the previous cycle. */
-export function nextCycleOn(liveOn: string, lastCycleOn: string | null): string {
-  return addDays(lastCycleOn ?? liveOn, CYCLE_DAYS);
+/** The business date of the next cycle: `intervalDays` after the profile went live, then `intervalDays` after the previous cycle. */
+export function nextCycleOn(liveOn: string, lastCycleOn: string | null, intervalDays: number): string {
+  return addDays(lastCycleOn ?? liveOn, intervalDays);
 }
 
 /** What the cron does for a player whose cycle is due: skip it (hold first, then engaged) or send the check-in. */
@@ -74,18 +75,24 @@ export function isEngaged(input: { lastMessageAt: string | null; lastRequestAt: 
 }
 
 /**
- * Misses in a row, newest cycle first. A hold skip and a cycle still open do not count either way; an answer or an engaged skip ends the run.
+ * The current run of misses, newest cycle first (the cycles are newest first). A hold skip and a cycle still open do not count either way; an answer or an engaged skip ends the run.
+ * Its length is the misses in a row; its oldest cycle names the streak (issue #597: the admin flag is raised once per streak).
  */
-export function missesInRow(outcomes: readonly CheckinOutcome[]): number {
-  let count = 0;
-  for (const outcome of outcomes) {
-    if (outcome === "missed") count++;
-    else if (outcome === "answered" || outcome === "skipped_engaged") break;
+export function missedRun<T extends { outcome: CheckinOutcome }>(cycles: readonly T[]): T[] {
+  const run: T[] = [];
+  for (const cycle of cycles) {
+    if (cycle.outcome === "missed") run.push(cycle);
+    else if (cycle.outcome === "answered" || cycle.outcome === "skipped_engaged") break;
   }
-  return count;
+  return run;
 }
+/** Misses in a row, newest cycle first (`missedRun`). */
+export const missesInRow = (outcomes: readonly CheckinOutcome[]): number => missedRun(outcomes.map(outcome => ({ outcome }))).length;
 
-/** The flag (final notice due): the last two counting cycles were missed and no opportunity request in the last 30 days. */
+/**
+ * The flag on the staff list (final notice due): the last two counting cycles were missed and no opportunity request in the last 30 days. The admin flag "two check-ins missed" (R3 4.6)
+ * does not use the request window: it is raised on two misses in a row.
+ */
 export function isFlagged(outcomes: readonly CheckinOutcome[], lastRequestAt: string | null, nowMs: number): boolean {
   if (missesInRow(outcomes) < 2) return false;
   return !lastRequestAt || Date.parse(lastRequestAt) < nowMs - FLAG_REQUEST_DAYS * 86_400_000;
@@ -120,9 +127,22 @@ export const CHECKIN_ACTION = "Send check-in";
 export const DUE_TITLE = "Your check-in is due";
 export const DUE_LINE = "Tell us how your games are going. It takes a minute.";
 export const MISSED_TITLE = "Your check-in is overdue";
-export const MISSED_LINE = "Two missed check-ins in a row may affect your program status.";
+/** Issue #597 (R3 6.7): the missed email's body; the portal's red line says the same. "Two missed check-ins in a row may affect your program status" is gone. */
+export const MISSED_LINE = "We haven't had your check-in yet. Send it now so your profile stays up to date for clubs.";
 export const FINAL_TITLE = "Final notice: your check-ins";
-export const FINAL_LINE = "You have missed your last two check-ins. Reply to your check-in or message the FXP team now, or your program status may change.";
+/** Issue #597 (R3 6.8): the final notice's body. */
+export const FINAL_LINE = "Your next check-in is due now. Send it, or message us in your portal if something has changed.";
+/** Issue #597 (R3 4.6, 6.8): shown only while the `checkin_guarantee_line` setting is on (off until the Program Terms clause 4 is updated). */
+export const GUARANTEE_LINE = "Under the Program Terms (clause 4), missing two check-ins in a row ends your program guarantee.";
+/** The final notice's text with or without the guarantee line. */
+export const finalBody = (guaranteeLine: boolean) => guaranteeLine ? `${FINAL_LINE} ${GUARANTEE_LINE}` : FINAL_LINE;
+/** Issue #597 (R3 6.6 to 6.8): the three check-in emails, word for word. `headline` follows "{first_name}, "; the email's button is the same in all three. */
+export const CHECKIN_EMAIL_BUTTON = "Send your check-in";
+export const CHECKIN_EMAIL = {
+  due: { label: "Check-in", subject: DUE_TITLE, headline: "your check-in is due", body: "Every 2 weeks we ask how things are going: games and training, fitness, availability and whether you can travel. It takes about a minute and keeps your profile accurate for clubs." },
+  missed: { label: "Check-in", subject: MISSED_TITLE, headline: "your check-in is overdue", body: MISSED_LINE },
+  final: { label: "Final notice", subject: FINAL_TITLE, headline: "you missed your last check-in", body: FINAL_LINE },
+} as const;
 export const ANSWER_SAVED = "Thanks. Your check-in is sent.";
 export const NO_CHECKIN = "No check-in is open right now. We will let you know when the next one is due.";
 export const ANSWER_ERRORS = { missing: NO_CHECKIN, answered: "You have already sent this check-in.", invalid: "Check the answers marked below." } as const;

@@ -132,7 +132,7 @@ test("the Flags page shows the player, what happened and when as DD/MM/YYYY with
 test("the Resolve route: an admin resolves once; a second call is 404; a player or a signed-out caller is refused; another origin is refused", async () => {
   const w = await world();
   try {
-    const { id } = await quietly(() => raiseAdminFlag(w.flow, { kind: "decline_reason_review", accountId: "ana", onceKey: "decline:1" }));
+    const { id } = await quietly(() => raiseAdminFlag(w.flow, { kind: "second_payment_overdue", accountId: "ana", onceKey: "decline:1" }));
     const call = async (user: Parameters<typeof resolveFlagRoute>[2], origin = ORIGIN) =>
       (await resolveFlagRoute(new Request(`${ORIGIN}/api/flags/${id}/resolve`, { method: "POST", headers: { origin, host: "portal.test" } }), { database: w.database, now: () => NOW }, user, id)).status;
     assert.equal(await call(null), 401);

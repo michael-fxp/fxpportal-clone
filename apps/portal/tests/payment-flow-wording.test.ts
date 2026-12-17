@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CARD_REASONS, TROUBLE_LABEL, WISE_OR_REVOLUT, sentTickLabel } from "../src/lib/payment-plan";
+import { CARD_REASONS, PAYMENT_METHOD_LINE, TROUBLE_LABEL, WISE_OR_REVOLUT, sentTickLabel } from "../src/lib/payment-plan";
 import { CLOSER_CARD_LINE, PAYMENT_CLAUSE, PLAYER_STATUS_TEXT, TERMS_OF_SERVICE, wordingProblems } from "../src/lib/payment-plan";
 import { SETUP_INVITE_INTRO, WELCOME_PACK_SUBJECT, cardDeclinedMail, cardLinkMail, cardReturnedMail, letterLines, letterMail, proofRejectedMail, reviewerAlertMail, welcomePackMail, youreInMail } from "../src/lib/payment-flow-mail";
 import { CARD_DECLINE_REASONS } from "../src/lib/card-decline";
@@ -108,12 +108,37 @@ test("AC3 / AC6: the Acceptance Letter PDF is a PDF with the approved copy, the 
   assert.ok(!/card/i.test(text));
 });
 
+/* ---------- Issue #596 (R3.1 spec 4.5): the method is "Payment is by bank transfer." ---------- */
+
+test("the letter (email and PDF), the payment screen and the emails state the method as \"Payment is by bank transfer.\", with no \"only\" and no card", () => {
+  const letters = [
+    ...[false, true].flatMap(copy => [letterMail({ ...letter, paymentOption: "full", to: "p@example.test", copy, baseUrl: "https://portal.test", setPasswordUrl: copy ? undefined : "https://portal.test/accept" })]),
+    letterMail({ ...letter, paymentOption: "full", to: "p@example.test", copy: false, parent: true, baseUrl: "https://portal.test", setPasswordUrl: "https://portal.test/accept" }),
+    letterMail({ ...letter, paymentOption: "split", to: "p@example.test", copy: false, baseUrl: "https://portal.test" }),
+  ];
+  for (const mail of letters) assert.ok(mail.text.includes(PAYMENT_METHOD_LINE), `${mail.subject}: the letter email states the method`);
+  assert.ok(letterLines({ ...letter, paymentOption: "full" }).includes(PAYMENT_METHOD_LINE), "the letter PDF (fallback) states the method");
+  assert.ok(visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" }))).includes(PAYMENT_METHOD_LINE), "the payment screen states the method");
+  const welcomePdf = readFileSync(resolve("../welcome-pdf/src/render-letter.ts"), "utf8");
+  assert.ok(welcomePdf.includes(`"${PAYMENT_METHOD_LINE} Upload your proof of payment`), "the letter PDF the welcome-pdf service renders states the method");
+  const playerCopy = [
+    // The terms text (`TERMS_OF_SERVICE`) is left out: JAY updates it himself (spec section 10).
+    ...texts(), ...letters.flatMap(mail => [mail.text, mail.html]), PAYMENT_METHOD_LINE,
+    visibleText(renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" }))),
+  ];
+  for (const text of playerCopy) {
+    assert.doesNotMatch(text, /bank transfer only|only (?:by |via )?(?:a )?bank transfer|transfer only/i, `no "only" in: ${text.slice(0, 100)}`);
+    assert.deepEqual(wordingProblems(text), [], text.slice(0, 100));
+  }
+  assert.doesNotMatch(readFileSync(resolve("src/lib/payment-plan.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, ""), /105 \+ 50|cardLinkPriceMinor|card_price_minor/, "no card fee logic is left");
+});
+
 /* ---------- Plan 2: the card screens ---------- */
 
 /** Texts on the card request screens and the card mails: they may name card (PDF exception), never "extra" or "5% more". */
 const cardTexts = () => [
   ...CARD_REASONS.map(reason => reason.label),
-  ...(() => { const mail = cardLinkMail({ to: "p@example.test", playerName: "Test", price: "€2,625.00", invoiceUrl: "https://shop.test/i", baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html]; })(),
+  ...(() => { const mail = cardLinkMail({ to: "p@example.test", playerName: "Test", price: "€2,500.00", invoiceUrl: "https://shop.test/i", baseUrl: "https://portal.test", requested: false, covers: "program" }); return [mail.subject, mail.text, mail.html]; })(),
   ...CARD_DECLINE_REASONS.flatMap(reason => { const mail = cardDeclinedMail({ to: "p@example.test", playerName: "Test", reason: reason.value, baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html, reason.label]; }),
   ...(() => { const mail = cardReturnedMail({ to: "p@example.test", playerName: "Test", baseUrl: "https://portal.test" }); return [mail.subject, mail.text, mail.html]; })(),
   reviewerAlertMail({ to: "a@example.test", kind: "card", playerName: "Test", reviewUrl: "https://portal.test/approvals/x", reason: "Transfer fees are too high" }).text,
@@ -125,8 +150,8 @@ test("wording rule on the card screens: card allowed, never extra or 5% more; th
   assert.ok(requested.includes("Card requested")); assert.ok(!requested.includes("Upload proof of payment")); assert.ok(!requested.includes("FXP-7K2Q9M"), "no bank details");
   assert.deepEqual(wordingProblems(requested, true), []);
   // A staff-issued card link (issue #180): the player keeps the "Pay by card" link and sees the card price, never how it was worked out.
-  const linked = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "card_link_sent", playerText: "Card link sent", canUpload: false, card: { ...screen().card, split: false, invoiceUrl: "https://shop.test/i", price: "€2,625.00" } }), playerName: "Test" }));
-  assert.match(linked, /href="https:\/\/shop.test\/i"/); assert.ok(!visibleText(linked).includes("Upload proof of payment")); assert.ok(visibleText(linked).includes("€2,625.00, paid in full"));
+  const linked = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen({ status: "card_link_sent", playerText: "Card link sent", canUpload: false, card: { ...screen().card, split: false, invoiceUrl: "https://shop.test/i", price: "€2,500.00" } }), playerName: "Test" }));
+  assert.match(linked, /href="https:\/\/shop.test\/i"/); assert.ok(!visibleText(linked).includes("Upload proof of payment")); assert.ok(visibleText(linked).includes("€2,500.00, paid in full"));
   assert.deepEqual(wordingProblems(visibleText(linked), true), []); assert.doesNotMatch(visibleText(linked), /5\s*%/);
   // Back in Awaiting payment after a decline: the default screen again. Issue #361: the reason is the written sentence of the reason picked, which may name card (it answers
   // the player's card request), never extra or 5% more.
@@ -137,13 +162,19 @@ test("wording rule on the card screens: card allowed, never extra or 5% more; th
 });
 
 test("phase 3: payer reminders never name card, extra or 5% more; staff flags never say extra or 5% more", async () => {
-  const { payerReminderMail, staffFlagMail } = await import("../src/lib/payment-flow-mail");
+  const { payerReminderMail, secondPaymentOverdueMail, staffFlagMail } = await import("../src/lib/payment-flow-mail");
   for (const kind of ["1d", "3d", "expiry", "second_7d", "second_1d", "second_2d", "second_due"] as const) for (const payer of [true, false]) {
     const mail = payerReminderMail({ to: "p@example.test", kind, playerName: "Pia", payer, amount: "€1,250.00", date: "2026-11-30", baseUrl: "https://portal.test", reference: "FXP-7K2Q9M" });
     assert.deepEqual(wordingProblems(`${mail.subject}\n${mail.text}`), [], `${kind} ${payer}`);
     assert.ok(!/FXP-/.test(mail.subject), "no reference in a subject");
   }
-  for (const kind of ["check", "funds", "card", "closer", "overdue", "expired_invoice"] as const) {
+  // Issue #599: email 8.2 (the day-4 staff flag is replaced by the admin flag `second_payment_overdue`).
+  for (const payer of [true, false]) {
+    const mail = secondPaymentOverdueMail({ to: "p@example.test", playerName: "Pia", payer, amount: "€1,250.00", dueOn: "2026-11-30", baseUrl: "https://portal.test", reference: "FXP-7K2Q9M" });
+    assert.deepEqual(wordingProblems(`${mail.subject}\n${mail.text}`), [], `second payment overdue ${payer}`);
+    assert.ok(!/FXP-/.test(mail.subject), "no reference in a subject");
+  }
+  for (const kind of ["check", "funds", "card", "closer", "expired_invoice"] as const) {
     const mail = staffFlagMail({ to: "a@example.test", kind, playerName: "Pia", reviewUrl: "https://portal.test/approvals/x", seq: 2 });
     assert.deepEqual(wordingProblems(`${mail.subject}\n${mail.text}`, true), []);
   }

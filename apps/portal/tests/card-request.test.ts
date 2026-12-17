@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { cardQueue, evidenceExport, paymentScreen, planAction, planReview, playerRedirect, requestCard, uploadProof } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
-import { CARD_DECLINED_SUBJECT, CARD_LINK_SUBJECT, CARD_RETURNED_SUBJECT } from "../src/lib/payment-flow-mail";
+import { CARD_COVERS, CARD_DECLINED_SUBJECT, CARD_LINK_SUBJECT, CARD_RETURNED_SUBJECT, cardLinkMail } from "../src/lib/payment-flow-mail";
+import { MAIL_SAMPLES } from "../scripts/mail-samples";
+import { PaymentScreenView } from "../src/components/payment-screen";
 import { wordingProblems } from "../src/lib/payment-plan";
 import { ownContactId } from "../src/server/own-contact";
 import type { Mail } from "../src/lib/approval-notice";
@@ -78,13 +83,13 @@ test("issue #180: the player card API refuses every request and writes nothing; 
   } finally { await proxy.dispose(); }
 });
 
-test("issue #180: a funds reviewer issues a card link directly at the full price + 5%, full payment only, logged with who and why; the player pays it and is in", async () => {
+test("issue #180: a funds reviewer issues a card link directly at the full price (no card fee), full payment only, logged with who and why; the player pays it and is in", async () => {
   const { proxy, database, sent, flow, status, act } = await setupDb();
   try {
     const split = player("awaiting_payment_split"), id = sub("awaiting_payment_split");
     const issue = { action: "issue_card_link", invoiceUrl: INVOICE, reason: "Bank blocks international transfers; agreed on the call" };
     assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.canIssueCardLink, true);
-    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.cardLinkPrice, "€2,625.00", "€2,500.00 + 5%, exact cents");
+    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.standardPrice, "€2,500.00", "the card price is the program price: no card fee");
     assert.equal((await act("awaiting_payment_split", issue, OTHER_ADMIN)).status, 403, "funds reviewers only");
     assert.equal((await act("awaiting_payment_split", { ...issue, invoiceUrl: "http://not-secure.test/x" })).status, 400);
     assert.equal((await act("awaiting_payment_split", { ...issue, reason: " " })).status, 400, "a reason is required");
@@ -93,27 +98,30 @@ test("issue #180: a funds reviewer issues a card link directly at the full price
     sent.length = 0;
     assert.equal((await act("awaiting_payment_split", issue)).status, 200);
     assert.equal(await status("awaiting_payment_split"), "card_link_sent");
-    const plan = await database.prepare("SELECT paid_in_full_card, split_saved_json, card_price_minor FROM payment_plans WHERE submission_id = ?").bind(id).first<{ paid_in_full_card: number; split_saved_json: string; card_price_minor: number }>();
-    assert.equal(plan?.paid_in_full_card, 1, "full payment only"); assert.equal(plan?.card_price_minor, 262500);
+    const plan = await database.prepare("SELECT paid_in_full_card, split_saved_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ paid_in_full_card: number; split_saved_json: string }>();
+    assert.equal(plan?.paid_in_full_card, 1, "full payment only");
     assert.deepEqual(JSON.parse(plan!.split_saved_json), { firstMinor: 125000, secondMinor: 125000, dueDate: null }, "the split is kept");
     const link = await database.prepare("SELECT invoice_url, price_minor, reason, issued_by, closed_at FROM card_links WHERE submission_id = ?").bind(id).first();
-    assert.deepEqual(link, { invoice_url: INVOICE, price_minor: 262500, reason: issue.reason, issued_by: "lore", closed_at: null });
+    assert.deepEqual(link, { invoice_url: INVOICE, price_minor: 250000, reason: issue.reason, issued_by: "lore", closed_at: null });
     const event = await database.prepare("SELECT actor_user_id, detail_json FROM plan_events WHERE submission_id = ? AND kind = 'card_link_issued'").bind(id).first<{ actor_user_id: string; detail_json: string }>();
     assert.equal(event?.actor_user_id, "lore");
-    assert.deepEqual((({ by, reason, price }) => ({ by, reason, price }))(JSON.parse(event!.detail_json) as Record<string, unknown>), { by: "lore", reason: issue.reason, price: "€2,625.00" });
+    assert.deepEqual((({ by, reason, price }) => ({ by, reason, price }))(JSON.parse(event!.detail_json) as Record<string, unknown>), { by: "lore", reason: issue.reason, price: "€2,500.00" });
     assert.equal((await act("awaiting_payment_split", issue)).status, 409, "one link at a time");
     // On the player record: who issued it, why and the price.
     const review = await planReview(database, id, { id: "lore", reviewer: true });
-    assert.equal(review?.cardLinks.length, 1); assert.equal(review?.cardLinks[0].issuedBy, "Lore"); assert.equal(review?.cardLinks[0].reason, issue.reason); assert.equal(review?.cardLinks[0].price, "€2,625.00");
+    assert.equal(review?.cardLinks.length, 1); assert.equal(review?.cardLinks[0].issuedBy, "Lore"); assert.equal(review?.cardLinks[0].reason, issue.reason); assert.equal(review?.cardLinks[0].price, "€2,500.00");
     assert.equal(review?.canIssueCardLink, false);
     // The player (and the separate payer) get the link: the price, never how it was worked out.
     assert.deepEqual(sent.map(mail => [mail.to, mail.subject]), [["pay-awaiting-payment-split@example.test", CARD_LINK_SUBJECT], ["payer@example.test", CARD_LINK_SUBJECT]]);
-    assert.ok(sent[0].text.includes("€2,625.00") && sent[0].text.includes(INVOICE)); assert.deepEqual(wordingProblems(sent[0].text, true), []); assert.doesNotMatch(sent[0].text, /5\s*%/);
+    assert.ok(sent[0].text.includes("€2,500.00") && sent[0].text.includes(INVOICE) && !sent[0].text.includes("2,625"));
+    assert.match(sent[0].text, /As discussed, we've set up a secure card payment of €2,500\.00\. It covers your program in full and is the same price as bank transfer\./);
+    assert.match(sent[0].text, /We confirm your place as soon as the payment shows\. The link is also on your payment screen\./);
+    assert.match(sent[0].text, /Program[^]*?Amount[^]*?€2,500\.00/); assert.deepEqual(wordingProblems(sent[0].text, true), []); assert.doesNotMatch(sent[0].text, /5\s*%/);
     const screen = await paymentScreen(flow, split);
-    assert.equal(screen?.card.invoiceUrl, INVOICE); assert.equal(screen?.card.price, "€2,625.00"); assert.equal(screen?.split, null); assert.equal(screen?.canUpload, false);
+    assert.equal(screen?.card.invoiceUrl, INVOICE); assert.equal(screen?.card.price, "€2,500.00", "the card page shows the program price"); assert.equal(screen?.split, null); assert.equal(screen?.canUpload, false);
     assert.equal(await playerRedirect(database, split), "/player/payment");
     // Paid by card in full: Funds received closes the link.
-    assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "2625", receivedOn: "2026-11-18", shopifyOrder: "#2001" })).status, 200);
+    assert.equal((await act("awaiting_payment_split", { action: "record_payment", seq: 1, method: "card", amount: "2500", receivedOn: "2026-11-18", shopifyOrder: "#2001" })).status, 200);
     assert.equal((await act("awaiting_payment_split", { action: "funds_received" })).status, 200);
     assert.equal(await status("awaiting_payment_split"), "funds_received");
     assert.ok((await database.prepare("SELECT closed_at FROM card_links WHERE submission_id = ?").bind(id).first<{ closed_at: string }>())?.closed_at);
@@ -141,8 +149,8 @@ test("issue #180: a staff-issued card link: Invoice cancelled, then Return to ba
     assert.equal((await act("awaiting_payment", { action: "return_to_bank" })).status, 200);
     assert.equal(await status("awaiting_payment"), "awaiting_payment");
     assert.equal(sent[0].subject, CARD_RETURNED_SUBJECT);
-    const plan = await database.prepare("SELECT paid_in_full_card, card_price_minor FROM payment_plans WHERE submission_id = ?").bind(sub("awaiting_payment")).first();
-    assert.deepEqual(plan, { paid_in_full_card: 0, card_price_minor: null });
+    const plan = await database.prepare("SELECT paid_in_full_card FROM payment_plans WHERE submission_id = ?").bind(sub("awaiting_payment")).first();
+    assert.deepEqual(plan, { paid_in_full_card: 0 });
     assert.equal((await paymentScreen(flow, full))?.canUpload, true);
     const kinds = (await database.prepare("SELECT kind FROM plan_events WHERE submission_id = ?").bind(sub("awaiting_payment")).all<{ kind: string }>()).results.map(row => row.kind);
     for (const kind of ["card_link_issued", "invoice_cancelled", "card_returned"]) assert.ok(kinds.includes(kind), kind);
@@ -211,6 +219,7 @@ test("AC13 (a card request made before issue #180): the request switches a split
     assert.equal(await status("awaiting_payment_split"), "card_link_sent");
     assert.equal((await paymentScreen(flow, split))?.card.invoiceUrl, INVOICE);
     assert.equal(sent[0].subject, CARD_LINK_SUBJECT); assert.match(sent[0].text, /€2,500.00/); assert.ok(sent[0].text.includes(INVOICE));
+    assert.doesNotMatch(sent[0].text, /You asked to pay by card/, "13 card link request is retired: approving an older request sends the issued copy");
     assert.equal(await playerRedirect(database, split), "/player/payment", "Card link sent: still only the payment screen");
 
     // Card link sent: a return is refused until the invoice is cancelled; a bank record is refused; card needs the Shopify order number; short card blocked.
@@ -279,4 +288,40 @@ test("AC13 (a card request made before issue #180): Return to bank transfer from
     const late: FlowDeps = { ...flow, now: () => Date.parse("2026-12-02T02:00:00Z") };
     assert.equal((await requestCard(ask(VALID), late, player("awaiting_payment_split"))).status, 410);
   } finally { await proxy.dispose(); }
+});
+
+Object.assign(globalThis, { React });
+const visible = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
+
+test("card test (issue #596): a card link for a €2,500.00 program shows €2,500.00 in the email and on the card page; the player's payment screen has no card option before or after", async () => {
+  const { proxy, database, sent, flow, act } = await setupDb();
+  try {
+    const full = player("awaiting_payment");
+    const before = visible(renderToStaticMarkup(createElement(PaymentScreenView, { screen: (await paymentScreen(flow, full))!, playerName: "Pia" })));
+    assert.deepEqual(wordingProblems(before), [], "no card option, request button or card word on the payment screen");
+    assert.doesNotMatch(before, /card|5\s*%/i);
+    sent.length = 0;
+    assert.equal((await act("awaiting_payment", { action: "issue_card_link", invoiceUrl: INVOICE, reason: "Agreed with the family" })).status, 200);
+    const mail = sent.find(row => row.subject === CARD_LINK_SUBJECT)!;
+    assert.ok(mail.text.includes("€2,500.00") && !mail.text.includes("2,625"), "the email shows the program price");
+    assert.match(mail.text, /It covers your program in full and is the same price as bank transfer\./);
+    const page = visible(renderToStaticMarkup(createElement(PaymentScreenView, { screen: (await paymentScreen(flow, full))!, playerName: "Pia" })));
+    assert.ok(page.includes("€2,500.00, paid in full") && !page.includes("2,625"), "the card page shows the program price");
+    assert.match(renderToStaticMarkup(createElement(PaymentScreenView, { screen: (await paymentScreen(flow, full))!, playerName: "Pia" })), new RegExp(`href="${INVOICE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`), "a card link the team issued still shows");
+    assert.equal((await database.prepare("SELECT price_minor FROM card_links WHERE submission_id = ?").bind(sub("awaiting_payment")).first<{ price_minor: number }>())?.price_minor, 250000);
+  } finally { await proxy.dispose(); }
+});
+
+test("email 13 card link issued (spec 5.4): the copy word for word, the amount of that payment and what it covers; 13 card link request is switched off and never sent", () => {
+  const base = { to: "ana@example.test", playerName: "Ana Silva", invoiceUrl: INVOICE, baseUrl: ORIGIN, requested: false, program: "Two Window" };
+  const program = cardLinkMail({ ...base, price: "€2,500.00", covers: "program" });
+  assert.ok(program.text.includes("As discussed, we've set up a secure card payment of €2,500.00. It covers your program in full and is the same price as bank transfer."));
+  assert.ok(program.text.includes("We confirm your place as soon as the payment shows. The link is also on your payment screen."));
+  assert.ok(program.text.includes("Program: Two Window\nAmount: €2,500.00"), "rows: Program, Amount");
+  const second = cardLinkMail({ ...base, price: "€1,250.00", covers: "second" });
+  assert.ok(second.text.includes("secure card payment of €1,250.00. It covers your second payment and"), "a split payment: the amount of that payment");
+  assert.deepEqual(Object.values(CARD_COVERS), ["your program in full", "your first payment", "your second payment"]);
+  const off = MAIL_SAMPLES.filter(sample => sample.off);
+  assert.deepEqual(off.map(sample => sample.file), ["13-card-link-request.html", "x-welcome-pack.html", "x-welcome-pack-parent.html"], "only the retired templates are off (13 card link request, and the two stand-alone Welcome Pack emails of #602)");
+  assert.ok(MAIL_SAMPLES.some(sample => sample.file === "13-card-link-issued.html" && !sample.off));
 });

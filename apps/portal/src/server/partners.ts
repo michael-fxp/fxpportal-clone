@@ -1,7 +1,7 @@
 import { mapPlayer } from "@/lib/players";
 import { PARTNER_NAME_MAX, PLAYER_PARTNERS_MAX, partnerCountriesSchema, partnerCreateSchema, partnerDiff, partnerLoginSchema, partnerUpdateSchema, playerPartnersSchema } from "@/lib/partners";
 import type { Partner, PartnerImportReport, PartnerImportState, PartnerLogin, PartnerRef } from "@/lib/partners";
-import { PARTNER_INVITE_HOURS, PARTNER_INVITE_INTRO, PARTNER_INVITE_PREHEADER, PARTNER_INVITE_SUBJECT } from "@/lib/partner-portal";
+import { PARTNER_INVITE_INTRO, PARTNER_INVITE_PREHEADER, PARTNER_INVITE_SUBJECT } from "@/lib/partner-portal";
 import { STAGING_EMAIL_MESSAGE, stagingEmailAllowed, mailRefusalMessage } from "@/lib/mail-guard";
 import { can } from "@/lib/permissions";
 import { INVITE_MESSAGES, issueInvitation } from "./player-invite";
@@ -124,8 +124,7 @@ export async function updatePartner(deps: PartnerDeps, actorId: string, id: stri
 
 /** The partner invitation email, through the one player-invite mailer (staging guard, MAIL_CAPTURE, a printed link on a local run). A 7-day link to /accept-invite. */
 const sendPartnerInvitation = (invite: InviteDeps, account: { id: string; email: string; name: string }) => issueInvitation(invite, account, {
-  withPdf: false, hours: PARTNER_INVITE_HOURS, intro: PARTNER_INVITE_INTRO, subject: PARTNER_INVITE_SUBJECT, preheader: PARTNER_INVITE_PREHEADER,
-  expiry: "This link works once and expires in 7 days. If it has expired, ask the FUTXPERFORM team for a new one.",
+  withPdf: false, intro: PARTNER_INVITE_INTRO, subject: PARTNER_INVITE_SUBJECT, preheader: PARTNER_INVITE_PREHEADER,
 });
 
 /** What the admin reads when the invitation email did not go. "not_sent" is a local run (the link is printed), so it counts as sent. */

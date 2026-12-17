@@ -39,15 +39,27 @@ Exit code: 0 PASS, 1 FAIL, 2 INCOMPLETE (a SKIP), 3 refused or usage error. The 
 - Deployment: #605 is on staging when `POST /api/parent/active-child` answers 401/403 (404 before) and migration 0120 is applied. #604 needs 0121, #438 needs 0122.
 - Test data (with `--yes`), all prefixed `e606verify` and mailed only to `delivered+e606verify-*@resend.dev`:
   - Players `e606verify-alex` and `e606verify-blair` (funds received) and `e606verify-casey` (payment gate). Made once by SQL from the payment-flow seed shapes and reused. Each run sets a new random password, kept in memory only.
+  - Player `e606verify-dana` (Terms and first payment open, seed state `terms`). The guardian sends her proof and Terms, so every run deletes her (rows and files) and makes her again.
   - The guardian `delivered+e606verify-guardian@resend.dev` ("E606 Verify Guardian"). Staff **Invite parent** (`POST /api/approvals/<id>/login`) makes it. The script reads the stored set-password link from `payment_plans.parent_invite_link` and sets the password on the real set-password page. A rerun reuses it.
+  - #605 AC4 has one row per guardian action, each through the API its page calls with the `x-fxp-child` header. Each row checks the stored row: the target is the child and the actor is the guardian (AC5).
+    - Before the actions, the run deletes Alex's CV, video and opportunity requests (rows and R2 files) from an earlier run.
+    - Check-in: the run opens today's cycle for Alex (one `checkins` row, the shape the 15-minute cron writes; no app path opens one on demand).
+    - CV: Create CV, a generated one-page PDF upload (prefill), a 1x1 PNG photo, the answers, Send to team. Then staff upload a generated PDF (Sent to Player) and the guardian approves it.
+    - Footage: the filming guide tick when the gate is on, 2 PNG photos and a tiny MP4 head uploaded as files, then the footage form. To approve, the run moves the video to Player review by SQL (the editor's final cut is staff work), then the guardian approves.
+    - Opportunity: the newest open staging opportunity (read only). The run sets Alex's level, position, passport, age and live time to fit it. Staff mark it Sent to club and Club responded, then the guardian declines (Not interested).
+    - Payment: staff Invite parent links Dana; the guardian sends a PNG proof with the "I sent it" tick (it accepts the Terms). The run then unlinks Dana.
   - The run ends with the guardian unlinked from both children (AC3). The next run links them again with Invite parent.
 - `support_messaging`: the #438 part turns it on, then off, then restores the value from before the run. If the restore fails, the row says RESTORE BY HAND with the value.
 - Staging holds a copy of production. The script masks every list row on staff pages that is not test data. The #604 AC5 check reads a real thread and reports counts only, with no screenshot.
-- Remove the test data: `node verify.mjs cleanup` (dry run), then `node verify.mjs cleanup --yes`.
+- Files: the CV, photo, footage and proof files go to the staging bucket `portal-files-staging`, under folders named by the test contact or submission. Wrangler cannot list objects, so the script lists them with the Cloudflare API and wrangler's login (`wrangler auth token`, held in memory). It deletes only keys that hold `e606verify`.
+- Remove the test data, rows and files: `node verify.mjs cleanup` (dry run), then `node verify.mjs cleanup --yes`. A remote `wrangler d1 execute --file` does not defer foreign keys, so the cleanup SQL reads the foreign keys and deletes children before parents (a row that points at test data through another row goes too).
 
 ## 4. Not covered
 
-- #605 AC4 drives the 1:1 message and the check-in only. Uploads, CV and video approvals, opportunities and payment need files or staff steps: check them by hand and say so.
+- #605 AC4 uses the APIs the pages call, not clicks, for the CV, footage, opportunity and payment actions (the message is sent from the page). The screenshots show each page after the action.
+- The CV PDF upload (prefill) stores no actor: the product keeps only the file, with the child's account in its metadata. The CV moves around it name the guardian.
+- The video's editing (assign, final cut, admin check) is not driven: the run moves the video to Player review by SQL.
+- Membership upgrades and Documents (#605 decision 2) have no row.
 - #605 AC7 and #604 AC6 do not check the email side (no mail log). Staging mail goes only to Resend's test inbox.
 - #438's email footer change is out (decision E2). The staff nudge email runs on the 15-minute cron and is not checked.
 

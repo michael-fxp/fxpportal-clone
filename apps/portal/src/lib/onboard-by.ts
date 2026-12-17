@@ -1,6 +1,6 @@
 import type { Mail } from "./approval-notice";
 import { bodyLine, emailButton, emailLogoUrl, emailParagraph, renderEmail } from "./email-layout";
-import { onboardByText } from "./readiness";
+import { playerDate } from "./dates";
 
 /**
  * Issue #276 (owner decision 25 Nov 2026: soft lock plus a staff alert), pure. The onboard-by date is the offer's `offer_expires_on` (the date on the letter and `onboardByText`).
@@ -55,19 +55,25 @@ export const STAFF_ONBOARDING_BODY = "The onboard-by date has passed and the pla
 export function onboardReminderTitle(days: number): string {
   return days === 0 ? "Last day to finish onboarding" : `${days} ${days === 1 ? "day" : "days"} left to finish onboarding`;
 }
-export function onboardReminderBody(onboardBy: string): string {
-  const when = onboardByText(onboardBy);
-  return `Finish your details, CV and highlights${when ? ` by ${when}` : ""} so your profile goes live to clubs for the window.`;
+/**
+ * Issue #602 (R3.1 spec 6.5, 4.7): the reminder's body, the deadline as DD/MM/YYYY. `notFullyPaid` (issue #598): a plan not fully paid gets the spec's split line, which says outreach
+ * starts after full payment.
+ */
+export function onboardReminderBody(onboardBy: string, notFullyPaid = false): string {
+  const by = ISO_DAY.test(onboardBy) ? ` by ${playerDate(onboardBy)}` : "";
+  if (notFullyPaid) return `Finish your details, CV and highlight footage${by} so your profile is ready. We start presenting you to clubs once your program is fully paid.`;
+  return `Finish your details, CV and highlight footage${by} so we can start presenting you to clubs this window.`;
 }
 
-/** The player's reminder email (the Black Card look, issue #337; not in its design, so today's words). Never a payment detail. */
-export function onboardReminderMail(input: { to: string; playerName: string; days: number; onboardBy: string; baseUrl: string }): Mail {
+/** The player's reminder email (spec 6.5, the main layout). Never a payment detail. The headline counts the days; the body adds where the score is. */
+export function onboardReminderMail(input: { to: string; playerName: string; days: number; onboardBy: string; baseUrl: string; notFullyPaid?: boolean }): Mail {
   const subject = input.days === 0 ? "Today is your last day to onboard" : `${input.days} ${input.days === 1 ? "day" : "days"} left to finish onboarding`;
-  const name = bodyLine(input.playerName).split(" ")[0] || "there";
-  const lead = `Hi ${name}, ${onboardReminderBody(input.onboardBy).replace(/^F/, "f")}`;
-  const next = "Open your portal: Home shows your Window ready score and the next step.";
+  const name = bodyLine(input.playerName).split(" ")[0] ?? "";
+  const left = input.days === 0 ? "today is your last day to finish onboarding" : `${input.days} ${input.days === 1 ? "day" : "days"} left to finish onboarding`;
+  const headline = name ? `${name}, ${left}.` : `${left.charAt(0).toUpperCase()}${left.slice(1)}.`;
   const link = new URL(ONBOARDING_HREF, input.baseUrl).href;
-  return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(link), headline: subject, blocks: [emailParagraph(lead), emailParagraph(next), emailButton(link, "Open your portal")] }) };
+  return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(link), label: "Onboarding", headline,
+    blocks: [emailParagraph(`${onboardReminderBody(input.onboardBy, input.notFullyPaid)} Your Window Ready score on Home shows what's left.`), emailButton(link, "Open your portal")] }) };
 }
 
 /** The staff alert (in-app only) when a paid player misses the onboard-by date. */

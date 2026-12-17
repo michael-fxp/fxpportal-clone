@@ -45,7 +45,7 @@ test("the breadcrumb is Dashboard > User Manual, and Dashboard > User Manual > <
 
 test("the layout sends anyone but an admin to /forbidden", () => {
   const layout = readFileSync(resolve("src/app/(app)/manual/layout.tsx"), "utf8");
-  assert.ok(layout.includes('if (!current || !can(current.user, "manual.view")) redirect("/forbidden");'), "issue #274: through can()");
+  assert.ok(layout.includes('await staffPage("manual.view");'), "issue #274: through can(), in staffPage");
 });
 
 test("every role has one part with all five subsections, no empty step, labels from hubs.ts", () => {
@@ -68,7 +68,7 @@ test("every role has one part with all five subsections, no empty step, labels f
   assert.match(staff, new RegExp(`cannot give ${HUBS[0].label} to staff`));
   const player = userManagement.roles.find(part => part.role === "player")!.create.join(" ");
   assert.match(player, /cannot make a player account with Invite user/);
-  assert.match(player, /one time only\. It is valid for 24 hours/);
+  assert.match(player, /one time only\. It works until the place held date at 23:59 player time\. It works at least 72 hours/);
   for (const role of ["admin", "staff", "closer"]) assert.match(userManagement.roles.find(part => part.role === role)!.create.join(" "), /must change the default password at the first sign-in/);
 });
 
@@ -130,10 +130,10 @@ test("Onboarding goes from the form to the first sign-in, each email with its su
   const fact = (title: string, label: string) => manual.sections.find(step => step.title === title)?.facts?.find(item => item.label === label)?.value;
   assert.equal(fact("Email: payment link to the player", "Subject"), PAYMENT_LINK_SUBJECT);
   assert.equal(fact("Email: payment link to the player", "Button"), PAYMENT_LINK_BUTTON);
-  assert.equal(fact("Email: payment link to the player", "Link valid for"), "24 hours");
+  assert.match(fact("Email: payment link to the player", "Link valid for") ?? "", /held date, 23:59.*72 hours.*30 days/);
   assert.equal(fact("Email: activation link to the player", "Subject"), PLAYER_INVITE_SUBJECT);
   assert.equal(fact("Email: activation link to the player", "Button"), PLAYER_INVITE_BUTTON);
-  assert.equal(fact("Email: activation link to the player", "Link valid for"), "24 hours");
+  assert.match(fact("Email: activation link to the player", "Link valid for") ?? "", /held date, 23:59.*72 hours.*30 days/);
   assert.equal(fact("Email: registration to the Player Approvers", "Button"), APPROVAL_REVIEW_LABEL);
   const notice = { submissionId: "s", answers: withDefaults({ firstName: "Ana", lastName: "Test" }), closer: "C", baseUrl: "http://localhost:3000" };
   assert.equal(approvalMail({ ...notice, resubmitted: false }).subject, APPROVAL_SUBJECT_NEW.replace("<player name>", "Ana Test"));

@@ -159,7 +159,27 @@ test("a parent invited after Funds received gets the pack on the set-password em
   } finally { await proxy.dispose(); }
 });
 
-test("decision D4: a parent already active when linked after Funds received gets the short pack email once", async () => {
+test("spec 6.3: the Welcome Pack goes attached to You're in (player, parent) and the parent set-password email, once each; the stand-alone Welcome Pack emails never send", async () => {
+  const { proxy, database, sent, flow, files, sends } = await setup();
+  try {
+    await seedWelcomePack(database, files);
+    // A parent linked before Funds received is invited by the letter flow; here the parent is linked after it: set-password email with the pack.
+    assert.equal(await quietly(() => welcome(flow, ID)), true);
+    assert.equal((await quietly(() => setupParent(flow, ID, "lore", { email: "gina@example.test", name: "Gina" }))).outcome, "link_sent");
+    // The welcome retries and the parent setup is asked again: still one pack per recipient.
+    await database.prepare("UPDATE payment_plans SET welcome_sent_at = NULL WHERE submission_id = ?").bind(ID).run();
+    await database.prepare("DELETE FROM scheduled_sends WHERE key LIKE 'welcome:%'").run();
+    await quietly(() => welcome(flow, ID));
+    await quietly(() => setupParent(flow, ID, "lore", { email: "gina@example.test", name: "Gina" }));
+    assert.ok(!sent.some(mail => mail.subject === WELCOME_PACK_SUBJECT), "no stand-alone Welcome Pack email");
+    const packed = sent.filter(mail => mail.attachments?.some(file => file.filename === WELCOME_PACK_FILE_NAME));
+    assert.deepEqual(packed.map(mail => mail.to).sort(), [PLAYER_EMAIL, "gina@example.test"].sort(), "one pack per recipient");
+    assert.equal(packed.find(mail => mail.to === PLAYER_EMAIL)!.subject.includes("in"), true);
+    assert.deepEqual(await sends(), ["player:welcome:attached", "parent:parent_invite:attached"]);
+  } finally { await proxy.dispose(); }
+});
+
+test("decision D4: a parent already active when linked after Funds received gets their You're in with the pack attached once (no stand-alone Welcome Pack email, spec 6.3)", async () => {
   const { proxy, database, sent, flow, files, sends } = await setup();
   try {
     await seedWelcomePack(database, files);
@@ -167,7 +187,7 @@ test("decision D4: a parent already active when linked after Funds received gets
     const { outcome } = await quietly(() => setupParent(flow, ID, "lore", { email: "active.parent@example.test", name: "Pat" }));
     assert.equal(outcome, "linked_pack_sent");
     const mails = sent.filter(mail => mail.to === "active.parent@example.test");
-    assert.equal(mails.length, 1); assert.equal(mails[0]!.subject, WELCOME_PACK_SUBJECT);
+    assert.equal(mails.length, 1); assert.match(mails[0]!.subject, / is in$/); assert.notEqual(mails[0]!.subject, WELCOME_PACK_SUBJECT); assert.match(mails[0]!.text, /Welcome Pack is attached/);
     assert.deepEqual(mails[0]!.attachments?.map(file => file.filename), [WELCOME_PACK_FILE_NAME]);
     assert.deepEqual(await sends(), ["parent:parent_invite:attached"]);
     assert.equal((await quietly(() => setupParent(flow, ID, "lore", { email: "active.parent@example.test", name: "Pat" }))).outcome, "linked", "already sent: no pack email due");
@@ -201,7 +221,7 @@ test("QA #316: Invite parent's message for an already-active parent says what ha
     // A readable version: the pack email went.
     await seedWelcomePack(database, files, { id: "v2", at: "2026-11-02T00:00:00.000Z" });
     assert.deepEqual(await invite(), { status: 200, message: "The parent was linked. They already have a login, so we sent them the Welcome Pack." });
-    assert.equal(sent.filter(mail => mail.to === "active.parent@example.test" && mail.subject === WELCOME_PACK_SUBJECT).length, 1);
+    assert.equal(sent.filter(mail => mail.to === "active.parent@example.test" && mail.attachments?.length === 1 && / is in$/.test(mail.subject)).length, 1);
     // Linked again after it was sent: no second email, the old text.
     await remove();
     assert.deepEqual(await invite(), { status: 200, message: LINKED });
@@ -224,7 +244,8 @@ test("resend: admins only, after Funds received; the current pack attached throu
     assert.equal(answer.status, 200, await answer.clone().text());
     const body = await answer.json() as { message: string; review: { welcomePack: { sends: unknown[] } } };
     assert.equal(body.review.welcomePack.sends.length, 1);
-    const mail = sent.find(item => item.to === PLAYER_EMAIL && item.subject === WELCOME_PACK_SUBJECT)!;
+    const mail = sent.find(item => item.to === PLAYER_EMAIL)!;
+    assert.notEqual(mail.subject, WELCOME_PACK_SUBJECT, "spec 6.3: no stand-alone Welcome Pack email"); assert.match(mail.text, /Your Welcome Pack is attached\./);
     assert.deepEqual(mail.attachments?.map(file => file.filename), [WELCOME_PACK_FILE_NAME]);
     assert.deepEqual(await sends(), ["player:resend:attached"]);
     const event = await database.prepare("SELECT actor_user_id, detail_json FROM plan_events WHERE submission_id = ? AND kind = 'welcome_pack_resent'").bind(ID).first<{ actor_user_id: string; detail_json: string }>();

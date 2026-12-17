@@ -269,6 +269,8 @@ test("issue #155 item 7: the letter copy waits for the player letter and sends i
   const { proxy, database, flow, id, events, setClock } = await unactivated(ghl);
   try {
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(`seed-pay-awaiting_payment`).run();
+    // A timed deadline, so the snapshot has a player wording and a parent wording that differ.
+    await database.prepare("UPDATE payment_plans SET offer_deadline_at = '2026-12-01T10:00:00.000Z', offer_zone = 'Europe/Lisbon' WHERE submission_id = ?").bind(id).run();
     // The letter fails: the copy is not requested.
     const mailer = flow.mailer!;
     flow.mailer = async () => { throw new Error("mail down"); };
@@ -284,14 +286,15 @@ test("issue #155 item 7: the letter copy waits for the player letter and sends i
     assert.deepEqual((await events("whatsapp_skipped")).filter(row => row.template === "acceptance_letter"), [{ template: "acceptance_letter", reason: "terms_changed" }]);
     // The payload is the snapshot (its price line and its deadline with the zone name), sent when nothing changed.
     await database.prepare("UPDATE payment_plans SET bt_price_minor = bt_price_minor - 10000 WHERE submission_id = ?").bind(id).run();
-    const snapshot = JSON.parse(String(await database.prepare("SELECT letter_snapshot_json AS v FROM payment_plans WHERE submission_id = ?").bind(id).first<{ v: string }>().then(row => row?.v))) as { priceLine: string; copyHeldUntil: string };
+    const snapshot = JSON.parse(String(await database.prepare("SELECT letter_snapshot_json AS v FROM payment_plans WHERE submission_id = ?").bind(id).first<{ v: string }>().then(row => row?.v))) as { priceLine: string; heldUntil: string; copyHeldUntil: string };
     await database.prepare("DELETE FROM scheduled_sends WHERE key = ?").bind(`activation:whatsapp_letter:${id}`).run();
     await database.prepare("UPDATE payment_plans SET activated_at = NULL WHERE submission_id = ?").bind(id).run();
     assert.equal(await quietly(() => activatePlan(flow, id)), "activated");
     const [body] = ghl.fieldWrites("acceptance_letter");
     const values = JSON.parse(body!) as Record<string, string>;
-    assert.equal(values.price, snapshot.priceLine); assert.equal(values.offerOpenUntil, snapshot.copyHeldUntil);
-    assert.match(values.offerOpenUntil!, /UTC/, "the deadline names its zone");
+    assert.equal(values.price, snapshot.priceLine); assert.equal(values.offerOpenUntil, snapshot.heldUntil);
+    assert.match(values.offerOpenUntil!, /10:00 your time$/, "the player reads their own time, not a parent's wording");
+    assert.notEqual(values.offerOpenUntil, snapshot.copyHeldUntil);
     // An expired offer: skipped.
     await database.prepare("DELETE FROM scheduled_sends WHERE key = ?").bind(`activation:whatsapp_letter:${id}`).run();
     await database.prepare("UPDATE payment_plans SET activated_at = NULL WHERE submission_id = ?").bind(id).run();

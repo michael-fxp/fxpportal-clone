@@ -395,7 +395,7 @@ test("money for an expired offer, a card link player or an instalment not due ye
 
 /* ---------- The tolerance on automatic payments ---------- */
 
-test("short by more than the tolerance: a funds reviewer task, no Funds received and no email; over by more than it: paid in full and an approver task", async () => {
+test("short by more than the tolerance: a funds reviewer task, no Funds received, email 28 at once to the player and the payer (issue #594); over by more than it: paid in full and an approver task", async () => {
   const w = await world(["awaiting_payment", "proof_uploaded"]);
   try {
     const shortDue = await w.firstDue("awaiting_payment"), overDue = await w.firstDue("proof_uploaded");
@@ -404,7 +404,7 @@ test("short by more than the tolerance: a funds reviewer task, no Funds received
     await w.deliver("deposit.settled", { id: "dep-short" });
     await w.deliver("deposit.settled", { id: "dep-over" });
     assert.equal(await w.status("awaiting_payment"), "proof_uploaded", "recorded (no proof needed), not accepted");
-    assert.equal(w.sent.filter(mail => /small balance/.test(mail.subject)).length, 0, "no email until Request balance");
+    assert.equal(w.sent.filter(mail => /small balance/.test(mail.subject)).length, 2, "email 28 to the player and the payer, with no staff click");
     assert.equal(await w.status("proof_uploaded"), "funds_received", "over: paid in full at once");
     const tasks = await w.tasks();
     assert.deepEqual(tasks.map(task => [task.kind, task.submission_id, task.deposit_id]), [["short_payment", sub("awaiting_payment"), null], ["over_payment", sub("proof_uploaded"), null]]);

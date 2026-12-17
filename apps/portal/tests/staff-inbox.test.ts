@@ -102,7 +102,7 @@ test("the Announcements row shows the newest announcement, or nothing before the
 test("one two-pane layout frames every staff Messages page; a player or a closer gets the page alone, which refuses them as before", () => {
   const source = (path: string) => readFileSync(new URL(`../src/app/(app)/messages/${path}`, import.meta.url), "utf8");
   const layout = source("layout.tsx");
-  assert.match(layout, /if \(!canUseInbox\(current\?\.user\) \|\| can\(current\?\.user, "player\.self"\)\) return children;/, "no list for anyone without the inbox");
+  assert.match(layout, /const user = await appPage\(\);\n  if \(!canUseInbox\(user\) \|\| can\(user, "player\.self"\)\) return children;/, "no list for anyone without the inbox");
   assert.match(layout, /<StaffMessagesShell /);
   // Issue #540: the archived groups are not read with the page; the list reads them when ?archived=1 opens. The lists stream (no await before the frame).
   assert.doesNotMatch(layout, /archived: true/, "the layout no longer reads the archived groups");
@@ -111,11 +111,11 @@ test("one two-pane layout frames every staff Messages page; a player or a closer
   assert.match(shell, /useEffect\(\(\) => \{ if \(archived\) \{ setRows\(null\); void load\(\); \} \}, \[archived, load\]\);/, "?archived=1 reads the archived groups when it opens");
   assert.match(shell, /\/api\/messages\/conversations\$\{archived \? "\?archived=1" : ""\}/, "from the conversations API (messages_v2 on)");
   assert.match(shell, /<Suspense fallback=\{<ThreadListSkeleton /, "a placeholder shaped like the list");
-  assert.match(source("page.tsx"), /if \(!canUseInbox\(current\?\.user\)\) redirect\("\/forbidden"\);/);
+  assert.match(source("page.tsx"), /if \(!canUseInbox\(await appPage\(\)\)\) redirect\("\/forbidden"\);/);
   for (const page of ["[accountId]/page.tsx", "groups/[groupId]/page.tsx", "announcements/page.tsx"]) {
     const text = source(page);
-    assert.match(text, /if \(can\(current\?\.user, "player\.self"\)\) notFound\(\);/, `${page}: not found for a player`);
-    assert.match(text, /if \(!canUseInbox\(current\?\.user\)\) redirect\("\/forbidden"\);/, `${page}: forbidden without the inbox`);
+    assert.match(text, /if \(can\(user, "player\.self"\)\) notFound\(\);/, `${page}: not found for a player`);
+    assert.match(text, /if \(!canUseInbox\(user\)\) redirect\("\/forbidden"\);/, `${page}: forbidden without the inbox`);
   }
   assert.deepEqual(breadcrumbsFor("/messages/announcements", "admin", "Announcements").map(crumb => crumb.label), ["Dashboard", "Messages", "Announcements"]);
 });

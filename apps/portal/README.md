@@ -38,6 +38,7 @@ Settings are committed as dotenvx ciphertext in `.env.production` and `.env.stag
 | `RESEND_API_KEY`, `RESEND_MAIL_FROM` | Email delivery. Sender must use a verified Resend domain |
 | `SUPPORT_CONTACT` | Support details in player emails and Welcome PDFs |
 | `SUPPORT_WHATSAPP` | Optional. WhatsApp support number (E.164): linked in the footer of the player emails (issue #177) and the "Message us" link on the payment screen (issue #180). Unset hides both |
+| `DEFAULT_INVITE_PASSWORD` | The shared password of a newly invited staff account, and of one an admin resets to the default; admins see it on `/users` and `/users/new`, and the account must change it at first sign-in. Read with `envValueSync` in `src/server/default-password.ts`. Required (encrypted) in `.env.staging` and `.env.production`: preflight fails without it, and inviting, resetting and `/users` fail with a message naming the setting. It was hard-coded until v0.187.2 (and production showed it to signed-out visitors); `pnpm --filter @fxp/portal invited:count --env <env>` prints the count per status (invited, and active after an admin reset) and the ids of accounts still on it. |
 | `CHAT_SIGNING_KEY` | Issue #375. HMAC key shared with the portal-chat Worker: signs the 60-second socket tickets and every publish. Required (encrypted) in `.env.staging` and `.env.production` (issue #527), the same value as in `apps/portal-chat/.env.<env>`. Set or rotate it only with `pnpm --filter @fxp/portal-chat signing-key:set --env <env> [--rotate]`, which nobody sees. A local run without it uses a fixed development key; staging or production without it serve no socket (pages poll every 30 seconds) and preflight fails. |
 | `MESSAGES_V2` | Issue #375. `on` turns on group chats and live messages (same as the D1 setting `portal_settings.messages_v2` = `on`). Unset and no setting: #266 messages unchanged. |
 | `CV_FORM_URL` | Legacy GHL CV form. No longer needed to choose Create CV with us (issue #164); removed in a later cleanup |
@@ -113,7 +114,7 @@ See [import/sync design](../../docs/prd/0083_ghl_contact_import_and_daily_sync.m
 4. A designated approver reviews the payment and approves, puts the registration On hold or requests changes.
 5. Approval updates/creates the GHL contact and adds `pro_pathway`, then creates or links the player account and sends activation instructions and a Welcome PDF when available.
 
-Payment links expire after 24 hours, are single-use and are revoked by resend.
+Payment links work until the place held date at 23:59 (never under `link_min_hours`, 72 by default) or `link_no_held_date_days` (30) with no held date, are single-use and are revoked by resend.
 
 The admin or submitting closer can send a link when the unreported ledger balance is above zero. This balance is the price minus verified and Provisional payments. All statuses except On Hold qualify, including Approved. Without a ledger price, only Awaiting payment, Pending Approval and Changes requested qualify. A link stops working when the unreported balance reaches zero.
 

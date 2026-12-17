@@ -1,6 +1,10 @@
 import { addDays, euro, longDate, packageLabel, secondDueOn, todayIn } from "@/lib/payment-plan";
 import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
-import { payerReminderMail } from "@/lib/payment-flow-mail";
+import { payerReminderMail, secondPaymentOverdueMail } from "@/lib/payment-flow-mail";
+import { PROGRAM_PAUSE_DAYS } from "@/lib/opportunities";
+import { playerDate } from "@/lib/dates";
+import { raiseAdminFlag } from "./admin-flags";
+import { launchedAt, recipients, sendOnce } from "./mail-once";
 import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
 import { SEND, fundsReviewers, ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappCheck, WhatsappResult, WhatsappTemplate } from "./payment-flow-contact";
@@ -8,10 +12,10 @@ import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, act
 import type { FlowDeps, PlanRow, WhatsappGiveUp } from "./payment-flow";
 import { sendFlagNotice } from "./flag-notice";
 import { processInvoices } from "./invoices";
-import { offerEndedMails, offerEndsSoonCopies } from "./event-mails";
-import { launchedAt } from "./mail-once";
+import { offerEndedMails, offerEndsSoonCopies, shortPaymentNotices } from "./event-mails";
 import { CONTACT_LINK_RESET_KINDS, CONTACT_LINK_RETRY_MS, countedFailureSql } from "@/lib/contact-link";
 import { onboardStateOf } from "./onboard-by";
+import { submissionNotFullyPaid } from "./plan-paid";
 import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardReminderBody, onboardReminderKind, onboardReminderMail, onboardReminderTitle } from "@/lib/onboard-by";
 
 /**
@@ -26,7 +30,8 @@ import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardR
  * - Proof not checked in 24 hours and funds not received 3 days after the proof, per payment (the second split payment has its own). Never in the card statuses (no upload there).
  * - Card request with no action in 12 hours (Contact first counts as an action).
  * - Card link sent when the offer ends: the admins are told to cancel the invoice.
- * - The second split payment: payer reminders 7 days and 1 day before the due date (issue #361); the overdue flag at 4 days (cleared when the payment is recorded, payment-flow.ts).
+ * - The second split payment: payer reminders 7 days and 1 day before the due date (issue #361); the day after it (issue #599): `overdue_flag_at` (cleared when the payment is recorded, payment-flow.ts), the
+ *   `second_payment_overdue` admin flag and email 8.2 to the player and the payer; 28 days after it, the `payment_28_days_overdue` flag (the program pause itself is computed by `requestLock`).
  *   A card request switches a split to pay in full, which ends the split reminders.
  * - Players whose live GHL contact could not be made at setup are retried.
  * - Activations a transient failure left unfinished (review round 2, item 1) are retried after 10 minutes; each activation send has its own key, so nothing goes twice.
@@ -40,7 +45,7 @@ import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardR
  *   Issue #307: a try that only waited for an unreadable Welcome Pack is not counted, for up to 60 minutes after Funds received; then the emails go without it.
  * - Issue #185: a player's reopen request at least 25 minutes old reopens the offer (`reopenOnRequest`); with this job every 15 minutes the real wait is 25 to 40 minutes.
  */
-export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondExpiryFlags: number; secondReminders: number; overdue: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number; reminderCopies: number; offerEnded: number };
+export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondExpiryFlags: number; secondReminders: number; overdue: number; programPauses: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number; reminderCopies: number; offerEnded: number; shortBalances: number };
 export const ACTIVATION_MAX_ATTEMPTS = 5;
 export const WELCOME_MAX_ATTEMPTS = 5;
 /**
@@ -101,13 +106,16 @@ const unpaidGuard = (id: string, expiresOn: string, deadlineAt: string | null): 
 /** Issue #152: the expiry key's deadline part, colon-free (the WhatsApp retry job splits keys on ":"): the effective deadline in epoch seconds. */
 const deadlineKey = (ms: number) => String(Math.floor(ms / 1000));
 /** Round 7, item 2: the second-payment reminders send only while the plan is in Funds received, the second payment is still short, and no second proof waits. Binds: the id. */
-const secondGuard = (id: string): Guard => ({
-  sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2 AND s.status = 'funds_received'
+const OWING_SQL = `s.id = ? AND s.flow_version = 2 AND s.status = 'funds_received'
     AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.paid_in_full_at IS NULL
-    AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = p.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("p")}
+    AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = p.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("p")}`;
+const secondGuard = (id: string): Guard => ({
+  sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE ${OWING_SQL}
     AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.seq = p.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NULL))`,
   binds: [id],
 });
+/** Issue #599: the payment now payable is still short, whether or not a proof waits (a proof the team has not recorded yet does not stop the flags). */
+const owingGuard = (id: string): Guard => ({ sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE ${OWING_SQL})`, binds: [id] });
 
 /**
  * Round 7, item 3: when the no-contact give-up timer starts. The first WhatsApp request (of these templates) that found no contact since the last reviewer retry; without one,
@@ -229,6 +237,32 @@ async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountM
   }
   await record(deps, plan.submission_id, "reminder_sent", { kind, recipient: "payer", date });
 }
+/**
+ * Issue #599 (R3.1 spec 4.8), the day after a payment's due date: the team's `second_payment_overdue` flag, once per instalment and due date (the flag's once key; raising it again does
+ * nothing). The amount is what is still due.
+ */
+async function raiseSecondOverdueFlag(deps: FlowDeps, plan: PlanRow, input: { seq: number; due: string; amountMinor: number }) {
+  const id = plan.submission_id;
+  const raised = await raiseAdminFlag(deps, { kind: "second_payment_overdue", submissionId: id, onceKey: `second_payment_overdue:${id}:${input.seq}:${input.due}`, details: { due_minor: input.amountMinor, was_due: playerDate(input.due) } })
+    .catch(() => { log("overdue_flag_failed"); return null; });
+  if (raised?.raised) await record(deps, id, "flag_raised", { kind: "second_payment_overdue", audience: "funds_reviewers", seq: input.seq });
+}
+/**
+ * The flag above and email 8.2 (R3.1 spec 8.2) to the player and, when someone else pays, the payer (once per recipient, through the claim of mail-once.ts). The email goes only while
+ * the instalment is still short and no proof waits to be recorded (`secondGuard`, checked again in the claim); the flag and the request pause do not wait for the proof.
+ */
+async function secondOverdueNotices(deps: FlowDeps, plan: PlanRow, input: { seq: number; due: string; amountMinor: number; at: string }) {
+  await raiseSecondOverdueFlag(deps, plan, input);
+  await secondOverdueEmail(deps, plan, input);
+}
+/** Email 8.2 alone. Safe to call on every run: the claim inserts its key only while `secondGuard` holds, in the same statement, so a skipped email is claimed by a later run once no proof waits. */
+async function secondOverdueEmail(deps: FlowDeps, plan: PlanRow, input: { seq: number; due: string; amountMinor: number; at: string }) {
+  const id = plan.submission_id, name = nameOf(plan);
+  await sendOnce(deps.database, { email: "8.2", event: `${id}:${input.seq}:${input.due}`, at: input.at, guard: secondGuard(id),
+    targets: recipients([{ audience: "player", to: plan.player_email }, { audience: "payer", to: plan.payer_email }]),
+    deliver: target => sendLogged(deps, id, target.audience === "player" ? "player" : "payer", secondPaymentOverdueMail({ to: target.to, playerName: name, payer: target.audience !== "player", amount: euro(input.amountMinor),
+      dueOn: input.due, reference: plan.reference, baseUrl: deps.baseUrl }), "second_payment_overdue") });
+}
 /** Round 8, item 4: a reminder's WhatsApp copy is retried for this long after the reminder; then it is given up (`whatsapp_given_up` event). */
 export const WHATSAPP_RETRY_MS = 24 * 3_600_000;
 
@@ -286,7 +320,7 @@ async function welcomeFailed(deps: FlowDeps, submissionId: string, at: string, a
 /** Every job once. Each job is independent: one failing does not stop the others. */
 export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), today = todayIn(deps.zone, nowMs);
-  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0 };
+  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, programPauses: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0, shortBalances: 0 };
   // Round 8: loaded fresh for each row, after the row and its state were read (a plan cached by an earlier job could be older than the state its claim checks).
   const planOf = (id: string) => loadPlan(database, id);
   const job = async (name: string, work: () => Promise<void>) => { try { await work(); } catch { log(`payment_job_${name}_failed`); } };
@@ -387,7 +421,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     }
   });
 
-  // The second split payment: reminders 7 days and 1 day before the due date (issue #361: no 2-day and no due-day email), the overdue flag at 4 days.
+  // The second split payment: reminders 7 days and 1 day before the due date (issue #361: no 2-day and no due-day email), the late-payment notices the day after it and 28 days after it (issue #599).
   await job("second", async () => {
     const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, p.second_reminder_7d_at, p.second_reminder_2d_at, p.second_reminder_due_at, p.overdue_flag_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
       WHERE s.flow_version = 2 AND s.status = 'funds_received' AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.paid_in_full_at IS NULL AND p.split_second_minor > 0
@@ -414,18 +448,35 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         const kind: ReminderKind | null = today >= addDays(due, -7) && today < addDays(due, -1) ? "second_7d" : today === addDays(due, -1) && !row.second_reminder_2d_at && !row.second_reminder_due_at ? "second_1d" : null;
         if (kind && !(kind === "second_7d" && row.second_reminder_7d_at) && await once(deps, `reminder:${kind}:${row.id}:${due}`, at, kind === "second_7d" ? stamp("second_reminder_7d_at") : null, () => remind(deps, plan, kind, amount, due, `reminder:${kind}:${row.id}:${due}`, at, due), both(secondGuard(row.id), sameState(row.id, row.state)))) counts.secondReminders++;
       }
-      // Item 10: the overdue flag at 4 days. Stored for the club presentation and Apply features; cleared when the second payment is recorded in full.
-      // Review round 2, item 3: the stamp is the claim and re-checks the balance in the same statement, so a payment recorded after this job read the row is never flagged.
-      if (!row.overdue_flag_at && today >= addDays(due, 4)) {
+      // Issue #599 (R3.1 spec 4.8 and 8.2): the day after the due date, once: `overdue_flag_at` (stored for the player list and the review; cleared when the payment is recorded in full), the
+      // team's `second_payment_overdue` flag and email 8.2 to the player and the payer. This replaces the old flag at 4 days. Review round 2, item 3: the stamp is the claim and
+      // re-checks the balance in the same statement, so a payment recorded after this job read the row is never flagged.
+      if (!row.overdue_flag_at && today >= addDays(due, 1)) {
         const flagged = await database.prepare(`UPDATE payment_plans SET overdue_flag_at = ?, overdue_cleared_at = NULL WHERE submission_id = ? AND overdue_flag_at IS NULL AND paid_in_full_card = 0 AND paid_in_full_at IS NULL
           AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = payment_plans.submission_id AND status = 'funds_received' AND flow_version = 2)
           AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = payment_plans.submission_id AND pp.seq = payment_plans.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("payment_plans")}
           AND ${stateSql("payment_plans.submission_id")} = ?`)
           .bind(at, row.id, row.state).run();
-        if (flagged.meta.changes === 1 && await once(deps, `flag:overdue:${row.id}:${due}`, at, null, async () => {
+        if (flagged.meta.changes === 1 && await once(deps, `flag:overdue:${row.id}:${seq}:${due}`, at, null, async () => {
           await record(deps, row.id, "overdue_set", { dueOn: due });
-          await raiseFlag(deps, plan, "overdue", at, { seq });
+          await secondOverdueNotices(deps, plan, { seq, due, amountMinor: amount, at });
         })) counts.overdue++;
+      } else if (row.overdue_flag_at && today >= addDays(due, 1) && await holds(database, owingGuard(row.id))) {
+        // A plan the old job flagged at 4 days before this release has its stamp already, so the claim above never runs for it: the team's flag is raised here (once; no email, the player was told by the old one).
+        await raiseSecondOverdueFlag(deps, plan, { seq, due, amountMinor: amount });
+        // A plan this job flagged (its `flag:overdue` key exists) whose 8.2 email was skipped while a proof waited: send it now if no proof waits (once per recipient; repeated runs claim nothing).
+        if (await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ?").bind(`flag:overdue:${row.id}:${seq}:${due}`).first()) await secondOverdueEmail(deps, plan, { seq, due, amountMinor: amount, at });
+      }
+      // Issue #599 (spec 4.8): 28 days late the program pauses fully (`requestLock` computes it from the due date, so it lifts the moment the balance is recorded) and the team gets
+      // the flag "Payment 28 days overdue: send written end notice". Once per instalment and due date (the flag's once key); nothing ends automatically.
+      if (today >= addDays(due, PROGRAM_PAUSE_DAYS) && await holds(database, owingGuard(row.id))) {
+        const raised = await raiseAdminFlag(deps, { kind: "payment_28_days_overdue", submissionId: row.id, onceKey: `payment_28_days_overdue:${row.id}:${seq}:${due}`,
+          details: { due_minor: amount, was_due: playerDate(due) } }).catch(() => { log("program_pause_flag_failed"); return null; });
+        if (raised?.raised) {
+          await record(deps, row.id, "program_paused", { dueOn: due, seq, days: PROGRAM_PAUSE_DAYS });
+          await record(deps, row.id, "flag_raised", { kind: "payment_28_days_overdue", audience: "funds_reviewers", seq });
+          counts.programPauses++;
+        }
       }
     }
   });
@@ -566,6 +617,21 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   // Issue #176: the Confirmed Payment Invoices: new receipts, rows whose details or VAT tick came in, failed tries and abandoned claims. Without Zoho credentials they wait.
   await job("invoices", async () => { counts.invoices += await processInvoices(deps); });
 
+  // Issue #594 (spec 4.3): email 28 and the admin flag go out the moment a payment is recorded short over the tolerance. A short payment task an older release left open (it was
+  // asked for with Request balance, now gone) never had them: every run sends them for any open short payment task, once per instalment and recorded total (the same keys, so
+  // a task that already has its email and flag sends and raises nothing again).
+  await job("shortBalances", async () => {
+    const { results } = await database.prepare(`SELECT id, submission_id, seq, eur_minor, due_minor, currency FROM payment_tasks t WHERE kind = 'short_payment' AND status = 'open' AND submission_id IS NOT NULL AND eur_minor IS NOT NULL AND due_minor IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM scheduled_sends WHERE key LIKE 'mail:28:' || t.submission_id || ':' || COALESCE(t.seq, 1) || ':' || t.eur_minor || ':%') ORDER BY created_at`)
+      .all<{ id: string; submission_id: string; seq: number | null; eur_minor: number; due_minor: number; currency: string | null }>();
+    for (const row of results) {
+      try {
+        const plan = await planOf(row.submission_id);
+        if (plan) counts.shortBalances += await shortPaymentNotices(deps, plan, { seq: row.seq ?? 1, dueMinor: row.due_minor, eurMinor: row.eur_minor, currency: row.currency });
+      } catch { log("payment_job_short_balances_failed"); }
+    }
+  });
+
   console.log(JSON.stringify({ event: "payment_jobs_done", ...counts }));
   return counts;
 }
@@ -599,11 +665,13 @@ export async function runOnboardByJobs(deps: FlowDeps): Promise<OnboardJobCounts
       const state = onboardStateOf(row, deps.zone, nowMs), onboardBy = state.onboardBy ?? "";
       const kind = state.paid && !state.complete ? onboardReminderKind(state.days) : null;
       if (kind && state.days !== null) {
+        // Issue #598 (spec 4.7): a plan not fully paid says outreach starts after full payment, in the notice and the email.
+        const notFullyPaid = await submissionNotFullyPaid(database, row.id);
         const added = await database.prepare("INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
-          .bind(`onboard-reminder:${kind}:${row.id}:${onboardBy}`, row.player_account_id, "onboard_reminder", onboardReminderTitle(state.days), onboardReminderBody(onboardBy), ONBOARDING_HREF, at).run();
+          .bind(`onboard-reminder:${kind}:${row.id}:${onboardBy}`, row.player_account_id, "onboard_reminder", onboardReminderTitle(state.days), onboardReminderBody(onboardBy, notFullyPaid), ONBOARDING_HREF, at).run();
         if (added.meta.changes === 1) {
           counts.onboardReminders++;
-          await sendLogged(deps, row.id, "player", onboardReminderMail({ to: row.player_email, playerName: nameOf(row), days: state.days, onboardBy, baseUrl: deps.baseUrl }), `onboard_reminder_${kind}`);
+          await sendLogged(deps, row.id, "player", onboardReminderMail({ to: row.player_email, playerName: nameOf(row), days: state.days, onboardBy, baseUrl: deps.baseUrl, notFullyPaid }), `onboard_reminder_${kind}`);
           await record(deps, row.id, "onboard_reminder_sent", { kind, onboardBy, days: state.days });
         }
       }
