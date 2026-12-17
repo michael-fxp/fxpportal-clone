@@ -147,6 +147,13 @@ test("a thread list row has an avatar (initials, or an icon with its label), the
   assert.equal(renderToStaticMarkup(createElement(ThreadList, { items: [], empty: "No conversation matches." })), '<p class="ds-thread-list__empty">No conversation matches.</p>');
 });
 
+test("#618 a row with the name, the Player badge and the Payment pending tag lists the name, the badge, the tag and the time in that order", () => {
+  const html = renderToStaticMarkup(createElement(ThreadList, { items: [
+    { key: "p", name: "Alejandro Fernandez-Rodriguez", preview: "How do I pay by card?", time: "12:51", dateTime: "2026-12-17T12:51:00Z", unreadCount: 1, href: "/messages/p", badge: { label: "Player" }, meta: "Payment pending" },
+  ] }));
+  assert.match(html, /<span class="ds-thread-list__top"><span class="ds-thread-list__name">Alejandro Fernandez-Rodriguez<\/span><span class="fxp-status[^"]*"[^>]*>Player<\/span><span class="ds-thread-list__meta">Payment pending<\/span><time/);
+});
+
 test("the member picker can open one conversation: its result button takes another label and icon; Add stays the default", () => {
   const html = renderToStaticMarkup(createElement(MemberPicker, { query: "ma", onQuery: () => undefined, onPick: () => undefined, onUnpick: () => undefined, picked: [], results: [{ id: "a", name: "Maya", detail: "maya@example.test" }], pickLabel: "Message", pickIcon: "messages" }));
   assert.match(html, />Message<\/button>/);
