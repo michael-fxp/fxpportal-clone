@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MessageThread } from "@fxp/design-system";
 import { staffChatItems } from "../src/lib/messages";
 import { inbox, staffThread } from "../src/server/messages";
+import { guardianThreadUnread } from "../src/server/guardian-reads";
+import { listNotifications } from "../src/server/notifications";
 import { applyMigrationFile, openPortalDb } from "./portal-db";
 
 /*
@@ -60,5 +62,61 @@ test("migration 0121: sender_role takes only player, guardian or staff; the read
     assert.deepEqual(await columns(database, "guardian_notice_reads"), ["parent_account_id", "notification_id", "read_at"]);
     await database.prepare("DELETE FROM account WHERE id = 'g-1'").run();
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM guardian_reads").first<{ n: number }>())?.n, 0, "the guardian's read rows go with the account");
+  } finally { await proxy.dispose(); }
+});
+
+const seedAccounts = (database: D1Database) => database.batch([
+  database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('p-1','Ana Player','ana@example.test','player','active',1)"),
+  database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('g-1','Pat Guardian','pat@example.test','parent','active',1)"),
+  database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('a-1','Ada Admin','ada@example.test','admin','active',1)"),
+  database.prepare("INSERT INTO message_threads(player_account_id, last_message_at, created_at) VALUES ('p-1','2026-06-02T10:05:00.000Z','2026-06-01T10:00:00.000Z')"),
+]);
+
+test("migration 0121: a guardian linked before it starts with nothing unread (messages and bell); a new staff reply is unread", async () => {
+  const { proxy, database } = await openPortalDb(M0120);
+  try {
+    await seedAccounts(database);
+    await database.batch([
+      database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id, created_at) VALUES ('g-1','p-1','2026-01-01 00:00:00')"),
+      database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES ('m-old','p-1','staff','a-1','Ada Admin','Old reply','2026-06-02T10:05:00.000Z')"),
+      database.prepare("INSERT INTO notifications(id, account_id, kind, title, body, href, created_at) VALUES ('n-old','p-1','message','New message',NULL,'/player/messages','2026-06-02T10:05:00.000Z')"),
+    ]);
+    await applyMigrationFile(database, M0121);
+    assert.equal(await guardianThreadUnread(database, "g-1", "p-1"), 0, "months of old replies are not unread");
+    assert.equal((await listNotifications(database, "p-1", 50, { guardian: "g-1" })).unread, 0, "nor are the old bell notices");
+    await database.batch([
+      database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES ('m-new','p-1','staff','a-1','Ada Admin','New reply', strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 minute'))"),
+      database.prepare("INSERT INTO notifications(id, account_id, kind, title, body, href, created_at) VALUES ('n-new','p-1','message','New message',NULL,'/player/messages', strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 minute'))"),
+    ]);
+    assert.equal(await guardianThreadUnread(database, "g-1", "p-1"), 1);
+    assert.equal((await listNotifications(database, "p-1", 50, { guardian: "g-1" })).unread, 1);
+  } finally { await proxy.dispose(); }
+});
+
+test("migration 0121: a link made after it uses its created_at, and a reply in the same second as the link compares right", async () => {
+  const { proxy, database } = await openPortalDb();
+  try {
+    await seedAccounts(database);
+    await database.batch([
+      database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id, created_at) VALUES ('g-1','p-1','2026-11-20 10:00:00')"),
+      database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, body, created_at) VALUES ('m-before','p-1','staff','a-1','Before','2026-11-20T09:59:59.900Z')"),
+      database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, body, created_at) VALUES ('m-same','p-1','staff','a-1','Same second','2026-11-20T10:00:00.500Z')"),
+    ]);
+    assert.equal(await guardianThreadUnread(database, "g-1", "p-1"), 1, "only the reply after the link, even inside the link's second");
+  } finally { await proxy.dispose(); }
+});
+
+test("migration 0121: a guardian's message from before it is marked Guardian; a player's own message stays unmarked", async () => {
+  const { proxy, database } = await openPortalDb(M0120);
+  try {
+    await seedAccounts(database);
+    await database.batch([
+      database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES ('m-g','p-1','player','g-1','Pat Guardian','From Pat','2026-06-02T10:00:00.000Z')"),
+      database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES ('m-p','p-1','player','p-1','Ana Player','From Ana','2026-06-02T10:01:00.000Z')"),
+      database.prepare("INSERT INTO messages(id, player_account_id, sender_side, sender_account_id, sender_name, body, created_at) VALUES ('m-s','p-1','staff','a-1','Ada Admin','From Ada','2026-06-02T10:02:00.000Z')"),
+    ]);
+    await applyMigrationFile(database, M0121);
+    assert.deepEqual((await database.prepare("SELECT id, sender_role FROM messages ORDER BY id").all()).results, [{ id: "m-g", sender_role: "guardian" }, { id: "m-p", sender_role: null }, { id: "m-s", sender_role: null }]);
+    assert.deepEqual((await staffThread(database, "p-1", "a-1"))?.messages.map(message => [message.id, message.role]), [["m-g", "guardian"], ["m-p", "player"], ["m-s", "staff"]]);
   } finally { await proxy.dispose(); }
 });

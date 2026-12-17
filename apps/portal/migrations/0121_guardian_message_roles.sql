@@ -21,3 +21,12 @@ CREATE TABLE guardian_notice_reads (
   read_at TEXT NOT NULL,
   PRIMARY KEY (parent_account_id, notification_id)
 );
+
+-- 4. A guardian linked before this release starts with nothing unread: parent_links.unread_from is the time before which the child's messages and bell notices are not unread for that
+--    link. Set to the migration time for every existing link; NULL on a new link, which reads as parent_links.created_at (what was there before the link is not unread).
+ALTER TABLE parent_links ADD COLUMN unread_from TEXT;
+UPDATE parent_links SET unread_from = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+
+-- 5. A guardian's message sent before this release was saved as a player message (sender_side 'player') under the guardian's own account id. Mark it a guardian message so it keeps the
+--    Guardian badge. A player's own message has sender_account_id = player_account_id (or NULL) and stays NULL.
+UPDATE messages SET sender_role = 'guardian' WHERE sender_side = 'player' AND sender_account_id IS NOT NULL AND sender_account_id <> player_account_id;

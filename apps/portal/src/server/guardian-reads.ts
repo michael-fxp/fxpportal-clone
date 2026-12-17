@@ -2,9 +2,10 @@
  * Issue #604 (epic #606, #605 criterion 7): what a linked guardian has read of their child's 1:1 thread and bell notices, kept apart from the player's. The thread and the notices
  * are the child's (`message_threads`, `notifications`); a guardian's read writes only `guardian_reads` and `guardian_notice_reads` (migration 0121) and never `player_read_at` or
  * `notifications.read_at`, and the player's read never writes these. Every query joins `parent_links`, so an unlinked parent reads and writes nothing. With no read yet, what was
- * there before the link was made is not unread (`parent_links.created_at`, a `YYYY-MM-DD HH:MM:SS` time, read as the ISO time the messages use).
+ * there before is not unread: `parent_links.unread_from` (set to the migration time for a link that predates it), else `created_at` (a `YYYY-MM-DD HH:MM:SS` time) read as the ISO time
+ * with milliseconds the messages use, so two times in the same second compare right as text.
  */
-export const LINK_BASELINE = "strftime('%Y-%m-%dT%H:%M:%SZ', l.created_at)";
+export const LINK_BASELINE = "COALESCE(l.unread_from, strftime('%Y-%m-%dT%H:%M:%fZ', l.created_at))";
 
 /** The messages from the team in the child's thread after the guardian last read it. */
 export async function guardianThreadUnread(database: D1Database, parentId: string, childId: string): Promise<number> {
