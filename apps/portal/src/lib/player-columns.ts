@@ -5,10 +5,10 @@
  */
 import type { ViewTab } from "./player-query";
 
-export const PLAYER_COLUMN_KEYS = ["name", "status", "playerId", "age", "passport", "positions", "level", "manager", "payment", "issues", "video", "youtube", "partners", "window", "actions"] as const;
+export const PLAYER_COLUMN_KEYS = ["name", "status", "playerId", "age", "height", "weight", "passport", "positions", "level", "manager", "payment", "issues", "video", "youtube", "partners", "window", "actions"] as const;
 export type PlayerColumnKey = typeof PLAYER_COLUMN_KEYS[number];
 export const COLUMN_HEADERS: Record<PlayerColumnKey, string> = {
-  name: "Player", status: "Status", playerId: "Player ID", age: "Age", passport: "Passport", positions: "Positions", level: "Level", manager: "Manager", payment: "Payment",
+  name: "Player", status: "Status", playerId: "Player ID", age: "Age", height: "Height", weight: "Weight", passport: "Passport", positions: "Positions", level: "Level", manager: "Manager", payment: "Payment",
   issues: "Issues", video: "Video", youtube: "YouTube", partners: "Partners", window: "Window", actions: "Actions",
 };
 /** The checkbox (not a column here), the player and the actions are always shown (AC 9). */
@@ -17,10 +17,10 @@ export const OPTIONAL_COLUMNS = PLAYER_COLUMN_KEYS.filter(key => !FIXED_COLUMNS.
 
 /**
  * The columns a tab shows by default, as the owner's second Players mockup: Player, Status, Age, Passport, Positions, Level, Payment, Issues, Video and Actions.
- * Manager, Partners, Window, Player ID and YouTube are in the picker, hidden. Status is on All and Onboarding only (every row of another tab has the tab's status).
+ * Manager, Partners, Window, Player ID, YouTube and (issue #622) Height and Weight are in the picker, hidden. Status is on All and Onboarding only (every row of another tab has the tab's status).
  */
 export function defaultColumns(tab: ViewTab): PlayerColumnKey[] {
-  const hidden = new Set<PlayerColumnKey>(["playerId", "youtube", "window", "manager", "partners"]);
+  const hidden = new Set<PlayerColumnKey>(["playerId", "youtube", "window", "manager", "partners", "height", "weight"]);
   if (tab !== "all" && tab !== "onboarding") hidden.add("status");
   return PLAYER_COLUMN_KEYS.filter(key => !hidden.has(key));
 }

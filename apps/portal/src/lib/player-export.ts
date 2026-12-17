@@ -3,6 +3,7 @@
  * The CSV has the table's visible columns (`visibleColumns`) without Actions (the checkbox is not a column), headers from `COLUMN_HEADERS`, and badge text as plain text.
  * It holds only what the table shows: no email, phone or other contact detail.
  */
+import { formatMeasure } from "./body-measures";
 import { approvalStatusLabel } from "./player-approvals";
 import { COLUMN_HEADERS, visibleColumns } from "./player-columns";
 import type { PlayerColumnKey } from "./player-columns";
@@ -34,6 +35,8 @@ export function cellText(player: Player, key: PlayerColumnKey): string {
     case "status": return player.registration ? approvalStatusLabel(player.registration.status) : player.status ? STATUS_LABELS[player.status] : "";
     case "playerId": return formatPlayerId(player.playerNumber) ?? "";
     case "age": return player.age === null ? "" : String(player.age);
+    case "height": return formatMeasure("height", player.heightCm);
+    case "weight": return formatMeasure("weight", player.weightKg);
     case "passport": {
       const countries = list(player.passportCountry);
       return player.passportRegion && countries ? `${player.passportRegion} (${countries})` : player.passportRegion || countries;

@@ -4,6 +4,7 @@ import type { PlayerIssues } from "./player-issues";
 import { getPassportRegion, parsePassportCountries } from "./passport-region";
 import { asTier } from "./levels";
 import type { LevelTier } from "./levels";
+import { firstMeasure } from "./body-measures";
 import { ghlBalance } from "./ghl-balance";
 import type { GhlBalance } from "./ghl-balance";
 
@@ -29,6 +30,9 @@ export const FIELD_LABELS = {
   partnerAccess: ["Partner Access", "Partner", "Partners"],
   preferredCountries: ["Countries Preferred", "Country Preferences", "Preferred Countries"],
   currentClub: ["Current Club", "Current Team"],
+  /** Issue #622: the application's height and weight, read for the Players list only when the player has no CV answer (never written to GHL). */
+  height: ["Height (cm)"],
+  weight: ["Weight (kg)"],
   paymentPlan: ["Payment Plan"],
   /** Issue #502: a GHL custom field named "Level" (free text), the fallback when the Application Playing Level is empty. */
   levelText: ["Level"],
@@ -117,6 +121,11 @@ export type Player = {
   partners: string[]; cvUrl: string; videoUrl: string; tmUrl: string;
   /** Whole years, or null without a date of birth. */
   age: number | null; preferredCountries: string[]; club: string;
+  /**
+   * Issue #622: whole centimetres and kilograms, null when unknown. The snapshot keeps GHL's; the list lays the player's CV answers over it (submitted, then draft;
+   * `resolveMeasure`). Unset on a registration, which has neither.
+   */
+  heightCm?: number | null; weightKg?: number | null;
   /** Why the player is paused (Paused tab only, from the portal's own record; empty when paused elsewhere). */
   pauseReason?: string;
   /** From GHL here; `/api/players` lays the portal's own value over it (plan 0071). */
@@ -243,6 +252,7 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
     age: ageFrom(contact.dateOfBirth), preferredCountries: customValues(contact, defs.preferredCountries), club: toList(customValue(contact, defs.currentClub)).join(", "),
     cvUrl: pickLink("cv", customValue(contact, defs.cvUrl)), videoUrl: pickLink("video", customValue(contact, defs.videoUrl)), tmUrl: pickLink("tm", customValue(contact, defs.tmUrl)),
     balance: balanceOf(contact, defs),
+    heightCm: firstMeasure("height", [customValue(contact, defs.height)]), weightKg: firstMeasure("weight", [customValue(contact, defs.weight)]),
   };
 }
 
@@ -308,6 +318,8 @@ export type AdvancedFilters = {
   /** One level tier. A row with no level is left out. */
   level?: LevelTier;
   ageMin?: number; ageMax?: number;
+  /** Issue #622: inclusive ranges in cm and kg. A row with no value (and every registration) is left out while one is set, as with age. */
+  heightMin?: number; heightMax?: number; weightMin?: number; weightMax?: number;
   /** Has a Transfermarkt link. */
   tm?: boolean;
   /** Signed = has a real current club; free agent = blank or a placeholder (see `isFreeAgent`). */
@@ -323,8 +335,12 @@ const sameName = (value: string) => value.trim().toLowerCase();
 const anyPartner = (wanted: readonly string[], have: readonly string[]) => wanted.some(item => have.some(entry => sameName(entry) === sameName(item)));
 
 export function hasAdvanced(filters: AdvancedFilters) {
-  return !!(filters.countries?.length || filters.partners?.length || filters.preferred?.length || filters.positions?.length || filters.level || filters.ageMin !== undefined || filters.ageMax !== undefined || filters.tm !== undefined || filters.club || filters.status);
+  return !!(filters.countries?.length || filters.partners?.length || filters.preferred?.length || filters.positions?.length || filters.level || filters.ageMin !== undefined || filters.ageMax !== undefined || filters.heightMin !== undefined || filters.heightMax !== undefined || filters.weightMin !== undefined || filters.weightMax !== undefined || filters.tm !== undefined || filters.club || filters.status);
 }
+
+/** Issue #622: true with no limit set; with one, only a known value inside it (inclusive). */
+const withinRange = (value: number | null | undefined, min: number | undefined, max: number | undefined) =>
+  (min === undefined && max === undefined) || (typeof value === "number" && value >= (min ?? 0) && value <= (max ?? Infinity));
 
 /**
  * Whether the player passes every filter. Issue #153: a registration has no passport, positions, age, club or TM link yet. Those are unknown, not empty,
@@ -341,6 +357,7 @@ export function matchesAdvanced(player: Player, filters: AdvancedFilters): boole
   if (filters.ageMin !== undefined || filters.ageMax !== undefined) {
     if (player.age === null || player.age < (filters.ageMin ?? 0) || player.age > (filters.ageMax ?? 120)) return false;
   }
+  if (!withinRange(player.heightCm, filters.heightMin, filters.heightMax) || !withinRange(player.weightKg, filters.weightMin, filters.weightMax)) return false;
   if (filters.tm !== undefined && !!player.tmUrl !== filters.tm) return false;
   if (filters.club === "signed" && isFreeAgent(player.club)) return false;
   if (filters.club === "free_agent" && !isFreeAgent(player.club)) return false;

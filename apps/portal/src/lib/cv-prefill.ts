@@ -1,6 +1,7 @@
 import { emptyCvAnswers, isRealDate } from "./cv-answers";
 import type { CvAnswers } from "./cv-answers";
-import { cvPassportText, readFoot, readHeight } from "./cv-import";
+import { readHeight, readWeight } from "./body-measures";
+import { cvPassportText, readFoot } from "./cv-import";
 import { customValue, customValues, isFreeAgent, matchLabels, toList } from "./players";
 import type { GhlContact, GhlField } from "./players";
 import { fitPositions, normalizePassports, normalizePositions } from "./field-lists";
@@ -47,11 +48,10 @@ function keyed(fields: readonly GhlField[], spec: { key: string; label: string }
   return exact.length ? exact : matchLabels(fields, { wanted: [spec.label] }).wanted;
 }
 
-/** Weight as "<kg> kg" for a bare number from 40 to 130; any other answer as typed, trimmed, within 20 characters. */
+/** Weight as "<kg> kg" (`readWeight`: a bare number, kg or lbs, from 40 to 130 kg); any other answer as typed, trimmed, within 20 characters (the form shows it as a note). */
 export function cvWeight(value: unknown): string {
-  const raw = text(value), match = /^(\d{2,3})(?:[.,]\d+)?\s*(?:kg|kgs)?$/i.exec(raw);
-  if (match && Number(match[1]) >= 40 && Number(match[1]) <= 130) return `${Number(match[1])} kg`;
-  return raw.slice(0, 20);
+  const raw = text(value);
+  return readWeight(raw) || raw.slice(0, 20);
 }
 /** A GHL date of birth (epoch ms or ISO text) as a real YYYY-MM-DD, else "". */
 function ghlBirthDate(value: GhlContact["dateOfBirth"]): string {

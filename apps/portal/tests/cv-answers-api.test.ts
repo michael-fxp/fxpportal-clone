@@ -106,7 +106,7 @@ async function edit(cookie: string, change: (answers: CvAnswers) => CvAnswers) {
 }
 const complete = (photoFileId: string) => (answers: CvAnswers): CvAnswers => ({
   ...answers, position: "CB", aboutMe: ABOUT, photoFileId,
-  personal: { ...answers.personal, pob: "Manila", passport: "Philippines", height: "182 cm", foot: "Right" },
+  personal: { ...answers.personal, pob: "Manila", passport: "Philippines", height: "1.82 m", weight: "168 lbs", foot: "Right" },
   clubs: [{ name: "FC One", country: "Philippines", years: "2022 to 2024" }], languages: [{ name: "English", level: "Native" }],
 });
 const revisionOf = async (cookie: string) => ((await (await loadAnswers(get("/api/player/cv/answers", cookie))).json()) as { revision: number }).revision;
@@ -160,7 +160,7 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     const missing = await submit(ann);
     assert.equal(missing.status, 400);
     const { errors } = await missing.json() as { errors: Record<string, string> };
-    for (const path of ["photoFileId", "personal.pob", "personal.passport", "personal.height", "personal.foot"]) assert.ok(errors[path], path);
+    for (const path of ["photoFileId", "personal.pob", "personal.passport", "personal.height", "personal.weight", "personal.foot"]) assert.ok(errors[path], path);
     assert.equal(await status(database, "c-ann"), "form_sent");
     assert.deepEqual(await notices(database), []);
 
@@ -180,6 +180,8 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     // Acceptance 5: the admin sees the submitted answers, and the generator gets them through a one-time token.
     const review = (await readCvReview(database, "c-ann"))!;
     assert.equal(review.answers?.position, "CB"); assert.equal(review.submissionId, submissionId);
+    // Issue #622: Send to team writes height and weight as "<cm> cm" and "<kg> kg", whatever readable form the draft held (1.82 m, 168 lbs).
+    assert.deepEqual([review.answers?.personal.height, review.answers?.personal.weight], ["182 cm", "76 kg"]);
     assert.equal((await generatorToken(json("POST", "/api/cv-review/c-ann/generator-token", ann), params("c-ann"))).status, 403, "admins only");
     assert.equal((await generatorToken(json("POST", "/api/cv-review/c-ann/generator-token", admin, undefined, { origin: "https://evil.test" }), params("c-ann"))).status, 403, "same origin");
     const tokenAnswer = await generatorToken(json("POST", "/api/cv-review/c-ann/generator-token", admin), params("c-ann"));
@@ -200,7 +202,7 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     assert.equal(redeemed.status, 200);
     assert.equal(redeemed.headers.get("cache-control"), "no-store"); assert.equal(redeemed.headers.get("access-control-allow-origin"), SHOP);
     const payload = await redeemed.json() as { data: { personal: { dob: string; weight: string }; summary: string }; aboutMe: string; missing: string[]; photo: string };
-    assert.equal(payload.data.personal.dob, "14/03/2008"); assert.equal(payload.data.personal.weight, ""); assert.equal(payload.data.summary, "");
+    assert.equal(payload.data.personal.dob, "14/03/2008"); assert.equal(payload.data.personal.weight, "76 kg"); assert.equal(payload.data.summary, "");
     assert.deepEqual(payload.missing, ["summary"]); assert.equal(payload.aboutMe, ABOUT);
     assert.ok(payload.photo.startsWith(`${ORIGIN}/api/cv-generator/photo/`) && !payload.photo.includes(token) && !payload.photo.includes("c-ann"), "no token or contact in the photo URL");
     assert.equal((await generatorData(generator({ token }))).status, 401, "single use");

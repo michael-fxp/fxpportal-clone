@@ -12,6 +12,7 @@ import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_HELP, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionChoices } from "@/lib/field-lists";
 import { failureMessage } from "@/lib/http";
 import { MAX_IMAGE_BYTES, PHOTO_ACCEPT, PHOTO_TYPE_LABEL } from "@/lib/video-files";
+import { BodyMeasureField } from "./body-measure-field";
 import { useJourneyLive } from "./journey-live";
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -38,13 +39,13 @@ type Imported = { filled: CvImportField[]; previous: CvImportPrevious; wasDirty:
 
 /** The words of the start choice (issue #235, owner decision 8). */
 export const CV_START_OPTIONS = [
-  { value: "upload", title: "Upload my CV", description: "We read the facts from your PDF (date of birth, passports, club, height, foot and clubs). You check them and fill the gaps.", icon: "upload" },
+  { value: "upload", title: "Upload my CV", description: "We read the facts from your PDF (date of birth, passports, club, height, weight, foot and clubs). You check them and fill the gaps.", icon: "upload" },
   { value: "blank", title: "Start blank", description: "Fill in the FUTXPERFORM CV form yourself.", icon: "edit" },
 ] as const;
 /** The notice after an upload: what was filled, and that nothing is saved until the player saves. */
 export const cvImportedNotice = (filled: readonly CvImportField[]) => filled.length
   ? `We filled ${filled.map(field => CV_IMPORT_LABEL[field].toLowerCase()).join(", ")} from your CV. Check each one, then save. Nothing is saved until you do.`
-  : "We read your CV but found no date of birth, passport, club, height, foot or club history to fill in. Fill in the form below.";
+  : "We read your CV but found no date of birth, passport, club, height, weight, foot or club history to fill in. Fill in the form below.";
 
 /** Issue #334: the notice when the pre-call CV filled blank fields while the player was already editing (nothing is held: the form saves as usual). */
 export const cvFilledNotice = (filled: readonly CvImportField[]) => `We filled ${filled.map(field => CV_IMPORT_LABEL[field].toLowerCase()).join(", ")} from the CV you sent before your call. Check each one.`;
@@ -404,8 +405,9 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
           <CountryPicker id="cv-passport" label="Passports" required options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={passports.codes} unrecognised={[...new Set([...passports.unknown, ...unmapped.passports])]}
             help="Each country you hold a passport of." error={err("personal.passport")} disabled={locked} onChange={codes => setPersonal("passport", passportsText(codes))} />
           {text("Current club", "personal.currentClub", value.personal.currentClub, next => setPersonal("currentClub", next), { max: 120, help: "Leave blank if you are a free agent." })}
-          {text("Height", "personal.height", value.personal.height, next => setPersonal("height", next), { required: true, max: 20, placeholder: "For example 182 cm" })}
-          {text("Weight", "personal.weight", value.personal.weight, next => setPersonal("weight", next), { max: 20, placeholder: "For example 76 kg" })}
+          {/* Issue #622: a number in cm or ft / in (kg or lbs); stored as "<cm> cm" and "<kg> kg". Both are required to send. */}
+          <BodyMeasureField measure="height" name="personal.height" value={value.personal.height} error={err("personal.height")} disabled={locked} source={prefilled.has("personal.height") ? FROM_APPLICATION : undefined} onChange={next => setPersonal("height", next)} />
+          <BodyMeasureField measure="weight" name="personal.weight" value={value.personal.weight} error={err("personal.weight")} disabled={locked} source={prefilled.has("personal.weight") ? FROM_APPLICATION : undefined} onChange={next => setPersonal("weight", next)} />
           <FormField label="Preferred foot" required error={err("personal.foot")}>
             <Dropdown name="personal.foot" options={CV_FEET.map(foot => ({ value: foot, label: foot }))} value={value.personal.foot} disabled={locked} placeholder="Choose a foot" menuClassName="ds-player-menu" onChange={next => setPersonal("foot", next)} />
           </FormField>

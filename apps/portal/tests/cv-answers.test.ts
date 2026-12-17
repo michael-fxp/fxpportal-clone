@@ -17,7 +17,7 @@ const ABOUT = "Strong in the air. Left-footed centre back who wins the first bal
 
 const fullAnswers = (): CvAnswers => ({
   name: "Ann Lee", position: "CB", aboutMe: ABOUT,
-  personal: { dob: "2008-03-14", pob: "Manila", passport: "Philippines", currentClub: "", height: "182 cm", weight: "", foot: "Right" },
+  personal: { dob: "2008-03-14", pob: "Manila", passport: "Philippines", currentClub: "", height: "182 cm", weight: "76 kg", foot: "Right" },
   contact: { phone: "+63 900 000 0000", email: "ann@example.test" },
   clubs: [{ name: "FC One", country: "Philippines", years: "2022 to 2024" }], languages: [{ name: "English", level: "Native" }],
   achievementTitle: "", achievements: [], references: [], photoFileId: "0123456789abcdef0123456789abcdef.jpg",
@@ -42,8 +42,22 @@ test("the draft schema: anything blank is fine, nothing unknown, nothing over it
   assert.deepEqual(readCvAnswers("not json"), emptyCvAnswers(), "an unreadable row starts blank");
 });
 
+test("issue #622: Send to team needs a height of 140 to 220 cm and a weight of 40 to 130 kg; a draft keeps anything; the sent copy is canonical", () => {
+  const withBody = (height: string, weight: string) => ({ ...fullAnswers(), personal: { ...fullAnswers().personal, height, weight } });
+  assert.deepEqual(cvSubmitErrors(withBody("", "")), { "personal.height": "Enter your height.", "personal.weight": "Enter your weight." }, "both are required");
+  assert.deepEqual(cvSubmitErrors(withBody("139 cm", "131 kg")), { "personal.height": "Height must be from 140 to 220 cm. You entered 139.", "personal.weight": "Weight must be from 40 to 130 kg. You entered 131." });
+  assert.deepEqual(cvSubmitErrors(withBody("221 cm", "39 kg")), { "personal.height": "Height must be from 140 to 220 cm. You entered 221.", "personal.weight": "Weight must be from 40 to 130 kg. You entered 39." });
+  assert.deepEqual(cvSubmitErrors(withBody("tall", "heavy")), { "personal.height": "Enter your height as a number from 140 to 220 cm.", "personal.weight": "Enter your weight as a number from 40 to 130 kg." }, "a legacy draft needs a number");
+  assert.deepEqual(cvSubmitErrors(withBody("140 cm", "40 kg")), {}); assert.deepEqual(cvSubmitErrors(withBody("220 cm", "130 kg")), {}, "both ends are in range");
+  assert.equal(cvDraftSchema.safeParse(withBody("tall", "300 kg")).success, true, "a draft save allows incomplete or legacy values");
+  const sent = compactCvAnswers(withBody("1.83 m", "168 lbs"));
+  assert.deepEqual([sent.personal.height, sent.personal.weight], ["183 cm", "76 kg"], "older readable text is stored as the canonical form");
+  assert.deepEqual([compactCvAnswers(withBody("183 cm", "76 kg")).personal.height, compactCvAnswers(withBody("183 cm", "76 kg")).personal.weight], ["183 cm", "76 kg"]);
+  assert.ok(Object.keys(cvSubmitErrors(emptyCvAnswers())).includes("personal.weight"), "an empty form lacks the weight, in Personal details");
+});
+
 test("the submit rules: each required field has its message under its path; optional fields may stay blank; a part-filled row must be completed", () => {
-  assert.deepEqual(cvSubmitErrors(fullAnswers()), {}, "weight, current club, achievements and references are optional");
+  assert.deepEqual(cvSubmitErrors(fullAnswers()), {}, "current club, achievements and references are optional");
   const blank = cvSubmitErrors(emptyCvAnswers());
   for (const path of Object.keys(CV_REQUIRED_MESSAGES)) assert.ok(blank[path], `${path} is required`);
   assert.ok(blank.aboutMe, "About me is required (issue #365)");
@@ -67,7 +81,7 @@ test("toGeneratorData: the generator's shape, always complete, dates as DD/MM/YY
   const { data, aboutMe, missing } = toGeneratorData(compactCvAnswers(fullAnswers()));
   assert.equal(data.personal.dob, "14/03/2008"); assert.equal(generatorDate("bad"), "bad");
   assert.equal(data.summary, ""); assert.equal(data.photo, null); assert.equal(aboutMe, ABOUT);
-  assert.equal(data.personal.weight, "", "a blank optional field stays blank: no sample default");
+  assert.equal(data.personal.currentClub, "", "a blank optional field stays blank: no sample default"); assert.equal(data.personal.weight, "76 kg");
   assert.deepEqual(data.achievements, []); assert.deepEqual(data.references, []);
   assert.deepEqual(missing, ["summary"], "only the summary, which the admin writes");
   const sparse = toGeneratorData({ ...emptyCvAnswers(), clubs: [], languages: [{ name: "English", level: null }] });
@@ -127,7 +141,7 @@ test("Shopify module: portal mode only with #portal-launch and an opener; data f
   const editor = launch.buildEditorData(defaults, { data });
   assert.equal(editor.summary, "", "no sample summary"); assert.equal(editor.name, "Ann Lee"); assert.equal(editor.personal.dob, "14/03/2008");
   assert.equal(editor.personal.currentClub, "Free Agent", "a blank current club shows Free Agent");
-  assert.equal(editor.personal.weight, "");
+  assert.equal(editor.personal.weight, "76 kg");
   assert.equal(editor.languages[0].level, null);
   const missing = launch.missingPaths({ ...editor, photo: "data:image/jpeg;base64,x" });
   assert.deepEqual(missing, ["summary", "languages.0.level"]);

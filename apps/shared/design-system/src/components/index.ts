@@ -6,6 +6,7 @@ export * from "./selection-dropdown";
 export * from "./list-picker";
 export * from "./phone-field";
 export * from "./money-input";
+export * from "./unit-input";
 export * from "./date-picker";
 export * from "./upload-dropzone";
 export * from "./footage-form";
