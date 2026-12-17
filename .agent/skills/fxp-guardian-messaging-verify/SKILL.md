@@ -40,6 +40,7 @@ Exit code: 0 PASS, 1 FAIL, 2 INCOMPLETE (a SKIP), 3 refused or usage error. The 
 - Test data (with `--yes`), all prefixed `e606verify` and mailed only to `delivered+e606verify-*@resend.dev`:
   - Players `e606verify-alex` and `e606verify-blair` (funds received) and `e606verify-casey` (payment gate). Made once by SQL from the payment-flow seed shapes and reused. Each run sets a new random password, kept in memory only.
   - The guardian `delivered+e606verify-guardian@resend.dev` ("E606 Verify Guardian"). Staff **Invite parent** (`POST /api/approvals/<id>/login`) makes it. The script reads the stored set-password link from `payment_plans.parent_invite_link` and sets the password on the real set-password page. A rerun reuses it.
+  - #605 AC4 opens today's check-in cycle for `e606verify-alex` (one `checkins` row, the shape the 15-minute cron writes; no app path opens one on demand), then the guardian answers it.
   - The run ends with the guardian unlinked from both children (AC3). The next run links them again with Invite parent.
 - `support_messaging`: the #438 part turns it on, then off, then restores the value from before the run. If the restore fails, the row says RESTORE BY HAND with the value.
 - Staging holds a copy of production. The script masks every list row on staff pages that is not test data. The #604 AC5 check reads a real thread and reports counts only, with no screenshot.

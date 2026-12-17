@@ -267,11 +267,16 @@ async function scenario() {
       const shots = [await shot(gPage, "605-ac4", "guardian-sent")];
       const player = await signIn(await phone(), alex.email, password);
       const seen = ((await api(player, "GET", "/api/player/messages")).json?.messages ?? []).some(message => message.body === guardianText);
+      // Only the 15-minute cron opens a cycle (live profile, 14 days apart), so the run opens today's cycle for Alex the way the cron's insert does.
+      const today = new Date().toISOString().slice(0, 10), sentAt = new Date().toISOString(), dueAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
+      write(`INSERT INTO checkins (id, account_id, cycle_on, sent_at, due_at, outcome) VALUES (${quote(`${PREFIX}-ck-${today}`)}, ${quote(alex.accountId)}, ${quote(today)}, ${quote(sentAt)}, ${quote(dueAt)}, 'open')
+        ON CONFLICT(account_id, cycle_on) DO UPDATE SET sent_at = excluded.sent_at, due_at = excluded.due_at, answered_at = NULL, outcome = 'open';`);
       const checkin = await api(g, "POST", "/api/player/check-in", { games: 1, minutes: 90, news: `${RUN}: check-in by the guardian`, needs: "" }, childHeader(alex));
+      const answered = read(`SELECT actor_id a FROM checkin_events WHERE account_id = ${quote(alex.accountId)} AND kind = 'answered' AND checkin_id = ${quote(`${PREFIX}-ck-${today}`)} ORDER BY at DESC LIMIT 1`)[0];
       t.player = player;
       record("605-ac4", { ...combine([
         { label: "team message sent and seen by Alex", ok: seen },
-        { label: "check-in", ok: checkin.status === 200 ? true : checkin.status >= 500 || checkin.status === 403 ? false : null, note: `HTTP ${checkin.status}${checkin.json?.error ? `: ${checkin.json.error}` : ""}` },
+        { label: "check-in answered for Alex by the guardian", ok: checkin.status === 200 && answered?.a === t.guardianId, note: `HTTP ${checkin.status}${checkin.json?.error ? `: ${checkin.json.error}` : ""}; answered by ${answered?.a === t.guardianId ? "the guardian" : answered?.a ?? "nobody"}` },
         { label: "uploads, CV and video approvals, opportunities, payment", ok: null, note: "not driven: they need files or staff steps; check by hand" },
       ]), shots });
     } catch (error) { record("605-ac4", { result: "FAIL", detail: short(error), shots: [await shot(gPage, "605-ac4", "error")] }); }
@@ -334,6 +339,8 @@ async function scenario() {
     // #605 AC7 and #604 AC6: separate unread (messages and bell).
     if ((can("605-ac7") || can("604-ac6")) && t.player) try {
       const unread = async (context, path = "/api/player/messages") => (await api(context, "GET", path)).json?.unread ?? null;
+      // The guardian's page has been on the team thread since AC4, and an open thread marks each new staff message read (messages.tsx usePoll). Leave it first.
+      await gPage.goto("about:blank");
       await api(staff, "POST", `/api/messages/${alex.accountId}`, { body: `${RUN}: staff reply 2` });
       const before = { guardian: await unread(g), player: await unread(t.player) };
       await api(g, "POST", "/api/player/messages/read", {}, childHeader(alex));
@@ -341,6 +348,8 @@ async function scenario() {
       await api(staff, "POST", `/api/messages/${alex.accountId}`, { body: `${RUN}: staff reply 3` });
       await api(t.player, "POST", "/api/player/messages/read", {});
       const afterPlayerRead = { guardian: await unread(g), player: await unread(t.player) };
+      // The player's read just cleared their message notices: a new staff reply gives both bells an unread notice, so the guardian's read-all has something to leave alone.
+      await api(staff, "POST", `/api/messages/${alex.accountId}`, { body: `${RUN}: staff reply 4` });
       const bellBefore = { guardian: await unread(g, "/api/notifications"), player: await unread(t.player, "/api/notifications") };
       await api(g, "POST", "/api/notifications/read", { all: true }, childHeader(alex));
       const bellAfter = { guardian: await unread(g, "/api/notifications"), player: await unread(t.player, "/api/notifications") };
@@ -354,7 +363,7 @@ async function scenario() {
       record("604-ac6", { ...messages, detail: `${messages.detail}; unread email to the guardian: not checked (mail log)`, shots });
       record("605-ac7", { ...combine([
         { label: "messages", ok: messages.result === "PASS" },
-        { label: "bell: guardian read-all keeps the player's unread", ok: bellBefore.player === null ? null : bellAfter.guardian === 0 && bellAfter.player === bellBefore.player, note: `before g ${bellBefore.guardian} p ${bellBefore.player}, after g ${bellAfter.guardian} p ${bellAfter.player}` },
+        { label: "bell: guardian read-all keeps the player's unread", ok: bellBefore.player === null ? null : bellBefore.guardian >= 1 && bellBefore.player >= 1 && bellAfter.guardian === 0 && bellAfter.player === bellBefore.player, note: `before g ${bellBefore.guardian} p ${bellBefore.player}, after g ${bellAfter.guardian} p ${bellAfter.player}` },
       ]), shots });
     } catch (error) { record("605-ac7", { result: "FAIL", detail: short(error) }); }
 
@@ -429,6 +438,8 @@ async function scenario() {
       setSetting("on");
       const troubleLink = async () => {
         await visit(page, "/player/home?step=onboarding");
+        // The wizard opens on "Your plan"; "Having trouble paying?" is on the next step, with the bank details.
+        await page.getByRole("button", { name: "Continue" }).click();
         await page.getByRole("button", { name: "Having trouble paying?" }).click();
         return page.locator("#pay-trouble-panel a").last();
       };
@@ -446,15 +457,24 @@ async function scenario() {
         await page.getByRole("button", { name: /^Send/ }).click();
         await page.getByText(supportText).first().waitFor({ timeout: 20000 });
         const sentShot = await shot(page, "438-gated-thread", "sent");
-        const held = async path => { await visit(page, path); return (await page.getByRole("button", { name: "Having trouble paying?" }).count()) > 0 && (await page.getByRole("link", { name: "Back to payment" }).count()) === 0; };
-        const groupsHeld = await held("/player/messages/groups"), opportunitiesHeld = await held("/player/opportunities");
+        // The gate replaces any other page with the unpaid Home (UnpaidGate: router.replace("/player/home")), whose one action is "Secure my spot".
+        // A group chat is /player/messages/groups/<id> (the bare /player/messages/groups has no page: a 404 for everyone, outside the gate).
+        const heldShots = [];
+        const held = async (path, label) => {
+          await visit(page, path);
+          const home = await page.waitForURL(url => new URL(url).pathname === "/player/home", { timeout: 15000 }).then(() => true, () => false);
+          const ok = home && await page.getByText("Secure my spot").first().isVisible() && (await page.getByRole("link", { name: "Back to payment" }).count()) === 0;
+          heldShots.push(await shot(page, "438-gated-thread", label));
+          return ok;
+        };
+        const groupsHeld = await held(`/player/messages/groups/${PREFIX}-probe`, "group-held"), opportunitiesHeld = await held("/player/opportunities", "opportunities-held");
         record("438-gated-thread", { ...combine([
           { label: "prefilled line", ok: prefill.trim() === "I'm having trouble paying and need help.", note: `"${prefill.trim().slice(0, 50)}"` },
           { label: "Back to payment link", ok: back > 0 },
           { label: "message sent from the gate", ok: true },
-          { label: "groups page held", ok: groupsHeld },
+          { label: "group chat page held", ok: groupsHeld },
           { label: "opportunities page held", ok: opportunitiesHeld },
-        ]), shots: [threadShot, sentShot, await shot(page, "438-gated-thread", "groups-held")] });
+        ]), shots: [threadShot, sentShot, ...heldShots] });
       } catch (error) { record("438-gated-thread", { result: "FAIL", detail: short(error), shots: [await shot(page, "438-gated-thread", "error")] }); }
 
       if (can("438-sent-from")) try {
