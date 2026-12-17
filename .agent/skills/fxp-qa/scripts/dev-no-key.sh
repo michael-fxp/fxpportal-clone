@@ -17,5 +17,5 @@ export APP_URL=http://localhost:$port BUSINESS_TIME_ZONE=Asia/Manila GHL_READ_ON
   BETTER_AUTH_SECRET=$(openssl rand -hex 32) BETTER_AUTH_API_KEY=$fake BETTER_AUTH_SENTINEL=off \
   CV_FORM_URL=http://localhost:$port/ CV_GENERATOR_URL=http://localhost:$port/ CV_PHOTO_SIGNING_KEY=$(openssl rand -hex 32) \
   ZOHO_BOOKS_ENABLED=false AIRWALLEX_CLIENT_ID=$fake AIRWALLEX_API_KEY=$fake AIRWALLEX_WEBHOOK_SECRET=$fake \
-  SUPPORT_CONTACT=qa@localhost CHAT_SIGNING_KEY=$(openssl rand -hex 32) MESSAGES_V2=false NEXT_TELEMETRY_DISABLED=1 CI=1 PORT=$port
+  DEFAULT_INVITE_PASSWORD=$fake SUPPORT_CONTACT=qa@localhost CHAT_SIGNING_KEY=$(openssl rand -hex 32) MESSAGES_V2=false NEXT_TELEMETRY_DISABLED=1 CI=1 PORT=$port
 exec pnpm dev </dev/null
