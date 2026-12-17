@@ -376,6 +376,8 @@ export const pickApplies = (plan: Pick<PlanRow, "payment_option" | "second_due_p
   plan.payment_option === "split" && plan.second_due_pick_required === 1 && !plan.schedule_json && plan.paid_in_full_card !== 1 && !plan.paid_in_full_at && (plan.split_second_minor ?? 0) > 0;
 /** Issue #186: the offer's day (its zone, else the business zone) at `nowMs`, for the picker bounds and the overdue flag. */
 export const offerToday = (plan: Pick<PlanRow, "offer_zone">, zone: string, nowMs: number) => todayIn(plan.offer_zone ?? zone, nowMs);
+/** Issue #621: the player's time zone as the plan stores it (`offer_zone`: the country's zone, which staff may have corrected on the letter setup); the country's zone only while it is empty. */
+export const playerZone = (plan: Pick<PlanRow, "offer_zone" | "country">) => plan.offer_zone || countryZone(plan.country);
 export const dueOf = (plan: PlanRow, seq: number) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1,
   savingMinor: plan.saving_minor, paidInFull: !!plan.paid_in_full_at, schedule: scheduleOf(plan) }, seq);
 /**
@@ -2827,14 +2829,14 @@ export const REOPEN_DELAY_MS = 25 * 60_000;
 
 /**
  * Issue #185, the scheduled reopen: a request at least REOPEN_DELAY_MS old reopens the offer through `changeExpiry` at the same EUR price, until `reopenDeadline` in the player's
- * country (fresh Airwallex rates for a non-EUR offer). "reopened" when done; "rates" when the rates could not be taken (nothing changed; the job tries again on its next run);
+ * zone (`playerZone`) (fresh Airwallex rates for a non-EUR offer). "reopened" when done; "rates" when the rates could not be taken (nothing changed; the job tries again on its next run);
  * "skipped" when the request is too young, gone, already answered, or the offer is open, paid or has a proof.
  */
 export async function reopenOnRequest(deps: FlowDeps, id: string): Promise<"reopened" | "rates" | "skipped"> {
   const nowMs = (deps.now ?? Date.now)(), plan = await loadPlan(deps.database, id);
   if (!plan || !plan.reopen_requested_at || plan.reopened_at || !reopenOpen(plan, deps.zone, nowMs)) return "skipped";
   if (nowMs < Date.parse(plan.reopen_requested_at) + REOPEN_DELAY_MS || await proofWaitingOrPaid(deps.database, id)) return "skipped";
-  const zone = countryZone(plan.country), deadline = reopenDeadline(nowMs, zone);
+  const zone = playerZone(plan), deadline = reopenDeadline(nowMs, zone);
   const done = await changeExpiry(deps, plan, nowMs, { date: deadline.date, time: OFFER_END_TIME, zone, deadlineAt: iso(deadline.ms), actorId: null, trigger: "player_request" });
   // Issue #337 (PR B): email 26, with the new deadline; not if the plan is paid or a proof was sent before the send (the claim re-checks it).
   if (done.ok) { await offerReopenedMails(deps, plan, { ...deadline, zone }); return "reopened"; }
