@@ -91,14 +91,14 @@ test("issue #413: the journey chip beside the name, fed by journeyProgress (segm
   const chip = (detail: PlayerDetail) => html(detail).match(/<div class="ds-detail-header__aside">(.*?)<\/div><div class="ds-detail-header__badges">/)?.[1] ?? "";
   // No registration (onboarded before the portal): Onboarding and Payment done, CV Upload next.
   const before = chip(full);
-  assert.match(before, /^<button type="button" class="ds-steps-chip" aria-label="Onboarding progress: Step 3 of 6, CV Upload" aria-haspopup="dialog" aria-expanded="false" data-state="closed">/);
+  assert.match(before, /^<button type="button" class="ds-steps-chip" aria-label="CV Upload · 3\/6, onboarding progress step 3 of 6" aria-haspopup="dialog" aria-expanded="false" data-state="closed">/);
   assert.deepEqual([...before.matchAll(/class="ds-steps-chip__segment" data-state="(\w+)"/g)].map(match => match[1]), ["complete", "complete", "upcoming", "upcoming", "upcoming", "upcoming"]);
   assert.match(before, /<span class="ds-steps-chip__title">CV Upload<\/span><span class="ds-steps-chip__count"><span class="fxp-figure">3\/6<\/span><\/span><\/button>$/);
   // A registration waiting for its payment link: Payment is the current step; an expired link needs attention.
   const waiting = chip({ ...full, registration: { status: "awaiting_payment", linkState: "sent" } } as PlayerDetail);
-  assert.match(waiting, /aria-label="Onboarding progress: Step 2 of 6, Payment"/);
+  assert.match(waiting, /aria-label="Payment · 2\/6, onboarding progress step 2 of 6"/);
   assert.match(waiting, /<span class="fxp-figure">2\/6<\/span>/);
-  assert.match(chip({ ...full, registration: { status: "awaiting_payment", linkState: "expired" } } as PlayerDetail), /aria-label="Onboarding progress: Step 2 of 6, Payment, needs attention"/);
+  assert.match(chip({ ...full, registration: { status: "awaiting_payment", linkState: "expired" } } as PlayerDetail), /aria-label="Payment · 2\/6, onboarding progress step 2 of 6, needs attention"/);
   assert.doesNotMatch(html(full, "overview", "player"), /ds-steps-chip/, "the player's own view keeps its own steps");
 });
 

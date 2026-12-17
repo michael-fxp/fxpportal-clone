@@ -123,8 +123,8 @@
 .ds-steps-chip__segment[data-state=current]{background:var(--accent)}
 .ds-steps-chip__segment[data-state=error]{background:var(--error)}
 .ds-steps-chip__title{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.ds-steps-chip__count{flex:none;color:var(--muted);font-size:12px}
-.ds-steps-chip__count::before{content:"\00b7";margin-right:var(--space-2);color:var(--muted)}
+.ds-steps-chip__count{flex:none;color:var(--text-secondary);font-size:12px}
+.ds-steps-chip__count::before{content:"\00b7";margin-right:var(--space-2);color:var(--text-secondary)}
 .ds-steps-popover{z-index:60;box-sizing:border-box;width:min(288px,calc(100vw - 24px));padding:var(--space-3);border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-family:var(--font);box-shadow:0 12px 32px rgb(0 0 0 / .14)}
 .ds-steps-popover:focus{outline:none}
 .ds-steps-popover:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

@@ -185,13 +185,22 @@ export function programPathway(groups: readonly GroupRows[]): string {
 }
 /** What the review page's Application card lists: the Player group moves to the profile band (plan 0080). The API and the closer's page keep it. */
 export const applicationGroups = <Group extends { title: string }>(groups: readonly Group[]) => groups.filter(group => group.title !== "Player");
+/** Issue #543: the Application card's shorter labels for the form's rows; any other row keeps its label. */
+const FIELD_LABEL: Record<string, string> = {
+  "Total program price": "Program price", "Total program price (as entered)": "Program price (as entered)", "Total program price (current)": "Program price (current)",
+  "Payment date": "Paid on", "Additional notes": "Notes",
+};
+/** Issue #543: the order of the Application grid: the money first, then who filled in the form and the guardian. */
+const FIELD_ORDER = ["Program", "Payment plan", "Total program price", "Total program price (as entered)", "Total program price (current)", "Amount paid", "Payment date", "Additional notes", "Form completed by", "Parent name", "Parent email"];
 /**
- * Whether the review page's status card has anything to show (plan 0080): an alert, the payment-link line, the buttons or the read-only note. The status itself is in the band,
- * so an approved or rejected submission with no link and no repeats has no card.
+ * Issue #543: the Application card's grid, from the review groups less the Player group: Program, Payment plan, Program price (with its currency), Amount paid, Paid on and Notes,
+ * then Form completed by and the guardian. The Currency row is left out because every price already carries it. Money and dates are figures.
  */
-export const showsStatusCard = (view: { status: ApprovalStatus; repeats: number; readOnly: boolean; hasLink: boolean; canSend: boolean; linkNotice: boolean; notice: boolean }) =>
-  view.readOnly || view.status === "pending_review" || view.status === "awaiting_payment" || view.repeats > 0 || view.hasLink || view.canSend || view.linkNotice || view.notice;
-
+export function applicationFields(groups: readonly GroupRows[]): { label: string; value: string; figure: boolean }[] {
+  const rows = applicationGroups(groups).flatMap(group => group.rows).filter(row => row.label !== "Currency");
+  const rank = (label: string) => { const at = FIELD_ORDER.indexOf(label); return at < 0 ? FIELD_ORDER.length : at; };
+  return [...rows].sort((a, b) => rank(a.label) - rank(b.label)).map(row => ({ label: FIELD_LABEL[row.label] ?? row.label, value: row.value, figure: isFigureLine(row.label) && row.value !== "" }));
+}
 /** The rows of the review sections that hold a phone number, an amount or a date, for a page that shows figures in the monospace style. Names, emails and notes are never figures. */
 export const isFigureLine = (label: string) => /^(WhatsApp|Total program price|Amount paid|Payment date)/.test(label);
 

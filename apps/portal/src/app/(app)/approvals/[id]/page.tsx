@@ -9,7 +9,7 @@ import { invoicingOn } from "@/server/zoho-books";
 import { can } from "@/lib/permissions";
 import { canWithSettings } from "@/server/permissions";
 import { submissionReadiness } from "@/server/staff-readiness";
-import { StaffReadinessCard } from "@/components/staff-readiness";
+import { StaffReadinessCard, staffReadinessSummary } from "@/components/staff-readiness";
 import { bookFor } from "@/server/price-book";
 import { openPlanChangeApproval, planVersions } from "@/server/plan-change";
 import type { PlanReview } from "@/server/payment-flow";
@@ -36,7 +36,7 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   const readiness = review ? await submissionReadiness(database, user, id) : null;
   // Issue #448: the Airwallex links (convert task balance, conversion on the evidence log) for funds reviewers only, who see the payment tasks.
   const airwallex = review && reviewer ? await airwallexWebLinks() : null;
-  if (review) return <PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} airwallex={airwallex} readiness={readiness ? <StaffReadinessCard view={readiness} zone={zone} /> : undefined} />;
+  if (review) return <PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} airwallex={airwallex} readiness={readiness ? <StaffReadinessCard view={readiness} zone={zone} /> : undefined} readinessNote={readiness ? staffReadinessSummary(readiness) : undefined} />;
   return <PlayerApprovalDetail id={id} />;
 }
 
