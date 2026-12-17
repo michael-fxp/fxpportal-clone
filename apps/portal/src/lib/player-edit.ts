@@ -1,5 +1,6 @@
 import { intakeEditSpecs } from "./intake-fields";
-import { customValue, customValues, matchFieldDefs, toList } from "./players";
+import { PLAYING_LEVEL_FIELD_ID, customValue, customValues, matchFieldDefs, toList } from "./players";
+import { levelTier, tierOk } from "./levels";
 import type { FieldKey, GhlContact, GhlField } from "./players";
 import { MAX_PASSPORTS, POSITION_HELP, normalizePassports, normalizePositions, passportsText, positionProblem } from "./field-lists";
 
@@ -15,8 +16,11 @@ export const EDIT_TABS = [
   { value: "intake", label: "GHL Details" },
 ] as const;
 export type EditTab = typeof EDIT_TABS[number]["value"];
-/** Issue #277: `positions` and `passports` are picked from the fixed lists (lib/field-lists.ts); the value stays comma separated text (codes; country names). */
-export type EditKind = "text" | "textarea" | "date" | "link" | "list" | "email" | "phone" | "positions" | "passports";
+/**
+ * Issue #277: `positions` and `passports` are picked from the fixed lists (lib/field-lists.ts); the value stays comma separated text (codes; country names).
+ * Issue #635: `tier` is one of the 6 `LEVEL_TIERS`, picked from a dropdown with no empty option (a level is changed, never cleared).
+ */
+export type EditKind = "text" | "textarea" | "date" | "link" | "list" | "email" | "phone" | "positions" | "passports" | "tier";
 type Standard = "firstName" | "lastName" | "email" | "phone" | "dateOfBirth";
 
 /** One editable detail as the browser gets it. `key` is `std.<name>` for a standard contact field, `cf.<GHL field id>` for a custom one. */
@@ -48,12 +52,14 @@ function shown(kind: EditKind, value: unknown): string | null {
 const kindOf = (dataType: string | undefined, fallback: EditKind): EditKind =>
   dataType === "LARGE_TEXT" ? "textarea" : dataType === "DATE" ? "date" : MULTI.has(dataType ?? "") ? "list" : fallback;
 
-/** Issue #277: the kinds picked from a fixed list. */
+/** Issue #277: the kinds picked from a multi-pick list. */
 export const LIST_KINDS: ReadonlySet<EditKind> = new Set<EditKind>(["positions", "passports"]);
+/** The kinds picked from a fixed list (issue #635: the tier too): an untouched value may be older free text, which is kept and only needs a fix once it is changed. */
+export const PICKED_KINDS: ReadonlySet<EditKind> = new Set<EditKind>([...LIST_KINDS, "tier"]);
 /** Intake fields (lib/intake-fields.ts) that hold positions or passports. */
 const INTAKE_LIST_KINDS: Readonly<Record<string, EditKind>> = { "Primary Position": "positions", "Secondary Position": "positions", "Passports Held": "passports" };
 /** Kinds kept whatever the GHL field type is. */
-const FIXED_KINDS = new Set<EditKind>(["link", "date", "positions", "passports"]);
+const FIXED_KINDS = new Set<EditKind>(["link", "date", "positions", "passports", "tier"]);
 
 /** The GHL field a change goes to: the first that holds a value (the one the page shows), else the best match. */
 const targetOf = (contact: GhlContact, defs: readonly GhlField[]) => defs.find(def => {
@@ -76,6 +82,13 @@ const PROFILE: { key: FieldKey; label: string; tab: EditTab; group: string; kind
   { key: "tmUrl", label: "Transfermarkt", tab: "assets", group: "Player assets", kind: "link" },
 ];
 
+/**
+ * Issue #635: the Application Playing Level is the player's level for opportunity matching (it comes before the plan's). It is a tier dropdown on the Profile tab, and the
+ * Players list's Set level… saves through the same key.
+ */
+export const LEVEL_EDIT_KEY = `cf.${PLAYING_LEVEL_FIELD_ID}`;
+const LEVEL_HELP = "The level opportunity matching uses. It comes before the level on the player's plan.";
+
 /** Every editable detail of one player, with its current value. A detail with no GHL field on the location is left out (there is nowhere to save it). */
 export function editSpecs(contact: GhlContact, fields: readonly GhlField[]): EditSpec[] {
   const defs = matchFieldDefs(fields), byId = new Map(fields.map(field => [field.id, field])), used = new Set<string>(), out: EditSpec[] = [];
@@ -96,6 +109,7 @@ export function editSpecs(contact: GhlContact, fields: readonly GhlField[]): Edi
   std("lastName", "Last Name", "profile", "Identity", "text");
   std("dateOfBirth", "Date of Birth", "profile", "Identity", "date");
   for (const entry of PROFILE.filter(entry => entry.tab === "profile")) custom(defs[entry.key], entry.label, entry.tab, entry.group, entry.kind, entry.merge, entry.help);
+  custom([{ id: PLAYING_LEVEL_FIELD_ID, name: "Application Playing Level" }], "Application Playing Level", "profile", "Football", "tier", false, LEVEL_HELP);
   std("email", "Email", "contact", "Contact details", "email", { help: "The player signs in with this email. Their Player Portal only opens their record while both match." });
   std("phone", "Phone", "contact", "Contact details", "phone");
   for (const entry of PROFILE.filter(entry => entry.tab === "assets")) custom(defs[entry.key], entry.label, entry.tab, entry.group, entry.kind, entry.merge, entry.help);
@@ -118,11 +132,14 @@ export function normalizeEdit(kind: EditKind, value: string): string {
   if (kind === "positions") { const read = normalizePositions(text); return read.unknown.length ? [...new Set(toList(text))].join(", ") : read.codes.join(", "); }
   if (kind === "passports") { const read = normalizePassports(text); return read.unknown.length ? [...new Set(toList(text))].join(", ") : passportsText(read.codes); }
   if (kind === "list") return [...new Set(toList(text))].join(", ");
+  // Issue #635: a tier in any case or spacing is written as the tier, so it reads back as the same tier.
+  if (kind === "tier") return levelTier(text) ?? text.replace(/\s+/g, " ");
   return kind === "textarea" ? text.replace(/\r\n/g, "\n") : text.replace(/\s+/g, " ");
 }
 
 /** Why a value cannot be saved, or "" when it can. `today` is YYYY-MM-DD (UTC). */
 export function editProblem(field: Pick<EditField, "kind" | "label" | "required">, value: string, today = new Date().toISOString().slice(0, 10)): string {
+  if (field.kind === "tier") return tierOk(value) ? "" : "Pick a level from the list.";
   if (!value) return field.required ? `${field.label} is required.` : "";
   const max = field.kind === "textarea" ? EDIT_LONG_MAX : field.kind === "link" ? 2000 : field.kind === "list" ? 2000 : EDIT_TEXT_MAX;
   if (value.length > max) return `${field.label} can be at most ${max} characters.`;
@@ -171,7 +188,7 @@ export function checkEdit(specs: readonly EditSpec[], changes: unknown, today?: 
     if (typeof raw !== "string") { errors[key] = `${spec.label} must be text.`; continue; }
     const value = normalizeEdit(spec.kind, raw);
     // Issue #277: an untouched list field may hold older free text; only a change has to come from the list.
-    if (LIST_KINDS.has(spec.kind) && value === normalizeEdit(spec.kind, spec.value)) continue;
+    if (PICKED_KINDS.has(spec.kind) && value === normalizeEdit(spec.kind, spec.value)) continue;
     const problem = editProblem(spec, value, today);
     if (problem) { errors[key] = problem; continue; }
     if (value !== normalizeEdit(spec.kind, spec.value)) changed.push({ spec, value });

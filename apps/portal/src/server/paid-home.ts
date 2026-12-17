@@ -1,5 +1,5 @@
 import { applicantName } from "@/lib/player-approvals";
-import { ageOn, levelTier } from "@/lib/registration";
+import { ageOn } from "@/lib/registration";
 import { getPassportRegion } from "@/lib/passport-region";
 import { pickResults, resultCard } from "@/lib/results";
 import type { ResultCard } from "@/lib/results";
@@ -21,7 +21,7 @@ import type { LockReason } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readMigratedLiveAt, readPlayerStage, stageSince } from "./player-stage";
-import { migratedTier } from "./migrated-access";
+import { accountTier } from "./player-tier";
 import { MIGRATED_LOCKS, UNLOCK_REASONS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
 import type { UnlockItem } from "@fxp/design-system";
@@ -68,8 +68,8 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   const mapping = await countryRegions(database).catch(() => { log("paid_home_regions_failed"); return regionOf; });
   const lead = planProfile(plan?.profile_json);
   const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
-  // Issue #502: a migrated player with no plan level takes the GHL level stored in their contact copy.
-  const tier = levelTier(plan?.playing_level) ?? await guard("paid_home_tier_failed", () => migratedTier(database, account.id));
+  // Issue #635: the GHL tier first (the level an admin sets), then the plan's.
+  const tier = await accountTier(database, account.id, plan?.playing_level);
 
   const [status, window, opportunities, result, feedback, lock, checkin] = await Promise.all([
     guard("paid_home_status_failed", async () => {

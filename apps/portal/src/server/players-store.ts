@@ -4,7 +4,7 @@ import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/
 import type { PaymentCell, Player, PlayerFacets, PlayerTab } from "@/lib/players";
 import { filtersOf, rankOf, sortRows } from "@/lib/player-query";
 import { matchesIssues, playerIssues } from "@/lib/player-issues";
-import { tierOk } from "@/lib/levels";
+import { playerTier, tierOk } from "@/lib/levels";
 import type { PlayerQuery, SortableRow, ViewTab } from "@/lib/player-query";
 import type { PlayerSnapshot } from "@/lib/player-import";
 import { countRegistrations, openRegistrations } from "./onboarding-registrations";
@@ -140,7 +140,7 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
       return [] as SortableRow[];
     }) : Promise.resolve([] as SortableRow[]),
     withCounts ? tabCounts(database) : Promise.resolve(null),
-    // Decision 2: the newest linked plan's playing level beats GHL's. A failure keeps the snapshot's level.
+    // Issue #635 decision 2: the plan tiers, the fallback when GHL has none. A failure keeps the snapshot's level.
     planLevels(database).catch(() => {
       console.error(JSON.stringify({ event: "players_level_lookup_failed" }));
       return null;
@@ -151,9 +151,10 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
       : Promise.resolve(true),
   ]);
   let rows = [...contacts, ...registrations];
+  // Issue #635: `playerTier`, the GHL tier in the snapshot first (a registration has none), then the plan's.
   if (levels) rows = rows.map(row => {
-    const level = row.player.registration ? levels.submissions.get(row.player.id) : levels.contacts.get(row.player.id);
-    return level ? { ...row, player: { ...row.player, level }, level: rankOf({ level }) } : row;
+    const level = row.player.registration ? playerTier(null, levels.submissions.get(row.player.id)) : playerTier(row.player.level, levels.contacts.get(row.player.id));
+    return level && level !== row.player.level ? { ...row, player: { ...row.player, level }, level: rankOf({ level }) } : row;
   });
   const partnered = !!filters.partners?.length;
   if (partnered) {
