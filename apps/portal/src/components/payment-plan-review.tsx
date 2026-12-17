@@ -144,7 +144,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, r
     { label: "Package", value: review.package }, { label: "Window(s)", value: review.windows },
     { label: "Payment option", value: review.split?.schedule.length ? "Custom" : review.paymentOption === "split" ? (review.paidInFull ? "Split, player paid in full" : "Split") : "Full" },
     // Issue #174: the agreed price is the price (no standard price or saving); the Price Book list it came from, and whether the closer overrode it.
-    { label: "Price", value: review.price, figure: true }, { label: "Full price (card)", value: review.standardPrice, figure: true },
+    { label: "Price", value: review.price, figure: true }, { label: "Full price", value: review.standardPrice, figure: true },
     ...(review.priceList ? [{ label: "Price list", value: `${review.priceList}${review.priceOverride ? " · custom amount, needs approval" : ""}` }] : []),
     ...(review.split?.schedule.length ? review.split.schedule.map(item => ({ label: `Instalment ${item.seq}`, value: `${item.amount} by ${longDate(item.dueOn)}` }))
       : review.split ? [{ label: "First amount", value: review.split.first, figure: true }, { label: "Second amount", value: `${review.split.dueText}${review.duePickedBy ? ` (date picked by ${review.duePickedBy})` : ""}` }] : []),
@@ -277,7 +277,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, r
             </PropertyList>
             {reviewer && review.card.open && review.status === "card_requested" && (
               <div className="fxp-stack card-review__actions">
-                <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the full price of {review.cardRequestPrice} (&quot;FXP {review.package} Program, paid in full&quot;) and paste its invoice link.</Alert>
+                <Alert tone="info" title="Act within 12 hours">To approve, create the Shopify draft order by hand at the full price of {review.standardPrice} (&quot;FXP {review.package} Program, paid in full&quot;) and paste its invoice link.</Alert>
                 <FormField label="Shopify invoice link"><Input name="invoiceUrl" type="url" value={invoiceUrl} onChange={event => setInvoiceUrl(event.target.value)} placeholder="https://" /></FormField>
                 {/* Issue #361: a reason from the fixed list; the player reads only its sentence. The note stays with the team. */}
                 <FormField label="Reason (for a decline)" help={cardReason ? `The player reads: “${cardDeclineSentence(cardReason)}”` : "The player reads the sentence written for the reason."}>
@@ -331,8 +331,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, r
               </ActionStack>
             )}
             {review.canIssueCardLink && (
-              <form className="fxp-stack card-review__actions" aria-label="Issue card link" onSubmit={event => { event.preventDefault(); if (window.confirm(`Issue a card link at ${review.cardLinkPrice}, paid in full? The player is told by email.`)) void act({ action: "issue_card_link", invoiceUrl: linkUrl, reason: linkReason }, "Card link issued. The player sees it on the payment screen and by email.", "cardLink"); }}>
-                <Alert tone="info" title="Card payment is not offered on request">Only when the team agrees. Create the Shopify draft order by hand at {review.cardLinkPrice} (the full price + 5%, paid in full; a split becomes one payment) and paste its invoice link. The player sees the price, never how it was worked out.</Alert>
+              <form className="fxp-stack card-review__actions" aria-label="Issue card link" onSubmit={event => { event.preventDefault(); if (window.confirm(`Issue a card link at ${review.standardPrice}, paid in full? The player is told by email.`)) void act({ action: "issue_card_link", invoiceUrl: linkUrl, reason: linkReason }, "Card link issued. The player sees it on the payment screen and by email.", "cardLink"); }}>
+                <Alert tone="info" title="Card payment is not offered on request">Only when the team agrees. Create the Shopify draft order by hand at {review.standardPrice} (the full price, the same as a bank transfer, paid in full; a split becomes one payment) and paste its invoice link.</Alert>
                 <FormField label="Shopify invoice link" required><Input name="cardLinkUrl" type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} placeholder="https://" /></FormField>
                 <FormField label="Why card" required help="Kept on the player record and in the evidence log. The player does not see it."><TextareaField bare rows={2} maxLength={1000} value={linkReason} onChange={event => setLinkReason(event.target.value)} /></FormField>
                 <ActionStack notice={notice("cardLink")}><Button type="submit" variant="secondary" disabled={busy || !linkUrl.trim() || !linkReason.trim()}>Issue card link</Button></ActionStack>
@@ -403,6 +403,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, r
                 <p><strong>{payment.seq === 1 ? "First payment" : review.split?.schedule.length ? `Instalment ${payment.seq}` : "Second payment"}</strong>{payment.uploadedAt ? ` · proof uploaded ${when(payment.uploadedAt)}` : ""}{payment.voidedAt ? ` · voided: ${payment.voidReason}` : payment.rejectedAt ? ` · rejected: ${payment.rejectReason}` : ""}{payment.checkedAt && !payment.rejectedAt ? ` · checked ${when(payment.checkedAt)}` : ""}</p>
                 {payment.declared && <p className="muted">{proofSenderLabel(payment.sentBy)} ticked they sent {payment.declared} ({payment.declaredCurrency})</p>}
                 {payment.recordedAt && <p className="muted">{payment.methodLabel} · {payment.received ? `${payment.received} (${payment.amount}${payment.paidRate ? " at the locked rate" : ""})` : payment.amount} received {payment.receivedOn ? longDate(payment.receivedOn) : ""}{payment.shopifyOrder ? ` · Shopify order ${payment.shopifyOrder}` : ""}</p>}
+                {reviewer && payment.writtenOff && <p className="muted">{payment.writtenOff} written off: accepted as paid in full within the tolerance. Book it as a write-off in Zoho.</p>}
                 {reviewer && voidable(payment) && (
                   <ButtonGroup label="Recorded part actions">
                     <ButtonGroupItem disabled={busy || !reason.trim()} onClick={() => { if (window.confirm(`Void the recorded ${payment.amount ?? "amount"}? It stops counting; record the right amount after.`)) void act({ action: "void_payment", paymentId: payment.id, reason }, "Recorded part voided. Record the right amount.", "proof"); }}>Void recorded part</ButtonGroupItem>
@@ -442,7 +443,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, r
               {/* Issue #452: Revolut money in another currency waits for its EUR amount; the convert task runs the tolerance check (and ticks Funds received when accepted). */}
               {review.revolutPending && <Alert tone="info" title="Waiting for the EUR amount">Revolut money in another currency is recorded at the locked rate for now. Enter the EUR amount on its convert task below: the tolerance check runs on it, and Funds received waits for it.</Alert>}
               {review.acceptAsPaid && <Alert tone="info" title="Within the tolerance">{review.amountStillDue ? `${review.amountStillDue} short` : "A little over"}, within the {review.tolerance} tolerance. Accept it as paid in full; the difference is logged as FX variance.</Alert>}
-              {review.amountStillDue && !review.acceptAsPaid && !review.revolutPending && <Alert tone="warning" title="Short transfer">{review.amountStillDue} is still due, more than the {review.tolerance} tolerance. Funds received stays blocked: request the balance from the payment task below{review.approver ? ", or override it" : ", or ask the funds approver to override it"}.</Alert>}
+              {review.amountStillDue && !review.acceptAsPaid && !review.revolutPending && <Alert tone="warning" title="Short transfer">{review.amountStillDue} is still due, more than the {review.tolerance} tolerance. The player and the payer were emailed the balance. Funds received stays blocked until it arrives{review.approver ? ", or override it in the payment task below" : ", or the funds approver overrides it"}.</Alert>}
               <ActionStack notice={notice("funds")}><Button disabled={busy || !review.canFundsReceived} onClick={() => { if (window.confirm(`${review.acceptAsPaid ? "Accept as paid in full and tick Funds received" : "Tick Funds received"}? The player gets "You're in" and the Welcome Pack.`)) void act({ action: "funds_received" }, review.acceptAsPaid ? "Accepted as paid in full. Funds received: the player is in." : "Funds received. The player is in.", "funds"); }}>{review.acceptAsPaid ? "Accept as paid in full" : "Funds received"}</Button></ActionStack>
             </div>
           )}
@@ -488,7 +489,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, r
               </Alert>}
               {reviewer && !review.second.recorded ? (
                 <form className="fxp-stack" aria-label={`Record ${review.second.title.toLowerCase()}`} onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: review.second!.seq, method: "bank_transfer", amount: second.amount, currency: secondCurrency, receivedOn: second.receivedOn, receivedIn: secondReceivedIn }, revolutNote(`${review.second!.title} recorded.`, secondReceivedIn === "revolut", secondCurrency), "second"); }}>
-                  <p className="muted">Bank transfer only. Check the bank for the reference {review.reference} first. The status stays Funds received.</p>
+                  <p className="muted">Payment is by bank transfer. Check the bank for the reference {review.reference} first. The status stays Funds received.</p>
                   <div className="wizard-grid">
                     <FormField label="Received in"><Dropdown name="secondReceivedIn" options={RECEIVED_IN} value={secondReceivedIn} onChange={setSecondReceivedIn} /></FormField>
                     <FormField label="Amount received"><MoneyInput name="secondAmount" currency={secondCurrency} currencies={currencies(2)} onCurrencyChange={setSecondCurrency} value={second.amount} onChange={value => setSecond({ ...second, amount: value })} /></FormField>

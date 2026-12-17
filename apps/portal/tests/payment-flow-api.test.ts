@@ -162,8 +162,8 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.payments[0].received, "£2,000.00");
     const short = await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "funds_received" }), flow, REVIEWER, id);
     assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€147.06");
-    // Issue #344: more than the tolerance short opens a funds reviewer task; the payer sees "Balance due" only after Request balance.
-    assert.equal((await paymentScreen(flow, player))?.amountStillDue, null, "no balance shown before Request balance");
+    // Issue #344, #594: more than the tolerance short opens a funds reviewer task and email 28 goes at once, so the payer sees "Balance due".
+    assert.equal((await paymentScreen(flow, player))?.amountStillDue, "€147.06", "the balance shows at once");
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "card", amount: "2500", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 400, "card needs the Shopify order number");
     // Review item 6: the recorded payment is never overwritten; the rest of a short transfer is recorded as its own part, and the parts add up.
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "147.06", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 200);

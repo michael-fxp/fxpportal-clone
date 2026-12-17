@@ -49,7 +49,7 @@ export const PLACE_STEPS = [
   ["Onboard", "Confirm details, review your CV, add your YouTube highlights."],
   ["Go live", "Your profile goes out to clubs."],
 ] as const;
-export const PAY_LINE = ["Pay by bank transfer, then upload your proof of payment in your portal or send it to ", ". We confirm it and unlock your onboarding."] as const;
+export const PAY_LINE = ["Payment is by bank transfer. Upload your proof of payment in your portal or send it to ", ". We confirm it and unlock your onboarding."] as const;
 export const WELCOME = "Welcome to FUTXPERFORM.";
 export const WORDMARK = "FUTXPERFORM";
 export const TERMS_LINE = "Paying confirms you accept the FUTXPERFORM Terms of Service";

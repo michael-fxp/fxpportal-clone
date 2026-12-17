@@ -96,11 +96,6 @@ export function defaultSplit(btMinor: number): { firstMinor: number; secondMinor
   const firstMinor = Math.ceil(btMinor / 2);
   return { firstMinor, secondMinor: btMinor - firstMinor };
 }
-/**
- * Issue #180: the price of a card payment link a funds reviewer issues without a player request: the full price + 5%, in exact cents (half a cent rounds up). Full payment only.
- * Staff copy only; the player reads the amount, never how it was worked out.
- */
-export const cardLinkPriceMinor = (fullMinor: number) => Math.floor((fullMinor * 105 + 50) / 100);
 /** Days from the first funds to the default second due date (PDF). */
 export const SPLIT_DAYS = 28;
 
@@ -660,6 +655,8 @@ export function priceLine(plan: LetterPlan): string {
 export const TERMS_VERSION = "terms-of-service-2.0-2026-11-23";
 /** Issue #178: the public page that shows the Terms of Service (the letter's small print and, issue #180, the payment screen's "I sent it" tick link to it). */
 export const TERMS_PATH = "/terms";
+/** Issue #596 (spec 4.5): how the letter, the payment screen and the emails state the method. No "only", no card. */
+export const PAYMENT_METHOD_LINE = "Payment is by bank transfer.";
 /** The Terms of Service payment clause (issue #180 draft, for JAY's approval). */
 export const PAYMENT_CLAUSE = "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only.";
 /** The Terms of Service the player accepts with the "I sent it" tick (issue #180). The payment clause is the issue #180 draft; the other sections await the owner's final text. */
@@ -673,8 +670,8 @@ export const TERMS_OF_SERVICE: readonly { title: string; body: string }[] = [
 /** The final tick of the payment screen (issue #180, verbatim): the amount in the currency the player chose and the reference. The screen links "Terms of Service" to TERMS_PATH. */
 export const sentTickLabel = (amount: string, reference: string) => `I sent ${amount} with reference ${reference} and agree to the Terms of Service`;
 
-/** The closer line when the player asks for another way to pay (issue #180: bank transfer only, no card on request). Shown to closers on the setup form, never to the player. */
-export const CLOSER_CARD_LINE = "We take bank transfer only. Your payment screen shows your currency and others you can switch to. If a transfer is hard for you, tap 'Having trouble paying?' there and we'll help.";
+/** The closer line when the player asks for another way to pay (issue #180: no card on request; issue #596: no "only"). Shown to closers on the setup form, never to the player. */
+export const CLOSER_CARD_LINE = `${PAYMENT_METHOD_LINE} Your payment screen shows your currency and others you can switch to. If a transfer is hard for you, tap 'Having trouble paying?' there and we'll help.`;
 /** The help link under the bank details (issue #180). */
 export const TROUBLE_LABEL = "Having trouble paying?";
 /**
@@ -739,7 +736,7 @@ export const planActionSchema = z.discriminatedUnion("action", [
     if (value.method === "card" && value.currency && value.currency !== "EUR") ctx.addIssue({ code: "custom", path: ["currency"], message: "Card payments are recorded in EUR." });
     if (value.method === "card" && value.receivedIn) ctx.addIssue({ code: "custom", path: ["receivedIn"], message: "Card payments are paid through Shopify." });
   }),
-  // Issue #180: a funds reviewer issues one card payment link without a player request, at the full price + 5%, paid in full, with the reason.
+  // Issue #180: a funds reviewer issues one card payment link without a player request, at the full price (issue #596: no card fee), paid in full, with the reason.
   z.strictObject({ action: z.literal("issue_card_link"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…)."), reason: z.string().trim().min(1, "Give the reason for the card link.").max(1000, "Keep this under 1,000 characters.") }),
   z.strictObject({ action: z.literal("funds_received") }),
   z.strictObject({ action: z.literal("approve_card"), invoiceUrl: z.string().trim().refine(invoiceUrlOk, "Paste the Shopify invoice link (https://…).") }),
@@ -764,14 +761,13 @@ export const planActionSchema = z.discriminatedUnion("action", [
 export type PlanActionBody = z.infer<typeof planActionSchema>;
 
 /**
- * The amount due for a payment: the whole price for pay in full (after a card switch the card price: a staff-issued link's price, issue #180, or the standard price of an older card
- * request), else the first or second split amount. Issue #178: a split paid in full ("I paid in full") is due as the full price in one payment (`fullPriceMinor`).
+ * The amount due for a payment: the whole price for pay in full (issue #596: a card payment is the same price as a bank transfer, so after a card switch it is the full price
+ * too), else the first or second split amount. Issue #178: a split paid in full ("I paid in full") is due as the full price in one payment (`fullPriceMinor`).
  * Issue #174: with a Custom schedule, instalment `seq` of the schedule (1 to 12).
  */
 export function amountDueMinor(plan: { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor?: number; splitFirstMinor: number | null; splitSecondMinor: number | null; paidInFullCard: boolean;
-  cardPriceMinor?: number | null; paidInFull?: boolean; schedule?: readonly { amountMinor: number }[] | null }, seq: number): number {
-  if (plan.paidInFullCard) return seq === 1 ? plan.cardPriceMinor ?? plan.standardPriceMinor : 0;
-  if (plan.paidInFull) return seq === 1 ? fullPriceMinor({ bt_price_minor: plan.btPriceMinor, standard_price_minor: plan.standardPriceMinor, saving_minor: plan.savingMinor ?? 0 }) : 0;
+  paidInFull?: boolean; schedule?: readonly { amountMinor: number }[] | null }, seq: number): number {
+  if (plan.paidInFullCard || plan.paidInFull) return seq === 1 ? fullPriceMinor({ bt_price_minor: plan.btPriceMinor, standard_price_minor: plan.standardPriceMinor, saving_minor: plan.savingMinor ?? 0 }) : 0;
   if (plan.paymentOption !== "split") return seq === 1 ? plan.btPriceMinor : 0;
   if (plan.schedule?.length) return plan.schedule[seq - 1]?.amountMinor ?? 0;
   return (seq === 1 ? plan.splitFirstMinor : seq === 2 ? plan.splitSecondMinor : 0) ?? 0;

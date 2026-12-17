@@ -55,11 +55,11 @@ test("AC14 / AC15 / AC16 / AC17: each job sends once; a second run sends nothing
     const first = await jobs();
     // 1-day reminders: Awaiting payment, Card requested and Card link sent (link 26 hours and 2 days ago); 3-day: the split (4 days); 24 hours before the end: Card requested.
     // Issue #337 (PR B): the Card requested player also gets the offer-ends-soon email (their payer is someone else).
-    assert.deepEqual(first, { reminders: 5, closerFlags: 1, checkFlags: 2, fundsFlags: 0, cardFlags: 1, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 1, overdue: 1, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 1, offerEnded: 0 });
+    assert.deepEqual(first, { reminders: 5, closerFlags: 1, checkFlags: 2, fundsFlags: 0, cardFlags: 1, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 1, overdue: 1, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 1, offerEnded: 0, shortBalances: 0 });
     assert.deepEqual((await events("card_requested", "reminder_sent")).map(event => event.kind), ["1d", "expiry"], "Card requested keeps the reminders");
     const mails = sent.length;
     const second = await jobs();
-    assert.deepEqual(second, { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0 }, "AC17: nothing twice");
+    assert.deepEqual(second, { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0, shortBalances: 0 }, "AC17: nothing twice");
     assert.equal(sent.length, mails, "AC17: no second email");
     // Two runs at the same time claim each key once.
     await database.prepare("DELETE FROM scheduled_sends WHERE key LIKE 'reminder:1d:%'").run();
@@ -186,7 +186,7 @@ test("AC16: the second split payment: upload from the payment screen, own alert,
     const plan = await database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(sub("overdue")).first<{ overdue_flag_at: string; overdue_cleared_at: string | null }>();
     assert.ok(plan?.overdue_cleared_at);
     assert.equal((await events("overdue", "overdue_cleared")).length, 1);
-    assert.deepEqual(await jobs(), { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0 });
+    assert.deepEqual(await jobs(), { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0, shortBalances: 0 });
 
     // AC18: the evidence export carries the new events with their times.
     const kinds = new Set((await evidenceRows(database, sub("overdue")))!.map(row => row.kind));

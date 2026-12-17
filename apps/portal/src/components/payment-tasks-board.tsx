@@ -19,7 +19,7 @@ export function PaymentTasksBoard({ initial, approver, tolerance, airwallex = nu
     <div className="admin-grid">
       <DetailHeader title="Payment tasks" meta={[`Tolerance ${tolerance}`, approver ? "You are the funds approver" : "Funds reviewer"]}
         badges={<StatusBadge tone={open.length ? "warning" : "success"}>{open.length ? `${open.length} open` : "All done"}</StatusBadge>} />
-      <p className="muted">Payments the portal could not finish by itself. A task stays open until someone does it. Short payments: request the balance, or the funds approver overrides. Over payments: the funds approver records a refund or keeps it as credit. Convert tasks: enter the EUR amount. Airwallex deposits the portal could not match or accept by itself: match them to a player, record them with the EUR amount, or mark them handled.</p>
+      <p className="muted">Payments the portal could not finish by itself. A task stays open until someone does it. Short payments: the player and the payer are emailed the balance at once; the funds approver can override. Over payments: the funds approver records a refund or keeps it as credit. Convert tasks: enter the EUR amount. Airwallex deposits the portal could not match or accept by itself: match them to a player, record them with the EUR amount, or mark them handled.</p>
       <PaymentTaskList tasks={open} approver={approver} onAnswer={onAnswer} airwallex={airwallex} />
       {done.length > 0 && (
         <Card>

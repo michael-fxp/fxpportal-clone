@@ -277,7 +277,7 @@ test("issue #225: company block, title block, player table, Dear and parent line
     "This letter is also for Pat Parent, who joined the call"]) assert.ok(page1.includes(part), part);
   const order = ["6. OUR GUARANTEE", "7. YOUR INVESTMENT AND PAYMENT", "Pathway Two Window Pathway", "Investment €2,500.00", "You pay USD 2,935.00 converted from EUR at the live rate via Airwallex on 13/11/2026",
     "Payment plan Split, USD 1,470.00 by 17/11/2026", "Once your CV and highlight video are approved, we start presenting you to clubs.", "7.1 Bank details for your payment in USD", "Example Bank US", "Payment reference FXP-0427 please use this",
-    "upload your proof of payment in your portal or send it to onboarding@futxperform.com", "Player Agreement and Terms of Service. This letter is part of your Player Agreement.",
+    "Payment is by bank transfer. Upload your proof of payment in your portal or send it to onboarding@futxperform.com", "Player Agreement and Terms of Service. This letter is part of your Player Agreement.",
     "8. YOUR PLACE AND NEXT STEPS", "Your place for the January 2027 window is held until Friday 27 November 2026.", "1 Secure your place", "4 Go live", "request to reopen it once", "Welcome to FUTXPERFORM.",
     "Jaden Gasking Founder and Director, FUTXPERFORM LTD"];
   order.reduce((at, part) => { const next = text.indexOf(part, at); assert.ok(next >= at, part); return next; }, 0);
@@ -354,7 +354,7 @@ test("issue #428: the intermediary bank rows and the elsewhere line print under 
   assert.deepEqual(parsed.pay, swift);
   const flat = (values: LetterValues) => textOf(values).then(text => text.replace(/\s+/g, " "));
   const pack = await flat(parsed);
-  ["7.1 Bank details for your payment in EUR", "Example Receiving Bank", "Intermediary bank Example Intermediary SA", "Intermediary BIC/SWIFT TESTXXIM", "Payment reference FXP-0427", ELSEWHERE, "upload your proof of payment"]
+  ["7.1 Bank details for your payment in EUR", "Example Receiving Bank", "Intermediary bank Example Intermediary SA", "Intermediary BIC/SWIFT TESTXXIM", "Payment reference FXP-0427", ELSEWHERE, "Upload your proof of payment"]
     .reduce((at, part) => { const next = pack.indexOf(part, at); assert.ok(next >= at, part); return next; }, 0);
   const old = await flat(parseLetterValues(JSON.parse(JSON.stringify({ ...SAMPLE, pay: swift }))));
   assert.ok(/intermediary bank example intermediary sa/i.test(old) && /intermediary bic\/swift testxxim/i.test(old) && old.includes(ELSEWHERE), old.slice(old.indexOf("HOW TO PAY"), old.indexOf("HOW TO PAY") + 600));

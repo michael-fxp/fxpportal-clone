@@ -40,7 +40,7 @@ export function flow1State(lines: readonly LedgerLine[], installments: readonly 
 }
 
 type Flow2Plan = Pick<PlanRow, "payment_option" | "split_custom" | "paid_in_full_card" | "paid_in_full_at" | "bt_price_minor" | "standard_price_minor" | "split_first_minor" | "split_second_minor"
-  | "saving_minor" | "card_price_minor" | "schedule_json"> & { overdue_flag_at: string | null; overdue_cleared_at: string | null }
+  | "saving_minor" | "schedule_json"> & { overdue_flag_at: string | null; overdue_cleared_at: string | null }
   /** Issue #344: Funds received (the first payment accepted, within the tolerance or overridden), the instalment now payable and its allowance. Absent on older callers. */
   & Partial<Pick<PlanRow, "funds_received_at" | "next_seq" | "next_due_allowance_minor">>;
 
@@ -69,7 +69,7 @@ export function flow2State(plan: Flow2Plan, parts: readonly Pick<PaymentPart, "s
 type Submission = Flow2Plan & { id: string; ghl_contact_id: string | null; flow_version: number; answers_plan: string | null; has_plan: number };
 const SUBMISSION = `SELECT s.id, s.ghl_contact_id, s.flow_version, CASE WHEN json_valid(s.answers_json) THEN json_extract(s.answers_json, '$.paymentPlan') END AS answers_plan,
   p.submission_id IS NOT NULL AS has_plan, p.payment_option, p.split_custom, p.paid_in_full_card, p.paid_in_full_at, p.bt_price_minor, p.standard_price_minor, p.split_first_minor,
-  p.split_second_minor, p.saving_minor, p.card_price_minor, p.schedule_json, p.overdue_flag_at, p.overdue_cleared_at, p.funds_received_at, p.next_seq, p.next_due_allowance_minor
+  p.split_second_minor, p.saving_minor, p.schedule_json, p.overdue_flag_at, p.overdue_cleared_at, p.funds_received_at, p.next_seq, p.next_due_allowance_minor
   FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id`;
 const FLOW1_PLANS: Record<string, PaymentPlanLabel> = { full: "Full", split: "Split", custom: "Custom" };
 const GHL_PLANS: Record<Player["paymentPlan"], PaymentPlanLabel> = { full: "Full", split: "Split", custom: "Custom", "": "" };

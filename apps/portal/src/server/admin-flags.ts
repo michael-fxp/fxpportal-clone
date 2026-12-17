@@ -53,6 +53,20 @@ export async function resolveAdminFlag(database: D1Database, flag: { id: string 
   return result.meta.changes > 0;
 }
 
+/**
+ * Issue #594: the "Short payment over tolerance" flags of instalment `seq` (one per shortfall, each keyed `short_payment:<submission>:<seq>:<recorded total>` by `shortPaymentNotices`)
+ * are done once the instalment is covered: a top-up within the tolerance, Funds received or the approver's override. Resolves every open one; answers how many.
+ */
+export async function resolveShortPaymentFlags(database: D1Database, submissionId: string, seq: number, by: string, at = new Date().toISOString()): Promise<number> {
+  let resolved = 0;
+  try {
+    const { results } = await database.prepare("SELECT once_key FROM admin_flags WHERE kind = 'short_payment_over_tolerance' AND submission_id = ? AND once_key LIKE ? AND resolved_at IS NULL")
+      .bind(submissionId, `short_payment:${submissionId}:${seq}:%`).all<{ once_key: string }>();
+    for (const row of results) if (await resolveAdminFlag(database, { onceKey: row.once_key }, by, at)) resolved++;
+  } catch { log("short_payment_flag_resolve_failed"); }
+  return resolved;
+}
+
 export type AdminFlagRow = {
   id: string; kind: AdminFlagKind;
   /** The player, as the team reads the name. */

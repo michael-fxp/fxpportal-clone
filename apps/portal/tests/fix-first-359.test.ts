@@ -11,7 +11,7 @@ import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { letterSummary } from "../src/lib/payment-flow-mail";
 import type { LetterInput } from "../src/lib/payment-flow-mail";
-import { cardLinkPriceMinor, letterPriceProblem, moneyMinor, quoteMinor } from "../src/lib/payment-plan";
+import { amountDueMinor, letterPriceProblem, moneyMinor, quoteMinor } from "../src/lib/payment-plan";
 import type { Mail } from "../src/lib/approval-notice";
 import { PaymentScreenView } from "../src/components/payment-screen";
 import { PaymentPlanReview } from "../src/components/payment-plan-review";
@@ -20,7 +20,7 @@ import { openPortalDb } from "./portal-db";
 
 /*
  * Issue #359 (R2 fix first): the letter email never shows €NaN and shows the agreed amount in the agreed currency; a missing price holds the letter and alerts the admins; the
- * admin's "Full price (card)" is the full price + 5%; the player cannot change their plan and asks the team instead (a staff task). Local D1 and R2, a fixed clock, no network,
+ * admin's "Full price" is the program price (no card fee); the player cannot change their plan and asks the team instead (a staff task). Local D1 and R2, a fixed clock, no network,
  * a capturing mailer (no real email).
  */
 Object.assign(globalThis, { React });
@@ -55,10 +55,10 @@ test("the letter email shows €2,500.00 for One Window, Two Window and Two Wind
   assert.equal(letterPriceProblem({ ...LETTER, paymentOption: "split", schedule: [{ amountMinor: 100000, dueOn: "2026-12-01" }, { amountMinor: Number.NaN, dueOn: "2027-01-01" }] }), "instalments");
 });
 
-test("the card price is the full price + 5%, half a cent up", () => {
-  assert.equal(cardLinkPriceMinor(250000), 262500);
-  assert.equal(cardLinkPriceMinor(10), 11, "10.5 cents rounds up");
-  assert.equal(cardLinkPriceMinor(250010), 262511, "262,510.5 cents rounds up");
+test("the card price is the program price, the same as a bank transfer: no card fee (issue #596)", () => {
+  const plan = { paymentOption: "full", btPriceMinor: 250000, standardPriceMinor: 250000, savingMinor: 0, splitFirstMinor: null, splitSecondMinor: null, paidInFullCard: true };
+  assert.equal(amountDueMinor(plan, 1), 250000); assert.equal(amountDueMinor(plan, 2), 0);
+  assert.equal(amountDueMinor({ ...plan, paymentOption: "split", btPriceMinor: 260000, splitFirstMinor: 160000, splitSecondMinor: 100000 }, 1), 250000, "a split switched to a card link pays the full program price");
 });
 
 async function world(state: SeedState = "awaiting_payment") {
@@ -133,13 +133,13 @@ test("a missing price holds the letter and alerts the admins on the record; afte
   } finally { await w.proxy.dispose(); }
 });
 
-test("admin Payment plan: Full price (card) is the full price + 5% (€2,625.00 for €2,500.00)", async () => {
+test("admin Payment plan: Full price is the program price, the same for a card (€2,500.00)", async () => {
   const w = await world();
   try {
     const review = (await w.review())!;
-    assert.equal(review.price, "€2,500.00"); assert.equal(review.standardPrice, "€2,625.00");
+    assert.equal(review.price, "€2,500.00"); assert.equal(review.standardPrice, "€2,500.00");
     const markup = renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false }));
-    assert.match(markup, /Full price \(card\)[\s\S]*?€2,625\.00/);
+    assert.match(markup, /Full price[\s\S]*?€2,500\.00/); assert.doesNotMatch(markup, /2,625|\(card\)/);
   } finally { await w.proxy.dispose(); }
 });
 

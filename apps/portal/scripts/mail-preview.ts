@@ -28,6 +28,6 @@ for (const sample of MAIL_SAMPLES) {
   await writeFile(path.replace(/\.html$/, ".txt"), `Subject: ${sample.mail.subject}\n\n${sample.mail.text}\n`);
   console.log(path);
 }
-const rows = MAIL_SAMPLES.map(sample => `<li><a href="${escapeHtml(sample.file)}">${escapeHtml(sample.design ? `${sample.design}.` : "Not in design:")} ${escapeHtml(sample.mail.subject)}</a> <small>(${sample.to})</small></li>`).join("");
+const rows = MAIL_SAMPLES.map(sample => `<li><a href="${escapeHtml(sample.file)}">${escapeHtml(sample.design ? `${sample.design}.` : "Not in design:")} ${escapeHtml(sample.mail.subject)}</a> <small>(${sample.to}${sample.off ? ", switched off: never sent" : ""})</small></li>`).join("");
 await writeFile(join(OUT, "index.html"), `<!doctype html><meta charset="utf-8"><title>FXP email previews</title><body style="font-family:Arial,sans-serif;background:#111;color:#ddd"><h1>FXP email previews</h1><ol>${rows}</ol></body>`);
 console.log(`${MAIL_SAMPLES.length} emails written (HTML and text) to ${OUT}; no email was sent.`);

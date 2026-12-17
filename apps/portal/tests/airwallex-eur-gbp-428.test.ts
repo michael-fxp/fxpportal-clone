@@ -206,7 +206,7 @@ test("Payment settings: a SWIFT account without the SEPA one is refused; a Revol
 });
 
 test("Payment settings card: a EUR (SWIFT, international) tab with the intermediary fields after EUR (SEPA); no Revolut tag field", () => {
-  const initial: PaymentSettings = { flow: true, banks: { EUR: SEPA, [EUR_SWIFT]: SWIFT }, rates: {}, welcomeVideoUrl: "", firstWeekVideoUrl: "", filmingGuideVideoUrl: "", toleranceMinor: 1500, autoConvert: false };
+  const initial: PaymentSettings = { flow: true, banks: { EUR: SEPA, [EUR_SWIFT]: SWIFT }, rates: {}, welcomeVideoUrl: "", firstWeekVideoUrl: "", filmingGuideVideoUrl: "", tolerance: { short_payment_tolerance_percent: 1, short_payment_tolerance_cap_minor: 1500 }, autoConvert: false };
   const sepaMarkup = renderToStaticMarkup(createElement(PaymentSettingsCard, { initial }));
   const sepa = sepaMarkup.indexOf(">EUR (SEPA)<"), swift = sepaMarkup.indexOf(">EUR (SWIFT)<"), gbp = sepaMarkup.indexOf(">GBP<");
   assert.ok(sepa >= 0 && swift > sepa && gbp > swift, "SEPA, then SWIFT, then the other currencies");

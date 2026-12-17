@@ -3,7 +3,6 @@ import test from "node:test";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
 import { loadPlan, planAction } from "../src/server/payment-flow";
 import { offerReopenedMails } from "../src/server/event-mails";
-import { paymentTaskAction } from "../src/server/payment-tasks";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { claimMail, launchedAt, mailClaimKey, recipientHash, recipients, sendOnce } from "../src/server/mail-once";
 import { captureMailer } from "../src/server/approval-notice";
@@ -226,7 +225,7 @@ test("email 26: not sent when a proof was sent, or the plan was paid, before the
 
 /* ---------- Emails 28 and 30 (criteria 7 and 8) ---------- */
 
-test("email 28 (issue #344): no email when a payment is recorded short; Request balance sends it once with the same reference; a later instalment drops \"we'll confirm your place\"; to the payer when someone else pays", async () => {
+test("email 28 (issues #344, #594): no email within the tolerance; over it, it goes at once with the same reference, once; a later instalment drops \"we'll confirm your place\"; the player and the payer each get one", async () => {
   const w = await world(["proof_uploaded", "funds_received_split"]);
   try {
     const due = Number((await w.plan("proof_uploaded"))!.bt_price_minor);
@@ -237,14 +236,10 @@ test("email 28 (issue #344): no email when a payment is recorded short; Request 
     await w.setPlayer("funds_received_split", "payer@example.test");
     const plan = (await w.plan("funds_received_split"))!, second = Number(plan.next_due_minor ?? plan.split_second_minor);
     assert.equal((await w.act("funds_received_split", { action: "record_payment", seq: 2, method: "bank_transfer", amount: euros(second - 1501), receivedOn: "2026-12-10" })).status, 200);
-    assert.equal(w.sent.filter(mail => /small balance/.test(mail.subject)).length, 0, "€15.01 short: no email at recording (owner decisions 6 and 7)");
     const task = await w.database.prepare("SELECT id FROM payment_tasks WHERE submission_id = ? AND kind = 'short_payment' AND status = 'open'").bind(sub("funds_received_split")).first<{ id: string }>();
     assert.ok(task, "a short payment task for a funds reviewer");
-    const ask = () => quietly(() => paymentTaskAction(jsonRequest(`/api/payment-tasks/${task!.id}`, { action: "request_balance" }), w.flow, REVIEWER, task!.id));
-    assert.equal((await ask()).status, 200);
-    assert.equal((await ask()).status, 409, "the task is done: a second click sends nothing");
     const short = w.sent.filter(mail => /small balance/.test(mail.subject));
-    assert.equal(short.length, 1, "Request balance: one email");
+    assert.equal(short.length, 1, "over the tolerance: one email at once (the player and the payer are one address)");
     assert.equal(short[0]!.to, "payer@example.test");
     assert.equal(short[0]!.subject, "Ana, a small balance is due".replace("Ana", short[0]!.subject.split(",")[0]!), "the player pays here: the player's wording");
     assert.match(short[0]!.text, /Send the remaining €15\.01 with the same reference\./);
@@ -258,13 +253,16 @@ test("email 28 (issue #344): no email when a payment is recorded short; Request 
   } finally { await w.proxy.dispose(); }
 });
 
-test("email 28 on the first payment says \"we'll confirm the place\"; the separate payer gets the payer's wording; a converted payment says so", () => {
+test("email 28 on the first payment says \"we'll confirm the place\"; the payer gets the payer's wording; every version carries the currency and OUR line", () => {
   const first = smallBalanceMail({ to: "ana@example.test", playerName: "Ana Silva", payer: false, due: "€2,500.00", received: "€2,470.00", balance: "€30.00", reference: "FXP-TRGYT4", converted: true, later: false, baseUrl: ORIGIN });
   assert.equal(first.subject, "Ana, a small balance is due");
   assert.match(first.text, /Ana, your payment arrived, but after currency conversion it came to €2,470\.00\. Send the remaining €30\.00 with the same reference and we'll confirm your place\./);
   const payer = smallBalanceMail({ to: "pat@example.test", playerName: "Ana Silva", payer: true, due: "€2,500.00", received: "€2,470.00", balance: "€30.00", converted: false, later: false, baseUrl: ORIGIN });
   assert.equal(payer.subject, "A small balance is due for Ana");
-  assert.match(payer.text, /The payment for Ana arrived, but it came to €2,470\.00\./);
+  assert.match(payer.text, /The payment for Ana arrived, but after currency conversion or bank fees it came to €2,470\.00\. Send the remaining €30\.00 with the same reference and we'll confirm the place\./);
+  const later = smallBalanceMail({ to: "pat@example.test", playerName: "Ana Silva", payer: true, due: "€1,000.00", received: "€950.00", balance: "€50.00", converted: false, later: true, baseUrl: ORIGIN });
+  assert.match(later.text, /The payment for Ana arrived, but after currency conversion or bank fees it came to €950\.00\. Send the remaining €50\.00 with the same reference\./);
+  for (const mail of [first, payer, later]) assert.ok(mail.text.includes("To avoid another shortfall, send it in the currency shown on your payment screen and choose the option where you pay the transfer fees (often called OUR)."));
 });
 
 test("email 30: a separate payer gets it for the second payment (issue #344: also within the tolerance); nothing for a part payment; a Custom plan's last (3 or later) says final", async () => {
@@ -272,7 +270,9 @@ test("email 30: a separate payer gets it for the second payment (issue #344: als
   try {
     const plan = (await w.plan("funds_received_split"))!, second = Number(plan.next_due_minor ?? plan.split_second_minor), euros = (minor: number) => (minor / 100).toFixed(2);
     assert.equal((await w.act("funds_received_split", { action: "record_payment", seq: 2, method: "bank_transfer", amount: euros(second - 5000), receivedOn: "2026-12-10" })).status, 200);
-    assert.equal(w.sent.length, 0, "€50 short: neither 28 nor 30");
+    assert.equal(w.sent.filter(mail => /fully paid/.test(mail.subject)).length, 0, "€50 short: not 30");
+    assert.ok(w.sent.some(mail => /small balance/.test(mail.subject)), "€50 short: email 28 goes at once (issue #594)");
+    w.sent.length = 0;
     // Issue #344: €10 short of the rest is within the tolerance, so the plan is fully paid now.
     assert.equal((await w.act("funds_received_split", { action: "record_payment", seq: 2, method: "bank_transfer", amount: euros(4000), receivedOn: "2026-12-11" })).status, 200);
     assert.deepEqual(w.sent.map(mail => [mail.to, mail.subject]), [["payer@example.test", `${w.sent[0]!.subject.split(" ")[0]} is fully paid`]]);
