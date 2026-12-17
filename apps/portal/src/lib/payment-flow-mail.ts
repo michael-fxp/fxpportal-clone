@@ -257,8 +257,8 @@ export function youreInMail(input: { to: string; playerName: string; copy: boole
 
 export const WELCOME_PACK_SUBJECT = "Your FUTXPERFORM Welcome Pack";
 /**
- * Issue #307: the short Welcome Pack email (the pack ATTACHED by the caller): an admin's Resend to the player or the parent, and a parent who already had a login when they were
- * linked after Funds received (decision D4). No link to the pack. Not in the issue #337 design: the Black Card look, today's words.
+ * Issue #307: the short Welcome Pack email (the pack ATTACHED by the caller). Issue #602 (R3.1 spec 6.3): SWITCHED OFF, nothing sends it (the pack goes attached to 16, 17 and the parent
+ * set-password email); the template stays in case it is needed later, and `mail-samples` lists it as off. No link to the pack. Not in the issue #337 design: the Black Card look, today's words.
  */
 export function welcomePackMail(input: { to: string; playerName: string; parent: boolean; baseUrl: string }): Mail {
   const name = bodyLine(input.playerName) || "there", first = firstWord(input.playerName);

@@ -29,7 +29,7 @@ const quietly = async <T>(work: () => Promise<T>) => { const error = console.err
 
 const CV_LINE = "Once your highlight video is approved and your program is fully paid, we start presenting you to clubs.";
 const VIDEO_LINE = "Once your CV and video are both approved and your program is fully paid, we start presenting you to clubs.";
-const ONBOARD_LINE = "Finish your details, CV and highlight footage by Fri 27 Nov so your profile is ready. We start presenting you to clubs once your program is fully paid.";
+const ONBOARD_LINE = "Finish your details, CV and highlight footage by 27/11/2026 so your profile is ready. We start presenting you to clubs once your program is fully paid.";
 
 async function seeded(state: SeedState) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
@@ -76,8 +76,8 @@ test("the split lines are the spec's words, in all variants; a fully paid player
     assert.ok(!videoReadyMail({ to: "a@example.test", firstName: "Ana", revisionsLeft, baseUrl: ORIGIN }).text.includes("fully paid"));
   }
   const reminder = (notFullyPaid: boolean) => onboardReminderMail({ to: "a@example.test", playerName: "Ana Silva", days: 2, onboardBy: "2026-11-27", baseUrl: ORIGIN, notFullyPaid });
-  assert.ok(reminder(true).text.includes(`Hi Ana, ${ONBOARD_LINE.replace(/^F/, "f")}`), reminder(true).text);
-  assert.ok(reminder(false).text.includes("so your profile goes live to clubs for the window") && !reminder(false).text.includes("fully paid"));
+  assert.ok(reminder(true).text.includes(ONBOARD_LINE) && reminder(true).text.includes("Ana, 2 days left to finish onboarding."), reminder(true).text);
+  assert.ok(reminder(false).text.includes("by 27/11/2026 so we can start presenting you to clubs this window. Your Window Ready score on Home shows what's left.") && !reminder(false).text.includes("fully paid"));
   assert.match(SPLIT_NOTE, /Club outreach starts only after full payment\.$/, "the letter says outreach starts after full payment");
 });
 

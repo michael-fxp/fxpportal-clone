@@ -109,7 +109,7 @@ export type LetterNextSteps = { window: string; heldUntil: string; reopen: strin
  * The reopen line, matching the rule in `reopenDeadline` (one reopen, until 23:59 the next day in the player's time zone). The pack says "for 24 hours": JAY to confirm the
  * wording or the rule; both live in one place each.
  */
-export const REOPEN_LINE = "If your date passes, your onboarding locks. You can request to reopen it once, which holds the same price until 23:59 the next day in your time zone.";
+export const REOPEN_LINE = "If your date passes, your place is no longer held. You can ask to reopen it once, which holds the same price until 23:59 the next day, your time.";
 /** "Friday 27 November 2026" from YYYY-MM-DD (pack p.5). */
 export const placeDate = (iso: string) => {
   const [year, month, day] = iso.split("-").map(Number);

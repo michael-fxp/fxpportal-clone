@@ -112,8 +112,9 @@ export const MAIL_SAMPLES: MailSample[] = [
   { file: "x-parent-set-password.html", design: null, to: "parent", mail: parentInviteMail({ to: "pat@example.test", parentName: "Pat", playerName: "Ana Silva", link: invite, packAttached: true }) },
   { file: "x-partner-invite.html", design: null, to: "partner", mail: playerInviteMail({ to: "partner@example.test", firstName: "Sam", link: invite, intro: PARTNER_INVITE_INTRO, subject: PARTNER_INVITE_SUBJECT, preheader: PARTNER_INVITE_PREHEADER }) },
   { file: "x-package-upgraded.html", design: null, to: "player", mail: packageUpgradedMail({ to: "ana@example.test", playerName: "Ana Silva", program: "Two Window", windows: "Summer 2027 and January 2028", price: "€2,500.00", full: true, heldUntilOn: "2026-11-30", baseUrl: BASE }) },
-  { file: "x-welcome-pack.html", design: null, to: "player", mail: welcomePackMail({ to: "ana@example.test", playerName: "Ana Silva", parent: false, baseUrl: BASE }) },
-  { file: "x-welcome-pack-parent.html", design: null, to: "parent", mail: welcomePackMail({ to: "pat@example.test", playerName: "Ana Silva", parent: true, baseUrl: BASE }) },
+  // Issue #602 (R3.1 spec 6.3): the two stand-alone Welcome Pack emails stay as templates but are switched off; the pack goes attached to 16, 17 and the parent set-password email.
+  { file: "x-welcome-pack.html", design: null, to: "player", mail: welcomePackMail({ to: "ana@example.test", playerName: "Ana Silva", parent: false, baseUrl: BASE }), off: true },
+  { file: "x-welcome-pack-parent.html", design: null, to: "parent", mail: welcomePackMail({ to: "pat@example.test", playerName: "Ana Silva", parent: true, baseUrl: BASE }), off: true },
   { file: "x-cv-failed.html", design: null, to: "player", mail: cvFailedMail({ to: "ana@example.test", firstName: "Ana", baseUrl: BASE }) },
   { file: "x-onboard-reminder.html", design: null, to: "player", mail: onboardReminderMail({ to: "ana@example.test", playerName: "Ana Silva", days: 2, onboardBy: "2026-12-02", baseUrl: BASE }) },
   { file: "x-onboard-reminder-split.html", design: null, to: "player", mail: onboardReminderMail({ to: "ana@example.test", playerName: "Ana Silva", days: 2, onboardBy: "2026-12-02", baseUrl: BASE, notFullyPaid: true }) },

@@ -5,7 +5,7 @@ import { bodyLine, emailButton, emailLogoUrl, emailNote, emailParagraph, renderE
  * The player's two CV emails (plan 0075), on the Black Card look (issue #337). Pure. Both link to the CV Upload tab (plan 0091; emails sent before it link `?tab=assets`, which opens
  * the same tab). An admin's note is never in the mail: it stays in the portal, behind the sign-in. CV ready is design 19; CV needs a change is not in the design (today's words).
  */
-export const CV_MAIL_BUTTON = "Open my CV";
+export const CV_MAIL_BUTTON = "Open your CV";
 export const CV_READY_BUTTON = "Check your CV";
 export const CV_READY_SUBJECT = "Your CV is ready to check";
 export const CV_FAILED_SUBJECT = "Your CV needs a change";
@@ -46,11 +46,11 @@ export function cvUpdatedMail(input: { to: string; baseUrl: string }): Mail {
     blocks: [emailParagraph("We made the changes you asked for. Your updated FXP CV is now the one clubs and partners see, and Download CV and Share card on your profile show it."), emailButton(link, CV_UPDATED_BUTTON)],
   }) };
 }
-/** The quick check failed: the player uploads again or uses the CV form. */
+/** The quick check failed: the player uploads again or uses the CV form. Issue #602 (R3.1 spec 6.4): the main layout, no "Hi", no reply line (a reply to the sending address reaches no inbox). */
 export function cvFailedMail(input: { to: string; firstName: string; baseUrl: string }): Mail {
-  const link = cvTabLink(input.baseUrl), help = "Sign in to the Player Portal to see it. Questions? Reply to the FUTXPERFORM team.";
+  const link = cvTabLink(input.baseUrl), name = first(input.firstName);
   return { to: input.to, subject: CV_FAILED_SUBJECT, ...renderEmail({
-    preheader: "A note from the team is waiting for you.", logoUrl: emailLogoUrl(link), headline: CV_FAILED_SUBJECT,
-    blocks: [emailParagraph(`Hi ${bodyLine(input.firstName) || "there"},`), emailParagraph("We checked the CV you uploaded and left you a note in the portal. You can upload it again or create one with us."), emailButton(link, CV_MAIL_BUTTON), emailNote(help)],
+    preheader: "A note from our team is waiting for you.", logoUrl: emailLogoUrl(link), label: "Your CV", headline: name ? `${name}, your CV needs a change.` : "Your CV needs a change.",
+    blocks: [emailParagraph("We checked the CV you uploaded and left you a note in your portal. Fix it and upload it again, or create it in the portal instead."), emailButton(link, CV_MAIL_BUTTON), emailNote("Questions? Message us in your portal.")],
   }) };
 }

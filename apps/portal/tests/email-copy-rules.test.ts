@@ -13,17 +13,7 @@ import { FOOTER_LEGAL_LINE_DEFAULT } from "../src/lib/r3-settings";
  */
 
 type Rule = "footer" | "headline" | "button" | "date" | "time" | "word" | "zone" | "timewords" | "dash";
-const R602_63 = "rewritten by #602 (spec 6.3: the email stops sending)";
-const R602_64 = "rewritten by #602 (spec 6.4)", R602_65 = "rewritten by #602 (spec 6.5)", R602_610 = "rewritten by #602 (spec 6.10)";
 const ALLOWED: readonly { sample: string; rule: Rule; reason: string }[] = [
-  { sample: "x-welcome-pack.html", rule: "headline", reason: R602_63 },
-  { sample: "x-welcome-pack-parent.html", rule: "headline", reason: R602_63 },
-  { sample: "x-cv-failed.html", rule: "headline", reason: R602_64 },
-  { sample: "x-cv-failed.html", rule: "button", reason: R602_64 },
-  { sample: "x-onboard-reminder.html", rule: "headline", reason: R602_65 },
-  { sample: "x-onboard-reminder-split.html", rule: "headline", reason: R602_65 },
-  { sample: "x-unread-message.html", rule: "headline", reason: R602_610 },
-  { sample: "x-unread-message.html", rule: "word", reason: R602_610 },
 ];
 
 const decode = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&middot;/g, "·").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
