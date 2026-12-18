@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, FormField, Icon, PropertyList, PropertyRow, StatusBadge, TextareaField } from "@fxp/design-system";
 import { longDateTime } from "@/lib/dates";
 import type { PriceRow } from "@/lib/price-book";
@@ -18,13 +18,18 @@ export type PlanChangeStart = PriceFieldAnswers;
  * Issue #363: a change from paying in full to a split waits for the funds approver: the card shows the old total next to the new one, with Approve and Decline for the approver.
  * The version list marks the newest version "Current" and every earlier one "Voided".
  */
-export function PlanChangeCard({ id, book, start, versions: initialVersions, letterRef, onSaved, approval: initialApproval = null, approver = false }: {
+export function PlanChangeCard({ id, book, start, versions: initialVersions, letterRef, onSaved, approval: initialApproval = null, approver = false, bare = false, onDone, onState }: {
   id: string; book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; letterRef: string | null; onSaved?: (review: PlanReview) => void;
+  /** Issue #656: `bare` leaves out the card and its title (a `Disclosure` row names the form); `onDone` gets a successful result so the page can fold the form shut and show it under the row. */
+  bare?: boolean; onDone?: (result: { tone: "success" | "warning"; text: string }) => void;
+  /** Issue #656: the card sits in a modal that unmounts when it closes; the page keeps the versions and the open approval and hands them back as `versions` and `approval` the next time it opens. */
+  onState?: (state: { versions: readonly PlanVersionView[]; approval: PlanChangeApprovalView | null }) => void;
   /** Issue #363: the open full-to-split approval, and whether this viewer is the funds approver. */ approval?: PlanChangeApprovalView | null; approver?: boolean;
 }) {
   const [approval, setApproval] = useState(initialApproval);
   const [answers, setAnswers] = useState<PriceFieldAnswers>(start), [errors, setErrors] = useState<Record<string, string>>({});
   const [versions, setVersions] = useState(initialVersions), [busy, setBusy] = useState(false), [message, setMessage] = useState<{ tone: "success" | "warning" | "error"; text: string } | null>(null);
+  useEffect(() => { onState?.({ versions, approval }); }, [versions, approval]);
   async function save() {
     setBusy(true); setMessage(null); setErrors({});
     try {
@@ -36,8 +41,9 @@ export function PlanChangeCard({ id, book, start, versions: initialVersions, let
         if (data.versions) setVersions(data.versions);
         if (data.review) onSaved?.(data.review);
         if (data.approval !== undefined) setApproval(data.approval);
-        if (data.pending) { setMessage({ tone: "success", text: PENDING_TEXT }); return; }
-        setMessage(data.letterStored
+        const done = (result: { tone: "success" | "warning"; text: string }) => { if (onDone) onDone(result); else setMessage(result); };
+        if (data.pending) { done({ tone: "success", text: PENDING_TEXT }); return; }
+        done(data.letterStored
           ? { tone: "success", text: data.retried ? `The letter of version ${data.version} is made now. The player, and the payer or parent, get the updated letter by email.` : `Version ${data.version} saved with its new letter. The player, and the payer or parent, get the updated letter by email.` }
           : { tone: "warning", text: `Version ${data.version} saved, but its letter PDF could not be made, so no email went. Press "Make the letter again" later, or tell an admin.` });
       } else {
@@ -50,9 +56,7 @@ export function PlanChangeCard({ id, book, start, versions: initialVersions, let
   // The newest version has no stored letter (its PDF failed): the same values again make that letter, so the button says so.
   const letterMissing = versions.length > 0 && versions[0].version > 1 && !versions[0].letterStored;
   const notice = message ? <Alert tone={message.tone} title={message.tone === "error" ? "Not saved" : "Saved"}>{message.text}</Alert> : undefined;
-  return (
-    <Card>
-      <h2>Change plan</h2>
+  const body = <>
       <p className="muted">Change the program, the payment option or the amounts before the player pays. The offer deadline and the payment reference stay the same. Each save makes a new letter, its number marked with the new version{letterRef ? ` (current: ${letterRef})` : ""}, and emails it to the player, and to the payer or parent.</p>
       <form className="fxp-stack" aria-label="Change plan" onSubmit={event => { event.preventDefault(); void save(); }}>
         <PriceFields setup={answers} errors={errors} book={book} onChange={patch => setAnswers(current => ({ ...current, ...patch }))}
@@ -79,8 +83,8 @@ export function PlanChangeCard({ id, book, start, versions: initialVersions, let
           </ul>
         </div>
       )}
-    </Card>
-  );
+  </>;
+  return bare ? body : <Card><h2>Change plan</h2>{body}</Card>;
 }
 
 type Answer = { ok?: boolean; version?: number; retried?: boolean; letterStored?: boolean; pending?: boolean; declined?: boolean; review?: PlanReview; versions?: PlanVersionView[];

@@ -9,6 +9,7 @@
 .ds-record-summary__notice{display:grid;gap:var(--space-2)}
 .ds-record-summary__notice>.fxp-alert,.ds-record-summary__notices>.fxp-alert{margin:0}
 .ds-record-summary__note{margin:0;color:var(--muted);font-size:13px;line-height:1.4}
+.ds-record-summary__lead{display:grid;gap:var(--space-3);min-width:0}
 .ds-record-summary__details{padding-top:var(--space-4);border-top:var(--ds-rule)}
 .ds-record-summary__notices{display:grid;gap:var(--space-2)}
 @media(max-width:639px){
@@ -37,9 +38,13 @@
 .ds-fact-grid--stats{gap:var(--space-3)}
 @media(min-width:640px){.ds-fact-grid--stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .ds-fact-grid--stats>.ds-fact-grid__item{padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:var(--radius,16px);background:var(--surface-subtle)}
+.ds-fact-grid--stats>.ds-fact-grid__item--action{justify-content:center;border-color:color-mix(in srgb,var(--soft) 45%,transparent);background:var(--gold-surface)}
+.ds-fact-grid--stats>.ds-fact-grid__item--action dd{display:grid;justify-items:start;gap:var(--space-2);font-family:inherit;font-size:14px;font-weight:600}
 .ds-fact-grid--stats dd{flex-wrap:wrap;font-family:var(--font-mono);font-size:18px;font-weight:650;font-variant-numeric:tabular-nums}
 
-.ds-card-zone{display:grid;gap:var(--space-4);min-width:0}
+.ds-card-zone{display:grid;gap:var(--space-4);min-width:0;scroll-margin-top:56px}
+.ds-card-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:var(--space-4);min-width:0;align-items:start}
+.ds-card-columns>*{margin:0}
 .ds-card-zone__title{margin:0;color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
 .ds-card-header__count{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 var(--space-2);border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font-family:var(--font-mono);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .ds-card-header__title{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-width:0}.ds-card-header__title>h2{margin:0}

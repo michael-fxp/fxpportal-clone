@@ -6,9 +6,9 @@ import { cx } from "./internal";
 import { Dialog as DialogRoot, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 
 /** Rounded surface used for forms and panels. */
-export function Card({ children, className, highlight }: { children: ReactNode; className?: string;
+export function Card({ children, className, highlight, id }: { children: ReactNode; className?: string; /** Issue #656: the anchor a link or button scrolls to. */ id?: string;
   /** Issue #300: the highlighted card in the player frame (a gold hairline and a gold wash from the top, no left bar); no change outside it. */ highlight?: boolean }) {
-  return <section className={cx("form-card", highlight && "ds-glass--highlight", className)}>{children}</section>;
+  return <section id={id} className={cx("form-card", highlight && "ds-glass--highlight", className)}>{children}</section>;
 }
 
 /** A horizontal line between two different blocks in one `Card` (plan 0088), in place of a box around each block. Dotted by default; `dashed` matches the receipt slip's total line. */
@@ -34,9 +34,15 @@ export function CardHeader({ title, count, badge, children }: { title: string; c
 }
 
 /** Issue #543: a titled group of cards on a single-column page (Needs action, Payment plan, Player). Render it only when it holds a card. */
-export function CardZone({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+export function CardZone({ title, children, className, id, titleHidden = false }: { title: string; children: ReactNode; className?: string; /** Issue #656: the anchor a section link scrolls to. */ id?: string;
+  /** Issue #656: the title is for screen readers only, when a tab strip or section navigation above already names the zone. */ titleHidden?: boolean }) {
   const titleId = useId();
-  return <section className={cx("ds-card-zone", className)} aria-labelledby={titleId}><h2 id={titleId} className="ds-card-zone__title">{title}</h2>{children}</section>;
+  return <section id={id} className={cx("ds-card-zone", className)} aria-labelledby={titleId}><h2 id={titleId} className={cx("ds-card-zone__title", titleHidden && "sr-only")}>{title}</h2>{children}</section>;
+}
+
+/** Issue #656: cards side by side when each has room for 440px, one under the other when not (a phone). A card that stands alone takes the whole row. */
+export function CardColumns({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("ds-card-columns", className)}>{children}</div>;
 }
 
 /** Modal guide viewer (the onboarding welcome dialog). Without `pdfUrl` it shows an "unavailable" message. Escape, ×, the footer button and a backdrop click all close it. */
