@@ -51,6 +51,8 @@
 /* Fields: label above (12px), the control 48px or 44px tall, the error under it. */
 .auth-shell[data-theme] .wizard-field{display:flex;flex-direction:column;gap:var(--auth-field-gap);min-width:0}
 .auth-shell[data-theme] .wizard-field>label,.auth-shell[data-theme] .wizard-field__head>label,.auth-shell[data-theme] .ds-otp__label{margin:0;color:var(--text-secondary);font-size:12px;line-height:16px;font-weight:500;letter-spacing:.2px}
+/* The legend is not a grid item, so the fieldset gap does not separate it; the first box's focus ring (2px + 2px offset) needs the room. */
+.auth-shell[data-theme] .ds-otp__label{margin-bottom:8px}
 .auth-shell[data-theme] .wizard-field__head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0}
 .auth-shell[data-theme] .wizard-field__head a{font-size:12px;line-height:16px;letter-spacing:.2px}
 .auth-shell[data-theme] .wizard-field input:not([type=checkbox]){min-height:var(--auth-control-h);padding:8px 12px;border:1px solid var(--control-line);border-radius:8px;background:var(--auth-input-bg);color:var(--ink);font-size:14px;line-height:20px}
