@@ -15,8 +15,8 @@ export const canUseCloserDashboard = (role: string) => roleCan(role, "closers.da
 
 export const HUBS = [
   { key: "closers", label: "Closers", description: "Register players, track sales and follow admin approvals." },
-  { key: "creatives", label: "Creatives", description: "Creative production workspace." },
-  { key: "recruitment", label: "Recruitment", description: "Recruitment and candidate operations." },
+  { key: "creatives", label: "CV & Profiles", description: "Player CVs and market profiles." },
+  { key: "recruitment", label: "Opportunities", description: "The Opportunities log, the Opportunity Bank and check-ins." },
   { key: "highlight_editors", label: "Highlight Editors", description: "Editing assignments, player highlights and delivery workflows." },
   { key: "administration", label: "Administration", description: "Users, access and operational controls." },
 ] as const;
