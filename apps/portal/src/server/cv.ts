@@ -1,7 +1,7 @@
 import { guardianActorLabel, isGuardianRole } from "@/lib/portal-context";
 import { actorIdOf } from "@/lib/portal-context";
-import { CV_OWN_UPLOAD_REMOVED, CV_PREFILL_UPLOADED, CV_REVIEW_URL_MESSAGE, checkCvFile, cvAdminMoveSchema, cvCan, cvDecisionSchema, cvFlow, cvFormAddress, cvReviewUrl, cvRule } from "@/lib/cv";
-import type { CvAction, CvFlow, CvMailKind, CvMailResult, CvQueueRow, CvReview, CvRule, CvSource, CvStatus, CvStoredStatus, PlayerCv } from "@/lib/cv";
+import { CV_OWN_UPLOAD_REMOVED, CV_PREFILL_UPLOADED, CV_REVIEW_URL_MESSAGE, checkCvFile, cvAdminMoveSchema, cvCan, cvDecisionSchema, cvFlow, cvFormAddress, cvReviewUrl, cvRevisionBy, cvRule } from "@/lib/cv";
+import type { CvAction, CvActor, CvFlow, CvMailKind, CvMailResult, CvQueueRow, CvReview, CvRule, CvSource, CvStatus, CvStoredStatus, PlayerCv } from "@/lib/cv";
 import { cvApprovedMail, cvFailedMail, cvReadyMail, cvUpdatedMail } from "@/lib/cv-mail";
 import { MailRefusedError, mailAllowed } from "@/lib/mail-guard";
 import { cleanFileName } from "@/lib/receipt";
@@ -15,7 +15,7 @@ import { HEIGHT_CHECK_REQUIRED, HEIGHT_CHECK_REQUIRED_UPLOAD, cvHeightFlag, heig
 import type { Mailer } from "./approval-notice";
 import { newCvKey, storeCvFile } from "./cv-files";
 import { cvAdminNotices, cvEventKey, cvMoved, cvPlayerNotice } from "./cv-notices";
-import { listCvVersions, recordAdminUploadVersion } from "./cv-versions";
+import { adminUploadVersionStatement, listCvVersions } from "./cv-versions";
 import { appEnvironment } from "./environment";
 import { getPlayer } from "./ghl";
 import type { GhlConfig } from "./ghl";
@@ -76,16 +76,23 @@ export async function cvPdfRef(fileKey: string) {
   return [...digest.slice(0, 8)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** Issue #654: who asked for the newest change: the status that request left says it (the table's row for that move), whoever acted, so a guardian's request is the player's. */
+export async function revisionAskedBy(database: D1Database, contactId: string): Promise<CvActor | undefined> {
+  const asked = await database.prepare("SELECT from_status FROM player_cv_events WHERE contact_id = ? AND to_status = 'revision_requested' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<{ from_status: CvStatus }>();
+  return asked ? cvRevisionBy(asked.from_status) : undefined;
+}
+
 /** The CV part of Player Detail, or null with no record. The latest note is the newest note of any move. */
 export async function cvSummary(database: D1Database, contactId: string): Promise<PlayerCv | null> {
   const row = await readCv(database, contactId);
   if (!row) return null;
   const latest = await database.prepare("SELECT note FROM player_cv_events WHERE contact_id = ? AND note IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<{ note: string }>();
+  const revisionBy = row.status === "revision_requested" ? await revisionAskedBy(database, contactId) : undefined;
   const version = row.status === "approved" ? (await database.prepare(`SELECT ${cvVersionSql("?")} AS version`).bind(contactId).first<{ version: number }>())?.version ?? 1 : undefined;
   const portal = await portalFlow(database, contactId), ref = row.status === "ready_for_player" && row.file_key ? await cvPdfRef(row.file_key) : undefined;
   // Issue #163: the file's ID of an own CV the player may still delete, which the delete request sends back.
   const fileId = cvDeletable({ status: row.status, source: row.source }) ? cvFileIdOf(row.file_key) : undefined;
-  return { status: row.status, source: row.source, note: latest?.note ?? null, hasFile: Boolean(row.file_key), contactId, reviewUrl: row.review_url, ...(version ? { version } : {}), ...(portal ? { portalFlow: true } : {}), ...(ref ? { pdfRef: ref } : {}), ...(fileId ? { fileId } : {}) };
+  return { status: row.status, source: row.source, note: latest?.note ?? null, hasFile: Boolean(row.file_key), contactId, reviewUrl: row.review_url, ...(version ? { version } : {}), ...(portal ? { portalFlow: true } : {}), ...(ref ? { pdfRef: ref } : {}), ...(fileId ? { fileId } : {}), ...(revisionBy ? { revisionBy } : {}) };
 }
 
 /** The CV form's address for this environment, or "" when unset or not allowed. Never throws: a setting that cannot be read counts as unset. */
@@ -259,11 +266,12 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
   // Issue #164: the submitted copy only, never the live draft; the newest note is the player's latest change request.
   const answers = await database.prepare("SELECT submitted_answers, submission_id, portal_flow FROM player_cv_answers WHERE contact_id = ?").bind(contactId).first<{ submitted_answers: string | null; submission_id: string | null; portal_flow: number }>();
   const versions = await listCvVersions(database, contactId);
-  const latestNote = results.find(event => event.note && event.to_status === "revision_requested")?.note ?? null;
+  // Issue #654: the newest change request: its note, and who asked (the player from Sent to Player, an admin from For Review).
+  const request = results.find(event => event.to_status === "revision_requested"), latestNote = request?.note ?? null, revisionBy = request ? cvRevisionBy(request.from_status) : undefined;
   const submitted = answers?.submitted_answers ? readCvAnswers(answers.submitted_answers) : null;
   return {
     contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, approvedAt: row.approved_at,
-    history, ...(prefillUploads.length ? { prefillUploads } : {}), answers: submitted, heightFlag: cvHeightFlag(submitted), submissionId: answers?.submission_id ?? null, latestNote, versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
+    history, ...(prefillUploads.length ? { prefillUploads } : {}), answers: submitted, heightFlag: cvHeightFlag(submitted), submissionId: answers?.submission_id ?? null, latestNote, ...(revisionBy ? { revisionBy } : {}), versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
     ...(await waitingForFunds(database, contactId) ? { waitingForFunds: true } : {}),
     ...await openCvUpdateRequest(database, contactId).then(request => (request ? { updateRequest: request, updateRequested: true } : {}), () => ({})),
   };
@@ -433,12 +441,9 @@ export async function uploadCvAsAdmin(database: D1Database, files: R2Bucket | un
   // Issue #269: the player hears in-app that the CV (or the revised CV) is ready, in the move's batch and only if the move happened.
   const at = new Date().toISOString(), to = rule.to;
   const notice = rule.playerNotice ? [await cvPlayerNotice(database, { kind: rule.playerNotice, eventKey: cvEventKey(contactId, row.status, to, at), accountId: row.player_account_id, at, when: cvMoved(contactId, to, at) })] : [];
-  let storedFields: { file_key: string; file_name: string } | null = null;
-  await storeThenMove(database, files, contactId, file, fields => {
-    storedFields = fields;
-    return applyMove(database, { contactId, actorId, from: row.status, to, at, heightCheck: flag ? heightCheckLine(flag) : null, fields, guard, after: () => notice });
-  });
-  if (storedFields) await recordAdminUploadVersion(database, contactId, (storedFields as { file_key: string; file_name: string }).file_key, (storedFields as { file_key: string; file_name: string }).file_name, actorId).catch(() => undefined);
+  // The version row goes in the move's batch (issue #654 review): it exists exactly when the move happened, so the history never lacks the PDF the player is shown.
+  await storeThenMove(database, files, contactId, file, fields => applyMove(database, { contactId, actorId, from: row.status, to, at, heightCheck: flag ? heightCheckLine(flag) : null, fields, guard,
+    after: () => [adminUploadVersionStatement(database, contactId, fields, actorId, at), ...notice] }));
   return { status: to, mail: await sendCvMail(database, mail, template, { contactId, at }) };
 }
 
@@ -472,8 +477,7 @@ export async function replaceApprovedCv(database: D1Database, files: R2Bucket | 
         ...(row.file_key ? [database.prepare(`INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at)
           SELECT ?, ?, ${next}, ?, ?, NULL, 'admin_upload', ?, ? WHERE ${landed} AND NOT EXISTS (SELECT 1 FROM player_cv_versions WHERE contact_id = ? AND file_key = ?)`)
           .bind(crypto.randomUUID(), contactId, contactId, row.file_key, row.file_name ?? "CV.pdf", actorId, row.approved_at ?? row.updated_at, ...done, contactId, row.file_key)] : []),
-        database.prepare(`INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at)
-          SELECT ?, ?, ${next}, ?, ?, NULL, 'admin_upload', ?, ? WHERE ${landed}`).bind(crypto.randomUUID(), contactId, contactId, fields.file_key, fields.file_name, actorId, at, ...done),
+        adminUploadVersionStatement(database, contactId, fields, actorId, at),
         database.prepare(`UPDATE player_cv_update_requests SET status = 'done', closed_at = ?, closed_by = ? WHERE id = ? AND status = 'open' AND ${landed}`).bind(at, actorId, request.id, ...done),
         ...notice,
       ];

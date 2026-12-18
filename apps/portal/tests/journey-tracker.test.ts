@@ -56,6 +56,11 @@ test("funds received: Payment ticks; CV and footage runs both sub-steps; the foo
   assert.deepEqual(subs({ ...paid, cv: "for_review", video: "files_missing" }), ["CV: Sent (done)", "Footage: Some files are missing (error)"]);
   assert.deepEqual(subs({ ...paid, cv: "revision_requested" }), ["CV: Sent (done)", "Footage: Send your photos and clips (current)"], "issue #654: a change request is a note; the team makes the change, the player has nothing to send");
   assert.deepEqual(subs({ ...paid, cv: "revision_requested", video: "uploaded" }), subs({ ...paid, cv: "for_review", video: "uploaded" }), "and with the footage in, the CV is with the team like any other CV the team holds");
+  // Issue #654: a change the team asked for is the player's to answer in Messages: still Sent, and the CV review sub-step says so.
+  assert.deepEqual(subs({ ...paid, cv: "revision_requested", cvRevisionBy: "admin" }), subs({ ...paid, cv: "revision_requested" }), "while the footage is still to send, nothing changes");
+  assert.deepEqual(subs({ ...paid, cv: "revision_requested", cvRevisionBy: "admin", video: "uploaded" }).filter(line => line.startsWith("CV")), ["CV: Reply to the team (current)"]);
+  assert.deepEqual(subs({ ...paid, cv: "revision_requested", cvRevisionBy: "player", video: "uploaded" }).filter(line => line.startsWith("CV")), ["CV: Team check (team)"]);
+  assert.deepEqual(subs({ ...paid, cv: "for_review", cvRevisionBy: "admin", video: "uploaded" }).filter(line => line.startsWith("CV")), ["CV: Team check (team)"], "the author counts only in For Revision");
   assert.deepEqual(subs({ ...paid, cv: "own_failed" }).slice(0, 1), ["CV: Needs a change (error)"]);
 });
 

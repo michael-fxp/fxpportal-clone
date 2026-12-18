@@ -70,6 +70,10 @@ test("each CV status once opened", () => {
     assert.equal(result.state, cv === "approved" ? "complete" : "current", cv);
   }
   assert.equal(stop(progress({ status: "approved", cv: "for_review" }), 2).description, "For Review, with the team");
+  // Issue #654: a change the player asked for is the team's work; one the team asked for waits on the player, so it is not "with the team".
+  assert.equal(stop(progress({ status: "approved", cv: "revision_requested", cvRevisionBy: "player" }), 2).description, "For Revision, with the team");
+  assert.equal(stop(progress({ status: "approved", cv: "revision_requested" }), 2).description, "For Revision, with the team", "no answer: as before");
+  assert.deepEqual(stop(progress({ status: "approved", cv: "revision_requested", cvRevisionBy: "admin" }), 2), { description: "For Revision", state: "current" }, "the admin asked: the player's turn");
   assert.equal(stop(progress({ status: "approved", cv: "form_sent" }), 2).description, "Form sent");
   assert.equal(stop(progress({ status: "approved", cv: "approved" }), 2).description, "Approved");
 });

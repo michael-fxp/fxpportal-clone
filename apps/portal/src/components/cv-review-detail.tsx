@@ -157,9 +157,8 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
   useEffect(() => { if (approveBlock) setDialog(current => (current === "approve" ? null : current)); }, [approveBlock]);
   const [opening, setOpening] = useState(false);
   // Issue #653: what this page offers comes from the CV lifecycle table (`cvReviewActions`), not from status checks here.
-  const actions = cvReviewActions({ status, portal, hasFile: review.hasFile, hasAnswers: Boolean(review.answers) });
-  // Issue #654: in For Revision the note comes first, then the steps. A move from For Review is the admin's own request; one from Sent to Player is the player's change request.
-  const asked = status === "revision_requested" ? review.history.find(event => event.to === "revision_requested") : undefined;
+  const actions = cvReviewActions({ status, portal, hasFile: review.hasFile, hasAnswers: Boolean(review.answers), ...(review.revisionBy ? { revisionBy: review.revisionBy } : {}) });
+  // Issue #654: in For Revision the note comes first, then the steps. The server says who asked: the admin from For Review, the player from Sent to Player.
   const checkLabel = actions.steps ? "Other actions" : actions.failCheck ? "CV check" : "CV accuracy check";
   // Regenerate builds a new PDF from the answers over the current one; when the current one is a PDF an admin uploaded, the admin confirms first (it stays under CV versions).
   const uploadedPdf = review.versions?.[0]?.trigger === "admin_upload";
@@ -219,7 +218,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
           {menuItems.length > 0 && <ActionMenu label="More CV actions" items={menuItems} />}
         </div>
         <div className="fxp-stack">
-          {asked && review.latestNote && <Alert tone="info" title={asked.from === "ready_for_player" ? "The player asked for a change" : "You asked the player for changes"}>{review.latestNote}</Alert>}
+          {status === "revision_requested" && review.revisionBy && review.latestNote && <Alert tone="info" title={review.revisionBy === "player" ? "The player asked for a change" : "You asked the player for changes"}>{review.latestNote}</Alert>}
           {actions.text && <p className="cv-card__text">{actions.text}</p>}
           {actions.steps && (
             <ActionSteps label="CV Generator steps" steps={[
@@ -295,7 +294,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
           <div><dt>Player</dt><dd><NavLink className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></NavLink></dd></div>
         </dl>
       </Card>
-      <CvAnswersPanel answers={review.answers} latestNote={review.latestNote} generated={review.source === "generated" && !portal} />
+      <CvAnswersPanel answers={review.answers} latestNote={review.latestNote} revisionBy={review.revisionBy} generated={review.source === "generated" && !portal} />
       {uploadedCv && (
         <Card>
           <h2 className="section-title">CV the player uploaded</h2>
@@ -346,7 +345,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
         onClose={closeDialog} onSubmit={note => { void move({ to: "own_failed", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
       {dialog === "decline" && <ReasonModal open title="Decline the CV update" label="Note for the player" help="Say why the CV stays as it is. The player reads this note in the portal." placeholder="For example: your CV already shows this club." maxLength={CV_UPDATE_NOTE_MAX} confirmLabel="Decline" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => void decline(note)} />}
-      {dialog === "revise" && <ReasonModal open title="Request changes" label="Note for the player" help="Say what you need from the player. They reply with a note, then you make the change in the CV Generator and upload the new PDF." placeholder="Describe what needs to be updated." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
+      {dialog === "revise" && <ReasonModal open title="Request changes" label="Note for the player" help="Say what you need from the player. They reply in Messages, then you make the change in the CV Generator and upload the new PDF." placeholder="Describe what needs to be updated." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => { void move({ to: "revision_requested", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
     </div>
   );

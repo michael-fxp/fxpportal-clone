@@ -148,7 +148,7 @@ type Notice = { tone: "success" | "error"; text: string } | null;
 
 /** Issue #413: the player journey as a chip beside the name; hover, focus or a click opens the list of every stop. Staff only; the player's own views keep their steps. */
 function JourneyChip({ detail }: { detail: Detail }) {
-  const progress = journeyProgress({ status: detail.registration?.status ?? null, link: detail.registration?.linkState ?? null, cv: detail.cv?.status ?? null, video: detail.video?.status ?? null, ghlVideo: !!detail.player.videoUrl });
+  const progress = journeyProgress({ status: detail.registration?.status ?? null, link: detail.registration?.linkState ?? null, cv: detail.cv?.status ?? null, ...(detail.cv?.revisionBy ? { cvRevisionBy: detail.cv.revisionBy } : {}), video: detail.video?.status ?? null, ghlVideo: !!detail.player.videoUrl });
   return <ProgressStepsPopover steps={progress.steps} current={progress.current} states={progress.states} label="Onboarding progress" heading="Pathway" />;
 }
 

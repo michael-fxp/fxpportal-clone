@@ -2,9 +2,10 @@
 import { useState } from "react";
 import { NavLink } from "./nav-link";
 import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
-import { CV_ACCEPT, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, cvCan, cvFlow } from "@/lib/cv";
+import { CV_ACCEPT, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, cvAwaitsPlayer, cvCan, cvFlow } from "@/lib/cv";
 import type { CvAction, CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
+import { PLAYER_MESSAGES_HREF } from "@/lib/messages";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { cvProgress } from "@/lib/cv-progress";
 import { pdfModalLinkProps } from "@/lib/cv-opened";
@@ -75,11 +76,17 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 
       {status === "own_failed" && cv?.note && <><p className="cv-card__text">The team checked your CV and left you this note.</p><p className="cv-card__note">{cv.note}</p></>}
 
-      {/* Issue #654: a change request is a note. The player sees it and that the team is updating the CV; there is no form and no "send again" in For Revision. */}
+      {/* Issue #654: a change request is a note; there is no form and no "send again" in For Revision. A change the player asked for is the team's work. One the team asked for is the player's to answer: reply in Messages. */}
       {status === "revision_requested" && (
         <>
-          <p className="cv-card__text">The team is updating your CV.</p>
+          <p className="cv-card__text">{cvAwaitsPlayer(status, cv?.revisionBy) ? "The team asked you for a change to your CV." : "The team is updating your CV."}</p>
           {cv?.note && <p className="cv-card__note">{cv.note}</p>}
+          {cvAwaitsPlayer(status, cv?.revisionBy) && (
+            <>
+              <p className="cv-card__text">Reply to the team in Messages with what to change. The team updates your CV, then you review it.</p>
+              <div className="cv-card__actions"><NavLink className={buttonClass({ variant: "primary" })} href={PLAYER_MESSAGES_HREF}><Icon name="messages" size={16} /> Reply to the team</NavLink></div>
+            </>
+          )}
         </>
       )}
 

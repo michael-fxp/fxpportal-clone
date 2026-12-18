@@ -1,5 +1,6 @@
 import type { JourneyStepState, JourneySubStepState } from "@fxp/design-system";
-import type { CvStoredStatus } from "./cv";
+import { cvAwaitsPlayer } from "./cv";
+import type { CvActor, CvStoredStatus } from "./cv";
 import { FOOTAGE_MIN_SECONDS, minutesSeconds } from "./video";
 import { videoProgress } from "./video-progress";
 import type { VideoStatus } from "./video";
@@ -55,6 +56,8 @@ export type JourneyInput = {
   /** New flow: the welcome step was seen and Confirm your details is done. Old flow (no such steps): `null`, both count as done with the payment. */
   welcome: boolean | null; details: boolean | null;
   cv: CvStoredStatus | null;
+  /** Issue #654: in For Revision, who asked for the change; an admin's request is the player's to answer in Messages. */
+  cvRevisionBy?: CvActor;
   /** The CV form's required sections ready to send, while the CV is not sent. */
   cvSections?: { done: number; total: number } | null;
   video: VideoStatus | null; ghlVideo?: boolean;
@@ -91,11 +94,12 @@ function videoSub(status: VideoStatus | null): TrackerSub {
   const detail = status === "revision" ? "Making your changes" : stop.title;
   return { key: "video", title: "Video", detail, state: status === "player_review" ? "current" : "team", target: "video" };
 }
-/** A sent CV until it is approved: with the team, or back for the player's review. Approved: none (Live waits on it). */
+/** A sent CV until it is approved: with the team, back for the player's review, or waiting on the player's reply to a change the team asked for (issue #654). Approved: none (Live waits on it). */
 function cvReviewSub(input: JourneyInput): TrackerSub | null {
   const status = input.cv;
   if (status === "approved") return null;
   if (status === "ready_for_player") return { key: "cv-review", title: "CV", detail: "Your review", state: "current", target: "cv" };
+  if (cvAwaitsPlayer(status, input.cvRevisionBy)) return { key: "cv-review", title: "CV", detail: "Reply to the team", state: "current", target: "cv" };
   return { key: "cv-review", title: "CV", detail: status === "own_check" ? "Quick check" : "Team check", state: "team", target: "cv" };
 }
 function paymentSubs(parts: JourneyInput["paymentParts"]): TrackerSub[] {
@@ -155,7 +159,7 @@ export function frameJourney(gate: "wizard" | "invoice" | null, own: { input: Wi
   const payment: JourneyInput["payment"] = tasks ? (tasks.fundsReceived ? "done" : "verifying") : onboardingPhase(input.onboarding) === "done" ? "done" : "open";
   return {
     payment, welcome: tasks ? true : null, details: tasks ? !!tasks.details : null,
-    cv: input.cv, cvSections: own.cvSections, video: input.video, ghlVideo: !!input.ghlVideo,
+    cv: input.cv, ...(input.cvRevisionBy ? { cvRevisionBy: input.cvRevisionBy } : {}), cvSections: own.cvSections, video: input.video, ghlVideo: !!input.ghlVideo,
     // Issue #227: Home sets `profile_live_at` when the score reaches 100, in the same request whose layout is already drawn. At 100 the tracker shows Live done,
     // so the "You are live" screen never sits under a tracker that still says Live is next.
     live: live || readinessScore(input)?.score === READINESS_TOTAL,

@@ -150,12 +150,13 @@ export const cvReviewManual: Manual = {
       title: "Admin: upload the changed CV",
       lines: [
         `Open the CV of a player with the status ${admin.revision_requested}.`,
-        "The note of the player is in the History section.",
-        "Change the CV. Put the new PDF in the box. Click Upload PDF.",
+        "The note is at the top of the Next step section. The player wrote it, or an admin wrote it with Request changes.",
+        "If an admin asked for the change, the player replies in Messages first.",
+        "Click Open CV Generator and make the change. Download the PDF. Put the new PDF in the box. Click Upload PDF.",
         `The status changes to ${both("ready_for_player")} again.`,
-        "The portal sends the CV ready email to the player again.",
+        "The portal sends the CV ready email to the player again. The player also gets a notice in the portal that the CV was revised.",
       ],
-      image: image("admin-revision", "The CV Review page of one player in For Revision with the note of the player in the history."),
+      image: image("admin-revision", "The CV Review page of one player in For Revision with the change request in the Next step section."),
     },
     {
       title: "Admin and player: the approved CV",

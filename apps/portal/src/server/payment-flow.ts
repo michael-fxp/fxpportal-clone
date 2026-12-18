@@ -69,7 +69,7 @@ import type { GoalsView, PlayerGoals, PlayerGoalsRow } from "@/lib/player-goals"
 import { journeyAssets } from "./journey-assets";
 import { claimPackSend, currentPackVersion, hadAutomaticPack, packMissingAlert, packSends, packWaitOver, readCurrentPack, sendWithPack } from "./welcome-pack";
 import type { PackSendView, PackState } from "./welcome-pack";
-import type { CvStoredStatus } from "@/lib/cv";
+import type { CvActor, CvStoredStatus } from "@/lib/cv";
 import type { VideoStatus } from "@/lib/video";
 import type { ProviderAnswer } from "./zoho-books";
 import type { AirwallexApi } from "./airwallex";
@@ -1674,7 +1674,7 @@ export type PlanReview = {
   /** Issue #225: the letter number (null before the first letter) and whether the letter PDF is stored (staff open it at /api/approvals/[id]/letter). */
   letterRef: string | null; letterStored: boolean;
   /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
-  cvStatus: CvStoredStatus | null; videoStatus: VideoStatus | null;
+  cvStatus: CvStoredStatus | null; /** Issue #654: in For Revision, who asked for the change. */ cvRevisionBy?: CvActor; videoStatus: VideoStatus | null;
   /** Issue #176: the invoices of the confirmed receipts, the invoice details the player sent, the VAT state and decision, and the default currency for a new record. */
   invoices: InvoiceView[]; invoiceDetails: InvoiceDetailsView | null; vat: VatView; paymentCurrency: string;
   /**

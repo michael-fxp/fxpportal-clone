@@ -20,7 +20,7 @@ import type { CvAnswers } from "../src/lib/cv-answers";
 import { FXP_CONTACT_BLOCK, FXP_ENQUIRIES_EMAIL, FXP_FOOTER, FXP_VIDEO_PENDING, buildFxpCvTemplate } from "../src/lib/cv-template";
 import { videoUnlocked } from "../src/lib/video-gate";
 import { createAccountAuth } from "../src/server/account-auth";
-import { CV_UPLOAD_FIRST, cvPdfRef, readCvReview } from "../src/server/cv";
+import { CV_UPLOAD_FIRST, CvError, cvPdfRef, readCvReview, uploadCvAsAdmin } from "../src/server/cv";
 import { renderFxpCvPdf } from "../src/server/cv-pdf";
 import { generateAndStoreFxpCv } from "../src/server/cv-versions";
 import { resetFieldCache } from "../src/server/ghl";
@@ -302,15 +302,44 @@ test("a PDF rendered while an admin's upload lands is dropped: the upload stays 
       },
       get: files.get.bind(files), delete: files.delete.bind(files),
     } as unknown as Pick<R2Bucket, "put" | "get" | "delete">;
-    const raced = await generateAndStoreFxpCv(database, racing, { contactId: "c-p-race", answers: sampleAnswers(null), actorId: "admin-x", trigger: "admin_regenerate" });
+    const raced = await generateAndStoreFxpCv(database, racing, { contactId: "c-p-race", answers: sampleAnswers(null), actorId: "admin-x", trigger: "admin_regenerate", expectedFileKey: "cv/c-p-race/first.pdf" });
     assert.equal(raced, null, "nothing was replaced");
     assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-p-race'").first<{ file_key: string }>())!.file_key, "cv/c-p-race/admin-upload.pdf", "the upload is still the CV");
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_cv_versions WHERE contact_id = 'c-p-race'").first<{ n: number }>())!.n, 0, "and no version was added");
     assert.ok(rendered && (await files.head(rendered)) === null, "the render is removed again");
-    // Without a race the same call replaces the file and records the version.
-    const plain = await generateAndStoreFxpCv(database, files, { contactId: "c-p-race", answers: sampleAnswers(null), actorId: "admin-x", trigger: "admin_regenerate" });
+    // A caller whose view is already out of date (it read the CV before the upload landed) gets the same answer, without rendering a second time over the upload.
+    const stale = await generateAndStoreFxpCv(database, files, { contactId: "c-p-race", answers: sampleAnswers(null), actorId: "admin-x", trigger: "admin_regenerate", expectedFileKey: "cv/c-p-race/first.pdf" });
+    assert.equal(stale, null, "a stale view replaces nothing");
+    assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-p-race'").first<{ file_key: string }>())!.file_key, "cv/c-p-race/admin-upload.pdf", "the upload is still the CV");
+    // With the file the CV has now, the same call replaces it and records the version.
+    const plain = await generateAndStoreFxpCv(database, files, { contactId: "c-p-race", answers: sampleAnswers(null), actorId: "admin-x", trigger: "admin_regenerate", expectedFileKey: "cv/c-p-race/admin-upload.pdf" });
     assert.ok(plain, "a plain regeneration still works");
     assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-p-race'").first<{ file_key: string }>())!.file_key, plain!.fileKey);
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_cv_versions WHERE contact_id = 'c-p-race'").first<{ n: number }>())!.n, 1);
+  });
+});
+
+test("the admin's upload and its version row are one batch: an upload that loses its race adds no version and keeps no file (issue #654 review)", async () => {
+  await withPortal(async ({ database, files }) => {
+    await seedPlayer(database, "p-upl");
+    const at = "2026-11-01T10:00:00.000Z";
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('c-p-upl','p-upl','Mateo Silva','generated','for_review','cv/c-p-upl/first.pdf','first.pdf',?,?)").bind(at, at).run();
+    let stored = "";
+    // The CV leaves For Review (a Request changes lands) after the PDF is stored and before the move is written.
+    const racing = {
+      put: async (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
+        stored = key;
+        const result = await files.put(key, value, options);
+        await database.prepare("UPDATE player_cvs SET status = 'revision_requested' WHERE contact_id = 'c-p-upl'").run();
+        return result;
+      },
+      delete: files.delete.bind(files), get: files.get.bind(files), head: files.head.bind(files),
+    } as unknown as R2Bucket;
+    const generated = new Uint8Array(await (await renderFxpCvPdf(sampleAnswers(null), { highlightVideoUrl: null, photo: null })).bytes);
+    const mail = async () => { throw new Error("no email without a move"); };
+    await assert.rejects(() => uploadCvAsAdmin(database, racing, mail, "c-p-upl", "admin-x", new File([generated], "late.pdf", { type: "application/pdf" })), (error: unknown) => error instanceof CvError && error.status === 409);
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_cv_versions WHERE contact_id = 'c-p-upl'").first<{ n: number }>())!.n, 0, "no version row for a PDF that never became the CV");
+    assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-p-upl'").first<{ file_key: string }>())!.file_key, "cv/c-p-upl/first.pdf", "the CV keeps its file");
+    assert.ok(stored && (await files.head(stored)) === null, "and the stored PDF is removed again");
   });
 });

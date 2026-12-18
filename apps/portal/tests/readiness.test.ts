@@ -45,7 +45,11 @@ test("a row counts when approved, not when submitted: CV and video with the team
     assert.equal(value.score, 60, cv);
     assert.equal(states(value).cv, "team", cv);
   }
-  // Issue #654: a change request is a note the team works on, for a portal CV too: For Revision is the team's step (no longer the player's turn to resend).
+  // Issue #654: a change request is a note the team works on, for a portal CV too: For Revision is the team's step (no longer the player's turn to resend), unless the team asked the
+  // player for the change: then it is the player's turn to reply in Messages, and Continue goes there.
+  const asked = readinessScore(input({ cv: "revision_requested", cvRevisionBy: "admin" }))!;
+  assert.equal(states(asked).cv, "todo"); assert.equal(asked.score, 60); assert.equal(asked.next?.id, "cv");
+  assert.equal(states(readinessScore(input({ cv: "revision_requested", cvRevisionBy: "player" }))!).cv, "team");
   for (const video of ["uploaded", "admin_review", "editing", "final_review"] as const) {
     const value = readinessScore(input({ video }))!;
     assert.equal(value.score, 60, video);
