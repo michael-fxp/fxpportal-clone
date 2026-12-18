@@ -1,5 +1,5 @@
 import { decideCv } from "@/server/cv";
-import { afterApproveHook, cvAnswer, cvFailure, cvUser } from "@/server/cv-routes";
+import { afterApproveHook, cvAnswer, cvFailure, cvMailDeps, cvUser } from "@/server/cv-routes";
 import { db } from "@/server/db";
 import { ghlConfig } from "@/server/ghl";
 import { requireSameOrigin } from "@/server/security";
@@ -9,6 +9,6 @@ export async function POST(request: Request) {
   try {
     requireSameOrigin(request);
     const user = await cvUser(request, "player.self");
-    return cvAnswer(await decideCv(await ghlConfig(), await db(), user, await request.json().catch(() => undefined), await afterApproveHook()));
+    return cvAnswer(await decideCv(await ghlConfig(), await db(), user, () => cvMailDeps(request), await request.json().catch(() => undefined), await afterApproveHook()));
   } catch (error) { return cvFailure(error, "player_cv_decision_failed", "Your answer could not be saved. Try again."); }
 }

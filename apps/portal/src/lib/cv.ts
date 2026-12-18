@@ -28,30 +28,65 @@ export const CV_STATUS_TONE: Record<CvStatus, StatusTone> = {
   not_started: "neutral", own_check: "warning", own_failed: "danger", form_sent: "neutral", for_review: "warning", ready_for_player: "info", revision_requested: "warning", approved: "success",
 };
 
-const MOVES: Record<CvActor, Partial<Record<CvStatus, readonly CvStoredStatus[]>>> = {
-  // Issue #182: "Upload my own CV" is removed; every player fills in the FXP CV form.
-  player: { not_started: ["form_sent"], own_failed: ["form_sent"], form_sent: ["for_review"], ready_for_player: ["approved", "revision_requested"], revision_requested: ["for_review"] },
-  // Issue #182: admin approves the generated CV once, at the end, for accuracy (for_review -> approved), or requests changes (for_review -> revision_requested).
-  admin: { own_check: ["approved", "own_failed"], form_sent: ["for_review"], for_review: ["approved", "revision_requested", "ready_for_player"], revision_requested: ["ready_for_player"] },
-};
 export const CV_OWN_UPLOAD_REMOVED = "Uploading your own CV is no longer accepted. Fill in the FUTXPERFORM CV form instead.";
-/**
- * Issue #164: moves that belong to one kind of CV. A portal CV (`portal_flow = 1`, answers sent from the portal form) is the player's turn in `form_sent` and `revision_requested`:
- * the player sends it to the team and the admin cannot move it by hand. A legacy CV (GHL form, or no answers row) keeps the admin's manual For Review and PDF resend.
- */
-const PORTAL_ONLY: Partial<Record<CvActor, Partial<Record<CvStatus, readonly CvStoredStatus[]>>>> = { player: { revision_requested: ["for_review"] } };
-const LEGACY_ONLY: Partial<Record<CvActor, Partial<Record<CvStatus, readonly CvStoredStatus[]>>>> = { admin: { form_sent: ["for_review"], revision_requested: ["ready_for_player"] } };
-/** May this actor make this move? An admin cannot approve for a player, and a player cannot pass their own check. `portal` is true for a portal CV (issue #164). */
-export const canMoveCv = (actor: CvActor, from: CvStatus, to: CvStoredStatus, portal = false) => {
-  if (!(MOVES[actor][from]?.includes(to) ?? false)) return false;
-  if (!portal && PORTAL_ONLY[actor]?.[from]?.includes(to)) return false;
-  if (portal && LEGACY_ONLY[actor]?.[from]?.includes(to)) return false;
-  return true;
-};
 
-/** The statuses waiting on an admin: the queue's default view, and "CV to review" in Next Action. A portal CV in `form_sent` or `revision_requested` waits on the player (issue #164). */
-export const CV_NEEDS_ADMIN: readonly CvStatus[] = ["own_check", "form_sent", "for_review", "revision_requested"];
-export const cvNeedsAdmin = (status: CvStatus, portal = false) => CV_NEEDS_ADMIN.includes(status) && !(portal && (status === "form_sent" || status === "revision_requested"));
+/**
+ * Issue #653: the CV lifecycle as ONE table, keyed by (status, actor, action). Every other place that asks "what may happen now" reads it: the server's moves (`server/cv.ts`), the
+ * generator token gate (`server/cv-generator.ts`), the form-open check (`server/cv-answers.ts`), the admin's review page, the player's CV card and the queue's "needs an admin".
+ *
+ * `flows` says which kind of CV the row is for (issue #164). A portal CV (`portal_flow = 1`, answers sent from the portal form) is the CV Generator flow: the admin opens the generator,
+ * downloads the PDF and uploads it. A legacy CV (GHL form, or no answers row) keeps the manual For Review move and the admin's own PDF.
+ * `to` is the status the action moves the CV to, or null for an action that moves nothing (it still needs the row to be allowed).
+ * The side effects of an action sit on its row: the player's in-app notice (`playerNotice`), the admins' (`adminNotice`), the email (`mail`), and `file` for an action that takes the admin's PDF.
+ * An action that is not in the table is refused, so a new rule is a new row, not a new branch.
+ */
+export type CvFlow = "portal" | "legacy";
+export const cvFlow = (portal?: boolean): CvFlow => (portal ? "portal" : "legacy");
+export type CvAction = "start_form" | "send_to_team" | "approve" | "ask_change" | "request_changes" | "fail_check" | "mark_for_review" | "upload" | "replace" | "open_generator" | "regenerate";
+export type CvNoticeKind = "cv_ready" | "cv_revised" | "cv_failed" | "cv_approved" | "cv_changes_requested" | "cv_regenerated" | "cv_change_request" | "cv_updated" | "cv_update_declined" | "cv_update_request" | "cv_video_link_needed";
+/** The email an action sends after it: the player's "CV ready" (also for a revised PDF), "needs a change", "approved", and "updated" (a replaced approved CV). */
+export type CvMailKind = "cv_ready" | "cv_failed" | "cv_approved" | "cv_updated";
+export type CvRule = { actor: CvActor; from: CvStatus; action: CvAction; flows: readonly CvFlow[]; to: CvStoredStatus | null; playerNotice?: CvNoticeKind; adminNotice?: CvNoticeKind; mail?: CvMailKind; file?: true };
+
+const BOTH: readonly CvFlow[] = ["portal", "legacy"], PORTAL: readonly CvFlow[] = ["portal"], LEGACY: readonly CvFlow[] = ["legacy"];
+export const CV_RULES: readonly CvRule[] = [
+  // The player. Issue #182: "Upload my own CV" is removed; every player fills in the FXP CV form. A new CV has no answers row yet, so it counts as legacy until the first submit.
+  { actor: "player", from: "not_started", action: "start_form", flows: BOTH, to: "form_sent" },
+  { actor: "player", from: "own_failed", action: "start_form", flows: BOTH, to: "form_sent" },
+  { actor: "player", from: "form_sent", action: "send_to_team", flows: BOTH, to: "for_review" },
+  { actor: "player", from: "revision_requested", action: "send_to_team", flows: PORTAL, to: "for_review" },
+  { actor: "player", from: "ready_for_player", action: "approve", flows: BOTH, to: "approved", mail: "cv_approved" },
+  { actor: "player", from: "ready_for_player", action: "ask_change", flows: BOTH, to: "revision_requested", adminNotice: "cv_change_request" },
+  // The admin, quick check of an own CV (older records).
+  { actor: "admin", from: "own_check", action: "approve", flows: BOTH, to: "approved", playerNotice: "cv_approved", mail: "cv_approved" },
+  { actor: "admin", from: "own_check", action: "fail_check", flows: BOTH, to: "own_failed", playerNotice: "cv_failed", mail: "cv_failed" },
+  // The admin, a legacy GHL form: the manual For Review move, a direct approval, and the PDF.
+  { actor: "admin", from: "form_sent", action: "mark_for_review", flows: LEGACY, to: "for_review" },
+  { actor: "admin", from: "for_review", action: "approve", flows: LEGACY, to: "approved", playerNotice: "cv_approved", mail: "cv_approved" },
+  { actor: "admin", from: "revision_requested", action: "upload", flows: LEGACY, to: "ready_for_player", playerNotice: "cv_revised", mail: "cv_ready", file: true },
+  // The admin, a portal CV (issue #653): open the CV Generator prefilled with the answers, download the PDF, upload it. An approved CV always has an uploaded PDF, so there is no approval from For Review.
+  { actor: "admin", from: "for_review", action: "open_generator", flows: PORTAL, to: null },
+  { actor: "admin", from: "for_review", action: "upload", flows: BOTH, to: "ready_for_player", playerNotice: "cv_ready", mail: "cv_ready", file: true },
+  { actor: "admin", from: "for_review", action: "request_changes", flows: BOTH, to: "revision_requested", playerNotice: "cv_changes_requested" },
+  // The fallback that builds the PDF in the portal from the answers (issue #182): kept in the actions menu, not among the steps.
+  { actor: "admin", from: "for_review", action: "regenerate", flows: PORTAL, to: null },
+  { actor: "admin", from: "approved", action: "regenerate", flows: PORTAL, to: null },
+  // Issue #490: a replaced approved CV, on the live player's update request. The status stays approved.
+  { actor: "admin", from: "approved", action: "replace", flows: BOTH, to: null, playerNotice: "cv_updated", mail: "cv_updated", file: true },
+];
+
+/** The row for this action now, or undefined when it is not allowed. */
+export const cvRule = (actor: CvActor, from: CvStatus, action: CvAction, flow: CvFlow) => CV_RULES.find(rule => rule.actor === actor && rule.from === from && rule.action === action && rule.flows.includes(flow));
+/** The actions this actor may take on a CV in `status`, in the table's order. The review page and the player's card show buttons from this, and the server enforces the same rows. */
+export const cvActions = (actor: CvActor, status: CvStatus, flow: CvFlow): readonly CvAction[] => CV_RULES.filter(rule => rule.actor === actor && rule.from === status && rule.flows.includes(flow)).map(rule => rule.action);
+export const cvCan = (actor: CvActor, status: CvStatus, flow: CvFlow, action: CvAction) => cvRule(actor, status, action, flow) !== undefined;
+/** May this actor move the CV from `from` to `to`? An admin cannot approve for a player, and a player cannot pass their own check. `portal` is true for a portal CV (issue #164). */
+export const canMoveCv = (actor: CvActor, from: CvStatus, to: CvStoredStatus, portal = false) => CV_RULES.some(rule => rule.actor === actor && rule.from === from && rule.to === to && rule.flows.includes(cvFlow(portal)));
+/** The statuses where the player's form is open to save and send (not started, failed check, form sent, and for a portal CV today also For Revision), for a CV of this flow. */
+export const cvFormStatuses = (flow: CvFlow): readonly CvStoredStatus[] => [...new Set(CV_RULES.filter(rule => rule.actor === "player" && (rule.action === "start_form" || rule.action === "send_to_team") && rule.flows.includes(flow) && rule.from !== "not_started").map(rule => rule.from as CvStoredStatus))];
+
+/** The statuses waiting on an admin: the queue's default view, and "CV to review" in Next Action. It is when the admin has a move that leaves the status; a portal CV in `form_sent` waits on the player (issue #164). */
+export const cvNeedsAdmin = (status: CvStatus, portal = false) => CV_RULES.some(rule => rule.actor === "admin" && rule.from === status && rule.to !== null && rule.flows.includes(cvFlow(portal)));
 
 export const CV_NOTE_MAX = 2000;
 const note = z.string().trim().min(1, "Add a note.").max(CV_NOTE_MAX, `Keep the note to ${CV_NOTE_MAX} characters.`);

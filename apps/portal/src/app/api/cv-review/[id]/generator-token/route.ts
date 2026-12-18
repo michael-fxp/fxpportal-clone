@@ -4,7 +4,7 @@ import { cvAnswer, cvFailure, cvUser } from "@/server/cv-routes";
 import { db } from "@/server/db";
 import { requireSameOrigin } from "@/server/security";
 
-/** A one-time CV Generator token for this player's submitted answers (issue #164). Admin, same origin, For Review only. The token is only in the response body, never logged. */
+/** A one-time CV Generator token for this player's submitted answers (issue #164). Admin, same origin, a portal CV the team is working on (the table `CV_RULES`, action `open_generator`). The token is only in the response body, never logged. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     requireSameOrigin(request);

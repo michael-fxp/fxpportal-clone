@@ -27,12 +27,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 /**
  * The admin uploads the prepared PDF and the player is emailed (plan 0075). The session is checked before the body is read. A failed email does not undo the move.
  * Issue #164: for a portal CV, `?submission=<id>` is the submission the page loaded; a newer one is a 409 and nothing is sent.
+ * Issue #360: `?heightChecked=1` is the tick "I've checked the height flag", needed when the CV's height is flagged.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     requireSameOrigin(request);
     const user = await cvUser(request, "cv.review"), { id } = await params;
     if (!CONTACT_ID.test(id)) return cvAnswer({ error: "CV not found." }, 404);
-    return cvAnswer(await uploadCvAsAdmin(await db(), await cvFiles(), () => cvMailDeps(request), id, user.id, await readCvUpload(request), new URL(request.url).searchParams.get("submission")));
+    const query = new URL(request.url).searchParams;
+    return cvAnswer(await uploadCvAsAdmin(await db(), await cvFiles(), () => cvMailDeps(request), id, user.id, await readCvUpload(request), query.get("submission"), query.get("heightChecked") === "1"));
   } catch (error) { return cvFailure(error, "cv_review_upload_failed", "The PDF could not be uploaded. Try again."); }
 }

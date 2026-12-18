@@ -1,3 +1,4 @@
+import { cvCan, cvFlow } from "@/lib/cv";
 import { readCvAnswers } from "@/lib/cv-answers";
 import { CvError, readStaffCv } from "@/server/cv";
 import { readAnswersRow } from "@/server/cv-answers";
@@ -20,6 +21,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!row) return cvAnswer({ error: "CV not found." }, 404);
     const answersRow = await readAnswersRow(database, id);
     if (!answersRow?.submitted_answers) throw new CvError("No submitted CV answers found for this player.", 409);
+    // The lifecycle table says when the menu offers Regenerate (issue #653); the page's button is not the only guard.
+    if (!cvCan("admin", row.status, cvFlow(answersRow.portal_flow === 1), "regenerate")) throw new CvError("This CV cannot be regenerated in its current status. Reload the page.", 409);
     const files = await cvFiles();
     if (!files) throw new CvError("CV storage is not configured right now.", 503);
     const version = await generateAndStoreFxpCv(database, files, {

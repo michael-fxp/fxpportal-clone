@@ -2,7 +2,9 @@
  * Issue #269: in-app notifications for CV moves, next to the emails (which do not change). Each notice has a fixed ID made from its kind, the event's key and the recipient, and is
  * written with `INSERT OR IGNORE`, so a retried write never makes a second row. A move's notices run in the move's own D1 batch and only when the move happened (`when`).
  */
-export type CvNoticeKind = "cv_ready" | "cv_revised" | "cv_failed" | "cv_approved" | "cv_changes_requested" | "cv_regenerated" | "cv_change_request" | "cv_updated" | "cv_update_declined" | "cv_update_request";
+import type { CvNoticeKind } from "@/lib/cv";
+/** The kinds are named in the lifecycle table (`CV_RULES` in lib/cv.ts); this file holds their words and writes them. */
+export type { CvNoticeKind };
 type CvNoticeText = { title: string; body: string };
 
 export const CV_NOTICES: Record<CvNoticeKind, CvNoticeText> = {
@@ -17,6 +19,8 @@ export const CV_NOTICES: Record<CvNoticeKind, CvNoticeText> = {
   /** Issue #490: a live player's CV update request. `cv_update_declined` carries the staff note as its body. */
   cv_updated: { title: "Your CV was updated", body: "The team replaced your CV with the updated version. Download CV and Share card show it now." },
   cv_update_declined: { title: "Your CV update request was closed", body: "The team left you a note." },
+  /** Admins: a highlight video was approved while the CV's PDF is one the admin uploaded, so the portal leaves it alone. */
+  cv_video_link_needed: { title: "{player}'s highlight video was approved", body: "Add the video link in the CV Generator, then upload a new PDF." },
   /** Admins. */
   cv_update_request: { title: "{player} asked for a CV update", body: "Open CV Review to see what should change." },
 };

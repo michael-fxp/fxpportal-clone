@@ -32,3 +32,5 @@ export const heightCheckLine = (flag: HeightFlag) => flag.kind === "missing" ? "
 /** The tick's label on the approval. */
 export const HEIGHT_CHECK_LABEL = "I've checked the height flag";
 export const HEIGHT_CHECK_REQUIRED = `Tick "${HEIGHT_CHECK_LABEL}" to approve this CV.`;
+/** Issue #653: a portal CV is no longer approved by an admin; the tick moves to the upload, the last thing the team does before the player and clubs see the CV. */
+export const HEIGHT_CHECK_REQUIRED_UPLOAD = `Tick "${HEIGHT_CHECK_LABEL}" to upload this CV.`;
