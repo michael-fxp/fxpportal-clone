@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.202.0",
+  "version": "0.203.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -27,6 +27,8 @@
     "verify:cv-seed": "tsx scripts/verify/cv-seed.ts",
     "verify:cv-import-stub": "tsx scripts/verify/cv-import-stub.ts",
     "verify:cv-import-seed": "tsx scripts/verify/cv-import-seed.ts",
+    "verify:cv-link-stub": "tsx scripts/verify/cv-link-stub.ts",
+    "verify:cv-link-seed": "tsx scripts/verify/cv-link-seed.ts",
     "verify:launch-seed": "tsx scripts/verify/launch-seed.ts",
     "verify:launch-age": "tsx scripts/verify/launch-age.ts",
     "e2e:cleanup": "tsx scripts/e2e-cleanup.ts",

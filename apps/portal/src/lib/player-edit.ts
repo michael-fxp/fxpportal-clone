@@ -172,6 +172,9 @@ export function editPositionsProblem(fields: readonly Pick<EditField, "key" | "k
   return own.length && problem ? { key: own[0].key, problem } : null;
 }
 
+/** The refusal of a save that changes nothing. The CV link switch reads it as "already saved". */
+export const NOTHING_CHANGED = "Nothing has changed.";
+
 export type CheckedEdit = { ok: true; changed: { spec: EditSpec; value: string }[] } | { ok: false; errors: Record<string, string>; error: string };
 
 /**
@@ -196,7 +199,7 @@ export function checkEdit(specs: readonly EditSpec[], changes: unknown, today?: 
   const positions = editPositionsProblem(specs, key => sent.get(key) ?? byKey.get(key)?.value ?? "");
   if (positions) errors[positions.key] ??= positions.problem;
   if (Object.keys(errors).length) return { ok: false, errors, error: "Some details need a fix before they can be saved." };
-  if (!changed.length) return { ok: false, errors: {}, error: "Nothing has changed." };
+  if (!changed.length) return { ok: false, errors: {}, error: NOTHING_CHANGED };
   return { ok: true, changed };
 }
 
