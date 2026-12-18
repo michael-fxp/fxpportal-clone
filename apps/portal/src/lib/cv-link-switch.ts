@@ -9,6 +9,11 @@ import { hostedCvPage } from "./cv";
 
 /** Players switched per press, the same 25 as Import approved CVs. */
 export const CV_LINK_BATCH = CV_IMPORT_BATCH;
+/**
+ * Most players whose hosted link one press checks against storage (D1 and R2 reads). A press has a read budget (D1 allows 1,000 queries per Worker invocation), so Preview and Update each
+ * stop checking at this many and say how many were left unchecked. Players the database alone settles (no CV, no partner copy, already switched) cost nothing and are always listed.
+ */
+export const CV_LINK_CHECKS = 100;
 
 /** The audit action of one switch. Its metadata holds the old link (`from`), so the change can be undone. */
 export const CV_LINK_AUDIT_ACTION = "cv.link_switched";
@@ -23,12 +28,26 @@ export const CV_LINK_AUDIT_ACTION = "cv.link_switched";
  */
 export const CV_LINK_SKIP_REASONS = ["not_in_ghl", "already_portal", "no_portal_cv", "no_partner_copy", "check_failed"] as const;
 export type CvLinkSkipReason = typeof CV_LINK_SKIP_REASONS[number];
-export const CV_LINK_SKIP_LABEL: Record<CvLinkSkipReason, string> = {
+/**
+ * Why a player is skipped while Update writes (found only then; `not_in_ghl` is also a plan reason, for a contact GHL answers 404 for): the player's own change was refused, so the press goes on.
+ * - `changed_in_ghl`: the CV Link in GHL is not the one the portal last copied, so someone changed it there; it is left as it is until the next Sync with GHL.
+ * - `too_large`: the player's GHL contact is too large for the portal's copy.
+ * - `rejected`: GHL (400 or 422) or the portal's own check refused this player's change.
+ */
+export const CV_LINK_RUN_SKIPS = ["changed_in_ghl", "too_large", "rejected"] as const;
+export type CvLinkRunSkip = typeof CV_LINK_RUN_SKIPS[number];
+/** Every reason a report can give for a player that is not switched, in the order a report lists them. */
+export type CvLinkSkip = CvLinkSkipReason | CvLinkRunSkip;
+export const CV_LINK_SKIPS: readonly CvLinkSkip[] = [...CV_LINK_SKIP_REASONS, ...CV_LINK_RUN_SKIPS];
+export const CV_LINK_SKIP_LABEL: Record<CvLinkSkip, string> = {
   not_in_ghl: "Not in GHL (portal-only player)",
   already_portal: "Already switched",
   no_portal_cv: "No approved CV in the portal",
   no_partner_copy: "No partner copy yet, so the link would show CV not available",
   check_failed: "Could not be checked now, try again",
+  changed_in_ghl: "CV Link was changed in GHL since the last sync (run Sync with GHL, then Preview)",
+  too_large: "GHL contact is too large for the portal's copy",
+  rejected: "GHL or the portal refused the change for this player",
 };
 
 /** What the hosted link `/cv/<id>` does for the player's approved CV: it shows the CV, it says "CV not available", or the check itself failed. */
@@ -44,25 +63,26 @@ export type CvLinkPlan = { switch: { contactId: string; from: string; to: string
 export const cvPortalLink = (origin: string, contactId: string) => new URL(hostedCvPage(contactId), origin).href;
 
 /**
- * Is this link the player's own hosted link? Any address with the path `/cv/<contact id>` counts, whatever its origin: staging reads the production location, so a player production
- * already switched must not show as a change there, and a trailing slash, a query or a fragment does not make another link.
+ * Is this link the player's own hosted link? With no `origin`, any address with the path `/cv/<contact id>` counts: where Update cannot write (staging reads the production location) a player
+ * production already switched must not show as a change. With the `origin` links point at (where Update can write), only a link on that address counts, so a wrong address a past run wrote is
+ * seen as not switched and a run with the right one repairs it. A trailing slash, a query or a fragment does not make another link.
  */
-export function isPortalCvLink(link: string, contactId: string): boolean {
+export function isPortalCvLink(link: string, contactId: string, origin?: string): boolean {
   let url: URL;
   try { url = new URL(link); } catch { return false; }
-  return (url.protocol === "https:" || url.protocol === "http:") && url.pathname.replace(/\/+$/, "") === hostedCvPage(contactId);
+  return (url.protocol === "https:" || url.protocol === "http:") && url.pathname.replace(/\/+$/, "") === hostedCvPage(contactId) && (origin === undefined || url.origin === origin);
 }
 
-/** The reason a player is skipped before the hosted link needs checking, or null when it does. The server reads `hosted` only for these players (it costs reads). */
-export function cvLinkEarlySkip(row: Pick<CvLinkRow, "contactId" | "inGhl" | "link" | "cv">): CvLinkSkipReason | null {
+/** The reason a player is skipped before the hosted link needs checking, or null when it does. The server reads `hosted` only for these players (it costs reads). `origin`: see `isPortalCvLink`. */
+export function cvLinkEarlySkip(row: Pick<CvLinkRow, "contactId" | "inGhl" | "link" | "cv">, origin?: string): CvLinkSkipReason | null {
   if (!row.inGhl) return "not_in_ghl";
-  if (isPortalCvLink(row.link, row.contactId)) return "already_portal";
+  if (isPortalCvLink(row.link, row.contactId, origin)) return "already_portal";
   return row.cv.state === "approved" ? null : "no_portal_cv";
 }
 
 /** The reason one player is skipped, or null when the link is switched. */
-function skipReason(row: CvLinkRow): CvLinkSkipReason | null {
-  const early = cvLinkEarlySkip(row);
+export function cvLinkSkipReason(row: CvLinkRow, origin?: string): CvLinkSkipReason | null {
+  const early = cvLinkEarlySkip(row, origin);
   if (early || row.cv.state !== "approved") return early;
   switch (row.cv.hosted) {
     case "shown": return null;
@@ -72,54 +92,78 @@ function skipReason(row: CvLinkRow): CvLinkSkipReason | null {
   }
 }
 
-/** Splits the players into the ones to switch (with the link they have and the link they get) and the skipped ones with their reason, in the order given. */
-export function planCvLinkSwitch(rows: readonly CvLinkRow[], origin: string): CvLinkPlan {
+/**
+ * Splits the players into the ones to switch (with the link they have and the link they get) and the skipped ones with their reason, in the order given. `anyHost`: a link on any
+ * address counts as switched (where Update cannot write); else only one on `origin` does.
+ */
+export function planCvLinkSwitch(rows: readonly CvLinkRow[], origin: string, anyHost = false): CvLinkPlan {
   const plan: CvLinkPlan = { switch: [], skip: [] };
   for (const row of rows) {
-    const reason = skipReason(row);
+    const reason = cvLinkSkipReason(row, anyHost ? undefined : origin);
     if (reason) plan.skip.push({ contactId: row.contactId, reason });
     else plan.switch.push({ contactId: row.contactId, from: row.link, to: cvPortalLink(origin, row.contactId) });
   }
   return plan;
 }
 
-export const cvLinkSkipCounts = (plan: Pick<CvLinkPlan, "skip">): Record<CvLinkSkipReason, number> => {
-  const counts = Object.fromEntries(CV_LINK_SKIP_REASONS.map(reason => [reason, 0])) as Record<CvLinkSkipReason, number>;
+export const cvLinkSkipCounts = (plan: Pick<CvLinkPlan, "skip">): Record<CvLinkSkip, number> => {
+  const counts = Object.fromEntries(CV_LINK_SKIPS.map(reason => [reason, 0])) as Record<CvLinkSkip, number>;
   for (const { reason } of plan.skip) counts[reason] += 1;
   return counts;
 };
 
-/** Why Update would not write: GHL is read-only here (GHL_READ_ONLY, or staging with its GHL switch off), or this is staging, whose location is production's. */
-export type CvLinkWrites = { allowed: true } | { allowed: false; reason: "read_only" | "staging" };
-export const CV_LINK_WRITES_REFUSED: Record<"read_only" | "staging", string> = {
+/**
+ * Why Update would not write. `read_only`: GHL is read-only here (GHL_READ_ONLY, or staging with its GHL switch off). `staging`: this is staging, whose location is production's.
+ * `not_https`: the APP_URL is an http address and GHL is not a local stub. `no_domain`: the APP_URL has no domain name (localhost), which the portal's link rule would not read back.
+ */
+export type CvLinkRefusal = "read_only" | "staging" | "not_https" | "no_domain";
+export type CvLinkWrites = { allowed: true } | { allowed: false; reason: CvLinkRefusal };
+export const CV_LINK_WRITES_REFUSED: Record<CvLinkRefusal, string> = {
   read_only: "GHL is read-only here, so Update changes nothing. Preview still works.",
   staging: "Staging writes to the production GHL location, so the switch never runs here. Preview still works.",
+  not_https: "CV links are only written from an https APP_URL, so Update changes nothing. Preview still works.",
+  no_domain: "CV links need an APP_URL with a domain name, not localhost, so Update changes nothing. Preview still works.",
 };
 
-/** Why one switch failed. `ghl`: GHL did not take the write (nothing was saved for this player); `no_field`: the location has no CV Link field; `other`: anything else, logged by event name only. */
+/** Why one switch stopped the press. `ghl`: GHL did not take the write for a reason every player would meet (it is down, rate-limited or refuses the token); `no_field`: the location has no CV Link field; `other`: anything else (a database failure), logged by event name only. */
 export type CvLinkFailure = "ghl" | "no_field" | "other";
 export const CV_LINK_FAILURE_LABEL: Record<CvLinkFailure, string> = { ghl: "GHL did not accept the change", no_field: "GHL has no CV Link field", other: "The change could not be saved" };
 
+/**
+ * What one player's switch came to. `skipped`: a failure about this player only, so the press goes on and lists them. `stop`: a failure every player would meet, so the press ends there
+ * and the next press resumes. `unchanged`: the player's link already was the target.
+ */
+export type CvLinkOutcome =
+  | { kind: "switched" }
+  | { kind: "unchanged" }
+  | { kind: "skipped"; reason: "not_in_ghl" | CvLinkRunSkip }
+  | { kind: "stop"; reason: CvLinkFailure };
+
 export type CvLinkPlayer = { contactId: string; name: string };
-/** The part of a report both presses share: what the plan found, the skipped players listed with their reason, and whether Update may write. */
-export type CvLinkSummary = { writes: CvLinkWrites; skipped: Record<CvLinkSkipReason, number>; skips: (CvLinkPlayer & { reason: CvLinkSkipReason })[] };
-/** Preview: how many would change, and the next batch (with the old link). Nothing is written. */
-export type CvLinkPreview = { dryRun: true; toSwitch: number; next: (CvLinkPlayer & { from: string })[] } & CvLinkSummary;
-/** Update: switched (GHL first, then the copy), unchanged (already switched meanwhile), the failure that stopped the batch, and how many still wait. */
-export type CvLinkRun = { dryRun: false; switched: number; unchanged: number; failed: (CvLinkPlayer & { reason: CvLinkFailure }) | null; remaining: number } & CvLinkSummary;
+/** The part of a report both presses share: the address links point at (`<target>/cv/<contact ID>`), what the plan found, the skipped players listed with their reason, and whether Update may write. */
+export type CvLinkSummary = { target: string; writes: CvLinkWrites; skipped: Record<CvLinkSkip, number>; skips: (CvLinkPlayer & { reason: CvLinkSkip })[] };
+/** Preview: how many would change, and the next batch (with the old link). `unchecked`: players left unchecked for the read budget (`CV_LINK_CHECKS`). Nothing is written. */
+export type CvLinkPreview = { dryRun: true; toSwitch: number; unchecked: number; next: (CvLinkPlayer & { from: string })[] } & CvLinkSummary;
+/** Update: switched (GHL first, then the copy), unchanged (already switched meanwhile), skipped just now, the failure that stopped the batch, and how many still wait (not yet looked at). */
+export type CvLinkRun = { dryRun: false; switched: number; unchanged: number; skippedNow: number; failed: (CvLinkPlayer & { reason: CvLinkFailure }) | null; remaining: number } & CvLinkSummary;
 export type CvLinkReport = CvLinkPreview | CvLinkRun;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const skippedText = (skipped: Record<CvLinkSkipReason, number>) => CV_LINK_SKIP_REASONS.filter(reason => skipped[reason] > 0).map(reason => `${CV_LINK_SKIP_LABEL[reason]}: ${skipped[reason]}`).join(". ") || "none";
+const skippedText = (skipped: Record<CvLinkSkip, number>) => CV_LINK_SKIPS.filter(reason => skipped[reason] > 0).map(reason => `${CV_LINK_SKIP_LABEL[reason]}: ${skipped[reason]}`).join(". ") || "none";
+
+/** The address a link gets, as the Preview and the confirm box show it. */
+export const cvLinkTargetText = (target: string) => `${target}/cv/<contact ID>`;
 
 /** The Preview sentence. */
 export function cvLinkPreviewText(report: CvLinkPreview): string {
   const total = Object.values(report.skipped).reduce((sum, n) => sum + n, 0);
-  return `Preview only, nothing changed: ${plural(report.toSwitch, "player")} would change. Skipped: ${total}${total ? ` (${skippedText(report.skipped)})` : ""}.${report.writes.allowed ? "" : ` ${CV_LINK_WRITES_REFUSED[report.writes.reason]}`}`;
+  const unchecked = report.unchecked ? ` ${plural(report.unchecked, "more player")} not checked in this Preview (it checks up to ${CV_LINK_CHECKS}); Update checks them as it goes.` : "";
+  return `Preview only, nothing changed: ${plural(report.toSwitch, "player")} would change. Skipped: ${total}${total ? ` (${skippedText(report.skipped)})` : ""}.${unchecked}${report.writes.allowed ? "" : ` ${CV_LINK_WRITES_REFUSED[report.writes.reason]}`}`;
 }
 
 /** The Update sentence. */
 export function cvLinkRunText(report: CvLinkRun): string {
+  const skipped = report.skippedNow ? ` Skipped just now: ${report.skippedNow} (listed below).` : "";
   const stopped = report.failed ? ` Stopped at ${report.failed.name}: ${CV_LINK_FAILURE_LABEL[report.failed.reason]}.` : "";
-  return `CV links switched: ${report.switched}. Already switched meanwhile: ${report.unchanged}.${stopped} Remaining: ${report.remaining}${report.remaining ? `, press again to switch the next ${CV_LINK_BATCH}` : ""}.`;
+  return `CV links switched: ${report.switched}. Already switched meanwhile: ${report.unchanged}.${skipped}${stopped} Remaining: ${report.remaining}${report.remaining ? `, press again to switch the next ${CV_LINK_BATCH}` : ""}.`;
 }

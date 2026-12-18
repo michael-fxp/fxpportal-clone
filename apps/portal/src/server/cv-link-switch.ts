@@ -1,7 +1,8 @@
-import { CV_LINK_AUDIT_ACTION, CV_LINK_BATCH, CV_LINK_WRITES_REFUSED, cvLinkEarlySkip, cvLinkSkipCounts, planCvLinkSwitch } from "@/lib/cv-link-switch";
-import type { CvLinkCv, CvLinkFailure, CvLinkPlan, CvLinkPlayer, CvLinkPreview, CvLinkRow, CvLinkRun, CvLinkSummary, CvLinkWrites } from "@/lib/cv-link-switch";
-import { CvError, approvedCv } from "./cv";
-import { hostedCv } from "./cv-redact";
+import { CV_LINK_AUDIT_ACTION, CV_LINK_BATCH, CV_LINK_CHECKS, CV_LINK_WRITES_REFUSED, cvLinkEarlySkip, cvLinkSkipCounts, cvLinkSkipReason, planCvLinkSwitch } from "@/lib/cv-link-switch";
+import type { CvLinkCv, CvLinkOutcome, CvLinkPlan, CvLinkPlayer, CvLinkPreview, CvLinkRow, CvLinkRun, CvLinkSummary, CvLinkWrites } from "@/lib/cv-link-switch";
+import { CV_ATTACHED_NOTE } from "@/lib/cv-ghl-import";
+import { CvError, cvVersionSql } from "./cv";
+import { hostedCvAvailable } from "./cv-redact";
 import type { RedactEnv } from "./cv-redact";
 import { GhlError } from "./ghl";
 import type { GhlConfig } from "./ghl";
@@ -11,14 +12,22 @@ import { rowToPlayer } from "./players-store";
 
 /*
  * Issue #652 (epic #657): Switch CV links to the portal (Players › Import from GHL). Existing players' GHL CV Link goes from a Google Drive file to the hosted link `<APP_URL>/cv/<id>`,
- * for the players whose hosted link shows a CV, 25 per press. Preview reads only. Update writes each player through the Edit player save (GHL first, then the D1 copy and the
- * `player.edited` row), with one `cv.link_switched` row in the same D1 batch that keeps the old link, so the change can be undone. Each press plans again from D1, so a switched player
- * is "already switched" and a stopped press resumes where it stopped; a second Update changes 0. It sends no email or notice, and never writes under GHL_READ_ONLY or on staging.
- * Logs carry event names and counts only, never a contact ID, name or link.
+ * for the players whose hosted link shows a CV, 25 per press. Preview reads only. Update writes each player through `saveCvLink` (the CV Link only; the old link is read live and kept in
+ * one `cv.link_switched` row before GHL is written, then GHL, then the D1 copy and the `player.edited` row). Each press plans again from D1, so a switched player is "already switched"
+ * and a stopped press resumes where it stopped; a second Update changes 0. A failure about one player skips that player and lists them; a failure every player would meet stops the press.
+ * It sends no email or notice, and never writes under GHL_READ_ONLY or on staging. Logs carry event names and counts only, never a contact ID, name or link.
  */
 
-/** Whether Update may write: not under GHL_READ_ONLY (which includes staging with its GHL switch off), and never on staging, whose GHL location is production's. */
-export const cvLinkWrites = (config: Pick<GhlConfig, "readOnly" | "stagingWrites">): CvLinkWrites => config.readOnly ? { allowed: false, reason: "read_only" } : config.stagingWrites ? { allowed: false, reason: "staging" } : { allowed: true };
+/** Whether Update may write: not under GHL_READ_ONLY (which includes staging with its GHL switch off), never on staging (its GHL location is production's), and only to a link the copy reads back. */
+export function cvLinkWrites(config: Pick<GhlConfig, "readOnly" | "stagingWrites" | "baseUrl">, origin: string): CvLinkWrites {
+  if (config.readOnly) return { allowed: false, reason: "read_only" };
+  if (config.stagingWrites) return { allowed: false, reason: "staging" };
+  // A link on an http address (a dev machine's APP_URL) is only ever written to a local GHL stub (`config.baseUrl` is set for a loopback address only), never to a real location.
+  if (!origin.startsWith("https://") && !config.baseUrl) return { allowed: false, reason: "not_https" };
+  // The copy reads the link back through the portal's link rule, which needs a domain: a link on `localhost` would vanish from the copy and the plan would never converge.
+  if (!new URL(origin).hostname.includes(".")) return { allowed: false, reason: "no_domain" };
+  return { allowed: true };
+}
 
 /** The origin of APP_URL, where the hosted links point. 503 without a usable one, so no link is ever made from a guess. */
 export function cvLinkOrigin(appUrl: string | undefined): string {
@@ -29,86 +38,111 @@ export function cvLinkOrigin(appUrl: string | undefined): string {
   throw new CvError("The portal address (APP_URL) is not set, so no CV link can be made.", 503);
 }
 
-/** What the hosted link `/cv/<id>` shows for this player now (the checks of the page itself: `approvedCv`, then `hostedCv`). A read that fails is "unread", never a guess. */
-async function cvOf(env: RedactEnv, contactId: string): Promise<CvLinkCv> {
-  try {
-    const cv = await approvedCv(env.DB, contactId);
-    if (!cv?.file_key) return { state: "none" };
-    const portalFlow = cv.portal_flow === 1, file = await hostedCv(env, cv);
-    if (!file) return { state: "approved", portalFlow, hosted: "unavailable" };
-    await file.body.cancel().catch(() => undefined);
-    return { state: "approved", portalFlow, hosted: "shown" };
-  } catch {
+/** The approved CV of a player as one query row gives it (the database alone settles most players; see `planSwitch`). */
+type PlayerRow = { contact_id: string; first_name: string; last_name: string; list_json: string; file_key: string | null; portal_flow: number; version: number; has_copy: number; attached: number };
+
+/** What the hosted link `/cv/<id>` shows for this player now (the checks of the page itself, answered from heads and rows). A read that fails is "unread", never a guess. */
+async function cvOf(env: RedactEnv, row: PlayerRow): Promise<CvLinkCv> {
+  try { return { state: "approved", portalFlow: row.portal_flow === 1, hosted: await hostedCvAvailable(env, { contact_id: row.contact_id, file_key: row.file_key, version: row.version, portal_flow: row.portal_flow }) ? "shown" : "unavailable" }; }
+  catch {
     console.error(JSON.stringify({ event: "cv_link_check_failed" }));
     return { state: "approved", portalFlow: false, hosted: "unread" };
   }
 }
 
-type Planned = { plan: CvLinkPlan; names: Map<string, string> };
+type Planned = { plan: CvLinkPlan; names: Map<string, string>; unchecked: number };
 
 /**
- * Every player with their GHL CV Link as the D1 copy holds it, planned (`planCvLinkSwitch`). The hosted link is checked only for a player not skipped for an earlier reason, one after
- * the other. Reads only.
+ * Every player with their GHL CV Link as the D1 copy holds it, planned (`planCvLinkSwitch`). One query settles who has no CV, who has no confirmed partner copy (the hosted link would say
+ * "CV not available") and who is already switched. The hosted link is checked against storage only for the other players, one after the other, until `switches` of them would switch or
+ * `checks` were made; the rest are counted `unchecked`. `anyHost`: see `planCvLinkSwitch`. Reads only.
  */
-async function planSwitch(env: RedactEnv, origin: string): Promise<Planned> {
-  const { results } = await env.DB.prepare(`SELECT p.contact_id, p.first_name, p.last_name, p.list_json,
-      EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = p.contact_id AND c.status = 'approved' AND c.file_key IS NOT NULL) AS has_cv
-    FROM player_contacts p ORDER BY p.contact_id`).all<{ contact_id: string; first_name: string; last_name: string; list_json: string; has_cv: number }>();
-  const names = new Map<string, string>(), rows: CvLinkRow[] = [];
+async function planSwitch(env: RedactEnv, origin: string, anyHost: boolean, limits: { switches: number; checks: number }): Promise<Planned> {
+  const { results } = await env.DB.prepare(`SELECT p.contact_id, p.first_name, p.last_name, p.list_json, c.file_key AS file_key,
+      coalesce((SELECT portal_flow FROM player_cv_answers x WHERE x.contact_id = p.contact_id), 0) AS portal_flow, ${cvVersionSql("p.contact_id")} AS version,
+      EXISTS (SELECT 1 FROM cv_partner_copies k WHERE k.contact_id = p.contact_id AND k.version = ${cvVersionSql("p.contact_id")}) AS has_copy,
+      coalesce((SELECT note FROM player_cv_events e WHERE e.contact_id = p.contact_id AND e.to_status = 'approved' ORDER BY e.created_at DESC, e.rowid DESC LIMIT 1) = ?, 0) AS attached
+    FROM player_contacts p LEFT JOIN player_cvs c ON c.contact_id = p.contact_id AND c.status = 'approved' AND c.file_key IS NOT NULL
+    ORDER BY p.contact_id`).bind(CV_ATTACHED_NOTE).all<PlayerRow>();
+  const names = new Map<string, string>(), rows: CvLinkRow[] = [], match = anyHost ? undefined : origin;
+  let found = 0, checks = 0, unchecked = 0;
   for (const row of results) {
     const player = rowToPlayer(row);
     names.set(row.contact_id, player.name);
-    const base: CvLinkRow = { contactId: row.contact_id, inGhl: !isPortalOnly(row.contact_id), link: player.cvUrl.trim(), cv: row.has_cv === 1 ? { state: "approved", portalFlow: false } : { state: "none" } };
-    rows.push(cvLinkEarlySkip(base) ? base : { ...base, cv: await cvOf(env, row.contact_id) });
+    // A legacy CV with no confirmed partner copy and not staff-attached shows "CV not available": the same answer `hostedCvAvailable` gives, with no read.
+    const settled: CvLinkCv = !row.file_key ? { state: "none" } : row.portal_flow !== 1 && !row.has_copy && !row.attached ? { state: "approved", portalFlow: false, hosted: "unavailable" } : { state: "approved", portalFlow: row.portal_flow === 1 };
+    const base: CvLinkRow = { contactId: row.contact_id, inGhl: !isPortalOnly(row.contact_id), link: player.cvUrl.trim(), cv: settled };
+    if (cvLinkEarlySkip(base, match) || settled.state === "none" || settled.hosted) { rows.push(base); continue; }
+    if (found >= limits.switches || checks >= limits.checks) { unchecked += 1; continue; }
+    checks += 1;
+    const checked = { ...base, cv: await cvOf(env, row) };
+    rows.push(checked);
+    if (!cvLinkSkipReason(checked, match)) found += 1;
   }
-  return { plan: planCvLinkSwitch(rows, origin), names };
+  return { plan: planCvLinkSwitch(rows, origin, anyHost), names, unchecked };
 }
 
-const summaryOf = ({ plan, names }: Planned, writes: CvLinkWrites): CvLinkSummary => ({
-  writes, skipped: cvLinkSkipCounts(plan), skips: plan.skip.map(item => ({ contactId: item.contactId, name: names.get(item.contactId) ?? "", reason: item.reason })),
+const summaryOf = ({ plan, names }: Planned, writes: CvLinkWrites, target: string): CvLinkSummary => ({
+  target, writes, skipped: cvLinkSkipCounts(plan), skips: plan.skip.map(item => ({ contactId: item.contactId, name: names.get(item.contactId) ?? "", reason: item.reason })),
 });
 
-/** Preview: what Update would do now. Reads only, so it runs under GHL_READ_ONLY and on staging too. */
-export async function previewCvLinkSwitch(env: RedactEnv, config: Pick<GhlConfig, "readOnly" | "stagingWrites">, origin: string): Promise<CvLinkPreview> {
-  const planned = await planSwitch(env, origin);
-  return { dryRun: true, toSwitch: planned.plan.switch.length, next: planned.plan.switch.slice(0, CV_LINK_BATCH).map(item => ({ contactId: item.contactId, name: planned.names.get(item.contactId) ?? "", from: item.from })), ...summaryOf(planned, cvLinkWrites(config)) };
-}
-
-/** One failed switch as the report names it. A contact GHL no longer has is not a failure: it is skipped as `not_in_ghl` and the press goes on. */
-function failureOf(error: unknown): CvLinkFailure | "not_in_ghl" {
-  if (error instanceof EditError) return error.status === 404 ? "not_in_ghl" : error.status === 409 ? "no_field" : "other";
-  if (error instanceof GhlError) return error.status === 404 ? "not_in_ghl" : "ghl";
-  return "other";
+/** Preview: what Update would do now. Reads only, so it runs under GHL_READ_ONLY and on staging too. `checks` is the most players whose hosted link it checks against storage. */
+export async function previewCvLinkSwitch(env: RedactEnv, config: Pick<GhlConfig, "readOnly" | "stagingWrites" | "baseUrl">, origin: string, options: { checks?: number } = {}): Promise<CvLinkPreview> {
+  const writes = cvLinkWrites(config, origin), planned = await planSwitch(env, origin, !writes.allowed, { switches: Infinity, checks: options.checks ?? CV_LINK_CHECKS });
+  return { dryRun: true, toSwitch: planned.plan.switch.length, unchecked: planned.unchecked, next: planned.plan.switch.slice(0, CV_LINK_BATCH).map(item => ({ contactId: item.contactId, name: planned.names.get(item.contactId) ?? "", from: item.from })), ...summaryOf(planned, writes, origin) };
 }
 
 /**
- * Update: switches up to 25 players, one after the other, each through `saveCvLink` (GHL first, then the copy, the `player.edited` row and the `cv.link_switched` row with the old link, in one
- * D1 batch). The first failure stops the press and is reported; what was done stays done and the next press resumes. 409 `CvError` when writes are off or APP_URL is not an https address with a domain (nothing is planned or written).
+ * The one place that decides what a failed switch means. A failure that names this player (GHL has no such contact: 404; GHL refused the change: 400 or 422; the contact is too large to
+ * copy; the CV Link was changed in GHL; the portal's own check refused it) skips the player. Any other failure is one every player would meet (GHL down, rate-limited or refusing the
+ * token, no CV Link field in the location, a database failure), so it stops the press.
  */
-export async function switchCvLinks(env: RedactEnv, config: GhlConfig, actor: { id: string }, origin: string, options: { batch?: number } = {}): Promise<CvLinkRun> {
-  const writes = cvLinkWrites(config);
-  if (!writes.allowed) throw new CvError(CV_LINK_WRITES_REFUSED[writes.reason], 409);
-  // A link on an http address (a dev machine's APP_URL) is only ever written to a local GHL stub (`config.baseUrl` is set for a loopback address only), never to a real location.
-  if (!origin.startsWith("https://") && !config.baseUrl) throw new CvError("CV links are only written from an https APP_URL, so nothing was written.", 409);
-  // The copy reads the link back through the portal's link rule, which needs a domain: a link on `localhost` would vanish from the copy and the plan would never converge.
-  if (!new URL(origin).hostname.includes(".")) throw new CvError("CV links need an APP_URL with a domain name, not localhost, so nothing was written.", 409);
-  const planned = await planSwitch(env, origin), summary = summaryOf(planned, writes), runId = crypto.randomUUID();
-  const batch = planned.plan.switch.slice(0, options.batch ?? CV_LINK_BATCH);
-  let switched = 0, unchanged = 0, gone = 0, failed: CvLinkRun["failed"] = null;
-  for (const item of batch) {
-    const audit = (from: string, now: string) => env.DB.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), actor.id, CV_LINK_AUDIT_ACTION, actor.id, JSON.stringify({ contactId: item.contactId, from, to: item.to, runId }), now);
-    try {
-      if (await saveCvLink(config, env.DB, actor, item.contactId, item.to, audit) === "switched") switched += 1; else unchanged += 1;
-    } catch (error) {
-      const reason = failureOf(error), player: CvLinkPlayer = { contactId: item.contactId, name: planned.names.get(item.contactId) ?? "" };
-      console.error(JSON.stringify({ event: "cv_link_switch_failed", reason }));
-      if (reason === "not_in_ghl") { gone += 1; summary.skipped.not_in_ghl += 1; summary.skips.push({ ...player, reason: "not_in_ghl" }); continue; }
-      failed = { ...player, reason };
-      break;
+export function cvLinkOutcomeOf(error: unknown): Extract<CvLinkOutcome, { kind: "skipped" | "stop" }> {
+  if (error instanceof EditError) {
+    switch (error.code) {
+      case "not_found": return { kind: "skipped", reason: "not_in_ghl" };
+      case "changed_in_ghl": return { kind: "skipped", reason: "changed_in_ghl" };
+      case "invalid": return { kind: "skipped", reason: "rejected" };
+      case "no_field": return { kind: "stop", reason: "no_field" };
+      case "nothing_changed": return { kind: "stop", reason: "other" };
     }
   }
-  const remaining = planned.plan.switch.length - switched - unchanged - gone;
-  console.log(JSON.stringify({ event: "cv_link_switch", switched, unchanged, failed: failed ? 1 : 0, remaining }));
-  return { dryRun: false, switched, unchanged, failed, remaining, ...summary };
+  if (error instanceof GhlError) {
+    if (error.status === 404) return { kind: "skipped", reason: "not_in_ghl" };
+    if (error.status === 413) return { kind: "skipped", reason: "too_large" };
+    if (error.upstream === 400 || error.upstream === 422) return { kind: "skipped", reason: "rejected" };
+    return { kind: "stop", reason: "ghl" };
+  }
+  return { kind: "stop", reason: "other" };
+}
+
+/**
+ * Update: switches up to 25 players, one after the other, each through `saveCvLink` (the old link into a `cv.link_switched` row, then GHL, then the copy and the `player.edited` row).
+ * A player whose own change is refused is skipped and listed (`cvLinkOutcomeOf`) and the press goes on; a failure every player would meet stops it and is reported. What was done stays done
+ * and the next press resumes. `remaining` counts players the press did not look at yet. 409 `CvError` when writes are off (`cvLinkWrites`: nothing is planned or written).
+ */
+export async function switchCvLinks(env: RedactEnv, config: GhlConfig, actor: { id: string }, origin: string, options: { batch?: number; checks?: number } = {}): Promise<CvLinkRun> {
+  const writes = cvLinkWrites(config, origin);
+  if (!writes.allowed) throw new CvError(CV_LINK_WRITES_REFUSED[writes.reason], 409);
+  const size = options.batch ?? CV_LINK_BATCH, planned = await planSwitch(env, origin, false, { switches: size, checks: options.checks ?? CV_LINK_CHECKS });
+  const summary = summaryOf(planned, writes, origin), runId = crypto.randomUUID();
+  let switched = 0, unchanged = 0, skippedNow = 0, failed: CvLinkRun["failed"] = null;
+  for (const item of planned.plan.switch.slice(0, size)) {
+    const id = crypto.randomUUID(), audit = {
+      record: (from: string) => env.DB.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(id, actor.id, CV_LINK_AUDIT_ACTION, actor.id, JSON.stringify({ contactId: item.contactId, from, to: item.to, runId }), new Date().toISOString()).run(),
+      forget: () => env.DB.prepare("DELETE FROM audit_events WHERE id = ?").bind(id).run(),
+    };
+    const player: CvLinkPlayer = { contactId: item.contactId, name: planned.names.get(item.contactId) ?? "" };
+    let outcome: CvLinkOutcome;
+    try { outcome = { kind: await saveCvLink(config, env.DB, actor, item.contactId, item.to, audit) }; }
+    catch (error) { outcome = cvLinkOutcomeOf(error); console.error(JSON.stringify({ event: "cv_link_switch_failed", outcome: outcome.kind, reason: outcome.reason })); }
+    if (outcome.kind === "switched") switched += 1;
+    else if (outcome.kind === "unchanged") unchanged += 1;
+    else if (outcome.kind === "skipped") { skippedNow += 1; summary.skipped[outcome.reason] += 1; summary.skips.push({ ...player, reason: outcome.reason }); }
+    else { failed = { ...player, reason: outcome.reason }; break; }
+  }
+  const remaining = planned.plan.switch.length - switched - unchanged - skippedNow + planned.unchecked;
+  console.log(JSON.stringify({ event: "cv_link_switch", switched, unchanged, skipped: skippedNow, failed: failed ? 1 : 0, remaining }));
+  return { dryRun: false, switched, unchanged, skippedNow, failed, remaining, ...summary };
 }

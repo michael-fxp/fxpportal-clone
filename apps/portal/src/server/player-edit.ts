@@ -1,10 +1,9 @@
 import { NOTHING_CHANGED, applyEdit, changedLabels, checkEdit, editSpecs } from "@/lib/player-edit";
-import type { EditSpec } from "@/lib/player-edit";
+import type { EditSpec, GhlContactUpdate } from "@/lib/player-edit";
 import type { PlayerChange } from "@/lib/player-detail";
 import { contactRow, importContact } from "@/lib/player-import";
 import { matchFieldDefs } from "@/lib/players";
-import { CV_LINK_LABEL } from "@/lib/player-sections";
-import { GhlError, updatePlayerContact } from "./ghl";
+import { GhlError, getPlayerContact, updatePlayerContact } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { COPY_JSON_LIMIT, playerProfile, refreshStatement } from "./ghl-copy";
 import { CONTACT_ID } from "./own-contact";
@@ -36,51 +35,76 @@ export async function playerChanges(database: D1Database, contactId: string): Pr
   });
 }
 
-export class EditError extends Error { constructor(message: string, readonly status: number, readonly errors: Record<string, string> = {}) { super(message); } }
+/** Why a save was refused, so a caller reads it from the code and never from the text. `changed_in_ghl`: the CV Link in GHL is not the copy's (issue #652). */
+export type EditErrorCode = "not_found" | "invalid" | "nothing_changed" | "no_field" | "changed_in_ghl";
+export class EditError extends Error { constructor(message: string, readonly status: number, readonly code: EditErrorCode, readonly errors: Record<string, string> = {}) { super(message); } }
 
-/** A detail a save replaced, with the value it had: what an extra audit row records (issue #652). */
-export type ReplacedValue = { key: string; label: string; value: string };
+/** A save worked out and checked, nothing written yet: what GHL gets, the new copy, and the labels of the changed fields. */
+type PreparedEdit = { update: GhlContactUpdate; json: string; fields: string[]; changed: { spec: EditSpec; value: string }[] };
 
 /**
- * The one save: `changesFor` names the changes (`{ "<field key>": "value" }`) against the player's current form. 404 for no such player, 400 with per-field errors for a bad value or an
- * unknown key, 400 when nothing changed. A GHL failure throws `GhlError` before D1 is written. `extra` adds statements (with the values the save replaced) to the D1 batch.
- * Answers the labels of the saved fields.
+ * Checks a save against the player's current form (`pick` names the form fields it is checked against and the changes: `{ "<field key>": "value" }`). 404 for no such player, 400 with
+ * per-field errors for a bad value or an unknown key, 400 when nothing changed. A contact too large to copy is a `GhlError` 413. Reads only.
  */
-async function commitEdit(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, changesFor: (specs: readonly EditSpec[]) => unknown,
-  extra: (replaced: readonly ReplacedValue[], now: string) => D1PreparedStatement[] = () => []): Promise<{ fields: string[] }> {
-  if (!CONTACT_ID.test(contactId)) throw new EditError("Player not found.", 404);
+async function prepareEdit(config: GhlConfig, database: D1Database, contactId: string, pick: (specs: readonly EditSpec[]) => { specs: readonly EditSpec[]; changes: unknown }): Promise<PreparedEdit> {
+  if (!CONTACT_ID.test(contactId)) throw new EditError("Player not found.", 404, "not_found");
   const profile = await playerProfile(config, database, contactId);
-  if (!profile) throw new EditError("Player not found.", 404);
-  const specs = editSpecs(profile.contact, profile.fields), checked = checkEdit(specs, changesFor(specs));
-  if (!checked.ok) throw new EditError(checked.error, 400, checked.errors);
-  const { update, contact } = applyEdit(profile.contact, checked.changed), fields = changedLabels(checked.changed), now = new Date().toISOString();
+  if (!profile) throw new EditError("Player not found.", 404, "not_found");
+  const { specs, changes } = pick(editSpecs(profile.contact, profile.fields)), checked = checkEdit(specs, changes);
+  if (!checked.ok) throw new EditError(checked.error, 400, checked.error === NOTHING_CHANGED ? "nothing_changed" : "invalid", checked.errors);
+  const { update, contact } = applyEdit(profile.contact, checked.changed);
   const imported = importContact(contact, matchFieldDefs(profile.fields), profile.fields);
   const json = JSON.stringify([{ ...contactRow(imported), contact: imported.copy }]);
   if (new TextEncoder().encode(json).length > COPY_JSON_LIMIT) throw new GhlError("This player's GHL contact is too large to copy.", 413);
-  const replaced = checked.changed.map(({ spec }) => ({ key: spec.key, label: spec.label, value: spec.value }));
-  await updatePlayerContact(config, contactId, update);
-  // Only a player with a D1 row has a copy to update; one read live keeps being read live and shows the change from GHL.
-  await database.batch([refreshStatement(database, json, now), changeStatement(database, actor.id, contactId, "player.edited", now, fields), ...extra(replaced, now)]);
-  return { fields };
+  return { update, json, fields: changedLabels(checked.changed), changed: checked.changed };
 }
 
-/** The Edit player modal's save (`{ "<field key>": "value" }`); see `commitEdit`. */
-export async function savePlayerEdit(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, changes: unknown): Promise<{ fields: string[] }> {
-  return commitEdit(config, database, actor, contactId, () => changes);
-}
+/** The D1 half of a save: the copy and the `player.edited` row in one batch, after GHL took the change. Only a player with a D1 row has a copy to update; one read live keeps being read live. */
+const recordEdit = (database: D1Database, actor: { id: string }, contactId: string, edit: PreparedEdit) => {
+  const now = new Date().toISOString();
+  return database.batch([refreshStatement(database, edit.json, now), changeStatement(database, actor.id, contactId, "player.edited", now, edit.fields)]);
+};
 
 /**
- * Issue #652: sets one player's CV Link through the Edit player save (GHL first, then the copy and the `player.edited` row), with `audit` (given the link it replaced) in the same D1 batch.
- * "unchanged" when the player's CV Link already is `link` (nothing is written). 404 `EditError` for no such player; a location with no CV Link field is a 409 `EditError`.
+ * The Edit player modal's save (`{ "<field key>": "value" }`) against the player's whole form: GHL first, then the copy. A GHL failure throws `GhlError` before D1 is written.
+ * Answers the labels of the saved fields.
  */
-export async function saveCvLink(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, link: string,
-  audit: (from: string, now: string) => D1PreparedStatement): Promise<"switched" | "unchanged"> {
-  const changesFor = (specs: readonly EditSpec[]) => {
-    const spec = specs.find(entry => entry.label === CV_LINK_LABEL);
-    if (!spec) throw new EditError("GHL has no CV Link field.", 409);
-    return { [spec.key]: link };
-  };
-  try { await commitEdit(config, database, actor, contactId, changesFor, (replaced, now) => [audit(replaced.find(entry => entry.label === CV_LINK_LABEL)?.value ?? "", now)]); }
-  catch (error) { if (error instanceof EditError && error.status === 400 && error.message === NOTHING_CHANGED) return "unchanged"; throw error; }
+export async function savePlayerEdit(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, changes: unknown): Promise<{ fields: string[] }> {
+  const edit = await prepareEdit(config, database, contactId, specs => ({ specs, changes }));
+  await updatePlayerContact(config, contactId, edit.update);
+  await recordEdit(database, actor, contactId, edit);
+  return { fields: edit.fields };
+}
+
+/** The CV Link field of a form, found by its registry key (`cvUrl`) and never by its label. A location with no such field is a 409 `no_field`. */
+const cvLinkSpec = (specs: readonly EditSpec[]): EditSpec => {
+  const spec = specs.find(entry => "id" in entry.write && entry.write.registry === "cvUrl");
+  if (!spec) throw new EditError("GHL has no CV Link field.", 409, "no_field");
+  return spec;
+};
+
+/** How a caller keeps the old link of a switch: `record` stores it (given the link read live) before GHL is written, `forget` removes it again when GHL refused the write. */
+export type CvLinkAudit = { record: (from: string) => Promise<unknown>; forget: () => Promise<unknown> };
+
+/**
+ * Issue #652: sets one player's CV Link: GHL first, then the copy and the `player.edited` row. Only the CV Link is checked and written, whatever else the player's saved details hold.
+ * "unchanged" when the copy already holds `link` (nothing is written). The player is read live first: a CV Link that is not the copy's (someone changed it in GHL since the last sync)
+ * is a 409 `changed_in_ghl` and nothing is written; the link read live is the old link `audit.record` keeps, written before GHL so a crash after the write never loses it. A contact GHL
+ * does not have is a 404 `not_found`. `audit.forget` runs only when GHL answered that it refused the write (a 4xx); a write whose answer never came may have landed, so its row stays.
+ */
+export async function saveCvLink(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, link: string, audit: CvLinkAudit): Promise<"switched" | "unchanged"> {
+  let edit: PreparedEdit;
+  try { edit = await prepareEdit(config, database, contactId, specs => { const spec = cvLinkSpec(specs); return { specs: [spec], changes: { [spec.key]: link } }; }); }
+  catch (error) { if (error instanceof EditError && error.code === "nothing_changed") return "unchanged"; throw error; }
+  const from = edit.changed[0].spec.value, live = await getPlayerContact(config, contactId);
+  if (!live) throw new EditError("Player not found.", 404, "not_found");
+  if (cvLinkSpec(editSpecs(live.contact, live.fields)).value !== from) throw new EditError("The CV Link was changed in GHL since the last sync.", 409, "changed_in_ghl");
+  await audit.record(from);
+  try { await updatePlayerContact(config, contactId, edit.update); }
+  catch (error) {
+    if (error instanceof GhlError && error.upstream !== undefined && error.upstream < 500) await audit.forget().catch(() => undefined);
+    throw error;
+  }
+  await recordEdit(database, actor, contactId, edit);
   return "switched";
 }

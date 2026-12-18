@@ -4,7 +4,8 @@
  * the player's contact copy (`contact_json`, `list_json`, `ghl_fields`) built from the stub's GHL contacts with the portal's own `importContact`, so an update reads the copy as production does,
  * and an approved CV for four of them with its PDF in the local bucket. Plus one portal-only player (`skipped-qa-1`).
  *
- *   qa-cv-ann, qa-cv-bo, qa-cv-dee  portal CV (Drive file, Drive open link, Google Doc link): would switch
+ *   qa-cv-ann, qa-cv-bo, qa-cv-dee  portal CV (Drive file, Drive open link, Google Doc link): would switch (qa-cv-bo's saved positions break the rule: it switches all the same;
+ *                                   start the stub with CV_LINK_STUB_REFUSE=qa-cv-dee to see a player GHL refuses skipped and listed)
  *   qa-cv-cy                        legacy CV with no partner copy: skipped, no partner copy
  *   qa-cv-ed                        portal CV, CV Link already the portal link (the stub's origin): skipped, already switched
  *   qa-cv-fi                        no CV: skipped, no portal CV
@@ -24,7 +25,7 @@ import { CV_IMPORT_PLAYERS } from "./cv-import-players";
 const port = Number(process.env.CV_LINK_STUB_PORT ?? 4652), wrangler = resolve("node_modules/.bin/wrangler"), at = new Date().toISOString(), quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const KIND: Record<string, "portal" | "legacy" | "none"> = { "qa-cv-ann": "portal", "qa-cv-bo": "portal", "qa-cv-dee": "portal", "qa-cv-cy": "legacy", "qa-cv-ed": "portal", "qa-cv-fi": "none" };
 
-const { contacts, defs, fields } = await readPlayerContacts({ token: "stub", locationId: "stub", contactType: "customer", baseUrl: `http://127.0.0.1:${port}` });
+const { contacts, defs, fields } = await readPlayerContacts({ token: "stub", locationId: "stub", contactType: "player", baseUrl: `http://127.0.0.1:${port}` });
 const dir = mkdtempSync(join(tmpdir(), "fxp-cv-link-seed-"));
 const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.Helvetica);
 doc.addPage([595, 842]).drawText("Made-up CV (local QA, issue #652)", { x: 50, y: 780, size: 18, font });

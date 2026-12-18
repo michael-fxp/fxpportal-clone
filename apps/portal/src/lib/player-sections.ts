@@ -5,9 +5,6 @@ import type { DetailAudience, DetailTab, PlayerDetail } from "./player-detail";
 import type { EditKind } from "./player-edit";
 import { POSITION_HELP } from "./field-lists";
 
-/** Issue #652: the label of the CV Link field in the registry and the Edit player form; the CV link switch finds the field by it. */
-export const CV_LINK_LABEL = "CV Link";
-
 /**
  * Issue #659 (option A): the one registry of the Player detail page's tabs and the fields on them. The page draws its Player Information, Assets and GHL Details rows from it
  * (labels, order, who sees a row, its text), and the Edit player modal takes its tabs and editable fields from it (the tab names and order are `DETAIL_TABS`'). A detail is
@@ -54,7 +51,7 @@ export const PLAYER_SECTIONS: readonly PlayerSection[] = [
     { label: "Instagram Handle", edit: [{ as: { id: "rLlV5qRoMkRVYgch85zQ" }, label: "Instagram Handle", kind: "text" }] },
   ] },
   { tab: "assets", group: "Assets", rows: [
-    { label: "CV", edit: [{ as: { key: "cvUrl" }, label: CV_LINK_LABEL, kind: "link", help: "An approved CV in the portal is shown before this link." }] },
+    { label: "CV", edit: [{ as: { key: "cvUrl" }, label: "CV Link", kind: "link", help: "An approved CV in the portal is shown before this link." }] },
     { label: "Highlight video", edit: [{ as: { key: "videoUrl" }, label: "Highlight Video", kind: "link" }] },
     { label: "Transfermarkt", edit: [{ as: { key: "tmUrl" }, label: "Transfermarkt", kind: "link" }] },
   ] },
