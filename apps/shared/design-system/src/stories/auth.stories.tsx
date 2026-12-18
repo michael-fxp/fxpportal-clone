@@ -12,7 +12,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const STATE_LABEL: Record<SceneState, string> = { idle: "Idle", busy: "Busy", fieldError: "Field error", serverError: "Server error", rateLimited: "Rate limited", linkSent: "Link sent", opensSoon: "Opens soon", linkExpired: "Link expired", offline: "Offline" };
+const STATE_LABEL: Record<SceneState, string> = { idle: "Idle", busy: "Busy", fieldError: "Field error", serverError: "Server error", rateLimited: "Rate limited", linkSent: "Link sent", opensSoon: "Opens soon", offline: "Offline" };
 /** One screen in one state at one width. The shell answers the width of its frame (1280px or 390px here), so the same story shows the split and the stacked design whatever the window is. */
 const scene = (screen: ScreenKey, state: SceneState, device: Device): Story => ({ name: `${SCREEN_LABEL(screen)}, ${STATE_LABEL[state].toLowerCase()}, ${device}`, render: () => <AuthScene screen={screen} state={state} device={device} /> });
 

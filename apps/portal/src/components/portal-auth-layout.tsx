@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AuthLayout } from "@fxp/design-system";
 import type { AuthFeature, AuthMedia } from "@fxp/design-system";
 
-/** The owner's hero photo (798 px wide, so the widths stop there): AVIF first, WebP behind it. Generated into `public/` (see the commit that added them); the shell preloads the AVIF set and loads the `<img>` first. */
+/** The owner's hero photo (798 px wide, so the widths stop there): AVIF first, WebP behind it. The shell preloads the AVIF set and loads the `<img>` first. */
 const widths = [400, 600, 798] as const;
 const set = (extension: "avif" | "webp") => widths.map(width => `/auth-hero-${width}.${extension} ${width}w`).join(", ");
 export const AUTH_HERO: AuthMedia = {

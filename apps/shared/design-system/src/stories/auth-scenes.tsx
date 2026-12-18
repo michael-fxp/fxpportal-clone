@@ -12,7 +12,7 @@ import webp600 from "../../../../portal/public/auth-hero-600.webp";
 import webp798 from "../../../../portal/public/auth-hero-798.webp";
 
 export type Device = "desktop" | "mobile";
-export type SceneState = "idle" | "busy" | "fieldError" | "serverError" | "rateLimited" | "linkSent" | "opensSoon" | "linkExpired" | "offline";
+export type SceneState = "idle" | "busy" | "fieldError" | "serverError" | "rateLimited" | "linkSent" | "opensSoon" | "offline";
 export type ScreenKey = "signIn" | "forgot" | "reset" | "invite" | "change" | "launchEmail" | "launchCode" | "launchPassword" | "expired";
 
 export const DEVICE_WIDTH: Record<Device, number> = { desktop: 1280, mobile: 390 };
@@ -60,14 +60,13 @@ function Forgot({ state }: { state: SceneState }) {
         <FormField label="Email address" error={state === "fieldError" ? "Enter a valid email address." : undefined}><Input name="email" type="email" autoComplete="email" placeholder="name@futxperform.com" disabled={busy(state)} /></FormField>
         <AuthAction variant="primary" loading={busy(state)}>{busy(state) ? "Sending…" : "Send reset link"}</AuthAction>
         {notice(shown)}
-        <AuthFormLinks><a href="#login">Back to sign in</a></AuthFormLinks>
       </AuthForm>
     </AuthCard>
   );
 }
 
 /** Set a new password (reset link), set your password (invitation) and change password (first sign-in): two password fields and one action. */
-function Passwords({ title, description, action, busyLabel, state, server, links }: { title: string; description?: string; action: string; busyLabel: string; state: SceneState; server: Notice; links?: boolean }) {
+function Passwords({ title, description, action, busyLabel, state, server }: { title: string; description?: string; action: string; busyLabel: string; state: SceneState; server: Notice }) {
   const mismatch = state === "fieldError";
   return (
     <AuthCard title={title} description={description}>
@@ -76,7 +75,6 @@ function Passwords({ title, description, action, busyLabel, state, server, links
         <PasswordField label="Confirm password" name="confirmPassword" autoComplete="new-password" disabled={busy(state)} error={mismatch ? "The passwords do not match." : undefined} />
         <AuthAction variant="primary" loading={busy(state)}>{busy(state) ? busyLabel : action}</AuthAction>
         {notice(pick(state, server))}
-        {links && <AuthFormLinks><a href="#login">Back to sign in</a></AuthFormLinks>}
       </AuthForm>
     </AuthCard>
   );
@@ -125,7 +123,6 @@ function Expired({ state }: { state: SceneState }) {
         <FormField label="Email for a new link" error={state === "fieldError" ? "Enter your email first." : undefined}><Input name="newLinkEmail" type="email" autoComplete="email" placeholder="name@futxperform.com" disabled={busy(state)} /></FormField>
         <AuthAction variant="primary" icon="mail" loading={busy(state)}>{busy(state) ? "Sending…" : "Send me a new link"}</AuthAction>
         {notice(shown)}
-        <AuthFormLinks><a href="#login">Back to sign in</a></AuthFormLinks>
       </AuthForm>
     </AuthCard>
   );
@@ -134,7 +131,7 @@ function Expired({ state }: { state: SceneState }) {
 const SCENES: Record<ScreenKey, { label: string; page: string; render: (state: SceneState) => ReactNode }> = {
   signIn: { label: "Sign in", page: "Sign in", render: state => <SignIn state={state} /> },
   forgot: { label: "Forgot password", page: "Forgot password", render: state => <Forgot state={state} /> },
-  reset: { label: "Set new password", page: "Set new password", render: state => <Passwords state={state} title="Set a new password" action="Set new password" busyLabel="Saving…" server={{ tone: "error", title: "Password not set", text: "We couldn’t complete that request. Use a current link and try again." }} links /> },
+  reset: { label: "Set new password", page: "Set new password", render: state => <Passwords state={state} title="Set a new password" action="Set new password" busyLabel="Saving…" server={{ tone: "error", title: "Password not set", text: "We couldn’t complete that request. Use a current link and try again." }} /> },
   invite: { label: "Set your password (invite)", page: "Set your password", render: state => <Passwords state={state} title="Marcus, welcome to FUTXPERFORM" description="Choose a password to open your portal." action="Set password" busyLabel="Saving…" server={{ tone: "error", title: "Password not set", text: "We couldn’t complete that request. Try again." }} /> },
   change: { label: "Change password", page: "Set password", render: state => <Passwords state={state} title="Set your password" action="Save password" busyLabel="Saving…" server={{ tone: "error", title: "Password not saved", text: "Could not change the password." }} /> },
   launchEmail: { label: "Launch, email", page: "Activate your account", render: state => <LaunchEmail state={state} /> },

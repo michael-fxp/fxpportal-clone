@@ -197,7 +197,6 @@ test("forgot password: the answer is a polite status under Send reset link; an e
   const notice = noticeAfter(form.button("Send reset link"))!;
   assert.equal(notice.getAttribute("role"), "status");
   assert.equal(notice.querySelector(".auth-notice__body")?.textContent, "If that login exists, a reset link has been sent.");
-  assert.equal(form.$(".auth-form-links a").getAttribute("href"), "/login");
   await form.unmount();
 });
 
@@ -231,7 +230,6 @@ test("the invitation: a used link answers Invalid or expired link under Set pass
   assert.equal(notice.getAttribute("role"), "alert");
   assert.equal(notice.querySelector(".auth-notice__title")?.textContent, "Invalid or expired link");
   assert.ok(form.container.querySelector("form[aria-label='Send me a new link']"), "the new-link form follows");
-  assert.equal(form.container.querySelector(".auth-form-links"), null, "no Back to sign in on an invitation");
   await form.unmount();
 });
 
