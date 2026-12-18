@@ -30,7 +30,7 @@ type Row = { id: string; first_name: string; last_name: string; email: string };
 const COLUMNS = ["first_name_lc", "last_name_lc", "email_lc"] as const;
 
 /**
- * Contacts where every typed word starts the first name, the last name or the email, at most five, in name order. Each start is a range
+ * Contacts where every typed word starts the first name, the last name or the email, at most five: Customers before Leads, each in name order. Each start is a range
  * (`>= word AND < word with its last character incremented`), so it needs no LIKE escaping and always uses the index on the column.
  */
 export async function searchContacts(database: D1Database, words: string[]): Promise<Contact[]> {
@@ -39,6 +39,6 @@ export async function searchContacts(database: D1Database, words: string[]): Pro
     const end = prefixEnd(word);
     return "(" + COLUMNS.map(column => { binds.push(word); if (end !== undefined) binds.push(end); return end === undefined ? `${column} >= ?` : `(${column} >= ? AND ${column} < ?)`; }).join(" OR ") + ")";
   }).join(" AND ");
-  const result = await database.prepare(`SELECT id, first_name, last_name, email FROM search_contact WHERE ${clause} ORDER BY first_name_lc, last_name_lc, id LIMIT ${SUGGEST_LIMIT}`).bind(...binds).all<Row>();
+  const result = await database.prepare(`SELECT id, first_name, last_name, email FROM search_contact WHERE ${clause} ORDER BY is_lead, first_name_lc, last_name_lc, id LIMIT ${SUGGEST_LIMIT}`).bind(...binds).all<Row>();
   return result.results.map(row => ({ id: row.id, email: row.email, firstName: row.first_name, lastName: row.last_name }));
 }

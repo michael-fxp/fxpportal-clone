@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { DEAD_LETTER_QUEUE, MAX_PAGES, STALE_AFTER_MS, handleBatch, parseMessage, processMessage, retryDelay, startRun } from "../src/indexer";
+import { DEAD_LETTER_QUEUE, DELTA_OVERLAP_MS, FULL_HOUR_UTC, MAX_PAGES, STALE_AFTER_MS, cronMode, handleBatch, parseMessage, processMessage, retryDelay, startRun } from "../src/indexer";
 import { GhlFailure } from "../src/ghl";
 import worker from "../src/index";
 import type { Env } from "../src/types";
@@ -75,6 +75,44 @@ test("past page 1 a run follows GHL's searchAfter cursor, so a list over GHL's 1
 test("a message's searchAfter must be a short list of strings and numbers", () => {
   assert.deepEqual(parseMessage({ runId: "r", cursor: 2, after: [5, "c6"] }), { runId: "r", cursor: 2, after: [5, "c6"] });
   for (const after of [[], "c6", [{}], [1, 2, 3, 4, 5], [Number.NaN]]) assert.equal(parseMessage({ runId: "r", cursor: 2, after }), undefined);
+});
+
+test("a delta run loads only what GHL changed since the last good run (less an overlap) and deletes nothing; with no good run it is a full load", async () => {
+  const { proxy, database, queue, env, ghl, deps } = await setup(150);
+  try {
+    const first = (await startRun(env, "cron", T0, "delta"))!;
+    await drain(env, queue, deps);
+    assert.deepEqual((await runs(database)).map(run => [run.id, run.status]), [[first.runId, "done"]]);
+    assert.equal((await database.prepare("SELECT mode FROM search_index_runs").first<{ mode: string }>())!.mode, "full", "no good run yet: the delta became a full load");
+    assert.ok(ghl.calls.every(call => (call.body.filters as unknown[]).length === 1), "a full load has the type filter only");
+    await seedOld(database, ["gone-in-ghl"], first.runId);
+    ghl.calls.length = 0;
+    const later = T0 + 3_600_000, delta = (await startRun(env, "cron", later, "delta"))!;
+    await drain(env, queue, { ...deps, now: () => later });
+    const filters = ghl.calls[0]!.body.filters as unknown[];
+    assert.deepEqual(filters[1], { field: "dateUpdated", operator: "range", value: { gte: new Date(T0 - DELTA_OVERLAP_MS).toISOString() } }, "changed since the last good run started, less the overlap");
+    const run = (await runs(database)).find(row => row.id === delta.runId)!;
+    assert.equal(run.status, "done");
+    assert.equal(await count(database), 151, "a delta deletes nothing: the row the full load kept is still there");
+  } finally { await proxy.dispose(); }
+});
+
+test("a delta that finds no changed contact is done, not failed", async () => {
+  const { proxy, database, queue, env, deps } = await setup(0);
+  try {
+    await seedOld(database, ["kept"]);
+    await database.prepare("INSERT INTO search_index_runs (id, \"trigger\", started_at, finished_at, status) VALUES ('good', 'cron', ?, ?, 'done')").bind(T0 - 3_600_000, T0 - 3_000_000).run();
+    const delta = (await startRun(env, "cron", T0, "delta"))!;
+    await drain(env, queue, deps);
+    const run = (await runs(database)).find(row => row.id === delta.runId)!;
+    assert.deepEqual([run.status, run.contacts_indexed], ["done", 0]);
+    assert.equal(await count(database), 1);
+  } finally { await proxy.dispose(); }
+});
+
+test("the cron is a full load at the nightly hour and a delta every other hour", () => {
+  assert.equal(cronMode(Date.UTC(2026, 11, 18, FULL_HOUR_UTC, 0)), "full");
+  assert.equal(cronMode(Date.UTC(2026, 11, 18, (FULL_HOUR_UTC + 1) % 24, 0)), "delta");
 });
 
 test("plan 0081: a full run makes one kind of GHL call, POST /contacts/search; staging has no read-only switch here because it needs none", async () => {

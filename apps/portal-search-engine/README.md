@@ -7,7 +7,7 @@ Its D1 database holds a copy of GoHighLevel (GHL) contacts with the player conta
 The Hono Worker exports `{ fetch, scheduled, queue }`. Production uses `portal-search-engine-production` (plan 0056). Local development uses `portal-search-engine`.
 
 - **`fetch`**: a small private HTTP API (below). The Worker has **no public address**: `workers_dev` and preview URLs are off and no route is attached. The only caller is the portal, through its service binding `SEARCH_ENGINE`, and every route also needs the bearer token as a second lock.
-- **`scheduled`**: the Cron Trigger `0 * * * *`. It only starts a run. The queue loads the pages.
+- **`scheduled`**: the Cron Trigger `0 * * * *`. It only starts a run. The queue loads the pages. At 21:00 UTC the run is a full load; every other hour it is a delta (0.3.0): only the contacts GHL updated (`dateUpdated`) since the last good run started, less 15 minutes.
 - **`queue`**: consumes `portal-search-engine-queue-production` and its dead-letter queue. Each message loads one GHL page. The handler treats `portal-search-engine-queue-dlq` and `portal-search-engine-dlq-<environment>` queues as dead letters.
 
 ## Routes
@@ -17,7 +17,7 @@ All behind `Authorization: Bearer <SEARCH_ENGINE_TOKEN>` (missing or wrong: 401)
 | Route | Does |
 |---|---|
 | `GET /health` | `{ "ready": true, "version": "0.1.0" }` with `Cache-Control: no-store`: `ready` is true when `SELECT 1` on D1 works. Otherwise `503 { "ready": false, "version" }`. `version` is the `version` in this app's `package.json` (edited by hand, plan 0048). Behind the token like every route, since the Worker has no public address. |
-| `GET /suggest?q=` | `q` is 2 to 100 characters in up to 3 words (400 otherwise). Every word must start the first name, the last name or the email (case-insensitive). Answers `{ "matches": [{ id, email, firstName, lastName }] }`, at most 5, ordered by first name then last name. |
+| `GET /suggest?q=` | `q` is 2 to 100 characters in up to 3 words (400 otherwise). Every word must start the first name, the last name or the email (case-insensitive). Answers `{ "matches": [{ id, email, firstName, lastName }] }`, at most 5: Customers (the configured type) before Leads, each ordered by first name then last name (0.3.0). |
 | `GET /status` | Returns `{ run, lastSuccess, contacts }`. `run` includes `status`, `pagesDone`, `contactsIndexed` and `failures`. `lastSuccess` includes `finishedAt` and `contactsIndexed` for the last successful run. `contacts` counts searchable contacts. |
 | `POST /seed` | Starts a full load of every GHL contact of the configured type and every Lead now: the same start as the cron (`trigger = 'seed'`). `202 { runId }`, or `409` while a run is still going. |
 
@@ -27,7 +27,7 @@ The portal exposes them to people as `GET /api/onboarding/contacts/suggest?q=` (
 
 1. **Start** (the cron every hour, or `POST /seed`): skipped if a run is still `running` (a run older than 2 hours counts as dead and is marked `failed`). Otherwise it inserts a `running` row in `search_index_runs` and sends `{ runId, cursor: null }`. The check and the insert are one statement, so a cron and a seed at the same moment start one run.
 2. **Load a page.** Each message loads one GHL page of 100 contacts. Page 1 goes by number; each next page starts after the last contact's GHL `searchAfter` cursor, carried in the message, because GHL refuses page numbers past 10,000 results (Customers and Leads pass that, 0.2.1). Queue settings are `max_batch_size: 1` and `max_concurrency: 1`. The consumer calls `POST /contacts/search` with the portal's contact-type filter. It writes single-row upserts in one D1 `batch()`, with the run ID on each row. It updates `pages_done` and `contacts_indexed`. It sends the next page number as the cursor, or `{ runId, finalize: true }` after the last page.
-3. **Finalize**: deletes every row another run wrote (contacts removed in GHL disappear) and marks the run `done`, in one batch. Until then old and new rows serve together, which is harmless because rows are upserted by id. A run that fails never reaches this step, so the previous contents keep serving.
+3. **Finalize**: a delta only marks the run `done` (finding no changed contact is normal; it never deletes, so a contact removed in GHL stays until the nightly full load). A full load deletes every row another run wrote (contacts removed in GHL disappear) and marks the run `done`, in one batch. Until then old and new rows serve together, which is harmless because rows are upserted by id. A run that fails never reaches this step, so the previous contents keep serving.
 4. **Handle failures.** GHL 429, 5xx, missing responses, D1 errors and queue errors trigger delayed retries. The delay uses GHL's `Retry-After` seconds when available. Otherwise, it starts at 30 seconds and doubles each attempt. After three retries, the platform moves the message to `portal-search-engine-dlq-production`. Messages there mark their run `failed`. A refused token (401 or 403), missing settings or more than 1000 pages fails the run without retries. A run with **no contacts** also fails without retries. The Worker treats an empty result as a GHL fault and keeps the index. Repeated page loads are harmless. Messages for a run that is no longer `running` write nothing.
 
 Search only matches prefixes. It does not tolerate typos, match text inside a value or fold accents. GHL does not fix the contact order during paging. A contact added or removed during a run can appear twice or remain absent until the next hourly run. No alert reports a stale index. `/status` and run records provide the data for a future alert.
@@ -77,4 +77,4 @@ Once by hand, before the first deploy: the D1 database `portal-search-engine-db-
 3. Read `GET /api/search/status` until the run is `done`.
 4. Compare `contacts` with the player count in GHL.
 
-The hourly cron then refreshes the index. Use the same seed call after a contact-type change or a failed run.
+The cron then keeps the index: an hourly delta and a nightly full load at 21:00 UTC. With 76,816 Customers and Leads (December 2026) a full load takes about 14 minutes and 771 GHL pages. Use the same seed call after a contact-type change or a failed run.

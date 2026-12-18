@@ -8,10 +8,10 @@ export type GhlSettings = { token: string; locationId: string; contactTypes: str
 
 /** Leads are indexed with the configured type, so a closer finds a lead by name or email as they already can by WhatsApp number. */
 export const LEAD_TYPE = "lead";
-type GhlContact = { id?: string; firstName?: string; lastName?: string; email?: string; searchAfter?: unknown };
+type GhlContact = { id?: string; firstName?: string; lastName?: string; email?: string; type?: string; searchAfter?: unknown };
 
 /** A contact as stored: the values as GHL has them (trimmed) and their lowercase copies, which the search ranges over. */
-export type IndexRow = { id: string; firstName: string; lastName: string; email: string; firstNameLc: string; lastNameLc: string; emailLc: string };
+export type IndexRow = { id: string; firstName: string; lastName: string; email: string; firstNameLc: string; lastNameLc: string; emailLc: string; isLead: boolean };
 
 /**
  * A page that could not be loaded. `retry` is true for what may pass (429, 5xx, no answer): the message is tried again after `retryAfter` seconds when
@@ -43,7 +43,7 @@ export function indexRow(contact: GhlContact): IndexRow | undefined {
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   const id = text(contact.id), firstName = text(contact.firstName), lastName = text(contact.lastName), email = text(contact.email);
   if (!id || (!firstName && !lastName && !email)) return undefined;
-  return { id, firstName, lastName, email, firstNameLc: lower(firstName), lastNameLc: lower(lastName), emailLc: lower(email) };
+  return { id, firstName, lastName, email, firstNameLc: lower(firstName), lastNameLc: lower(lastName), emailLc: lower(email), isLead: lower(text(contact.type)) === LEAD_TYPE };
 }
 
 /** Seconds from a Retry-After header (a number of seconds or an HTTP date), or undefined. */
@@ -60,6 +60,9 @@ export const searchAfterOf = (contact: GhlContact | undefined): SearchAfter | un
   return Array.isArray(value) && value.length >= 1 && value.length <= 4 && value.every(item => typeof item === "string" || (typeof item === "number" && Number.isFinite(item))) ? value as SearchAfter : undefined;
 };
 
+/** A delta run's filter: contacts GHL updated at or after `since` (epoch milliseconds). */
+export const changedSince = (since: number) => ({ field: "dateUpdated", operator: "range", value: { gte: new Date(since).toISOString() } });
+
 const typeFilter = (types: string[]) => {
   const each = types.map(value => ({ field: "type", operator: "eq", value }));
   return each.length === 1 ? each[0] : { group: "OR", filters: each };
@@ -69,7 +72,7 @@ const typeFilter = (types: string[]) => {
  * One page of contacts of the indexed types (the configured type, as in the portal's lookup, or Lead: one GHL OR group), as stored rows. `last` is true when no page follows. One attempt only:
  * the queue retries the message with a delay, so this never sleeps.
  */
-export async function fetchContactPage(settings: GhlSettings, page: number, after?: SearchAfter): Promise<{ rows: IndexRow[]; last: boolean; after?: SearchAfter }> {
+export async function fetchContactPage(settings: GhlSettings, page: number, after?: SearchAfter, since?: number): Promise<{ rows: IndexRow[]; last: boolean; after?: SearchAfter }> {
   const call = settings.fetchImpl ?? fetch;
   let response: Response;
   try {
@@ -77,7 +80,7 @@ export async function fetchContactPage(settings: GhlSettings, page: number, afte
       method: "POST",
       headers: { Authorization: `Bearer ${settings.token}`, Version: VERSION, Accept: "application/json", "Content-Type": "application/json" },
       // Page 1 by number; after it, GHL's searchAfter cursor of the last contact, since page numbers stop at 10,000 results (Customers and Leads pass that).
-      body: JSON.stringify({ locationId: settings.locationId, ...(after ? { searchAfter: after } : { page }), pageLimit: settings.pageLimit, filters: [typeFilter(settings.contactTypes)] }),
+      body: JSON.stringify({ locationId: settings.locationId, ...(after ? { searchAfter: after } : { page }), pageLimit: settings.pageLimit, filters: [typeFilter(settings.contactTypes), ...(since === undefined ? [] : [changedSince(since)])] }),
       signal: AbortSignal.timeout(10_000),
     });
   } catch { throw new GhlFailure(true); }

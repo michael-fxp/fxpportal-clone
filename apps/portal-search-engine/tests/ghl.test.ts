@@ -25,7 +25,7 @@ test("a page answer becomes stored rows, and says whether it was the last", asyn
   const full = Array.from({ length: 2 }, (_, index) => ({ id: `c${index}`, firstName: "A", lastName: "B", email: "a@b.c", phone: "+1555", tags: ["x"] }));
   const page = await fetchContactPage(settings(answer({ contacts: full, total: 5 }), { pageLimit: 2 }), 1);
   assert.equal(page.last, false, "a full page below the total is followed by another");
-  assert.deepEqual(Object.keys(page.rows[0]).sort(), ["email", "emailLc", "firstName", "firstNameLc", "id", "lastName", "lastNameLc"], "phone and tags are not kept");
+  assert.deepEqual(Object.keys(page.rows[0]).sort(), ["email", "emailLc", "firstName", "firstNameLc", "id", "isLead", "lastName", "lastNameLc"], "phone and tags are not kept");
   assert.equal((await fetchContactPage(settings(answer({ contacts: full, total: 4 }), { pageLimit: 2 }), 2)).last, true, "page 2 of size 2 reaches a total of 4");
   assert.equal((await fetchContactPage(settings(answer({ contacts: full.slice(0, 1), total: 99 }), { pageLimit: 2 }), 1)).last, true, "a short page is the last whatever the total says");
   assert.equal((await fetchContactPage(settings(answer({ contacts: full }), { pageLimit: 2 }), 1)).last, false, "no total: a full page is not the last");
@@ -44,7 +44,8 @@ test("429, 5xx and no answer are worth retrying; 429 carries Retry-After; other 
 });
 
 test("a contact becomes a row only when it has an id and a name or an email", () => {
-  assert.deepEqual(indexRow({ id: " a ", firstName: " Ann ", lastName: "Lee", email: " A@B.C " }), { id: "a", firstName: "Ann", lastName: "Lee", email: "A@B.C", firstNameLc: "ann", lastNameLc: "lee", emailLc: "a@b.c" });
+  assert.deepEqual(indexRow({ id: " a ", firstName: " Ann ", lastName: "Lee", email: " A@B.C " }), { id: "a", firstName: "Ann", lastName: "Lee", email: "A@B.C", firstNameLc: "ann", lastNameLc: "lee", emailLc: "a@b.c", isLead: false });
+  assert.equal(indexRow({ id: "b", firstName: "Bo", type: "Lead" })?.isLead, true, "a Lead is marked, whatever the case of its type");
   assert.equal(indexRow({ id: "a" }), undefined);
   assert.equal(indexRow({ id: "a", firstName: "  ", email: "" }), undefined);
   assert.equal(indexRow({ firstName: "Ann" }), undefined);
