@@ -28,6 +28,8 @@
     "verify:cv-import-stub": "tsx scripts/verify/cv-import-stub.ts",
     "verify:cv-import-seed": "tsx scripts/verify/cv-import-seed.ts",
     "verify:launch-seed": "tsx scripts/verify/launch-seed.ts",
+    "verify:auth-seed": "tsx scripts/verify/auth-visual-seed.ts",
+    "e2e:auth-visual": "playwright test --project=auth-visual --workers=1",
     "verify:launch-age": "tsx scripts/verify/launch-age.ts",
     "e2e:cleanup": "tsx scripts/e2e-cleanup.ts",
     "payments:backfill": "tsx scripts/payments-backfill.ts",
