@@ -42,8 +42,8 @@ export const cvEventKey = (contactId: string, from: string, to: string, at: stri
 export type CvNoticeWhen = { sql: string; values: unknown[] };
 
 /**
- * One notice to one account, as `INSERT OR IGNORE` (a fixed ID, so a retry or a double click adds nothing), written when `when` holds and only for an account that can sign in: active, or invited
- * (a player invited without a password yet reads it at their first sign-in, issue #655), never a disabled one. `player` fills `{player}` in the title.
+ * One notice to one account, as `INSERT OR IGNORE` (a fixed ID, so a retry or a double click adds nothing), written when `when` holds and only for an active or invited account, never a disabled one.
+ * Invited players cannot sign in yet: they have no password until they set one, and the notice waits in their bell for that first sign-in (issue #655). Keep `invited` here for every CV notice kind. `player` fills `{player}` in the title.
  */
 export async function cvNoticeStatement(database: D1Database, input: { kind: CvNoticeKind; eventKey: string; accountId: string; href: string; at: string; player?: string; when?: CvNoticeWhen; /** Issue #490: a body of its own (the staff note of a declined update request). */ body?: string }) {
   const text = { ...CV_NOTICES[input.kind], ...(input.body ? { body: input.body } : {}) }, title = text.title.replace("{player}", input.player?.trim() || "A player");

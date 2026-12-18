@@ -333,7 +333,8 @@ test("a player invited without a password still gets the notice, stored for thei
   await withPortal(async ({ database, files }) => {
     await player(database, "ann"); await player(database, "bob"); const admin = await signedIn(database, "admin-a", "admin");
     await seedCv(database, files, "c-ann", "ann", "for_review", "generated"); await seedCv(database, files, "c-bob", "bob", "for_review", "generated");
-    await database.prepare("UPDATE account SET status = 'invited', password_hash = NULL, must_change_password = 1 WHERE id = 'ann'").run();
+    // The shape the invite writes (player-invite.ts): invited, no password yet, reset required, not verified.
+    await database.prepare("UPDATE account SET status = 'invited', password_hash = NULL, password_reset_required = 1, must_change_password = 0, emailVerified = 0 WHERE id = 'ann'").run();
     await database.prepare("UPDATE account SET status = 'disabled' WHERE id = 'bob'").run();
     assert.equal((await upload(admin, "c-ann")).status, 200);
     assert.equal((await upload(admin, "c-bob")).status, 200);
@@ -341,8 +342,7 @@ test("a player invited without a password still gets the notice, stored for thei
     assert.deepEqual(await kindsOf(database, "bob"), [], "not for a disabled account");
     assert.equal((await upload(admin, "c-ann")).status, 409);
     assert.deepEqual(await kindsOf(database, "ann"), ["cv_ready"], "a retry adds nothing");
-    // The first sign-in makes the account active: the bell holds the notice, unread.
-    await database.prepare("UPDATE account SET status = 'active', emailVerified = 1, must_change_password = 0 WHERE id = 'ann'").run();
+    // What the bell shows at the first sign-in: the notice, unread.
     const bell = await listNotifications(database, "ann");
     assert.deepEqual([bell.unread, bell.items.map(item => [item.kind, item.href])], [1, [["cv_ready", CV_TAB_PATH]]]);
   });

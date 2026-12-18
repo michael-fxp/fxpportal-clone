@@ -110,7 +110,7 @@ test("next action: first match of pending approval, awaiting payment, missing CV
   assert.deepEqual([waiting.title, waiting.action?.href], ["Waiting for the player's reply about the CV", "/cv-review/c%201"], "the admin asked: not waiting on an admin");
   assert.match(waiting.description, /replies in Messages/);
   assert.equal(revision("admin", { portalFlow: true }).title, "Waiting for the player's reply about the CV");
-  assert.notEqual(revision("admin", { held: true }).title, "Waiting for the player's reply about the CV", "a held player's CV Review is not linked");
+  assert.equal(revision("admin", { held: true }).title, "No pending action", "a held player's CV Review is not linked");
   assert.equal(cvAction("approved", { cvUrl: "", videoUrl: assets.videoUrl }).kind, "none", "an approved CV is not missing");
   assert.equal(nextActionFor({ submission: { id: "s1", status: "pending_review" }, payment: "Paid in full", player: assets, cv: { status: "own_check", contactId: "c1" } }).kind, "approval", "approval tasks still come first");
   const none = nextActionFor({ submission: null, payment: "No payment record", player: assets });

@@ -87,7 +87,7 @@ export const canMoveCv = (actor: CvActor, from: CvStatus, to: CvStoredStatus, po
 /** The statuses where the player's form is open to save and send besides a new CV (failed check, form sent), whatever the CV's flow. A change request in For Revision is a note, so the form is closed there (issue #654). */
 export const cvFormStatuses = (): readonly CvStoredStatus[] => [...new Set(CV_RULES.filter(rule => rule.actor === "player" && (rule.action === "start_form" || rule.action === "send_to_team") && rule.from !== "not_started").map(rule => rule.from as CvStoredStatus))];
 
-/** The statuses waiting on an admin: the queue's default view, and "CV to review" in Next Action. It is when the admin has a move that leaves the status; a portal CV in `form_sent` waits on the player (issue #164). */
+/** The statuses waiting on an admin: the queue's default view and the dashboard count. It is when the admin has a move that leaves the status; a portal CV in `form_sent` waits on the player (issue #164). For Revision asked by the team stays here too, since only an admin upload ends it; Next Action words that case first (issue #654). */
 export const cvNeedsAdmin = (status: CvStatus, portal = false) => CV_RULES.some(rule => rule.actor === "admin" && rule.from === status && rule.to !== null && rule.flows.includes(cvFlow(portal)));
 /** Who asked for a change: the actor of the table's row that moves a CV from `askedFrom` to For Revision (the player from Ready for player, an admin from For Review). Undefined for any other status. */
 export const cvRevisionBy = (askedFrom: CvStatus): CvActor | undefined => CV_RULES.find(rule => rule.from === askedFrom && rule.to === "revision_requested")?.actor;
