@@ -253,10 +253,15 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: ReactNode } = {}) {
   const [editFor, setEditFor] = useState<{ player: Player; tab?: EditTab } | null>(null), [managerFor, setManagerFor] = useState<Player | null>(null), [levelFor, setLevelFor] = useState<Player | null>(null);
   const managers = useManagers();
   const narrow = useNarrow(), cards = narrow || query.view === "cards", [filtersOpen, setFiltersOpen] = useState(false);
+  // A refresh after an edit keeps the rows on screen (no skeleton swap, no scroll jump); every other load shows the loading state.
+  const quietLoad = useRef(false);
+  const refreshRows = () => { quietLoad.current = true; setRetry(value => value + 1); };
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = new AbortController(), quiet = quietLoad.current;
+    quietLoad.current = false;
     (async () => {
-      setLoading(true); setError("");
+      if (!quiet) setLoading(true);
+      setError("");
       try {
         const url = `/api/players${apiQuery ? `?${apiQuery}` : ""}`;
         let response = await fetch(url, { signal: controller.signal });
@@ -415,10 +420,10 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: ReactNode } = {}) {
       </Card>}
       {pending?.action === "pause" && <ReasonModal open title="Pause player" description={`Pause ${pending.player.name}? They move to the Paused Players list.`} label="Reason for pausing" placeholder="Why is this player being paused?" maxLength={PAUSE_REASON_MAX} confirmLabel="Pause player" busy={busy} error={actionError} onSubmit={reason => void runAction(reason)} onClose={closeAction} />}
       {pending && pending.action !== "pause" && <ConfirmModal open title={CONFIRM[pending.action].title} description={CONFIRM[pending.action].text(pending.player.name)} confirmLabel={CONFIRM[pending.action].confirm} busy={busy} error={actionError} onConfirm={() => void runAction()} onClose={closeAction} />}
-      {editFor && <PlayerEditLoader contactId={editFor.player.id} playerName={editFor.player.name} initialTab={editFor.tab} onClose={() => setEditFor(null)} onSaved={fields => {
+      {editFor && <PlayerEditLoader contactId={editFor.player.id} playerName={editFor.player.name} initialTab={editFor.tab} onClose={() => setEditFor(null)} onPartlySaved={refreshRows} onSaved={fields => {
         // The row reads the saved values (level, positions, passport, partners, name) from the list again, with no page reload.
         const { name } = editFor.player;
-        setEditFor(null); setRetry(value => value + 1); toast(`Saved for ${name}: ${fields.join(", ")}`);
+        setEditFor(null); refreshRows(); toast(`Saved for ${name}: ${fields.join(", ")}`);
       }} />}
       {managerFor && <ManagerPicker contactId={managerFor.id} playerName={managerFor.name} current={managerFor.manager ?? null} managers={managers} onClose={() => setManagerFor(null)} onSaved={manager => {
         const { id, name } = managerFor;

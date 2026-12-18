@@ -117,7 +117,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
       {/* Issue #414: the Next Action banner, full width under the header (and its alerts) on every staff tab. */}
       {admin && <NextAction detail={detail} locked={locked} onTabChange={onTabChange} />}
       {admin && editing && detail.edit && (
-        <PlayerEditModal playerName={player.name} contactId={player.id} form={detail.edit} guardian={detail.guardian} initialTab={editTabFor(tab)} onClose={() => setEditing(false)}
+        <PlayerEditModal playerName={player.name} contactId={player.id} form={detail.edit} guardian={detail.guardian} initialTab={editTabFor(tab)} onClose={() => setEditing(false)} onPartlySaved={() => onRefreshed?.()}
           onSaved={fields => { setEditing(false); setNotice({ tone: "success", text: `Saved: ${fields.join(", ")}.` }); onRefreshed?.(); }} />
       )}
       {admin ? (

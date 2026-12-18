@@ -15,7 +15,8 @@ export type EditSaveInput = { contactId: string; contact: Record<string, string>
 export async function sendEdit({ contactId, contact, partners }: EditSaveInput, request: typeof fetch = fetch): Promise<{ labels: string[]; keys: string[] }> {
   const url = `/api/players/${encodeURIComponent(contactId)}`, labels: string[] = [], keys: string[] = [];
   if (Object.keys(contact).length) {
-    const response = await request(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ changes: contact }) });
+    const response = await request(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ changes: contact }) })
+      .catch(() => { throw new EditSaveError("The player could not be saved. Check the connection and try again."); });
     if (!response.ok) {
       const body = await response.clone().json().catch(() => ({})) as { errors?: Record<string, string> };
       throw new EditSaveError(await failureMessage(response, "The player could not be saved. Try again."), [], [], body.errors ?? {});
@@ -23,10 +24,11 @@ export async function sendEdit({ contactId, contact, partners }: EditSaveInput, 
     labels.push(...((await response.json()) as { fields: string[] }).fields); keys.push(...Object.keys(contact));
   }
   if (partners) {
-    const response = await request(`${url}/partners`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ partnerIds: partners.ids }) });
+    const unsent = (reason: string) => new EditSaveError(`${labels.length ? `Saved: ${labels.join(", ")}. ` : ""}${reason}`, keys, labels, { [partners.key]: reason });
+    const response = await request(`${url}/partners`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ partnerIds: partners.ids }) })
+      .catch(() => { throw unsent("The partners could not be saved. Check the connection and try again."); });
     if (!response.ok) {
-      const reason = await failureMessage(response, "The partners could not be saved. Try again.");
-      throw new EditSaveError(`${labels.length ? `Saved: ${labels.join(", ")}. ` : ""}${reason}`, keys, labels, { [partners.key]: reason });
+      throw unsent(await failureMessage(response, "The partners could not be saved. Try again."));
     }
     labels.push(partners.label); keys.push(partners.key);
   }

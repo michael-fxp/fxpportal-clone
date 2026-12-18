@@ -21,8 +21,10 @@ const INPUT_TYPE: Partial<Record<EditField["kind"], string>> = { link: "url", em
  * Issue #659: a save is up to two writes, GHL first: the contact details (PATCH /api/players/<id>, then its D1 copy) and then the partners (PUT /api/players/<id>/partners, D1 only).
  * A save that fails halfway keeps what was saved: those fields are the new saved values, only the rest is still a change.
  */
-export function PlayerEditModal({ playerName, contactId, form, guardian, onClose, onSaved, initialTab = EDIT_TABS[0].value }: {
-  playerName: string; contactId: string; form: EditForm; guardian: GuardianDetails | null; onClose: () => void; onSaved: (fields: string[]) => void; initialTab?: EditTab;
+export function PlayerEditModal({ playerName, contactId, form, guardian, onClose, onSaved, onPartlySaved, initialTab = EDIT_TABS[0].value }: {
+  playerName: string; contactId: string; form: EditForm; guardian: GuardianDetails | null; onClose: () => void; onSaved: (fields: string[]) => void;
+  /** Part of a save landed before a later write failed: the parent reloads what it shows, while the modal stays open for the rest. */
+  onPartlySaved?: () => void; initialTab?: EditTab;
 }) {
   const [fields, setFields] = useState(form.fields), [names, setNames] = useState<Record<string, string>>(() => fields.find(field => field.key === PARTNERS_EDIT_KEY)?.names ?? {});
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map(field => [field.key, field.value])));
@@ -63,7 +65,7 @@ export function PlayerEditModal({ playerName, contactId, form, guardian, onClose
       if (failure instanceof EditSaveError) {
         // What was saved is now the saved value, so a retry sends only the rest.
         const done = new Set(failure.savedKeys);
-        if (done.size) setFields(current => current.map(field => (done.has(field.key) ? { ...field, value: values[field.key] ?? "" } : field)));
+        if (done.size) { setFields(current => current.map(field => (done.has(field.key) ? { ...field, value: values[field.key] ?? "" } : field))); onPartlySaved?.(); }
         if (Object.keys(failure.errors).length) { setServerErrors(failure.errors); const first = fields.find(field => failure.errors[field.key]); if (first) setTab(first.tab); }
         setError(failure.message);
       } else setError("The player could not be saved. Try again.");

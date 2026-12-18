@@ -13,7 +13,7 @@ type Loaded = { name: string; edit: EditForm; guardian: GuardianDetails | null }
  * page, so the two forms cannot differ), shows a small loading dialog while it comes, and then is the modal itself. A failed read shows the reason with Close. `onSaved` gets the
  * labels of the saved fields; the caller closes it and refreshes the row.
  */
-export function PlayerEditLoader({ contactId, playerName, initialTab, onClose, onSaved }: { contactId: string; playerName: string; initialTab?: EditTab; onClose: () => void; onSaved: (fields: string[]) => void }) {
+export function PlayerEditLoader({ contactId, playerName, initialTab, onClose, onSaved, onPartlySaved }: { contactId: string; playerName: string; initialTab?: EditTab; onClose: () => void; onSaved: (fields: string[]) => void; onPartlySaved?: () => void }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null), [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
@@ -23,7 +23,7 @@ export function PlayerEditLoader({ contactId, playerName, initialTab, onClose, o
       .catch((failure: unknown) => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "The form could not be loaded. Try again."); });
     return () => controller.abort();
   }, [contactId]);
-  if (loaded) return <PlayerEditModal playerName={loaded.name} contactId={contactId} form={loaded.edit} guardian={loaded.guardian} initialTab={initialTab} onClose={onClose} onSaved={onSaved} />;
+  if (loaded) return <PlayerEditModal playerName={loaded.name} contactId={contactId} form={loaded.edit} guardian={loaded.guardian} initialTab={initialTab} onClose={onClose} onSaved={onSaved} onPartlySaved={onPartlySaved} />;
   return (
     <Modal open onClose={onClose} title="Edit player" eyebrow={<span>{playerName}</span>}>
       {error ? <Alert tone="error">{error}</Alert> : <Skeleton height={240} label="Loading the player" />}

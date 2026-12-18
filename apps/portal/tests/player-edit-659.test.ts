@@ -75,10 +75,19 @@ test("sendEdit: a refused contact save stops before the partners (nothing was wr
   assert.equal(second.message, "Saved: Last Name. A partner is no longer available.", "what was saved is named");
   assert.deepEqual([second.savedKeys, second.savedLabels, second.errors], [["std.lastName"], ["Last Name"], { [PARTNERS_EDIT_KEY]: "A partner is no longer available." }], "the modal keeps Last Name as saved and marks Partners");
 
-  const down = recorder({ status: 503, body: {} });
   const html = await sendEdit({ contactId: "c1", contact: { "std.lastName": "Two" } }, (async () => new Response("<html>Bad gateway</html>", { status: 502 })) as typeof fetch).then(() => undefined, (error: unknown) => error as EditSaveError);
   assert.equal(html?.message, "The player could not be saved. Try again.", "a platform error page is never shown");
-  assert.deepEqual(down.sent, []);
+
+  // The connection drops on the partners write after the contact save landed: what was saved is still named, so the modal keeps it and a retry sends only the partners.
+  let call = 0;
+  const dropped = (async () => { call += 1; if (call === 1) return Response.json({ fields: ["Last Name"] }); throw new TypeError("Failed to fetch"); }) as typeof fetch;
+  const third = await sendEdit({ contactId: "c1", contact: { "std.lastName": "Two" }, partners }, dropped).then(() => undefined, (error: unknown) => error as EditSaveError);
+  assert.ok(third instanceof EditSaveError, "a dropped connection is an EditSaveError, not a raw TypeError");
+  assert.deepEqual([third.savedKeys, third.savedLabels], [["std.lastName"], ["Last Name"]]);
+  assert.match(third.message, /^Saved: Last Name\. The partners could not be saved/);
+  const offline = await sendEdit({ contactId: "c1", contact: { "std.lastName": "Two" } }, (async () => { throw new TypeError("Failed to fetch"); }) as typeof fetch).then(() => undefined, (error: unknown) => error as EditSaveError);
+  assert.ok(offline instanceof EditSaveError);
+  assert.deepEqual(offline.savedKeys, [], "nothing was saved");
 });
 
 /** `fetch` for `sendEdit` that goes to the real route handlers as one signed-in user. */
