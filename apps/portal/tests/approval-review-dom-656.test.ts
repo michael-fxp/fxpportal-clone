@@ -63,7 +63,7 @@ async function mount(initial: PlanReview, invoicing = false, extra: Partial<Prop
     type: async (field: Element | null, value: string) => {
       assert.ok(field, "the field is on the page");
       await act(async () => {
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+        const setter = Object.getOwnPropertyDescriptor(field instanceof window.HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype, "value")!.set!;
         setter.call(field, value);
         field.dispatchEvent(new window.Event("input", { bubbles: true }));
       });
@@ -169,7 +169,6 @@ test("a proof waits: the next action scrolls to the proofs card and no form is o
 
 /* ---- The review of PR #666 ---- */
 const BOOK: PriceRow[] = [{ id: "pr-1", listId: "l1", listName: "Test list", program: "two_window", fullMinor: 250000, firstMinor: 160000, secondMinor: 90000, archived: false }];
-const START = { package: "two_window", priceRowId: "pr-1", paymentOption: "full", customAmount: "", splitFirst: "", splitSecond: "", instalments: "" };
 const version = (n: number, current: boolean): PlanVersionView => ({ version: n, at: "2026-11-24T03:00:00Z", by: "Kaz Closer", current, voided: !current, letterStored: true, program: "Two Window", payment: "Full", investment: "€2,500.00" });
 const WAITING: PlanChangeApprovalView = { id: "ap1", from: { program: "Two Window", payment: "Full", investment: "€2,500.00" }, to: { program: "Two Window", payment: "Split", investment: "€2,600.00" },
   fromTotal: "€2,500.00", toTotal: "€2,600.00", requestedBy: "Kaz Closer", requestedAt: "2026-11-24T01:00:00Z" };
@@ -178,7 +177,7 @@ const buttonNamed = (page: Awaited<ReturnType<typeof mount>>, text: string) => [
 test("blocker: a plan change that waits for the funds approver is on the page, with the decision as the next action, without opening Change plan", async () => {
   const base = { ...(await review("awaiting_payment")), approver: true };
   const fetcher = fakeFetch({ ok: true, version: 2, letterStored: true, review: base, versions: [version(2, true), version(1, false)], approval: null });
-  const page = await mount(base, false, { planChange: { book: BOOK, start: START, versions: [], approval: WAITING } });
+  const page = await mount(base, false, { planChange: { book: BOOK, versions: [], approval: WAITING } });
   try {
     assert.match(page.text(), /Next actionA plan change waits for your decision\./);
     const next = page.container.querySelector<HTMLButtonElement>("button[data-next-action]");
@@ -204,7 +203,7 @@ test("blocker: a plan change that waits for the funds approver is on the page, w
 
 test("a plan change waits and the viewer is not the approver: the card is with the plan, with no decision buttons, and the next action says who decides", async () => {
   const base = { ...(await review("awaiting_payment")), approver: false };
-  const page = await mount(base, false, { planChange: { book: BOOK, start: START, versions: [], approval: WAITING } });
+  const page = await mount(base, false, { planChange: { book: BOOK, versions: [], approval: WAITING } });
   try {
     assert.match(page.text(), /Next actionA plan change waits for the funds approver\./);
     assert.equal(page.container.querySelector<HTMLButtonElement>("button[data-next-action]")?.textContent, "See the request");
@@ -216,11 +215,11 @@ test("a plan change waits and the viewer is not the approver: the card is with t
 });
 
 test("two Change plan saves in a row: the second names the newest version and keeps the first change, though the page loaded the old plan", async () => {
-  const base = await review("awaiting_payment");
+  const base = { ...(await review("awaiting_payment")), priceRowId: "pr-1" };
   const fetcher = fakeFetch(
     { ok: true, version: 2, letterStored: true, review: base, versions: [version(2, true), version(1, false)], approval: null },
     { ok: true, version: 3, letterStored: true, review: base, versions: [version(3, true), version(2, false), version(1, false)], approval: null });
-  const page = await mount(base, false, { planChange: { book: BOOK, start: START, versions: [], approval: null } });
+  const page = await mount(base, false, { planChange: { book: BOOK, versions: [], approval: null } });
   const form = () => document.querySelector('form[aria-label="Change plan"]');
   const amount = () => document.querySelector<HTMLInputElement>('input[name="customAmount"]');
   try {
@@ -246,7 +245,7 @@ test("a saved letter that failed: reopening Change plan offers Make the letter a
   const base = await review("awaiting_payment");
   const noLetter = { ...version(2, true), letterStored: false };
   const fetcher = fakeFetch({ ok: true, version: 2, letterStored: false, review: base, versions: [noLetter, version(1, false)], approval: null });
-  const page = await mount(base, false, { planChange: { book: BOOK, start: START, versions: [], approval: null } });
+  const page = await mount(base, false, { planChange: { book: BOOK, versions: [], approval: null } });
   try {
     await page.press(page.row("Change plan"));
     await page.submit(document.querySelector('form[aria-label="Change plan"]'));
@@ -287,6 +286,89 @@ test("a saved inline form folds shut and focus goes back to its row, with the re
     assert.equal(page.container.querySelector('form[aria-label="Invite parent"]'), null, "the form folded shut");
     assert.ok(document.activeElement === page.row("Invite parent"), "focus is on the row's button, not lost on the page");
     assert.equal(page.text().split("Invitation sent to the parent.").length - 1, 1, "the result shows once, under the row");
+  } finally { fetcher.restore(); await page.unmount(); }
+});
+
+test("Invite parent succeeds: the parent is now linked, the row goes, and the result and focus stay in the Logins card", async () => {
+  const base = await invitable();
+  const linked = { ...base, login: { ...base.login, parent: { ...INVITE, email: "parent@example.test", status: "invited", linked: true, canInvite: false, canRemove: true, canResend: true } } };
+  const fetcher = fakeFetch({ review: linked, message: "Invitation sent to the parent." });
+  const page = await mount(base);
+  try {
+    await page.press(page.row("Invite parent"));
+    const email = page.container.querySelector<HTMLInputElement>('input[name="parentEmail"]');
+    await page.type(email, "parent@example.test");
+    email?.focus();
+    await page.submit(page.container.querySelector('form[aria-label="Invite parent"]'));
+    assert.equal(page.row("Invite parent"), undefined, "a linked parent has no invite row any more");
+    const logins = page.container.querySelector("#review-logins");
+    assert.match(logins?.textContent ?? "", /Invitation sent to the parent\./, "the result is in the Logins card");
+    assert.equal(page.text().split("Invitation sent to the parent.").length - 1, 1, "and shows once");
+    assert.match(logins?.textContent ?? "", /parent@example\.test · Invited, password not set yet/, "the row shows the linked parent");
+    assert.ok(buttonNamed(page, "Remove parent"), "with the buttons for a linked parent");
+    assert.ok(document.activeElement === logins, "focus is on the Logins card, not dropped to the page");
+  } finally { fetcher.restore(); await page.unmount(); }
+});
+
+test("a new expiry saved on an expired offer opens it: the next action and the expiry row follow without a reload", async () => {
+  const fetcher = fakeFetch({ ok: true, offerExpiresOn: "2026-12-30", offerDeadlineAt: null });
+  const page = await mount(await review("expired"));
+  try {
+    assert.match(page.text(), /The offer expired\. The player cannot pay\./);
+    await page.press(page.container.querySelector("button[data-next-action]"));
+    const form = page.container.querySelector('form[aria-label="New expiry date"]');
+    await page.press(form?.querySelector("button.ds-date-picker") ?? null);
+    await page.press([...document.querySelectorAll<HTMLButtonElement>("button")].find(button => /^\d+$/.test(button.textContent ?? "") && !button.disabled));
+    await page.submit(page.container.querySelector('form[aria-label="New expiry date"]'));
+    assert.equal(fetcher.sent[0]!.url, "/api/approvals/seed-sub-expired/expiry");
+    assert.match(page.text(), /New expiry date saved\./, "the result is under the row");
+    assert.match(page.text(), /Next actionWaiting for the player to pay\./, "the offer is open again, so the player is the one being waited for");
+    assert.doesNotMatch(page.text(), /The offer expired/);
+    assert.equal(page.container.querySelector("button[data-next-action]"), null, "and there is no button to set a date");
+    assert.equal(page.row("Set a new offer expiry")?.querySelector(".ds-disclosure__summary")?.textContent, "Give the player more time to pay");
+  } finally { fetcher.restore(); await page.unmount(); }
+});
+
+/** A custom split nobody has approved yet: the approver decides on what the plan terms list, so they must be in front of them. */
+const SPLIT = { custom: true, approvedAt: null, declinedAt: null, declineReason: null, first: "€1,000.00", second: "€1,500.00", dueText: "10 January 2027", schedule: [], nextSeq: 2 };
+test("a split or custom price waits for a decision: Plan terms is open and lists every amount, date and instalment the approver decides on", async () => {
+  const base = await review("awaiting_payment");
+  const waiting = { ...base, price: "€2,500.00", amountDue: "€1,000.00", priceList: "Test list", priceOverride: true, paymentOption: "split", split: SPLIT };
+  const page = await mount(waiting);
+  try {
+    assert.equal(page.row("Plan terms")?.getAttribute("aria-expanded"), "true", "open without a press");
+    for (const line of [/Payment optionCustom|Payment optionSplit/, /First amount\s*€1,000\.00/, /Second amount\s*10 January 2027/, /Price\s*€2,500\.00/, /Price list\s*Test list · custom amount, needs approval/]) assert.match(page.text(), line);
+    assert.ok(page.container.querySelector("#review-split"), "next to the decision");
+  } finally { await page.unmount(); }
+  const dated = await mount({ ...waiting, split: { ...SPLIT, schedule: [{ seq: 1, amount: "€900.00", dueOn: "2026-12-01" }, { seq: 2, amount: "€1,600.00", dueOn: "2027-02-01" }] } });
+  try {
+    assert.equal(dated.row("Plan terms")?.getAttribute("aria-expanded"), "true");
+    assert.match(dated.text(), /Payment optionCustom/);
+    assert.match(dated.text(), /Instalment 1\s*€900\.00 by December 1, 2026/);
+    assert.match(dated.text(), /Instalment 2\s*€1,600\.00 by February 1, 2027/);
+  } finally { await dated.unmount(); }
+  const decided = await mount({ ...waiting, split: { ...SPLIT, approvedAt: "2026-11-24T03:00:00Z" } });
+  try { assert.equal(decided.row("Plan terms")?.getAttribute("aria-expanded"), "false", "once decided the terms are a closed row again"); } finally { await decided.unmount(); }
+});
+
+test("Issue a card link succeeds: its row goes, and focus lands on the Card link card that holds the link", async () => {
+  const base = await review("awaiting_payment");
+  const link = { id: "l1", open: true, invoiceUrl: "https://shop.example.test/invoice/1", price: "€2,500.00", reason: "Card agreed on the call", issuedBy: "Lore", issuedAt: "2026-11-24T03:00:00Z", cancelledAt: null, closedAt: null };
+  const sent = { ...base, status: "card_link_sent", statusLabel: "Card link sent", canIssueCardLink: false, cardLinks: [link] };
+  const fetcher = fakeFetch({ ok: true, review: sent });
+  const page = await mount({ ...base, canIssueCardLink: true });
+  try {
+    await page.press(page.row("Issue a card link"));
+    await page.type(page.container.querySelector('input[name="cardLinkUrl"]'), "https://shop.example.test/invoice/1");
+    await page.type(page.container.querySelector('textarea'), "Card agreed on the call");
+    const confirm = window.confirm;
+    window.confirm = () => true; globalThis.window.confirm = () => true;
+    try { await page.submit(page.container.querySelector('form[aria-label="Issue card link"]')); } finally { window.confirm = confirm; }
+    assert.equal(fetcher.sent[0]!.body.action, "issue_card_link");
+    assert.equal(page.row("Issue a card link"), undefined, "the row is gone");
+    const card = page.container.querySelector("#review-card-link");
+    assert.match(card?.textContent ?? "", /Card agreed on the call/);
+    assert.ok(document.activeElement === card, "focus is on the Card link card");
   } finally { fetcher.restore(); await page.unmount(); }
 });
 
@@ -353,7 +435,7 @@ test("every anchor in TARGETS is an element the page renders (one mount per stat
     await review("second_proof_uploaded"),
   ];
   for (const state of states) {
-    const page = await mount(state, false, { planChange: { book: BOOK, start: START, versions: [], approval: WAITING } });
+    const page = await mount(state, false, { planChange: { book: BOOK, versions: [], approval: WAITING } });
     try { for (const target of Object.values(TARGETS)) if (page.container.querySelector(`#${target.anchor}`)) found.add(target.anchor); } finally { await page.unmount(); }
   }
   for (const [name, target] of Object.entries(TARGETS)) assert.ok(found.has(target.anchor), `${name}: #${target.anchor} is on the page for some state`);

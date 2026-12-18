@@ -12,7 +12,6 @@ import { submissionReadiness } from "@/server/staff-readiness";
 import { StaffReadinessCard } from "@/components/staff-readiness";
 import { bookFor } from "@/server/price-book";
 import { openPlanChangeApproval, planVersions } from "@/server/plan-change";
-import { planStart } from "@/lib/approval-review";
 import type { PlanReview } from "@/server/payment-flow";
 import { appPage } from "@/server/staff-page";
 
@@ -32,7 +31,7 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   // Issue #285: the invoice copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
   // Issue #337, PR D: "Change plan" for the closer who onboarded the player (planReview already scoped `owner`) or an admin, while the plan waits for payment with no proof.
   const planChange = review && can(user, "plans.change") && user.status === "active" && changeable(review)
-    ? { book: await bookFor(database, user), start: planStart(review), versions: await planVersions(database, id), approval: await openPlanChangeApproval(database, id) } : undefined;
+    ? { book: await bookFor(database, user), versions: await planVersions(database, id), approval: await openPlanChangeApproval(database, id) } : undefined;
   // Issue #250: the player's Window ready score (read only) for the same viewers as the review (admins, the closer who onboarded the player). Old flow or a failed read: nothing.
   const readiness = review ? await submissionReadiness(database, user, id) : null;
   // Issue #448: the Airwallex links (convert task balance, conversion on the evidence log) for funds reviewers only, who see the payment tasks.

@@ -23,6 +23,9 @@ export const FORMS = {
 /** Where a "go to" button leads: the element to scroll to and the form to open there, if any. */
 export type ReviewTarget = { anchor: string; open?: FormId };
 
+/** Where focus lands when the row that caused a result is gone (its form unmounts on success). */
+export const LANDINGS = { logins: "review-logins", cardLink: "review-card-link" } as const;
+
 /** The anchors of the cards a next action points at. One table, so the page and the rules cannot disagree on an id. */
 export const TARGETS = {
   split: { anchor: "review-split" },
@@ -45,12 +48,14 @@ export type NextStep = { tone: "act" | "wait" | "done"; title: string; action?: 
 export type StepContext = { planChangeWaiting: boolean };
 type Rule = (review: PlanReview, context: StepContext) => NextStep | null;
 
+/** A custom split (or custom price) that nobody has approved or declined yet. */
+export const splitWaits = (review: Pick<PlanReview, "split">) => !!review.split?.custom && !review.split.approvedAt && !review.split.declinedAt;
 const pending = (review: PlanReview) => review.payments.filter(payment => payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt);
 const act = (title: string, label: string, target: ReviewTarget): NextStep => ({ tone: "act", title, action: { label, target } });
 
 /** Funds reviewers only: what waits for them. In this order the first that holds is the one next action. */
 const REVIEWER_RULES: readonly Rule[] = [
-  review => review.split?.custom && !review.split.approvedAt && !review.split.declinedAt ? act("A split plan waits for a decision.", "Decide on the split", TARGETS.split) : null,
+  review => splitWaits(review) ? act("A split plan waits for a decision.", "Decide on the split", TARGETS.split) : null,
   // Issue #656 (review of #666): the funds approver's own decision, on the page, not inside the Change plan dialog.
   (review, context) => review.approver && context.planChangeWaiting ? act("A plan change waits for your decision.", "Decide on the plan change", TARGETS.planApproval) : null,
   review => review.activationFailedAt || review.welcomeFailedAt ? act("An email did not send.", "Retry the email", TARGETS.needsAction) : null,
@@ -73,6 +78,9 @@ const STATUS_RULES: readonly Rule[] = [
       ...(review.canSetExpiry ? { action: { label: "Set a new expiry date", target: TARGETS.expiry } } : {}) }
     : null,
   (review, context) => review.status === "awaiting_payment" && context.planChangeWaiting ? { tone: "wait", title: "A plan change waits for the funds approver.", action: { label: "See the request", target: TARGETS.planApproval } } : null,
+  // No letter has gone while a split waits or a setup email failed, so the player is not the one being waited for. Funds reviewers meet both in the rules above; anyone else lands here.
+  review => review.status === "awaiting_payment" && splitWaits(review) ? { tone: "wait", title: "A split plan waits for a funds reviewer.", action: { label: "See the split", target: TARGETS.split } } : null,
+  review => review.status === "awaiting_payment" && (review.activationFailedAt || review.welcomeFailedAt) ? { tone: "wait", title: "A setup email did not send. A funds reviewer retries it." } : null,
   review => review.status === "awaiting_payment" ? { tone: "wait", title: "Waiting for the player to pay." } : null,
   review => review.status === "proof_uploaded" || review.status === "card_requested" ? { tone: "wait", title: "A funds reviewer handles the payment." } : null,
   review => review.status === "funds_received" && review.second && !review.second.recorded ? { tone: "wait", title: "Waiting for the second payment." } : null,

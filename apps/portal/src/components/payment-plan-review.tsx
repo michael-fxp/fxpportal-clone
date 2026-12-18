@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { ActionMenu, ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardColumns, CardHeader, CardZone, DatePicker, Disclosure, Dropdown, FactGrid, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, RecordSummary, SectionNav, Select, StatusBadge, TextareaField, buttonClass, focusRegion } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
 import type { ActionMenuEntry, RecordField, StatusTone } from "@fxp/design-system";
-import { FORMS, TARGETS, nextStep, planStart } from "@/lib/approval-review";
+import { FORMS, LANDINGS, TARGETS, nextStep, planStart, splitWaits } from "@/lib/approval-review";
 import type { FormId, ReviewTarget } from "@/lib/approval-review";
 import { PAYMENT_METHODS, RECEIVED_IN, countryName, moneyMinor } from "@/lib/payment-plan";
 import { CARD_DECLINE_NOTE_MAX, CARD_DECLINE_REASONS, cardDeclineSentence } from "@/lib/card-decline";
@@ -19,7 +19,7 @@ import { PathwayChip } from "./pathway-chip";
 import { OfferTimeFields } from "./letter-setup-section";
 import { emptySetup } from "@/lib/payment-plan";
 import { PendingApproval, PlanChangeCard, decisionResult } from "./plan-change-card";
-import type { PlanChangeAnswer, PlanChangeState, PlanChangeStart } from "./plan-change-card";
+import type { PlanChangeAnswer, PlanChangeState } from "./plan-change-card";
 import type { PriceRow } from "@/lib/price-book";
 
 /** A locked FX rate as the approval page shows it: 2 decimals (0.839337 reads 0.84). The stored rate keeps its full precision. */
@@ -54,7 +54,7 @@ const revolutNote = (done: string, revolut: boolean, currency: string) => revolu
  */
 /** Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server; off, the Invoices card says "Invoicing is off". */
 /** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
-export function PaymentPlanReview({ initial, invoicing, planChange, readiness, airwallex = null }: { initial: PlanReview; invoicing: boolean; /** Issue #448: the Airwallex web app for the staff links (funds reviewers only; the page passes null to anyone else). */ airwallex?: AirwallexWeb | null; planChange?: { book: readonly PriceRow[]; start: PlanChangeStart; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null }; /** Issue #250: the Window readiness card, built on the server for the viewers allowed to see it. */ readiness?: ReactNode }) {
+export function PaymentPlanReview({ initial, invoicing, planChange, readiness, airwallex = null }: { initial: PlanReview; invoicing: boolean; /** Issue #448: the Airwallex web app for the staff links (funds reviewers only; the page passes null to anyone else). */ airwallex?: AirwallexWeb | null; planChange?: { book: readonly PriceRow[]; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null }; /** Issue #250: the Window readiness card, built on the server for the viewers allowed to see it. */ readiness?: ReactNode }) {
   const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "warning" | "error"; text: string; at: Spot; row?: string } | null>(null), [busy, setBusy] = useState(false);
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState<CardDeclineReason | "">(""), [cardNote, setCardNote] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
@@ -73,10 +73,17 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   const [openForms, setOpenForms] = useState<ReadonlySet<FormId>>(new Set()), [goal, setGoal] = useState<ReviewTarget | null>(null);
   // The Change plan dialog unmounts the form when it closes, so the page owns what the form needs next time (the answers as last saved, the plan versions, the change that waits for the funds
   // approver) and what the approver decides on: a second save names the newest version and keeps the first change.
-  const [planState, setPlanState] = useState<PlanChangeState>({ answers: planChange?.start ?? planStart(initial), versions: planChange?.versions ?? [], approval: planChange?.approval ?? null });
+  const [planState, setPlanState] = useState<PlanChangeState>({ answers: planStart(initial), versions: planChange?.versions ?? [], approval: planChange?.approval ?? null });
   const setForm = (id: FormId, open: boolean) => setOpenForms(current => { const next = new Set(current); if (open) next.add(id); else next.delete(id); return next; });
   const formProps = (id: FormId) => ({ id: FORMS[id].row, open: openForms.has(id), onOpenChange: (open: boolean) => setForm(id, open) });
   const go = (target: ReviewTarget) => { if (target.open) setForm(target.open, true); setGoal(target); };
+  // A result whose row has gone from the page (a form that unmounts on success) leaves focus nowhere: the page lands it on the card that now holds the result.
+  const [landing, setLanding] = useState<string | null>(null);
+  useEffect(() => {
+    if (!landing) return;
+    focusRegion(document.getElementById(landing));
+    setLanding(null);
+  }, [landing]);
   useEffect(() => {
     if (!goal) return;
     const card = document.getElementById(goal.anchor), form = goal.open ? FORMS[goal.open] : null, row = form ? document.getElementById(form.row) : null;
@@ -105,6 +112,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
         setReview(data.review); setMessage({ tone: "success", text: short ? `${done} It is ${short} short of the locked quote of ${(data as { quote?: string }).quote}; the rest stays due.` : done, at }); setReason(""); setCardReason("");
         if (data.review.status === "card_link_sent") { setMethod("card"); setCurrency("EUR"); }
         if (at === "cardLink") { setLinkUrl(""); setLinkReason(""); setForm("card-link", false); }
+        if (body.action === "issue_card_link") setLanding(LANDINGS.cardLink);
         if (at === "dueDate") setDueReason("");
       }
       else setMessage({ tone: "error", text: data.error || "The change could not be saved. Try again.", at, row });
@@ -133,7 +141,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({})) as { review?: PlanReview; message?: string; error?: string };
       if (data.review) setReview(data.review);
-      if (response.ok && action === "invite_parent") setForm("invite-parent", false);
+      if (response.ok && action === "invite_parent") { setForm("invite-parent", false); if (!data.review?.login.parent?.canInvite) setLanding(LANDINGS.logins); }
       setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at } : { tone: "error", text: data.error || data.message || "The login link could not be sent. Try again.", at });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: action === "invite_parent" ? "invite" : "login" }); }
     finally { setBusy(false); }
@@ -160,7 +168,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/expiry`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: expiry, ...expiryTime }) });
       const data = await response.json().catch(() => ({})) as { offerExpiresOn?: string; error?: string };
-      if (response.ok && data.offerExpiresOn) { setReview({ ...review, offerExpiresOn: data.offerExpiresOn, offerDeadlineText: null, offerExpiresTime: expiryTime.offerExpiresTime || null, offerZone: expiryTime.offerZone || null }); setExpiry(""); setForm("expiry", false); setMessage({ tone: "success", text: "New expiry date saved. The player's payment screen is open until then.", at: "expiry" }); }
+      // The server accepts only a date today or later, so the offer is open again (the next action and the expiry row follow).
+      if (response.ok && data.offerExpiresOn) { setReview({ ...review, offerExpired: false, offerExpiresOn: data.offerExpiresOn, offerDeadlineText: null, offerExpiresTime: expiryTime.offerExpiresTime || null, offerZone: expiryTime.offerZone || null }); setExpiry(""); setForm("expiry", false); setMessage({ tone: "success", text: "New expiry date saved. The player's payment screen is open until then.", at: "expiry" }); }
       else setMessage({ tone: "error", text: data.error || "The new date could not be saved. Try again.", at: "expiry" });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "expiry" }); }
     finally { setBusy(false); }
@@ -337,7 +346,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   </>;
   const cardLinkCard = <>
         {review.cardLinks.length > 0 && (
-          <Card className="card-review">
+          <Card className="card-review" id={LANDINGS.cardLink}>
             <div className="plan-review__head"><h2>Card link</h2>{review.cardLinks[0] && <StatusBadge tone={review.cardLinks[0].open ? "info" : "neutral"}>{review.cardLinks[0].open ? (review.cardLinks[0].cancelledAt ? "Invoice cancelled" : "Open") : "Closed"}</StatusBadge>}</div>
             {review.cardLinks.map(link => (
               <PropertyList key={link.id} aria-label="Card link" labelWidth={160}>
@@ -386,7 +395,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   </>;
   const loginButtons = review.login.player.canResend || review.login.parent?.canResend || review.login.parent?.canRemove;
   const loginsCard = <>
-        <Card>
+        <Card id={LANDINGS.logins}>
           <h2>Logins</h2>
           <PropertyList aria-label="Logins" labelWidth={160}>
             <PropertyRow label="Player">{accountStatus(review.login.player.status)}</PropertyRow>
@@ -402,7 +411,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
               </ButtonGroup>
             </ActionStack>
           ) : notice("login")}
-          {review.login.parent?.canInvite && (
+          {/* A successful invite links the parent, so the row goes: its result stays here instead. */}
+          {review.login.parent?.canInvite ? (
             <Disclosure title="Invite parent" summary="Give a parent their own login" {...formProps("invite-parent")} notice={openForms.has("invite-parent") ? undefined : notice("invite")}>
               <form className="fxp-stack" aria-label="Invite parent" onSubmit={event => { event.preventDefault(); void login("invite_parent"); }}>
                 <FormField label="Parent email" required><Input name="parentEmail" type="email" value={parentEmail} onChange={event => setParentEmail(event.target.value)} autoComplete="off" /></FormField>
@@ -411,7 +421,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
                 <ActionStack notice={notice("invite")}><Button type="submit" variant="secondary" disabled={busy || !parentEmail.trim()}>Invite parent</Button></ActionStack>
               </form>
             </Disclosure>
-          )}
+          ) : notice("invite")}
         </Card>
   </>;
   const proofsCard = <>
@@ -612,7 +622,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
         {/* Issue #344: the funds approver changes the amount due by up to the tolerance before payment (a new letter version and email 27). */}
         {review.canAdjustDue && (
           <Disclosure title="Adjust amount due" summary={`Within the ${review.adjustDue?.tolerance ?? review.tolerance} tolerance`} {...formProps("adjust-due")} notice={notice("adjustDue")}>
-            <AdjustDueCard bare id={review.id} amountDue={review.amountDue} agreed={review.adjustDue?.agreed ?? review.amountDue} tolerance={review.adjustDue?.tolerance ?? review.tolerance} onSaved={setReview} onDone={saved("adjustDue", "adjust-due")} />
+            <AdjustDueCard id={review.id} amountDue={review.amountDue} agreed={review.adjustDue?.agreed ?? review.amountDue} tolerance={review.adjustDue?.tolerance ?? review.tolerance} onSaved={setReview} onDone={saved("adjustDue", "adjust-due")} />
           </Disclosure>
         )}
         {review.canIssueCardLink && (
@@ -637,7 +647,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
         )}
       </Card>
   );
-  const splitPending = !!review.split?.custom && !review.split.approvedAt && !review.split.declinedAt;
+  const splitPending = splitWaits(review);
   const ghlOpen = reviewer && (review.ghlFailed.length > 0 || message?.at === "ghl");
   // Issue #656 (review of #666): a plan change that waits for the funds approver shows in a card of its own, outside the Change plan dialog, with Approve and Decline for the approver. The card
   // stays one render after the decision to show its result. The approver finds it first, in the zone of what waits for them; anyone else finds it with the plan.
@@ -686,8 +696,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   // Issue #656: Payment (plan, proofs and payments, invoices, the card) and Player (goal, pathway, logins) are two groups; Activity history is last.
   const paymentCards = <>
     <Card>
-      {/* Issue #656: the terms are one closed row while nobody is recording a payment (they are for looking things up); they open by themselves with the Record payment form, which needs them. */}
-      <Disclosure title="Plan terms" headingLevel={2} summary={termsSummary} defaultOpen={recordable}>
+      {/* Issue #656: the terms are one closed row while nobody is recording a payment or deciding on a split (they are for looking things up); they open by themselves with the Record payment form, and with a waiting split or custom price, which need them (every amount, due date and instalment). */}
+      <Disclosure title="Plan terms" headingLevel={2} summary={termsSummary} defaultOpen={recordable || splitPending}>
         <ReceiptSlip title="Payment plan" titleHidden layout="columns" details={setup} />
       </Disclosure>
       {invoicesRow}
