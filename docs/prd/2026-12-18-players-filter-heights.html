@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PRD: Players filter controls at one height</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #222; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  h1 { font-size: 1.7rem; margin-bottom: 0.2rem; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  h2 { font-size: 1.2rem; margin-top: 2rem; border-bottom: 2px solid #c9a24b; padding-bottom: 0.2rem; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  .meta { color: #666; font-size: 0.9rem; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  table { border-collapse: collapse; width: 100%; margin: 0.8rem 0; font-size: 0.92rem; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  th, td { border: 1px solid #ddd; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  th { background: #f4f4f4; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  code, pre.log { background: #f4f4f4; padding: 0 0.25rem; border-radius: 3px; font-size: 0.88em; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  pre.log { padding: 0.6rem; overflow-x: auto; white-space: pre-wrap; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  figure { margin: 1rem 0; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  figure img { max-width: 100%; border: 1px solid #ddd; border-radius: 4px; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  figcaption { font-size: 0.85rem; color: #555; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  pre.mermaid { background: #fafafa; border: 1px solid #eee; padding: 0.8rem; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  @media print { /* ds-allow-hardcode: standalone PRD, no design tokens */
+    body { background: #fff; margin: 0; max-width: none; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+    pre.mermaid, svg, figure { break-inside: avoid; max-width: 100%; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+    h2 { break-after: avoid; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  }
+</style>
+</head>
+<body>
+
+<h1>Players filter controls at one height</h1>
+<p class="meta">UI PRD, 18 Dec 2026. Portal 0.196.2 (staging and production). Change in portal 0.196.3.</p>
+
+<h2>1. Summary</h2>
+<ul>
+  <li>In the More filters part of the Players filter panel, the controls had 3 different heights: 61 px, 47 px and about 58 px. The first row (Passport, Level, Age, More filters) is 40 px.</li>
+  <li>Partners had a hint line, "Players with any of these partners.", that pushed its row down.</li>
+  <li>The change: every More filters control is 40 px, the controls in each row start at the same line, and Partners has no hint line.</li>
+</ul>
+
+<h2>2. Requirements</h2>
+<table>
+  <tr><th>#</th><th>Requirement</th><th>Check</th></tr>
+  <tr><td>1</td><td>Each More filters control (Passport countries, Partners, Preferred countries, Transfermarkt link, Club, Height, Weight, Issues, VSL only, Manager) is the same height as the first-row controls: 40 px.</td><td>Measured in the browser (section 3).</td></tr>
+  <tr><td>2</td><td>The Partners filter shows no hint line under it. It does not fall back to the default "Choose up to 30 options." line either.</td><td>Design system test <code>tests/selection-help.test.tsx</code>; browser check.</td></tr>
+  <tr><td>3</td><td>A country filter with more chips than fit on one line can grow, so that every chip stays visible.</td><td>Screenshot 3.</td></tr>
+  <tr><td>4</td><td>The filters keep their behaviour. Only size, spacing and the Partners label style change.</td><td><code>pnpm run check</code>.</td></tr>
+</table>
+
+<h2>3. Measurements (local server, 1920 px wide, dark theme)</h2>
+<table>
+  <tr><th>Control</th><th>Before</th><th>After</th></tr>
+  <tr><td>First row: Passport, Level, Age, search, More filters</td><td>40 px</td><td>40 px (unchanged)</td></tr>
+  <tr><td>Passport countries, Preferred countries (tag inputs)</td><td>61 px</td><td>40 px</td></tr>
+  <tr><td>Partners</td><td>47 px, plus an 18 px hint line</td><td>40 px, no hint line</td></tr>
+  <tr><td>Transfermarkt link, Club, Height (first More filters row)</td><td>57.5 to 58 px (stretched to the row)</td><td>40 px</td></tr>
+  <tr><td>Weight, Issues, VSL only, Manager</td><td>40.5 to 41 px</td><td>40 px</td></tr>
+</table>
+<p>No console errors before or after the change (<code>ardia browse errors</code>). At 700 px wide every control is also 40 px, except a tag input whose chips wrap to a second line.</p>
+
+<h2>4. Cause</h2>
+<pre class="mermaid">
+flowchart TD
+  A["Tag input: 8 px padding around the text box"] --> T["61 px tall"]
+  B["Partners trigger: 12 px padding (design system default)"] --> P["47 px tall, plus the hint line"]
+  T --> R["Each grid row is as tall as its tallest cell"]
+  P --> R
+  R --> S["Segmented controls and Min/Max boxes stretch to fill the cell: about 58 px"]
+</pre>
+<p>The More filters grid stretched each cell, and the field inside it, to the tallest control in the row. The first row has no tag input or Partners picker, so it stayed at 40 px.</p>
+
+<h2>5. Change</h2>
+<table>
+  <tr><th>File</th><th>Change</th></tr>
+  <tr><td><code>apps/portal/src/app/globals.css</code></td><td>In <code>.players-filters__more</code>: cells and fields do not stretch; the tag inputs, the Partners trigger, the segmented controls and the Min/Max boxes are 40 px; the Partners label uses the panel label style (muted, 4 px gap), like the other labels.</td></tr>
+  <tr><td><code>apps/portal/src/components/player-filter-panel.tsx</code></td><td>Partners: <code>help={null}</code> in place of the hint text.</td></tr>
+  <tr><td><code>apps/shared/design-system/src/components/selection-dropdown.tsx</code></td><td><code>help</code> takes <code>null</code> to show no help line. Before, an empty help showed the default "Choose up to N options." line for several choices.</td></tr>
+  <tr><td><code>apps/shared/design-system/tests/selection-help.test.tsx</code></td><td>New test: the default hint, the caller's text, and <code>null</code> for no line. The <code>null</code> case failed before the change.</td></tr>
+  <tr><td><code>apps/portal/package.json</code></td><td>Version 0.196.2 to 0.196.3.</td></tr>
+</table>
+
+<h2>6. Screenshots</h2>
+<figure>
+  <img src="2026-12-18-players-filter-heights/before-filters.png" alt="Before: More filters with taller tag inputs, stretched segmented controls and the Partners hint line">
+  <figcaption>1. Before (0.196.2). Tag inputs 61 px, Transfermarkt link, Club and Height stretched to about 58 px, and the Partners hint line.</figcaption>
+</figure>
+<figure>
+  <img src="2026-12-18-players-filter-heights/after-filters.png" alt="After: every More filters control is 40 px and Partners has no hint line">
+  <figcaption>2. After (0.196.3). Every control is 40 px, the same as Passport, Level and Age above.</figcaption>
+</figure>
+<figure>
+  <img src="2026-12-18-players-filter-heights/after-filters-values.png" alt="After, with filters applied: two passport country chips wrap to a second line">
+  <figcaption>3. After, with filters applied. Two passport chips and the text box do not fit on one line, so that input grows. Every other control stays at 40 px.</figcaption>
+</figure>
+
+<h2>7. Out of scope</h2>
+<ul>
+  <li>The chip filters (Positions) and the first row are not changed.</li>
+  <li>Other pages that use <code>SelectionDropdown</code> keep their help lines. Only a caller that passes <code>null</code> hides the line.</li>
+</ul>
+
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: "neutral" });
+</script>
+</body>
+</html>
