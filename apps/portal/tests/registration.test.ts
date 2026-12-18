@@ -24,6 +24,8 @@ Object.assign(globalThis, { React });
 /* Issue #173: the prefilled registration. Pure rules (zone, presets, age, route, pathway, lead prefill), the setup checks, the lead lookups and the stored GHL contact ID. */
 const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-18T02:00:00Z"), TODAY = "2026-11-18";
 const CLOSER: OnboardingActor = { id: "closer-1", email: "closer@example.test", role: "closer", status: "active", mustChangePassword: false, name: "Cara Closer" };
+// Issue #658: the form no longer asks for a nationality; an old open tab may still send one, and it is not stored.
+const STALE_NATIONALITY = { nationality: "American" };
 const PLAYER = { firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "202 555 0147" };
 const setup = (patch: Record<string, string> = {}) => ({
   ...emptySetup(), package: "two_window", windows: "Summer 2027", paymentOption: "full", btPrice: "2500", priceRowId: "pr-test-two", country: "US", expiryPreset: "72h", payerIsPlayer: "yes", ...LETTER_SETUP, ...patch,
@@ -71,7 +73,7 @@ test("lead search: a WhatsApp number goes to GHL, anything else to the search en
   assert.equal(leadSearchUrl("Paul Pl", q => `/name?q=${q}`), "/name?q=Paul Pl");
 });
 
-test("lead prefill: names, email, WhatsApp, country, nationality, passports, up to 3 positions, the level tier, the old goal as Other and the date of birth", () => {
+test("lead prefill: names, email, WhatsApp, country, passports, up to 3 positions, the level tier, the old goal as Other and the date of birth", () => {
   const fields = [
     { id: "f-nat", fieldKey: "contact.nationality", name: "Nationality", dataType: "TEXT" }, { id: "f-pass", fieldKey: "contact.passport", name: "Passport Countries", dataType: "TEXT" },
     { id: "f-p1", fieldKey: "contact.primary", name: "Primary Position", dataType: "TEXT" }, { id: "f-p2", fieldKey: "contact.secondary", name: "Secondary Position", dataType: "TEXT" },
@@ -83,11 +85,11 @@ test("lead prefill: names, email, WhatsApp, country, nationality, passports, up 
       { id: "f-lvl", value: "Semi-pro (lower league)" }, { id: "f-goal", value: "Play abroad in Europe" }],
   }, fields);
   assert.deepEqual(lead, {
-    id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "2025550147", country: "US", nationality: "",
+    id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "2025550147", country: "US",
     // Issue #277: known answers become list codes (passports ISO, positions in GHL order). Owner decision 15 Dec 2026: "Winger" fills LW and RW (one slot together),
     // "Full back" LB and RB; the slots are full after CAM, so the fullbacks are left out.
     passports: "US, IT", positions: "ST, LW, RW, CAM", level: "Semi pro", levelDetail: "", dateOfBirth: "2004-05-06",
-    // Issue #198: Application Motivation only fills the move as "Other" with its words (no "Goal Move" field on this location). Issue #455: no Nationality field either.
+    // Issue #198: Application Motivation only fills the move as "Other" with its words (no "Goal Move" field on this location). Issue #658: the lead has no nationality at all.
     goals: { goalMove: "other", goalMoveOther: "Play abroad in Europe", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "" },
     unmapped: { positions: [], passports: [], purposes: [], regions: [], parentEmail: [], parentPhone: [] },
     // Issue #455 PR 2: no Parent fields on this location, so the parent payer is empty.
@@ -123,7 +125,7 @@ test("setup: player is paying copies the payer; under 18 a parent pays with a pa
   const parentNoEmail = validateSetup(setup({ dateOfBirth: "2010-03-04", payerIsPlayer: "no", payerKind: "parent", payerName: "Pat Parent", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148" }), TODAY, NOW, PLAYER);
   assert.ok(!parentNoEmail.ok && /parent's email/.test(parentNoEmail.errors.payerEmail), "a parent email is required");
   const parent = validateSetup(setup({ dateOfBirth: "2010-03-04", payerIsPlayer: "no", payerKind: "parent", payerName: "Pat Parent", payerEmail: "pat@example.test", payerPhoneCountry: "us", payerWhatsappNational: "202 555 0148" }), TODAY, NOW, PLAYER);
-  assert.ok(parent.ok); assert.equal(parent.setup.payerKind, "parent"); assert.deepEqual(parent.setup.profile, { dateOfBirth: "2010-03-04", nationality: "", passports: "", positions: [] });
+  assert.ok(parent.ok); assert.equal(parent.setup.payerKind, "parent"); assert.deepEqual(parent.setup.profile, { dateOfBirth: "2010-03-04", passports: "", positions: [] });
   assert.deepEqual(payerContactPatch({ payerIsPlayer: "no", payerKind: "parent", payerName: "Pat Parent", payerEmail: "pat@example.test" }), { respondentRole: "guardian", parentName: "Pat Parent", guardianEmail: "pat@example.test" });
   assert.ok(!validateSetup(setup({ positions: "A, B, C, D" }), TODAY, NOW, PLAYER).ok, "up to 3 positions");
   assert.ok(!validateSetup(setup({ leadContactId: "bad id!" }), TODAY, NOW, PLAYER).ok);
@@ -165,14 +167,14 @@ test("editing the prefilled email keeps the stored GHL contact ID: the offer sto
     const flow: FlowDeps = { database, files, mailer: async () => undefined, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "Asia/Manila", now: () => NOW, ghl: async () => live };
     const deps = { database, session: async () => CLOSER, newFlow: true, zone: "Asia/Manila", now: () => NOW };
     // The lead was prefilled as paul@old.example; the closer corrected the email before saving.
-    const saved = await quietly(() => onboard(deps, { playerEmail: "paul.new@example.test" }, { leadContactId: "lead-77", dateOfBirth: "2004-05-06", positions: "ST, RW", nationality: "American" }));
+    const saved = await quietly(() => onboard(deps, { playerEmail: "paul.new@example.test" }, { leadContactId: "lead-77", dateOfBirth: "2004-05-06", positions: "ST, RW", ...STALE_NATIONALITY }));
     assert.equal(saved.status, 200, await saved.clone().text());
     const { id } = await saved.json() as { id: string };
     const plan = await database.prepare("SELECT lead_contact_id, payer_kind, payer_email, eu_home, expiry_preset, target_country, goal_key, profile_json, settlement_currency, offer_zone, offer_expires_time FROM payment_plans WHERE submission_id = ?")
       .bind(id).first<Record<string, string>>();
     assert.deepEqual({ ...plan, profile_json: JSON.parse(plan!.profile_json) }, {
       lead_contact_id: "lead-77", payer_kind: "player", payer_email: "paul.new@example.test", eu_home: "no", expiry_preset: "72h", target_country: "SE", goal_key: "first_abroad",
-      profile_json: { dateOfBirth: "2004-05-06", nationality: "American", passports: "", positions: ["ST", "RW"] }, settlement_currency: "USD", offer_zone: "America/New_York", offer_expires_time: "23:59",
+      profile_json: { dateOfBirth: "2004-05-06", passports: "", positions: ["ST", "RW"] }, settlement_currency: "USD", offer_zone: "America/New_York", offer_expires_time: "23:59",
     });
     await quietly(() => activatePlan(flow, id));
     const contact = await database.prepare("SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?").bind(id).first<{ ghl_contact_id: string }>();

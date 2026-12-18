@@ -18,7 +18,7 @@ export const setAll = (value: boolean): OpenSections => ({ player: value, paymen
 const FIELDS: Record<SectionKey, readonly string[]> = {
   player: [
     "firstName", "lastName", "respondentRole", "playerEmail", "parentName", "guardianEmail", "phoneCountry", "whatsappNational",
-    "leadContactId", "country", "dateOfBirth", "nationality", "passports", "positions",
+    "leadContactId", "country", "dateOfBirth", "passports", "positions",
   ],
   payment: [
     "program", "currency", "totalPrice", "paymentPlan", "amountPaid", "paymentDate", "paymentNotes",
