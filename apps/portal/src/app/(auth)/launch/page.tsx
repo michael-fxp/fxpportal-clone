@@ -17,7 +17,7 @@ export default async function Launch() {
   const open = await launchOpen(await db()).catch(() => false);
   const title = "Activate your account";
   return (
-    <PortalAuthLayout page={title} title={title}>
+    <PortalAuthLayout page={title}>
       {open ? <LaunchFlow /> : (
         <AuthCard title="Opens soon" description={OPENS_SOON_ANSWER}>
           <p className="muted">We will tell you when you can activate your account here. Already have a password? <a className="link" href="/login">Sign in</a>.</p>
