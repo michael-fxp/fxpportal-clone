@@ -215,7 +215,9 @@ test("Check counts writes nothing; Import approved CVs imports good links, count
     assert.deepEqual(event, { from_status: "not_started", to_status: "approved", note: CV_IMPORTED_NOTE, actor_account_id: "admin-1" });
     for (const id of ["c-cy", "c-di", "c-ed", "c-fi", "c-gu"]) assert.equal(await cvRow(database, id), null, `${id} is unchanged`);
     assert.ok(!storage.calls.some(url => url.includes("drive.google.com")), "a link outside the allow-list is never fetched");
-    // Nothing is sent: no invitation, no notice, no mail evidence; GHL only read.
+    // Nothing is sent: no invitation, no notice, no mail evidence; GHL only read. The players here are invited accounts without a password, the case where a CV notice is stored
+    // since issue #655, so this also proves the import is not one of the moves that tell a player.
+    assert.ok((await database.prepare("SELECT COUNT(*) AS n FROM account WHERE role = 'player' AND status = 'invited'").first<{ n: number }>())!.n > 0, "invited players exist");
     assert.equal(await count(database, "notifications"), 0);
     assert.equal(await count(database, "invitations"), 0);
     assert.deepEqual(ghl.calls.filter(call => call.method !== "GET" && call.path !== "/contacts/search"), [], "no GHL write");
@@ -293,6 +295,7 @@ test("Attach approved CV: 200 for a contact with no CV, 409 when one exists, 403
     assert.equal(await count(database, "player_cv_events"), 1);
     const unknown = await withBindings(database, files, async () => attachRoute(await multipart("/api/cv-review/c-nobody/attach", admin, pdfFile()), params("c-nobody")));
     assert.equal(unknown.status, 404);
+    assert.equal((await database.prepare("SELECT status FROM account WHERE id = (SELECT player_account_id FROM player_cvs WHERE contact_id = 'c-ann')").first<{ status: string }>())?.status, "invited", "the player is invited: a CV notice is stored for them since issue #655, but a staff attach is not one");
     assert.equal(await count(database, "notifications"), 0);
     assert.equal(await count(database, "invitations"), 0);
     const [audit] = await audits(database, "cv.attached");
