@@ -195,7 +195,7 @@ test("who asked for the change (issue #654): the admin's Request changes is the 
     assert.equal((await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "revision_requested", note: "Add your clubs." }), params("c-ann"))).status, 200);
     let detail = await own();
     assert.deepEqual([detail.cv?.status, detail.cv?.revisionBy], ["revision_requested", "admin"]);
-    assert.deepEqual([detail.nextAction.title, detail.nextAction.action?.href], ["Reply to the team about your CV", "/player/messages"], "the player is asked to reply in Messages");
+    assert.deepEqual([detail.nextAction.title, detail.nextAction.action?.href], ["Reply to the team about your CV", "/player/messages/team"], "the player is asked to reply in Messages");
     assert.equal((await readCvReview(database, "c-ann"))?.revisionBy, "admin");
     assert.equal((await getPlayerDetail(await ghlConfig(), database, "c-ann"))?.cv?.revisionBy, "admin", "staff read the same field");
     assert.deepEqual(await journeyAssets(database, "c-ann"), { cvStatus: "revision_requested", cvRevisionBy: "admin", videoStatus: null }, "and so do the staff progress chips");

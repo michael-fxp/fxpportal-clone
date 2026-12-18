@@ -6,7 +6,7 @@ import type { EditForm } from "./player-edit";
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
 import { cvAwaitsPlayer, cvNeedsAdmin } from "./cv";
-import { PLAYER_MESSAGES_HREF } from "./messages";
+import { PLAYER_TEAM_HREF } from "./messages";
 import type { PlayerCv } from "./cv";
 import type { GuardianDetails } from "./guardian";
 import type { IntakeCollection } from "./intake-fields";
@@ -194,11 +194,13 @@ export type NextAction = { kind: "approval" | "payment" | "assets" | "none"; tit
 const cvMissing = (cv: Pick<PlayerCv, "status"> | null | undefined, player: Pick<Player, "cvUrl">) => (cv ? false : !player.cvUrl);
 
 /** One task for the admin, first match: a registration waiting for approval, a payment still owed, a CV in the workflow (plan 0075), a missing CV or video; else nothing. */
-export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status" | "contactId" | "held" | "portalFlow"> | null }): NextAction {
+export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status" | "contactId" | "held" | "portalFlow" | "revisionBy"> | null }): NextAction {
   const { submission, payment, player, cv } = state;
   if (submission?.status === "pending_review") return { kind: "approval", title: "Registration awaiting approval", description: "Review the registration and the payment receipt.", action: { label: "Review in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
   if (submission?.status === "awaiting_payment") return { kind: "payment", title: "Awaiting payment", description: "No payment receipt yet. The payment link is sent from the registration's review page.", action: { label: "Open in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
   if (payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: payment === "Deposit paid" ? "Balance outstanding" : "Awaiting payment", description: "Verified payments do not cover the program price yet.", action: { label: "View payments", tab: "payments" } };
+  // Issue #654: a change the team asked for waits on the player's reply in Messages; the CV is the admin's again once they answer.
+  if (cv && !cv.held && cvAwaitsPlayer(cv.status, cv.revisionBy)) return { kind: "assets", title: "Waiting for the player's reply about the CV", description: "The team asked for a change. The player replies in Messages, then an admin updates the CV.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(cv.contactId ?? "")}` } };
   if (cv && !cv.held && cvNeedsAdmin(cv.status, cv.portalFlow)) return { kind: "assets", title: "CV to review", description: "This player's CV is waiting on an admin.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(cv.contactId ?? "")}` } };
   if (cv && (cv.status === "ready_for_player" || cv.status === "own_failed")) return { kind: "assets", title: "Waiting on the player", description: "The player answers next, from their Player Portal." };
   const noCv = cvMissing(cv, player), missing = [noCv && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
@@ -261,7 +263,7 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
   if (cv?.status === "ready_for_player") return { kind: "assets", title: "Review your CV", description: "Approve it, or ask for a change.", action: toAssets };
   if (cv?.status === "own_failed") return { kind: "assets", title: "Your CV needs a change", description: "The team left you a note. Fill in the FUTXPERFORM CV form.", action: toAssets };
   // Issue #654: a change the team asked for is the player's to answer in Messages; one the player asked for is the team's work (below, "with the team").
-  if (cvAwaitsPlayer(cv?.status, cv?.revisionBy)) return { kind: "assets", title: "Reply to the team about your CV", description: "The team asked for a change to your CV. Reply in Messages.", action: { label: "Open Messages", href: PLAYER_MESSAGES_HREF } };
+  if (cvAwaitsPlayer(cv?.status, cv?.revisionBy)) return { kind: "assets", title: "Reply to the team about your CV", description: "The team asked for a change to your CV. Reply in Messages.", action: { label: "Open Messages", href: PLAYER_TEAM_HREF } };
   // The portal cannot tell whether the form was sent, so this stays until an admin moves it on.
   if (cv?.status === "form_sent") return { kind: "assets", title: "Complete your CV form", description: "Fill in the CV form, if you have not sent it yet.", action: toAssets };
   // Plan 0076: a player who has sent footage is not asked again; plan 0091 moved the form to the Video Highlights tab. The video has no CV gate (decision 6), so this comes before "with the team", which says nothing is needed.

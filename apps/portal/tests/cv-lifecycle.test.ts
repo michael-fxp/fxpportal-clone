@@ -217,7 +217,7 @@ test("the player's CV card shows the buttons the table gives the player", () => 
     assert.match(asked, /The team asked you for a change to your CV/, `the admin asked (portal ${portalFlow})`);
     assert.doesNotMatch(asked, /The team is updating your CV/);
     assert.match(asked, /Add your clubs\./, "the note is on the card");
-    assert.match(asked, /<a [^>]*href="\/player\/messages"[^>]*>.*Reply to the team<\/a>/, "with the link to Messages");
+    assert.match(asked, /<a [^>]*href="\/player\/messages\/team"[^>]*>.*Reply to the team<\/a>/, "with the link to the team conversation");
     assert.doesNotMatch(asked, /Edit your answers|send them to the team again|Loading your CV form|<form/i, "and no form");
   }
   // The form loads its answers in the browser, so the server markup holds its loading line: that is the form mounted.

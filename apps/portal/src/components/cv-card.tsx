@@ -5,7 +5,7 @@ import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, but
 import { CV_ACCEPT, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, cvAwaitsPlayer, cvCan, cvFlow } from "@/lib/cv";
 import type { CvAction, CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
-import { PLAYER_MESSAGES_HREF } from "@/lib/messages";
+import { PLAYER_TEAM_HREF } from "@/lib/messages";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { cvProgress } from "@/lib/cv-progress";
 import { pdfModalLinkProps } from "@/lib/cv-opened";
@@ -84,7 +84,7 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
           {cvAwaitsPlayer(status, cv?.revisionBy) && (
             <>
               <p className="cv-card__text">Reply to the team in Messages with what to change. The team updates your CV, then you review it.</p>
-              <div className="cv-card__actions"><NavLink className={buttonClass({ variant: "primary" })} href={PLAYER_MESSAGES_HREF}><Icon name="messages" size={16} /> Reply to the team</NavLink></div>
+              <div className="cv-card__actions"><NavLink className={buttonClass({ variant: "primary" })} href={PLAYER_TEAM_HREF}><Icon name="messages" size={16} /> Reply to the team</NavLink></div>
             </>
           )}
         </>
