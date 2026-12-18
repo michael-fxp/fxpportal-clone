@@ -98,7 +98,10 @@ export async function saveCvLink(config: GhlConfig, database: D1Database, actor:
   catch (error) { if (error instanceof EditError && error.code === "nothing_changed") return "unchanged"; throw error; }
   const from = edit.changed[0].spec.value, live = await getPlayerContact(config, contactId);
   if (!live) throw new EditError("Player not found.", 404, "not_found");
-  if (cvLinkSpec(editSpecs(live.contact, live.fields)).value !== from) throw new EditError("The CV Link was changed in GHL since the last sync.", 409, "changed_in_ghl");
+  const liveLink = cvLinkSpec(editSpecs(live.contact, live.fields)).value;
+  // A write that landed on an earlier press without an answer: its audit row is kept, so only the copy is brought up to date.
+  if (liveLink === link) { await recordEdit(database, actor, contactId, edit); return "switched"; }
+  if (liveLink !== from) throw new EditError("The CV Link was changed in GHL since the last sync.", 409, "changed_in_ghl");
   await audit.record(from);
   try { await updatePlayerContact(config, contactId, edit.update); }
   catch (error) {

@@ -102,7 +102,7 @@ export function cvLinkOutcomeOf(error: unknown): Extract<CvLinkOutcome, { kind: 
     switch (error.code) {
       case "not_found": return { kind: "skipped", reason: "not_in_ghl" };
       case "changed_in_ghl": return { kind: "skipped", reason: "changed_in_ghl" };
-      case "invalid": return { kind: "skipped", reason: "rejected" };
+      case "invalid": return { kind: "stop", reason: "other" };
       case "no_field": return { kind: "stop", reason: "no_field" };
       case "nothing_changed": return { kind: "stop", reason: "other" };
     }
@@ -116,6 +116,9 @@ export function cvLinkOutcomeOf(error: unknown): Extract<CvLinkOutcome, { kind: 
   return { kind: "stop", reason: "other" };
 }
 
+/** The most plans one Update press makes when refused players fill its batch. */
+const CV_LINK_ROUNDS = 4;
+
 /**
  * Update: switches up to 25 players, one after the other, each through `saveCvLink` (the old link into a `cv.link_switched` row, then GHL, then the copy and the `player.edited` row).
  * A player whose own change is refused is skipped and listed (`cvLinkOutcomeOf`) and the press goes on; a failure every player would meet stops it and is reported. What was done stays done
@@ -124,25 +127,34 @@ export function cvLinkOutcomeOf(error: unknown): Extract<CvLinkOutcome, { kind: 
 export async function switchCvLinks(env: RedactEnv, config: GhlConfig, actor: { id: string }, origin: string, options: { batch?: number; checks?: number } = {}): Promise<CvLinkRun> {
   const writes = cvLinkWrites(config, origin);
   if (!writes.allowed) throw new CvError(CV_LINK_WRITES_REFUSED[writes.reason], 409);
-  const size = options.batch ?? CV_LINK_BATCH, planned = await planSwitch(env, origin, false, { switches: size, checks: options.checks ?? CV_LINK_CHECKS });
+  const size = options.batch ?? CV_LINK_BATCH, checks = options.checks ?? CV_LINK_CHECKS, tried = new Set<string>();
+  let planned = await planSwitch(env, origin, false, { switches: size, checks });
   const summary = summaryOf(planned, writes, origin), runId = crypto.randomUUID();
   let switched = 0, unchanged = 0, skippedNow = 0, failed: CvLinkRun["failed"] = null;
-  for (const item of planned.plan.switch.slice(0, size)) {
-    const id = crypto.randomUUID(), audit = {
-      record: (from: string) => env.DB.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-        .bind(id, actor.id, CV_LINK_AUDIT_ACTION, actor.id, JSON.stringify({ contactId: item.contactId, from, to: item.to, runId }), new Date().toISOString()).run(),
-      forget: () => env.DB.prepare("DELETE FROM audit_events WHERE id = ?").bind(id).run(),
-    };
-    const player: CvLinkPlayer = { contactId: item.contactId, name: planned.names.get(item.contactId) ?? "" };
-    let outcome: CvLinkOutcome;
-    try { outcome = { kind: await saveCvLink(config, env.DB, actor, item.contactId, item.to, audit) }; }
-    catch (error) { outcome = cvLinkOutcomeOf(error); console.error(JSON.stringify({ event: "cv_link_switch_failed", outcome: outcome.kind, reason: outcome.reason })); }
-    if (outcome.kind === "switched") switched += 1;
-    else if (outcome.kind === "unchanged") unchanged += 1;
-    else if (outcome.kind === "skipped") { skippedNow += 1; summary.skipped[outcome.reason] += 1; summary.skips.push({ ...player, reason: outcome.reason }); }
-    else { failed = { ...player, reason: outcome.reason }; break; }
+  // Refused players are not remembered and stay first in the plan, so the press plans again past them (a few rounds at most): they can never stall every later press.
+  for (let round = 0; round < CV_LINK_ROUNDS; round += 1) {
+    const fresh = planned.plan.switch.filter(item => !tried.has(item.contactId));
+    for (const item of fresh) {
+      if (switched + unchanged >= size) break;
+      tried.add(item.contactId);
+      const id = crypto.randomUUID(), audit = {
+        record: (from: string) => env.DB.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+          .bind(id, actor.id, CV_LINK_AUDIT_ACTION, actor.id, JSON.stringify({ contactId: item.contactId, from, to: item.to, runId }), new Date().toISOString()).run(),
+        forget: () => env.DB.prepare("DELETE FROM audit_events WHERE id = ?").bind(id).run(),
+      };
+      const player: CvLinkPlayer = { contactId: item.contactId, name: planned.names.get(item.contactId) ?? "" };
+      let outcome: CvLinkOutcome;
+      try { outcome = { kind: await saveCvLink(config, env.DB, actor, item.contactId, item.to, audit) }; }
+      catch (error) { outcome = cvLinkOutcomeOf(error); console.error(JSON.stringify({ event: "cv_link_switch_failed", outcome: outcome.kind, reason: outcome.reason })); }
+      if (outcome.kind === "switched") switched += 1;
+      else if (outcome.kind === "unchanged") unchanged += 1;
+      else if (outcome.kind === "skipped") { skippedNow += 1; summary.skipped[outcome.reason] += 1; summary.skips.push({ ...player, reason: outcome.reason }); }
+      else { failed = { ...player, reason: outcome.reason }; tried.delete(item.contactId); break; }
+    }
+    if (failed || switched + unchanged >= size || !fresh.length || !planned.unchecked) break;
+    planned = await planSwitch(env, origin, false, { switches: skippedNow + size - switched - unchanged, checks });
   }
-  const remaining = planned.plan.switch.length - switched - unchanged - skippedNow + planned.unchecked;
+  const remaining = planned.plan.switch.filter(item => !tried.has(item.contactId)).length + planned.unchecked;
   console.log(JSON.stringify({ event: "cv_link_switch", switched, unchanged, skipped: skippedNow, failed: failed ? 1 : 0, remaining }));
   return { dryRun: false, switched, unchanged, skippedNow, failed, remaining, ...summary };
 }

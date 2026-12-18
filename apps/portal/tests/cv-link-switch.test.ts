@@ -357,6 +357,17 @@ for (const [status, reason] of [[400, "rejected"], [422, "rejected"], [404, "not
   });
 }
 
+test("refused players at the front of the plan never stall a press: it plans again past them and switches the next player", async () => {
+  const { proxy, database, env } = await world(trio({}, {}, {})), restore = quiet();
+  try {
+    for (const press of [1, 2]) {
+      const run = await switchCvLinks(env, refusing({ q1: 422, q2: 404 }), ADMIN, APP, { batch: 2 });
+      assert.deepEqual([run.switched, run.skippedNow, run.failed, run.remaining], [press === 1 ? 1 : 0, 2, null, 0], `press ${press}`);
+    }
+    assert.deepEqual(await cvUrls(database), { q1: drive("q1"), q2: drive("q2"), q3: `${APP}/cv/q3` }, "q3 switched on the first press");
+  } finally { restore(); await proxy.dispose(); }
+});
+
 test("a contact GHL does not have any more is skipped and listed as not in GHL, and the count settles", async () => {
   const { proxy, env } = await world(trio({}, {}, {})), restore = quiet();
   try {
