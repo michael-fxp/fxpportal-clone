@@ -43,7 +43,8 @@ test("a run pages through GHL one page per message, chains the cursor, and final
       assert.equal(call.url, "https://services.leadconnectorhq.com/contacts/search");
       assert.equal(call.body.pageLimit, 100);
       assert.equal(call.body.locationId, "loc-1");
-      assert.deepEqual(call.body.filters, [{ field: "type", operator: "eq", value: "customer" }], "only contacts of the configured type, lowercased as the portal does");
+      assert.deepEqual(call.body.filters, [{ group: "OR", filters: [{ field: "type", operator: "eq", value: "customer" }, { field: "type", operator: "eq", value: "lead" }] }],
+        "contacts of the configured type, lowercased as the portal does, or Lead");
       assert.equal(call.headers.Authorization, "Bearer ghl-token");
     }
     assert.equal(await count(database), 250);

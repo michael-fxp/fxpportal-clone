@@ -4,7 +4,10 @@ import type { Env } from "./types";
 // A minimal read-only copy of the portal's GHL client (apps/portal/src/server/ghl.ts): the same POST /contacts/search body the Players list sends, page by page.
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", MAX_PAGE_LIMIT = 100;
 
-export type GhlSettings = { token: string; locationId: string; contactType: string; pageLimit: number; fetchImpl?: typeof fetch; baseUrl?: string };
+export type GhlSettings = { token: string; locationId: string; contactTypes: string[]; pageLimit: number; fetchImpl?: typeof fetch; baseUrl?: string };
+
+/** Leads are indexed with the configured type, so a closer finds a lead by name or email as they already can by WhatsApp number. */
+export const LEAD_TYPE = "lead";
 type GhlContact = { id?: string; firstName?: string; lastName?: string; email?: string };
 
 /** A contact as stored: the values as GHL has them (trimmed) and their lowercase copies, which the search ranges over. */
@@ -21,13 +24,13 @@ export class GhlFailure extends Error {
 /** Only a loopback address may replace the GHL API address (to point a local run at a stub); anything else is ignored. */
 export const localBaseUrl = (value: string | undefined) => (value && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value.trim()) ? value.trim() : undefined);
 
-/** GHL settings from the encrypted .env (see env.ts). The contact type is lowercased and defaults to Customer, as in the portal. */
+/** GHL settings from the encrypted .env (see env.ts). The configured contact type is lowercased and defaults to Customer, as in the portal; Lead is always added. */
 export function ghlSettings(env: Env, fetchImpl?: typeof fetch): GhlSettings {
   const token = setting(env, "GHL_PRIVATE_TOKEN"), locationId = setting(env, "GHL_LOCATION_ID");
   if (!token || !locationId) throw new ConfigError("ghl_not_configured");
   const limit = Number(setting(env, "GHL_PAGE_LIMIT"));
   return {
-    token, locationId, contactType: (setting(env, "REQUIRED_CONTACT_TYPE") || "Customer").toLowerCase(),
+    token, locationId, contactTypes: [...new Set([(setting(env, "REQUIRED_CONTACT_TYPE") || "Customer").toLowerCase(), LEAD_TYPE])],
     pageLimit: Number.isInteger(limit) && limit >= 1 ? Math.min(limit, MAX_PAGE_LIMIT) : MAX_PAGE_LIMIT,
     baseUrl: localBaseUrl(setting(env, "GHL_API_BASE")), fetchImpl,
   };
@@ -51,8 +54,13 @@ export function retryAfterSeconds(header: string | null, now = Date.now()): numb
   return value !== undefined && value >= 0 ? value : undefined;
 }
 
+const typeFilter = (types: string[]) => {
+  const each = types.map(value => ({ field: "type", operator: "eq", value }));
+  return each.length === 1 ? each[0] : { group: "OR", filters: each };
+};
+
 /**
- * One page of contacts of the configured type (the same filter as the portal's lookup), as stored rows. `last` is true when no page follows. One attempt only:
+ * One page of contacts of the indexed types (the configured type, as in the portal's lookup, or Lead: one GHL OR group), as stored rows. `last` is true when no page follows. One attempt only:
  * the queue retries the message with a delay, so this never sleeps.
  */
 export async function fetchContactPage(settings: GhlSettings, page: number): Promise<{ rows: IndexRow[]; last: boolean }> {
@@ -62,7 +70,7 @@ export async function fetchContactPage(settings: GhlSettings, page: number): Pro
     response = await call(`${settings.baseUrl ?? BASE}/contacts/search`, {
       method: "POST",
       headers: { Authorization: `Bearer ${settings.token}`, Version: VERSION, Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ locationId: settings.locationId, page, pageLimit: settings.pageLimit, filters: [{ field: "type", operator: "eq", value: settings.contactType }] }),
+      body: JSON.stringify({ locationId: settings.locationId, page, pageLimit: settings.pageLimit, filters: [typeFilter(settings.contactTypes)] }),
       signal: AbortSignal.timeout(10_000),
     });
   } catch { throw new GhlFailure(true); }

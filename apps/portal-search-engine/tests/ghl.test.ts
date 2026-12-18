@@ -5,7 +5,7 @@ import type { GhlSettings } from "../src/ghl";
 import { ConfigError } from "../src/env";
 import type { Env } from "../src/types";
 
-const settings = (fetchImpl: typeof fetch, extra: Partial<GhlSettings> = {}): GhlSettings => ({ token: "tok", locationId: "loc", contactType: "customer", pageLimit: 100, fetchImpl, ...extra });
+const settings = (fetchImpl: typeof fetch, extra: Partial<GhlSettings> = {}): GhlSettings => ({ token: "tok", locationId: "loc", contactTypes: ["customer"], pageLimit: 100, fetchImpl, ...extra });
 const answer = (body: unknown, init?: ResponseInit) => (async () => Response.json(body, init)) as unknown as typeof fetch;
 const env = (values: Record<string, string>) => ({ ...values }) as unknown as Env;
 const failure = async (run: Promise<unknown>) => { try { await run; } catch (error) { return error as GhlFailure; } throw new Error("expected a failure"); };
@@ -64,8 +64,8 @@ test("Retry-After is seconds or an HTTP date", () => {
 
 test("settings: the portal's names, the contact type lowercased with Customer as default, the page size capped at 100", () => {
   const base = { GHL_PRIVATE_TOKEN: "t", GHL_LOCATION_ID: "l" };
-  assert.deepEqual(ghlSettings(env({ ...base, REQUIRED_CONTACT_TYPE: "Lead", GHL_PAGE_LIMIT: "50" })), { token: "t", locationId: "l", contactType: "lead", pageLimit: 50, baseUrl: undefined, fetchImpl: undefined });
-  assert.equal(ghlSettings(env(base)).contactType, "customer");
+  assert.deepEqual(ghlSettings(env({ ...base, REQUIRED_CONTACT_TYPE: "Lead", GHL_PAGE_LIMIT: "50" })), { token: "t", locationId: "l", contactTypes: ["lead"], pageLimit: 50, baseUrl: undefined, fetchImpl: undefined }, "Lead configured: one type, not twice");
+  assert.deepEqual(ghlSettings(env(base)).contactTypes, ["customer", "lead"], "the default type, then Lead");
   assert.equal(ghlSettings(env({ ...base, GHL_PAGE_LIMIT: "500" })).pageLimit, 100, "GHL's page size cap");
   for (const bad of ["0", "-3", "abc", "2.5"]) assert.equal(ghlSettings(env({ ...base, GHL_PAGE_LIMIT: bad })).pageLimit, 100, bad);
   assert.throws(() => ghlSettings(env({ GHL_LOCATION_ID: "l" })), ConfigError);
