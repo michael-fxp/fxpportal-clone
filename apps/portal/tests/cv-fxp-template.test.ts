@@ -7,6 +7,7 @@ import { PDFDict, PDFDocument, PDFName, PDFString } from "pdf-lib";
 import { POST as upload } from "../src/app/api/player/cv/upload/route";
 import { PUT as saveAnswers } from "../src/app/api/player/cv/answers/route";
 import { POST as submitAnswers } from "../src/app/api/player/cv/answers/submit/route";
+import { POST as reviewRegenerate } from "../src/app/api/cv-review/[id]/regenerate/route";
 import { POST as reviewStatus } from "../src/app/api/cv-review/[id]/status/route";
 import { GET as reviewFile, POST as reviewUpload } from "../src/app/api/cv-review/[id]/file/route";
 import { POST as decide } from "../src/app/api/player/cv/decision/route";
@@ -181,7 +182,7 @@ test("issue #182: video footage upload opens alongside CV form without waiting f
   assert.equal(videoUnlocked(none, null, { id: "v1" }), "video");
 });
 
-test("issue #182: end-to-end submit generates FXP CV, the admin uploads it and the player approves (issue #653), hosted link updates on video approval while admin keeps earlier versions", async () => {
+test("issue #182: end-to-end submit generates FXP CV, the admin uploads it and the player approves (issue #653), a video approval leaves the admin's upload alone, and Regenerate adds the video link while the admin keeps earlier versions", async () => {
   await withPortal(async ({ database, files }) => {
     const playerCookie = await seedPlayer(database, "p-flow");
     const adminCookie = await signedIn(database, "admin-flow", "admin");
@@ -234,7 +235,7 @@ test("issue #182: end-to-end submit generates FXP CV, the admin uploads it and t
     const v1Bytes = new Uint8Array(await v1Hosted.arrayBuffer());
     assert.ok(v1Bytes.byteLength > 500);
 
-    // 4. Seed a highlight video in final_review, then admin approves it -> CV regenerates automatically with the video link!
+    // 4. Seed a highlight video in final_review, then admin approves it. Issue #653 review: the admin's uploaded PDF is not replaced behind their back; each admin is told to add the link.
     const videoId = "vid-182", videoUrl = "https://youtu.be/fxp-approved-182", now = "2026-11-02T10:00:00.000Z";
     await database.prepare("INSERT INTO player_videos (id, ghl_contact_id, player_name, status, on_screen_label, clip_note, revision_count, created_at, updated_at) VALUES (?, ?, 'Mateo Silva', 'final_review', '', '', 0, ?, ?)")
       .bind(videoId, contactId, now, now).run();
@@ -243,17 +244,23 @@ test("issue #182: end-to-end submit generates FXP CV, the admin uploads it and t
 
     const checked = await videoCheck(post(`/api/videos/${videoId}/check`, adminCookie, { decision: "pass" }), { params: Promise.resolve({ id: videoId }) });
     assert.equal(checked.status, 200);
+    const afterCheck = await readCvReview(database, contactId);
+    assert.equal(afterCheck?.versions?.length, 2, "the uploaded PDF stays the CV: no version was added");
+    const stillHosted = await hostedFile(get(`${hostedCvFile(contactId)}?viewer=1`, "", { [CV_VIEWER_HEADER]: "1" }), { params: Promise.resolve({ slug: contactId }) });
+    assert.deepEqual(new Uint8Array(await stillHosted.arrayBuffer()), v1Bytes, "the hosted link still serves the admin's upload");
 
-    // 5. Verify CV regenerated as v2, replaced everywhere, while admin keeps v1!
+    // 5. The admin regenerates from the menu: v3 carries the approved video link, replaces the file everywhere, and the admin keeps v2 and v1.
+    const regenerated = await reviewRegenerate(post(`/api/cv-review/${contactId}/regenerate`, adminCookie, {}), { params: Promise.resolve({ id: contactId }) });
+    assert.equal(regenerated.status, 200);
     const reviewAfterVideo = await readCvReview(database, contactId);
     assert.equal(reviewAfterVideo?.status, "approved", "stays approved");
     assert.equal(reviewAfterVideo?.versions?.length, 3, "v3, the admin's upload v2 and v1 kept for admin");
     assert.equal(reviewAfterVideo?.versions?.[0].versionNumber, 3);
-    assert.equal(reviewAfterVideo?.versions?.[0].trigger, "video_approved");
+    assert.equal(reviewAfterVideo?.versions?.[0].trigger, "admin_regenerate");
     assert.equal(reviewAfterVideo?.versions?.[0].highlightVideoUrl, videoUrl);
     assert.equal(reviewAfterVideo?.versions?.[2].versionNumber, 1);
 
-    // Same hosted link now serves v2 (different bytes, contains video URL in URI annotation)
+    // Same hosted link now serves v3 (different bytes, contains video URL in URI annotation)
     const v2Hosted = await hostedFile(get(`${hostedCvFile(contactId)}?viewer=1`, "", { [CV_VIEWER_HEADER]: "1" }), { params: Promise.resolve({ slug: contactId }) });
     assert.equal(v2Hosted.status, 200);
     const v2Bytes = new Uint8Array(await v2Hosted.arrayBuffer());

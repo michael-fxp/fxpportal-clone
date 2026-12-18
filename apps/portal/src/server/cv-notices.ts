@@ -19,6 +19,8 @@ export const CV_NOTICES: Record<CvNoticeKind, CvNoticeText> = {
   /** Issue #490: a live player's CV update request. `cv_update_declined` carries the staff note as its body. */
   cv_updated: { title: "Your CV was updated", body: "The team replaced your CV with the updated version. Download CV and Share card show it now." },
   cv_update_declined: { title: "Your CV update request was closed", body: "The team left you a note." },
+  /** Admins: a highlight video was approved while the CV's PDF is one the admin uploaded, so the portal leaves it alone. */
+  cv_video_link_needed: { title: "{player}'s highlight video was approved", body: "Add the video link in the CV Generator, then upload a new PDF." },
   /** Admins. */
   cv_update_request: { title: "{player} asked for a CV update", body: "Open CV Review to see what should change." },
 };

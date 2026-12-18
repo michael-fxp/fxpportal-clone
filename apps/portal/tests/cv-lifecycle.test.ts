@@ -107,15 +107,15 @@ test("which statuses wait on an admin, and where the player's form is open, foll
 
 const review = (status: CvStoredStatus, extra: Partial<CvReview> = {}): CvReview => ({ contactId: "c1", playerName: "Ann Example", source: "generated", status, hasFile: true, reviewUrl: null, updatedAt: "2026-12-18T10:00:00.000Z", fileName: "cv.pdf", approvedAt: null, history: [], ...extra });
 const portalReview = (status: CvStoredStatus, extra: Partial<CvReview> = {}) => review(status, { portalFlow: true, answers: { ...emptyCvAnswers(), name: "Ann Example", photoFileId: "0123456789abcdef0123456789abcdef.jpg" }, submissionId: "sub-1", ...extra });
-const input = (status: CvStatus, portal: boolean, extra: Partial<Parameters<typeof cvReviewActions>[0]> = {}) => ({ status, portal, hasFile: true, hasAnswers: portal, hasUpdateRequest: false, ...extra });
+const input = (status: CvStatus, portal: boolean, extra: Partial<Parameters<typeof cvReviewActions>[0]> = {}) => ({ status, portal, hasFile: true, hasAnswers: portal, ...extra });
 
 test("the review page's actions per status and flow come from the table", () => {
   const steps = cvReviewActions(input("for_review", true));
-  assert.deepEqual([steps.steps, steps.generator, steps.upload, steps.approve, steps.requestChanges, steps.openPdf, steps.menu], [true, true, true, false, true, false, ["regenerate"]]);
+  assert.deepEqual([steps.steps, steps.generator, steps.upload, steps.approve, steps.requestChanges, steps.openPdf, steps.regenerate], [true, true, true, false, true, false, true]);
   assert.equal(steps.text, CV_STEPS_TEXT);
   assert.match(CV_STEPS_TEXT, /Open the generator, download the PDF, upload it here/);
   const legacy = cvReviewActions(input("for_review", false));
-  assert.deepEqual([legacy.steps, legacy.generator, legacy.upload, legacy.approve, legacy.requestChanges, legacy.openPdf, legacy.menu], [false, false, true, true, true, true, []], "a legacy CV keeps today's actions");
+  assert.deepEqual([legacy.steps, legacy.generator, legacy.upload, legacy.approve, legacy.requestChanges, legacy.openPdf, legacy.regenerate], [false, false, true, true, true, true, false], "a legacy CV keeps today's actions");
   assert.equal(legacy.uploadText, "Upload the prepared PDF. The player is emailed.");
   assert.match(legacy.text, /^Open the generated FXP CV, check it for accuracy/);
   const revised = cvReviewActions(input("revision_requested", false));
@@ -129,9 +129,14 @@ test("the review page's actions per status and flow come from the table", () => 
   assert.equal(cvReviewActions(input("own_check", false, { hasFile: false })).text, "The player has no PDF on file yet.");
   const form = cvReviewActions(input("form_sent", false));
   assert.deepEqual([form.markForReview, form.upload], [true, false]);
-  const approved = cvReviewActions(input("approved", true, { hasUpdateRequest: true }));
-  assert.deepEqual([approved.replace, approved.menu], [true, ["regenerate"]]);
-  assert.deepEqual(cvReviewActions(input("approved", true, { hasAnswers: false })).menu, [], "no answers, nothing to regenerate from");
+  assert.equal(cvReviewActions(input("approved", true)).regenerate, true);
+  assert.equal(cvReviewActions(input("approved", true, { hasAnswers: false })).regenerate, false, "no answers, nothing to regenerate from");
+  // A CV in For Review is checked against its PDF: none on file, no approval and no change request (the upload still shows), as before #653.
+  for (const portal of [false, true]) {
+    const bare = cvReviewActions(input("for_review", portal, { hasFile: false }));
+    assert.deepEqual([bare.approve, bare.requestChanges, bare.openPdf, bare.upload], [false, false, false, true], `no PDF, ${portal ? "portal" : "legacy"}`);
+  }
+  assert.equal(cvReviewActions(input("for_review", false, { hasFile: false })).text, "", "and no next-step line about checking a PDF");
   assert.equal(cvReviewActions(input("ready_for_player", true)).text, "Waiting on the player: they approve it or ask for a change.");
 });
 

@@ -5,7 +5,7 @@ import { fxpCvFileName } from "@/lib/cv-template";
 import { newCvKey } from "./cv-files";
 import { renderFxpCvPdf } from "./cv-pdf";
 import type { CvPdfPhoto } from "./cv-pdf";
-import { cvPlayerNotice, writeCvNotices } from "./cv-notices";
+import { cvAdminNotices, cvPlayerNotice, writeCvNotices } from "./cv-notices";
 
 /**
  * Issue #182: FXP-branded CV generation, regeneration on highlight video approval, and version history.
@@ -99,7 +99,7 @@ export async function generateAndStoreFxpCv(
 /**
  * Issue #182: when an admin approves a highlight video (passes final check), its link fills the CV's highlight-video slot
  * and the CV regenerates automatically. Replaces `player_cvs.file_key` everywhere while keeping earlier versions in `player_cv_versions`.
- * Returns the new version when regenerated, or null when the player has no submitted CV answers yet.
+ * Returns the new version when regenerated, or null when the player has no submitted CV answers yet or the CV's file is an admin's upload (the admin is told instead, see below).
  * Issue #269: the player is told in-app, once per approved video (the notice's key is the video), best effort after the new version is stored.
  */
 export async function regenerateCvForApprovedVideo(
@@ -114,10 +114,18 @@ export async function regenerateCvForApprovedVideo(
   if (!video?.ghl_contact_id || !video.final_url) return null;
 
   const [cv, answersRow] = await Promise.all([
-    database.prepare("SELECT contact_id, player_account_id FROM player_cvs WHERE contact_id = ?").bind(video.ghl_contact_id).first<{ contact_id: string; player_account_id: string }>(),
+    database.prepare(`SELECT c.contact_id, c.player_account_id, c.player_name,
+        (SELECT v.trigger FROM player_cv_versions v WHERE v.contact_id = c.contact_id AND v.file_key = c.file_key ORDER BY v.version_number DESC, v.rowid DESC LIMIT 1) AS file_trigger
+      FROM player_cvs c WHERE c.contact_id = ?`).bind(video.ghl_contact_id).first<{ contact_id: string; player_account_id: string; player_name: string; file_trigger: string | null }>(),
     database.prepare("SELECT submitted_answers FROM player_cv_answers WHERE contact_id = ?").bind(video.ghl_contact_id).first<{ submitted_answers: string | null }>(),
   ]);
   if (!cv || !answersRow?.submitted_answers) return null;
+  // Issue #653 (review): the PDF the admin made in the CV Generator and uploaded is the player's CV; the portal never replaces it with its own render (that would 409 the player's Approve, or swap
+  // the file clubs see). The admin is told once per approved video to add the link in the generator and upload a new PDF.
+  if (cv.file_trigger === "admin_upload") {
+    await writeCvNotices(database, await cvAdminNotices(database, { kind: "cv_video_link_needed", eventKey: `video|${videoId}`, contactId: cv.contact_id, player: cv.player_name, at }));
+    return null;
+  }
 
   const answers = readCvAnswers(answersRow.submitted_answers);
   const stored = await generateAndStoreFxpCv(database, files, {

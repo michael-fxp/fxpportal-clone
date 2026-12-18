@@ -1,7 +1,7 @@
 import { guardianActorLabel, isGuardianRole } from "@/lib/portal-context";
 import { actorIdOf } from "@/lib/portal-context";
 import { CV_OWN_UPLOAD_REMOVED, CV_PREFILL_UPLOADED, CV_REVIEW_URL_MESSAGE, checkCvFile, cvAdminMoveSchema, cvCan, cvDecisionSchema, cvFlow, cvFormAddress, cvReviewUrl, cvRule } from "@/lib/cv";
-import type { CvAction, CvFlow, CvMailKind, CvMailResult, CvQueueRow, CvReview, CvSource, CvStatus, CvStoredStatus, PlayerCv } from "@/lib/cv";
+import type { CvAction, CvFlow, CvMailKind, CvMailResult, CvQueueRow, CvReview, CvRule, CvSource, CvStatus, CvStoredStatus, PlayerCv } from "@/lib/cv";
 import { cvApprovedMail, cvFailedMail, cvReadyMail, cvUpdatedMail } from "@/lib/cv-mail";
 import { MailRefusedError, mailAllowed } from "@/lib/mail-guard";
 import { cleanFileName } from "@/lib/receipt";
@@ -185,7 +185,7 @@ async function approved(database: D1Database, contactId: string, afterApprove?: 
 }
 
 /** The player approves the PDF, or asks for a change with a note. */
-export async function decideCv(config: GhlConfig, database: D1Database, account: OwnAccount, body: unknown, afterApprove?: AfterApprove): Promise<{ status: CvStoredStatus }> {
+export async function decideCv(config: GhlConfig, database: D1Database, account: OwnAccount, mail: () => Promise<CvMailDeps>, body: unknown, afterApprove?: AfterApprove): Promise<{ status: CvStoredStatus }> {
   const input = cvDecisionSchema.safeParse(body);
   if (!input.success) throw new CvError(input.error.issues[0]?.path[0] === "note" ? input.error.issues[0].message : "Choose approve, or ask for a change with a note.", 400);
   const at = new Date().toISOString();
@@ -198,7 +198,8 @@ export async function decideCv(config: GhlConfig, database: D1Database, account:
   const notices = rule.adminNotice ? await cvAdminNotices(database, { kind: rule.adminNotice, eventKey: cvEventKey(own.contactId, from, to, at), contactId: own.contactId, player: row.player_name, at, when: cvMoved(own.contactId, to, at) }) : [];
   const moved = await applyMove(database, { contactId: own.contactId, actorId: actorIdOf(account), from, to, at, note: input.data.action === "revise" ? input.data.note : null, fields: to === "approved" ? { approved_at: at } : {}, guard: { sql: "file_key = ?", values: [row.file_key] }, after: () => notices });
   if (!moved) throw new CvError(STALE, 409);
-  if (to === "approved") await approved(database, own.contactId, afterApprove);
+  // Email 20 follows the player's own approval too (it follows the table's row); it keeps the funds check and the "fully paid" line.
+  await afterMove(database, mail, rule, { contactId: own.contactId, at }, afterApprove);
   return { status: to };
 }
 
@@ -333,6 +334,32 @@ async function emailPlayer(database: D1Database, deps: CvMailDeps, contactId: st
   }
 }
 
+/** What the mail at the end of an event is for: the contact, the move's time (the approval it follows) and, for an update, the request it closed. */
+export type CvMailEvent = { contactId: string; at: string; requestId?: string };
+type CvMailSender = (database: D1Database, deps: CvMailDeps, event: CvMailEvent) => Promise<CvMailResult | undefined>;
+/** Every email a row of the lifecycle table can name (`rule.mail`), and how it is sent: "CV ready" and "needs a change" answer the admin with what became of them; "approved" and "updated" go once per event. */
+const CV_MAIL: Record<CvMailKind, CvMailSender> = {
+  cv_ready: (database, deps, { contactId }) => emailPlayer(database, deps, contactId, "cv_ready"),
+  cv_failed: (database, deps, { contactId }) => emailPlayer(database, deps, contactId, "cv_failed"),
+  cv_approved: async (database, deps, { contactId, at }) => { await cvApprovedMails(database, deps, contactId, at); return undefined; },
+  cv_updated: async (database, deps, { contactId, requestId }) => { if (requestId) await cvUpdatedMails(database, deps, contactId, requestId); return undefined; },
+};
+
+/** Sends the email a table row names, after its move landed. Never throws and never undoes the move; mail settings that cannot be read are logged by event name. */
+export async function sendCvMail(database: D1Database, mail: () => Promise<CvMailDeps>, kind: "cv_ready" | "cv_failed", event: CvMailEvent): Promise<CvMailResult>;
+export async function sendCvMail(database: D1Database, mail: () => Promise<CvMailDeps>, kind: CvMailKind, event: CvMailEvent): Promise<CvMailResult | undefined>;
+export async function sendCvMail(database: D1Database, mail: () => Promise<CvMailDeps>, kind: CvMailKind, event: CvMailEvent): Promise<CvMailResult | undefined> {
+  let deps: CvMailDeps;
+  try { deps = await mail(); } catch { console.error(JSON.stringify({ event: "cv_mail_unconfigured" })); return "not_configured"; }
+  return CV_MAIL[kind](database, deps, event);
+}
+
+/** After a move that landed: the partner copy of a CV that is (again) approved (plan 0113), then the email the row names. */
+async function afterMove(database: D1Database, mail: () => Promise<CvMailDeps>, rule: CvRule, event: CvMailEvent, afterApprove?: AfterApprove) {
+  if (rule.to === "approved" || rule.action === "replace") await approved(database, event.contactId, afterApprove);
+  return rule.mail ? sendCvMail(database, mail, rule.mail, event) : undefined;
+}
+
 /** The action of each move the status route takes (`cvAdminMoveSchema`): the table's row for it names the notice and the email. */
 const ADMIN_MOVE_ACTION: Record<"approved" | "own_failed" | "revision_requested" | "for_review", CvAction> = { approved: "approve", own_failed: "fail_check", revision_requested: "request_changes", for_review: "mark_for_review" };
 
@@ -376,13 +403,9 @@ export async function moveCvAsAdmin(database: D1Database, mail: () => Promise<Cv
   const notice = kind ? [await cvPlayerNotice(database, { kind, eventKey: cvEventKey(contactId, row.status, input.data.to, at), accountId: row.player_account_id, at, when: cvMoved(contactId, input.data.to, at) })] : [];
   const moved = await applyMove(database, { contactId, actorId, from: row.status, to: input.data.to, at, note, heightCheck: flag ? heightCheckLine(flag) : null, fields, guard, after: () => notice });
   if (!moved) throw new CvError(STALE, 409);
-  if (rule.mail === "cv_approved") {
-    await approved(database, contactId, afterApprove);
-    // Issue #337: email 20, only for this admin approval (a player's own approval sends nothing), and only if the CV is still approved when it is sent.
-    await mail().then(deps => cvApprovedMails(database, deps, contactId, at), () => console.error(JSON.stringify({ event: "cv_mail_unconfigured" })));
-  }
-  if (rule.mail !== "cv_failed") return { status: input.data.to };
-  return { status: input.data.to, mail: await emailPlayer(database, await mail(), contactId, rule.mail) };
+  // Issue #337: email 20 goes once per approval and only if the CV is still approved when it is sent; the admin is told what became of the "needs a change" email.
+  const sent = await afterMove(database, mail, rule, { contactId, at }, afterApprove);
+  return rule.mail === "cv_failed" ? { status: input.data.to, mail: sent } : { status: input.data.to };
 }
 
 /**
@@ -395,7 +418,7 @@ export async function uploadCvAsAdmin(database: D1Database, files: R2Bucket | un
   const row = await adminRow(database, contactId), flow = cvFlow(await portalFlow(database, contactId));
   const rule = cvRule("admin", row.status, "upload", flow);
   if (!rule?.to) throw new CvError(STALE, 409);
-  // Every `upload` row emails "CV ready" (tests/cv.test.ts); the table is the one place that says so.
+  // Every `upload` row emails "CV ready" (tests/cv-lifecycle.test.ts); the table is the one place that says so.
   const template = rule.mail;
   if (template !== "cv_ready") throw new Error("The upload row of the CV lifecycle table names no CV ready email.");
   let guard: Move["guard"] = flowGuard(contactId, flow);
@@ -415,7 +438,7 @@ export async function uploadCvAsAdmin(database: D1Database, files: R2Bucket | un
     return applyMove(database, { contactId, actorId, from: row.status, to, at, heightCheck: flag ? heightCheckLine(flag) : null, fields, guard, after: () => notice });
   });
   if (storedFields) await recordAdminUploadVersion(database, contactId, (storedFields as { file_key: string; file_name: string }).file_key, (storedFields as { file_key: string; file_name: string }).file_name, actorId).catch(() => undefined);
-  return { status: to, mail: await emailPlayer(database, await mail(), contactId, template) };
+  return { status: to, mail: await sendCvMail(database, mail, template, { contactId, at }) };
 }
 
 /** Issue #490: the open CV update request of a contact, or null. */
@@ -433,11 +456,11 @@ export async function openCvUpdateRequest(database: D1Database, contactId: strin
  */
 export async function replaceApprovedCv(database: D1Database, files: R2Bucket | undefined, mail: () => Promise<CvMailDeps>, contactId: string, actorId: string, file: File, afterApprove?: AfterApprove): Promise<{ status: "approved" }> {
   const row = await adminRow(database, contactId), rule = cvRule("admin", row.status, "replace", cvFlow(await portalFlow(database, contactId)));
-  if (!rule?.playerNotice) throw new CvError(CV_UPDATE_NOT_APPROVED, 409);
+  if (!rule) throw new CvError(CV_UPDATE_NOT_APPROVED, 409);
   const request = await openCvUpdateRequest(database, contactId);
   if (!request) throw new CvError(CV_UPDATE_NOT_OPEN, 409);
   const at = new Date().toISOString(), open = { sql: "EXISTS (SELECT 1 FROM player_cv_update_requests WHERE id = ? AND status = 'open')", values: [request.id] };
-  const notice = await cvPlayerNotice(database, { kind: rule.playerNotice, eventKey: `update|${request.id}`, accountId: row.player_account_id, at, href: "/player/profile", when: cvMoved(contactId, "approved", at) });
+  const notice = rule.playerNotice ? [await cvPlayerNotice(database, { kind: rule.playerNotice, eventKey: `update|${request.id}`, accountId: row.player_account_id, at, href: "/player/profile", when: cvMoved(contactId, "approved", at) })] : [];
   await storeThenMove(database, files, contactId, file, fields => applyMove(database, {
     contactId, actorId, from: "approved", to: "approved", at, note: CV_REPLACED_NOTE, fields, guard: open,
     after: () => {
@@ -451,13 +474,12 @@ export async function replaceApprovedCv(database: D1Database, files: R2Bucket | 
         database.prepare(`INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at)
           SELECT ?, ?, ${next}, ?, ?, NULL, 'admin_upload', ?, ? WHERE ${landed}`).bind(crypto.randomUUID(), contactId, contactId, fields.file_key, fields.file_name, actorId, at, ...done),
         database.prepare(`UPDATE player_cv_update_requests SET status = 'done', closed_at = ?, closed_by = ? WHERE id = ? AND status = 'open' AND ${landed}`).bind(at, actorId, request.id, ...done),
-        notice,
+        ...notice,
       ];
     },
   }));
-  await approved(database, contactId, afterApprove);
   log("cv_update_replaced");
-  await mail().then(deps => cvUpdatedMails(database, deps, contactId, request.id), () => console.error(JSON.stringify({ event: "cv_mail_unconfigured" })));
+  await afterMove(database, mail, rule, { contactId, at, requestId: request.id }, afterApprove);
   return { status: "approved" };
 }
 

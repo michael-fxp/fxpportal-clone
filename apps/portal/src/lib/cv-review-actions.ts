@@ -3,18 +3,16 @@ import type { CvAction, CvStatus } from "./cv";
 
 /**
  * Issue #653: what the admin's review page offers, read from the CV lifecycle table (`CV_RULES` in lib/cv.ts) so the page has no status checks of its own. Pure: the page asks, tests assert.
- * `steps` is the CV Generator flow in order, 1. Open CV Generator (prefilled), 2. Upload the generated PDF, shown above every other action. `menu` holds the fallbacks in the actions menu.
+ * `steps` is the CV Generator flow in order, 1. Open CV Generator (prefilled), 2. Upload the generated PDF, shown above every other action. `regenerate` is the fallback in the actions menu.
  */
-export type CvReviewInput = { status: CvStatus; portal: boolean; hasFile: boolean; hasAnswers: boolean; hasUpdateRequest: boolean };
+export type CvReviewInput = { status: CvStatus; portal: boolean; hasFile: boolean; hasAnswers: boolean };
 export type CvReviewActions = {
   /** The numbered steps: the generator, then the upload. */
   steps: boolean; generator: boolean; upload: boolean;
   /** The other actions, after the steps. */
   openPdf: boolean; approve: boolean; failCheck: boolean; requestChanges: boolean; markForReview: boolean;
-  /** An approved CV's open update request: replace it or decline. */
-  replace: boolean;
-  /** The fallbacks in the actions menu: Regenerate CV (Generate FXP CV with no PDF yet). */
-  menu: readonly Extract<CvAction, "regenerate">[];
+  /** The fallback in the actions menu: Regenerate CV (Generate FXP CV with no PDF yet). */
+  regenerate: boolean;
   /** The Next step line in plain words, and the line above the upload box when the upload is not a numbered step. */
   text: string; uploadText: string;
 };
@@ -30,13 +28,14 @@ const PORTAL_REVISION_TEXT = "Waiting on the player: they edit their answers and
 export function cvReviewActions(input: CvReviewInput): CvReviewActions {
   const { status, portal } = input, flow = cvFlow(portal), can = (action: CvAction) => cvCan("admin", status, flow, action);
   const generator = can("open_generator") && input.hasAnswers, upload = can("upload"), steps = generator && upload;
-  const approve = can("approve"), failCheck = can("fail_check");
+  // A CV in For Review is checked against its PDF: with no PDF on file the page offers no approval and no change request (the generator and the upload still show).
+  const checkable = (action: CvAction) => can(action) && (status !== "for_review" || input.hasFile);
+  const approve = checkable("approve"), failCheck = can("fail_check");
   const actions = {
     steps, generator, upload,
     openPdf: input.hasFile && (approve || failCheck),
-    approve, failCheck, requestChanges: can("request_changes"), markForReview: can("mark_for_review"),
-    replace: can("replace") && input.hasUpdateRequest,
-    menu: can("regenerate") && input.hasAnswers ? ["regenerate" as const] : [],
+    approve, failCheck, requestChanges: checkable("request_changes"), markForReview: can("mark_for_review"),
+    regenerate: can("regenerate") && input.hasAnswers,
   };
   return { ...actions, text: nextStepText(input, actions), uploadText: upload && !steps ? (status === "for_review" ? "Upload the prepared PDF. The player is emailed." : "The player's note is in the history below. Upload the new PDF once it is changed. The player is emailed.") : "" };
 }

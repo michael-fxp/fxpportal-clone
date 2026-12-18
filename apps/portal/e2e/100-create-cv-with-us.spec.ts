@@ -50,31 +50,56 @@ async function handoff(page: Page, href: string, tokenMs: number, readyMs: numbe
   return { received, url };
 }
 
+/** Opens a picker, ticks or unticks the named option, and closes the picker again. */
+async function pick(player: Page, picker: RegExp, option: string) {
+  await player.getByRole("button", { name: picker }).click();
+  await player.getByText(option, { exact: true }).click();
+  await player.keyboard.press("Escape");
+}
+
 /**
- * The player fills the CV form and sends it, through the portal's own API: the form's fields have their own tests, and this flow starts from the sent answers.
- * The photo is uploaded on the first send; a resend keeps the one on the answers. Answers the name the CV carries.
+ * The player fills the CV form in the browser, the way a player does, and presses Send to team. The first press has no preferred foot: the form says so and sends nothing; the
+ * second sends. Answers the name the CV carries.
  */
-async function sendCvAnswers(player: Page, position: string) {
-  const origin = new URL(process.env.FUTXPERFORM_PORTAL_URL!).origin, headers = { origin };
-  const loaded = await (await player.request.get("/api/player/cv/answers")).json() as { answers: { name?: string; photoFileId?: string; contact?: object; personal?: object }; revision: number };
-  let photoFileId = loaded.answers.photoFileId as string | undefined;
-  if (!photoFileId) {
-    const photo = await player.request.post("/api/player/cv/photo", { data: Buffer.from(JPEG_STUB), headers: { ...headers, "content-type": "image/jpeg" } });
-    expect(photo.status()).toBe(200);
-    photoFileId = (await photo.json() as { id: string }).id;
-  }
-  const answers = {
-    ...loaded.answers, name: loaded.answers.name || "Local Player", position, photoFileId,
-    aboutMe: "Left-footed centre back who wins the first ball, steps into midfield with the ball and organises the back line. Comfortable in a back three or four. Looking for regular senior minutes at semi pro level in Europe.",
-    contact: { ...loaded.answers.contact, phone: "+63 900 111 2222" },
-    personal: { ...loaded.answers.personal, dob: "2008-03-14", pob: "Manila", passport: "Philippines", height: "182 cm", weight: "68 kg", foot: "Right" },
-    clubs: [{ name: "FC One", country: "Philippines", years: "2022 to 2024" }], languages: [{ name: "English", level: "Native" }],
-  };
-  const saved = await player.request.put("/api/player/cv/answers", { data: { answers, revision: loaded.revision }, headers });
-  expect(saved.status()).toBe(200);
-  const sent = await player.request.post("/api/player/cv/answers/submit", { data: { revision: (await saved.json() as { revision: number }).revision }, headers });
-  expect(sent.status(), await sent.text()).toBe(200);
-  return answers.name as string;
+async function fillAndSendCvForm(player: Page, positionOption: string) {
+  const name = await player.getByRole("textbox", { name: "Full name *" }).inputValue();
+  await pick(player, /^Position \*/, positionOption);
+  await player.locator('input[type="file"]').first().setInputFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: Buffer.from(JPEG_STUB) });
+  await expect(player.getByRole("button", { name: "Your CV photo" })).toBeVisible();
+  await player.getByRole("button", { name: /^Date of birth \*/ }).click();
+  // The calendar's month and year are native menus: found by the option they hold.
+  await player.locator("select", { has: player.locator("option", { hasText: "2008" }) }).selectOption("2008");
+  await player.locator("select", { has: player.locator("option", { hasText: "March" }) }).selectOption({ label: "March" });
+  await player.getByRole("button", { name: /(^|\D)14(\D|$)/ }).click();
+  await player.keyboard.press("Escape");
+  await player.getByRole("textbox", { name: "Place of birth *" }).fill("Manila");
+  await pick(player, /^Passports \*/, "Philippines");
+  await player.getByRole("textbox", { name: "Height, centimetres" }).fill("182");
+  await player.getByRole("textbox", { name: "Weight, kilograms" }).fill("68");
+  await player.getByRole("textbox", { name: "Phone *" }).fill("+63 900 111 2222");
+  await player.getByRole("textbox", { name: "Club *" }).fill("FC One");
+  await player.getByRole("textbox", { name: "Country or division *" }).fill("Philippines");
+  await player.getByRole("textbox", { name: "Years *" }).fill("2022 to 2024");
+  await player.getByRole("textbox", { name: "Language *" }).fill("English");
+  await player.getByRole("combobox", { name: /^Level \*/ }).click();
+  await player.getByRole("option", { name: "Native" }).click();
+  // Issue #365: About me is required, 200 to 400 characters.
+  await player.getByRole("textbox", { name: /^About me \*/ }).fill("Left-footed centre back who wins the first ball, steps into midfield with the ball and organises the back line. Comfortable in a back three or four. Looking for regular senior minutes at semi pro level in Europe.");
+  await player.getByRole("button", { name: "Send to team" }).click();
+  await expect(player.getByText("Choose your preferred foot.")).toBeVisible();
+  await player.getByRole("combobox", { name: /^Preferred foot \*/ }).click();
+  await player.getByRole("option", { name: "Right" }).click();
+  await player.getByRole("button", { name: "Send to team" }).click();
+  await expect(player.locator("#main").getByText("The team is preparing your CV.")).toBeVisible();
+  return name;
+}
+
+/** After a change request the form is open again with the answers kept: the player swaps the position and sends. */
+async function resendCvForm(player: Page, removeOption: string, addOption: string) {
+  await player.getByRole("button", { name: `Remove ${removeOption}` }).click();
+  await pick(player, /^Position \*/, addOption);
+  await player.getByRole("button", { name: "Send to team" }).click();
+  await expect(player.locator("#main").getByText("The team is preparing your CV.")).toBeVisible();
 }
 
 test.describe("admin: the CV Generator handoff", () => {
@@ -113,9 +138,8 @@ test.describe("local: the full Create CV with us flow", () => {
     await expect(player.getByText("Approve your CV first")).toHaveCount(0);
     await player.goto("/player/home?step=cv");
     await expect(player.getByRole("button", { name: /Start blank/ })).toBeVisible();
-    const name = await sendCvAnswers(player, "CB");
-    await player.reload();
-    await expect(player.locator("#main").getByText("The team is preparing your CV.")).toBeVisible();
+    await player.getByRole("button", { name: /Start blank/ }).click();
+    const name = await fillAndSendCvForm(player, "Centre Back (CB)");
 
     await admin.goto("/cv-review");
     await admin.getByRole("link", { name }).first().click();
@@ -141,9 +165,7 @@ test.describe("local: the full Create CV with us flow", () => {
     await player.getByRole("textbox").last().fill("Change my position to LB.");
     await player.getByRole("button", { name: "Send" }).click();
     await expect(player.getByRole("heading", { name: "Edit your answers" })).toBeVisible();
-    await sendCvAnswers(player, "LB");
-    await player.reload();
-    await expect(player.locator("#main").getByText("The team is preparing your CV.")).toBeVisible();
+    await resendCvForm(player, "Centre Back (CB)", "Left Back (LB)");
 
     await admin.reload();
     await admin.locator('input[type="file"]').setInputFiles({ name: "made-2.pdf", mimeType: "application/pdf", buffer: Buffer.from(fixturePdf(1)) });

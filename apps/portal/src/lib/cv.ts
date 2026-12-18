@@ -43,7 +43,7 @@ export const CV_OWN_UPLOAD_REMOVED = "Uploading your own CV is no longer accepte
 export type CvFlow = "portal" | "legacy";
 export const cvFlow = (portal?: boolean): CvFlow => (portal ? "portal" : "legacy");
 export type CvAction = "start_form" | "send_to_team" | "approve" | "ask_change" | "request_changes" | "fail_check" | "mark_for_review" | "upload" | "replace" | "open_generator" | "regenerate";
-export type CvNoticeKind = "cv_ready" | "cv_revised" | "cv_failed" | "cv_approved" | "cv_changes_requested" | "cv_regenerated" | "cv_change_request" | "cv_updated" | "cv_update_declined" | "cv_update_request";
+export type CvNoticeKind = "cv_ready" | "cv_revised" | "cv_failed" | "cv_approved" | "cv_changes_requested" | "cv_regenerated" | "cv_change_request" | "cv_updated" | "cv_update_declined" | "cv_update_request" | "cv_video_link_needed";
 /** The email an action sends after it: the player's "CV ready" (also for a revised PDF), "needs a change", "approved", and "updated" (a replaced approved CV). */
 export type CvMailKind = "cv_ready" | "cv_failed" | "cv_approved" | "cv_updated";
 export type CvRule = { actor: CvActor; from: CvStatus; action: CvAction; flows: readonly CvFlow[]; to: CvStoredStatus | null; playerNotice?: CvNoticeKind; adminNotice?: CvNoticeKind; mail?: CvMailKind; file?: true };
@@ -55,7 +55,7 @@ export const CV_RULES: readonly CvRule[] = [
   { actor: "player", from: "own_failed", action: "start_form", flows: BOTH, to: "form_sent" },
   { actor: "player", from: "form_sent", action: "send_to_team", flows: BOTH, to: "for_review" },
   { actor: "player", from: "revision_requested", action: "send_to_team", flows: PORTAL, to: "for_review" },
-  { actor: "player", from: "ready_for_player", action: "approve", flows: BOTH, to: "approved" },
+  { actor: "player", from: "ready_for_player", action: "approve", flows: BOTH, to: "approved", mail: "cv_approved" },
   { actor: "player", from: "ready_for_player", action: "ask_change", flows: BOTH, to: "revision_requested", adminNotice: "cv_change_request" },
   // The admin, quick check of an own CV (older records).
   { actor: "admin", from: "own_check", action: "approve", flows: BOTH, to: "approved", playerNotice: "cv_approved", mail: "cv_approved" },

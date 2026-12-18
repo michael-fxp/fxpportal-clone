@@ -51,6 +51,7 @@ export const cvSourceLabel = (review: Pick<CvReview, "source" | "history">) => {
 };
 
 /** Issue #490: the update request panel's words. */
+export const CV_REGENERATE_HELP = "This builds a new PDF from the player's answers and replaces the PDF you uploaded. The uploaded PDF stays under CV versions.";
 export const CV_REPLACE_HELP = "Upload the updated CV as one PDF. It replaces the approved CV straight away and stays approved, so the player's Download CV and Share card keep working. The current file is kept under CV versions. The player gets a notice and an email.";
 export const CV_REPLACED_NOTICE = "CV replaced. It is still approved, and the player was told in the portal and by email.";
 export const CV_DECLINED_NOTICE = "Request declined. The player gets your note in the portal. The CV did not change.";
@@ -87,7 +88,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
-  const [dialog, setDialog] = useState<"approve" | "fail" | "revise" | "decline" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<"approve" | "fail" | "revise" | "decline" | "regenerate" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
   // Issue #360: a flagged height needs the tick on the approval; it never blocks it.
   const flag = review.heightFlag ?? null, [heightChecked, setHeightChecked] = useState(false), [uploadTick, setUploadTick] = useState(false);
   const openedKey = cvOpenedKey(review.contactId, review.updatedAt);
@@ -156,9 +157,11 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
   useEffect(() => { if (approveBlock) setDialog(current => (current === "approve" ? null : current)); }, [approveBlock]);
   const [opening, setOpening] = useState(false);
   // Issue #653: what this page offers comes from the CV lifecycle table (`cvReviewActions`), not from status checks here.
-  const actions = cvReviewActions({ status, portal, hasFile: review.hasFile, hasAnswers: Boolean(review.answers), hasUpdateRequest: Boolean(review.updateRequest) });
+  const actions = cvReviewActions({ status, portal, hasFile: review.hasFile, hasAnswers: Boolean(review.answers) });
   const checkLabel = actions.steps ? "Other actions" : actions.failCheck ? "CV check" : "CV accuracy check";
-  const menuItems: ActionMenuEntry[] = actions.menu.map(() => ({ label: review.hasFile ? "Regenerate CV" : "Generate FXP CV", icon: "refresh" as const, disabled: busy, onSelect: () => void regenerate() }));
+  // Regenerate builds a new PDF from the answers over the current one; when the current one is a PDF an admin uploaded, the admin confirms first (it stays under CV versions).
+  const uploadedPdf = review.versions?.[0]?.trigger === "admin_upload";
+  const menuItems: ActionMenuEntry[] = actions.regenerate ? [{ label: review.hasFile ? "Regenerate CV" : "Generate FXP CV", icon: "refresh" as const, disabled: busy, onSelect: () => { if (uploadedPdf) setDialog("regenerate"); else void regenerate(); } }] : [];
   /**
    * Open CV Generator (issue #164): the tab opens synchronously on the click (a pop-up blocker allows it), then the token is fetched. `createHandoff` sends it to the tab once both the
    * token and the tab's `cv-ready` are in, in either order. The listener goes after the handoff or after 2 minutes.
@@ -334,6 +337,8 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorEnv = 
           <Checkbox name="heightChecked" label={HEIGHT_CHECK_LABEL} description="Logged in the CV history with your name and the time." checked={heightChecked} disabled={busy} onChange={event => setHeightChecked(event.target.checked)} />
         </> : null}
       </ConfirmModal>}
+      {dialog === "regenerate" && <ConfirmModal open title="Regenerate the CV?" description={CV_REGENERATE_HELP} confirmLabel="Regenerate" busy={busy} error={dialogError}
+        onClose={closeDialog} onConfirm={() => { void send(`/api/cv-review/${id}/regenerate`, { headers: { "content-type": "application/json" }, body: "{}" }, "The CV could not be regenerated.", setDialogError).then(done => { if (done) closeDialog(); }); }} />}
       {dialog === "fail" && <ReasonModal open title="Fail the check" label="Note for the player" help={CV_FAIL_HELP} suggestions={CV_FAIL_REASONS} placeholder="Or write your own note." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => { void move({ to: "own_failed", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
       {dialog === "decline" && <ReasonModal open title="Decline the CV update" label="Note for the player" help="Say why the CV stays as it is. The player reads this note in the portal." placeholder="For example: your CV already shows this club." maxLength={CV_UPDATE_NOTE_MAX} confirmLabel="Decline" busy={busy} error={dialogError}
