@@ -107,7 +107,7 @@ export function PlayerFilterPanel({ id: panelId, folded = false, managers = null
           <TagInput label="Passport countries" values={query.countries} suggestions={facets.countries} placeholder="Search or add passport countries…" onChange={countries => onChange({ countries })} />
         </div>
         {/* Issue #140: the partners in D1, picked from the list (a comma in a name never splits it). A partner already applied stays offered. */}
-        <SelectionDropdown label="Partners" multiple searchable maxSelections={30} options={[...new Set([...facets.partners, ...query.partners])]} value={query.partners} placeholder="Select partners" help="Players with any of these partners." onChange={value => onChange({ partners: value as string[] })} />
+        <SelectionDropdown label="Partners" multiple searchable maxSelections={30} options={[...new Set([...facets.partners, ...query.partners])]} value={query.partners} placeholder="Select partners" help={null} onChange={value => onChange({ partners: value as string[] })} />
         <div className="players-filters__field"><span className="players-filters__label" aria-hidden="true">Preferred countries</span>
           <TagInput label="Preferred countries" values={query.preferred} suggestions={facets.preferred} placeholder="Search or add preferred countries…" onChange={preferred => onChange({ preferred })} />
         </div>
