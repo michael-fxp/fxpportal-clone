@@ -1,0 +1,15 @@
+/* SectionNav (issue #656): sticky links to the sections of one page, the current one underlined. Scrolls sideways when the links do not fit.
+   --ds-section-nav-offset is the one scroll offset: the sticky nav's height plus a little air. A section or a card a link scrolls to stops that far below the top, not under the nav. */
+:root{--ds-section-nav-offset:56px}
+.ds-card-zone[id]{scroll-margin-top:var(--ds-section-nav-offset)}
+.ds-section-nav{position:sticky;top:var(--ds-section-nav-top,0);z-index:20;display:flex;gap:4px;margin:0;padding:0;overflow-x:auto;background:var(--canvas);box-shadow:inset 0 -1px 0 var(--line);scrollbar-width:none}
+.ds-section-nav::-webkit-scrollbar{display:none}
+.ds-section-nav__link{flex:none;padding:12px 14px 11px;border-bottom:2px solid transparent;color:var(--muted);font-size:14px;font-weight:500;text-decoration:none;white-space:nowrap}
+.ds-section-nav__link:hover{color:var(--ink)}
+.ds-section-nav__link[aria-current]{border-bottom-color:var(--soft);color:var(--ink);font-weight:600}
+[data-theme=dark] .ds-section-nav__link[aria-current]{border-bottom-color:var(--accent)}
+.ds-section-nav__link:focus-visible{outline:2px solid var(--focus);outline-offset:-4px;border-radius:6px}
+/* The app shell's content area is `overflow:auto`, which would make it the sticky container although the page scrolls. `clip` clips the same but does not scroll, so the nav sticks to the page. */
+.app-content:has(.ds-section-nav){overflow:clip}
+/* A section or a card the page moved focus to (tabindex -1: a script target, not a Tab stop) needs no ring around the whole block; the next Tab starts inside it. */
+.app-content:has(.ds-section-nav) [id][tabindex="-1"]:focus{outline:none}

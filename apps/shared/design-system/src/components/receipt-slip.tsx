@@ -24,6 +24,8 @@ export type ReceiptDetail = { label: string; value: ReactNode; figure?: boolean 
 
 export type ReceiptSlipProps = {
   title: string;
+  /** Issue #656: the title is for screen readers only (it names the table), when a row or a heading around the slip already says it. */
+  titleHidden?: boolean;
   /** A history: a date, entry, amount, status and action on each line. */
   lines?: readonly ReceiptLine[];
   /** A statement, in place of `lines`: one label and value on each line. */
@@ -43,11 +45,11 @@ const DETAIL_HEADERS = ["Item", "Value"];
  * A history or statement as a plain card (plans 0079 and 0080): a centred title, muted labels with stronger values and a line above the closing figure. Inside another `Card` it goes flat, with no border of its own.
  * It stays a real table with visually hidden headers. The rows are laid out as grids, which would drop the table meaning in some browsers, so every part also states its role.
  */
-export function ReceiptSlip({ title, lines = [], details, layout = "list", emptyText = "Nothing recorded yet.", total }: ReceiptSlipProps) {
+export function ReceiptSlip({ title, titleHidden = false, lines = [], details, layout = "list", emptyText = "Nothing recorded yet.", total }: ReceiptSlipProps) {
   const titleId = useId(), headers = details ? DETAIL_HEADERS : HEADERS, empty = (details ?? lines).length === 0;
   return (
     <Card className={layout === "columns" && details ? "receipt-slip receipt-slip--columns" : "receipt-slip"}>
-      <h3 className="receipt-slip__title" id={titleId}>{title}</h3>
+      <h3 className={titleHidden ? "receipt-slip__title sr-only" : "receipt-slip__title"} id={titleId}>{title}</h3>
       <table className="receipt-slip__table" role="table" aria-labelledby={titleId}>
         <thead className="sr-only" role="rowgroup"><tr role="row">{headers.map(header => <th key={header} role="columnheader" scope="col">{header}</th>)}</tr></thead>
         <tbody role="rowgroup">

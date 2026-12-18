@@ -22,41 +22,42 @@ async function render(state: SeedState, reviewer: boolean) {
     await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
     await run(database, seedPlayerSql(state, { passwordHash: "hash", now: "2026-11-24T02:00:00.000Z", offerExpiresOn: "2026-11-30" }));
     const review = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer }))!;
-    return { review, html: renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false, readinessNote: "60 of 100" })) };
+    return { review, html: renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false })) };
   } finally { await opened.proxy.dispose(); }
 }
-/** The zone titles in page order. */
-const zones = (html: string) => [...html.matchAll(/<h2 id="[^"]+" class="ds-card-zone__title">([^<]+)<\/h2>/g)].map(match => match[1]);
+/** The zone titles in page order. Issue #656: the Payment and Player titles are read by a screen reader only (the section nav names them on screen). */
+const zones = (html: string) => [...html.matchAll(/<h2 id="[^"]+" class="ds-card-zone__title[^"]*">([^<]+)<\/h2>/g)].map(match => match[1]);
+/** The markup between the start of one zone and the start of the next, found by the zone's anchor id (issue #656). */
+const zoneSlice = (html: string, from: string, to?: string) => html.slice(html.indexOf(`id="${from}"`), to ? html.indexOf(`id="${to}"`) : undefined);
 
-test("the summary card leads: the player's name as the one h1, the status badge, the pathway chip, the ⋯ menu, the details row and the readiness notice; the old band and stepper are gone", async () => {
+test("the summary card leads: the player's name as the one h1, the status badge, the pathway chip, the ⋯ menu, the key facts with the next action, then the details row; the old band and stepper are gone", async () => {
   const { review, html } = await render("awaiting_payment", true);
   assert.match(html, /^<div class="admin-grid plan-review approval-detail"><section class="form-card ds-record-summary"/);
   assert.equal(html.match(/<h1/g)?.length, 1);
   assert.match(html, new RegExp(`class="ds-record-summary__title">${review.playerName}</h1>`));
   assert.match(html, /<div class="ds-record-summary__chips"><span class="fxp-status[^"]*">Awaiting payment<\/span><button type="button" class="ds-steps-chip" aria-label="[^"]+ · \d\/6, onboarding progress step \d of 6"/, "the badge, then the ProgressStepsPopover chip");
   assert.match(html, /<div role="group" aria-label="Actions" class="ds-record-summary__actions"><span class="ds-action-menu-wrap"><button type="button" class="ds-action-trigger" aria-label="More actions"/, "a menu only, so no phone action bar");
-  assert.deepEqual([...html.matchAll(/<dt>([^<]+)<\/dt>/g)].slice(0, 5).map(match => match[1]), ["Registration ID", "Package", "Offer expiry", "Email", review.payer.separate ? "Payer WhatsApp" : "WhatsApp"]);
-  assert.match(html, /Window readiness<\/p>[\s\S]*?60 of 100 points\. The rows are in the Player section below\./);
+  assert.deepEqual([...html.matchAll(/<dt>([^<]+)<\/dt>/g)].slice(0, 7).map(match => match[1]), ["Amount due now", "Offer expiry", "Next action", "Registration ID", "Package", "Email", review.payer.separate ? "Payer WhatsApp" : "WhatsApp"]);
   assert.doesNotMatch(html, /ds-detail-header|onboarding-steps/);
   assert.doesNotMatch(html, new RegExp(FUNDS_REVIEWERS_NOTE.replace(/[.()]/g, "\\$&")), "a funds reviewer gets no note");
 });
 
-test("the zones: Payment plan and Player always, Needs action only when a card waits (a proof to record); then the Activity history with its count and exports", async () => {
+test("the zones: Payment and Player always, Needs action only when a card waits (a proof to record); then the Activity history with its count and exports", async () => {
   const waiting = await render("awaiting_payment", true);
-  assert.deepEqual(zones(waiting.html), ["Payment plan", "Player"]);
+  assert.deepEqual(zones(waiting.html), ["Payment", "Player"]);
   const proof = await render("proof_uploaded", true);
-  assert.deepEqual(zones(proof.html), ["Needs action", "Payment plan", "Player"]);
-  const needs = proof.html.slice(proof.html.indexOf(">Needs action<"), proof.html.indexOf(">Payment plan<"));
+  assert.deepEqual(zones(proof.html), ["Needs action", "Payment", "Player"]);
+  const needs = zoneSlice(proof.html, "review-needs-action", "review-payment");
   assert.match(needs, /<h2>Proofs and payments<\/h2>/, "the proof waiting for Funds received leads");
   assert.match(needs, /Record payment/);
-  const plan = proof.html.slice(proof.html.indexOf(">Payment plan<"), proof.html.indexOf(">Player<"));
-  assert.match(plan, /receipt-slip__title"[^>]*>Payment plan<\/h3>/); assert.match(plan, /<h2>Invoices<\/h2>/);
+  const plan = zoneSlice(proof.html, "review-payment", "review-player");
+  assert.match(plan, /ds-disclosure__title">Plan terms<\/span>[\s\S]*receipt-slip__title[^"]*"[^>]*>Payment plan<\/h3>/, "the plan table is inside the Plan terms row, open because a proof waits"); assert.match(plan, /ds-disclosure__title">Invoices<\/span>/, "Invoices sits in the plan card as one closed row");
   assert.doesNotMatch(plan, /Proofs and payments/);
-  assert.match(proof.html.slice(proof.html.indexOf(">Player<")), /<h2>Logins<\/h2>/);
-  assert.ok(waiting.html.indexOf("<h2>Proofs and payments</h2>") > waiting.html.indexOf(">Payment plan<"), "with nothing to record the card sits in Payment plan");
+  assert.match(zoneSlice(proof.html, "review-player", "review-activity"), /<h2>Logins<\/h2>/);
+  assert.ok(waiting.html.indexOf("<h2>Proofs and payments</h2>") > waiting.html.indexOf('id="review-payment"'), "with nothing to record the card sits in Payment");
   const activity = proof.html.slice(proof.html.lastIndexOf('<div class="ds-card-header">'));
   assert.match(activity, new RegExp(`^<div class="ds-card-header"><div class="ds-card-header__title"><h2 class="section-title">Activity history</h2><span class="ds-card-header__count">${proof.review.events.length}</span></div><div class="ds-card-header__actions"><a [^>]*>Export CSV</a>`));
-  assert.ok(proof.html.lastIndexOf(">Player<") < proof.html.indexOf(">Activity history<"), "the Activity history is last");
+  assert.ok(proof.html.indexOf('id="review-player"') < proof.html.indexOf(">Activity history<"), "the Activity history is last");
   assert.doesNotMatch(proof.html, /Contact log|Evidence log<\/h2>/, "no contact log (PR #582) and no second title");
 });
 
@@ -68,10 +69,10 @@ test("a viewer who is not a funds reviewer reads the one-line note and gets no R
 });
 
 test("planDetails: the payer's number is named when a parent pays, and empty values stay empty for the dash", () => {
-  const base = { reference: "FXP-1A2B3C4D", package: "Pro", windows: "One Window", offerDeadlineText: null, offerExpiresOn: "2026-11-30", playerEmail: "", payer: { name: "Gina Guardian", email: "gina@example.test", whatsapp: "+44 7700 900123", separate: true } };
+  const base = { reference: "FXP-1A2B3C4D", package: "Pro", windows: "One Window", playerEmail: "", payer: { name: "Gina Guardian", email: "gina@example.test", whatsapp: "+44 7700 900123", separate: true } };
   const fields = planDetails(base);
-  assert.deepEqual(fields.map(field => field.label), ["Registration ID", "Package", "Offer expiry", "Email", "Payer WhatsApp"]);
+  assert.deepEqual(fields.map(field => field.label), ["Registration ID", "Package", "Email", "Payer WhatsApp"]);
   assert.equal(fields[1]!.value, "Pro · One Window");
-  assert.equal(fields[3]!.value, "");
-  assert.match(renderToStaticMarkup(fields[4]!.value as never), /^<a href="tel:\+447700900123"><span class="fxp-figure">\+44 7700 900123<\/span><\/a>$/);
+  assert.equal(fields[2]!.value, "");
+  assert.match(renderToStaticMarkup(fields[3]!.value as never), /^<a href="tel:\+447700900123"><span class="fxp-figure">\+44 7700 900123<\/span><\/a>$/);
 });

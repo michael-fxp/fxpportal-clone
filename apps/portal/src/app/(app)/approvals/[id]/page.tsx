@@ -9,7 +9,7 @@ import { invoicingOn } from "@/server/zoho-books";
 import { can } from "@/lib/permissions";
 import { canWithSettings } from "@/server/permissions";
 import { submissionReadiness } from "@/server/staff-readiness";
-import { StaffReadinessCard, staffReadinessSummary } from "@/components/staff-readiness";
+import { StaffReadinessCard } from "@/components/staff-readiness";
 import { bookFor } from "@/server/price-book";
 import { openPlanChangeApproval, planVersions } from "@/server/plan-change";
 import type { PlanReview } from "@/server/payment-flow";
@@ -31,22 +31,14 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   // Issue #285: the invoice copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
   // Issue #337, PR D: "Change plan" for the closer who onboarded the player (planReview already scoped `owner`) or an admin, while the plan waits for payment with no proof.
   const planChange = review && can(user, "plans.change") && user.status === "active" && changeable(review)
-    ? { book: await bookFor(database, user), start: startOf(review), versions: await planVersions(database, id), approval: await openPlanChangeApproval(database, id) } : undefined;
+    ? { book: await bookFor(database, user), versions: await planVersions(database, id), approval: await openPlanChangeApproval(database, id) } : undefined;
   // Issue #250: the player's Window ready score (read only) for the same viewers as the review (admins, the closer who onboarded the player). Old flow or a failed read: nothing.
   const readiness = review ? await submissionReadiness(database, user, id) : null;
   // Issue #448: the Airwallex links (convert task balance, conversion on the evidence log) for funds reviewers only, who see the payment tasks.
   const airwallex = review && reviewer ? await airwallexWebLinks() : null;
-  if (review) return <PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} airwallex={airwallex} readiness={readiness ? <StaffReadinessCard view={readiness} zone={zone} /> : undefined} readinessNote={readiness ? staffReadinessSummary(readiness) : undefined} />;
+  if (review) return <PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} airwallex={airwallex} readiness={readiness ? <StaffReadinessCard view={readiness} zone={zone} /> : undefined} />;
   return <PlayerApprovalDetail id={id} />;
 }
 
 /** Decision 11: Awaiting payment, nothing paid and no proof waiting or recorded. The server checks again on save. */
 const changeable = (review: PlanReview) => review.status === "awaiting_payment" && !review.fundsReceivedAt && !review.paidInFullCard && !review.paidInFull && review.payments.every(payment => !!payment.rejectedAt);
-/** The form starts from the plan as it is: its row, its payment option (a schedule is Custom) and, for Custom, its instalments. */
-function startOf(review: PlanReview) {
-  const schedule = review.split?.schedule ?? [], custom = schedule.length > 0;
-  return {
-    package: review.package, priceRowId: review.priceRowId ?? "", paymentOption: custom ? "custom" : review.paymentOption === "split" ? "split" : "full", customAmount: "", splitFirst: "", splitSecond: "",
-    instalments: custom ? JSON.stringify(schedule.map(item => ({ amount: item.amount.replace(/[^0-9.]/g, ""), dueOn: item.dueOn }))) : "",
-  };
-}
