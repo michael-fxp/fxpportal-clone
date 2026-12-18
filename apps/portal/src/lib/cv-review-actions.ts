@@ -18,12 +18,13 @@ export type CvReviewActions = {
 };
 
 export const CV_STEPS_TEXT = "Open the generator, download the PDF, upload it here.";
+/** Issue #654: a portal CV in For Revision. The player's note is shown above; the change is made in the generator and uploaded, which is the only way out of this status. */
+export const CV_REVISION_STEPS_TEXT = "Make the change in the generator, download the PDF, upload it here.";
 export const CV_WAITING_TEXT: Partial<Record<CvStatus, string>> = {
   own_failed: "Waiting on the player: they upload again or choose the CV form.",
   ready_for_player: "Waiting on the player: they approve it or ask for a change.",
 };
 const PORTAL_FORM_TEXT = "The player is filling in the CV form in the portal. Nothing to do until they send it to the team.";
-const PORTAL_REVISION_TEXT = "Waiting on the player: they edit their answers and send them again. Their note is under Answers.";
 
 export function cvReviewActions(input: CvReviewInput): CvReviewActions {
   const { status, portal } = input, flow = cvFlow(portal), can = (action: CvAction) => cvCan("admin", status, flow, action);
@@ -41,11 +42,10 @@ export function cvReviewActions(input: CvReviewInput): CvReviewActions {
 }
 
 function nextStepText(input: CvReviewInput, actions: Omit<CvReviewActions, "text" | "uploadText">): string {
-  if (actions.steps) return CV_STEPS_TEXT;
+  if (actions.steps) return input.status === "revision_requested" ? CV_REVISION_STEPS_TEXT : CV_STEPS_TEXT;
   if (actions.failCheck) return input.hasFile ? "Open the PDF, check it is a real, readable CV, then approve it or fail the check." : "The player has no PDF on file yet.";
   if (actions.markForReview) return "The player has the form in the portal. The portal cannot see whether it was sent, so move this on once GHL's form notification arrives.";
   if (actions.approve) return "Open the generated FXP CV, check it for accuracy, then approve it once or ask the player to update their answers.";
   if (input.status === "form_sent" && input.portal) return PORTAL_FORM_TEXT;
-  if (input.status === "revision_requested" && input.portal) return PORTAL_REVISION_TEXT;
   return CV_WAITING_TEXT[input.status] ?? "";
 }

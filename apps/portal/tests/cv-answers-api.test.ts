@@ -224,27 +224,26 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     assert.equal(made.status, 200); assert.equal((await made.json() as { mail: string }).mail, "sent");
     assert.equal(await status(database, "c-ann"), "ready_for_player"); assert.equal(mails.length, 1);
 
-    // Acceptance 8: Request changes needs a note; the player edits, the admin still sees the submitted copy, then the resubmit is new.
+    // Acceptance 8 (issue #654): a change request is a note. The player cannot edit or resend the form in For Revision; the admin gets the generator and uploads the changed PDF.
     const shown = await pdfRefOf(database, "c-ann");
     assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "revise", note: " ", pdfRef: shown }))).status, 400);
     assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "revise", note: "Change my position.", pdfRef: shown }))).status, 200);
-    assert.equal((await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"))).status, 409, "the admin does not resend a portal CV");
-    const oldToken = await issueGeneratorToken(database, "c-ann", "admin-a").catch(error => error as Error);
-    assert.ok(oldToken instanceof Error, "no token outside For Review");
-    assert.equal((await edit(ann, answers => ({ ...answers, position: "LB" }))).status, 200);
-    assert.equal((await readCvReview(database, "c-ann"))!.answers?.position, "CB", "draft edits do not reach the admin");
-    assert.equal((await readCvReview(database, "c-ann"))!.latestNote, "Change my position.");
-    const again = await submit(ann);
-    assert.equal(again.status, 200);
-    const second = (await again.json() as { submissionId: string }).submissionId;
-    assert.notEqual(second, submissionId);
-    assert.equal((await readCvReview(database, "c-ann"))!.answers?.position, "LB");
-    assert.equal((await notices(database)).filter(row => row.cv_submission_id === second).length, 2, "a new notice per admin for the new submission");
-    const fresh = await issueGeneratorToken(database, "c-ann", "admin-a");
-    assert.equal((await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"))).status, 409, "the old submission is stale");
-    const newer = await generatorData(generator({ token: fresh.token }));
-    assert.equal((await newer.json() as { data: { position: string } }).data.position, "LB", "the generator loads the new answers");
-    await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${second}`, admin), params("c-ann"));
+    assert.equal(await status(database, "c-ann"), "revision_requested");
+    assert.equal((await edit(ann, answers => ({ ...answers, position: "LB" }))).status, 409, "the player cannot edit the form in For Revision");
+    assert.equal((await submit(ann)).status, 409, "and cannot send it again: only the admin's upload moves a portal CV on");
+    assert.equal(await status(database, "c-ann"), "revision_requested", "nothing moved");
+    assert.equal((await readCvReview(database, "c-ann"))!.answers?.position, "CB"); assert.equal((await readCvReview(database, "c-ann"))!.latestNote, "Change my position.");
+    const revisionToken = await issueGeneratorToken(database, "c-ann", "admin-a");
+    const reopened = await generatorData(generator({ token: revisionToken.token }));
+    assert.equal(reopened.status, 200, "the generator token is issued in For Revision too");
+    assert.equal((await reopened.json() as { data: { position: string } }).data.position, "CB", "with the player's submitted answers");
+    assert.equal((await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=stale", admin), params("c-ann"))).status, 409, "a stale submission sends nothing");
+    assert.equal(mails.length, 1);
+    const revised = await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"));
+    assert.equal(revised.status, 200); assert.equal((await revised.json() as { mail: string }).mail, "sent");
+    assert.equal(await status(database, "c-ann"), "ready_for_player"); assert.equal(mails.length, 2, "the player is emailed once more");
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'cv_revised'").first<{ n: number }>())!.n, 1, "and told in the portal once");
+    assert.equal((await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"))).status, 409, "a second click is stale");
 
     // Acceptance 13: an old tab after a replacement PDF gets 409; then approval opens Video Highlights (acceptance 9).
     const current = await pdfRefOf(database, "c-ann");
@@ -254,7 +253,7 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     assert.equal(file.status, 200); await file.body?.cancel();
     assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "approve", pdfRef: current }))).status, 200);
     assert.equal(await status(database, "c-ann"), "approved");
-    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "/api/player/cv/file", label: "Player ann · LB · 2008" });
+    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "/api/player/cv/file", label: "Player ann · CB · 2008" });
     assert.notEqual((await videoSubmit(json("POST", "/api/player/video", ann, {}))).status, 409, "no longer the CV gate");
 
     assert.deepEqual(requests.filter(item => item.url.startsWith(STUB) && item.method !== "GET"), [], "GHL is only read");

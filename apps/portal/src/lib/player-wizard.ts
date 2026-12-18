@@ -41,8 +41,6 @@ export type WizardInput = {
   onboarding: RegistrationStatus | null;
   /** null: no CV record yet (not started). */
   cv: CvStoredStatus | null;
-  /** Issue #164: a portal CV (answers from the portal form). In For Revision it is the player's turn: they edit their answers and send them again. */
-  cvPortal?: boolean;
   /** null: no portal video yet. */
   video: VideoStatus | null;
   /** The player's GHL record already has a highlight video link (a video made before the portal): the video step is done, as the board shows it complete. */
@@ -66,9 +64,8 @@ export function onboardingPhase(status: RegistrationStatus | null): WizardPhase 
   if (status === null || status === "approved" || NEW_FLOW_OPEN.includes(status)) return "done";
   return status === "awaiting_payment" ? "action" : "waiting";
 }
-export function cvPhase(status: CvStoredStatus | null, portal = false): WizardPhase {
+export function cvPhase(status: CvStoredStatus | null): WizardPhase {
   if (status === "approved") return "done";
-  if (portal && status === "revision_requested") return "action";
   return status && CV_WAITING.includes(status) ? "waiting" : "action";
 }
 /** Issue #490: `doneBefore` (an older finished video, or new footage after one) keeps the step done, so new footage never takes a live player off the live Home. */
@@ -85,12 +82,12 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
     const all = [{ id: "onboarding" as const, title: PAYMENT_STEP_TITLE }, ...NEW_FLOW_STEPS];
     // Issue #366 (replacing #176): CV information and Footage open at Proof uploaded once the invoice details are in, while the payment is checked.
     const work = tasks.workOpen !== false;
-    const phases: WizardPhase[] = ["done", "done", task(tasks.details), work ? cvPhase(input.cv, input.cvPortal) : "locked", work ? videoPhase(input.video, input.ghlVideo, input.videoDoneBefore) : "locked"];
+    const phases: WizardPhase[] = ["done", "done", task(tasks.details), work ? cvPhase(input.cv) : "locked", work ? videoPhase(input.video, input.ghlVideo, input.videoDoneBefore) : "locked"];
     const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
     return all.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : phases[index] === "locked" ? "locked" : index === current ? "current" : "pending" }));
   }
   const first = onboardingPhase(input.onboarding), open = first === "done";
-  const phases: WizardPhase[] = [first, open ? cvPhase(input.cv, input.cvPortal) : "locked", open ? videoPhase(input.video, input.ghlVideo, input.videoDoneBefore) : "locked", "soon", "soon"];
+  const phases: WizardPhase[] = [first, open ? cvPhase(input.cv) : "locked", open ? videoPhase(input.video, input.ghlVideo, input.videoDoneBefore) : "locked", "soon", "soon"];
   const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
   return WIZARD_STEPS.map((step, index) => {
     const phase = phases[index];
@@ -104,7 +101,7 @@ type OwnRecord = { journey?: { onboarding: RegistrationStatus | null; video: Vid
 /** The wizard's input from the player's own record (the steps here, the readiness score of issue #227). */
 export function playerWizardInput(detail?: OwnRecord): WizardInput {
   return detail
-    ? { onboarding: detail.journey?.onboarding ?? null, cv: detail.cv?.status ?? null, cvPortal: !!detail.cv?.portalFlow, video: detail.journey?.video ?? null, ...(detail.journey?.videoDoneBefore ? { videoDoneBefore: true } : {}), ghlVideo: !!detail.player.videoUrl, tasks: detail.journey?.tasks ?? null }
+    ? { onboarding: detail.journey?.onboarding ?? null, cv: detail.cv?.status ?? null, video: detail.journey?.video ?? null, ...(detail.journey?.videoDoneBefore ? { videoDoneBefore: true } : {}), ghlVideo: !!detail.player.videoUrl, tasks: detail.journey?.tasks ?? null }
     : { onboarding: "pending_review", cv: null, video: null };
 }
 export function playerWizardSteps(detail?: OwnRecord): WizardStep[] {

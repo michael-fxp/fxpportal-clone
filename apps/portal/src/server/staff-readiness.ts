@@ -50,7 +50,7 @@ export async function accountReadiness(database: D1Database, accountId: string, 
   const [cv, video, ghlVideo] = contactId
     ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false)])
     : [null, null, false];
-  return readinessScore({ onboarding: null, cv: cv?.status ?? null, cvPortal: !!cv?.portalFlow, video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), ghlVideo, tasks });
+  return readinessScore({ onboarding: null, cv: cv?.status ?? null, video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), ghlVideo, tasks });
 }
 
 /** The score with the onboard-by date and the live time. Null when the account has no score. */

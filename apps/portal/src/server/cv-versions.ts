@@ -60,6 +60,8 @@ export type StoredCvVersion = {
 /**
  * Generates an FXP-branded CV PDF from `answers`, stores it in R2, records a new row in `player_cv_versions`,
  * and updates `player_cvs.file_key` / `file_name` / `updated_at` so the new version replaces the old one everywhere.
+ * The file the CV had before the render is read first; the version row and the update both need the CV to still have it, so a PDF an admin uploaded while this one was rendering is never
+ * overwritten: nothing is written, the render is removed again and the answer is null.
  */
 export async function generateAndStoreFxpCv(
   database: D1Database,
@@ -68,6 +70,7 @@ export async function generateAndStoreFxpCv(
 ): Promise<StoredCvVersion | null> {
   if (!files || typeof files.put !== "function") return null;
   const at = input.at ?? new Date().toISOString();
+  const before = (await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = ?").bind(input.contactId).first<{ file_key: string | null }>())?.file_key ?? null;
   const videoUrl = input.highlightVideoUrl !== undefined
     ? (input.highlightVideoUrl ?? "")
     : await latestApprovedVideoUrl(database, input.contactId);
@@ -81,16 +84,22 @@ export async function generateAndStoreFxpCv(
   const id = crypto.randomUUID();
 
   await files.put(fileKey, bytes, { httpMetadata: { contentType: "application/pdf" } });
+  let replaced = false;
   try {
-    await database.batch([
-      database.prepare("INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(id, input.contactId, versionNumber, fileKey, fileName, videoUrl || null, input.trigger, input.actorId, at),
-      database.prepare("UPDATE player_cvs SET file_key = ?, file_name = ?, updated_at = ? WHERE contact_id = ?")
-        .bind(fileKey, fileName, at, input.contactId),
+    const [, update] = await database.batch([
+      database.prepare("INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND file_key IS ?)")
+        .bind(id, input.contactId, versionNumber, fileKey, fileName, videoUrl || null, input.trigger, input.actorId, at, input.contactId, before),
+      database.prepare("UPDATE player_cvs SET file_key = ?, file_name = ?, updated_at = ? WHERE contact_id = ? AND file_key IS ?")
+        .bind(fileKey, fileName, at, input.contactId, before),
     ]);
+    replaced = update.meta.changes === 1;
   } catch (error) {
     if (typeof files.delete === "function") await files.delete(fileKey).catch(() => undefined);
     throw error;
+  }
+  if (!replaced) {
+    if (typeof files.delete === "function") await files.delete(fileKey).catch(() => undefined);
+    return null;
   }
 
   return { id, versionNumber, fileKey, fileName, highlightVideoUrl: videoUrl || null };

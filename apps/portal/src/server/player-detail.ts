@@ -169,7 +169,7 @@ export async function getOwnPlayerJourney(config: GhlConfig, database: D1Databas
   ]);
   const input = playerWizardInput({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, videoDoneBefore: !!video?.doneBefore, tasks }, cv, player: own.player });
   // The CV form's answers are read only while the CV is still the player's to send (the stored draft, else the GHL prefill the form starts from).
-  const answers = cvSent(input.cv, input.cvPortal) || input.cv === "own_failed" ? null
+  const answers = cvSent(input.cv) || input.cv === "own_failed" ? null
     // Issue #334: the same prefill builder as the form (without the pre-call PDF, which only the form imports), so the section count matches what the player sees.
     : await database.prepare("SELECT answers, revision FROM player_cv_answers WHERE contact_id = ?").bind(own.contactId).first<{ answers: string; revision: number }>()
       .then(async row => (row && row.revision > 0 ? readCvAnswers(row.answers) : (await cvPrefillFor(database, own, account)).answers)).catch(() => null);

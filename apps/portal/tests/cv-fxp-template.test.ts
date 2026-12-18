@@ -22,6 +22,7 @@ import { videoUnlocked } from "../src/lib/video-gate";
 import { createAccountAuth } from "../src/server/account-auth";
 import { CV_UPLOAD_FIRST, cvPdfRef, readCvReview } from "../src/server/cv";
 import { renderFxpCvPdf } from "../src/server/cv-pdf";
+import { generateAndStoreFxpCv } from "../src/server/cv-versions";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
 import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
@@ -283,5 +284,33 @@ test("issue #182: end-to-end submit generates FXP CV, the admin uploads it and t
     assert.equal(adminV1.status, 200);
     const adminV1Bytes = new Uint8Array(await adminV1.arrayBuffer());
     assert.deepEqual(adminV1Bytes, v1Bytes, "admin can still retrieve earlier version v1");
+  });
+});
+
+test("a PDF rendered while an admin's upload lands is dropped: the upload stays the CV, no version is added and the render is removed (issue #653 re-check)", async () => {
+  await withPortal(async ({ database, files }) => {
+    await seedPlayer(database, "p-race");
+    const at = "2026-11-01T10:00:00.000Z";
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('c-p-race','p-race','Mateo Silva','generated','for_review','cv/c-p-race/first.pdf','first.pdf',?,?)").bind(at, at).run();
+    let rendered = "";
+    // The admin's upload lands after the render and before the render is stored.
+    const racing = {
+      put: async (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
+        rendered = key;
+        await database.prepare("UPDATE player_cvs SET file_key = 'cv/c-p-race/admin-upload.pdf', file_name = 'upload.pdf' WHERE contact_id = 'c-p-race'").run();
+        return files.put(key, value, options);
+      },
+      get: files.get.bind(files), delete: files.delete.bind(files),
+    } as unknown as Pick<R2Bucket, "put" | "get" | "delete">;
+    const raced = await generateAndStoreFxpCv(database, racing, { contactId: "c-p-race", answers: sampleAnswers(null), actorId: "admin-x", trigger: "admin_regenerate" });
+    assert.equal(raced, null, "nothing was replaced");
+    assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-p-race'").first<{ file_key: string }>())!.file_key, "cv/c-p-race/admin-upload.pdf", "the upload is still the CV");
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_cv_versions WHERE contact_id = 'c-p-race'").first<{ n: number }>())!.n, 0, "and no version was added");
+    assert.ok(rendered && (await files.head(rendered)) === null, "the render is removed again");
+    // Without a race the same call replaces the file and records the version.
+    const plain = await generateAndStoreFxpCv(database, files, { contactId: "c-p-race", answers: sampleAnswers(null), actorId: "admin-x", trigger: "admin_regenerate" });
+    assert.ok(plain, "a plain regeneration still works");
+    assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-p-race'").first<{ file_key: string }>())!.file_key, plain!.fileKey);
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_cv_versions WHERE contact_id = 'c-p-race'").first<{ n: number }>())!.n, 1);
   });
 });

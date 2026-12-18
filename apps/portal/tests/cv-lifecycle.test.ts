@@ -9,7 +9,7 @@ import { CvCard } from "../src/components/cv-card";
 import { CvReviewDetail } from "../src/components/cv-review-detail";
 import { CV_RULES, CV_STORED_STATUSES, cvActions, cvCan, cvFormStatuses, cvNeedsAdmin, cvRule } from "../src/lib/cv";
 import type { CvAction, CvActor, CvFlow, CvNoticeKind, CvReview, CvStatus, CvStoredStatus, PlayerCv } from "../src/lib/cv";
-import { CV_STEPS_TEXT, cvReviewActions } from "../src/lib/cv-review-actions";
+import { CV_REVISION_STEPS_TEXT, CV_STEPS_TEXT, cvReviewActions } from "../src/lib/cv-review-actions";
 import { emptyCvAnswers } from "../src/lib/cv-answers";
 import { CvError } from "../src/server/cv";
 import { issueGeneratorToken } from "../src/server/cv-generator";
@@ -34,17 +34,18 @@ const EXPECTED: [CvActor, CvStatus, CvAction, CvFlow[], CvStoredStatus | "-"][] 
   ["player", "not_started", "start_form", ["portal", "legacy"], "form_sent"],
   ["player", "own_failed", "start_form", ["portal", "legacy"], "form_sent"],
   ["player", "form_sent", "send_to_team", ["portal", "legacy"], "for_review"],
-  ["player", "revision_requested", "send_to_team", ["portal"], "for_review"],
   ["player", "ready_for_player", "approve", ["portal", "legacy"], "approved"],
   ["player", "ready_for_player", "ask_change", ["portal", "legacy"], "revision_requested"],
   ["admin", "own_check", "approve", ["portal", "legacy"], "approved"],
   ["admin", "own_check", "fail_check", ["portal", "legacy"], "own_failed"],
   ["admin", "form_sent", "mark_for_review", ["legacy"], "for_review"],
   ["admin", "for_review", "approve", ["legacy"], "approved"],
-  ["admin", "revision_requested", "upload", ["legacy"], "ready_for_player"],
   ["admin", "for_review", "open_generator", ["portal"], "-"],
   ["admin", "for_review", "upload", ["portal", "legacy"], "ready_for_player"],
   ["admin", "for_review", "request_changes", ["portal", "legacy"], "revision_requested"],
+  // Issue #654: a change request is a note. For Revision has the generator (portal) and the upload, for both kinds of CV; the player has no move out of it.
+  ["admin", "revision_requested", "open_generator", ["portal"], "-"],
+  ["admin", "revision_requested", "upload", ["portal", "legacy"], "ready_for_player"],
   ["admin", "for_review", "regenerate", ["portal"], "-"],
   ["admin", "approved", "regenerate", ["portal"], "-"],
   ["admin", "approved", "replace", ["portal", "legacy"], "-"],
@@ -72,14 +73,14 @@ test("actions per status and flow, in the table's order", () => {
   const admin = (status: CvStatus, flow: CvFlow) => cvActions("admin", status, flow), player = (status: CvStatus, flow: CvFlow) => cvActions("player", status, flow);
   assert.deepEqual(admin("for_review", "portal"), ["open_generator", "upload", "request_changes", "regenerate"], "generator first, then the upload, above every other action");
   assert.deepEqual(admin("for_review", "legacy"), ["approve", "upload", "request_changes"]);
-  assert.deepEqual(admin("revision_requested", "portal"), []);
+  assert.deepEqual(admin("revision_requested", "portal"), ["open_generator", "upload"], "issue #654: the note, then the generator, then the upload");
   assert.deepEqual(admin("revision_requested", "legacy"), ["upload"]);
   assert.deepEqual(admin("form_sent", "portal"), []);
   assert.deepEqual(admin("form_sent", "legacy"), ["mark_for_review"]);
   assert.deepEqual(admin("approved", "portal"), ["regenerate", "replace"]);
   assert.deepEqual(admin("ready_for_player", "portal"), []);
   assert.deepEqual(player("ready_for_player", "portal"), ["approve", "ask_change"]);
-  assert.deepEqual(player("revision_requested", "portal"), ["send_to_team"]);
+  assert.deepEqual(player("revision_requested", "portal"), [], "issue #654: the player cannot edit or resend a portal CV in For Revision");
   assert.deepEqual(player("revision_requested", "legacy"), []);
   assert.deepEqual(player("for_review", "portal"), []);
   assert.deepEqual(player("approved", "portal"), []);
@@ -91,7 +92,7 @@ test("every row's side effects are named in the table: uploads and replacements 
     if (rule.file) { assert.ok(rule.playerNotice && rule.mail, `${rule.from} ${rule.action}: an uploaded PDF tells the player in-app and by email`); }
     for (const kind of [rule.playerNotice, rule.adminNotice].filter((kind): kind is CvNoticeKind => Boolean(kind))) assert.ok(CV_NOTICES[kind].title, `${kind} has words`);
   }
-  assert.deepEqual(CV_RULES.filter(rule => rule.action === "upload").map(rule => [rule.from, rule.playerNotice, rule.mail]), [["revision_requested", "cv_revised", "cv_ready"], ["for_review", "cv_ready", "cv_ready"]], "'ready' from For Review, 'revised' after a revision, the same email");
+  assert.deepEqual(CV_RULES.filter(rule => rule.action === "upload").map(rule => [rule.from, rule.playerNotice, rule.mail]), [["for_review", "cv_ready", "cv_ready"], ["revision_requested", "cv_revised", "cv_ready"]], "'ready' from For Review, 'revised' after a revision, the same email (it names no form)");
   assert.equal(cvRule("admin", "approved", "replace", "portal")?.playerNotice, "cv_updated");
   assert.equal(cvRule("player", "ready_for_player", "ask_change", "portal")?.adminNotice, "cv_change_request");
 });
@@ -102,7 +103,7 @@ test("which statuses wait on an admin, and where the player's form is open, foll
     assert.equal(isOpen(status === "not_started" ? undefined : status, flow === "portal"), status === "not_started" || cvFormStatuses(flow).includes(status as CvStoredStatus), `${flow} form open in ${status}`);
   }
   assert.deepEqual([...cvFormStatuses("legacy")], ["own_failed", "form_sent"]);
-  assert.deepEqual([...cvFormStatuses("portal")], ["own_failed", "form_sent", "revision_requested"]);
+  assert.deepEqual([...cvFormStatuses("portal")], ["own_failed", "form_sent"], "issue #654: the form is not open in For Revision");
 });
 
 const review = (status: CvStoredStatus, extra: Partial<CvReview> = {}): CvReview => ({ contactId: "c1", playerName: "Ann Example", source: "generated", status, hasFile: true, reviewUrl: null, updatedAt: "2026-12-18T10:00:00.000Z", fileName: "cv.pdf", approvedAt: null, history: [], ...extra });
@@ -121,9 +122,9 @@ test("the review page's actions per status and flow come from the table", () => 
   const revised = cvReviewActions(input("revision_requested", false));
   assert.deepEqual([revised.upload, revised.steps, revised.approve], [true, false, false]);
   assert.match(revised.uploadText, /The player's note is in the history below/);
-  const waiting = cvReviewActions(input("revision_requested", true));
-  assert.deepEqual([waiting.upload, waiting.generator, waiting.steps], [false, false, false], "issue #653: a portal CV in For Revision is the player's turn");
-  assert.match(waiting.text, /Waiting on the player/);
+  const revision = cvReviewActions(input("revision_requested", true));
+  assert.deepEqual([revision.upload, revision.generator, revision.steps, revision.approve, revision.requestChanges], [true, true, true, false, false], "issue #654: a portal CV in For Revision has the generator and the upload as steps");
+  assert.equal(revision.text, CV_REVISION_STEPS_TEXT);
   const ownCheck = cvReviewActions(input("own_check", false));
   assert.deepEqual([ownCheck.approve, ownCheck.failCheck, ownCheck.openPdf, ownCheck.requestChanges], [true, true, true, false]);
   assert.equal(cvReviewActions(input("own_check", false, { hasFile: false })).text, "The player has no PDF on file yet.");
@@ -165,10 +166,17 @@ test("a legacy CV in For Review keeps today's page: Open PDF, Approve, Request c
   assert.doesNotMatch(html, /More CV actions/, "a legacy CV has no answers to regenerate from");
 });
 
-test("a portal CV in For Revision (today) is the player's turn; an approved portal CV keeps its hosted link and the menu", () => {
-  const waiting = page(portalReview("revision_requested", { latestNote: "Fix my position." }));
-  assert.match(waiting, /Waiting on the player: they edit their answers and send them again/);
-  assert.doesNotMatch(waiting, /Upload PDF|Open CV Generator/);
+test("a portal CV in For Revision shows the player's note first, then the generator and the upload as steps (issue #654); an approved portal CV keeps its hosted link and the menu", () => {
+  const asked = { id: "1", from: "ready_for_player", to: "revision_requested", note: "Fix my position.", actorName: "Ann Example", at: "2026-12-18T10:00:00.000Z" } as const;
+  const html = page(portalReview("revision_requested", { latestNote: "Fix my position.", history: [asked] }));
+  const note = at(html, "The player asked for a change"), first = at(html, "Open CV Generator"), second = at(html, "Upload the generated PDF");
+  assert.ok(html.indexOf("Fix my position.") > note && note < first && first < second, "the note, then step 1, then step 2");
+  assert.match(html, /Make the change in the generator, download the PDF, upload it here/);
+  assert.doesNotMatch(html, /Waiting on the player|>Approve<|Request changes/);
+  const own = page(portalReview("revision_requested", { latestNote: "Add your clubs.", history: [{ ...asked, from: "for_review", note: "Add your clubs." }] }));
+  assert.match(own, /You asked the player for changes/, "the admin's own Request changes is labelled as the admin's");
+  const legacy = page(review("revision_requested", { latestNote: "Fix my position.", history: [asked] }));
+  assert.match(legacy, /The player asked for a change/); assert.doesNotMatch(legacy, /Open CV Generator|ds-action-steps/, "a legacy CV has no generator");
   const approved = page(portalReview("approved", { approvedAt: "2026-12-18T10:00:00.000Z" }));
   assert.match(approved, /Open hosted link/); assert.match(approved, /aria-label="More CV actions"/); assert.doesNotMatch(approved, /Regenerate CV/);
 });
@@ -180,16 +188,19 @@ test("the player's CV card shows the buttons the table gives the player", () => 
   const ready = card(cv("ready_for_player", { portalFlow: true, pdfRef: "0123456789abcdef" }));
   assert.match(ready, />Approve</); assert.match(ready, />Ask for a change</);
   for (const status of ["for_review", "approved", "own_check"] as const) assert.doesNotMatch(card(cv(status, { portalFlow: true })), />Approve<|Ask for a change/, `${status}: no decision buttons`);
-  const revision = card(cv("revision_requested", { portalFlow: true, note: "Fix my position." }));
-  assert.match(revision, /Edit your answers/, "issue #653: unchanged, a portal CV in For Revision still reopens the form");
-  assert.match(card(cv("revision_requested", { note: "Fix my position." })), /The team is working on the change you asked for/, "a legacy CV: a note only");
+  for (const portalFlow of [true, false]) {
+    const revision = card(cv("revision_requested", { portalFlow, note: "Fix my position." }));
+    assert.match(revision, /The team is updating your CV/, `issue #654: the team is on it (portal ${portalFlow})`);
+    assert.match(revision, /Fix my position\./, "and the note stays on the card");
+    assert.doesNotMatch(revision, /Edit your answers|send them to the team again|Loading your CV form|<form/i, "no form and no send-again");
+  }
   // The form loads its answers in the browser, so the server markup holds its loading line: that is the form mounted.
   assert.match(card(cv("form_sent", { portalFlow: true })), /Loading your CV form/, "the form is open in form_sent");
   assert.match(card(null), /Loading your CV form/, "and with no CV yet");
   assert.doesNotMatch(card(cv("for_review", { portalFlow: true })), /Loading your CV form/, "and closed once it is with the team");
 });
 
-test("the generator token gate follows the table: For Review of a portal CV with submitted answers only", async () => {
+test("the generator token gate follows the table: For Review and For Revision (issue #654) of a portal CV with submitted answers only", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     const at = "2026-12-18T10:00:00.000Z", answers = JSON.stringify({ ...emptyCvAnswers(), name: "Ann Example" });
@@ -204,7 +215,7 @@ test("the generator token gate follows the table: For Review of a portal CV with
     await seed("l-for_review", "for_review", 0);
     await seed("n-for_review", "for_review", 1, false);
     const refusal = async (contact: string) => issueGeneratorToken(database, contact, "adm").then(() => null, (error: unknown) => (error instanceof CvError ? error.status : "other"));
-    for (const status of CV_STORED_STATUSES) assert.equal(await refusal(`p-${status}`), status === "for_review" ? null : 409, `portal CV in ${status}`);
+    for (const status of CV_STORED_STATUSES) assert.equal(await refusal(`p-${status}`), status === "for_review" || status === "revision_requested" ? null : 409, `portal CV in ${status}`);
     assert.equal(await refusal("l-for_review"), 409, "a CV that is not a portal CV has no answers to open");
     assert.equal(await refusal("n-for_review"), 409, "no submitted answers");
     assert.equal(await refusal("missing"), 404);

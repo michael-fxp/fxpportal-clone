@@ -54,7 +54,7 @@ export type JourneyInput = {
   paymentParts?: { stage: "wizard"; wizardAt?: number } | { stage: "invoice" };
   /** New flow: the welcome step was seen and Confirm your details is done. Old flow (no such steps): `null`, both count as done with the payment. */
   welcome: boolean | null; details: boolean | null;
-  cv: CvStoredStatus | null; cvPortal?: boolean;
+  cv: CvStoredStatus | null;
   /** The CV form's required sections ready to send, while the CV is not sent. */
   cvSections?: { done: number; total: number } | null;
   video: VideoStatus | null; ghlVideo?: boolean;
@@ -63,10 +63,9 @@ export type JourneyInput = {
   live: boolean;
 };
 
-/** The CV is with the team or further: sent to the check, prepared, back for the player's review, or approved. A portal CV sent back for a change is the player's to send again. */
-export function cvSent(status: CvStoredStatus | null, portal = false): boolean {
-  if (status === "revision_requested") return !portal;
-  return status === "own_check" || status === "for_review" || status === "ready_for_player" || status === "approved";
+/** The CV is with the team or further: sent to the check, prepared, back for the player's review, sent back for a change (a note the team works on, issue #654), or approved. */
+export function cvSent(status: CvStoredStatus | null): boolean {
+  return status === "own_check" || status === "for_review" || status === "ready_for_player" || status === "revision_requested" || status === "approved";
 }
 /** The footage is sent and nothing is missing (or the GHL record already has a highlight video). */
 export const footageSent = (status: VideoStatus | null, ghlVideo = false) => status ? status !== "files_missing" : ghlVideo;
@@ -74,9 +73,8 @@ export const videoDone = (status: VideoStatus | null, ghlVideo = false) => statu
 
 function cvSub(input: JourneyInput): TrackerSub {
   const status = input.cv;
-  if (cvSent(status, input.cvPortal)) return { key: "cv", title: "CV", detail: "Sent", state: "done", target: "cv" };
+  if (cvSent(status)) return { key: "cv", title: "CV", detail: "Sent", state: "done", target: "cv" };
   if (status === "own_failed") return { key: "cv", title: "CV", detail: "Needs a change", state: "error", target: "cv" };
-  if (status === "revision_requested") return { key: "cv", title: "CV", detail: "Make the changes and send again", state: "current", target: "cv" };
   const sections = input.cvSections;
   return { key: "cv", title: "CV", detail: sections ? `${sections.done} of ${sections.total} sections` : "Fill in your CV", state: "current", target: "cv" };
 }
@@ -111,7 +109,7 @@ export function journeyTracker(input: JourneyInput): Tracker {
   const paid = input.payment === "done", sent = input.payment !== "open";
   // Old flow (no welcome or details step): both count as done once the payment is approved.
   const welcome = input.welcome ?? paid, details = input.details ?? paid;
-  const work = cvSent(input.cv, input.cvPortal) && footageSent(input.video, input.ghlVideo);
+  const work = cvSent(input.cv) && footageSent(input.video, input.ghlVideo);
   const done: Record<JourneyId, boolean> = { payment: paid, welcome: sent && welcome, details: sent && details, work: sent && work, video: sent && videoDone(input.video, input.ghlVideo), live: input.live };
   const verifying = input.payment === "verifying";
   // The current step: the first neither done nor verifying (Live at the latest). Every step after it is greyed out, even one already done in the data, so the row reads left to right.
@@ -157,7 +155,7 @@ export function frameJourney(gate: "wizard" | "invoice" | null, own: { input: Wi
   const payment: JourneyInput["payment"] = tasks ? (tasks.fundsReceived ? "done" : "verifying") : onboardingPhase(input.onboarding) === "done" ? "done" : "open";
   return {
     payment, welcome: tasks ? true : null, details: tasks ? !!tasks.details : null,
-    cv: input.cv, cvPortal: !!input.cvPortal, cvSections: own.cvSections, video: input.video, ghlVideo: !!input.ghlVideo,
+    cv: input.cv, cvSections: own.cvSections, video: input.video, ghlVideo: !!input.ghlVideo,
     // Issue #227: Home sets `profile_live_at` when the score reaches 100, in the same request whose layout is already drawn. At 100 the tracker shows Live done,
     // so the "You are live" screen never sits under a tracker that still says Live is next.
     live: live || readinessScore(input)?.score === READINESS_TOTAL,

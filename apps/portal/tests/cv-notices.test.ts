@@ -24,7 +24,7 @@ const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: 
 const PDF = new TextEncoder().encode("%PDF-1.7 sample");
 
 const contacts: Record<string, Record<string, unknown>> = {};
-const realFetch = globalThis.fetch, mails: { to: string[]; subject: string }[] = [];
+const realFetch = globalThis.fetch, mails: { to: string[]; subject: string; html?: string; text?: string }[] = [];
 test.before(() => {
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = String(input);
@@ -163,6 +163,30 @@ test("a portal CV in For Review: the admin cannot approve it before an upload (i
     assert.equal(second.status, 409, "the second click is stale");
     assert.equal((await notices(database)).length, 1, "and adds no notice"); assert.equal(mails.length, 1, "and no second email");
     assert.equal((await database.prepare("SELECT status FROM player_cvs WHERE contact_id = 'c-ann'").first<{ status: string }>())?.status, "ready_for_player");
+  });
+});
+
+test("a portal change request is a note (issue #654): the admin is told once, the admin's upload moves it on with one 'revised' notice and one email, none of them mention the form, and a double click adds nothing", async () => {
+  await withPortal(async ({ database, files }) => {
+    const ann = await player(database, "ann"); const admin = await signedIn(database, "admin-a", "admin");
+    await seedPortalCv(database, files, "c-ann", "ann", "ready_for_player");
+
+    assert.equal((await decide(database, ann, "c-ann", { action: "revise", note: "Change my position to LB." })).status, 200);
+    assert.deepEqual((await notices(database, "cv_change_request")).map(row => [row.account_id, row.href]), [["admin-a", "/cv-review/c-ann"]], "the admin hears of the note once");
+    assert.equal(mails.length, 0);
+
+    const first = await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=sub-1&heightChecked=1", admin), params("c-ann"));
+    assert.equal(first.status, 200); assert.equal((await first.json() as { mail: string }).mail, "sent");
+    assert.equal((await database.prepare("SELECT status FROM player_cvs WHERE contact_id = 'c-ann'").first<{ status: string }>())?.status, "ready_for_player");
+    assert.deepEqual((await notices(database, "cv_revised")).map(row => [row.account_id, row.title, row.body, row.href]), [["ann", CV_NOTICES.cv_revised.title, CV_NOTICES.cv_revised.body, CV_TAB_PATH]]);
+    assert.equal(mails.length, 1, "one email");
+    const second = await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=sub-1&heightChecked=1", admin), params("c-ann"));
+    assert.equal(second.status, 409, "the second click is stale");
+    assert.equal((await notices(database, "cv_revised")).length, 1); assert.equal(mails.length, 1);
+
+    const words = [CV_NOTICES.cv_revised.title, CV_NOTICES.cv_revised.body, CV_NOTICES.cv_changes_requested.title, CV_NOTICES.cv_changes_requested.body, mails[0].subject, mails[0].text ?? "", (mails[0].html ?? "").replace(/<[^>]*>/g, " ")].join(" ");
+    assert.match(words, /Approve it or ask for another change/); assert.match(words, /check every detail/i, "the email's words are in what was checked");
+    assert.doesNotMatch(words, /\bform\b|send (it|them) again|resubmit/i, "neither the notices nor the email send the player back to the form");
   });
 });
 

@@ -54,7 +54,6 @@ export const CV_RULES: readonly CvRule[] = [
   { actor: "player", from: "not_started", action: "start_form", flows: BOTH, to: "form_sent" },
   { actor: "player", from: "own_failed", action: "start_form", flows: BOTH, to: "form_sent" },
   { actor: "player", from: "form_sent", action: "send_to_team", flows: BOTH, to: "for_review" },
-  { actor: "player", from: "revision_requested", action: "send_to_team", flows: PORTAL, to: "for_review" },
   { actor: "player", from: "ready_for_player", action: "approve", flows: BOTH, to: "approved", mail: "cv_approved" },
   { actor: "player", from: "ready_for_player", action: "ask_change", flows: BOTH, to: "revision_requested", adminNotice: "cv_change_request" },
   // The admin, quick check of an own CV (older records).
@@ -63,11 +62,14 @@ export const CV_RULES: readonly CvRule[] = [
   // The admin, a legacy GHL form: the manual For Review move, a direct approval, and the PDF.
   { actor: "admin", from: "form_sent", action: "mark_for_review", flows: LEGACY, to: "for_review" },
   { actor: "admin", from: "for_review", action: "approve", flows: LEGACY, to: "approved", playerNotice: "cv_approved", mail: "cv_approved" },
-  { actor: "admin", from: "revision_requested", action: "upload", flows: LEGACY, to: "ready_for_player", playerNotice: "cv_revised", mail: "cv_ready", file: true },
   // The admin, a portal CV (issue #653): open the CV Generator prefilled with the answers, download the PDF, upload it. An approved CV always has an uploaded PDF, so there is no approval from For Review.
   { actor: "admin", from: "for_review", action: "open_generator", flows: PORTAL, to: null },
   { actor: "admin", from: "for_review", action: "upload", flows: BOTH, to: "ready_for_player", playerNotice: "cv_ready", mail: "cv_ready", file: true },
   { actor: "admin", from: "for_review", action: "request_changes", flows: BOTH, to: "revision_requested", playerNotice: "cv_changes_requested" },
+  // Issue #654: a change request is a note. The player does not edit or resend the form: the admin makes the change in the generator (a token is issued in For Revision too) and uploads
+  // the new PDF, which is the only move out of For Revision. The player is told "revised" in the portal and by the same "CV ready" email.
+  { actor: "admin", from: "revision_requested", action: "open_generator", flows: PORTAL, to: null },
+  { actor: "admin", from: "revision_requested", action: "upload", flows: BOTH, to: "ready_for_player", playerNotice: "cv_revised", mail: "cv_ready", file: true },
   // The fallback that builds the PDF in the portal from the answers (issue #182): kept in the actions menu, not among the steps.
   { actor: "admin", from: "for_review", action: "regenerate", flows: PORTAL, to: null },
   { actor: "admin", from: "approved", action: "regenerate", flows: PORTAL, to: null },
@@ -82,7 +84,7 @@ export const cvActions = (actor: CvActor, status: CvStatus, flow: CvFlow): reado
 export const cvCan = (actor: CvActor, status: CvStatus, flow: CvFlow, action: CvAction) => cvRule(actor, status, action, flow) !== undefined;
 /** May this actor move the CV from `from` to `to`? An admin cannot approve for a player, and a player cannot pass their own check. `portal` is true for a portal CV (issue #164). */
 export const canMoveCv = (actor: CvActor, from: CvStatus, to: CvStoredStatus, portal = false) => CV_RULES.some(rule => rule.actor === actor && rule.from === from && rule.to === to && rule.flows.includes(cvFlow(portal)));
-/** The statuses where the player's form is open to save and send (not started, failed check, form sent, and for a portal CV today also For Revision), for a CV of this flow. */
+/** The statuses where the player's form is open to save and send (not started, failed check, form sent), for a CV of this flow. */
 export const cvFormStatuses = (flow: CvFlow): readonly CvStoredStatus[] => [...new Set(CV_RULES.filter(rule => rule.actor === "player" && (rule.action === "start_form" || rule.action === "send_to_team") && rule.flows.includes(flow) && rule.from !== "not_started").map(rule => rule.from as CvStoredStatus))];
 
 /** The statuses waiting on an admin: the queue's default view, and "CV to review" in Next Action. It is when the admin has a move that leaves the status; a portal CV in `form_sent` waits on the player (issue #164). */

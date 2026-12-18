@@ -278,7 +278,8 @@ async function cvPlayerAddress(database: D1Database, deps: CvMailDeps, contactId
 }
 
 /**
- * Issue #337 (PR C), email 20: CV approved, after an admin's approval (Senior Developer decision 4) at `approvedAt`. Once per approval (the event is the contact and the approval
+ * Issue #337 (PR C), email 20: CV approved, after an approval at `approvedAt`: an admin's (Senior Developer decision 4) or, since issue #653, the player's own in Ready for player, in both
+ * flows (the `mail: "cv_approved"` of those rows in the lifecycle table). Once per approval (the event is the contact and the approval
  * time), through the claim of server/mail-once.ts, whose guard re-checks at send time that this CV is still approved from this approval and that the player's funds are
  * confirmed (`waitingForFundsSql`, issue #366). The same address as the other CV emails. Never throws; answers how many were claimed.
  */

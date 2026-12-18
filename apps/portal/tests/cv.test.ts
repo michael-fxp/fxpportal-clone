@@ -19,8 +19,9 @@ const ALLOWED: Record<"legacy" | "portal", Record<CvActor, [CvStatus, CvStoredSt
     admin: [["own_check", "approved"], ["own_check", "own_failed"], ["form_sent", "for_review"], ["for_review", "approved"], ["for_review", "revision_requested"], ["for_review", "ready_for_player"], ["revision_requested", "ready_for_player"]],
   },
   portal: {
-    player: [["not_started", "form_sent"], ["own_failed", "form_sent"], ["form_sent", "for_review"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"], ["revision_requested", "for_review"]],
-    admin: [["own_check", "approved"], ["own_check", "own_failed"], ["for_review", "revision_requested"], ["for_review", "ready_for_player"]],
+    // Issue #654: the player cannot move a portal CV out of For Revision; only the admin's upload does.
+    player: [["not_started", "form_sent"], ["own_failed", "form_sent"], ["form_sent", "for_review"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"]],
+    admin: [["own_check", "approved"], ["own_check", "own_failed"], ["for_review", "revision_requested"], ["for_review", "ready_for_player"], ["revision_requested", "ready_for_player"]],
   },
 };
 const pdfBytes = new TextEncoder().encode("%PDF-1.7 sample");
@@ -46,7 +47,7 @@ test("eight statuses, seven stored; the migration's CHECK lists the seven, and e
 
 test("the queue's default view is the statuses waiting on an admin", () => {
   assert.deepEqual((Object.keys(CV_STATUS_LABEL) as CvStatus[]).filter(status => cvNeedsAdmin(status)), ["own_check", "form_sent", "for_review", "revision_requested"]);
-  assert.deepEqual((Object.keys(CV_STATUS_LABEL) as CvStatus[]).filter(status => cvNeedsAdmin(status, true)), ["own_check", "for_review"], "issue #164: a portal CV in form_sent or revision_requested is the player's turn");
+  assert.deepEqual((Object.keys(CV_STATUS_LABEL) as CvStatus[]).filter(status => cvNeedsAdmin(status, true)), ["own_check", "for_review", "revision_requested"], "issue #164: a portal CV in form_sent is the player's turn; issue #654: one in revision_requested waits on the admin's upload");
 });
 
 test("checkCvFile: PDF only, by name, type and first bytes", async () => {

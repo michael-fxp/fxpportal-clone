@@ -12,7 +12,7 @@ export const CV_NOTICES: Record<CvNoticeKind, CvNoticeText> = {
   cv_revised: { title: "Your revised CV is ready", body: "We made your changes. Approve it or ask for another change." },
   cv_failed: { title: "Your CV needs a change", body: "The team left you a note. Open your CV to see it." },
   cv_approved: { title: "Your CV is approved", body: "Your CV is ready to share with clubs." },
-  cv_changes_requested: { title: "The team asked for changes to your CV", body: "Open your CV form to see the note, then send it again." },
+  cv_changes_requested: { title: "The team asked for changes to your CV", body: "Open your CV to read the note, then reply to the team in Messages with what to change." },
   cv_regenerated: { title: "Your CV now has your highlight video", body: "We added your approved video link to your CV." },
   /** Admins; `{player}` is the player's name. */
   cv_change_request: { title: "{player} asked for changes to their CV", body: "Open CV Review to see the note." },
