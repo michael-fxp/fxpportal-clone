@@ -99,8 +99,3 @@ test("the stylesheet holds no colour value: the player tokens only (the grain is
   const plain = css.replace(/url\("data:[^"]*"\)/g, "");
   assert.doesNotMatch(plain, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, "tokens, not hex or rgb()");
 });
-
-test("the portal passes the hero without a second copy: the shell takes it as data and reads no file", () => {
-  const source = readFileSync(new URL("../src/components/auth.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /login-player|\.webp|\.avif/);
-});

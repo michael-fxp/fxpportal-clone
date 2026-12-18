@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { AuthAction, AuthForm, AuthFormLinks, AuthNotice, FormField, Input, PasswordField } from "@fxp/design-system";
+import { AuthAction, AuthForm, AuthNotice, FormField, Input, PasswordField } from "@fxp/design-system";
 import { authFailure, browserOffline } from "@/lib/auth-answer";
 import type { AuthFeedback } from "@/lib/auth-answer";
 import { NoticeUnder } from "./auth-feedback";
@@ -65,7 +65,6 @@ export function ResetPasswordForm({ acceptInvite = false, linkToken, invalidLink
       </> : <FormField label="Email address" error={fieldErrors.email}><Input name="email" type="email" required autoComplete="email" placeholder="name@futxperform.com" disabled={busy} /></FormField>}
       <AuthAction variant="primary" loading={busy}>{phase === "leaving" ? "Opening your portal…" : phase === "busy" ? (token ? "Saving…" : "Sending…") : token ? (acceptInvite ? "Set password" : "Set new password") : "Send reset link"}</AuthAction>
       <NoticeUnder at="submit" notice={notice} />
-      {!acceptInvite && <AuthFormLinks><a href="/login">Back to sign in</a></AuthFormLinks>}
     </AuthForm>
     {expiredLink(notice) && <NewLinkForm />}
     </>
