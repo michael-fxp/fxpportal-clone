@@ -2,6 +2,7 @@ import { PARTNER_PAGE_MAX_BYTES, PARTNER_TOTAL_MAX_BYTES, REDACTOR_VERSION, STOR
 import type { PartnerFailure, PartnerSection, StoredFailure } from "@/lib/cv-redact";
 import { CvError, publicCv } from "./cv";
 import type { CvRow } from "./cv";
+import { CV_ATTACHED_NOTE } from "@/lib/cv-ghl-import";
 import { readContactValues } from "./cv-contact-values";
 
 /**
@@ -92,6 +93,27 @@ export async function partnerCv(env: RedactEnv, contactId: string, version: numb
   if (!object) return null;
   if (object.customMetadata?.sha256 !== pointer.sha256) { await object.body.cancel().catch(() => undefined); return null; }
   return object;
+}
+
+/**
+ * Owner decision, 18 Dec 2026: a CV staff attached (issue #488) that the Worker refused for having no text layer (an image-only PDF) can never get a partner copy, so the
+ * hosted link shows it as it is, contact details included. An imported CV, any other refusal or no answer yet is not shown.
+ */
+async function attachedImageCv(env: RedactEnv, row: CvRow, version: number) {
+  const approval = await env.DB.prepare("SELECT note FROM player_cv_events WHERE contact_id = ? AND to_status = 'approved' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(row.contact_id).first<{ note: string | null }>();
+  if (approval?.note !== CV_ATTACHED_NOTE || !env.PORTAL_FILES) return false;
+  const candidate = await candidateStem(env.DB, row, version);
+  if (!candidate) return false;
+  const state = await stemState(env.PORTAL_FILES, candidate.stem);
+  return state.state === "failed" && state.reason === "no_text_layer";
+}
+
+/** The file the hosted link /cv/<id> serves for this approved CV: a portal CV's own file, else the confirmed partner copy, else a staff-attached image-only CV; null when none. Throws on a read error. */
+export async function hostedCv(env: RedactEnv, cv: CvRow & { version: number; portal_flow: number }): Promise<R2ObjectBody | null> {
+  if (cv.portal_flow === 1) return cv.file_key ? await env.PORTAL_FILES?.get(cv.file_key) ?? null : null;
+  const copy = await partnerCv(env, cv.contact_id, cv.version);
+  if (copy || !cv.file_key || !await attachedImageCv(env, cv, cv.version)) return copy;
+  return await env.PORTAL_FILES!.get(cv.file_key) ?? null;
 }
 
 /** Issue #268, slice B: whether partners may see a confirmed copy of this approved CV now (the same checks as `partnerCv`, without reading the file). Throws on a read error. */
