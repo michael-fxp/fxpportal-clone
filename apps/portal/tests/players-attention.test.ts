@@ -37,15 +37,16 @@ test("the row menu has Set manager… for a player when the page offers it, neve
   assert.ok(!labels(playerMenuItems(player, { ...handlers, setManager: undefined })).includes("Set manager…"));
 });
 
-test("the row menu has Edit partners… after Set manager… when the page offers it (the Partners column is off by default), never for a registration", () => {
+test("the row menu has Edit player… after Set manager… when the page offers it (issue #659: partners are edited there), never for a registration", () => {
   const calls: string[] = [];
-  const handlers: PlayerMenuHandlers = { view: () => undefined, open: () => undefined, copy: () => undefined, workflow: () => undefined, setManager: () => undefined, editPartners: player => calls.push(`partners ${player.id}`) };
+  const handlers: PlayerMenuHandlers = { view: () => undefined, open: () => undefined, copy: () => undefined, workflow: () => undefined, setManager: () => undefined, editPlayer: (player, tab) => calls.push(`edit ${player.id} ${tab ?? "first tab"}`) };
   const player = { id: "c1", name: "Ada", window: "Single", passportRegion: "", passportCountry: [], positions: [], partners: [], cvUrl: "", videoUrl: "", tmUrl: "", age: null, preferredCountries: [], club: "", paymentPlan: "", status: "active" } as Player;
   const labels = (entries: ActionMenuEntry[]) => entries.map(entry => "label" in entry ? entry.label : "---");
   const entries = playerMenuItems(player, handlers);
-  assert.deepEqual(labels(entries).slice(-6), ["Copy profile", "Set manager…", "Edit partners…", "---", "Mark complete", "Pause"]);
-  (entries.find(entry => "label" in entry && entry.label === "Edit partners…") as ActionMenuItem).onSelect();
-  assert.deepEqual(calls, ["partners c1"]);
+  assert.deepEqual(labels(entries).slice(-6), ["Copy profile", "Set manager…", "Edit player…", "---", "Mark complete", "Pause"]);
+  (entries.find(entry => "label" in entry && entry.label === "Edit player…") as ActionMenuItem).onSelect();
+  assert.deepEqual(calls, ["edit c1 first tab"], "the menu item opens the modal on its first tab (Overview)");
+  assert.ok(!labels(entries).includes("Edit partners…"), "the separate Edit partners item is gone");
   assert.deepEqual(labels(playerMenuItems({ ...player, registration: { status: "funds_received", submittedAt: "t" } }, handlers)), ["View registration"]);
-  assert.ok(!labels(playerMenuItems(player, { ...handlers, editPartners: undefined })).includes("Edit partners…"));
+  assert.ok(!labels(playerMenuItems(player, { ...handlers, editPlayer: undefined })).includes("Edit player…"));
 });

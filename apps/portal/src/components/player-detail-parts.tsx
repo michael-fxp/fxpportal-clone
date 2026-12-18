@@ -8,17 +8,15 @@ import type { CvAdminSummary, CvCard } from "./cv-card";
 import type { GhlDetails } from "./player-ghl-details";
 import type { PaymentsCard } from "./payments-card";
 import type { PlayerEditModal } from "./player-edit-modal";
-import type { PlayerPartnersEditor } from "./player-partners-editor";
 
 /**
- * Issue #538 (PRD #535, AC 7): the parts of the Player Detail page that are behind a click (the inactive tabs' bodies, the Edit player and Edit partners modals, the CV
+ * Issue #538 (PRD #535, AC 7): the parts of the Player Detail page that are behind a click (the inactive tabs' bodies, the Edit player modal, the CV
  * card with its PDF preview, the video board, the activity feed). `player-detail.tsx` never imports them: it takes them from this context, whose default loads each one's
  * code with `next/dynamic` only when it first renders (its tab, card or modal opened), with a fitted Skeleton meanwhile. Tests that render the markup with no bundler give
  * the same components eagerly (`tests/player-detail-eager-parts.ts`).
  */
 export type DetailParts = {
   PlayerEditModal: ComponentType<Parameters<typeof PlayerEditModal>[0]>;
-  PlayerPartnersEditor: ComponentType<Parameters<typeof PlayerPartnersEditor>[0]>;
   PlayerVideoBoard: ComponentType;
   CvCard: ComponentType<Parameters<typeof CvCard>[0]>;
   CvAdminSummary: ComponentType<Parameters<typeof CvAdminSummary>[0]>;
@@ -35,7 +33,6 @@ const rows = (count: number, label: string) => function Loading() { return <Skel
 /** The default: every part loaded on first render. A modal shows nothing while its code loads (it opens a moment later); a section shows a placeholder of its size. */
 export const lazyParts: DetailParts = {
   PlayerEditModal: dynamic(() => import("./player-edit-modal").then(module => module.PlayerEditModal), { loading: () => null }),
-  PlayerPartnersEditor: dynamic(() => import("./player-partners-editor").then(module => module.PlayerPartnersEditor), { loading: () => null }),
   PlayerVideoBoard: dynamic(() => import("./player-video-board").then(module => module.PlayerVideoBoard), { loading: block(480, "Loading the video board") }),
   CvCard: dynamic(() => import("./cv-card").then(module => module.CvCard), { loading: block(320, "Loading the CV") }),
   CvAdminSummary: dynamic(() => import("./cv-card").then(module => module.CvAdminSummary), { loading: block(160, "Loading the CV") }),

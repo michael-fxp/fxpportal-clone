@@ -87,7 +87,8 @@ test("every date on player screens is DD/MM/YYYY", () => {
   assert.ok(!screen.includes("longDate("), "the payment screen has no long dates");
   // Issue #362: the zone reads "New York time" on the player screens.
   assert.match(screen, /playerDeadlineText\(plan, playerDate\) \?\? playerDate\(plan\.offer_expires_on\)/);
-  assert.match(source("../src/components/player-detail.tsx"), /birthLabel\(player\.dateOfBirth, player\.age, audience === "player"\)/);
+  // Issue #659: the Date of Birth row is in the registry the page reads (lib/player-sections.ts).
+  assert.match(source("../src/lib/player-sections.ts"), /birthLabel\(d\.player\.dateOfBirth, d\.player\.age, audience === "player"\)/);
 });
 
 test("one main action per step, pinned to the bottom on a phone", () => {

@@ -1,5 +1,4 @@
-import { applyEdit, changedLabels, checkEdit, editForm, editSpecs } from "@/lib/player-edit";
-import type { EditForm } from "@/lib/player-edit";
+import { applyEdit, changedLabels, checkEdit, editSpecs } from "@/lib/player-edit";
 import type { PlayerChange } from "@/lib/player-detail";
 import { contactRow, importContact } from "@/lib/player-import";
 import { matchFieldDefs } from "@/lib/players";
@@ -33,13 +32,6 @@ export async function playerChanges(database: D1Database, contactId: string): Pr
       actorName: row.actor_name?.trim() || row.actor_email || null, fields: Array.isArray(fields) ? fields.map(String) : [],
       ...(action === "manager" ? { manager: meta.to ? row.manager_name || "another account" : null } : {}) };
   });
-}
-
-/** The form for one player, or undefined when there is no such player. */
-export async function loadEditForm(config: GhlConfig, database: D1Database, contactId: string): Promise<EditForm | undefined> {
-  if (!CONTACT_ID.test(contactId)) return undefined;
-  const profile = await playerProfile(config, database, contactId);
-  return profile && editForm(editSpecs(profile.contact, profile.fields));
 }
 
 export class EditError extends Error { constructor(message: string, readonly status: number, readonly errors: Record<string, string> = {}) { super(message); } }

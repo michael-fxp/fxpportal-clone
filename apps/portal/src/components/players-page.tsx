@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
@@ -19,11 +20,13 @@ import type { PlayerColumnKey } from "@/lib/player-columns";
 import { formatPlayerId } from "@/lib/player-id";
 import type { PlayerQuery, SortDir, SortKey, ViewTab } from "@/lib/player-query";
 import { PlayerFilterPanel } from "./player-filter-panel";
-import { PlayerPartnersEditor } from "./player-partners-editor";
 import { PlayerViewsMenu } from "./player-views";
 import { CopyButton, ExportButton } from "./player-bulk-actions";
 import { ManagerPicker, useManagers } from "./player-manager-picker";
 import { LevelPicker } from "./player-level-picker";
+import type { EditTab } from "@/lib/player-edit";
+// Issue #659: the Edit player modal (with its pickers and country lists) loads when a row opens it, not with the list.
+const PlayerEditLoader = dynamic(() => import("./player-edit-loader").then(module => module.PlayerEditLoader), { loading: () => null });
 import { NavLink } from "./nav-link";
 
 const DONE: Record<WorkflowAction, string> = { activate: "was activated", complete: "was marked complete", pause: "was paused", unpause: "was unpaused", renew: "was renewed" };
@@ -56,8 +59,8 @@ export type PlayerMenuHandlers = {
   copy: (text: string, message: string) => void;
   /** Starts a workflow action (opens its confirm or reason dialog). */
   workflow: (player: Player, action: WorkflowAction) => void;
-  /** Opens the Edit partners dialog (issue #140). Without it the Partners cell is read only. */
-  editPartners?: (player: Player) => void;
+  /** Issue #659: opens the Edit player modal, on its first tab or the one named (the Partners cell opens it on Opportunities). Without it the Partners cell is read only and the menu has no Edit player item. */
+  editPlayer?: (player: Player, tab?: EditTab) => void;
   /** Issue #356: opens the Manager picker. Without it the menu has no Set manager item. */
   setManager?: (player: Player) => void;
   /** Issue #635: opens the Level picker. Without it the menu has no Set level item. */
@@ -69,7 +72,7 @@ export const playerHref = (player: Pick<Player, "id" | "registration">) => `${pl
 
 /**
  * The items of a row's Actions menu (plan 0044): View details (plan 0068), then Open and Copy for the CV, video and TM links (disabled without that link),
- * Copy profile (always), Set manager (issue #356), Set level (issue #635) and Edit partners (when the page offers them), then a divider and the workflow actions of the row's own status (issue #153: on every tab,
+ * Copy profile (always), Set manager (issue #356), Set level (issue #635) and Edit player (issue #659, when the page offers it; partners are edited there), then a divider and the workflow actions of the row's own status (issue #153: on every tab,
  * All included; Onboarding: Activate, plan 0083). A saved registration has View registration only (a manager is set after approval). A row with no status has no workflow actions.
  */
 export function playerMenuItems(player: Player, handlers: PlayerMenuHandlers): ActionMenuEntry[] {
@@ -82,8 +85,7 @@ export function playerMenuItems(player: Player, handlers: PlayerMenuHandlers): A
   links.push({ label: "Copy profile", onSelect: () => handlers.copy(profileText(player), "Profile copied") });
   if (handlers.setManager) links.push({ label: "Set manager…", onSelect: () => handlers.setManager!(player) });
   if (handlers.setLevel) links.push({ label: "Set level…", onSelect: () => handlers.setLevel!(player) });
-  // The Partners column is off by default, so its Edit partners button is in the menu too.
-  if (handlers.editPartners) links.push({ label: "Edit partners…", onSelect: () => handlers.editPartners!(player) });
+  if (handlers.editPlayer) links.push({ label: "Edit player…", onSelect: () => handlers.editPlayer!(player) });
   links.unshift({ label: "View details", onSelect: () => handlers.view(player) });
   const workflow = (player.status ? WORKFLOW_ITEMS[player.status] : []).map(({ action, label }): ActionMenuItem => ({ label, onSelect: () => handlers.workflow(player, action) }));
   return workflow.length ? [...links, { divider: true }, ...workflow] : links;
@@ -154,10 +156,10 @@ export const playerColumns = (tab: ViewTab, handlers: PlayerMenuHandlers, visibl
     video: { key: "video", header: COLUMN_HEADERS.video, render: videoCell },
     youtube: { key: "youtube", header: COLUMN_HEADERS.youtube, render: row => row.youtubeUrl
       ? <a className="players-link" href={row.youtubeUrl} target="_blank" rel="noopener noreferrer" aria-label={`YouTube video of ${row.name} (opens in a new tab)`}><Icon name="youtube-logo" size={16} />Watch</a> : dash },
-    // Issue #140: the partners from D1 (2 chips, then +N), and an Edit partners button for a player (not a saved registration).
+    // Issue #140: the partners from D1 (2 chips, then +N), and a pencil for a player (not a saved registration) that opens Edit player on its Opportunities tab (issue #659).
     partners: { key: "partners", header: COLUMN_HEADERS.partners, render: row => <span className="ds-hub-chips">
       {row.partners.length ? <>{row.partners.slice(0, 2).map(name => <span className="ds-hub-chip" key={name}>{name}</span>)}{row.partners.length > 2 && <span className="ds-hub-chip" title={row.partners.slice(2).join(", ")}>+{row.partners.length - 2}</span>}</> : dash}
-      {handlers.editPartners && !row.registration && <IconButton aria-label={`Edit partners for ${row.name}`} onClick={() => handlers.editPartners!(row)}><Icon name="edit" size={14} /></IconButton>}
+      {handlers.editPlayer && !row.registration && <IconButton aria-label={`Edit partners for ${row.name}`} onClick={() => handlers.editPlayer!(row, "opportunities")}><Icon name="edit" size={14} /></IconButton>}
     </span> },
     // Window edits arrive in a later phase; until then it is shown read-only.
     window: { key: "window", header: COLUMN_HEADERS.window, render: row => row.window || dash },
@@ -248,13 +250,18 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: ReactNode } = {}) {
   const [counts, setCounts] = useState<Counts | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<{ player: Player; action: WorkflowAction } | null>(null), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
-  const [partnersFor, setPartnersFor] = useState<Player | null>(null), [managerFor, setManagerFor] = useState<Player | null>(null), [levelFor, setLevelFor] = useState<Player | null>(null);
+  const [editFor, setEditFor] = useState<{ player: Player; tab?: EditTab } | null>(null), [managerFor, setManagerFor] = useState<Player | null>(null), [levelFor, setLevelFor] = useState<Player | null>(null);
   const managers = useManagers();
   const narrow = useNarrow(), cards = narrow || query.view === "cards", [filtersOpen, setFiltersOpen] = useState(false);
+  // A refresh after an edit keeps the rows on screen (no skeleton swap, no scroll jump); every other load shows the loading state.
+  const quietLoad = useRef(false);
+  const refreshRows = () => { quietLoad.current = true; setRetry(value => value + 1); };
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = new AbortController(), quiet = quietLoad.current;
+    quietLoad.current = false;
     (async () => {
-      setLoading(true); setError("");
+      if (!quiet) setLoading(true);
+      setError("");
       try {
         const url = `/api/players${apiQuery ? `?${apiQuery}` : ""}`;
         let response = await fetch(url, { signal: controller.signal });
@@ -296,7 +303,7 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: ReactNode } = {}) {
       try { await navigator.clipboard.writeText(text); toast(message); } catch { toast("Could not copy", { tone: "error" }); }
     },
     workflow: (player, action) => { setNotice(""); setActionError(""); setPending({ player, action }); },
-    editPartners: player => setPartnersFor(player),
+    editPlayer: (player, tab) => setEditFor({ player, tab }),
     setManager: player => setManagerFor(player),
     setLevel: player => setLevelFor(player),
   };
@@ -413,10 +420,10 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: ReactNode } = {}) {
       </Card>}
       {pending?.action === "pause" && <ReasonModal open title="Pause player" description={`Pause ${pending.player.name}? They move to the Paused Players list.`} label="Reason for pausing" placeholder="Why is this player being paused?" maxLength={PAUSE_REASON_MAX} confirmLabel="Pause player" busy={busy} error={actionError} onSubmit={reason => void runAction(reason)} onClose={closeAction} />}
       {pending && pending.action !== "pause" && <ConfirmModal open title={CONFIRM[pending.action].title} description={CONFIRM[pending.action].text(pending.player.name)} confirmLabel={CONFIRM[pending.action].confirm} busy={busy} error={actionError} onConfirm={() => void runAction()} onClose={closeAction} />}
-      {partnersFor && <PlayerPartnersEditor contactId={partnersFor.id} playerName={partnersFor.name} onClose={() => setPartnersFor(null)} onSaved={partners => {
-        const id = partnersFor.id;
-        setData(current => ({ ...current, rows: current.rows.map(row => row.id === id ? { ...row, partners: partners.map(partner => partner.name) } : row) }));
-        setPartnersFor(null); toast(`Partners saved for ${partnersFor.name}`);
+      {editFor && <PlayerEditLoader contactId={editFor.player.id} playerName={editFor.player.name} initialTab={editFor.tab} onClose={() => setEditFor(null)} onPartlySaved={refreshRows} onSaved={fields => {
+        // The row reads the saved values (level, positions, passport, partners, name) from the list again, with no page reload.
+        const { name } = editFor.player;
+        setEditFor(null); refreshRows(); toast(`Saved for ${name}: ${fields.join(", ")}`);
       }} />}
       {managerFor && <ManagerPicker contactId={managerFor.id} playerName={managerFor.name} current={managerFor.manager ?? null} managers={managers} onClose={() => setManagerFor(null)} onSaved={manager => {
         const { id, name } = managerFor;

@@ -1,33 +1,49 @@
 import { intakeEditSpecs } from "./intake-fields";
 import { PLAYING_LEVEL_FIELD_ID, customValue, customValues, matchFieldDefs, toList } from "./players";
 import { levelTier, tierOk } from "./levels";
-import type { FieldKey, GhlContact, GhlField } from "./players";
-import { MAX_PASSPORTS, POSITION_HELP, normalizePassports, normalizePositions, passportsText, positionProblem } from "./field-lists";
+import type { GhlContact, GhlField } from "./players";
+import { MAX_PASSPORTS, normalizePassports, normalizePositions, passportsText, positionProblem } from "./field-lists";
+import { PLAYER_PARTNERS_MAX } from "./partners";
+import type { PartnerRef } from "./partners";
+import { DETAIL_TABS } from "./player-detail";
+import { PLAYER_SECTIONS } from "./player-sections";
+import type { EditOf } from "./player-sections";
 
 /**
  * The Edit player modal (Player Detail, admin): which details can be edited, in which tab, their current values, how a change is checked and how it is written.
  * Pure: the server builds the form from the player's contact (the D1 copy or GHL live) and its field list, checks the changes again and writes them to GHL and the copy.
  * Every editable detail is a GHL contact field (standard or custom), so a save writes GHL like the approval does, then the copy, so the page shows it at once.
  */
-export const EDIT_TABS = [
-  { value: "profile", label: "Profile" },
-  { value: "contact", label: "Contact" },
-  { value: "assets", label: "Links" },
-  { value: "intake", label: "GHL Details" },
-] as const;
-export type EditTab = typeof EDIT_TABS[number]["value"];
+/** Issue #659 (option A): the modal's tabs are the page's tabs that the registry has a section for, with the page's names and order (`DETAIL_TABS`). */
+export type EditTab = typeof PLAYER_SECTIONS[number]["tab"];
+export const EDIT_TABS = DETAIL_TABS.filter((tab): tab is Extract<typeof DETAIL_TABS[number], { value: EditTab }> => PLAYER_SECTIONS.some(section => section.tab === tab.value));
+/** Issue #659: the modal opens on the page tab being viewed when that tab is in the modal, else on its first tab. */
+export const editTabFor = (tab: string): EditTab => EDIT_TABS.find(entry => entry.value === tab)?.value ?? "overview";
+/** The tab that shows the guardian, read only (the player manages it in Settings): where the page shows it (Player Information). */
+export const GUARDIAN_TAB: EditTab = "overview";
+
 /**
  * Issue #277: `positions` and `passports` are picked from the fixed lists (lib/field-lists.ts); the value stays comma separated text (codes; country names).
  * Issue #635: `tier` is one of the 6 `LEVEL_TIERS`, picked from a dropdown with no empty option (a level is changed, never cleared).
+ * Issue #659: `partners` is the player's partner ids (comma separated, D1 only, saved with PUT /api/players/<id>/partners, never GHL): it is the one kind that is not a GHL contact field.
  */
-export type EditKind = "text" | "textarea" | "date" | "link" | "list" | "email" | "phone" | "positions" | "passports" | "tier";
+export type EditKind = "text" | "textarea" | "date" | "link" | "list" | "email" | "phone" | "positions" | "passports" | "tier" | "partners";
 type Standard = "firstName" | "lastName" | "email" | "phone" | "dateOfBirth";
 
 /** One editable detail as the browser gets it. `key` is `std.<name>` for a standard contact field, `cf.<GHL field id>` for a custom one. */
-export type EditField = { key: string; label: string; tab: EditTab; group: string; kind: EditKind; value: string; required?: boolean; help?: string };
+export type EditField = { key: string; label: string; tab: EditTab; group: string; kind: EditKind; value: string; required?: boolean; help?: string; /** `partners` only: the name of each partner id in `value`, so the modal can list them before the partner list has loaded. */ names?: Record<string, string> };
 /** The server's view of a field: how a change reaches GHL. `clear` lists other GHL fields a merged value is read from, emptied so the page shows what was saved. */
 export type EditSpec = EditField & { write: { standard: Standard } | { id: string; dataType: string; clear: string[] } };
 export type EditForm = { fields: EditField[] };
+
+/** Issue #659: the key of the partners field in the form (it is never sent to the contact save; the modal PUTs it to /api/players/<id>/partners). */
+export const PARTNERS_EDIT_KEY = "partners";
+/** The partners field of the form: the player's partner ids from D1, with their names. It sits in the Opportunities tab under Partner access, as on the page. */
+const partnersField = (partners: readonly PartnerRef[]): EditField => ({
+  key: PARTNERS_EDIT_KEY, label: "Partners", tab: "opportunities", group: "Partner access", kind: "partners", value: partners.map(partner => partner.id).sort().join(","),
+  names: Object.fromEntries(partners.map(partner => [partner.id, partner.name])),
+  help: `Choose up to ${PLAYER_PARTNERS_MAX} partners. Archived partners cannot be added. Partners are saved in the portal only, never in GHL.`,
+});
 
 export const EDIT_TEXT_MAX = 255, EDIT_LONG_MAX = 5000, EDIT_LIST_MAX = 30;
 const MULTI = new Set(["MULTIPLE_OPTIONS", "CHECKBOX"]);
@@ -67,27 +83,7 @@ const targetOf = (contact: GhlContact, defs: readonly GhlField[]) => defs.find(d
   return Array.isArray(value) ? value.length : String(value ?? "").trim();
 }) ?? defs[0];
 
-/**
- * The player details the page shows (Player Information, Assets and contact), by FIELD_LABELS key, in modal order. Issue #140: partners are not here; they live in
- * D1 and are edited with the Edit partners dialog, so the modal never writes GHL's Partner Access.
- */
-const PROFILE: { key: FieldKey; label: string; tab: EditTab; group: string; kind: EditKind; merge?: boolean; help?: string }[] = [
-  { key: "primaryPosition", label: "Primary Position", tab: "profile", group: "Football", kind: "positions", help: POSITION_HELP },
-  { key: "secondaryPosition", label: "Secondary Position", tab: "profile", group: "Football", kind: "positions", help: POSITION_HELP },
-  { key: "currentClub", label: "Current Club", tab: "profile", group: "Football", kind: "text" },
-  { key: "passportCountry", label: "Passport Countries", tab: "profile", group: "Eligibility and markets", kind: "passports", help: "Sets the passport region (EU or Non-EU) shown in the header." },
-  { key: "preferredCountries", label: "Target Markets", tab: "profile", group: "Eligibility and markets", kind: "list", merge: true },
-  { key: "cvUrl", label: "CV Link", tab: "assets", group: "Player assets", kind: "link", help: "An approved CV in the portal is shown before this link." },
-  { key: "videoUrl", label: "Highlight Video", tab: "assets", group: "Player assets", kind: "link" },
-  { key: "tmUrl", label: "Transfermarkt", tab: "assets", group: "Player assets", kind: "link" },
-];
-
-/**
- * Issue #635: the Application Playing Level is the player's level for opportunity matching (it comes before the plan's). It is a tier dropdown on the Profile tab, and the
- * Players list's Set level… saves through the same key.
- */
 export const LEVEL_EDIT_KEY = `cf.${PLAYING_LEVEL_FIELD_ID}`;
-const LEVEL_HELP = "The level opportunity matching uses. It comes before the level on the player's plan.";
 
 /** Every editable detail of one player, with its current value. A detail with no GHL field on the location is left out (there is nowhere to save it). */
 export function editSpecs(contact: GhlContact, fields: readonly GhlField[]): EditSpec[] {
@@ -105,25 +101,25 @@ export function editSpecs(contact: GhlContact, fields: readonly GhlField[]): Edi
     for (const id of clear) used.add(id);
     out.push({ key: `cf.${target.id}`, label, tab, group, kind, value, ...(help ? { help } : {}), write: { id: target.id, dataType, clear } });
   };
-  std("firstName", "First Name", "profile", "Identity", "text", { required: true });
-  std("lastName", "Last Name", "profile", "Identity", "text");
-  std("dateOfBirth", "Date of Birth", "profile", "Identity", "date");
-  for (const entry of PROFILE.filter(entry => entry.tab === "profile")) custom(defs[entry.key], entry.label, entry.tab, entry.group, entry.kind, entry.merge, entry.help);
-  custom([{ id: PLAYING_LEVEL_FIELD_ID, name: "Application Playing Level" }], "Application Playing Level", "profile", "Football", "tier", false, LEVEL_HELP);
-  std("email", "Email", "contact", "Contact details", "email", { help: "The player signs in with this email. Their Player Portal only opens their record while both match." });
-  std("phone", "Phone", "contact", "Contact details", "phone");
-  for (const entry of PROFILE.filter(entry => entry.tab === "assets")) custom(defs[entry.key], entry.label, entry.tab, entry.group, entry.kind, entry.merge, entry.help);
+  // Issue #659: the registry's editable fields, in the page's tab and row order.
+  for (const section of PLAYER_SECTIONS) for (const row of section.rows) for (const edit of row.edit ?? []) {
+    const { as, label, kind, merge, required, help }: EditOf = edit;
+    if ("partners" in as) continue;
+    if ("std" in as) std(as.std, label, section.tab, section.group, kind, { ...(required ? { required } : {}), ...(help ? { help } : {}) });
+    else custom("key" in as ? defs[as.key] : [{ id: as.id, name: label }], label, section.tab, section.group, kind, merge, help);
+  }
   for (const spec of intakeEditSpecs(fields)) {
-    const social = spec.label === "Instagram Handle";
     // Issue #277: the intake's own position and passport fields (when they are other GHL fields than the profile's) are picked from the lists too.
     const listKind: EditKind | null = INTAKE_LIST_KINDS[spec.label] ?? null;
-    custom(spec.defs, spec.label, social ? "contact" : "intake", social ? "Social media" : `${spec.collection} · ${spec.group}`, listKind ?? (spec.kind === "link" ? "link" : spec.kind === "date" ? "date" : spec.kind === "list" ? "list" : "text"), spec.merge);
+    custom(spec.defs, spec.label, "ghl", `${spec.collection} · ${spec.group}`, listKind ?? (spec.kind === "link" ? "link" : spec.kind === "date" ? "date" : spec.kind === "list" ? "list" : "text"), spec.merge);
   }
   return out;
 }
 
-/** The form for the browser: the specs without their write instructions. */
-export const editForm = (specs: readonly EditSpec[]): EditForm => ({ fields: specs.map(spec => { const field: EditField & { write?: unknown } = { ...spec }; delete field.write; return field; }) });
+/** The form for the browser: the specs without their write instructions, then (issue #659) the player's partners when the caller has read them from D1. */
+export const editForm = (specs: readonly EditSpec[], partners?: readonly PartnerRef[]): EditForm => ({
+  fields: [...specs.map(spec => { const field: EditField & { write?: unknown } = { ...spec }; delete field.write; return field; }), ...(partners ? [partnersField(partners)] : [])],
+});
 
 /** A value as the server stores it: trimmed, and a list as "a, b" without empty or repeated items. */
 export function normalizeEdit(kind: EditKind, value: string): string {
@@ -132,6 +128,8 @@ export function normalizeEdit(kind: EditKind, value: string): string {
   if (kind === "positions") { const read = normalizePositions(text); return read.unknown.length ? [...new Set(toList(text))].join(", ") : read.codes.join(", "); }
   if (kind === "passports") { const read = normalizePassports(text); return read.unknown.length ? [...new Set(toList(text))].join(", ") : passportsText(read.codes); }
   if (kind === "list") return [...new Set(toList(text))].join(", ");
+  // Issue #659: partner ids in one order, so the same set is never a change.
+  if (kind === "partners") return [...new Set(toList(text))].sort().join(",");
   // Issue #635: a tier in any case or spacing is written as the tier, so it reads back as the same tier.
   if (kind === "tier") return levelTier(text) ?? text.replace(/\s+/g, " ");
   return kind === "textarea" ? text.replace(/\r\n/g, "\n") : text.replace(/\s+/g, " ");
@@ -140,6 +138,7 @@ export function normalizeEdit(kind: EditKind, value: string): string {
 /** Why a value cannot be saved, or "" when it can. `today` is YYYY-MM-DD (UTC). */
 export function editProblem(field: Pick<EditField, "kind" | "label" | "required">, value: string, today = new Date().toISOString().slice(0, 10)): string {
   if (field.kind === "tier") return tierOk(value) ? "" : "Pick a level from the list.";
+  if (field.kind === "partners") return toList(value).length > PLAYER_PARTNERS_MAX ? `A player can have at most ${PLAYER_PARTNERS_MAX} partners.` : "";
   if (!value) return field.required ? `${field.label} is required.` : "";
   const max = field.kind === "textarea" ? EDIT_LONG_MAX : field.kind === "link" ? 2000 : field.kind === "list" ? 2000 : EDIT_TEXT_MAX;
   if (value.length > max) return `${field.label} can be at most ${max} characters.`;
@@ -243,6 +242,3 @@ export function applyEdit(contact: GhlContact, changed: readonly { spec: EditSpe
 
 /** The labels of the changed details, in form order, for the activity entry. */
 export const changedLabels = (changed: readonly { spec: EditSpec }[]) => [...new Set(changed.map(entry => entry.spec.label))];
-
-/** Labels used by tests and the UI. */
-export const EDITABLE_PROFILE_LABELS = ["First Name", "Last Name", "Date of Birth", ...PROFILE.map(entry => entry.label)];
