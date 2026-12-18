@@ -38,8 +38,9 @@ function selectors(prelude: string): string[] {
 function rules(source: string, within = ""): [string, string, string][] {
   return blocks(bare(source)).flatMap(([prelude, body]) => prelude.startsWith("@keyframes") ? [] : prelude.startsWith("@") ? rules(body, prelude) : [[prelude, body, within] as [string, string, string]]);
 }
+// Issue #310: the player sign-in screens add `:root .auth-screen.ds-player-theme[data-theme]`, (0,4,0) so it beats the saved-light and the dark auth rules (the auth block test below).
 // Screens 07 to 12: the live frame's block adds `.ds-player-shell.ds-player-shell--live[data-theme]` and `.ds-player-shell[data-theme]` (the completion moment).
-const SCOPES = [":is(.ds-player-shell,.ds-player-menu,.ds-player-theme)", ":is(.ds-player-shell,.ds-player-theme)", ".ds-player-shell ", ".ds-player-shell.ds-player-shell--live[data-theme] ", ".ds-player-shell.ds-player-shell--lean[data-theme] ", ".ds-player-shell[data-theme] ", ".public-screen.ds-player-theme"];
+const SCOPES = [":is(.ds-player-shell,.ds-player-menu,.ds-player-theme)", ":is(.ds-player-shell,.ds-player-theme)", ".ds-player-shell ", ".ds-player-shell.ds-player-shell--live[data-theme] ", ".ds-player-shell.ds-player-shell--lean[data-theme] ", ".ds-player-shell[data-theme] ", ".public-screen.ds-player-theme", ":root .auth-screen.ds-player-theme[data-theme]"];
 
 test("admin and closer guard: every rule in player-theme.css sits under the player scope", () => {
   const all = rules(theme);
@@ -48,12 +49,13 @@ test("admin and closer guard: every rule in player-theme.css sits under the play
   assert.match(styles("index"), /@import "\.\/player-theme\.css";\s*$/, "loaded last, after the shared button, status, countdown and glass styles");
 });
 
-test("admin and closer guard: the shared .btn-primary, .fxp-status--*, .ds-deadline-countdown, .ds-glass and public styles are byte for byte as before the auth shell (auth.css is the shell itself now and has its own tests)", () => {
+test("admin and closer guard: the shared .btn-primary, .fxp-status--*, .ds-deadline-countdown, .ds-glass, auth and public styles are byte for byte as before #300", () => {
   const before: Record<string, string> = {
     button: "a5839bf9380b75d6965e9a1848fd19809eb484bea745d93063e9a4a333c99706",
     review: "433e654dd81987038ff3a95d284a7fd256fb2994412c75ae3e6e6357bb994915",
     "deadline-countdown": "e2fe45f81af8326ad81261c0bc31432189dabd80a46e87dbfff29ee9b806a5f6",
-    glass: "b799548482e13621e6ccef43944e5f745fe5879f31500edfb8d0b1477c974959",
+    glass: "13745a42b2d0400061eb8090b5b61630bf8ea2ff1420c15635c225f0fb3d256d",
+    auth: "c255f48f4c2cebc7f90690886c52e96556f44ef3af3bc9910969511bb5e63007",
     public: "faac886789566712ccac3a7efe0bbb7597b49f801468e02237d909ec529b4009",
   };
   for (const [name, hash] of Object.entries(before)) assert.equal(createHash("sha256").update(styles(name)).digest("hex"), hash, `${name}.css changed: keep new rules in the player scope (player-theme.css)`);
@@ -200,10 +202,9 @@ test("PublicLayout playerTheme: dark only, no theme switch, the player palette o
     const layouts = [...page.matchAll(/<PublicLayout [^>]*>/g)].map(match => match[0]);
     assert.ok(layouts.length > 0 && layouts.every(tag => / playerTheme>$/.test(tag)), `${path} opts in`);
   }
-  // Issue #310: the shared sign-in screens (sign-in, reset, change and set password, the invitation) all go through PortalAuthLayout, and AuthLayout is the player theme always (no prop to opt in).
+  // Issue #310: the shared sign-in screens (sign-in, reset, change and set password, the invitation) all go through PortalAuthLayout, which opts in.
   const portalAuth = readFileSync(new URL("../../../portal/src/components/portal-auth-layout.tsx", import.meta.url), "utf8");
-  assert.match(portalAuth, /<AuthLayout /, "portal-auth-layout.tsx renders the shell");
-  assert.doesNotMatch(portalAuth, /playerTheme/, "the shell takes no theme prop");
+  assert.match(portalAuth, /<AuthLayout [^>]* playerTheme\n/, "portal-auth-layout.tsx opts in");
   for (const path of ["../../../portal/src/app/cv/[slug]/page.tsx", "../../../portal/src/app/cv/[slug]/[id]/page.tsx", "../../../portal/src/app/not-found.tsx"]) {
     assert.ok(!readFileSync(new URL(path, import.meta.url), "utf8").includes("playerTheme"), `${path} keeps the default`);
   }
@@ -400,19 +401,68 @@ test("issue #309 QA fixes: the Strong fit hairline at 3:1, \"Request this opport
   assert.match(css, /\.ds-opportunity-action\{[^}]*padding:0 var\(--space-3\);[^}]*letter-spacing:\.02em;[^}]*white-space:nowrap\}/);
 });
 
-// ds-allow-hardcode:start. The auth shell (every signed-out screen) is the player theme, always. Test literals.
-test("the auth shell is the dark player screen with no theme switch, and every portal sign-in route goes through it", async () => {
+// ds-allow-hardcode:start. Issue #310: the player theme on the shared sign-in screens. Test literals.
+const AUTH = ":root .auth-screen.ds-player-theme[data-theme]";
+const authRules = () => rules(theme).filter(([prelude]) => selectors(prelude).every(one => one.startsWith(AUTH)));
+
+test("issue #310: AuthLayout playerTheme renders the dark player screen with no theme switch, even with themeToggle; without it the markup is unchanged", async () => {
   const { AuthLayout } = await import("../src/components/auth");
   const { ThemeProvider } = await import("../src/components/theme");
-  const media = { sources: [{ type: "image/avif" as const, srcSet: "/a-400.avif 400w" }], src: "/a.webp", width: 798, height: 813, sizes: "100vw", alt: "Two players" };
-  const html = renderToStaticMarkup(h(ThemeProvider, { initialPreference: "light" }, h(AuthLayout, { brand: "FUTXPERFORM", media, statement: { title: "Your pathway starts here." }, footer: "Footer", label: "Sign in" }, h("p", null, "Card"))));
-  assert.match(html, /<div class="auth-shell ds-player-theme" data-theme="dark">/);
-  assert.ok(!/theme-toggle/.test(html), "no light/dark switch");
+  const props = { brand: "FUTXPERFORM Portal", brandLabel: "Sign in", title: "Welcome back", description: "Your pathway starts here.", image: "/login-player.webp" };
+  const themed = renderToStaticMarkup(h(ThemeProvider, { initialPreference: "light" }, h(AuthLayout, { ...props, playerTheme: true, themeToggle: true }, h("p", null, "Card"))));
+  assert.match(themed, /(^|\/>)<main class="auth-screen ds-player-theme" data-theme="dark"><section class="auth-intro"/);
+  assert.ok(!/theme-toggle|auth-signin__theme/.test(themed), "no light/dark switch");
+  assert.match(themed, /<figure class="auth-showcase"><img src="\/login-player.webp" alt=""\/><\/figure>/, "the photo panel stays");
+  assert.match(themed, /<h1 id="auth-intro-title">Welcome back<\/h1><p class="auth-description">Your pathway starts here.<\/p>/, "its copy stays, no new markup");
+  const plain = renderToStaticMarkup(h(ThemeProvider, { initialPreference: "light" }, h(AuthLayout, props, h("p", null, "Card"))));
+  assert.match(plain, /(^|\/>)<main class="auth-screen"><section class="auth-intro"/);
+  assert.match(plain, /<div class="auth-signin__theme"><button type="button"[^>]*class="theme-toggle"/, "the default keeps its switch");
+  assert.equal(plain.replace('<main class="auth-screen">', "").replace(/<div class="auth-signin__theme">.*?<\/div>/, ""), themed.replace('<main class="auth-screen ds-player-theme" data-theme="dark">', ""), "the same screen otherwise");
   const source = readFileSync(new URL("../src/components/auth.tsx", import.meta.url), "utf8");
   assert.match(source, /import \{ PLAYER_PORTAL \} from "\.\/public-layout";/, "one player portal constant, shared with PublicLayout");
-  assert.match(source, /<PortalThemeProvider value=\{PLAYER_PORTAL\}>/);
+  assert.match(source, /<PortalThemeProvider value=\{PLAYER_PORTAL\}>\{screen\}<\/PortalThemeProvider>/);
+});
+
+test("issue #310: the auth rules beat the saved-light and the dark auth rules, re-point their tokens to the player values and keep auth.css, glass.css and theme.css as they are", () => {
+  const all = authRules();
+  assert.ok(all.length >= 15, "the auth block was read");
+  const overridden = [":root:not([data-theme=dark]) .auth-screen", "[data-theme=dark] .auth-screen", ":root:not([data-theme=dark]) .auth-signin__body", "[data-theme=dark] .auth-intro", "[data-theme=dark] .auth-signin"];
+  for (const one of overridden) assert.ok(compare(specificity(AUTH), specificity(one)) > 0, `${AUTH} beats ${one}`);
+  assert.ok(compare(specificity(`${AUTH} :is(.auth-signin__body,.auth-card.ds-glass)`), specificity(":root:not([data-theme=dark]) .auth-card.ds-glass")) > 0);
+  assert.ok(compare(specificity(`${AUTH} .auth-card.ds-glass.form-card`), specificity(".ds-glass.form-card")) > 0);
+  // Every token the light and the dark auth rules set on .auth-screen is set again here.
+  const tokensOf = (source: string, prelude: string) => [...(new RegExp(prelude.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{([^}]*)\\}").exec(source)?.[1] ?? "").matchAll(/--([\w-]+):/g)].map(match => match[1]!);
+  const mine = Object.fromEntries([...(all.find(([prelude]) => prelude === AUTH)?.[1] ?? "").matchAll(/--([\w-]+):([^;]+)/g)].map(match => [match[1]!, match[2]!.trim()]));
+  for (const name of [...tokensOf(styles("auth"), ":root:not([data-theme=dark]) .auth-screen"), ...tokensOf(styles("theme"), "[data-theme=dark] .auth-screen")]) assert.ok(name in mine, `--${name} is re-pointed`);
+  // The values with no other player name are the player block's, so the two can't drift.
+  const shell = Object.fromEntries([...(/^\.ds-player-shell,\.ds-player-menu,\.ds-player-theme\{([^}]*)\}/m.exec(styles("player-shell"))?.[1] ?? "").matchAll(/--([\w-]+):([^;]+)/g)].map(match => [match[1]!, match[2]!.trim()]));
+  for (const [name, value] of Object.entries(mine)) {
+    if (value.startsWith("var(")) { const target = /var\(--([\w-]+)\)/.exec(value)![1]!; assert.ok(target in shell && !(target in mine), `--${name} points at the player token --${target}`); }
+    else assert.equal(value, shell[name], `--${name} is the player block's value`);
+  }
+  // The glass variables follow the player tokens on the backdrop and the card; the glow is gold only; the card draws the player glass with its solid fallbacks.
+  const css = bare(theme);
+  assert.match(css, /:root \.auth-screen\.ds-player-theme\[data-theme\] :is\(\.auth-signin__body,\.auth-card\.ds-glass\)\{--glass-tint:inherit;--glass-rgb:inherit;--glass-alpha:inherit;--glass-solid:inherit;--glass-edge:inherit;--glass-top:inherit;--glass-shadow:inherit;--glow-gold:inherit;--glow-gold-alpha:inherit;--sheen-alpha:inherit\}/);
+  const glow = all.find(([prelude]) => prelude.endsWith(".auth-signin__body::before"))?.[1] ?? "";
+  assert.match(glow, /rgb\(198 160 90 \/ var\(--glow-gold-alpha\)\)/);
+  assert.ok(!/glow-teal|47 125 128/.test(glow), "no teal");
+  assert.match(css, /\[data-theme\] \.auth-card\.ds-glass\.form-card\{border-color:transparent;\s*background:linear-gradient\(150deg,[^}]*var\(--grain\),rgb\(var\(--glass-rgb\) \/ var\(--glass-alpha\)\);/);
+  assert.match(css, /@supports not \(\(backdrop-filter:blur\(1px\)\) or \(-webkit-backdrop-filter:blur\(1px\)\)\)\{:root \.auth-screen\.ds-player-theme\[data-theme\] \.auth-card\.ds-glass\.form-card\{background:var\(--glass-solid\)\}\}/);
+  assert.match(css, /@media \(prefers-reduced-transparency:reduce\)\{:root \.auth-screen\.ds-player-theme\[data-theme\] \.auth-card\.ds-glass\.form-card\{background:var\(--glass-solid\);-webkit-backdrop-filter:none;backdrop-filter:none\}\}/);
+  assert.match(styles("glass"), /@media \(prefers-reduced-transparency:reduce\)\{[^\n]*\.auth-signin__body\)::before\{display:none\}/, "the glow still goes under reduced transparency (glass.css)");
+  // Panels, type, links, alerts.
+  assert.match(css, /\[data-theme\] \.auth-intro\{background:var\(--ink-1\);border-right:1px solid var\(--line\)\}/);
+  assert.match(css, /\[data-theme\] \.auth-intro h1\{font-family:var\(--font\);font-weight:800;text-transform:uppercase;letter-spacing:-\.035em;/, "the display type, by CSS");
+  assert.match(css, /\[data-theme\] :is\(\.auth-form-links a,\.auth-switch a,\.auth-legal a\)\{color:var\(--gold-text\);/);
+  assert.match(css, /\[data-theme\] :is\(\.auth-form-links a,\.auth-switch a,\.auth-legal a\):is\(:hover,:focus-visible\)\{text-decoration:underline;/);
+  assert.match(css, /\[data-theme\] \.fxp-alert--error\{--alert-bg:var\(--error-surface\);--alert-ink:var\(--urgent\);/);
+  assert.match(css, /\[data-theme\] \.fxp-alert--success\{--alert-bg:var\(--success-surface\);--alert-ink:var\(--positive\);/);
+  assert.match(css, /\[data-theme\] \.fxp-alert:is\(\.fxp-alert--error,\.fxp-alert--success\) \.fxp-alert__title\{color:var\(--alert-ink\)\}/, "the title in the tone, not the muted p");
+  // No animation of its own: the brushed button's sheen and icon moves already stop under reduced motion (the test above).
+  for (const [, body] of all) assert.ok(!/animation/.test(body), "no new animation");
+  for (const name of ["auth", "glass", "theme"]) assert.ok(!styles(name).includes("ds-player-theme"), `${name}.css not edited for the player`);
   // Every shared sign-in route renders through PortalAuthLayout; nothing in the portal uses AuthLayout directly.
-  for (const route of ["login", "reset-password", "change-password", "accept-invite", "launch"]) {
+  for (const route of ["login", "reset-password", "change-password", "accept-invite"]) {
     assert.match(readFileSync(new URL(`../../../portal/src/app/(auth)/${route}/page.tsx`, import.meta.url), "utf8"), /<PortalAuthLayout /, `/${route}`);
   }
 });

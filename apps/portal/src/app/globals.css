@@ -434,6 +434,7 @@
 .ds-player-shell .invoice-details .section-title.ds-display>svg{flex:none;color:var(--gold-text)}
 /* Players › Field check (issue #277). */.field-check{display:grid;gap:8px;margin-top:12px}
 /* Issue #279: the Privacy Policy link under the sign-in card and at the foot of the payment screen. */
+.auth-legal{margin:var(--space-4) 0 0;text-align:center;font-size:13px}
 .pay-privacy{margin:var(--space-4) 0 0;font-size:13px}
 
 /* Issue #268, slice B: the partner pages (player look). */

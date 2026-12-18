@@ -20,7 +20,7 @@ Preconditions:
 
 - Baseline (README). Local accounts: `verify-admin@example.test` and `pay-<state>@example.test`, with the password from `admin.password`.
 
-- **Open (signin-form).** `const s = await open({ width: 1280 })` (no `as`: signed out), then `s.page.goto("/login")`. The card shows `SIGN IN` (its heading) and the fields Email address and Password; the brand `FUTXPERFORM` is above it. Every signed-out screen and state is in [auth.md](./auth.md).
+- **Open (signin-form).** `const s = await open({ width: 1280 })` (no `as`: signed out), then `s.page.goto("/login")`. The card shows `FUTXPERFORM Portal` and `SIGN IN`, with the fields Email address and Password.
 - **Sign in (signin-form).** Fill `input[name="email"]` and `input[name="password"]`, then click `getByRole("button", { name: "Sign in" })`. Wait with `page.waitForURL(u => !u.pathname.startsWith("/login"), { timeout: 60000 })`. The admin lands on `/` with the sidebar link `Dashboard`. `log.json` has no 4xx or 5xx.
 - **Wrong password (signin-bad).** Use the same steps with a wrong password. `getByText("Couldn’t sign you in")` is visible and the URL is still `/login`.
 - **Guard (signin-guard).** Run `shot.mjs /users out.png --width 1280` without `--as`. The log shows the final path `/login`.

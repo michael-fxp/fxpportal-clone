@@ -17,7 +17,7 @@ A user signs in with email and password on `/login` and lands on their role's ho
 
 Preconditions: baseline; throwaway admin exists.
 
-- **Open.** `page.goto("http://localhost:3000/login")`. Card shows `SIGN IN`, Email address, Password; the brand `FUTXPERFORM` is above it (every signed-out screen: verify skill, `features/auth.md`).
+- **Open.** `page.goto("http://localhost:3000/login")`. Card shows `FUTXPERFORM Portal`, `SIGN IN`, Email address, Password.
 - **Sign in.** Fill `input[name="email"]`, `input[name="password"]`, click `getByRole("button", { name: "Sign in" })`. `POST /api/auth/sign-in/email` 200; URL leaves `/login`, admin lands on `/` with sidebar `Dashboard`.
 - **Proof.** Screenshot before submit and after landing; `log.json` has no 4xx/5xx.
 

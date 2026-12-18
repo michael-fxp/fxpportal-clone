@@ -11,6 +11,8 @@ import { POST as reviewedRoute } from "../src/app/api/cv-review/[id]/redaction/r
 import { POST as confirmRoute } from "../src/app/api/cv-review/[id]/redaction/confirm/route";
 import { POST as rejectRoute } from "../src/app/api/cv-review/[id]/redaction/reject/route";
 import { GET as publicFile } from "../src/app/cv/[slug]/[id]/file/route";
+import { GET as hostedFile } from "../src/app/cv/[slug]/file/route";
+import { CV_ATTACHED_NOTE, CV_IMPORTED_NOTE } from "../src/lib/cv-ghl-import";
 import { CV_PARTNER_HINT } from "../src/components/cv-card";
 import { publicCvFile, publicCvPage } from "../src/lib/cv";
 import { REDACTOR_VERSION, candidateNotice, cleanValues, hashedValues, isPartnerKeyOf, isStemOf, partnerScale, redactionStem } from "../src/lib/cv-redact";
@@ -459,6 +461,32 @@ test("27 to 31: the public file: 303 to the page unless the viewer asks, 404 mal
     await assert.rejects(partnerCv(broken, "c-ann", 1));
     await database.prepare("UPDATE player_cvs SET status = 'ready_for_player' WHERE contact_id = 'c-ann'").run();
     assert.equal((await open("0001", "c-ann")).status, 404, "no approval");
+  });
+});
+
+test("owner decision 18 Dec 2026: the hosted link shows a staff-attached CV with no text layer as it is; an imported CV, another refusal or no answer yet stays not available", async () => {
+  await withPortal(async ({ database, files, env, setWorker }) => {
+    let refusal = refuse(422, "no_text_layer");
+    setWorker(fakeWorker(() => refusal).worker);
+    const open = (id: string) => hostedFile(get(`/cv/${id}/file?viewer=1`, "", { "x-fxp-viewer": "1" }), { params: Promise.resolve({ slug: id }) });
+    const attached = async (id: string, note: string) => {
+      await approvedCv(database, files, id);
+      await database.prepare("UPDATE player_cv_events SET note = ? WHERE contact_id = ?").bind(note, `c-${id}`).run();
+    };
+    await attached("ann", CV_ATTACHED_NOTE);
+    assert.equal((await open("c-ann")).status, 503, "not tried yet: not available");
+    await getRedactedCv(env, "c-ann", 1);
+    const served = await open("c-ann");
+    assert.equal(served.status, 200);
+    assert.equal(served.headers.get("content-disposition"), `inline; filename="CV.pdf"; filename*=UTF-8''CV.pdf`);
+    assert.equal(await served.text(), new TextDecoder().decode(ORIGINAL), "the attached file as it is");
+    await attached("bob", CV_IMPORTED_NOTE);
+    await getRedactedCv(env, "c-bob", 1);
+    assert.equal((await open("c-bob")).status, 503, "imported from GHL: not available");
+    refusal = refuse(500, "redaction_incomplete");
+    await attached("cyd", CV_ATTACHED_NOTE);
+    await getRedactedCv(env, "c-cyd", 1);
+    assert.equal((await open("c-cyd")).status, 503, "contact details found but not all removed: not available");
   });
 });
 

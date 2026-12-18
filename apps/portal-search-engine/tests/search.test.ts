@@ -4,13 +4,13 @@ import { SUGGEST_LIMIT, prefixEnd, queryWords, searchContacts } from "../src/sea
 import { indexRow } from "../src/ghl";
 import { openEngineDb } from "./helpers";
 
-type Seed = { id: string; first?: string; last?: string; email?: string };
+type Seed = { id: string; first?: string; last?: string; email?: string; type?: string };
 /** Inserts contacts the way the indexer stores them (trimmed values and their lowercase copies). */
 async function seed(database: D1Database, rows: Seed[]) {
-  const insert = database.prepare("INSERT INTO search_contact (id, first_name, last_name, email, first_name_lc, last_name_lc, email_lc, run_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'r1')");
+  const insert = database.prepare("INSERT INTO search_contact (id, first_name, last_name, email, first_name_lc, last_name_lc, email_lc, run_id, is_lead) VALUES (?, ?, ?, ?, ?, ?, ?, 'r1', ?)");
   await database.batch(rows.map(row => {
-    const stored = indexRow({ id: row.id, firstName: row.first, lastName: row.last, email: row.email })!;
-    return insert.bind(stored.id, stored.firstName, stored.lastName, stored.email, stored.firstNameLc, stored.lastNameLc, stored.emailLc);
+    const stored = indexRow({ id: row.id, firstName: row.first, lastName: row.last, email: row.email, type: row.type })!;
+    return insert.bind(stored.id, stored.firstName, stored.lastName, stored.email, stored.firstNameLc, stored.lastNameLc, stored.emailLc, stored.isLead ? 1 : 0);
   }));
 }
 const ids = async (database: D1Database, q: string) => (await searchContacts(database, queryWords(q)!)).map(contact => contact.id);
@@ -73,6 +73,17 @@ test("results come in first name then last name order, at most five", async () =
     const found = await searchContacts(database, queryWords("sa")!);
     assert.equal(found.length, SUGGEST_LIMIT, "seven match, five come back");
     assert.deepEqual(found.map(contact => contact.id), ["5", "3", "2", "4", "1"], "Sabine, Sally, then the three Sams by last name (alpha, Mike, Zulu); Sandy and Sasha are cut off");
+  } finally { await proxy.dispose(); }
+});
+
+test("Customers come before Leads, so five Leads cannot push a player out of the list", async () => {
+  const { proxy, database } = await openEngineDb();
+  try {
+    await seed(database, [
+      ...["Mabel", "Maddox", "Malik", "Marco", "Mason"].map((first, index) => ({ id: `lead${index}`, first, last: "Lead", type: "lead" })),
+      { id: "player", first: "Mateo", last: "Player", type: "customer" },
+    ]);
+    assert.deepEqual(await ids(database, "ma"), ["player", "lead0", "lead1", "lead2", "lead3"], "the Customer first, then the Leads in name order");
   } finally { await proxy.dispose(); }
 });
 

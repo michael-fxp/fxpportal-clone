@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { DEAD_LETTER_QUEUE, MAX_PAGES, STALE_AFTER_MS, handleBatch, parseMessage, processMessage, retryDelay, startRun } from "../src/indexer";
+import { DEAD_LETTER_QUEUE, DELTA_OVERLAP_MS, FULL_HOUR_UTC, MAX_PAGES, STALE_AFTER_MS, cronMode, handleBatch, parseMessage, processMessage, retryDelay, startRun } from "../src/indexer";
 import { GhlFailure } from "../src/ghl";
 import worker from "../src/index";
 import type { Env } from "../src/types";
@@ -19,7 +19,7 @@ async function seedOld(database: D1Database, ids: string[], runId = "old-run") {
   await database.batch(ids.map(id => database.prepare("INSERT INTO search_contact (id, first_name, last_name, email, first_name_lc, last_name_lc, email_lc, run_id) VALUES (?, 'Old', 'Name', 'old@example.com', 'old', 'name', 'old@example.com', ?)").bind(id, runId)));
 }
 
-async function setup(total: number, ghlOptions: { total?: boolean } = {}) {
+async function setup(total: number, ghlOptions: { total?: boolean; searchAfter?: boolean; maxPage?: number } = {}) {
   const { proxy, database } = await openEngineDb();
   const queue = fakeQueue(), env = testEnv(database, queue), ghl = fakeGhl(contacts(total), ghlOptions);
   return { proxy, database, queue, env, ghl, deps: { fetchImpl: ghl.fetchImpl, now: () => T0 } };
@@ -43,7 +43,8 @@ test("a run pages through GHL one page per message, chains the cursor, and final
       assert.equal(call.url, "https://services.leadconnectorhq.com/contacts/search");
       assert.equal(call.body.pageLimit, 100);
       assert.equal(call.body.locationId, "loc-1");
-      assert.deepEqual(call.body.filters, [{ field: "type", operator: "eq", value: "customer" }], "only contacts of the configured type, lowercased as the portal does");
+      assert.deepEqual(call.body.filters, [{ group: "OR", filters: [{ field: "type", operator: "eq", value: "customer" }, { field: "type", operator: "eq", value: "lead" }] }],
+        "contacts of the configured type, lowercased as the portal does, or Lead");
       assert.equal(call.headers.Authorization, "Bearer ghl-token");
     }
     assert.equal(await count(database), 250);
@@ -51,6 +52,67 @@ test("a run pages through GHL one page per message, chains the cursor, and final
     assert.deepEqual({ status: run.status, pages: run.pages_done, indexed: run.contacts_indexed, failures: run.failures, trigger: run.trigger }, { status: "done", pages: 3, indexed: 250, failures: 0, trigger: "cron" });
     assert.equal(run.finished_at, T0);
   } finally { await proxy.dispose(); }
+});
+
+test("past page 1 a run follows GHL's searchAfter cursor, so a list over GHL's 10,000-result page limit loads in full", async () => {
+  const { proxy, database, queue, env, ghl, deps } = await setup(250, { searchAfter: true, maxPage: 1 });
+  try {
+    const started = await startRun(env, "cron", T0);
+    assert.ok(started);
+    const outcomes = await drain(env, queue, deps);
+    assert.ok(outcomes.every(outcome => outcome.result === "ack"), "no page is refused: only page 1 goes by number");
+    assert.deepEqual(outcomes.map(outcome => outcome.body), [
+      { runId: started.runId, cursor: null }, { runId: started.runId, cursor: 2, after: [99, "c100"] }, { runId: started.runId, cursor: 3, after: [199, "c200"] },
+      { runId: started.runId, finalize: true },
+    ]);
+    assert.deepEqual(ghl.calls.map(call => [call.body.page, call.body.searchAfter]), [[1, undefined], [undefined, [99, "c100"]], [undefined, [199, "c200"]]]);
+    assert.equal(await count(database), 250);
+    const [run] = await runs(database);
+    assert.deepEqual([run.status, run.pages_done, run.contacts_indexed], ["done", 3, 250]);
+  } finally { await proxy.dispose(); }
+});
+
+test("a message's searchAfter must be a short list of strings and numbers", () => {
+  assert.deepEqual(parseMessage({ runId: "r", cursor: 2, after: [5, "c6"] }), { runId: "r", cursor: 2, after: [5, "c6"] });
+  for (const after of [[], "c6", [{}], [1, 2, 3, 4, 5], [Number.NaN]]) assert.equal(parseMessage({ runId: "r", cursor: 2, after }), undefined);
+});
+
+test("a delta run loads only what GHL changed since the last good run (less an overlap) and deletes nothing; with no good run it is a full load", async () => {
+  const { proxy, database, queue, env, ghl, deps } = await setup(150);
+  try {
+    const first = (await startRun(env, "cron", T0, "delta"))!;
+    await drain(env, queue, deps);
+    assert.deepEqual((await runs(database)).map(run => [run.id, run.status]), [[first.runId, "done"]]);
+    assert.equal((await database.prepare("SELECT mode FROM search_index_runs").first<{ mode: string }>())!.mode, "full", "no good run yet: the delta became a full load");
+    assert.ok(ghl.calls.every(call => (call.body.filters as unknown[]).length === 1), "a full load has the type filter only");
+    await seedOld(database, ["gone-in-ghl"], first.runId);
+    ghl.calls.length = 0;
+    const later = T0 + 3_600_000, delta = (await startRun(env, "cron", later, "delta"))!;
+    await drain(env, queue, { ...deps, now: () => later });
+    const filters = ghl.calls[0]!.body.filters as unknown[];
+    assert.deepEqual(filters[1], { field: "dateUpdated", operator: "range", value: { gte: new Date(T0 - DELTA_OVERLAP_MS).toISOString() } }, "changed since the last good run started, less the overlap");
+    const run = (await runs(database)).find(row => row.id === delta.runId)!;
+    assert.equal(run.status, "done");
+    assert.equal(await count(database), 151, "a delta deletes nothing: the row the full load kept is still there");
+  } finally { await proxy.dispose(); }
+});
+
+test("a delta that finds no changed contact is done, not failed", async () => {
+  const { proxy, database, queue, env, deps } = await setup(0);
+  try {
+    await seedOld(database, ["kept"]);
+    await database.prepare("INSERT INTO search_index_runs (id, \"trigger\", started_at, finished_at, status) VALUES ('good', 'cron', ?, ?, 'done')").bind(T0 - 3_600_000, T0 - 3_000_000).run();
+    const delta = (await startRun(env, "cron", T0, "delta"))!;
+    await drain(env, queue, deps);
+    const run = (await runs(database)).find(row => row.id === delta.runId)!;
+    assert.deepEqual([run.status, run.contacts_indexed], ["done", 0]);
+    assert.equal(await count(database), 1);
+  } finally { await proxy.dispose(); }
+});
+
+test("the cron is a full load at the nightly hour and a delta every other hour", () => {
+  assert.equal(cronMode(Date.UTC(2026, 11, 18, FULL_HOUR_UTC, 0)), "full");
+  assert.equal(cronMode(Date.UTC(2026, 11, 18, (FULL_HOUR_UTC + 1) % 24, 0)), "delta");
 });
 
 test("plan 0081: a full run makes one kind of GHL call, POST /contacts/search; staging has no read-only switch here because it needs none", async () => {

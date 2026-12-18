@@ -444,19 +444,19 @@ test("public layout: brand, main landmark, the theme switch at the top right, no
   assert.doesNotMatch(bare, /theme-toggle/);
 });
 
-test("the sign-in layout has no theme switch: brand, photo, card, statement and footer in reading order, the card's title the one h1", async () => {
-  const { AuthLayout, AuthCard } = await import("../src/components/auth");
+test("sign-in layout shows the theme switch in the form panel by default and hides it on request", async () => {
+  const { AuthLayout } = await import("../src/components/auth");
   const { ThemeProvider } = await import("../src/components/theme");
-  const media = { sources: [{ type: "image/avif" as const, srcSet: "/h-400.avif 400w, /h-798.avif 798w" }, { type: "image/webp" as const, srcSet: "/h-400.webp 400w, /h-798.webp 798w" }], src: "/h-798.webp", width: 798, height: 813, sizes: "(min-width: 1000px) 58vw, 100vw", alt: "Two football players" };
-  const props = { brand: "FUTXPERFORM", brandHref: "/login", media, statement: { title: "Your pathway starts here.", description: "One place." }, features: [{ icon: "video-camera" as const, title: "Match Reels", description: "Edited for scouts" }], footer: "Footer", label: "Sign in" };
-  const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "system" }, createElement(AuthLayout, props, createElement(AuthCard, { title: "Sign in" }, createElement("p", null, "Form")))));
-  assert.doesNotMatch(html, /theme-toggle/);
-  const order = ["auth-shell__brand", "auth-shell__media", "auth-shell__main", "auth-statement", "auth-shell__footer"].map(name => html.indexOf(`class="${name}"`));
-  assert.ok(order.every(index => index > -1) && [...order].sort((x, y) => x - y).join() === order.join(), "brand, photo, card, statement, footer");
-  assert.equal(html.match(/<h1[ >]/g)?.length, 1, "one h1");
-  assert.match(html, /<main class="auth-shell__main" aria-label="Sign in"><section class="auth-card" aria-labelledby="auth-title"><h1 id="auth-title" class="auth-card__title">Sign in<\/h1>/);
-  assert.match(html, /<h2 class="auth-statement__title">Your pathway starts here\.<\/h2>/);
-  assert.match(html, /<a class="auth-brand" href="\/login">/);
+  const props = { brand: "FUTXPERFORM", brandLabel: "Hub", eyebrow: "Access", title: "Title", description: "Text" };
+  const html = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "system" }, createElement(AuthLayout, props, createElement("p", null, "Card"))));
+  assert.match(html, /<section class="auth-signin"[^>]*><div class="auth-signin__body"><a class="auth-brand"[^]*?<\/a><p>Card<\/p><\/div><div class="auth-signin__theme"><button type="button" aria-pressed="false" data-state="off" class="theme-toggle" aria-label="Dark mode"/, "the brand and the card come first; the switch follows them in the markup");
+  const bare = renderToStaticMarkup(createElement(AuthLayout, { ...props, themeToggle: false }, null));
+  assert.doesNotMatch(bare, /theme-toggle/);
+  // Issue #310: the player theme keeps the brand and the card first and never shows the switch, whatever themeToggle says.
+  const player = renderToStaticMarkup(createElement(ThemeProvider, { initialPreference: "system" }, createElement(AuthLayout, { ...props, playerTheme: true, themeToggle: true }, createElement("p", null, "Card"))));
+  assert.match(player, /<main class="auth-screen ds-player-theme" data-theme="dark">/);
+  assert.match(player, /<section class="auth-signin"[^>]*><div class="auth-signin__body"><a class="auth-brand"[^]*?<\/a><p>Card<\/p><\/div><\/section><\/main>/, "the brand and the card, then nothing");
+  assert.doesNotMatch(player, /theme-toggle|auth-signin__theme/);
 });
 
 test("theme toggle needs a provider and carries a fixed name with a pressed state", async () => {

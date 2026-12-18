@@ -121,10 +121,10 @@ test("GET /status: no run yet, then a run in flight, then the last good run", as
     assert.deepEqual(await (await call("/status", { headers: auth })).json(), { run: null, lastSuccess: null, contacts: 0 });
     const started = (await startRun(env, "cron", T0))!;
     const running = await (await call("/status", { headers: auth })).json() as { run: Record<string, unknown>; lastSuccess: unknown; contacts: number };
-    assert.deepEqual(running, { run: { id: started.runId, trigger: "cron", status: "running", startedAt: new Date(T0).toISOString(), finishedAt: null, pagesDone: 0, contactsIndexed: 0, failures: 0 }, lastSuccess: null, contacts: 0 });
+    assert.deepEqual(running, { run: { id: started.runId, trigger: "cron", mode: "full", status: "running", startedAt: new Date(T0).toISOString(), finishedAt: null, pagesDone: 0, contactsIndexed: 0, failures: 0 }, lastSuccess: null, contacts: 0 });
     await drain(env, queue, deps);
     const done = await (await call("/status", { headers: auth })).json() as { run: Record<string, unknown>; lastSuccess: Record<string, unknown>; contacts: number };
-    assert.deepEqual(done.run, { id: started.runId, trigger: "cron", status: "done", startedAt: new Date(T0).toISOString(), finishedAt: new Date(T0).toISOString(), pagesDone: 2, contactsIndexed: 120, failures: 0 });
+    assert.deepEqual(done.run, { id: started.runId, trigger: "cron", mode: "full", status: "done", startedAt: new Date(T0).toISOString(), finishedAt: new Date(T0).toISOString(), pagesDone: 2, contactsIndexed: 120, failures: 0 });
     assert.deepEqual(done.lastSuccess, done.run, "freshness: finished_at and contacts_indexed of the last good run");
     assert.equal(done.contacts, 120);
     // A failed run after a good one: the latest run is the failure, the last success is still the good one.

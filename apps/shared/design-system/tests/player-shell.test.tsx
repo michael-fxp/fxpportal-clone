@@ -102,14 +102,16 @@ test("gradients only in the named brushed and glass recipes (issue #300 replaces
     // fade under the pinned main action.
     /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] :is\(\.ds-lock-tile,[^)]*\)$/, /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] \.ds-feature-video$/,
     /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] \.ds-step-segments__segment\[data-state=current\]$/, /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] \.ds-guide__media$/,
-    /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] :is\(\.ds-primary-action,\.ds-wizard-panel__action\)$/];
+    /^\.ds-player-shell\.ds-player-shell--lean\[data-theme\] :is\(\.ds-primary-action,\.ds-wizard-panel__action\)$/,
+    // Issue #310: the player sign-in screens, the gold-only ambient glow behind the card and the card's player glass (the player glass rule skips .auth-card).
+    /^:root \.auth-screen\.ds-player-theme\[data-theme\] \.auth-signin__body::before$/, /^:root \.auth-screen\.ds-player-theme\[data-theme\] \.auth-card\.ds-glass\.form-card$/];
   assert.ok(recipes.length >= named.length, "every recipe found");
   for (const selector of recipes) assert.ok(named.some(name => name.test(selector)), `a gradient outside the named recipes: ${selector}`);
   const glass = readFileSync(new URL("../src/styles/glass.css", import.meta.url), "utf8");
   const start = glass.indexOf("/* glass:start"), end = glass.indexOf("/* glass:end */");
   assert.ok(start >= 0 && end > start, "one marked glass block in glass.css");
   const graded = [...glass.slice(start, end).matchAll(/([^{}]+)\{[^{}]*-gradient\(/g)].map(match => match[1]!.trim());
-  assert.deepEqual(graded, [".ds-glass-backdrop::before", ".ds-glass,.ds-glass.form-card"], "only the ambient backdrop and the glass card's sheen");
+  assert.deepEqual(graded, [":is(.ds-glass-backdrop,.auth-signin__body)::before", ".ds-glass,.ds-glass.form-card"], "only the ambient backdrop and the glass card's sheen");
   assert.match(readFileSync(new URL("../src/styles/index.css", import.meta.url), "utf8"), /@import "\.\/glass\.css";/);
   assert.match(css, /\.ds-player-shell \.ds-show-more__content\[data-clipped\]\{-webkit-mask-image:none;mask-image:none\}/);
   assert.ok(!/ds-player-shell--compact[^{]*ds-(journey|player-shell__tracker)[^{]*\{display:none/.test(css), "the tracker stays on a step screen");

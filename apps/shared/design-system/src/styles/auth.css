@@ -1,127 +1,51 @@
-/* The auth shell: every signed-out screen (AuthLayout, AuthCard and the parts in auth.tsx). Always the player theme, dark; the tokens are the player block of player-shell.css
-   (--ink-0..3, --ink, --text-secondary, --muted, --line, --control-line, --fxp-gold, --focus, --gold-surface, --gold-text, --urgent, --error-surface, --font), so nothing here is a colour value.
-   The shell answers its own width (a container query on `.auth-shell`, not the window): from 1000px it is a 7/5 split with the photo and statement on the left; under it
-   the shell stacks as masthead, a 240px photo band, the card and the footer. Controls are 48px tall stacked and 44px in the split, 48px on a coarse pointer (a finger).
-   Every colour pair is checked in tests/player-contrast.test.tsx. */
-/* ds-allow-hardcode:start. The sizes of the two owner designs (desktop and mobile); the repo has no size tokens for these. */
-/* PasswordField (anywhere: the shell, Settings, the Users form): the show and copy buttons sit in the control's right edge. */
-.auth-password__control{position:relative}
-.auth-password__control .auth-password-toggle.btn,.auth-password__control .auth-password-copy.btn{position:absolute;top:50%;right:8px;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;color:var(--muted);background:transparent;border:0;border-radius:6px;transform:translateY(-50%)}
-.auth-password__control .auth-password-copy.btn{right:44px}
-.auth-password .auth-password__control input{padding-right:48px}
-.auth-password--copy .auth-password__control input{padding-right:88px}
+/* Sign-in screen: split layout on desktop (showcase panel + centred glass card) and a single centred viewport column on phone, using 100dvh and safe-area padding. */
+.auth-screen{min-height:100dvh;overflow-x:clip;display:grid;grid-template-columns:3fr 2fr;background:var(--canvas,#ededf0);color:var(--ink)}
+:root:not([data-theme=dark]) .auth-screen{--muted:#595c64;--control-line:#737882;--focus:#8a6318;--auth-input-bg:#ffffff}
+.auth-intro{display:flex;text-align:center;align-items:center;max-height:100dvh;box-sizing:border-box;flex-direction:column;gap:clamp(24px,3vw,40px);padding:clamp(32px,4vw,64px);background:var(--surface-subtle);overflow:hidden}
+.auth-brand{display:flex;align-items:center;justify-content:center;gap:12px;text-decoration:none;color:var(--ink);margin:0 auto 24px;width:max-content}
+.auth-brand .brand-logo,.auth-card .brand-logo{object-fit:contain;border-radius:50%;background:#fff;flex:none}
+.auth-brand>span{font-size:20px;font-weight:700;letter-spacing:-.01em;line-height:1.2}
+.auth-brand small{display:block;margin-top:4px;color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:600}
+.auth-eyebrow{color:var(--accent);font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;margin:0 0 10px}
+.auth-intro-copy{display:flex;flex-direction:column;align-items:center}
+.auth-intro-copy>*{text-align:justify;text-align-last:center;hyphens:auto}
+.auth-intro h1{font-family:"Geist",sans-serif;color:var(--ink);font-size:clamp(26px,2.4vw,34px);font-weight:700;line-height:1.2;letter-spacing:-.02em;margin:0 0 14px;max-width:none}
+.auth-description{white-space:nowrap;font-size:16px;line-height:1.6;color:var(--text-secondary);max-width:620px;margin:0}
+.auth-showcase{margin:0;align-self:stretch;width:auto;flex:1 1 0;min-height:200px;display:flex;padding:6px;border-radius:16px;background:var(--surface,#fff);border:1px solid var(--line);box-shadow:0 24px 48px -24px rgba(0,0,0,.35)}
+.auth-showcase img{display:block;width:100%;height:100%;object-fit:cover;object-position:top;border-radius:10px}
+.auth-features{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0;padding:0}
+.auth-feature{display:inline-flex;padding:6px 12px;border-radius:999px;background:var(--surface,#fff);border:1px solid var(--line);font-size:12px;color:var(--text-secondary)}
+.auth-feature strong{font-weight:600}
+.auth-feature span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.auth-signin{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100dvh;gap:24px;padding:max(clamp(28px,4vw,56px),calc(env(safe-area-inset-top) + var(--space-4))) max(clamp(20px,3.5vw,56px),calc(env(safe-area-inset-right) + var(--space-4))) max(clamp(28px,4vw,56px),calc(env(safe-area-inset-bottom) + var(--space-4))) max(clamp(20px,3.5vw,56px),calc(env(safe-area-inset-left) + var(--space-4)));background:transparent}
+.auth-signin__theme{position:absolute;top:max(clamp(16px,2vw,28px),env(safe-area-inset-top));right:max(clamp(16px,2vw,28px),env(safe-area-inset-right))}
+.auth-signin__body{width:100%;max-width:440px}
+.auth-card.form-card{width:100%;max-width:440px;padding:var(--space-6);border:0;border-radius:20px;text-align:center}
+.auth-card>.brand-logo{display:block;margin:0 auto 24px}
+.auth-card .auth-eyebrow{font-size:11px;margin-bottom:8px}
+.auth-card h2{font-family:"Geist",sans-serif;font-size:30px;line-height:1.15;letter-spacing:-.025em;font-weight:700;margin:0 0 8px;color:var(--ink)}
+.auth-card-description{color:var(--muted);font-size:15px;line-height:1.55;margin:0 0 28px}
+.auth-card form,.auth-card .fxp-alert{text-align:left}
+.auth-card.ds-glass .wizard-field :is(input:not([type=checkbox]),select,textarea):not([aria-invalid=true]){background:var(--auth-input-bg);color:var(--ink);border-color:var(--control-line)}
+.auth-card.ds-glass :is(input,textarea)::placeholder{color:var(--muted);opacity:1}
+.auth-card.ds-glass :is(button,a,input,select,textarea):focus-visible{outline-color:var(--focus)}
+.auth-form{display:grid;gap:16px}
+.auth-form>.btn,.auth-card form>.btn{width:100%;margin-top:4px}
+.auth-form .fxp-alert{font-size:12px}
+.auth-form-links{display:flex;justify-content:center;gap:12px;margin:0;padding:8px 0;font-size:13px}
+.auth-form-links:has(>:nth-child(2)){justify-content:space-between;align-items:center}
+.auth-form-links a,.auth-switch a{color:var(--ink);font-weight:600;text-decoration:none}
+.auth-form-links a:hover,.auth-switch a:hover{text-decoration:underline}
+.auth-switch,.auth-return{margin:24px 0 0;text-align:center;font-size:14px;color:var(--muted)}
+.auth-password{position:relative}
+.auth-password .wizard-field input{padding-right:48px}
+.auth-password-toggle.btn,.auth-password-copy.btn{position:absolute;right:8px;bottom:4px;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;color:var(--muted);background:transparent;border:0;border-radius:6px}
+.auth-password-copy.btn{right:44px}
+.auth-password--copy .wizard-field input{padding-right:88px}
 .auth-password-toggle.btn:hover,.auth-password-copy.btn:hover{background:var(--soft);color:var(--ink)}
-
-.auth-shell{container:auth-shell/inline-size;position:relative;min-height:100dvh;overflow-x:clip;background:var(--ink-0);color:var(--ink);font-family:var(--font);font-size:14px;line-height:20px}
-.auth-shell__grid{--auth-control-h:48px;--auth-gap:12px;--auth-card-pad:16px;--auth-field-gap:4px;--auth-input-bg:var(--ink-2);position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr auto;min-height:100dvh}
-/* The film grain of the stacked design: the noise of the mobile mockup at 6%. Not drawn from 1000px, nor under reduced motion or reduced transparency. */
-.auth-shell__grain{position:absolute;inset:0;z-index:0;pointer-events:none;opacity:.06;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");background-size:160px 160px}
-@media (prefers-reduced-motion:reduce),(prefers-reduced-transparency:reduce){.auth-shell__grain{display:none}}
-
-/* Brand: the masthead when stacked (full-width rule), the top of the right column in the split. */
-.auth-shell__brand{display:flex;align-items:center;padding:16px 16px 12px;border-bottom:1px solid var(--line)}
-.auth-brand{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font-size:14px;line-height:20px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;text-decoration:none}
-.auth-brand .brand-logo{flex:none;width:32px;height:32px;border-radius:50%;object-fit:contain;background:var(--ink);border:1px solid color-mix(in srgb,var(--fxp-gold) 60%,transparent)}
-
-/* The photo: a 240px band when stacked, the whole left column in the split. The image fills a box whose size does not depend on the file, so nothing moves when it arrives. */
-.auth-shell__media{position:relative;height:240px;margin:0;overflow:hidden;background:var(--ink-1);border-bottom:1px solid var(--line)}
-.auth-shell__media img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:top}
-
-.auth-shell__main{display:flex;flex-direction:column;justify-content:center;min-width:0;padding:16px}
-.auth-shell__footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;line-height:16px;letter-spacing:.4px;font-weight:500}
-.auth-shell__footer a{font-size:12px;letter-spacing:.2px}
-/* Links: gold, underlined on hover and focus. The padding and the negative margin make a 44px target without moving the line. */
-.auth-shell[data-theme] a:not(.auth-brand){color:var(--fxp-gold);font-weight:500;text-decoration:none}
-.auth-shell[data-theme] a:not(.auth-brand):is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
-.auth-shell[data-theme] :is(.auth-field-row,.auth-shell__footer,.auth-form-links) a{padding-block:14px;margin-block:-14px}
-.auth-shell[data-theme] :is(a,button,input,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.auth-shell[data-theme] a:focus-visible{border-radius:4px}
-
-/* The statement box on the photo is for the split only. */
-.auth-statement{display:none}
-
-/* The card. The gap between its parts (and inside the form) is --auth-gap: 12px stacked, 16px in the split. */
-.auth-card{display:flex;flex-direction:column;gap:var(--auth-gap);width:100%;max-width:448px;margin-inline:auto;padding:var(--auth-card-pad);background:var(--ink-1);border:1px solid var(--line);border-radius:12px;text-align:left}
-.auth-card>p{margin:0}
-.auth-card__title{margin:0;color:var(--ink);font-family:var(--font);font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.025em;text-transform:uppercase;overflow-wrap:anywhere}
-.auth-card__description{color:var(--muted);font-size:14px;line-height:20px}
-.auth-card :is(.muted,p.muted){margin:0;color:var(--muted);font-size:14px;line-height:20px}
-.auth-form{display:flex;flex-direction:column;gap:var(--auth-gap);margin:0;min-width:0}
-
-/* Fields: label above (12px), the control 48px or 44px tall, the error under it. */
-.auth-shell[data-theme] .wizard-field{display:flex;flex-direction:column;gap:var(--auth-field-gap);min-width:0}
-.auth-shell[data-theme] .wizard-field>label,.auth-shell[data-theme] .wizard-field__head>label,.auth-shell[data-theme] .ds-otp__label{margin:0;color:var(--text-secondary);font-size:12px;line-height:16px;font-weight:500;letter-spacing:.2px}
-/* The legend is not a grid item, so the fieldset gap does not separate it; the first box's focus ring (2px + 2px offset) needs the room. */
-.auth-shell[data-theme] .ds-otp__label{margin-bottom:8px}
-.auth-shell[data-theme] .wizard-field__head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0}
-.auth-shell[data-theme] .wizard-field__head a{font-size:12px;line-height:16px;letter-spacing:.2px}
-.auth-shell[data-theme] .wizard-field input:not([type=checkbox]){min-height:var(--auth-control-h);padding:8px 12px;border:1px solid var(--control-line);border-radius:8px;background:var(--auth-input-bg);color:var(--ink);font-size:14px;line-height:20px}
-.auth-shell[data-theme] .wizard-field input::placeholder{color:var(--muted);opacity:1}
-.auth-shell[data-theme] .wizard-field input:not([type=checkbox]):focus-visible{border-color:var(--fxp-gold)}
-.auth-shell[data-theme] .wizard-field input[aria-invalid=true]{border-color:var(--urgent)}
-.auth-shell[data-theme] .wizard-field input:disabled{background:var(--ink-1);color:var(--disabled-ink);cursor:not-allowed}
-.auth-shell[data-theme] .field-error{margin:0;padding:0;font-size:12px;line-height:16px;letter-spacing:.2px}
-.auth-shell[data-theme] .ds-otp__box{height:var(--auth-control-h);border-radius:8px;background:var(--auth-input-bg)}
-
-/* The password field in the shell: the show button sits inside the control's right edge, as tall as the control (at least 44px square). */
-.auth-shell[data-theme] .auth-password__control .auth-password-toggle.btn,.auth-shell[data-theme] .auth-password__control .auth-password-copy.btn{top:0;right:0;width:var(--auth-control-h);height:var(--auth-control-h);min-width:44px;min-height:44px;border-radius:8px;transform:none}
-.auth-shell[data-theme] .auth-password__control .auth-password-copy.btn{right:var(--auth-control-h)}
-.auth-shell[data-theme] .auth-password .auth-password__control input{padding-right:var(--auth-control-h)}
-.auth-shell[data-theme] .auth-password--copy .auth-password__control input{padding-right:calc(var(--auth-control-h) * 2)}
-
-/* "Or" with a line on each side. */
-.auth-divider{display:flex;align-items:center;gap:12px;color:var(--muted)}
-.auth-divider::before,.auth-divider::after{content:"";flex:1;border-top:1px solid var(--line)}
-.auth-divider__label{font-size:12px;line-height:16px;letter-spacing:.05em;font-weight:500;text-transform:uppercase}
-
-/* The actions: full width, one line of text. Primary is the gold one with dark text; secondary is quiet, with a gold icon. */
-.auth-action{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:var(--auth-control-h);padding:8px 16px;border-radius:8px;font-family:var(--font);font-size:14px;line-height:20px;font-weight:500;text-align:left;cursor:pointer;transition:background-color .12s ease-out,border-color .12s ease-out}
-.auth-action--primary{border:1px solid transparent;background:var(--fxp-gold);color:var(--ink-0);letter-spacing:.05em;text-transform:uppercase}
-.auth-action--primary:not(:disabled):hover{background:var(--focus)}
-.auth-action--secondary{border:1px solid var(--control-line);background:var(--ink-2);color:var(--ink)}
-.auth-action--secondary:not(:disabled):hover{border-color:var(--fxp-gold)}
-.auth-action--secondary .auth-action__icon{color:var(--fxp-gold);order:1}
-.auth-action:disabled{cursor:not-allowed;opacity:.6}
-.auth-action[aria-busy=true]:disabled{cursor:progress;opacity:.75}
-.auth-action__icon{flex:none}
-
-/* The notice under an action: info and success in the gold chip, an error in the urgency red. */
-.auth-notice{display:flex;align-items:flex-start;gap:8px;padding:12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--gold-low) 60%,transparent);background:var(--gold-surface);color:var(--gold-text)}
-.auth-notice--error{border-color:color-mix(in srgb,var(--urgent) 55%,transparent);background:var(--error-surface);color:var(--text-secondary)}
-.auth-notice__icon{flex:none;margin-top:1px;color:var(--urgent)}
-.auth-notice__text{min-width:0}
-.auth-notice p{margin:0;color:inherit;font-size:14px;line-height:20px;overflow-wrap:anywhere}
-.auth-notice__title{font-weight:600}
-.auth-notice--error .auth-notice__title{color:var(--urgent)}
-
-/* Small links under the button ("Already set a password? Sign in"): one at the start, two at the edges. */
-.auth-form-links{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 12px;margin:0;font-size:12px;line-height:16px;letter-spacing:.2px;font-weight:500}
-.auth-form-links:has(>:nth-child(2)){justify-content:space-between}
-.auth-form-links .btn-clear{min-height:0;padding:0;border:0;background:none;color:var(--fxp-gold);font-size:12px;font-weight:500}
-.auth-form-links .btn-clear:is(:hover,:focus-visible){background:none;text-decoration:underline;text-underline-offset:3px}
-
-@container auth-shell (min-width:1000px){
-  .auth-shell__grid{--auth-control-h:44px;--auth-gap:16px;--auth-card-pad:24px;--auth-field-gap:8px;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:auto 1fr auto}
-  .auth-shell__grain{display:none}
-  /* Left, 7 of 12: the photo to the edges, the statement box over its foot. Right, 5 of 12: brand, card, footer, each inset 24px. */
-  .auth-shell__media,.auth-statement{grid-column:1/span 7;grid-row:1/-1;height:auto}
-  .auth-shell__media{border-bottom:0;border-right:1px solid var(--line);min-height:100dvh}
-  .auth-statement{display:flex;flex-direction:column;gap:16px;align-self:end;z-index:1;margin:32px;padding:24px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--ink-0) 90%,transparent)}
-  .auth-shell__brand,.auth-shell__main,.auth-shell__footer{grid-column:8/-1;margin-inline:24px}
-  .auth-shell__brand{grid-row:1;margin-top:32px;padding:0 0 12px;border-bottom-color:color-mix(in srgb,var(--line) 40%,transparent)}
-  .auth-shell__main{grid-row:2;padding:24px 0}
-  .auth-shell__footer{grid-row:3;margin-bottom:32px;padding:12px 0 0}
-  .auth-action{justify-content:center}
-  .auth-action--secondary .auth-action__icon{order:0}
-  .auth-statement__copy{display:flex;flex-direction:column;gap:8px}
-  .auth-statement__title{margin:0;color:var(--ink);font-family:var(--font);font-size:32px;line-height:40px;font-weight:600;letter-spacing:.025em;text-transform:uppercase;text-wrap:balance}
-  .auth-statement__description{max-width:65ch;margin:0;color:var(--muted);font-size:14px;line-height:20px}
-  .auth-features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:0;padding:16px 0 0;border-top:1px solid var(--line);list-style:none}
-  .auth-feature{display:flex;flex-direction:column;gap:4px;min-width:0}
-  .auth-feature__title{display:flex;align-items:center;gap:4px;color:var(--ink);font-size:16px;line-height:24px}
-  .auth-feature__title svg{flex:none;color:var(--fxp-gold)}
-  .auth-feature__description{color:var(--muted);font-size:12px;line-height:16px;letter-spacing:.4px;font-weight:500}
-}
-/* A finger needs 48px even in the split (an iPad at 1024px). Declared after the container rule, so it wins. */
-@media (pointer:coarse){.auth-shell__grid{--auth-control-h:48px}}
-/* ds-allow-hardcode:end */
+.auth-footnote{font-size:12px;color:var(--muted);margin:0;text-align:center;font-weight:500}
+.auth-footnote span{margin:0 2px}
+@media(max-width:1000px){.auth-screen{grid-template-columns:1fr;grid-template-rows:1fr}.auth-intro{display:none}.auth-signin{justify-content:center;padding:max(64px,calc(env(safe-area-inset-top) + var(--space-8))) max(var(--space-4),calc(env(safe-area-inset-right) + var(--space-4))) max(var(--space-6),calc(env(safe-area-inset-bottom) + var(--space-4))) max(var(--space-4),calc(env(safe-area-inset-left) + var(--space-4)))}.auth-signin__theme{top:max(var(--space-4),env(safe-area-inset-top));right:max(var(--space-4),env(safe-area-inset-right))}}
+@media(max-width:560px){.auth-card.form-card{padding:var(--space-5)}.auth-card h2{font-size:26px}}
+.auth-screen a:focus-visible{outline:2px solid var(--focus);outline-offset:3px;border-radius:4px}
+.auth-card h2+form{margin-top:0}

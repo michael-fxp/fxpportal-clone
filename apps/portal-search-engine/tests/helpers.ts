@@ -34,24 +34,27 @@ export function testEnv(database: D1Database, queue: FakeQueue, extra: Partial<E
 }
 
 export type FakeContact = { id: string; firstName?: string; lastName?: string; email?: string; type?: string };
-export type GhlCall = { url: string; method: string; headers: Record<string, string>; body: { locationId: string; page: number; pageLimit: number; filters: unknown } };
+export type GhlCall = { url: string; method: string; headers: Record<string, string>; body: { locationId: string; page?: number; pageLimit: number; filters: unknown; searchAfter?: [number, string] } };
 
 /**
  * A fake GHL contacts search: pages the given contacts by the page and pageLimit in the request, and records each call. `fail` scripts a failure for a page,
- * once or for good; `total: false` leaves GHL's total out of the answer.
+ * once or for good; `total: false` leaves GHL's total out of the answer. `searchAfter: true` gives each contact GHL's cursor ([index, id]) and answers a request
+ * that sends one; `maxPage` refuses page numbers above it with a 422, as GHL does past 10,000 results.
  */
-export function fakeGhl(contacts: FakeContact[], options: { total?: boolean } = {}) {
+export function fakeGhl(contacts: FakeContact[], options: { total?: boolean; searchAfter?: boolean; maxPage?: number } = {}) {
   const calls: GhlCall[] = [];
   const fail = new Map<number, { status: number; headers?: Record<string, string>; times: number }>();
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as GhlCall["body"];
     calls.push({ url: String(input), method: init?.method ?? "GET", headers: init?.headers as Record<string, string>, body });
-    const scripted = fail.get(body.page);
+    if (body.page !== undefined && options.maxPage !== undefined && body.page > options.maxPage) return new Response("page too deep", { status: 422 });
+    const scripted = body.page === undefined ? undefined : fail.get(body.page);
     if (scripted && scripted.times > 0) { scripted.times--; return new Response("upstream details", { status: scripted.status, headers: scripted.headers }); }
-    const start = (body.page - 1) * body.pageLimit;
-    return Response.json({ contacts: contacts.slice(start, start + body.pageLimit), ...(options.total === false ? {} : { total: contacts.length }) });
+    const start = body.searchAfter ? body.searchAfter[0] + 1 : ((body.page ?? 1) - 1) * body.pageLimit;
+    const page = contacts.slice(start, start + body.pageLimit).map((contact, offset) => (options.searchAfter ? { ...contact, searchAfter: [start + offset, contact.id] } : contact));
+    return Response.json({ contacts: page, ...(options.total === false ? {} : { total: contacts.length }) });
   }) as unknown as typeof fetch;
-  return { calls, fail, fetchImpl, pages: () => calls.map(call => call.body.page) };
+  return { calls, fail, fetchImpl, pages: () => calls.map(call => call.body.page ?? -1) };
 }
 
 /** `count` contacts with distinct names and emails, ids c001, c002 ... */
