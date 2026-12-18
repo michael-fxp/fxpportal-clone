@@ -29,11 +29,12 @@ test("1: Approve is blocked with no PDF and until the PDF is opened; the reason 
   assert.equal(cvApproveBlock(true, true), "");
   const source = await readFile("src/components/cv-review-detail.tsx", "utf8");
   assert.match(source, /disabled=\{busy\} aria-disabled=\{approveBlock \? true : undefined\} aria-describedby=\{approveBlock \? "cv-approve-block" : undefined\} onClick=\{\(\) => \{ if \(!approveBlock\) setDialog\("approve"\); \}\}/, "Approve stays focusable, is aria-disabled and guarded, and points at the reason");
-  assert.equal(source.match(/href=\{fileHref\} \{\.\.\.pdfLink\}/g)?.length, 3, "PDF links open the PDF modal (plan 0104, issue #182)");
+  assert.equal(source.match(/href=\{fileHref\} \{\.\.\.pdfLink\}/g)?.length, 2, "PDF links open the PDF modal (plan 0104, issue #182): the check group's Open PDF (one group for both statuses since #653) and the CV card's PDF row");
   assert.match(source, /pdfModalLinkProps\(\(\) => setPdfOpen\(true\), setOpened\)/, "the click opens the modal; only a new tab unlocks on the click");
   assert.match(source, /<CvPdfModal [^\n]*src=\{fileHref\}[^\n]*onLoad=\{setOpened\} \/>/, "Approve unlocks on document load only (plan 0104, change 1: the modal has no Open in new tab)");
   assert.doesNotMatch(source, /onOpenInNewTab|downloadName/, "no new tab or download props on the modal");
-  assert.match(source, /<ButtonGroup label="CV check" stack>[\s\S]*>Open PDF<\/ButtonGroupLink>[\s\S]*>Approve<\/ButtonGroupItem>[\s\S]*>Fail the check<\/ButtonGroupItem>[\s\S]*<\/ButtonGroup>/, "Open PDF, Approve and Fail the check are one ButtonGroup (plan 0105)");
+  assert.match(source, /<ButtonGroup label=\{checkLabel\} stack>[\s\S]*>Open PDF<\/ButtonGroupLink>[\s\S]*>Approve<\/ButtonGroupItem>[\s\S]*>Fail the check<\/ButtonGroupItem>[\s\S]*<\/ButtonGroup>/, "Open PDF, Approve and Fail the check are one ButtonGroup (plan 0105)");
+  assert.match(source, /const checkLabel = actions\.steps \? "Other actions" : actions\.failCheck \? "CV check" : "CV accuracy check";/, "the own check's group is still labelled CV check");
   assert.match(source, /markCvOpened\(openedKey\)/); assert.match(await readFile("src/components/cv-review-page.tsx", "utf8"), /openPdfProps\(\(\) => markCvOpened\(cvOpenedKey\(row\.contactId, row\.updatedAt\)\)\)/, "the queue link unlocks too");
   assert.equal(source.match(/Fail the check to ask/g)?.length, 1, "the no-PDF instruction is said once");
   assert.match(source, /<ButtonGroupItem disabled=\{busy\} onClick=\{\(\) => setDialog\("fail"\)\}/, "Fail the check only waits on busy");

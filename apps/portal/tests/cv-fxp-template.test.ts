@@ -8,7 +8,8 @@ import { POST as upload } from "../src/app/api/player/cv/upload/route";
 import { PUT as saveAnswers } from "../src/app/api/player/cv/answers/route";
 import { POST as submitAnswers } from "../src/app/api/player/cv/answers/submit/route";
 import { POST as reviewStatus } from "../src/app/api/cv-review/[id]/status/route";
-import { GET as reviewFile } from "../src/app/api/cv-review/[id]/file/route";
+import { GET as reviewFile, POST as reviewUpload } from "../src/app/api/cv-review/[id]/file/route";
+import { POST as decide } from "../src/app/api/player/cv/decision/route";
 import { POST as videoCheck } from "../src/app/api/videos/[id]/check/route";
 import { GET as hostedFile } from "../src/app/cv/[slug]/file/route";
 import { CvCard } from "../src/components/cv-card";
@@ -18,7 +19,7 @@ import type { CvAnswers } from "../src/lib/cv-answers";
 import { FXP_CONTACT_BLOCK, FXP_ENQUIRIES_EMAIL, FXP_FOOTER, FXP_VIDEO_PENDING, buildFxpCvTemplate } from "../src/lib/cv-template";
 import { videoUnlocked } from "../src/lib/video-gate";
 import { createAccountAuth } from "../src/server/account-auth";
-import { readCvReview } from "../src/server/cv";
+import { CV_UPLOAD_FIRST, cvPdfRef, readCvReview } from "../src/server/cv";
 import { renderFxpCvPdf } from "../src/server/cv-pdf";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
@@ -152,7 +153,8 @@ test("issue #182: Upload my own CV is removed in UI, rules, and API", async () =
   assert.doesNotMatch(markup, /Drag your PDF here/i, "no player PDF upload dropzone in UI");
   assert.equal(canMoveCv("player", "not_started", "own_check"), false);
   assert.equal(canMoveCv("player", "form_sent", "own_check"), false);
-  assert.equal(canMoveCv("admin", "for_review", "approved", true), true, "admin approves generated CV directly");
+  assert.equal(canMoveCv("admin", "for_review", "approved", true), false, "issue #653: a portal CV is approved after the admin's upload and the player's check, never from For Review");
+  assert.equal(canMoveCv("admin", "for_review", "approved", false), true, "an older GHL-form CV keeps the admin's direct approval");
 
   await withPortal(async ({ database }) => {
     const cookie = await seedPlayer(database, "p-upload");
@@ -179,7 +181,7 @@ test("issue #182: video footage upload opens alongside CV form without waiting f
   assert.equal(videoUnlocked(none, null, { id: "v1" }), "video");
 });
 
-test("issue #182: end-to-end submit generates FXP CV, admin approves once, hosted link updates on video approval while admin keeps earlier versions", async () => {
+test("issue #182: end-to-end submit generates FXP CV, the admin uploads it and the player approves (issue #653), hosted link updates on video approval while admin keeps earlier versions", async () => {
   await withPortal(async ({ database, files }) => {
     const playerCookie = await seedPlayer(database, "p-flow");
     const adminCookie = await signedIn(database, "admin-flow", "admin");
@@ -207,9 +209,21 @@ test("issue #182: end-to-end submit generates FXP CV, admin approves once, hoste
     assert.equal(reviewAfterSubmit?.versions?.[0].highlightVideoUrl, null);
     const v1Id = reviewAfterSubmit!.versions![0].id;
 
-    // 2. Admin approves CV once, at the end, for accuracy
-    const approved = await reviewStatus(post(`/api/cv-review/${contactId}/status`, adminCookie, { to: "approved" }), { params: Promise.resolve({ id: contactId }) });
+    // 2. Issue #653: the admin cannot approve a portal CV from For Review; the answer names the next step. They upload the PDF made in the CV Generator (here: the generated one's bytes), the player checks it and approves.
+    const refused = await reviewStatus(post(`/api/cv-review/${contactId}/status`, adminCookie, { to: "approved" }), { params: Promise.resolve({ id: contactId }) });
+    assert.equal(refused.status, 409);
+    assert.equal((await refused.json() as { error: string }).error, CV_UPLOAD_FIRST);
+    const generated = new Uint8Array(await (await reviewFile(get(`/api/cv-review/${contactId}/file`, adminCookie), { params: Promise.resolve({ id: contactId }) })).arrayBuffer());
+    const submission = (await database.prepare("SELECT submission_id FROM player_cv_answers WHERE contact_id = ?").bind(contactId).first<{ submission_id: string }>())!.submission_id;
+    const form = new FormData();
+    form.append("file", new File([generated], "generated.pdf", { type: "application/pdf" }));
+    const probe = new Response(form), body = await probe.arrayBuffer();
+    const uploaded = await reviewUpload(new Request(`${ORIGIN}/api/cv-review/${contactId}/file?submission=${submission}`, { method: "POST", headers: headers(adminCookie, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body }), { params: Promise.resolve({ id: contactId }) });
+    assert.equal(uploaded.status, 200);
+    const pdfRef = await cvPdfRef((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = ?").bind(contactId).first<{ file_key: string }>())!.file_key);
+    const approved = await decide(post("/api/player/cv/decision", playerCookie, { action: "approve", pdfRef }));
     assert.equal(approved.status, 200);
+    assert.equal((await readCvReview(database, contactId))?.versions?.length, 2, "the admin's upload is v2");
 
     // 3. Hosted link serves v1 (and redirects direct opens without viewer header to /cv/<id>)
     assert.equal(hostedCvPage(contactId), `/cv/${contactId}`);
@@ -233,11 +247,11 @@ test("issue #182: end-to-end submit generates FXP CV, admin approves once, hoste
     // 5. Verify CV regenerated as v2, replaced everywhere, while admin keeps v1!
     const reviewAfterVideo = await readCvReview(database, contactId);
     assert.equal(reviewAfterVideo?.status, "approved", "stays approved");
-    assert.equal(reviewAfterVideo?.versions?.length, 2, "both v2 and v1 kept for admin");
-    assert.equal(reviewAfterVideo?.versions?.[0].versionNumber, 2);
+    assert.equal(reviewAfterVideo?.versions?.length, 3, "v3, the admin's upload v2 and v1 kept for admin");
+    assert.equal(reviewAfterVideo?.versions?.[0].versionNumber, 3);
     assert.equal(reviewAfterVideo?.versions?.[0].trigger, "video_approved");
     assert.equal(reviewAfterVideo?.versions?.[0].highlightVideoUrl, videoUrl);
-    assert.equal(reviewAfterVideo?.versions?.[1].versionNumber, 1);
+    assert.equal(reviewAfterVideo?.versions?.[2].versionNumber, 1);
 
     // Same hosted link now serves v2 (different bytes, contains video URL in URI annotation)
     const v2Hosted = await hostedFile(get(`${hostedCvFile(contactId)}?viewer=1`, "", { [CV_VIEWER_HEADER]: "1" }), { params: Promise.resolve({ slug: contactId }) });

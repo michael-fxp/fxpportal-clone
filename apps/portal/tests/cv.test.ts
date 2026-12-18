@@ -11,7 +11,8 @@ import type { CvActor, CvStatus, CvStoredStatus } from "../src/lib/cv";
 import { CV_FAILED_SUBJECT, CV_READY_SUBJECT, cvTabLink, cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
 
 /* Plan 0075: the pure rules. Every (actor, from, to) is checked against the plan's table, so a move added by accident fails here. */
-/* Issue #164: the player sends the form (form_sent to for_review). A portal CV is resent by the player from For Revision; a legacy CV keeps the admin's For Review move and PDF resend. */
+/* Issue #164: the player sends the form (form_sent to for_review). A portal CV is resent by the player from For Revision; a legacy CV keeps the admin's For Review move and PDF resend.
+ * Issue #653: an admin no longer approves a portal CV from For Review; its approval comes after the upload, from the player. A legacy CV keeps it. */
 const ALLOWED: Record<"legacy" | "portal", Record<CvActor, [CvStatus, CvStoredStatus][]>> = {
   legacy: {
     player: [["not_started", "form_sent"], ["own_failed", "form_sent"], ["form_sent", "for_review"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"]],
@@ -19,7 +20,7 @@ const ALLOWED: Record<"legacy" | "portal", Record<CvActor, [CvStatus, CvStoredSt
   },
   portal: {
     player: [["not_started", "form_sent"], ["own_failed", "form_sent"], ["form_sent", "for_review"], ["ready_for_player", "approved"], ["ready_for_player", "revision_requested"], ["revision_requested", "for_review"]],
-    admin: [["own_check", "approved"], ["own_check", "own_failed"], ["for_review", "approved"], ["for_review", "revision_requested"], ["for_review", "ready_for_player"]],
+    admin: [["own_check", "approved"], ["own_check", "own_failed"], ["for_review", "revision_requested"], ["for_review", "ready_for_player"]],
   },
 };
 const pdfBytes = new TextEncoder().encode("%PDF-1.7 sample");

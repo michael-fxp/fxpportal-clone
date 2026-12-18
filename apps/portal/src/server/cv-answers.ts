@@ -4,7 +4,8 @@ import { CV_PHOTO_ID, compactCvAnswers, cvDraftSchema, cvPhotoKey, cvSubmitError
 import { applicationNotes } from "@/lib/cv-prefill";
 import type { CvNote, CvUnmapped } from "@/lib/cv-prefill";
 import type { CvAnswers } from "@/lib/cv-answers";
-import type { CvStatus } from "@/lib/cv";
+import { cvFlow, cvFormStatuses } from "@/lib/cv";
+import type { CvStatus, CvStoredStatus } from "@/lib/cv";
 import { footageType, headMatches } from "@/lib/video-files";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { CvError, readCv } from "./cv";
@@ -27,9 +28,11 @@ export const readAnswersRow = (database: D1Database, contactId: string) => datab
 
 const STALE = "Your answers changed in another tab or device. Reload to see the latest.";
 const CLOSED = "Your CV form is not open right now.";
-/** Where the player may save, upload a photo and send: not started, own_failed, form_sent, or revision_requested for a portal CV (issue #182). */
-const OPEN_SQL = "(NOT EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1) OR EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1 AND (c.status IN ('form_sent', 'own_failed') OR (c.status = 'revision_requested' AND EXISTS (SELECT 1 FROM player_cv_answers o WHERE o.contact_id = ?1 AND o.portal_flow = 1)))))";
-export const isOpen = (status: CvStatus | undefined, portal: boolean) => !status || status === "not_started" || status === "own_failed" || status === "form_sent" || (status === "revision_requested" && portal);
+/** Where the player may save, upload a photo and send, from the lifecycle table (`cvFormStatuses`, issue #653): no CV yet, or a status whose row lets the player start or send the form in this CV's flow. */
+const inList = (statuses: readonly string[]) => statuses.map(status => `'${status}'`).join(", ");
+const OPEN_BOTH = cvFormStatuses("legacy"), OPEN_PORTAL_ONLY = cvFormStatuses("portal").filter(status => !OPEN_BOTH.includes(status));
+const OPEN_SQL = `(NOT EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1) OR EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1 AND (c.status IN (${inList(OPEN_BOTH)})${OPEN_PORTAL_ONLY.length ? ` OR (c.status IN (${inList(OPEN_PORTAL_ONLY)}) AND EXISTS (SELECT 1 FROM player_cv_answers o WHERE o.contact_id = ?1 AND o.portal_flow = 1))` : ""})))`;
+export const isOpen = (status: CvStatus | undefined, portal: boolean) => !status || status === "not_started" || cvFormStatuses(cvFlow(portal)).includes(status as CvStoredStatus);
 
 export async function ownContactOf(config: GhlConfig, database: D1Database, account: OwnAccount) {
   // Issue #176: the CV form opens only when the first funds are confirmed and the invoice details are in.

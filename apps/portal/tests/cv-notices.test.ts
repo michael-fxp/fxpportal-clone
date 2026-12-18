@@ -4,7 +4,7 @@ import { POST as decision } from "../src/app/api/player/cv/decision/route";
 import { POST as reviewUpload } from "../src/app/api/cv-review/[id]/file/route";
 import { POST as reviewStatus } from "../src/app/api/cv-review/[id]/status/route";
 import { createAccountAuth } from "../src/server/account-auth";
-import { cvPdfRef } from "../src/server/cv";
+import { CV_UPLOAD_FIRST, cvPdfRef } from "../src/server/cv";
 import { CV_NOTICES, CV_TAB_PATH, cvEventKey, cvNoticeId, cvPlayerNotice, cvReviewPath } from "../src/server/cv-notices";
 import { regenerateCvForApprovedVideo } from "../src/server/cv-versions";
 import { resetFieldCache } from "../src/server/ghl";
@@ -131,6 +131,34 @@ test("admin uploads the PDF: the player gets one 'ready' notice linking to the C
     assert.equal((await notices(database)).length, 4, "the player's own approval tells nobody");
     const bell = await listNotifications(database, "ann");
     assert.equal(bell.unread, 2, "the player's bell counts the CV notices");
+  });
+});
+
+/** A portal CV (a submitted answers row with the portal flow on) in `status`, with a stored PDF. */
+async function seedPortalCv(database: D1Database, files: R2Bucket, contactId: string, accountId: string, status: string) {
+  await seedCv(database, files, contactId, accountId, status, "generated");
+  const answers = JSON.stringify({ ...readCvAnswers("{}"), name: `Player ${accountId}` }), at = "2026-09-01T10:00:00.000Z";
+  await database.prepare("INSERT INTO player_cv_answers(contact_id,answers,revision,submitted_answers,submitted_revision,submission_id,portal_flow,submitted_at,updated_at) VALUES (?,?,1,?,1,'sub-1',1,?,?)").bind(contactId, answers, answers, at, at).run();
+}
+
+test("a portal CV in For Review: the admin cannot approve it before an upload (issue #653); the upload writes one 'ready' notice and one email, and a double click adds nothing", async () => {
+  await withPortal(async ({ database, files }) => {
+    await player(database, "ann"); const admin = await signedIn(database, "admin-a", "admin");
+    await seedPortalCv(database, files, "c-ann", "ann", "for_review");
+
+    const refused = await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "approved" }), params("c-ann"));
+    assert.equal(refused.status, 409); assert.equal((await refused.json() as { error: string }).error, CV_UPLOAD_FIRST);
+    assert.deepEqual(await notices(database), [], "a refused move tells nobody"); assert.equal(mails.length, 0);
+    assert.equal((await database.prepare("SELECT status FROM player_cvs WHERE contact_id = 'c-ann'").first<{ status: string }>())?.status, "for_review");
+
+    const first = await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=sub-1&heightChecked=1", admin), params("c-ann"));
+    assert.equal(first.status, 200); assert.equal((await first.json() as { mail: string }).mail, "sent");
+    assert.deepEqual(await notices(database), [{ account_id: "ann", kind: "cv_ready", ...CV_NOTICES.cv_ready, href: CV_TAB_PATH }], "one notice, to the player");
+    assert.equal(mails.length, 1);
+    const second = await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=sub-1&heightChecked=1", admin), params("c-ann"));
+    assert.equal(second.status, 409, "the second click is stale");
+    assert.equal((await notices(database)).length, 1, "and adds no notice"); assert.equal(mails.length, 1, "and no second email");
+    assert.equal((await database.prepare("SELECT status FROM player_cvs WHERE contact_id = 'c-ann'").first<{ status: string }>())?.status, "ready_for_player");
   });
 });
 

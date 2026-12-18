@@ -1,3 +1,4 @@
+import { cvCan, cvFlow } from "@/lib/cv";
 import { readCvAnswers, toGeneratorData } from "@/lib/cv-answers";
 import type { GeneratorData } from "@/lib/cv-answers";
 import { CvError, readStaffCv } from "./cv";
@@ -19,12 +20,15 @@ export const sha256Hex = async (value: string) => hex(new Uint8Array(await crypt
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const HASH = /^[0-9a-f]{64}$/;
 
-/** POST /api/cv-review/[id]/generator-token: only in For Review with submitted answers (else 409), through `readStaffCv` so the payment hold applies (404). */
+/**
+ * POST /api/cv-review/[id]/generator-token: only where the lifecycle table has an `open_generator` row for the CV's status and flow (issue #653), with submitted answers (else 409),
+ * through `readStaffCv` so the payment hold applies (404).
+ */
 export async function issueGeneratorToken(database: D1Database, contactId: string, adminId: string, now = Date.now()): Promise<{ token: string; expiresAt: string }> {
   const cv = await readStaffCv(database, contactId);
   if (!cv) throw new CvError("CV not found.", 404);
   const row = await readAnswersRow(database, contactId);
-  if (cv.status !== "for_review" || !row?.submitted_answers || !row.submission_id) throw new CvError("The generator opens for submitted answers in For Review only.", 409);
+  if (!cvCan("admin", cv.status, cvFlow(row?.portal_flow === 1), "open_generator") || !row?.submitted_answers || !row.submission_id) throw new CvError("The generator opens for the submitted answers of a CV the team is working on.", 409);
   const token = base64url(crypto.getRandomValues(new Uint8Array(32))), expiresAt = new Date(now + TOKEN_MINUTES * 60_000).toISOString();
   await database.prepare("INSERT INTO cv_generator_tokens(token_hash,contact_id,admin_id,submission_id,expires_at) VALUES (?,?,?,?,?)").bind(await sha256Hex(token), contactId, adminId, row.submission_id, expiresAt).run();
   return { token, expiresAt };
