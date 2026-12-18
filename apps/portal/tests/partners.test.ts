@@ -133,8 +133,8 @@ test("the Players list, filter and facets read partners from D1, not the GHL cop
     await updatePartner(deps(database), ADMIN, unused.id, { archived: true });
     assert.deepEqual((await playerFacets(database)).partners, ["B", "C", "Club A Ltd", "Club A, Ltd"]);
 
-    const handlers: PlayerMenuHandlers = { view: () => undefined, open: () => undefined, copy: () => undefined, workflow: () => undefined, editPartners: () => undefined };
-    const cell = (player: Player, withEdit = true) => renderToStaticMarkup(playerColumns("active", withEdit ? handlers : { ...handlers, editPartners: undefined }, ["name", "partners", "actions"]).find(column => column.header === "Partners")!.render(player) as never);
+    const handlers: PlayerMenuHandlers = { view: () => undefined, open: () => undefined, copy: () => undefined, workflow: () => undefined, editPlayer: () => undefined };
+    const cell = (player: Player, withEdit = true) => renderToStaticMarkup(playerColumns("active", withEdit ? handlers : { ...handlers, editPlayer: undefined }, ["name", "partners", "actions"]).find(column => column.header === "Partners")!.render(player) as never);
     const c1 = all.rows.find(row => row.id === "c1")!;
     const markup = cell(c1);
     assert.match(markup, />B<\/span><span class="ds-hub-chip">C<\/span><span class="ds-hub-chip" title="Club A, Ltd">\+1</);

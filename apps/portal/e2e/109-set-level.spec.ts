@@ -4,7 +4,7 @@ import { loopback, statePath } from "./support/accounts";
 import { needs, rowMenuTrigger } from "./support/page";
 
 /**
- * Issue #635: admins set a player's level (tier) with Set level… on a Players row and with the Application Playing Level dropdown in Edit player. Both send the Edit player
+ * Issue #635: admins set a player's level (tier) with Set level… on a Players row and with the Application Playing Level dropdown in Edit player (on its Overview tab, from Player Detail and from the Players row's Edit player…, issue #659). Both send the Edit player
  * save (`PATCH /api/players/<id>` with `cf.QLlLDsofbMdl5ZRlrfq0`). Against a deployed portal every save is answered by a stub (`page.route`), so no player and no GHL contact
  * changes. Against a local portal (loopback address, GHL_READ_ONLY with no live GHL) the save goes through to the local D1 copy, and the tests also check it after a reload.
  * Desktop only: the cards view at 375px shares the same row menu.
@@ -84,16 +84,27 @@ test("Players: Set level… opens a modal with exactly the 6 tiers, the current 
   }
 });
 
-test("Player Detail: Edit player has Application Playing Level as a tier dropdown on the Profile tab; saving it sends the tier and the summary shows it", async ({ page }) => {
+test("Players: Edit player… in the row menu opens the modal on Overview with the page's tabs, and the level dropdown is on it (issue #659)", async ({ page }) => {
+  const row = await firstActiveRow(page);
+  await rowMenuTrigger(row).click();
+  await page.getByRole("menuitem", { name: "Edit player…" }).click();
+  const modal = page.getByRole("dialog", { name: "Edit player" });
+  await expect(modal).toBeVisible({ timeout: 30_000 });
+  await expect(modal.getByRole("tab").filter({ hasText: /^(Overview|GHL Details|Assets|Opportunities)/ }), "the page's four tabs").toHaveCount(4);
+  await expect(modal.getByRole("tab", { name: /^Overview/ })).toHaveAttribute("aria-selected", "true");
+  await expect(modal.locator(`.fxp-dropdown:has(select[name="${LEVEL_KEY}"]) [role="combobox"]`), "the level is on Overview").toBeVisible();
+});
+
+test("Player Detail: Edit player has Application Playing Level as a tier dropdown on the Overview tab; saving it sends the tier and the summary shows it", async ({ page }) => {
   const sent = await levelSaves(page);
   const row = await firstActiveRow(page);
   const href = (await row.locator('a[href^="/players/"]').first().getAttribute("href"))!;
   await page.goto(`${href}?edit=1`);
   const modal = page.getByRole("dialog", { name: "Edit player" });
   await expect(modal).toBeVisible({ timeout: 30_000 });
-  await expect(modal.getByRole("tab", { name: /^Profile/ })).toHaveAttribute("aria-selected", "true");
+  await expect(modal.getByRole("tab", { name: /^Overview/ })).toHaveAttribute("aria-selected", "true");
   const picker = modal.locator(`.fxp-dropdown:has(select[name="${LEVEL_KEY}"]) [role="combobox"]`);
-  await expect(picker, "the level is on the Profile tab").toBeVisible();
+  await expect(picker, "the level is on the Overview tab").toBeVisible();
   const current = (await picker.innerText()).trim();
   await picker.click();
   expect(await optionNames(page), "exactly the 6 tiers, no empty option").toEqual(TIERS);

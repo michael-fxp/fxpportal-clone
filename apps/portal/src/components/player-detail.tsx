@@ -9,9 +9,11 @@ import type { TimelineItem } from "@fxp/design-system";
 import { cvReviewFile, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { IntakeCollection } from "@/lib/intake-fields";
 import { journeyProgress } from "@/lib/onboarding-progress";
-import { NEXT_ACTION_LOCKED, NOT_RECORDED, birthLabel, cardPosition, detailTab, detailTabs, eligibleCountries, eventDate, pathwayLabel, positionLabel, programBadge, relativeTime } from "@/lib/player-detail";
+import { NEXT_ACTION_LOCKED, NOT_RECORDED, cardPosition, detailTab, detailTabs, eligibleCountries, eventDate, pathwayLabel, programBadge, relativeTime } from "@/lib/player-detail";
 import type { ActivityEvent, DetailAudience, DetailTab, PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
+import { editTabFor } from "@/lib/player-edit";
+import { sectionOf } from "@/lib/player-sections";
 import { manilaTime } from "@/lib/player-sync";
 import { VIDEO_STATUS_LABEL } from "@/lib/video";
 import { GUIDE_STAFF_LABEL, filmingGuideText } from "@/lib/filming-guide";
@@ -115,7 +117,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
       {/* Issue #414: the Next Action banner, full width under the header (and its alerts) on every staff tab. */}
       {admin && <NextAction detail={detail} locked={locked} onTabChange={onTabChange} />}
       {admin && editing && detail.edit && (
-        <PlayerEditModal playerName={player.name} contactId={player.id} form={detail.edit} guardian={detail.guardian} onClose={() => setEditing(false)}
+        <PlayerEditModal playerName={player.name} contactId={player.id} form={detail.edit} guardian={detail.guardian} initialTab={editTabFor(tab)} onClose={() => setEditing(false)}
           onSaved={fields => { setEditing(false); setNotice({ tone: "success", text: `Saved: ${fields.join(", ")}.` }); onRefreshed?.(); }} />
       )}
       {admin ? (
@@ -123,7 +125,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         <div className="player-detail__body player-detail__body--sections">
           <Tabs variant="folder" tabs={tabsFor(audience)} active={tab} onChange={value => onTabChange(detailTab(value, audience))} id="player-tabs" panelId="player-panel" label="Player sections" />
           <div id="player-panel" role="tabpanel" aria-labelledby={`player-tabs-tab-${tab}`} className="player-detail__panel">
-            <AdminSections tab={tab} detail={detail} now={now} zone={zone} slots={slots} summaries={summaries} onTabChange={onTabChange} onRefreshed={onRefreshed} closed={closed} onClosedChange={setClosed} activityHref={activityHref} />
+            <AdminSections tab={tab} detail={detail} now={now} zone={zone} slots={slots} summaries={summaries} onTabChange={onTabChange} closed={closed} onClosedChange={setClosed} activityHref={activityHref} />
           </div>
         </div>
       ) : (
@@ -163,29 +165,27 @@ function balanceRows(balance: GhlBalance): [string, ReactNode][] {
   return [["Balance", value], ["Next due date", state?.dueOn ? dueText(state.dueOn) : missing]];
 }
 
+/**
+ * The rows the registry (lib/player-sections.ts) has no text for: drawn here. `undefined` leaves the row out (a Balance only a migrated player has).
+ * Issue #501: the staff Balance and Next due date rows. Plan 0073: the Guardian is what the player saved in Settings, read only.
+ */
+const CUSTOM_ROWS: Record<string, (detail: Detail) => ReactNode | undefined> = {
+  "Payment Status": ({ payment }) => (payment ? payment.label : <span className="player-info__empty">No payment record</span>),
+  "Balance": ({ player }) => (player.balance ? balanceRows(player.balance)[0][1] : undefined),
+  "Next due date": ({ player }) => (player.balance ? balanceRows(player.balance)[1][1] : undefined),
+  "Assigned Staff": ({ closer }) => (closer ? <span className="player-info__person"><Avatar name={closer.name} size="sm" tone={2} />{closer.name}</span> : missing),
+  "Guardian": ({ guardian }) => (guardian ? `${guardian.name} (${guardian.relationship}), ${guardian.email}, ${guardian.phone}` : missing),
+};
+
 /** The player's details, on the Overview and beside the receipt on Payments. Issue #394: `titled={false}` inside a section card, whose header is the title. */
 function PlayerInformation({ detail, audience, titled = true, grid = false }: { detail: Detail; audience: DetailAudience; titled?: boolean; /** The mockup's label-over-value grid in Profile & Status (issue #414: up to four columns). */ grid?: boolean }) {
-  const { player, closer, payment, guardian } = detail;
-  const rows: [string, ReactNode][] = [
-    ["Date of Birth", orMissing(birthLabel(player.dateOfBirth, player.age, audience === "player"))],
-    ["Position", orMissing(player.positions.map(positionLabel).join(", "))],
-    // Issue #635: the tier matching uses (the GHL level an admin sets, else the plan's), staff only. Edit player sets it.
-    ...(audience === "admin" ? [["Level", orMissing(player.level ?? "")] as [string, ReactNode]] : []),
-    ["Passport", orMissing(player.passportRegion)],
-    // No source holds the current location yet (plan 0068).
-    ["Current Location", missing],
-    ["Pathway", pathwayLabel(player.window)],
-    ["Payment Status", payment ? payment.label : <span className="player-info__empty">No payment record</span>],
-    // Issue #501: the balance from GHL (FXP Total Price, Total Amount Paid, FXP Next Due Date), staff only. Empty fields: "Balance unknown" (treated as paid) for staff to fill.
-    // Only a migrated player carries `balance` (server/player-detail.ts); a new-flow player shows their plan's Payment Status alone, as before #501.
-    ...(audience === "admin" && player.balance ? balanceRows(player.balance) : []),
-    ["Assigned Staff", closer ? <span className="player-info__person"><Avatar name={closer.name} size="sm" tone={2} />{closer.name}</span> : missing],
-    ["Target Markets", orMissing(player.preferredCountries.join(", "))],
-    // Plan 0073: what the player saved in Settings, read only. The player manages it there, so it is not repeated on their own Home.
-    ...(audience === "admin" ? [["Guardian", guardian ? `${guardian.name} (${guardian.relationship}), ${guardian.email}, ${guardian.phone}` : missing] as [string, ReactNode]] : []),
-    // Plan 0091: the player has no Assets tab, so its two link rows end the player's own Player Information.
-    ...(audience === "player" ? assetRows(detail, false) : []),
-  ];
+  // Issue #659: the rows, their order and who sees them come from the registry the Edit player modal reads too.
+  const rows: [string, ReactNode][] = sectionOf("overview").rows.filter(row => !row.admin || audience === "admin").flatMap(row => {
+    const value = row.text ? orMissing(row.text(detail, audience)) : CUSTOM_ROWS[row.label]?.(detail);
+    return value === undefined ? [] : [[row.label, value] as [string, ReactNode]];
+  });
+  // Plan 0073: the player has no Assets tab, so its two link rows end the player's own Player Information.
+  if (audience === "player") rows.push(...assetRows(detail, false));
   const list = <dl className={grid ? "player-info player-info--grid" : "player-info"}>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
   if (!titled) return list;
   return (
@@ -235,8 +235,8 @@ const cardsOr = (cards: ReactNode[], empty: string) => (cards.some(Boolean) ? <>
  * Issue #394: the section cards of one staff tab, with the same data and actions the tab had before. Each card's `value` is its key in `closed`, so a card that shows on two tabs
  * (Player Information on Overview and Payments) is open or closed on both.
  */
-function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, onRefreshed, closed, onClosedChange, activityHref }: {
-  tab: DetailTab; detail: Detail; now: number; zone?: string; slots: PlayerSlots; summaries: PlayerSummaries; onTabChange: (tab: DetailTab) => void; onRefreshed?: () => void;
+function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, closed, onClosedChange, activityHref }: {
+  tab: DetailTab; detail: Detail; now: number; zone?: string; slots: PlayerSlots; summaries: PlayerSummaries; onTabChange: (tab: DetailTab) => void;
   closed: readonly string[]; onClosedChange: (closed: readonly string[]) => void; activityHref?: string;
 }) {
   const { ActivityLog, GhlDetails, PaymentsCard, StaffActivity, StaffRecentActivity } = useDetailParts();
@@ -280,7 +280,7 @@ function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, 
       ...(detail.video ? [{ value: "video", title: "Video workflow", summary: VIDEO_STATUS_LABEL[detail.video.status], description: "The highlight video in the portal: its status and final link.", body: <VideoWorkflow video={detail.video} /> }] : []),
     ] : tab === "opportunities" ? [
       { value: "partners", title: "Partner access", summary: detail.player.partners.length ? `${detail.player.partners.length} partner${detail.player.partners.length === 1 ? "" : "s"}` : "No partners", description: "The partners recorded for this player.",
-        body: <Opportunities detail={detail} editable={detail.player.list !== null} onSaved={onRefreshed} /> },
+        body: <Opportunities detail={detail} /> },
     ] : tab === "activity" ? [
       { value: "activity", title: "Activity", summary: activityHref ? undefined : entries(detail.activity.length), description: "Every event from the portal, payments, CV, video and the account, newest first.",
         body: activityHref ? <StaffActivity href={activityHref} now={now} zone={zone} contactId={detail.player.id} /> : <ActivityLog events={detail.activity} now={now} zone={zone} contactId={detail.player.id} titled={false} /> },
@@ -312,7 +312,8 @@ function assetRows(detail: Detail, withCv: boolean): [string, ReactNode][] {
   const shown = (value: string) => (value ? <LinkText text={value} /> : missing);
   const cvText = text(typed?.cv, player.cvUrl), video = text(typed?.video, player.videoUrl), tm = text(typed?.tm, player.tmUrl);
   const videoRow = !findLinks(video).length && detail.doneVideoUrl ? linkOrMissing(detail.doneVideoUrl, "Open video") : shown(video);
-  return [...(withCv ? [["CV", cv?.status === "approved" ? linkOrMissing(cvReviewFile(player.id), "Open CV") : shown(cvText)] as [string, ReactNode]] : []), ["Highlight video", videoRow], ["Transfermarkt", shown(tm)]];
+  const value: Record<string, ReactNode> = { "CV": cv?.status === "approved" ? linkOrMissing(cvReviewFile(player.id), "Open CV") : shown(cvText), "Highlight video": videoRow, "Transfermarkt": shown(tm) };
+  return sectionOf("assets").rows.filter(row => withCv || row.label !== "CV").map(row => [row.label, value[row.label]]);
 }
 
 /** The admin's Assets tab: the link rows and the CV workflow, in the Assets section card (issue #394). The player's own Home has CV Upload and Video Highlights instead (plan 0091). */
@@ -349,16 +350,12 @@ function ghlSection(collections: readonly IntakeCollection[], GhlDetails: Detail
   return { value: "ghl", title: "GHL fields", summary: rows.length ? `${recorded} of ${rows.length} recorded` : undefined, description: "The player's fields as GoHighLevel has them, one collection at a time.", body: <GhlDetails collections={collections} /> };
 }
 
-/** Issue #140: the player's partners from D1. An admin edits them here (a player on a Players list only), as on the Players table. */
-function Opportunities({ detail, editable = false, onSaved }: { detail: Detail; editable?: boolean; onSaved?: () => void }) {
-  const { partners } = detail.player, [editing, setEditing] = useState(false), [saved, setSaved] = useState<string[] | null>(null), { PlayerPartnersEditor } = useDetailParts();
-  const shown = saved ?? partners;
+/** Issue #140: the player's partners from D1. Issue #659: an admin edits them in the Edit player modal (the header's Edit, on its Opportunities tab), so there is no button here. */
+function Opportunities({ detail }: { detail: Detail }) {
+  const { partners } = detail.player;
   return (
     <div className="player-partners-panel">
-      {shown.length ? <ul className="ds-hub-chips player-partners">{shown.map(name => <li className="ds-hub-chip" key={name}>{name}</li>)}</ul> : <p className="muted">No partners recorded for this player.</p>}
-      {editable && <Button variant="secondary" size="small" icon="edit" onClick={() => setEditing(true)}>Edit partners</Button>}
-      {editing && <PlayerPartnersEditor contactId={detail.player.id} playerName={detail.player.name} onClose={() => setEditing(false)}
-        onSaved={list => { setSaved(list.map(partner => partner.name)); setEditing(false); onSaved?.(); }} />}
+      {partners.length ? <ul className="ds-hub-chips player-partners">{partners.map(name => <li className="ds-hub-chip" key={name}>{name}</li>)}</ul> : <p className="muted">No partners recorded for this player.</p>}
     </div>
   );
 }

@@ -45,14 +45,13 @@ const contact: GhlContact = {
 };
 const TODAY = "2026-11-12";
 
-test("the form: Profile, Contact, Links and GHL Details (value intake), each GHL field once, files left out, values as text", () => {
-  assert.deepEqual(EDIT_TABS.map(tab => [tab.value, tab.label]), [["profile", "Profile"], ["contact", "Contact"], ["assets", "Links"], ["intake", "GHL Details"]], "issue #394: the Intake tab reads GHL Details; its value stays");
+test("the form: Overview, GHL Details, Assets and Opportunities (issue #659: the page's tabs), each GHL field once, files left out, values as text", () => {
+  assert.deepEqual(EDIT_TABS.map(tab => [tab.value, tab.label]), [["overview", "Overview"], ["ghl", "GHL Details"], ["assets", "Assets"], ["opportunities", "Opportunities"]], "the page's names and order");
   const specs = editSpecs(contact, FIELDS), form = editForm(specs);
   const byTab = (tab: string) => form.fields.filter(field => field.tab === tab).map(field => field.label);
-  assert.deepEqual(byTab("profile"), ["First Name", "Last Name", "Date of Birth", "Primary Position", "Passport Countries", "Target Markets"]);
-  assert.deepEqual(byTab("contact"), ["Email", "Phone", "Instagram Handle"]);
+  assert.deepEqual(byTab("overview"), ["Date of Birth", "Primary Position", "Passport Countries", "Target Markets"]);
+  assert.deepEqual(byTab("ghl"), ["First Name", "Last Name", "Phone", "Email", "Instagram Handle", "Height (cm)", "How would you describe your playing style?"], "the page's shared rows first, then the intake groups");
   assert.deepEqual(byTab("assets"), ["CV Link"]);
-  assert.deepEqual(byTab("intake"), ["Height (cm)", "How would you describe your playing style?"]);
   const field = (label: string) => form.fields.find(entry => entry.label === label)!;
   assert.deepEqual([field("Date of Birth").value, field("Primary Position").value, field("Target Markets").value, field("Primary Position").kind, field("How would you describe your playing style?").kind], ["2003-05-01", "ST", "Poland, Thailand", "positions", "textarea"]);
   // Issue #277: the passports are picked from the country list too.
@@ -104,19 +103,21 @@ test("activity: edits list the changed details and sync names the admin, newest 
 });
 
 test("markup: the fields panel groups its fields, marks changed ones and shows errors; the ledger strikes the old value; the modal keeps the save error under Save", async () => {
-  const form = editForm(editSpecs(contact, FIELDS)), profile = form.fields.filter(field => field.tab === "profile");
+  const form = editForm(editSpecs(contact, FIELDS)), shared = form.fields.filter(field => field.tab === "ghl" && field.group === "Shared contact details"), overview = form.fields.filter(field => field.tab === "overview");
   const values = Object.fromEntries(form.fields.map(field => [field.key, field.value]));
-  const markup = renderToStaticMarkup(createElement(EditFieldsPanel, { fields: profile, values: { ...values, "std.firstName": "" }, errorOf: field => (field.key === "std.firstName" ? "First Name is required." : ""), dirtyKeys: new Set(["std.firstName"]), busy: false, onChange: () => undefined, onBlur: () => undefined }));
-  assert.deepEqual([...markup.matchAll(/<legend>([^<]+)<\/legend>/g)].map(match => match[1]), ["Identity", "Football", "Eligibility and markets"]);
+  const markup = renderToStaticMarkup(createElement(EditFieldsPanel, { fields: shared, values: { ...values, "std.firstName": "" }, errorOf: field => (field.key === "std.firstName" ? "First Name is required." : ""), dirtyKeys: new Set(["std.firstName"]), busy: false, onChange: () => undefined, onBlur: () => undefined }));
+  assert.deepEqual([...markup.matchAll(/<legend>([^<]+)<\/legend>/g)].map(match => match[1]), ["Shared contact details"]);
   assert.match(markup, /<div class="wizard-field is-dirty"><label[^>]*>First Name \*<\/label><input [^>]*aria-invalid="true"[^>]*name="std.firstName"/);
   assert.match(markup, /<p id="[^"]+" class="field-error" role="alert">First Name is required\.<\/p>/);
+  assert.match(markup, /Instagram Handle/, "the page's shared rows: names, phone, email and Instagram");
+  const overviewTab = renderToStaticMarkup(createElement(EditFieldsPanel, { fields: overview, values, errorOf: () => "", dirtyKeys: new Set(), busy: false, onChange: () => undefined, onBlur: () => undefined }));
+  assert.deepEqual([...overviewTab.matchAll(/<legend>([^<]+)<\/legend>/g)].map(match => match[1]), ["Player Information"]);
   // Issue #365: DD/MM/YYYY in every locale; the hidden input keeps the ISO value.
-  assert.doesNotMatch(markup, /type="date"/);
-  assert.match(markup, /<span class="ds-date-picker__value">01\/05\/2003<\/span>.*<input type="hidden" name="std.dateOfBirth" value="2003-05-01"\/>/);
-  assert.doesNotMatch(markup, /Guardian/, "the guardian shows on the Contact tab only");
-  const contactTab = renderToStaticMarkup(createElement(EditFieldsPanel, { fields: form.fields.filter(field => field.tab === "contact"), values, errorOf: () => "", dirtyKeys: new Set(), busy: false, guardian: null, onChange: () => undefined, onBlur: () => undefined }));
-  assert.match(contactTab, /<legend>Social media<\/legend>.*Instagram Handle/);
-  assert.match(contactTab, /<legend>Guardian<\/legend><p class="muted player-edit__note">No guardian saved\. The player manages their guardian in their own Settings/);
+  assert.doesNotMatch(overviewTab, /type="date"/);
+  assert.match(overviewTab, /<span class="ds-date-picker__value">01\/05\/2003<\/span>.*<input type="hidden" name="std.dateOfBirth" value="2003-05-01"\/>/);
+  assert.doesNotMatch(overviewTab, /Guardian/, "the guardian shows when the tab is given it");
+  const withGuardian = renderToStaticMarkup(createElement(EditFieldsPanel, { fields: overview, values, errorOf: () => "", dirtyKeys: new Set(), busy: false, guardian: null, onChange: () => undefined, onBlur: () => undefined }));
+  assert.match(withGuardian, /<legend>Guardian<\/legend><p class="muted player-edit__note">No guardian saved\. The player manages their guardian in their own Settings/);
   const ledger = renderToStaticMarkup(createElement(ChangeLedger, { items: [{ key: "k", label: "Phone", group: "Contact", before: "+44 1", after: "" }], onUndo: () => undefined }));
   assert.match(ledger, /1 change<\/span>/);
   assert.match(ledger, /<del class="ds-ledger__before"><span class="sr-only">Was <\/span>\+44 1<\/del>.*<ins class="ds-ledger__after"><span class="sr-only">Now <\/span>Empty<\/ins>/);
