@@ -14,7 +14,7 @@ import { isRegion, regionListText } from "@/lib/regions";
 import type { Region } from "@/lib/regions";
 import { savedRegions } from "@/lib/player-goals";
 import { addDays, todayIn } from "@/lib/payment-plan";
-import { cardPosition, countryCode, eligibleCountries } from "@/lib/player-detail";
+import { cardPosition, eligibleCountries, nationalityOf } from "@/lib/player-detail";
 import { regionCountdown, windowTile } from "@/lib/window-dates";
 import type { WindowMessage } from "@/lib/window-dates";
 import { countryRegions, listWindows, permittedResults, recentOpportunities } from "./journey-admin";
@@ -42,7 +42,7 @@ export type HomeMarket = { count: number; regionsText: string | null; cards: Opp
 export type HomePathway = { label: string; windows: string; steps: LetterStep[] };
 export type UnpaidHome = { videoUrl: string | null; countdown: WindowMessage; cv: DraftCv; opportunities: OpportunityCard[]; market: HomeMarket; likeYou: ResultCard[]; pathway: HomePathway | null;
   spotHeld: SpotHeld | null; marketLine: string | null; daysToWindow: { days: number; label: string } | null; program: string | null;
-  /** Issue #272: the player's own values the portal preview's Me card shows, from the same reads (the position code, the nationality's flag, the passports). */
+  /** Issue #272: the player's own values the portal preview's Me card shows, from the same reads (the position code, the first passport's flag, the passports). */
   own?: { positionCode: string | null; nationalityCode: string; passport: { region: "EU" | "Non-EU" | ""; countries: { code: string; name: string }[] } } };
 /** The parts of the payment screen the unpaid Home reads (issue #234): the layout already loads it, so no second read. */
 export type UnpaidOffer = { deadlineMs?: number; expiresText: string; expired: boolean; timed?: boolean; packageLabel: string };
@@ -53,20 +53,20 @@ export type JourneyPlan = { answers_json: string; playing_level: string | null; 
   regions_json: string | null;
   /** Issue #362: the plan's id (its pathway), the player's country (the "from" of the route) and the letter's "Window(s)" line. */
   submission_id?: string; country?: string | null; windows?: string | null; package?: string | null; offer_expires_on?: string | null };
-/** The closer form's lead profile (`profile_json`): nationality, passports (comma separated), up to three positions and (issue #231) the registration date of birth. Every part optional; bad JSON reads as empty. */
-type PlanProfile = { nationality: string; passports: string[]; positions: string[]; dateOfBirth: string };
+/** The closer form's lead profile (`profile_json`): passports (comma separated), up to three positions and (issue #231) the registration date of birth. Every part optional; bad JSON reads as empty. Issue #658: a `nationality` stored by an older plan is left in the JSON and never read. */
+type PlanProfile = { passports: string[]; positions: string[]; dateOfBirth: string };
 
 /** The player's target country (ISO alpha-2) for the countdown, or null (an older plan): the countdown then uses the "All other leagues" rows. */
 export const targetCountryOf = (plan: JourneyPlan | null): string | null => { const code = (plan?.target_country ?? "").trim().toUpperCase(); return /^[A-Z]{2}$/.test(code) ? code : null; };
 
 export function planProfile(json: string | null | undefined): PlanProfile {
   try {
-    const value = JSON.parse(json ?? "null") as { nationality?: unknown; passports?: unknown; positions?: unknown; dateOfBirth?: unknown } | null;
-    if (!value || typeof value !== "object") return { nationality: "", passports: [], positions: [], dateOfBirth: "" };
+    const value = JSON.parse(json ?? "null") as { passports?: unknown; positions?: unknown; dateOfBirth?: unknown } | null;
+    if (!value || typeof value !== "object") return { passports: [], positions: [], dateOfBirth: "" };
     const positions = Array.isArray(value.positions) ? value.positions.filter((item): item is string => typeof item === "string" && !!item.trim()) : [];
-    return { nationality: typeof value.nationality === "string" ? value.nationality.trim() : "", passports: parsePassportCountries(value.passports), positions,
+    return { passports: parsePassportCountries(value.passports), positions,
       dateOfBirth: typeof value.dateOfBirth === "string" ? value.dateOfBirth.trim() : "" };
-  } catch { return { nationality: "", passports: [], positions: [], dateOfBirth: "" }; }
+  } catch { return { passports: [], positions: [], dateOfBirth: "" }; }
 }
 
 /** The regions the results and the market line follow: the saved ones (known keys only), else the target country's region, else none. */
@@ -117,14 +117,14 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
   const lead = planProfile(plan?.profile_json);
   const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
   const passportRegion = profile.passports.length ? profile.passportRegion : getPassportRegion(passports);
-  const countries = eligibleCountries(passports), nationality = lead.nationality || countries.map(item => item.name).join(", ") || null;
+  const countries = eligibleCountries(passports), nationality = nationalityOf(passports);
   const position = cardPosition(positions);
   const countdown = regionCountdown({ today, rows: windows, regions, mapping, targetCountry: country });
   const inMarket = regionOpportunities(recent, resultRegions, today, mapping);
   return {
     videoUrl,
     countdown,
-    cv: { name, position: position?.name ?? null, nationality, level: tier ?? (plan?.playing_level?.trim() || null) },
+    cv: { name, position: position?.name ?? null, nationality: nationality?.name ?? null, level: tier ?? (plan?.playing_level?.trim() || null) },
     opportunities: matchOpportunities(recent, { positions, passport: passportRegion, tier }, today, regions, mapping).map(opportunityCard),
     market: { count: inMarket.length, regionsText: regionListText(resultRegions), cards: inMarket.slice(0, OPPORTUNITY_LIMIT).map(opportunityCard) },
     likeYou: pickPlayersLikeYou(results, { from: plan?.country ? mapping(plan.country) : null, to: resultRegions, tier }).map(resultCard),
@@ -134,6 +134,6 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
     marketLine: marketLine(resultRegions),
     daysToWindow: windowTile(countdown, today),
     program: offer?.packageLabel || null,
-    own: { positionCode: position?.code ?? null, nationalityCode: (lead.nationality ? countryCode(lead.nationality) : countries[0]?.code) ?? "", passport: { region: passportRegion, countries } },
+    own: { positionCode: position?.code ?? null, nationalityCode: nationality?.code ?? "", passport: { region: passportRegion, countries } },
   };
 }

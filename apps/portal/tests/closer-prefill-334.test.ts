@@ -232,7 +232,7 @@ test("3.5 the player's story preselects the case study of that name (trimmed, an
 /* ---------- 10 to 12: the lead reset, race safety and edits during loading ---------- */
 
 test("10. the lead reset clears every prefillable answer and setup key, the derived letter fields, currency, VAT, expiry and the payer; phone countries go back to us", () => {
-  for (const key of ["country", "dateOfBirth", "nationality", "passports", "positions", "playingLevel", "playingLevelDetail", "countriesTried", "callAnswer", "goalMove", "goalMoveOther",
+  for (const key of ["country", "dateOfBirth", "passports", "positions", "playingLevel", "playingLevelDetail", "countriesTried", "callAnswer", "goalMove", "goalMoveOther",
     "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther", "route", "targetCountry", "routeConfirmed", "caseStudy", "pathway", "letterOpening",
     "struggleProblemLine", "struggleFixLine", "struggleFixGroup", "currency", "euHome", "offerExpiresOn", "payerKind", "payerName", "payerEmail", "payerWhatsappNational"]) {
     assert.equal((LEAD_RESET_PATCH.setup as Record<string, string>)[key], "", key);

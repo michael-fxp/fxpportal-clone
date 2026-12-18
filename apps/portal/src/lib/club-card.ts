@@ -1,7 +1,7 @@
 import { CV_PHOTO_ID, CV_PHOTO_PATH } from "./cv-answers";
 import type { CvAnswers } from "./cv-answers";
 import { getPassportRegion, parsePassportCountries } from "./passport-region";
-import { cardPosition, countryCode, eligibleCountries } from "./player-detail";
+import { cardPosition, eligibleCountries } from "./player-detail";
 import { safeUrl } from "./players";
 import { savedRegions } from "./player-goals";
 import { REGIONS } from "./regions";
@@ -11,7 +11,6 @@ import { footageIdOf } from "./video-files";
 import { whatsappLink } from "./whatsapp";
 import { PLAYER_MESSAGES_HREF } from "./messages";
 import type { IconName } from "@fxp/design-system";
-import { phoneCountries } from "@fxp/design-system/phone";
 
 /**
  * Issue #232 (Portal Pack screen 11): "How clubs see you". The player's club card, its Now, Target and Passport tiles and the highlight video, for the player's own Me tab
@@ -54,25 +53,17 @@ export const shareCardUrl = (origin: string, contactId: string) => `${origin.rep
 const clean = (value: string | null | undefined) => (value ?? "").trim().replace(/\s+/g, " ");
 const regionLabel = (value: string) => REGIONS.find(region => region.value === value)?.label ?? "";
 
-function leadProfile(json: string | null | undefined): { nationality: string; passports: string[]; positions: string[]; dateOfBirth: string } {
+function leadProfile(json: string | null | undefined): { passports: string[]; positions: string[]; dateOfBirth: string } {
   try {
     const value = JSON.parse(json ?? "null") as Record<string, unknown> | null;
     if (!value || typeof value !== "object") throw new Error("empty");
     const positions = Array.isArray(value.positions) ? value.positions.filter((item): item is string => typeof item === "string" && !!item.trim()) : [];
-    return { nationality: typeof value.nationality === "string" ? value.nationality.trim() : "", passports: parsePassportCountries(value.passports), positions, dateOfBirth: typeof value.dateOfBirth === "string" ? value.dateOfBirth.trim() : "" };
-  } catch { return { nationality: "", passports: [], positions: [], dateOfBirth: "" }; }
+    return { passports: parsePassportCountries(value.passports), positions, dateOfBirth: typeof value.dateOfBirth === "string" ? value.dateOfBirth.trim() : "" };
+  } catch { return { passports: [], positions: [], dateOfBirth: "" }; }
 }
 
 /** A height typed as a bare number ("183") reads "183 cm"; anything else as typed. */
 export const heightLabel = (value: string) => { const text = clean(value); return /^\d{2,3}$/.test(text) ? `${text} cm` : text; };
-
-/** The country a nationality or country answer names, with its ISO code (lower case) for the flag, or the answer alone when it is not a known country. */
-function nationalityOf(answer: string): { name: string; code: string } | null {
-  const text = clean(answer);
-  if (!text) return null;
-  const code = countryCode(text);
-  return { name: code ? phoneCountries.find(item => item.iso === code)?.name ?? text : text, code };
-}
 
 /**
  * The card's values. Order of sources: the CV answers (what clubs see on the FXP CV), then the GHL profile, then the closer form's lead profile, then the CV record's name.
@@ -90,7 +81,7 @@ export function clubCardData(input: {
   const age = ageOn(dob, input.today) ?? profile?.age ?? null;
   const passports = profile?.passportCountry.length ? [...profile.passportCountry] : lead.passports.length ? lead.passports : parsePassportCountries(clean(answers?.personal.passport));
   const countries = eligibleCountries(passports);
-  const nationality = nationalityOf(lead.nationality) ?? (countries[0] ? { name: countries[0].name, code: countries[0].code } : nationalityOf(passports[0] ?? ""));
+  const nationality = countries[0] ?? null;
   const photoId = answers?.photoFileId && CV_PHOTO_ID.test(answers.photoFileId) ? answers.photoFileId : null;
   const photoUrl = photoId ? (audience === "public" ? cardPhotoPath(contactId) : `${CV_PHOTO_PATH}${photoId}`) : null;
   // Target: window 1 level, then the ticked regions; an older plan with no regions shows its target country's region.

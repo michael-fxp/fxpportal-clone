@@ -47,7 +47,7 @@ const STATE_FILE = path.join(WORK, "state.json"), PARTIAL = path.join(WORK, "mar
 const RESUME = !!process.env.RESUME, FROM = RESUME ? PHASES.indexOf(process.env.FROM ?? "closer") : 0;
 if (FROM < 0) throw new Error(`FROM must be one of ${PHASES.join(", ")}`);
 // The player is typed in by hand (no GHL lead): a made-up name, Philippines, and a made-up WhatsApp number.
-const PLAYER = { first: process.env.PLAYER_FIRST ?? "Mateo", last: process.env.PLAYER_LAST ?? "Varga", country: "Philippines", countryCode: "PH", nationality: "Filipino", whatsapp: "917 555 0142" };
+const PLAYER = { first: process.env.PLAYER_FIRST ?? "Mateo", last: process.env.PLAYER_LAST ?? "Varga", country: "Philippines", countryCode: "PH", whatsapp: "917 555 0142" };
 const state = RESUME ? JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) : { id: "", reference: "", contactId: "", first: PLAYER.first, last: PLAYER.last, checkpoints: {}, verified: {}, blocked: {} };
 const save = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
 const passFile = path.join(WORK, "player-pass");
@@ -452,7 +452,6 @@ try {
     await choose(p, "country", PLAYER.country, "Country", true);
     await pickDate(p, p.locator('button:has(.ds-date-picker__value)').first(), "2004-05-14", "Date of birth");
     await hover(p, p.getByText("Under 18: a parent pays.").first(), "Date of birth required", 700);
-    await type(p, p.locator("input[name=nationality]"), PLAYER.nationality, "Nationality");
     await pickValues(p, "button#passports", [PLAYER.countryCode], "Passports", PLAYER.country);
     await p.keyboard.press("Escape"); await pause(300);
     tempo = 1;

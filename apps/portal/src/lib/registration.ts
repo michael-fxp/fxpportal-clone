@@ -130,7 +130,7 @@ export const LEAD_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** What a picked lead prefills. All of it stays editable. Never anything else about the contact. */
 export type LeadPrefill = {
   id: string; firstName: string; lastName: string; email: string; phoneCountry: string; whatsappNational: string; country: string;
-  nationality: string; passports: string; positions: string; level: string; levelDetail: string; dateOfBirth: string;
+  passports: string; positions: string; level: string; levelDetail: string; dateOfBirth: string;
   /** Issue #198: the goal, target regions and struggles, each from its own GHL field (form strings; empty when the lead has none). */
   goals: GoalPrefill;
   /**
@@ -252,8 +252,6 @@ export function leadPrefill(contact: GhlContact & { country?: string }, fields: 
     id: contact.id, firstName: (contact.firstName ?? "").trim(), lastName: (contact.lastName ?? "").trim(), email: (contact.email ?? "").trim().toLowerCase(), ...phone,
     // Issue #334: the residence answer when the contact's own country is blank or cannot be read.
     country: countryCode(contact.country ?? "") || countryCode(text(customValue(contact, defs.country))),
-    // Issue #455: the location has no Nationality or Citizenship field, so nothing fills it; the closer types it.
-    nationality: "",
     passports: passports.codes.slice(0, MAX_PASSPORTS).join(", "), positions: fitPositions(mapped.codes).join(", "),
     level: tier, levelDetail: history || (tier || !level ? "" : level), dateOfBirth: birthDate(contact.dateOfBirth), goals,
     // Issue #455: a Next Move Purpose that names no option fills nothing; its raw text comes back only as a hint (never in a patch, never saved).
@@ -287,7 +285,7 @@ export function prefillPatches(lead: Partial<LeadPrefill> & { id: string }): { a
   const pick = (entries: [string, string | undefined][]) => Object.fromEntries(entries.filter((entry): entry is [string, string] => !!entry[1]?.trim()));
   return {
     answers: pick([["firstName", lead.firstName], ["lastName", lead.lastName], ["playerEmail", lead.email], ["phoneCountry", lead.whatsappNational ? lead.phoneCountry : undefined], ["whatsappNational", lead.whatsappNational]]),
-    setup: { leadContactId: lead.id, ...pick([["country", lead.country], ["dateOfBirth", lead.dateOfBirth], ["nationality", lead.nationality], ["passports", lead.passports], ["positions", lead.positions],
+    setup: { leadContactId: lead.id, ...pick([["country", lead.country], ["dateOfBirth", lead.dateOfBirth], ["passports", lead.passports], ["positions", lead.positions],
       ["playingLevel", lead.level], ["playingLevelDetail", lead.levelDetail], ["strategyCallOn", lead.strategyCallOn], ["countriesTried", lead.countriesTried], ...goals]) },
   };
 }
@@ -299,7 +297,7 @@ export function prefillPatches(lead: Partial<LeadPrefill> & { id: string }): { a
 export const LEAD_RESET_PATCH = {
   answers: { firstName: "", lastName: "", playerEmail: "", phoneCountry: "us", whatsappNational: "" },
   setup: {
-    country: "", dateOfBirth: "", nationality: "", passports: "", positions: "", playingLevel: "", playingLevelDetail: "", countriesTried: "", callAnswer: "",
+    country: "", dateOfBirth: "", passports: "", positions: "", playingLevel: "", playingLevelDetail: "", countriesTried: "", callAnswer: "",
     goalMove: "", goalMoveOther: "", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "",
     route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "",
     currency: "", euHome: "", offerExpiresOn: "",

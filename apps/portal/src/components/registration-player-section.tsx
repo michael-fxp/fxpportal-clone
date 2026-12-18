@@ -22,7 +22,7 @@ export type SectionToggle = { open?: boolean; onOpenChange?: (open: boolean) => 
 
 /**
  * Issue #173 (Brief 5.1): the player part of the new registration. The first field searches GHL contacts by name or email (the search engine) or by WhatsApp number (GHL); picking
- * a match loads that lead's details and fills the names, email, WhatsApp, country, date of birth, nationality, passports, positions, level and goal. The picked contact's ID is kept
+ * a match loads that lead's details and fills the names, email, WhatsApp, country, date of birth, passports, positions, level and goal. The picked contact's ID is kept
  * on the setup (`leadContactId`) and stays when the email is edited afterwards; "Not this lead" clears it.
  */
 export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, onSetup, onDerived, today, filled, onPickLead, onClearLead, open, onOpenChange }: SectionToggle & {
@@ -87,11 +87,6 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
     : lead?.state === "failed" ? `Linked to ${lead.name}. Their details could not be loaded: type what is missing.` : "Type a name, email or WhatsApp number. The form fills from GHL and the pre-call form; everything stays editable.";
   // Issue #360: one rule set. Blocked options are greyed out with the reason; a saved set that breaks a rule loads as it is, shows why and is refused on save until fixed.
   const positions = codesOf(setup.positions), choices = positionChoices(positions);
-  const text = (name: "nationality", label: string, placeholder: string, max: number, help?: string) => (
-    <FormField label={label} error={err(name)} help={help} source={source(name)}>
-      <Input name={name} value={setup[name]} maxLength={max} placeholder={placeholder} onChange={event => onSetup({ [name]: event.target.value })} />
-    </FormField>
-  );
   return (
     <FormSection id="contact" {...PLAYER_SECTION} tag={<ToneChip tone="warning">Required</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
       <FormGroup title="Lead lookup" aside="Optional auto-fill">
@@ -125,8 +120,7 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
         <FormField label="Date of birth" required error={err("dateOfBirth")} help="Under 18: a parent pays." source={source("dateOfBirth")}>
           <DatePicker name="dateOfBirth" value={setup.dateOfBirth} max={today} yearMenus placeholder="Full date of birth" onChange={value => onSetup({ dateOfBirth: value })} />
         </FormField>
-        {text("nationality", "Nationality", "For example American", 80)}
-        <CountryPicker id="passports" name="passports" label="Passports" options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={codesOf(setup.passports)} error={err("passports")}
+        <CountryPicker id="passports" name="passports" label="Passports" className="wide" options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={codesOf(setup.passports)} error={err("passports")}
           help="Pick each passport country. An EU passport opens Europe routes." unrecognised={unmapped.passports} source={source("passports")}
           onChange={value => onSetup({ passports: joined(value) })} />
         <PositionPicker id="positions" name="positions" label="Positions" className="wide" options={POSITION_PICKER_OPTIONS} max={MAX_POSITIONS} value={positions} error={err("positions")}

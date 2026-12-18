@@ -112,6 +112,12 @@ export function eligibleCountries(passports: readonly string[]): { code: string;
   });
 }
 
+/**
+ * Issue #658: the player's nationality, the first passport country that names a known country, or null. The setup form has no Nationality field, so callers
+ * (draft CV, Me card, club card, staff thread) never read an older plan's stored `profile_json.nationality`.
+ */
+export const nationalityOf = (passports: readonly string[]): { code: string; name: string } | null => eligibleCountries(passports)[0] ?? null;
+
 /** The Players list the player is in (the D1 status, plan 0083), as a badge. A contact with no `player_contacts` row is "Not in a list", whatever its GHL Program Status. */
 export function programBadge(player: Pick<PlayerDetailFields, "list">): { label: string; tone: StatusTone } {
   const TONES: Record<PlayerTab, StatusTone> = { active: "success", completed: "info", paused: "warning", onboarding: "neutral" };
