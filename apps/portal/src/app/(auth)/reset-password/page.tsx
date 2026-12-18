@@ -10,7 +10,7 @@ export default async function Reset({ searchParams }: { searchParams: Promise<Re
   const linkToken = typeof token === "string" ? token : null;
   return (
     <PortalAuthLayout page={linkToken ? "Set new password" : "Forgot password"}>
-      <AuthCard hideTitle title={linkToken ? "Set a new password" : "Forgot password?"}>
+      <AuthCard title={linkToken ? "Set a new password" : "Forgot password?"}>
         <ResetPasswordForm linkToken={linkToken} />
       </AuthCard>
     </PortalAuthLayout>

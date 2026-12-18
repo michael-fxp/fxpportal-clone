@@ -74,7 +74,7 @@ export function linkStartsLoader(event: ClickLike, anchor: AnchorLike, here: str
 }
 
 /** The frame on screen and its fill token: the brushed gold of the player frame, the auth screen's gold, or the portal gold of the root. */
-const FRAMES = [["player", ".ds-player-shell", "--brush", "--brush-mid"], ["auth", ".auth-screen", "--accent", "--accent"]] as const;
+const FRAMES = [["player", ".ds-player-shell", "--brush", "--brush-mid"], ["auth", ".auth-shell", "--accent", "--accent"]] as const;
 function paint(bar: HTMLElement) {
   const found = FRAMES.map(([frame, selector, fill, glow]) => ({ frame, scope: document.querySelector(selector), fill, glow })).find(item => item.scope);
   bar.dataset.frame = found?.frame ?? "staff";

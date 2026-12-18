@@ -22,10 +22,11 @@ export default async function AcceptInvite({ searchParams }: { searchParams: Pro
   const landing = await inviteLanding(await db(), linkToken, Date.now()).catch(() => ({ state: "none" as const }));
   if (landing.state === "used") redirect((await session().catch(() => null))?.user ? "/" : "/login");
   const greeting = inviteGreeting(landing.state === "open" ? landing.firstName : "");
+  const invalid = landing.state === "none";
   return (
-    <PortalAuthLayout page="Set your password" title={greeting}>
-      <AuthCard title={greeting} description="Choose a password to open your portal.">
-        <ResetPasswordForm acceptInvite linkToken={linkToken} invalidLink={landing.state === "none"} />
+    <PortalAuthLayout page="Set your password">
+      <AuthCard title={invalid ? "Link expired" : greeting} description={invalid ? undefined : "Choose a password to open your portal."}>
+        <ResetPasswordForm acceptInvite linkToken={linkToken} invalidLink={invalid} />
       </AuthCard>
     </PortalAuthLayout>
   );

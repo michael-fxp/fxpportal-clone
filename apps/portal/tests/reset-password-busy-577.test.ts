@@ -70,6 +70,6 @@ test("a lost connection frees the form and asks to try again", async () => {
   answer = async () => { throw new TypeError("offline"); };
   const form = await submitPassword({ acceptInvite: true });
   assert.equal(form.button.disabled, false);
-  assert.match(form.text(), /Unable to connect/);
+  assert.match(form.text(), /You are offline\. Check your connection and try again\./);
   await form.unmount();
 });
