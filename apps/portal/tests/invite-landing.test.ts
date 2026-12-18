@@ -11,8 +11,8 @@ import { DEFAULT_BUSINESS_ZONE, heldEndMs } from "../src/lib/link-expiry";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { setPasswordLinkLine, playerInviteMail } from "../src/lib/player-invite-mail";
 import { inviteGreeting } from "../src/lib/invite-greeting";
-import { ThemeProvider } from "@fxp/design-system";
-import { AUTH_TAGLINE, PortalAuthLayout } from "../src/components/portal-auth-layout";
+import { AuthCard, ThemeProvider } from "@fxp/design-system";
+import { AUTH_STATEMENT, PortalAuthLayout } from "../src/components/portal-auth-layout";
 import { ResetPasswordForm } from "../src/components/reset-password-form";
 import { TEST_SECRET, openPortalDb } from "./portal-db";
 
@@ -114,18 +114,20 @@ test("the invite greets the first name; after the password is set a second click
   } finally { await proxy.dispose(); }
 });
 
-test("the signed-out screen: player tagline, no staff chips, the greeting replaces Welcome back; the email says how long the link works", () => {
+test("the signed-out screen: player statement, no staff chips, the card's greeting is the page's one heading; the email says how long the link works", () => {
   const render = (props: Parameters<typeof PortalAuthLayout>[0]) => renderToStaticMarkup(React.createElement(ThemeProvider, null, PortalAuthLayout(props)));
-  const html = render({ page: "Set your password", title: inviteGreeting("Jamie"), children: null });
-  assert.ok(html.includes(AUTH_TAGLINE) && AUTH_TAGLINE === "Your pathway starts here.");
-  assert.ok(html.includes("Jamie, welcome to FUTXPERFORM") && !html.includes("Welcome back"));
-  for (const staff of ["Role-based", "Player pipeline", "Approvals", "Payment links", "Closer dashboard", "every role", "auth-features"]) assert.ok(!html.includes(staff), staff);
-  assert.ok(render({ page: "Sign in", children: null }).includes("Welcome back"));
+  const card = (title: string) => React.createElement(AuthCard, { title }, null);
+  const html = render({ page: "Set your password", children: card(inviteGreeting("Jamie")) });
+  assert.ok(html.includes(AUTH_STATEMENT.title) && AUTH_STATEMENT.title === "Your pathway starts here.");
+  assert.match(html, /<h1 id="auth-title" class="auth-card__title">Jamie, welcome to FUTXPERFORM<\/h1>/);
+  assert.ok(!html.includes("Welcome back"));
+  for (const staff of ["Role-based", "Player pipeline", "Approvals", "Payment links", "Closer dashboard", "every role"]) assert.ok(!html.includes(staff), staff);
   // Issue #310: every signed-out screen is in the player theme for every visitor (staff too: a route can't tell them apart before sign-in), with no light/dark switch.
-  for (const screen of [html, render({ page: "Sign in", children: null })]) {
-    assert.match(screen, /<main class="auth-screen ds-player-theme" data-theme="dark">/);
-    assert.ok(!/theme-toggle|auth-signin__theme/.test(screen), "no theme switch");
-    assert.ok(screen.includes('<figure class="auth-showcase"><img src="/login-player.webp" alt=""/></figure>'), "the photo panel stays");
+  for (const screen of [html, render({ page: "Sign in", children: card("Sign in") })]) {
+    assert.match(screen, /<div class="auth-shell ds-player-theme" data-theme="dark">/);
+    assert.ok(!/theme-toggle/.test(screen), "no theme switch");
+    assert.match(screen, /<picture><source type="image\/avif" srcSet="\/auth-hero-400\.avif 400w, \/auth-hero-600\.avif 600w, \/auth-hero-798\.avif 798w"/, "the photo is a picture");
+    assert.ok(!screen.includes("login-player"), "the old photo is gone");
   }
   const mail = playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true });
   assert.ok(mail.text.includes(setPasswordLinkLine({ days: 30 })) && /works for 30 days/.test(mail.text));
