@@ -33,10 +33,23 @@ test("the markup: a labelled nav of anchor links to the section ids, the first m
   assert.match(renderToStaticMarkup(h(SectionNav, { items })), /aria-label="On this page"/, "a default label");
 });
 
+test("the effect follows the ids, not the array: a new `items` array with the same ids does not rebind the scroll listeners; the click focuses the section", () => {
+  const source = readFileSync(new URL("../src/components/section-nav.tsx", import.meta.url), "utf8");
+  assert.match(source, /const ids = items\.map\(item => item\.id\)\.join\(" "\);/);
+  assert.match(source, /\}, \[ids\]\);/, "the effect depends on the joined ids");
+  assert.doesNotMatch(source, /\}, \[items\]\);/);
+  assert.match(source, /focusRegion\(target\)/, "focus goes to the section after the scroll");
+});
+
 test("the stylesheet: sticks to the top, scrolls sideways when the links do not fit, marks the current link by more than colour, and frees the app shell's overflow so sticky works", () => {
   const css = readFileSync(new URL("../src/styles/section-nav.css", import.meta.url), "utf8");
   assert.match(css, /\.ds-section-nav\{position:sticky;top:var\(--ds-section-nav-top,0\)[^}]*overflow-x:auto/);
   assert.match(css, /\.ds-section-nav__link\[aria-current\]\{border-bottom-color:[^;]+;color:var\(--ink\);font-weight:600\}/, "the current link is underlined and heavier, not only a different colour");
   assert.match(css, /\.ds-section-nav__link:focus-visible\{outline:2px solid var\(--focus\)/);
   assert.match(css, /\.app-content:has\(\.ds-section-nav\)\{overflow:clip\}/);
+  assert.match(css, /background:var\(--canvas\)/, "the page's own colour behind the sticky links, not an undefined variable");
+  assert.doesNotMatch(css, /var\(--bg[,)]/);
+  assert.match(css, /:root\{--ds-section-nav-offset:56px\}/, "the one scroll offset");
+  assert.match(css, /\.ds-card-zone\[id\]\{scroll-margin-top:var\(--ds-section-nav-offset\)\}/);
+  assert.match(css, /\.app-content:has\(\.ds-section-nav\) \[id\]\[tabindex="-1"\]:focus\{outline:none\}/, "no ring around a whole section that took focus by script");
 });

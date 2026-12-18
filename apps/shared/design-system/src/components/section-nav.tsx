@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { focusRegion } from "./focus";
 import { cx } from "./utils";
 
 export type SectionNavItem = { id: string; label: string };
@@ -13,18 +14,21 @@ export function currentSection(tops: readonly { id: string; top: number }[], lin
 
 /**
  * Section navigation (issue #656): a strip of links to the sections of one long page ("Payment", "Player", "Activity"). It sticks to the top while the page scrolls, marks the section
- * in view with `aria-current`, and a click scrolls to it smoothly (instantly under reduced motion) and puts the section in the address. Everything stays on one page, so Ctrl+F and the
- * scroll bar still work. Each `id` must be the id of an element on the page.
+ * in view with `aria-current`, and a click scrolls to it smoothly (instantly under reduced motion), puts the section in the address and moves focus to the section, so the next Tab
+ * starts inside it and a screen reader reads where it landed. Everything stays on one page, so Ctrl+F and the scroll bar still work. Each `id` must be the id of an element on the page.
+ * The scroll listeners follow the ids, not the array, so an `items` array made on every render does not rebind them.
  */
 export function SectionNav({ items, label = "On this page", className }: { items: readonly SectionNavItem[]; label?: string; className?: string }) {
   const [active, setActive] = useState<string | undefined>(items[0]?.id);
+  const ids = items.map(item => item.id).join(" ");
   useEffect(() => {
-    const update = () => setActive(currentSection(items.map(item => ({ id: item.id, top: document.getElementById(item.id)?.getBoundingClientRect().top ?? Infinity })), window.innerHeight / 3));
+    const sections = ids ? ids.split(" ") : [];
+    const update = () => setActive(currentSection(sections.map(id => ({ id, top: document.getElementById(id)?.getBoundingClientRect().top ?? Infinity })), window.innerHeight / 3));
     update();
     window.addEventListener("scroll", update, { passive: true });
     window.addEventListener("resize", update);
     return () => { window.removeEventListener("scroll", update); window.removeEventListener("resize", update); };
-  }, [items]);
+  }, [ids]);
   return (
     <nav className={cx("ds-section-nav", className)} aria-label={label}>
       {items.map(item => (
@@ -34,6 +38,7 @@ export function SectionNav({ items, label = "On this page", className }: { items
             if (!target) return;
             event.preventDefault();
             target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+            focusRegion(target);
             window.history.replaceState(window.history.state, "", `#${item.id}`);
             setActive(item.id);
           }}>{item.label}</a>

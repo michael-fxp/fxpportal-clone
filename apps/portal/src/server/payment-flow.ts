@@ -1658,6 +1658,8 @@ export type PlanReview = {
   second: { amount: string; dueOn: string | null; recorded: boolean; stillDue: string | null; overdueAt: string | null; overdueClearedAt: string | null; /** Issue #174 */ seq: number; title: string } | null;
   /** Phase 3 (item 6): the closer or an admin can set a new expiry date while the offer is unpaid. */
   canSetExpiry: boolean;
+  /** Issue #656: the offer's deadline has passed while it is unpaid (the player cannot pay or upload a proof). The one fact the review's next action needs to ask for a new expiry date. */
+  offerExpired: boolean;
   /** Issue #185: the player's reopen request and the reopen the job made on it (null when none). */
   reopenRequestedAt: string | null; reopenedAt: string | null;
   /**
@@ -1809,7 +1811,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), 
     second: second ? { amount: euro(second.amountMinor), dueOn: second.dueOn, recorded: !!second.recordedAt, stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null,
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null, seq: second.seq, title: instalmentTitle(second) } : null,
-    canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
+    canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), offerExpired: reopenOpen(plan, clock.zone ?? "UTC", clock.nowMs ?? Date.now()), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
     secondOverdue: secondPaymentOverdue({ second: second ? { dueOn: second.dueOn, recorded: !!second.recordedAt } : null }, today), clubOutreachStartedAt: plan.club_outreach_started_at,
     onboardingOverdue: !!onboarding?.overdue, dueDateRequest, canActDueDate: viewer.reviewer && dueDateRequest?.status === "open" && !!second && !second.recordedAt,
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at,

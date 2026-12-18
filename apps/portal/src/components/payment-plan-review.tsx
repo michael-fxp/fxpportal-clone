@@ -1,15 +1,15 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ActionMenu, ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardColumns, CardHeader, CardZone, DatePicker, Disclosure, Dropdown, FactGrid, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, RecordSummary, SectionNav, Select, StatusBadge, TextareaField, buttonClass } from "@fxp/design-system";
+import { ActionMenu, ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardColumns, CardHeader, CardZone, DatePicker, Disclosure, Dropdown, FactGrid, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, RecordSummary, SectionNav, Select, StatusBadge, TextareaField, buttonClass, focusRegion } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
 import type { ActionMenuEntry, RecordField, StatusTone } from "@fxp/design-system";
-import { TARGETS, nextStep } from "@/lib/approval-review";
+import { FORMS, TARGETS, nextStep, planStart } from "@/lib/approval-review";
 import type { FormId, ReviewTarget } from "@/lib/approval-review";
 import { PAYMENT_METHODS, RECEIVED_IN, countryName, moneyMinor } from "@/lib/payment-plan";
 import { CARD_DECLINE_NOTE_MAX, CARD_DECLINE_REASONS, cardDeclineSentence } from "@/lib/card-decline";
 import type { CardDeclineReason } from "@/lib/card-decline";
-import { longDate, longDateTime } from "@/lib/dates";
+import { longDate, longDateTime, longDay } from "@/lib/dates";
 import { STAFF_LOCK_LINE } from "@/lib/opportunities";
 import { ONBOARDING_OVERDUE, STAFF_ONBOARDING_BODY } from "@/lib/onboard-by";
 import type { PlanReview, ProofSender } from "@/server/payment-flow";
@@ -18,8 +18,8 @@ import { journeyProgress } from "@/lib/onboarding-progress";
 import { PathwayChip } from "./pathway-chip";
 import { OfferTimeFields } from "./letter-setup-section";
 import { emptySetup } from "@/lib/payment-plan";
-import { PlanChangeCard } from "./plan-change-card";
-import type { PlanChangeStart } from "./plan-change-card";
+import { PendingApproval, PlanChangeCard, decisionResult } from "./plan-change-card";
+import type { PlanChangeAnswer, PlanChangeState, PlanChangeStart } from "./plan-change-card";
 import type { PriceRow } from "@/lib/price-book";
 
 /** A locked FX rate as the approval page shows it: 2 decimals (0.839337 reads 0.84). The stored rate keeps its full precision. */
@@ -39,7 +39,11 @@ import { AdjustDueCard } from "./adjust-due-card";
 
 const TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-type Spot = "adjustDue" | "planChange" | "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invoice" | "dueDate" | "ghl";
+type Spot = "adjustDue" | "planChange" | "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invite" | "planApproval" | "invoice" | "dueDate" | "ghl";
+/** The first control of an opened form: where focus goes when a button opens it. */
+const FIRST_FIELD = "input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled]), button[role=combobox]:not([disabled])";
+/** The sections the page navigation links to (one constant, so the nav does not rebind its scroll listeners on every render). */
+const SECTIONS = [{ id: "review-payment", label: "Payment" }, { id: "review-player", label: "Player" }, { id: "review-activity", label: "Activity" }] as const;
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
 /** Issue #363: the save message names the convert task when Revolut money in another currency was recorded. */
 const revolutNote = (done: string, revolut: boolean, currency: string) => revolut && currency !== "EUR" ? `${done} A convert task is open: convert it in Revolut, then enter the EUR amount. The tolerance check runs on it.` : done;
@@ -65,14 +69,22 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   // Issue #270: the parent staff invite (prefilled with the guardian answer, when there is one).
   const [parentEmail, setParentEmail] = useState(initial.login.parent?.linked ? "" : initial.login.parent?.email ?? ""), [parentName, setParentName] = useState("");
   const { reviewer } = review;
-  // Issue #656: the forms that stay closed until needed, and a scroll that waits for the next render (a "go to" button opens a form first).
-  const [openForms, setOpenForms] = useState<ReadonlySet<FormId>>(new Set()), [scrollTo, setScrollTo] = useState<string | null>(null);
-  // The Change plan modal unmounts the form when it closes, so the page keeps what the form learned (new versions, the approval waiting for the funds approver) for the next time it opens.
-  const [planState, setPlanState] = useState({ versions: planChange?.versions ?? [], approval: planChange?.approval ?? null });
+  // Issue #656: the forms that stay closed until needed, and a "go to" that waits for the next render (a button opens a form first, then scrolls to it and moves focus there).
+  const [openForms, setOpenForms] = useState<ReadonlySet<FormId>>(new Set()), [goal, setGoal] = useState<ReviewTarget | null>(null);
+  // The Change plan dialog unmounts the form when it closes, so the page owns what the form needs next time (the answers as last saved, the plan versions, the change that waits for the funds
+  // approver) and what the approver decides on: a second save names the newest version and keeps the first change.
+  const [planState, setPlanState] = useState<PlanChangeState>({ answers: planChange?.start ?? planStart(initial), versions: planChange?.versions ?? [], approval: planChange?.approval ?? null });
   const setForm = (id: FormId, open: boolean) => setOpenForms(current => { const next = new Set(current); if (open) next.add(id); else next.delete(id); return next; });
-  const formProps = (id: FormId) => ({ open: openForms.has(id), onOpenChange: (open: boolean) => setForm(id, open) });
-  const go = (target: ReviewTarget) => { if (target.open) setForm(target.open, true); setScrollTo(target.anchor); };
-  useEffect(() => { if (scrollTo) { document.getElementById(scrollTo)?.scrollIntoView({ behavior: "smooth", block: "start" }); setScrollTo(null); } }, [scrollTo, openForms]);
+  const formProps = (id: FormId) => ({ id: FORMS[id].row, open: openForms.has(id), onOpenChange: (open: boolean) => setForm(id, open) });
+  const go = (target: ReviewTarget) => { if (target.open) setForm(target.open, true); setGoal(target); };
+  useEffect(() => {
+    if (!goal) return;
+    const card = document.getElementById(goal.anchor), form = goal.open ? FORMS[goal.open] : null, row = form ? document.getElementById(form.row) : null;
+    card?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // Focus follows the scroll: the first field of the form that opened, else the card it names. A dialog moves focus into itself.
+    if (!form?.dialog) focusRegion(row?.querySelector<HTMLElement>(FIRST_FIELD) ?? row ?? card);
+    setGoal(null);
+  }, [goal, openForms]);
   // Issue #543: Copy registration ID answers under the summary's actions.
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
   async function copyReference() {
@@ -116,12 +128,14 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     setBusy(true); setMessage(null);
     try {
       const body = action === "invite_parent" ? { action, email: parentEmail, name: parentName } : { action };
+      // Issue #656: the invite form has its own spot, so a login result and an invite result never show twice.
+      const at: Spot = action === "invite_parent" ? "invite" : "login";
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({})) as { review?: PlanReview; message?: string; error?: string };
       if (data.review) setReview(data.review);
       if (response.ok && action === "invite_parent") setForm("invite-parent", false);
-      setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at: "login" } : { tone: "error", text: data.error || data.message || "The login link could not be sent. Try again.", at: "login" });
-    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "login" }); }
+      setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at } : { tone: "error", text: data.error || data.message || "The login link could not be sent. Try again.", at });
+    } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: action === "invite_parent" ? "invite" : "login" }); }
     finally { setBusy(false); }
   }
   // Issue #307: Resend Welcome Pack to the player or the parent (admins). The answer is the updated review.
@@ -171,6 +185,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     { label: "Letter and account", value: when(review.activatedAt) }, { label: "Terms accepted", value: review.termsAcceptedAt ? `${when(review.termsAcceptedAt)} (${review.termsVersion})${review.termsAcceptedBy ? ` by ${review.termsAcceptedBy}` : ""}` : "Not yet" },
   ];
   const recordable = reviewer && ["proof_uploaded", "card_link_sent"].includes(review.status);
+  const termsSummary = [setup[0].value, review.settlementCurrency, review.termsAcceptedAt ? `Terms accepted ${longDay(review.termsAcceptedAt)}` : "Terms not accepted yet"].join(" · ");
   // Issue #180: the locked quote of what is due now in the chosen currency, and whether the amount typed is below it (staff can still record it).
   const quoteOf = (seq: 1 | 2, code: string) => review.quotes.find(quote => quote.seq === seq && quote.currency === code);
   const currencies = (seq: 1 | 2) => review.quotes.filter(quote => quote.seq === seq).map(quote => quote.currency);
@@ -378,7 +393,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {review.login.parent && <PropertyRow label="Parent">{review.login.parent.email ? `${review.login.parent.email} · ` : ""}{review.login.parent.linked ? accountStatus(review.login.parent.status) : "Not linked"}</PropertyRow>}
           </PropertyList>
           {review.login.parent?.flag && <Alert tone="warning" title="Parent not linked">{review.login.parent.flag}</Alert>}
-          {loginButtons && (
+          {loginButtons ? (
             <ActionStack notice={notice("login")}>
               <ButtonGroup label="Login actions">
                 {review.login.player.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_player")}>Resend login link</ButtonGroupItem>}
@@ -386,18 +401,17 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
                 {review.login.parent?.canRemove && <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm("Remove this parent? They stop seeing this player at once. Their login stays for any other child.")) void login("remove_parent"); }}>Remove parent</ButtonGroupItem>}
               </ButtonGroup>
             </ActionStack>
-          )}
+          ) : notice("login")}
           {review.login.parent?.canInvite && (
-            <Disclosure title="Invite parent" summary="Give a parent their own login" {...formProps("invite-parent")} notice={!loginButtons && !openForms.has("invite-parent") ? notice("login") : undefined}>
+            <Disclosure title="Invite parent" summary="Give a parent their own login" {...formProps("invite-parent")} notice={openForms.has("invite-parent") ? undefined : notice("invite")}>
               <form className="fxp-stack" aria-label="Invite parent" onSubmit={event => { event.preventDefault(); void login("invite_parent"); }}>
                 <FormField label="Parent email" required><Input name="parentEmail" type="email" value={parentEmail} onChange={event => setParentEmail(event.target.value)} autoComplete="off" /></FormField>
                 <FormField label="Parent name"><Input name="parentName" value={parentName} onChange={event => setParentName(event.target.value)} autoComplete="off" /></FormField>
                 <p className="muted">{parentInviteLine(invoicing)}</p>
-                <ActionStack notice={openForms.has("invite-parent") ? notice("login") : undefined}><Button type="submit" variant="secondary" disabled={busy || !parentEmail.trim()}>Invite parent</Button></ActionStack>
+                <ActionStack notice={notice("invite")}><Button type="submit" variant="secondary" disabled={busy || !parentEmail.trim()}>Invite parent</Button></ActionStack>
               </form>
             </Disclosure>
           )}
-          {!loginButtons && !review.login.parent?.canInvite && notice("login")}
         </Card>
   </>;
   const proofsCard = <>
@@ -578,13 +592,21 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   const canChangePlan = !!planChange && review.status === "awaiting_payment";
   // Issue #656: a saved form folds shut and its result shows under its row (alerts below the button).
   const saved = (at: Spot, form: FormId) => (result: { tone: "success" | "warning"; text: string }) => { setForm(form, false); setMessage({ ...result, at }); };
+  // The Change plan dialog hands back what it learned with each save, and the funds approver's decision on a waiting change does the same: the page keeps both.
+  const planSaved = (result: { tone: "success" | "warning"; text: string }, next: PlanChangeState) => { setPlanState(next); saved("planChange", "plan-change")(result); };
+  const planDecided = (data: PlanChangeAnswer) => {
+    if (data.review) setReview(data.review);
+    setPlanState(current => ({ versions: data.versions ?? current.versions, approval: data.approval ?? null, answers: data.review ? planStart(data.review) : current.answers }));
+    setMessage({ ...decisionResult(data), at: "planApproval" });
+  };
+  const planWaiting = !!planState.approval;
   const adjustCard = (canChangePlan || review.canAdjustDue || review.canSetExpiry || review.canIssueCardLink) && (
       <Card id={TARGETS.planChange.anchor}>
         <h2>Adjust this plan</h2>
         {/* Issue #337, PR D: Change plan for the closer who onboarded the player or an admin, while the plan waits for payment with no proof. Issue #656: a closed row that opens a modal (the form grows with a Custom plan and the version list). */}
         {canChangePlan && planChange && (
-          <Disclosure title="Change plan" summary="Program, payment option or amounts, with a new letter" presentation="modal" modalTitle="Change plan" {...formProps("plan-change")} notice={notice("planChange")}>
-            <PlanChangeCard bare id={review.id} book={planChange.book} start={planChange.start} versions={planState.versions} letterRef={review.letterRef} onSaved={setReview} onDone={saved("planChange", "plan-change")} approval={planState.approval} approver={review.approver} onState={setPlanState} />
+          <Disclosure title="Change plan" summary={planWaiting ? "A change waits for the funds approver" : "Program, payment option or amounts, with a new letter"} presentation="modal" modalTitle="Change plan" {...formProps("plan-change")} notice={notice("planChange")}>
+            <PlanChangeCard id={review.id} book={planChange.book} start={planState.answers} versions={planState.versions} letterRef={review.letterRef} onSaved={setReview} onDone={planSaved} />
           </Disclosure>
         )}
         {/* Issue #344: the funds approver changes the amount due by up to the tolerance before payment (a new letter version and email 27). */}
@@ -604,7 +626,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
           </Disclosure>
         )}
         {review.canSetExpiry && (
-          <Disclosure title="Set a new offer expiry" summary="Open an expired offer again" {...formProps("expiry")} notice={openForms.has("expiry") ? undefined : notice("expiry")}>
+          <Disclosure title="Set a new offer expiry" summary={review.offerExpired ? "Open an expired offer again" : "Give the player more time to pay"} {...formProps("expiry")} notice={openForms.has("expiry") ? undefined : notice("expiry")}>
             <form className="fxp-stack" aria-label="New expiry date" onSubmit={event => { event.preventDefault(); void newExpiry(); }}>
               <p className="muted">After the expiry the payment screen shows Offer expired. Set a new date, time and time zone to open it again.</p>
               <FormField label="New expiry date"><DatePicker name="offerExpiresOn" value={expiry} onChange={setExpiry} /></FormField>
@@ -617,8 +639,17 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   );
   const splitPending = !!review.split?.custom && !review.split.approvedAt && !review.split.declinedAt;
   const ghlOpen = reviewer && (review.ghlFailed.length > 0 || message?.at === "ghl");
+  // Issue #656 (review of #666): a plan change that waits for the funds approver shows in a card of its own, outside the Change plan dialog, with Approve and Decline for the approver. The card
+  // stays one render after the decision to show its result. The approver finds it first, in the zone of what waits for them; anyone else finds it with the plan.
+  const approvalShown = planWaiting || message?.at === "planApproval", approvalForMe = approvalShown && review.approver;
+  const approvalCard = approvalShown && (
+    <Card id={TARGETS.planApproval.anchor}>
+      {planState.approval && <PendingApproval id={review.id} approval={planState.approval} approver={review.approver} onDecided={planDecided} />}
+      {notice("planApproval")}
+    </Card>
+  );
   // Issue #543 (decision 5): the cards that wait for someone lead, in their own zone.
-  const needsAction = !!review.activationFailedAt || !!review.welcomeFailedAt || ghlOpen || splitPending || recordable;
+  const needsAction = !!review.activationFailedAt || !!review.welcomeFailedAt || ghlOpen || splitPending || recordable || approvalForMe;
   // The "More actions" menu: the same targets the next-action button uses.
   const shortcuts: ActionMenuEntry[] = [
     ...(canChangePlan ? [{ label: "Change plan", icon: "edit" as const, onSelect: () => go(TARGETS.planChange) }] : []),
@@ -629,12 +660,12 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     { label: "Open player detail", icon: "user", onSelect: () => window.location.assign(`/closers/${encodeURIComponent(review.id)}`) },
     { label: "Copy registration ID", icon: "copy", onSelect: () => void copyReference() }];
   // Issue #656: the facts that matter now and the one next action lead the summary card.
-  const step = nextStep(review, { changePlan: canChangePlan });
+  const step = nextStep(review, { planChangeWaiting: planWaiting }), { action } = step;
   const lead = (
     <FactGrid variant="stats" columns={3} aria-label="Key facts" fields={keyFacts(review)}
       action={{ label: "Next action", content: <>
         <span>{step.title}</span>
-        {step.action && <Button data-next-action="" variant={step.tone === "act" ? "primary" : "secondary"} size="small" type="button" onClick={() => go(step.action!.target)}>{step.action.label}</Button>}
+        {action && <Button data-next-action="" variant={step.tone === "act" ? "primary" : "secondary"} size="small" type="button" onClick={() => go(action.target)}>{action.label}</Button>}
       </> }} />
   );
   const summary = (
@@ -651,15 +682,19 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
       {review.onboardingOverdue && <Alert tone="error" title={ONBOARDING_OVERDUE}>{STAFF_ONBOARDING_BODY}</Alert>}
     </RecordSummary>
   );
-  const needsZone = needsAction && <CardZone title="Needs action" id={TARGETS.needsAction.anchor}>{activationCard}{welcomeCard}{splitPending && splitCard}{recordable && proofsCard}{ghlCard}</CardZone>;
+  const needsZone = needsAction && <CardZone title="Needs action" id={TARGETS.needsAction.anchor}>{approvalForMe && approvalCard}{activationCard}{welcomeCard}{splitPending && splitCard}{recordable && proofsCard}{ghlCard}</CardZone>;
   // Issue #656: Payment (plan, proofs and payments, invoices, the card) and Player (goal, pathway, logins) are two groups; Activity history is last.
   const paymentCards = <>
     <Card>
-      <ReceiptSlip title="Payment plan" layout="columns" details={setup} />
+      {/* Issue #656: the terms are one closed row while nobody is recording a payment (they are for looking things up); they open by themselves with the Record payment form, which needs them. */}
+      <Disclosure title="Plan terms" headingLevel={2} summary={termsSummary} defaultOpen={recordable}>
+        <ReceiptSlip title="Payment plan" titleHidden layout="columns" details={setup} />
+      </Disclosure>
       {invoicesRow}
     </Card>
     {/* Issue #225: the Acceptance Letter as first made and sent (stored PDF). */}
     {review.letterStored && <div className="fxp-row"><a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/approvals/${encodeURIComponent(review.id)}/letter`} target="_blank" rel="noopener">Open the Acceptance Letter{review.letterRef ? ` ${review.letterRef}` : ""} (PDF)</a></div>}
+    {!approvalForMe && approvalCard}
     {!recordable && proofsCard}{!splitPending && splitCard}{secondCard}{tasksCard}
     {adjustCard}
     {cardCard}{cardLinkCard}
@@ -674,7 +709,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   return (
     <div className="admin-grid plan-review approval-detail">
       {summary}
-      <SectionNav items={[{ id: "review-payment", label: "Payment" }, { id: "review-player", label: "Player" }, { id: "review-activity", label: "Activity" }]} label="Sections" />
+      <SectionNav items={SECTIONS} label="Sections" />
       {needsZone}
       <CardZone title="Payment" id="review-payment" titleHidden>{paymentCards}</CardZone>
       <CardZone title="Player" id="review-player" titleHidden>{playerCards}</CardZone>

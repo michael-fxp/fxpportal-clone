@@ -37,8 +37,9 @@ test("issue #391: the staff payment review shows the fully paid date as Fully pa
     await run(seedPlayerSql("funds_received", { passwordHash: "hash", now: "2026-11-18T02:00:00.000Z", offerExpiresOn: "2026-11-25" }));
     await database.prepare("INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET club_outreach_started_at = excluded.club_outreach_started_at").bind(id, "2026-11-20T09:00:00.000Z").run();
     const review = (await planReview(database, id, { id: "lore", reviewer: true, approver: false, welcomePack: false }, { zone: "UTC", nowMs: Date.parse("2026-11-21T00:00:00Z") }))!;
+    assert.equal(review.clubOutreachStartedAt, "2026-11-20T09:00:00.000Z", "the stored fully paid date reaches the review");
+    // Issue #656: the date is a row of the closed Plan terms row; approval-review-dom-656 opens the row and reads its label and value. Closed, the page says nothing about club outreach.
     const text = renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    assert.match(text, /Fully paid Fully paid \S/, "label Fully paid, value Fully paid {date}");
     assert.doesNotMatch(text, /club outreach/i);
   } finally { await opened.proxy.dispose(); }
 });

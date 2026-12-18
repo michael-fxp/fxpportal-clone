@@ -51,7 +51,7 @@ test("the zones: Payment and Player always, Needs action only when a card waits 
   assert.match(needs, /<h2>Proofs and payments<\/h2>/, "the proof waiting for Funds received leads");
   assert.match(needs, /Record payment/);
   const plan = zoneSlice(proof.html, "review-payment", "review-player");
-  assert.match(plan, /receipt-slip__title"[^>]*>Payment plan<\/h3>/); assert.match(plan, /ds-disclosure__title">Invoices<\/span>/, "Invoices sits in the plan card as one closed row");
+  assert.match(plan, /ds-disclosure__title">Plan terms<\/span>[\s\S]*receipt-slip__title[^"]*"[^>]*>Payment plan<\/h3>/, "the plan table is inside the Plan terms row, open because a proof waits"); assert.match(plan, /ds-disclosure__title">Invoices<\/span>/, "Invoices sits in the plan card as one closed row");
   assert.doesNotMatch(plan, /Proofs and payments/);
   assert.match(zoneSlice(proof.html, "review-player", "review-activity"), /<h2>Logins<\/h2>/);
   assert.ok(waiting.html.indexOf("<h2>Proofs and payments</h2>") > waiting.html.indexOf('id="review-payment"'), "with nothing to record the card sits in Payment");

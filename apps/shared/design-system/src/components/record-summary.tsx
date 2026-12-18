@@ -59,15 +59,20 @@ export function RecordSummary({ title, titleAs: Title = "h1", avatarName, badge,
   );
 }
 
+/** What an empty value shows: a dash, as the data tables do. */
+const EMPTY = "\u2014";
+
+type FactGridBase = { fields: readonly RecordField[]; columns?: 3 | 5; className?: string; "aria-label"?: string };
+/** The next-action tile exists only with `stats`: the type says so, so a caller cannot pass an `action` that the grid would drop. */
+export type FactGridProps = FactGridBase & ({ variant?: "plain"; action?: never } | { variant: "stats"; action?: { label: string; content: ReactNode } });
+
+
 /**
  * Issue #543: labels over values in a grid (a `<dl>`): 1 column on phones, 2 from 640px and `columns` (3 or 5) from 1024px. `stats` sets the values large, for a few
  * money figures side by side (Total price, Verified, Remaining). An empty value shows a dash.
  * Issue #656: with `stats`, `action` is a last tile for the one next action: a label and any content (text and a button), set in the normal type, not the figure type.
  */
-/** What an empty value shows: a dash, as the data tables do. */
-const EMPTY = "\u2014";
-
-export function FactGrid({ fields, columns = 3, variant = "plain", action, className, "aria-label": label }: { fields: readonly RecordField[]; columns?: 3 | 5; variant?: "plain" | "stats"; action?: { label: string; content: ReactNode }; className?: string; "aria-label"?: string }) {
+export function FactGrid({ fields, columns = 3, variant = "plain", action, className, "aria-label": label }: FactGridProps) {
   return (
     <dl className={cx("ds-fact-grid", `ds-fact-grid--${columns}`, variant === "stats" && "ds-fact-grid--stats", className)} aria-label={label}>
       {fields.map(field => (
@@ -79,7 +84,7 @@ export function FactGrid({ fields, columns = 3, variant = "plain", action, class
           </dd>
         </div>
       ))}
-      {action && variant === "stats" && (
+      {action && (
         <div className="ds-fact-grid__item ds-fact-grid__item--action">
           <dt>{action.label}</dt>
           <dd>{action.content}</dd>

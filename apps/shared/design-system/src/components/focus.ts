@@ -49,3 +49,13 @@ export function keepMovedFocus(event: Event, content: HTMLElement | null) {
   const active = document.activeElement;
   if (active && active !== document.body && !content?.contains(active)) event.preventDefault();
 }
+
+/**
+ * Moves focus to the place the page has just scrolled to, so a keyboard or screen-reader user lands there too (issue #656). A form control or a link takes focus as it is; a section or a
+ * card is made a programmatic focus target (`tabindex="-1"`: reachable by script, not a Tab stop) first. It never scrolls: the caller has done that, smoothly or not.
+ */
+export function focusRegion(element: HTMLElement | null | undefined) {
+  if (!element) return;
+  if (!element.matches("a[href],button,input,select,textarea,[tabindex]")) element.tabIndex = -1;
+  element.focus({ preventScroll: true });
+}

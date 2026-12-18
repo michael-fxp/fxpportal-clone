@@ -74,6 +74,7 @@ export * from "./tooltip";
 export * from "./accordion";
 export * from "./disclosure";
 export * from "./section-nav";
+export { focusRegion } from "./focus";
 export * from "./section-card";
 export * from "./next-action-card";
 export * from "./show-more";

@@ -130,9 +130,9 @@
 .settings-theme-selector{max-width:240px}[data-theme=dark] .sign-in-status[data-status="success"]{color:var(--success)}[data-theme=dark] .sign-in-status[data-status="failure"]{color:var(--muted)}
 .approval-status{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}.approval-email{overflow-wrap:anywhere}.approval-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:14px}.approval-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.payment-link-action{display:flex;flex-direction:column;align-items:stretch;gap:16px;width:100%}.admin-grid>.page-title+.fxp-alert{margin-top:-18px}.payment-link-action>.btn{align-self:flex-start}.back-link{display:inline-flex;align-items:center;gap:6px;margin-bottom:14px;color:var(--muted);font-weight:600;font-size:14px;text-decoration:none}.back-link:hover,.back-link:focus-visible{color:var(--ink)}
 /* Issue #543: Approval Details is one column: the summary card, Application, Payments and the Activity history (legacy); the summary, the three zones and the Activity history (v2). */
-.approval-detail{gap:var(--space-5)}.approval-detail [id^="review-"]{scroll-margin-top:72px}.approval-detail .ds-card-zone>.form-card{margin:0}
+.approval-detail{gap:var(--space-5)}.approval-detail [id^="review-"]{scroll-margin-top:var(--ds-section-nav-offset)}.approval-detail .ds-card-zone>.form-card{margin:0}
 .approval-receipt{display:grid;gap:var(--space-3);margin-top:var(--space-6);padding-top:var(--space-6);border-top:var(--ds-rule)}.approval-receipt>h3{margin:0}.approval-receipt>.fxp-empty{margin:0}
-.payments-card__due,.payments-card__link{margin:var(--space-3) 0 0}.plan-review__anchor{scroll-margin-top:var(--space-6)}
+.payments-card__due,.payments-card__link{margin:var(--space-3) 0 0}
 @media(max-width:760px){.approval-actions .btn{flex:1 1 100%}}
 
 /* Player Detail (plan 0068): the dark header card, then the light card with the tabs. Overview: Player Information and Next Action side by side, Recent Activity below. */

@@ -46,22 +46,34 @@ test("the notice sits under the row, open or closed, so a result stays under the
   assert.doesNotMatch(renderToStaticMarkup(h(Disclosure, { title: "T" }, form)), /ds-disclosure__notice/, "no notice, no wrapper");
 });
 
-test("modal presentation: the same row says it opens a dialog, shows an arrow and not the caret's turn, and renders no dialog until it is pressed", () => {
+test("modal presentation: the same row says it opens a dialog, shows an arrow, is its own variant, and renders no dialog until it is pressed", () => {
   const closed = renderToStaticMarkup(h(Disclosure, { title: "Change plan", summary: "Program, payment option or amounts", presentation: "modal" }, form));
+  assert.match(closed, /^<section class="ds-disclosure ds-disclosure--modal" data-state="closed">/);
   assert.match(closed, /<button type="button" class="ds-disclosure__trigger" aria-haspopup="dialog" aria-expanded="false">/);
+  assert.match(closed, /<svg[^>]*class="ds-disclosure__caret"/, "an arrow, not the chevron");
   assert.doesNotMatch(closed, /<form|role="dialog"/, "no dialog, no form while closed");
   const open = renderToStaticMarkup(h(Disclosure, { title: "Change plan", presentation: "modal", open: true, modalDescription: "Pick the new plan" }, form));
   assert.match(open, /data-state="open"/);
   assert.match(open, /aria-expanded="true"/);
 });
 
-test("the stylesheet: a rule line between stacked rows, a 48px row with a focus ring, the caret turns only where motion is allowed, and the phone layout wraps the summary under the title", () => {
+test("two variants behind one name: `modalTitle` and `modalDescription` are for the modal only, the inline row refuses them by type", () => {
+  // @ts-expect-error an inline row has no dialog, so it takes no dialog title
+  h(Disclosure, { title: "T", modalTitle: "Not here" }, form);
+  // @ts-expect-error nor a dialog description
+  h(Disclosure, { title: "T", presentation: "inline", modalDescription: "Not here" }, form);
+  assert.doesNotMatch(renderToStaticMarkup(h(Disclosure, { title: "T" }, form)), /ds-disclosure--modal|aria-haspopup/, "the inline row is not the dialog row");
+});
+
+test("the stylesheet: a rule line between stacked rows, a 48px row with a focus ring, a caret that turns only on the inline row and only where motion is allowed, and no summary under 480px", () => {
   const css = readFileSync(new URL("../src/styles/disclosure.css", import.meta.url), "utf8");
   assert.match(css, /\.ds-disclosure\+\.ds-disclosure\{border-top:var\(--ds-rule\)\}/);
   assert.match(css, /\.ds-disclosure__trigger\{[^}]*min-height:48px/);
   assert.match(css, /\.ds-disclosure__trigger:focus-visible\{outline:2px solid var\(--focus\)/);
   assert.match(css, /@media\(prefers-reduced-motion:no-preference\)\{\.ds-disclosure__caret\{transition:transform/);
-  assert.match(css, /\.ds-disclosure\[data-state="open"\] \.ds-disclosure__caret\{transform:rotate\(180deg\)\}/);
+  assert.match(css, /\.ds-disclosure:not\(\.ds-disclosure--modal\)\[data-state="open"\] \.ds-disclosure__caret\{transform:rotate\(180deg\)\}/, "the modal row's arrow does not turn when its dialog is open");
+  assert.doesNotMatch(css, /(^|\n)\.ds-disclosure\[data-state="open"\] \.ds-disclosure__caret/);
   const phone = css.slice(css.indexOf("@media(max-width:480px)"));
-  assert.ok(phone.includes("flex-wrap:wrap") && phone.includes(".ds-disclosure__summary{order:3;flex:1 1 100%}"), "on a phone the summary drops to its own line under the title");
+  assert.match(phone, /\.ds-disclosure__summary\{position:absolute;width:1px;height:1px;[^}]*clip:rect\(0 0 0 0\)/, "on a phone the summary leaves the layout but stays for a screen reader");
+  assert.doesNotMatch(phone, /display:none/);
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TARGETS, nextStep } from "../src/lib/approval-review";
-import type { StepContext } from "../src/lib/approval-review";
+import type { ReviewTarget, StepContext } from "../src/lib/approval-review";
 import { planReview } from "../src/server/payment-flow";
 import type { PlanReview } from "../src/server/payment-flow";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
@@ -13,75 +13,107 @@ import { openPortalDb } from "./portal-db";
  * rule table), everyone then gets where the plan stands, and the answer is never empty. Fictional seed data only.
  */
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
-const NO_CHANGE: StepContext = { changePlan: false };
+const NOTHING_WAITS: StepContext = { planChangeWaiting: false };
+const CHANGE_WAITS: StepContext = { planChangeWaiting: true };
+/** The review's clock is the seed's clock, so "expired" and "open" mean the same on every day the test runs. */
+const NOW = "2026-11-24T02:00:00.000Z", CLOCK = { nowMs: Date.parse(NOW), zone: "UTC" };
 
 async function reviews(state: SeedState): Promise<{ staff: PlanReview; viewer: PlanReview }> {
   const opened = await openPortalDb(), { database } = opened;
   try {
     await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
-    await run(database, seedPlayerSql(state, { passwordHash: "hash", now: "2026-11-24T02:00:00.000Z", offerExpiresOn: "2026-11-30" }));
-    const staff = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer: true }))!;
-    const viewer = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer: false }))!;
+    await run(database, seedPlayerSql(state, { passwordHash: "hash", now: NOW, offerExpiresOn: "2026-11-30" }));
+    const staff = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer: true }, CLOCK))!;
+    const viewer = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer: false }, CLOCK))!;
     return { staff, viewer };
   } finally { await opened.proxy.dispose(); }
 }
 
-test("awaiting payment: the player has to pay; a closer who may change the plan gets Change plan, anyone else with the right gets a new expiry date", async () => {
-  const { staff, viewer } = await reviews("awaiting_payment");
-  const step = nextStep(staff, NO_CHANGE);
-  assert.deepEqual([step.tone, step.title], ["wait", "Waiting for the player to pay."]);
-  assert.deepEqual(step.action, { label: "Set a new expiry date", target: TARGETS.expiry });
-  assert.deepEqual(nextStep(staff, { changePlan: true }).action, { label: "Change plan", target: TARGETS.planChange });
-  assert.deepEqual(nextStep(viewer, NO_CHANGE).title, "Waiting for the player to pay.", "a viewer who is not a funds reviewer reads the same standing");
-  assert.deepEqual(nextStep({ ...staff, canSetExpiry: false }, NO_CHANGE).action, undefined, "no button where there is nothing to press");
+type Row = { name: string; state: SeedState; viewer?: "staff" | "viewer"; change?: (review: PlanReview) => PlanReview; context?: StepContext; expected: { tone: "act" | "wait" | "done"; title: string; action?: { label: string; target: ReviewTarget } } };
+const checked = (review: PlanReview) => ({ ...review, payments: review.payments.map(payment => ({ ...payment, checkedAt: payment.checkedAt ?? "2026-11-24T03:00:00Z" })) });
+const ROWS: readonly Row[] = [
+  { name: "awaiting payment, offer open: the player has to pay and there is nothing to press (Change plan is not the default)", state: "awaiting_payment", expected: { tone: "wait", title: "Waiting for the player to pay." } },
+  { name: "awaiting payment, offer open, for a viewer who is not a funds reviewer: the same standing", state: "awaiting_payment", viewer: "viewer", expected: { tone: "wait", title: "Waiting for the player to pay." } },
+  { name: "expired offer: the player cannot pay, so the team sets a new expiry date", state: "expired", expected: { tone: "act", title: "The offer expired. The player cannot pay.", action: { label: "Set a new expiry date", target: TARGETS.expiry } } },
+  { name: "expired offer, the player asked to open it again (a request not yet used)", state: "expired", change: review => ({ ...review, reopenRequestedAt: "2026-11-24T01:00:00Z", reopenedAt: null }),
+    expected: { tone: "act", title: "The offer expired and the player asked to open it again.", action: { label: "Set a new expiry date", target: TARGETS.expiry } } },
+  { name: "expired offer, the one reopen already used: the plain expired line", state: "expired", change: review => ({ ...review, reopenRequestedAt: "2026-11-20T01:00:00Z", reopenedAt: "2026-11-20T02:00:00Z" }),
+    expected: { tone: "act", title: "The offer expired. The player cannot pay.", action: { label: "Set a new expiry date", target: TARGETS.expiry } } },
+  { name: "expired offer for a viewer who cannot set a date: told, with no button", state: "expired", viewer: "viewer", change: review => ({ ...review, canSetExpiry: false }), expected: { tone: "act", title: "The offer expired. The player cannot pay." } },
+  { name: "a plan change waits, the viewer is the funds approver: the decision is the next action, and it outranks an expired offer", state: "expired", change: review => ({ ...review, approver: true }), context: CHANGE_WAITS,
+    expected: { tone: "act", title: "A plan change waits for your decision.", action: { label: "Decide on the plan change", target: TARGETS.planApproval } } },
+  { name: "a plan change waits, the viewer is a funds reviewer but not the approver: waits, and can read the request", state: "awaiting_payment", change: review => ({ ...review, approver: false }), context: CHANGE_WAITS,
+    expected: { tone: "wait", title: "A plan change waits for the funds approver.", action: { label: "See the request", target: TARGETS.planApproval } } },
+  { name: "a plan change waits, the viewer is not a funds reviewer: the same", state: "awaiting_payment", viewer: "viewer", context: CHANGE_WAITS,
+    expected: { tone: "wait", title: "A plan change waits for the funds approver.", action: { label: "See the request", target: TARGETS.planApproval } } },
+  { name: "first payment proof unchecked: check it in the proofs card", state: "proof_uploaded", expected: { tone: "act", title: "A proof of payment waits to be checked.", action: { label: "Check the proof", target: TARGETS.proofs } } },
+  { name: "first payment proof checked: Record payment is in the proofs card", state: "proof_uploaded", change: checked,
+    expected: { tone: "act", title: "A proof is checked. Record the amount that arrived.", action: { label: "Record the payment", target: TARGETS.proofs } } },
+  { name: "second payment proof unchecked: checked in the proofs card too", state: "second_proof_uploaded", expected: { tone: "act", title: "A proof of payment waits to be checked.", action: { label: "Check the proof", target: TARGETS.proofs } } },
+  { name: "second payment proof checked: it is recorded in the second payment card, not the first-payment form", state: "second_proof_uploaded", change: checked,
+    expected: { tone: "act", title: "A proof is checked. Record the amount that arrived.", action: { label: "Record the payment", target: TARGETS.second } } },
+];
+
+test("the next action over every state: the standing, who has to act, and where the button leads", async () => {
+  for (const row of ROWS) {
+    const { staff, viewer } = await reviews(row.state);
+    const base = row.viewer === "viewer" ? viewer : staff;
+    assert.deepEqual(nextStep(row.change ? row.change(base) : base, row.context ?? NOTHING_WAITS), row.expected, row.name);
+  }
+});
+
+test("a viewer without the right gets no expiry button on an open offer, and the expired seed is expired by the review's own flag", async () => {
+  const open = await reviews("awaiting_payment"), expired = await reviews("expired");
+  assert.deepEqual([open.staff.offerExpired, open.viewer.offerExpired, expired.staff.offerExpired, expired.viewer.offerExpired], [false, false, true, true]);
+  assert.equal(nextStep({ ...open.staff, canSetExpiry: true }, NOTHING_WAITS).action, undefined, "canSetExpiry alone is not a next action");
 });
 
 test("a proof waits: a funds reviewer is led to the proofs card, anyone else is told who handles it and gets no button", async () => {
   const { staff, viewer } = await reviews("proof_uploaded");
-  assert.deepEqual(nextStep(staff, NO_CHANGE), { tone: "act", title: "A proof of payment waits to be checked.", action: { label: "Check the proof", target: TARGETS.proofs } });
-  assert.deepEqual(nextStep(viewer, NO_CHANGE), { tone: "wait", title: "A funds reviewer handles the payment." });
+  assert.deepEqual(nextStep(staff, NOTHING_WAITS), { tone: "act", title: "A proof of payment waits to be checked.", action: { label: "Check the proof", target: TARGETS.proofs } });
+  assert.deepEqual(nextStep(viewer, NOTHING_WAITS), { tone: "wait", title: "A funds reviewer handles the payment." });
 });
 
 test("a checked proof asks for the amount; a recorded payment asks for Funds received, or Accept as paid in full inside the tolerance", async () => {
   const { staff } = await reviews("proof_uploaded");
   const checked = { ...staff, payments: staff.payments.map(payment => ({ ...payment, checkedAt: payment.checkedAt ?? "2026-11-24T03:00:00Z" })) };
-  assert.deepEqual(nextStep(checked, NO_CHANGE).action, { label: "Record the payment", target: TARGETS.proofs });
+  assert.deepEqual(nextStep(checked, NOTHING_WAITS).action, { label: "Record the payment", target: TARGETS.proofs });
   const recorded = { ...staff, payments: staff.payments.map(payment => ({ ...payment, recordedAt: "2026-11-24T03:00:00Z" })), canFundsReceived: true };
-  assert.deepEqual(nextStep(recorded, NO_CHANGE).action, { label: "Tick Funds received", target: TARGETS.funds });
-  assert.deepEqual(nextStep({ ...recorded, acceptAsPaid: true }, NO_CHANGE), { tone: "act", title: "The payment is within the tolerance.", action: { label: "Accept as paid in full", target: TARGETS.funds } });
+  assert.deepEqual(nextStep(recorded, NOTHING_WAITS).action, { label: "Tick Funds received", target: TARGETS.funds });
+  assert.deepEqual(nextStep({ ...recorded, acceptAsPaid: true }, NOTHING_WAITS), { tone: "act", title: "The payment is within the tolerance.", action: { label: "Accept as paid in full", target: TARGETS.funds } });
 });
 
 test("a card request is answered in the card card; once the link is sent the player has to pay it", async () => {
   const { staff } = await reviews("card_requested");
-  assert.deepEqual(nextStep(staff, NO_CHANGE).action, { label: "Answer the card request", target: TARGETS.card });
+  assert.deepEqual(nextStep(staff, NOTHING_WAITS).action, { label: "Answer the card request", target: TARGETS.card });
   const sent = await reviews("card_link_sent");
-  assert.deepEqual(nextStep(sent.staff, NO_CHANGE), { tone: "wait", title: "Waiting for the player to pay by card." });
+  assert.deepEqual(nextStep(sent.staff, NOTHING_WAITS), { tone: "wait", title: "Waiting for the player to pay by card." });
 });
 
 test("funds received: nothing left to do, or the second payment while it is not recorded", async () => {
   const done = await reviews("funds_received");
-  assert.deepEqual(nextStep(done.staff, NO_CHANGE), { tone: "done", title: "Funds received. Nothing left to do here." });
-  assert.equal(nextStep({ ...done.staff, clubOutreachStartedAt: "2026-11-25T00:00:00Z" }, NO_CHANGE).title, "Paid in full. Nothing left to do here.");
+  assert.deepEqual(nextStep(done.staff, NOTHING_WAITS), { tone: "done", title: "Funds received. Nothing left to do here." });
+  assert.equal(nextStep({ ...done.staff, clubOutreachStartedAt: "2026-11-25T00:00:00Z" }, NOTHING_WAITS).title, "Paid in full. Nothing left to do here.");
   const split = await reviews("funds_received_split");
-  assert.deepEqual(nextStep(split.staff, NO_CHANGE).action, { label: "Record the second payment", target: TARGETS.second });
-  assert.deepEqual(nextStep(split.viewer, NO_CHANGE), { tone: "wait", title: "Waiting for the second payment." });
+  assert.deepEqual(nextStep(split.staff, NOTHING_WAITS).action, { label: "Record the second payment", target: TARGETS.second });
+  assert.deepEqual(nextStep(split.viewer, NOTHING_WAITS), { tone: "wait", title: "Waiting for the second payment." });
 });
 
 test("the rule order: a failed email, a failed GHL update and a split decision outrank a proof; the first rule that holds wins", async () => {
   const { staff } = await reviews("proof_uploaded");
   const emailFailed = { ...staff, welcomeFailedAt: "2026-11-24T03:00:00Z" };
   const both = { ...emailFailed, ghlFailed: [{} as PlanReview["ghlFailed"][number]] };
-  assert.deepEqual(nextStep(emailFailed, NO_CHANGE).action, { label: "Retry the email", target: TARGETS.needsAction });
-  assert.deepEqual(nextStep({ ...staff, ghlFailed: both.ghlFailed }, NO_CHANGE).action, { label: "Fix the GHL update", target: TARGETS.ghl });
-  assert.equal(nextStep(both, NO_CHANGE).action?.label, "Retry the email", "the email rule is earlier in the table than the GHL rule");
+  assert.deepEqual(nextStep(emailFailed, NOTHING_WAITS).action, { label: "Retry the email", target: TARGETS.needsAction });
+  assert.deepEqual(nextStep({ ...staff, ghlFailed: both.ghlFailed }, NOTHING_WAITS).action, { label: "Fix the GHL update", target: TARGETS.ghl });
+  assert.equal(nextStep(both, NOTHING_WAITS).action?.label, "Retry the email", "the email rule is earlier in the table than the GHL rule");
   const splitWaiting = { ...both, split: { custom: true, approvedAt: null, declinedAt: null } as PlanReview["split"] };
-  assert.equal(nextStep(splitWaiting, NO_CHANGE).action?.label, "Decide on the split");
+  assert.equal(nextStep(splitWaiting, NOTHING_WAITS).action?.label, "Decide on the split");
 });
 
 test("never empty: a status no rule names says so in words, with no button, for staff and viewer alike", async () => {
   const { staff, viewer } = await reviews("awaiting_payment");
   for (const review of [staff, viewer]) {
-    const step = nextStep({ ...review, status: "terms", statusLabel: "Terms", canSetExpiry: false } as PlanReview, NO_CHANGE);
+    const step = nextStep({ ...review, status: "terms", statusLabel: "Terms", canSetExpiry: false } as PlanReview, NOTHING_WAITS);
     assert.deepEqual(step, { tone: "wait", title: "Terms. Nothing to do yet." });
   }
 });
