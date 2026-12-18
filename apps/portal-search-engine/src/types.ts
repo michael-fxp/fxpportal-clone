@@ -17,7 +17,10 @@ export type Env = {
  * One step of a run. `cursor` is the number of the next GHL page to load (null starts at the first page); `finalize` closes the run once every page is in.
  * Loading a page twice is harmless, so a message that is delivered again does no damage.
  */
-export type IndexMessage = { runId: string; cursor: number | null; finalize?: undefined } | { runId: string; finalize: true; cursor?: undefined };
+/** GHL's `searchAfter` of the last contact on a page: the next page starts after it (page numbers stop at 10,000 results). */
+export type SearchAfter = (string | number)[];
+
+export type IndexMessage = { runId: string; cursor: number | null; after?: SearchAfter; finalize?: undefined } | { runId: string; finalize: true; cursor?: undefined };
 
 /** A contact as the suggest search answers it: nothing else about the contact is kept or returned. */
 export type Contact = { id: string; email: string; firstName: string; lastName: string };
