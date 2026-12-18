@@ -4,7 +4,7 @@ import { Alert, PublicLayout } from "@fxp/design-system";
 import { CvPartnerViewer } from "@/components/cv-partner-viewer";
 import { hostedCvFile } from "@/lib/cv";
 import { approvedCv } from "@/server/cv";
-import { partnerCv } from "@/server/cv-redact";
+import { hostedCv } from "@/server/cv-redact";
 import { redactEnv } from "@/server/cv-routes";
 import { CONTACT_ID } from "@/server/own-contact";
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "CV · FUTXPERFORM", robots: { index:
 /**
  * Issue #182: stable hosted CV page `/cv/<id>` for clubs and partners.
  * Always serves the latest approved CV version so links already sent stay up to date when the CV regenerates.
- * Portal-generated FXP CVs contain no personal contact details and are served directly; legacy CVs fall back to the confirmed redacted copy.
+ * Portal-generated FXP CVs contain no personal contact details and are served directly; legacy CVs fall back to the confirmed redacted copy, and a staff-attached image-only CV is shown as it is (`hostedCv`).
  */
 async function hostedState(id: string): Promise<"available" | "unavailable" | "missing"> {
   if (!CONTACT_ID.test(id)) return "missing";
@@ -22,13 +22,9 @@ async function hostedState(id: string): Promise<"available" | "unavailable" | "m
     const env = await redactEnv();
     const cv = await approvedCv(env.DB, id);
     if (!cv) return "missing";
-    if (cv.portal_flow === 1 && cv.file_key) {
-      const head = await env.PORTAL_FILES?.head(cv.file_key).catch(() => null);
-      return head ? "available" : "unavailable";
-    }
-    const copy = await partnerCv(env, id, cv.version);
-    if (!copy) return "unavailable";
-    await copy.body.cancel().catch(() => undefined);
+    const file = await hostedCv(env, cv);
+    if (!file) return "unavailable";
+    await file.body.cancel().catch(() => undefined);
     return "available";
   } catch {
     console.error(JSON.stringify({ event: "cv_hosted_page_failed" }));

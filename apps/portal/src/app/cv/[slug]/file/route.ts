@@ -1,7 +1,7 @@
 import { CV_VIEWER_HEADER, hostedCvPage } from "@/lib/cv";
 import { approvedCv } from "@/server/cv";
 import { cvNotFound, cvUnavailable, serveRedactedCv } from "@/server/cv-files";
-import { partnerCv } from "@/server/cv-redact";
+import { hostedCv } from "@/server/cv-redact";
 import { redactEnv } from "@/server/cv-routes";
 import { CONTACT_ID } from "@/server/own-contact";
 
@@ -21,11 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     const env = await redactEnv();
     const cv = await approvedCv(env.DB, id);
     if (!cv) return cvNotFound();
-    if (cv.portal_flow === 1 && cv.file_key) {
-      const object = await env.PORTAL_FILES?.get(cv.file_key) ?? null;
-      return await serveRedactedCv(object) ?? cvUnavailable();
-    }
-    return await serveRedactedCv(await partnerCv(env, id, cv.version)) ?? cvUnavailable();
+    return await serveRedactedCv(await hostedCv(env, cv)) ?? cvUnavailable();
   } catch {
     console.error(JSON.stringify({ event: "cv_hosted_file_failed" }));
     return cvUnavailable();
