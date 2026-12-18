@@ -2,7 +2,7 @@
 
 This Worker supplies contact suggestions for the portal's onboarding form. See plan 0034 in `docs/prd/0034_portal_search_engine.md`.
 
-Its D1 database holds a copy of GoHighLevel (GHL) contacts with the player contact type. It refreshes the copy hourly. Prefix searches use first name, last name and email, with responses in a fraction of a second. The Worker only reads GHL. It never writes to GHL.
+Its D1 database holds a copy of GoHighLevel (GHL) contacts with the player contact type, and of Lead contacts (since 0.2.0), so a closer finds a lead by name or email as they already can by WhatsApp number. It refreshes the copy hourly. Prefix searches use first name, last name and email, with responses in a fraction of a second. The Worker only reads GHL. It never writes to GHL.
 
 The Hono Worker exports `{ fetch, scheduled, queue }`. Production uses `portal-search-engine-production` (plan 0056). Local development uses `portal-search-engine`.
 
@@ -19,7 +19,7 @@ All behind `Authorization: Bearer <SEARCH_ENGINE_TOKEN>` (missing or wrong: 401)
 | `GET /health` | `{ "ready": true, "version": "0.1.0" }` with `Cache-Control: no-store`: `ready` is true when `SELECT 1` on D1 works. Otherwise `503 { "ready": false, "version" }`. `version` is the `version` in this app's `package.json` (edited by hand, plan 0048). Behind the token like every route, since the Worker has no public address. |
 | `GET /suggest?q=` | `q` is 2 to 100 characters in up to 3 words (400 otherwise). Every word must start the first name, the last name or the email (case-insensitive). Answers `{ "matches": [{ id, email, firstName, lastName }] }`, at most 5, ordered by first name then last name. |
 | `GET /status` | Returns `{ run, lastSuccess, contacts }`. `run` includes `status`, `pagesDone`, `contactsIndexed` and `failures`. `lastSuccess` includes `finishedAt` and `contactsIndexed` for the last successful run. `contacts` counts searchable contacts. |
-| `POST /seed` | Starts a full load of every GHL contact of the configured type now: the same start as the cron (`trigger = 'seed'`). `202 { runId }`, or `409` while a run is still going. |
+| `POST /seed` | Starts a full load of every GHL contact of the configured type and every Lead now: the same start as the cron (`trigger = 'seed'`). `202 { runId }`, or `409` while a run is still going. |
 
 The portal exposes them to people as `GET /api/onboarding/contacts/suggest?q=` (admins and closers), and `POST /api/search/seed` and `GET /api/search/status` (admins only).
 
@@ -46,7 +46,7 @@ Settings use `.env.production` and `.env.staging` in `apps/portal-search-engine`
 | Name | Meaning |
 |---|---|
 | `GHL_PRIVATE_TOKEN`, `GHL_LOCATION_ID` | The GHL account to read. Use the portal's values for the same environment. |
-| `REQUIRED_CONTACT_TYPE` | The contact type to index, lowercased. Default `Customer`. The same filter as the portal's lookup. |
+| `REQUIRED_CONTACT_TYPE` | The contact type to index, lowercased. Default `Customer`. The same filter as the portal's lookup. Lead is always indexed too (one GHL `OR` group of the two types). |
 | `GHL_PAGE_LIMIT` | Page size, 1 to 100 (default 100). |
 | `SEARCH_ENGINE_TOKEN` | The bearer token the portal sends. Match the portal's token for the same environment. |
 
