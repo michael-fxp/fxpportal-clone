@@ -71,3 +71,11 @@ test("the club card: the first passport country is the nationality; a stored nat
   assert.deepEqual(card({ nationality: "Brazilian", passports: "Ireland, Brazil" }).nationality, { name: "Ireland", code: "ie" });
   assert.equal(card({ nationality: "Brazilian" }).nationality, null);
 });
+
+test("nationalityOf: a passport stored under its list name with \"and\" (as setup saves it) is the first country, not skipped", () => {
+  assert.deepEqual(nationalityOf(["Trinidad and Tobago", "Ireland"]), { code: "tt", name: "Trinidad & Tobago" });
+  assert.equal(nationalityOf(["São Tomé and Príncipe"])?.code, "st");
+  for (const name of ["St. Kitts and Nevis", "St. Pierre and Miquelon", "St. Vincent and Grenadines", "Svalbard and Jan Mayen", "Turks and Caicos Islands", "Wallis and Futuna"]) {
+    assert.notEqual(nationalityOf([name]), null, `${name} reads back`);
+  }
+});

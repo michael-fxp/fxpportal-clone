@@ -113,8 +113,8 @@ export function eligibleCountries(passports: readonly string[]): { code: string;
 }
 
 /**
- * Issue #658: the player's nationality for the draft CV and the Me card, the first passport country (one source; the setup form has no Nationality field). A stored
- * `profile_json.nationality` from an older plan is never read. null when no passport names a known country.
+ * Issue #658: the player's nationality, the first passport country that names a known country, or null. The setup form has no Nationality field, so callers
+ * (draft CV, Me card, club card, staff thread) never read an older plan's stored `profile_json.nationality`.
  */
 export const nationalityOf = (passports: readonly string[]): { code: string; name: string } | null => eligibleCountries(passports)[0] ?? null;
 

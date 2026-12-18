@@ -197,7 +197,8 @@ const NATIONALITIES: Record<string, string> = Object.fromEntries(Object.entries(
 /** The words a passport or nationality answer may carry around the country ("German Passport (EU Passport)", "UK citizenship"). */
 const COUNTRY_NOISE = /\b(passports?|citizen(ship)?|eu)\b/gi;
 const isoOf = (text: string) => (/^[a-z]{2}$/.test(text) && phoneCountries.some(item => item.iso === text) ? text : "");
-const phoneNameOf = (text: string) => phoneCountries.find(item => item.name.toLowerCase() === text)?.iso ?? "";
+/** The phone list name, or the passport list name that spells "&" as "and" ("Trinidad and Tobago", as setup stores passports), so a stored list reads back. */
+const phoneNameOf = (text: string) => phoneCountries.find(item => item.name.toLowerCase() === text || listName(item.name).toLowerCase() === text)?.iso ?? "";
 /**
  * ISO code (lower case) of a country name, nationality ("Canadian") or two-letter code, or "" when unknown. Issue #334: the one country parser. The whole answer is tried first
  * (a code or a phone list name, so "Timor-Leste", "Côte d'Ivoire" and "Trinidad & Tobago" stay whole); then the passport, citizenship and EU words and the punctuation go, so
