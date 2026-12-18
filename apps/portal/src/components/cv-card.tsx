@@ -2,9 +2,10 @@
 import { useState } from "react";
 import { NavLink } from "./nav-link";
 import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
-import { CV_ACCEPT, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, cvCan, cvFlow } from "@/lib/cv";
+import { CV_ACCEPT, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, cvAwaitsPlayer, cvCan, cvFlow } from "@/lib/cv";
 import type { CvAction, CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
+import { PLAYER_MESSAGES_HREF } from "@/lib/messages";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { cvProgress } from "@/lib/cv-progress";
 import { pdfModalLinkProps } from "@/lib/cv-opened";
@@ -32,7 +33,7 @@ export function CvDropzone({ id, label, files, onFiles, onRefused, disabled }: {
  * The player's CV card on the Assets tab (plan 0075). Every move is the server's to allow; this only offers the buttons for the current status. `onChanged` fetches the page's data again, so the status, Next Action and the frame all come from the server.
  * An old GHL link stays beside the flow until a new CV is approved (decision 7). Notices sit under the button that triggers them.
  */
-/** Issue #164: Create CV with us is the portal form (`CvAnswersForm`), not the GHL form. A portal CV in For Revision shows the note and "Edit your answers"; a legacy one shows the note only. */
+/** Issue #164: Create CV with us is the portal form (`CvAnswersForm`), not the GHL form. In For Revision (issue #654, either kind of CV) the card shows the note and that the team is updating the CV. */
 /** Plan 0113: under Open CV of an approved CV, so the player knows partners see it only once the team checked it. */
 export const CV_PARTNER_HINT = "Clubs can open this link after the FUTXPERFORM team checks your CV.";
 
@@ -75,25 +76,24 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 
       {status === "own_failed" && cv?.note && <><p className="cv-card__text">The team checked your CV and left you this note.</p><p className="cv-card__note">{cv.note}</p></>}
 
-      {status === "revision_requested" && (can("send_to_team")
-        ? (
-          <>
-            <p className="cv-card__text">You asked for this change. Edit your answers, then send them to the team again.</p>
-            {cv?.note && <p className="cv-card__note">{cv.note}</p>}
-            <h3 className="section-title">Edit your answers</h3>
-          </>
-        )
-        : (
-          <>
-            <p className="cv-card__text">The team is working on the change you asked for. We will email you when it is ready to review.</p>
-            {cv?.note && <p className="cv-card__note">{cv.note}</p>}
-          </>
-        ))}
+      {/* Issue #654: a change request is a note; there is no form and no "send again" in For Revision. A change the player asked for is the team's work. One the team asked for is the player's to answer: reply in Messages. */}
+      {status === "revision_requested" && (
+        <>
+          <p className="cv-card__text">{cvAwaitsPlayer(status, cv?.revisionBy) ? "The team asked you for a change to your CV." : "The team is updating your CV."}</p>
+          {cv?.note && <p className="cv-card__note">{cv.note}</p>}
+          {cvAwaitsPlayer(status, cv?.revisionBy) && (
+            <>
+              <p className="cv-card__text">Reply to the team in Messages with what to change. The team updates your CV, then you review it.</p>
+              <div className="cv-card__actions"><NavLink className={buttonClass({ variant: "primary" })} href={PLAYER_MESSAGES_HREF}><Icon name="messages" size={16} /> Reply to the team</NavLink></div>
+            </>
+          )}
+        </>
+      )}
 
       {formOpen && step !== "start" && (
         <div className="cv-choice">
           {/* Issue #235: a new CV starts with "Upload my CV" or "Start blank"; the upload only prefills this form. */}
-          <CvAnswersForm onSubmitted={onChanged} startChoice={can("start_form")} {...(status === "revision_requested" ? {} : { intro: "Fill in your details on the FUTXPERFORM CV form. We generate your FXP-branded CV from your answers and review it for accuracy." })} />
+          <CvAnswersForm onSubmitted={onChanged} startChoice={can("start_form")} intro="Fill in your details on the FUTXPERFORM CV form. We generate your FXP-branded CV from your answers and review it for accuracy." />
           {error && <Alert tone="error">{error}</Alert>}
         </div>
       )}

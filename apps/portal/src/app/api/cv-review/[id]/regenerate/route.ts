@@ -30,8 +30,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       answers: readCvAnswers(answersRow.submitted_answers),
       actorId: user.id,
       trigger: "admin_regenerate",
+      expectedFileKey: row.file_key,
     });
-    if (!version) throw new CvError("The CV could not be regenerated.", 500);
+    // Null: the CV's file changed since this request read it (an upload, or another regeneration), so nothing was replaced.
+    if (!version) throw new CvError("The CV changed while it was being made. Reload the page and try again.", 409);
     return cvAnswer({ ok: true, version });
   } catch (error) { return cvFailure(error, "cv_review_regenerate_failed", "The CV could not be regenerated. Try again."); }
 }

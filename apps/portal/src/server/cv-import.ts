@@ -40,8 +40,7 @@ const REFUSED: Record<Exclude<PdfText, { ok: true }>["reason"], string> = {
  */
 export async function importOwnCv(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "put"> | undefined, account: OwnAccount, file: File, read: ReadText = readPdfText): Promise<CvImportResult> {
   const own = await ownContactOf(config, database, account);
-  const [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
-  if (!isOpen(cv?.status, row?.portal_flow === 1)) throw new CvError("Your CV form is not open right now.", 409);
+  if (!isOpen((await readCv(database, own.contactId))?.status)) throw new CvError("Your CV form is not open right now.", 409);
   const checked = await checkCvFile(file);
   if (!checked.ok) throw new CvError(checked.message, checked.status);
   if (!files) { console.error(JSON.stringify({ event: "cv_storage_unconfigured" })); throw new CvError("CVs cannot be uploaded right now. Try again later.", 503); }
@@ -94,7 +93,7 @@ const skip = (reason: string): CvImportResult => { console.log(JSON.stringify({ 
 export async function importIntakeCv(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "put" | "list"> | undefined, account: OwnAccount, options: { fetchImpl?: typeof fetch; read?: ReadText } = {}): Promise<CvImportResult> {
   const own = await ownContactOf(config, database, account);
   const [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
-  if (!isOpen(cv?.status, row?.portal_flow === 1)) throw new CvError("Your CV form is not open right now.", 409);
+  if (!isOpen(cv?.status)) throw new CvError("Your CV form is not open right now.", 409);
   if (row && row.revision > 0) return NOTHING;
   const file = contactIntakeCv(own.contact, own.fields);
   if (!file) return NOTHING;

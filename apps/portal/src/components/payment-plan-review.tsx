@@ -606,7 +606,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, r
     <div className="admin-grid plan-review approval-detail">
       <RecordSummary title={review.playerName || review.playerEmail} stickyActions={false}
         badge={<StatusBadge tone={TONE[review.status] ?? "neutral"}>{review.statusLabel}</StatusBadge>}
-        aside={<PathwayChip progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, video: review.videoStatus })} />}
+        aside={<PathwayChip progress={journeyProgress({ status: review.status as RegistrationStatus, link: null, cv: review.cvStatus, ...(review.cvRevisionBy ? { cvRevisionBy: review.cvRevisionBy } : {}), video: review.videoStatus })} />}
         actions={<ActionMenu label="More actions" items={menu} />}
         actionsNotice={copied ? <Alert tone={copied === "done" ? "success" : "error"}>{copied === "done" ? `Registration ID ${review.reference} copied.` : "Could not copy the registration ID."}</Alert> : undefined}
         note={reviewer ? undefined : FUNDS_REVIEWERS_NOTE} details={planDetails(review)}>

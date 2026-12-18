@@ -42,7 +42,7 @@ export function CloserPlayerView({ id }: { id: string }) {
   return (
     <div className="admin-grid">
       <h1 className="sr-only">{name}</h1>
-      <OnboardingSteps progress={journeyProgress({ status: detail.status, link: detail.paymentLink.latest?.state ?? null, cv: detail.cvStatus, video: detail.videoStatus })} />
+      <OnboardingSteps progress={journeyProgress({ status: detail.status, link: detail.paymentLink.latest?.state ?? null, cv: detail.cvStatus, ...(detail.cvRevisionBy ? { cvRevisionBy: detail.cvRevisionBy } : {}), video: detail.videoStatus })} />
       <Card>
         <div className="approval-head"><StatusBadge tone={REGISTRATION_TONE[detail.status]} icon={detail.status === "approved" ? "check-circle" : undefined}>{REGISTRATION_LABEL[detail.status]}</StatusBadge></div>
         {detail.decisionReason && <Alert tone={detail.status === "rejected" ? "error" : "warning"} title={detail.status === "rejected" ? "On hold" : "Changes requested"}>{detail.decisionReason}</Alert>}

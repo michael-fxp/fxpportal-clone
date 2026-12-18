@@ -1,4 +1,5 @@
 import { Card, PropertyList, PropertyRow } from "@fxp/design-system";
+import type { CvActor } from "@/lib/cv";
 import type { CvAnswers } from "@/lib/cv-answers";
 
 const Rows = ({ label, items }: { label: string; items: { label: string; value: string }[] }) => <PropertyList aria-label={label}>{items.map(item => <PropertyRow key={item.label} label={item.label}>{item.value}</PropertyRow>)}</PropertyList>;
@@ -10,12 +11,12 @@ const birthDay = (value: string) => { const match = /^(\d{4})-(\d{2})-(\d{2})$/.
  * The admin's read-only view of the submitted CV answers (issue #164), in the generator's sections, with the player's latest change request on top. It shows the submitted copy,
  * never the live draft. With no portal answers (a GHL form submission) it says so, and the review link and PDF upload stay as before.
  */
-export function CvAnswersPanel({ answers, latestNote, generated }: { answers: CvAnswers | null | undefined; latestNote?: string | null; generated: boolean }) {
+export function CvAnswersPanel({ answers, latestNote, revisionBy, generated }: { answers: CvAnswers | null | undefined; latestNote?: string | null; revisionBy?: CvActor; generated: boolean }) {
   if (!answers) return generated ? <Card><h2 className="section-title">Answers</h2><p className="cv-card__text">Answers came from the GHL form. Use the CV review link, then upload the PDF.</p></Card> : null;
   return (
     <Card className="cv-answers">
       <h2 className="section-title">Answers</h2>
-      {latestNote && <><p className="cv-card__text">The player's latest change request:</p><p className="cv-card__note">{latestNote}</p></>}
+      {latestNote && <><p className="cv-card__text">{revisionBy === "admin" ? "Your latest request to the player:" : "The player's latest change request:"}</p><p className="cv-card__note">{latestNote}</p></>}
       <h3 className="cv-answers__title">Player identity</h3>
       <Rows label="Player identity" items={[{ label: "Full name", value: shown(answers.name) }, { label: "Position", value: shown(answers.position) }, { label: "Photo", value: answers.photoFileId ? "Uploaded" : "Not given" }]} />
       <h3 className="cv-answers__title">Personal details</h3>

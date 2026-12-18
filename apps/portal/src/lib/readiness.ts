@@ -34,7 +34,7 @@ export function readinessScore(input: WizardInput): Readiness | null {
     // Before the funds are confirmed the payment is with the team (Proof uploaded); step 1 shows its receipt.
     payment: { state: tasks.fundsReceived === true ? "done" : "team", step: "onboarding" },
     details: { state: tasks.details ? "done" : "todo", step: "details" },
-    cv: { state: work ? stateOf(cvPhase(input.cv, input.cvPortal)) : "locked", step: "cv" },
+    cv: { state: work ? stateOf(cvPhase(input.cv, input.cvRevisionBy)) : "locked", step: "cv" },
     video: { state: work ? stateOf(videoPhase(input.video, input.ghlVideo)) : "locked", step: "video" },
   };
   const rows = READINESS_ROWS.map(row => ({ ...row, ...states[row.id] }));

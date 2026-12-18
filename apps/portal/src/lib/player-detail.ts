@@ -5,7 +5,8 @@ import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
-import { cvNeedsAdmin } from "./cv";
+import { cvAwaitsPlayer, cvNeedsAdmin } from "./cv";
+import { PLAYER_MESSAGES_HREF } from "./messages";
 import type { PlayerCv } from "./cv";
 import type { GuardianDetails } from "./guardian";
 import type { IntakeCollection } from "./intake-fields";
@@ -252,13 +253,15 @@ export type PlayerDetail = {
     tasks?: PlayerTasksView | null };
 };
 
-/** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */
-export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status"> | null; videoStarted?: boolean }): NextAction {
+/** The one thing asked of the player, in their own words (plan 0073): first match, payment owed, then what their CV needs from them (plan 0075; issue #654: a change the team asked for, answered in Messages), then a missing video (plan 0076), then a CV that is with the team. Never a link to a staff page. */
+export function playerNextAction(state: { status: ApprovalStatus | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status" | "revisionBy"> | null; videoStarted?: boolean }): NextAction {
   const { status, payment, player, cv, videoStarted = false } = state, toAssets = { label: "Open CV upload", href: "/player/home?step=cv" };
   if (status === "awaiting_payment" || payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: "Payment outstanding", description: "Contact the FUTXPERFORM team if you have questions." };
   if (cvMissing(cv, player)) return { kind: "assets", title: "Add your CV", description: "Fill in the FUTXPERFORM CV form.", action: toAssets };
   if (cv?.status === "ready_for_player") return { kind: "assets", title: "Review your CV", description: "Approve it, or ask for a change.", action: toAssets };
   if (cv?.status === "own_failed") return { kind: "assets", title: "Your CV needs a change", description: "The team left you a note. Fill in the FUTXPERFORM CV form.", action: toAssets };
+  // Issue #654: a change the team asked for is the player's to answer in Messages; one the player asked for is the team's work (below, "with the team").
+  if (cvAwaitsPlayer(cv?.status, cv?.revisionBy)) return { kind: "assets", title: "Reply to the team about your CV", description: "The team asked for a change to your CV. Reply in Messages.", action: { label: "Open Messages", href: PLAYER_MESSAGES_HREF } };
   // The portal cannot tell whether the form was sent, so this stays until an admin moves it on.
   if (cv?.status === "form_sent") return { kind: "assets", title: "Complete your CV form", description: "Fill in the CV form, if you have not sent it yet.", action: toAssets };
   // Plan 0076: a player who has sent footage is not asked again; plan 0091 moved the form to the Video Highlights tab. The video has no CV gate (decision 6), so this comes before "with the team", which says nothing is needed.
@@ -282,7 +285,7 @@ export function toPlayerView(source: { detail: PlayerDetail; activityInput: Acti
     pause: null,
     guardian: null,
     doneVideoUrl: detail.doneVideoUrl,
-    cv: detail.cv && { status: detail.cv.status, source: detail.cv.source, note: detail.cv.note, hasFile: detail.cv.hasFile, ...(detail.cv.portalFlow ? { portalFlow: true } : {}), ...(detail.cv.pdfRef ? { pdfRef: detail.cv.pdfRef } : {}), ...(detail.cv.fileId ? { fileId: detail.cv.fileId } : {}) },
+    cv: detail.cv && { status: detail.cv.status, source: detail.cv.source, note: detail.cv.note, hasFile: detail.cv.hasFile, ...(detail.cv.portalFlow ? { portalFlow: true } : {}), ...(detail.cv.pdfRef ? { pdfRef: detail.cv.pdfRef } : {}), ...(detail.cv.fileId ? { fileId: detail.cv.fileId } : {}), ...(detail.cv.revisionBy ? { revisionBy: detail.cv.revisionBy } : {}) },
     activity: activityFrom({ ...activityInput, changes: [], submissions: activityInput.submissions.map(row => ({ ...row, closerName: null })), decisions: activityInput.decisions.map(row => ({ ...row, actorName: null })), pauses: activityInput.pauses.map(row => ({ ...row, reason: "" })) }),
     nextAction: playerNextAction({ status: detail.submission?.status ?? null, payment: detail.payment?.label ?? "No payment record", player: detail.player, cv: detail.cv, videoStarted }),
   };

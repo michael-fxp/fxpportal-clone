@@ -1,6 +1,6 @@
 import { withSign } from "./payment-plan";
 import { longDay } from "./dates";
-import type { CvStoredStatus } from "./cv";
+import type { CvActor, CvStoredStatus } from "./cv";
 import type { VideoStatus } from "./video";
 import type { IconName, StatusTone } from "@fxp/design-system";
 import type { PaymentLinkInfo } from "./payment-link";
@@ -110,5 +110,5 @@ export type CloserPlayerDetail = {
   /** The payment link (plan 0067): whether this viewer may send or resend it, and the latest link's state. */
   paymentLink: PaymentLinkInfo;
   /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
-  cvStatus: CvStoredStatus | null; videoStatus: VideoStatus | null;
+  cvStatus: CvStoredStatus | null; /** Issue #654: in For Revision, who asked for the change. */ cvRevisionBy?: CvActor; videoStatus: VideoStatus | null;
 };

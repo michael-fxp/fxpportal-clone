@@ -28,11 +28,10 @@ export const readAnswersRow = (database: D1Database, contactId: string) => datab
 
 const STALE = "Your answers changed in another tab or device. Reload to see the latest.";
 const CLOSED = "Your CV form is not open right now.";
-/** Where the player may save, upload a photo and send, from the lifecycle table (`cvFormStatuses`, issue #653): no CV yet, or a status whose row lets the player start or send the form in this CV's flow. */
-const inList = (statuses: readonly string[]) => statuses.map(status => `'${status}'`).join(", ");
-const OPEN_BOTH = cvFormStatuses("legacy"), OPEN_PORTAL_ONLY = cvFormStatuses("portal").filter(status => !OPEN_BOTH.includes(status));
-const OPEN_SQL = `(NOT EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1) OR EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1 AND (c.status IN (${inList(OPEN_BOTH)})${OPEN_PORTAL_ONLY.length ? ` OR (c.status IN (${inList(OPEN_PORTAL_ONLY)}) AND EXISTS (SELECT 1 FROM player_cv_answers o WHERE o.contact_id = ?1 AND o.portal_flow = 1))` : ""})))`;
-export const isOpen = (status: CvStatus | undefined, portal: boolean) => !status || status === "not_started" || cvFormStatuses(cvFlow(portal)).includes(status as CvStoredStatus);
+/** Where the player may save, upload a photo and send, from the lifecycle table (`cvFormStatuses`, issue #653): no CV yet, or a status whose row lets the player start or send the form. */
+const OPEN_STATUSES = cvFormStatuses();
+const OPEN_SQL = `(NOT EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1) OR EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?1 AND c.status IN (${OPEN_STATUSES.map(status => `'${status}'`).join(", ")})))`;
+export const isOpen = (status: CvStatus | undefined) => !status || status === "not_started" || OPEN_STATUSES.includes(status as CvStoredStatus);
 
 export async function ownContactOf(config: GhlConfig, database: D1Database, account: OwnAccount) {
   // Issue #176: the CV form opens only when the first funds are confirmed and the invoice details are in.
@@ -60,7 +59,7 @@ export type OwnAnswers = {
  */
 export async function loadOwnAnswers(config: GhlConfig, database: D1Database, account: OwnAccount): Promise<OwnAnswers> {
   const own = await ownContactOf(config, database, account), [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
-  const editable = isOpen(cv?.status, row?.portal_flow === 1);
+  const editable = isOpen(cv?.status);
   const notes = editable ? applicationNotes(own.contact, own.fields) : [], withNotes = notes.length ? { notes } : {};
   if (row && (row.revision > 0 || !editable)) return { answers: readCvAnswers(row.answers), revision: row.revision, editable, ...withNotes };
   const prefill = await cvPrefillFor(database, own, account);
@@ -112,8 +111,7 @@ export async function saveOwnAnswers(config: GhlConfig, database: D1Database, fi
   if (result.meta.changes === 1) return { revision: 1 };
   const updated = await database.prepare(`UPDATE player_cv_answers SET answers = ?2, revision = revision + 1, updated_at = ?3 WHERE contact_id = ?1 AND revision = ?4 AND ${OPEN_SQL} RETURNING revision`).bind(own.contactId, json, at, revision).first<{ revision: number }>();
   if (updated) return { revision: updated.revision };
-  const cv = await readCv(database, own.contactId), row = await readAnswersRow(database, own.contactId);
-  throw new CvError(isOpen(cv?.status, row?.portal_flow === 1) ? STALE : CLOSED, 409);
+  throw new CvError(isOpen((await readCv(database, own.contactId))?.status) ? STALE : CLOSED, 409);
 }
 
 /**
@@ -133,8 +131,8 @@ export const fundsReceivedCvNotice = (database: D1Database, submissionId: string
   "c.player_account_id = (SELECT player_account_id FROM onboarding_submissions WHERE id = ?2) OR c.contact_id = (SELECT ghl_contact_id FROM onboarding_submissions WHERE id = ?2)")).bind(at, submissionId);
 
 /**
- * POST /api/player/cv/answers/submit `{ revision }`: checks the submit rules on the stored answers at that revision, freezes them, and moves `form_sent` or (portal CV) `revision_requested`
- * to `for_review` in one batch. The first statement is the claim: it writes a new `submission_id` only while the status and the revision are still the ones read; every later statement
+ * POST /api/player/cv/answers/submit `{ revision }`: checks the submit rules on the stored answers at that revision, freezes them, and moves the CV from a status where the table lets the
+ * player send the form (`form_sent`) to `for_review` in one batch. The first statement is the claim: it writes a new `submission_id` only while the status and the revision are still the ones read; every later statement
  * checks that id, so a stale revision, an admin's legacy move first, or a double click changes nothing and answers 409.
  */
 export async function submitOwnAnswers(config: GhlConfig, database: D1Database, files: (Pick<R2Bucket, "head"> & Partial<Pick<R2Bucket, "put" | "get" | "delete">>) | undefined, account: OwnAccount, body: unknown): Promise<{ status: CvStoredStatus; submissionId: string }> {
@@ -163,7 +161,7 @@ export async function submitOwnAnswers(config: GhlConfig, database: D1Database, 
   // Issue #182: generate the FXP-branded CV PDF immediately on submit so admin can review and approve once for accuracy.
   if (files && typeof files.put === "function") {
     try {
-      await generateAndStoreFxpCv(database, files as Pick<R2Bucket, "put" | "get" | "delete">, { contactId: own.contactId, answers: compacted, actorId: actorIdOf(account), trigger: "form_submit", at });
+      await generateAndStoreFxpCv(database, files as Pick<R2Bucket, "put" | "get" | "delete">, { contactId: own.contactId, answers: compacted, actorId: actorIdOf(account), trigger: "form_submit", expectedFileKey: cv?.file_key ?? null, at });
     } catch { console.error(JSON.stringify({ event: "cv_submit_generate_failed" })); }
   }
   return { status: to, submissionId };
@@ -186,8 +184,7 @@ export async function storeOwnCvPhoto(config: GhlConfig, database: D1Database, f
   if (length > MAX_RECEIPT_BYTES) throw new CvError(CV_PHOTO_MESSAGES.tooLarge, 413);
   if (length === 0) throw new CvError(CV_PHOTO_MESSAGES.empty, 400);
   const own = await ownContactOf(config, database, account);
-  const [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
-  if (!isOpen(cv?.status, row?.portal_flow === 1)) throw new CvError(CLOSED, 409);
+  if (!isOpen((await readCv(database, own.contactId))?.status)) throw new CvError(CLOSED, 409);
   const bytes = await readCapped(request, MAX_RECEIPT_BYTES);
   if (!bytes) throw new CvError(CV_PHOTO_MESSAGES.tooLarge, 413);
   if (!bytes.byteLength) throw new CvError(CV_PHOTO_MESSAGES.empty, 400);

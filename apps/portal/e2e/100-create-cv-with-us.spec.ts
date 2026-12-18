@@ -9,7 +9,7 @@ import { fixturePdf } from "./support/fixture-pdf";
  * (posts cv-ready to its opener and records the token message). Nothing is published to Shopify, no GHL write, no real mail.
  * - Admin cases (any environment): the token reaches the generator tab in both orders (token first, cv-ready first), never in a URL, and a stale submission id is a 409.
  *   They need a CV in For Review with portal answers; otherwise they skip. The token route is stubbed, so no real token is issued.
- * - The full flow runs only against a local portal (loopback) with the seeded player: form, send, generator, PDF, change request, resend, approve, video unlocked.
+ * - The full flow runs only against a local portal (loopback) with the seeded player: form, send, generator, PDF, change request (a note), revised PDF, approve, video unlocked.
  */
 const GENERATOR = /^https:\/\/futxperform\.com\/pages\/admin-cv-generator-2026/;
 /** The first bytes of a JPEG: the portal reads the type from them. */
@@ -94,14 +94,6 @@ async function fillAndSendCvForm(player: Page, positionOption: string) {
   return name;
 }
 
-/** After a change request the form is open again with the answers kept: the player swaps the position and sends. */
-async function resendCvForm(player: Page, removeOption: string, addOption: string) {
-  await player.getByRole("button", { name: `Remove ${removeOption}` }).click();
-  await pick(player, /^Position \*/, addOption);
-  await player.getByRole("button", { name: "Send to team" }).click();
-  await expect(player.locator("#main").getByText("The team is preparing your CV.")).toBeVisible();
-}
-
 test.describe("admin: the CV Generator handoff", () => {
   test.use({ storageState: statePath("admin") });
   test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
@@ -129,7 +121,7 @@ test.describe("admin: the CV Generator handoff", () => {
 test.describe("local: the full Create CV with us flow", () => {
   test.skip(!loopback(), "writes CV data: a local portal only");
 
-  test("form, send, generator, PDF, change request, resend, approve; then Video Highlights opens", async ({ browser }) => {
+  test("form, send, generator, PDF, change request note, revised PDF, approve; then Video Highlights opens", async ({ browser }) => {
     test.skip(!loopback(), "local only");
     const playerContext = await browser.newContext({ storageState: statePath("player") }), adminContext = await browser.newContext({ storageState: statePath("admin") });
     const player = await playerContext.newPage(), admin = await adminContext.newPage();
@@ -160,14 +152,21 @@ test.describe("local: the full Create CV with us flow", () => {
     await admin.getByRole("button", { name: "Upload PDF" }).click();
     await expect(admin.getByText(/Saved/)).toBeVisible();
 
+    // Issue #654: the change request is a note. The card says the team is updating the CV: no form, no way to send again.
     await player.reload();
     await player.getByRole("button", { name: "Ask for a change" }).click();
     await player.getByRole("textbox").last().fill("Change my position to LB.");
     await player.getByRole("button", { name: "Send" }).click();
-    await expect(player.getByRole("heading", { name: "Edit your answers" })).toBeVisible();
-    await resendCvForm(player, "Centre Back (CB)", "Left Back (LB)");
+    await expect(player.getByText("The team is updating your CV.")).toBeVisible();
+    await expect(player.getByRole("heading", { name: "Edit your answers" })).toHaveCount(0);
+    await expect(player.getByRole("button", { name: /Send to team|Ask for a change/ })).toHaveCount(0);
 
+    // The admin sees the note first, then the same two steps; the generator gets its token in For Revision too, and the upload is the only way out.
     await admin.reload();
+    await expect(admin.getByRole("status").filter({ hasText: "The player asked for a change" }).getByText("Change my position to LB.")).toBeVisible();
+    await expect(admin.getByRole("list", { name: "CV Generator steps" }).getByRole("listitem")).toHaveText([/Open CV Generator/, /Upload the generated PDF/]);
+    const { received: again } = await handoff(admin, href, 0, 500);
+    expect(again[0].data.type).toBe("cv-token");
     await admin.locator('input[type="file"]').setInputFiles({ name: "made-2.pdf", mimeType: "application/pdf", buffer: Buffer.from(fixturePdf(1)) });
     const secondTick = admin.getByRole("checkbox", { name: /checked the height flag/ });
     if (await secondTick.count()) await secondTick.check();

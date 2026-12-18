@@ -31,6 +31,11 @@ test("CV and video phases: team work is waiting, player work is action, approved
   assert.deepEqual([null, "own_failed", "form_sent", "ready_for_player"].map(status => cv(status as never)), ["action", "action", "action", "action"]);
   assert.deepEqual(["own_check", "for_review", "revision_requested"].map(status => cv(status as never)), ["waiting", "waiting", "waiting"]);
   assert.equal(cv("approved"), "done");
+  // Issue #654: For Revision is the team's work when the player asked for the change, and the player's (reply in Messages) when the team asked.
+  const revision = (cvRevisionBy?: "player" | "admin") => wizardSteps({ onboarding: "approved", cv: "revision_requested", ...(cvRevisionBy ? { cvRevisionBy } : {}), video: null })[1];
+  assert.deepEqual([revision("player").phase, revision().phase, revision("admin").phase], ["waiting", "waiting", "action"]);
+  assert.equal(revision("admin").state, "current", "and it is the step the wizard opens on");
+  assert.equal(wizardSteps({ onboarding: "approved", cv: "for_review", cvRevisionBy: "admin", video: null })[1].phase, "waiting", "the author counts only in For Revision");
   const video = (status: Parameters<typeof wizardSteps>[0]["video"], ghlVideo = false) => wizardSteps({ onboarding: "approved", cv: null, video: status, ghlVideo })[2].phase;
   assert.deepEqual([null, "files_missing", "player_review"].map(status => video(status as never)), ["action", "action", "action"]);
   assert.deepEqual(["uploaded", "admin_review", "ready_for_editing", "editing", "final_review", "revision"].map(status => video(status as never)), Array(6).fill("waiting"));
