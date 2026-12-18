@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PRD: Edit player does not open on Player Detail</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #222; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  h1 { font-size: 1.7rem; margin-bottom: 0.2rem; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  h2 { font-size: 1.2rem; margin-top: 2rem; border-bottom: 2px solid #c9a24b; padding-bottom: 0.2rem; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  .meta { color: #666; font-size: 0.9rem; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  table { border-collapse: collapse; width: 100%; margin: 0.8rem 0; font-size: 0.92rem; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  th, td { border: 1px solid #ddd; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  th { background: #f4f4f4; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  code, pre.log { background: #f4f4f4; padding: 0 0.25rem; border-radius: 3px; font-size: 0.88em; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  pre.log { padding: 0.6rem; overflow-x: auto; white-space: pre-wrap; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  figure { margin: 1rem 0; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  figure img { max-width: 100%; border: 1px solid #ddd; border-radius: 4px; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  figcaption { font-size: 0.85rem; color: #555; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  pre.mermaid { background: #fafafa; border: 1px solid #eee; padding: 0.8rem; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  @media print { /* ds-allow-hardcode: standalone PRD, no design tokens */
+    body { background: #fff; margin: 0; max-width: none; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+    pre.mermaid, svg, figure { break-inside: avoid; max-width: 100%; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+    h2 { break-after: avoid; } /* ds-allow-hardcode: standalone PRD, no design tokens */
+  }
+</style>
+</head>
+<body>
+
+<h1>Edit player does not open on Player Detail</h1>
+<p class="meta">Triage PRD, 18 Dec 2026. Portal 0.196.1 (staging and production). Fix in portal 0.196.2.</p>
+
+<h2>1. Summary</h2>
+<ul>
+  <li>On some players, the Edit pencil on Player Detail does nothing when an admin clicks it. The Edit player modal does not open.</li>
+  <li>These players registered in the portal but have no GHL contact. The page marks them "Portal registration · Not in GHL". They exist only on staging, where GHL is read-only.</li>
+  <li>The Edit player save writes to the GHL contact first. With no contact, the server sends no edit form, so the pencil is disabled. This part is correct.</li>
+  <li>The defect: the disabled pencil gave no reason. Its tooltip said only "Edit", and the browser console shows no error. Admins read it as a broken modal.</li>
+  <li>The fix: the tooltip now says "The player is not in GHL yet", in the same way the Message button already explains when it is off.</li>
+</ul>
+
+<h2>2. How we reproduced it (Ardia, FXP QA profile)</h2>
+<table>
+  <tr><th>Check</th><th>Where</th><th>Result</th></tr>
+  <tr><td>Click Edit on the first 20 players in the Players list</td><td>Staging 0.196.1</td><td>The modal opens on all 20</td></tr>
+  <tr><td>Click Edit on the first 11 players in the Players list</td><td>Production 0.196.1</td><td>The modal opens on all 11</td></tr>
+  <tr><td>Click Edit before the page finished loading, after client-side navigation from Players, on every tab, and with <code>?edit=1</code></td><td>Staging and production</td><td>The modal opens each time</td></tr>
+  <tr><td>A real mouse click; what is on top of the pencil (<code>elementFromPoint</code>)</td><td>Production</td><td>The pencil itself; the modal opens</td></tr>
+  <tr><td>A portal-only player (<code>/players/skipped-…</code>)</td><td>Staging</td><td><strong>Reproduced.</strong> The pencil is disabled, the click does nothing, the tooltip says "Edit"</td></tr>
+</table>
+<p>Staging has 7 portal-only players. Production has 0, because only read-only GHL hands out <code>skipped-</code> contact IDs.</p>
+
+<h2>3. Console errors</h2>
+<p>None. On the portal-only player, <code>ardia browse console</code> and <code>ardia browse errors</code> show no messages before, during or after the click. This is why the defect looked like a silent failure: the disabled button never fires a click, so no code runs.</p>
+
+<h2>4. Root cause</h2>
+<pre class="mermaid">
+flowchart TD
+  A[Admin opens /players/skipped-...] --> B{"isPortalOnly(contactId)<br/>contact ID starts with skipped-"}
+  B -- yes --> C["server/player-detail.ts:84<br/>edit: undefined (no GHL contact to save to)"]
+  B -- no --> D["edit: editForm(...)"]
+  C --> E["player-detail.tsx:108<br/>Edit disabled, tooltip = 'Edit'"]
+  E --> F[Click does nothing. No console error.<br/>Admin reads it as a broken modal]
+  D --> G[Click opens the Edit player modal]
+  E -. fix .-> H["Tooltip: 'The player is not in GHL yet'"]
+</pre>
+<ul>
+  <li><code>apps/portal/src/server/own-contact.ts:89</code>: <code>isPortalOnly</code> is true for a contact ID that starts with <code>skipped-</code>.</li>
+  <li><code>apps/portal/src/server/player-detail.ts:84</code>: <code>edit: portalOnly ? undefined : editForm(...)</code>. The Edit player save writes GHL first, so a portal-only player gets no form.</li>
+  <li><code>apps/portal/src/components/player-detail.tsx:108</code> (before the fix): <code>&lt;DetailHeaderAction label="Edit" icon="edit" disabled={!detail.edit} … /&gt;</code>. It had no <code>tooltip</code>, so the tooltip used the label, "Edit". The Message button next to it already gives a reason when it is off (<code>Soon … why="The player has no portal account yet"</code>).</li>
+  <li>Why tests did not catch it: <code>e2e/80-players.spec.ts</code> clicks Edit only <code>if (await edit.isEnabled())</code>. A disabled pencil passed with no check.</li>
+</ul>
+
+<h2>5. Screenshots</h2>
+<figure>
+  <img src="2026-12-18-edit-player-off/before-edit-tooltip.png" alt="Before: a portal-only player on staging. The pencil is disabled and the tooltip says only Edit.">
+  <figcaption>Before (staging 0.196.1, test player E606 Verify Alex): "Portal registration · Not in GHL". The pencil is disabled and the tooltip says only "Edit".</figcaption>
+</figure>
+<figure>
+  <img src="2026-12-18-edit-player-off/after-edit-tooltip.png" alt="After: the same kind of player. The tooltip says The player is not in GHL yet.">
+  <figcaption>After (local server on the fix, a seeded portal-only player): the tooltip says "The player is not in GHL yet". No console errors.</figcaption>
+</figure>
+
+<h2>6. The fix (portal 0.196.2)</h2>
+<table>
+  <tr><th>File</th><th>Change</th></tr>
+  <tr><td><code>src/components/player-detail.tsx</code></td><td>Edit gets <code>tooltip={detail.edit ? undefined : "The player is not in GHL yet"}</code>. A player in GHL still shows "Edit" and opens the modal.</td></tr>
+  <tr><td><code>tests/player-detail-edit-off.test.ts</code> (new)</td><td>Renders Player Detail in happy-dom, opens the Edit tooltip, and checks the text: the reason for a portal-only player, "Edit" for a player in GHL. On the old code the first test fails with the tooltip <code>'Edit'</code>.</td></tr>
+  <tr><td><code>e2e/80-players.spec.ts</code></td><td>When Edit is disabled, the test now checks the tooltip reason instead of skipping.</td></tr>
+</table>
+<p>The fix does not change what an admin can do. Editing a portal-only player stays off, because there is no GHL contact to write to.</p>
+
+<h2>7. Also found: a page open from before a release</h2>
+<p>This is a separate risk with a different symptom. The Edit player modal loads its code only when an admin clicks Edit (issue #538). If a tab was opened before a release (production went to 0.196.1 at 05:02 on 18 Dec, Manila time), the old code files no longer exist, and the click fails. We made this happen on production by blocking the two modal files in the browser:</p>
+<pre class="log">ChunkLoadError: Loading chunk 9001 failed.
+(error: https://portal.futxperform.com/_next/static/chunks/9001-e81b998a93c3f35d.js)
+    at x.PlayerEditModal.loadableGenerated.webpack [as loader] (…/chunks/4695-e1202ebc208428fa.js:1:525)</pre>
+<figure>
+  <img src="2026-12-18-edit-player-off/stale-chunk-error-page.png" alt="The error page: This page couldn't load. Reload to try again, or go back.">
+  <figcaption>The result is a full error page with a Reload button, not a silent failure. A reload fixes it. A file that no longer exists answers 404.</figcaption>
+</figure>
+<p>We do not change this in this fix. If admins report the error page after releases, a follow-up can reload the page by itself on a <code>ChunkLoadError</code>.</p>
+
+<h2>8. Decision for the owner</h2>
+<ul>
+  <li>Do admins need to edit portal-only players on staging? Today they cannot, by design. To allow it, the Edit player save must write the D1 copy when there is no GHL contact. That is a new feature, not part of this fix.</li>
+  <li>Sync with GHL is also disabled for these players, with no tooltip. The meta line already says "Not in GHL". We left it as it is.</li>
+</ul>
+
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: "neutral" });
+</script>
+</body>
+</html>

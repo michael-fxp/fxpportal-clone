@@ -48,7 +48,7 @@ function Soon({ label, icon, why = "Coming soon" }: { label: string; icon: "pape
  * Plan 0088: the header band is back on top (it was removed on 9 Nov 2026): initials, the name as the h1, one "position • age" line, the flag with the passport region and the pathway, the badge.
  * My profile (`audience="player"`, issue #171 owner review) shows the same `PlayerIdentity` as the player shell: the avatar on the left, the name (the h1), every eligible-country flag
  * and the position with its mini pitch, from the same passport countries and positions; the age, pathway and list badge follow on one muted line, all in one player card.
- * For an admin the band's right edge holds Message (issue #266: opens the player's thread at `messagesHref`; disabled without a portal account), Edit (the Edit player modal) and Sync with GHL, with "Copied from GHL <time>" under them.
+ * For an admin the band's right edge holds Message (issue #266: opens the player's thread at `messagesHref`; disabled without a portal account), Edit (the Edit player modal; disabled for a portal-only player, which has no GHL contact to save to; the tooltip says why) and Sync with GHL, with "Copied from GHL <time>" under them.
  * Issue #394 (the Stitch layout, admins): one meta line under the name (pathway, where the record comes from, the Player ID) with the list chip under it; then on every tab the section cards
  * on the left and the Next Action card on the right (stacked below 768px, Next Action first). The open or closed cards are held here, above the tab panel, so they stay as they were
  * across tab changes. `slots` are the admin cards the server built (each only when its `can()` passes); `summaries` their section cards' status; `locked` adds the Next Action's locked note.
@@ -105,7 +105,7 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         actionsEnd={admin}
         actions={admin ? <div role="group" aria-label="Player actions" className="player-detail__actions">
           {messagesHref ? <DetailHeaderAction label="Message" icon="paper-plane" onClick={() => window.location.assign(messagesHref)} /> : <Soon label="Message" icon="paper-plane" why="The player has no portal account yet" />}
-          <DetailHeaderAction label="Edit" icon="edit" disabled={!detail.edit} onClick={() => setEditing(true)} />
+          <DetailHeaderAction label="Edit" icon="edit" tooltip={detail.edit ? undefined : "The player is not in GHL yet"} disabled={!detail.edit} onClick={() => setEditing(true)} />
           <Button type="button" variant="secondary" size="small" icon="refresh" loading={syncing} disabled={detail.portalOnly} onClick={() => void sync()}>Sync with GHL</Button>
         </div> : undefined}
         actionsNote={admin && !detail.portalOnly ? <GhlCopied copiedAt={detail.copiedAt ?? null} /> : undefined}
