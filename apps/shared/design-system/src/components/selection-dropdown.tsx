@@ -15,7 +15,9 @@ export type SelectionDropdownProps = {
   id?: string; name?: string;
   /** Allow several choices (checkbox menu with removable chips); otherwise a single-choice radio menu. */
   multiple?: boolean; maxSelections?: number;
-  required?: boolean; help?: string; placeholder?: string; error?: string;
+  required?: boolean;
+  /** The line under the control. Without it, several choices show "Choose up to N options."; null shows no line. */
+  help?: string | null; placeholder?: string; error?: string;
   /** Issue #334: where the value came from ("from application"), shown as a small tag after the label. */
   source?: string;
   value?: string | string[]; defaultValue?: string | string[];
@@ -81,7 +83,7 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
     if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); }
   }
   const summary = multiple ? (selected.length ? selected.map(labelOf).join(", ") : shown) : selected.length ? labelOf(selected[0]) : shown;
-  const helpText = help || (multiple ? "Choose up to " + limit + " options." : "");
+  const helpText = help === null ? "" : help || (multiple ? "Choose up to " + limit + " options." : "");
   const used = selectionCount ?? selected.length, atLimit = multiple && used >= limit;
 
   return (
