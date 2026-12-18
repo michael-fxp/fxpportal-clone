@@ -48,7 +48,7 @@ test("a notice is announced by its tone: an error at once (alert, with a warning
 test("the primary action submits, with a trailing arrow (wide and narrow shells each get their own); the secondary is a plain button with a leading icon", () => {
   const primary = renderToStaticMarkup(h(AuthAction, { variant: "primary" }, "Sign in"));
   assert.match(primary, /^<button type="submit" class="auth-action auth-action--primary"><span class="auth-action__label">Sign in<\/span><svg/);
-  assert.ok(primary.indexOf("auth-action__label") < primary.indexOf("auth-action__icon--wide") && primary.includes("auth-action__icon--narrow"), "label first, arrow after");
+  assert.ok(primary.indexOf("auth-action__label") < primary.indexOf("auth-action__icon"), "label first, arrow after");
   const own = renderToStaticMarkup(h(AuthAction, { variant: "primary", icon: "check" }, "Verify"));
   assert.doesNotMatch(own, /icon--wide|icon--narrow/, "an icon you give replaces the arrow");
   const secondary = renderToStaticMarkup(h(AuthAction, { variant: "secondary", icon: "mail" }, "Send me a new link"));

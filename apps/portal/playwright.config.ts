@@ -17,7 +17,7 @@ export default defineConfig({
   retries: 0,
   forbidOnly: true,
   timeout: 90_000,
-  expect: { timeout: 15_000, toHaveScreenshot: { maxDiffPixelRatio: 0.003, scale: "device" } },
+  expect: { timeout: 15_000, toHaveScreenshot: { scale: "device" } },
   reporter: [["list"], ["html", { outputFolder: "e2e/report", open: "never" }]],
   use: {
     baseURL: process.env.FUTXPERFORM_PORTAL_URL ?? "https://portal.futxperform.com",

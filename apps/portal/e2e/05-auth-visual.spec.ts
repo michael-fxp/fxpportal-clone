@@ -31,7 +31,7 @@ test.describe("signed-out screens", () => {
     if (!photo) await page.addStyleTag({ content: ".auth-shell__media img{visibility:hidden}" });
     await page.evaluate(async () => { await document.fonts.ready; await Promise.all([...document.images].filter(image => image.currentSrc).map(image => image.decode().catch(() => undefined))); });
   }
-  const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true, mask: [page.locator(".auth-shell__footer span")], maskColor: "#0a0908" });
+  const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { fullPage: true, mask: [page.locator(".auth-shell__footer span")], maskColor: "#0a0908", maxDiffPixels: 0 });
   const answer = (page: Page, pattern: string, status: number, body: unknown, headers?: Record<string, string>) => page.route(`**${pattern}`, route => route.fulfill(json(status, body, headers)));
   const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
   const noticeSeen = (page: Page, text: string | RegExp) => expect(page.locator("[role=alert], [role=status]").filter({ hasText: text })).toBeVisible();

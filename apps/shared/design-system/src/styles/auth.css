@@ -84,7 +84,6 @@
 .auth-action:disabled{cursor:not-allowed;opacity:.6}
 .auth-action[aria-busy=true]:disabled{cursor:progress;opacity:.75}
 .auth-action__icon{flex:none}
-.auth-action__icon--wide{display:none}
 
 /* The notice under an action: info and success in the gold chip, an error in the urgency red. */
 .auth-notice{display:flex;align-items:flex-start;gap:8px;padding:12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--gold-low) 60%,transparent);background:var(--gold-surface);color:var(--gold-text)}
@@ -114,8 +113,6 @@
   .auth-shell__footer{grid-row:3;margin-bottom:32px;padding:12px 0 0}
   .auth-action{justify-content:center}
   .auth-action--secondary .auth-action__icon{order:0}
-  .auth-action__icon--wide{display:block}
-  .auth-action__icon--narrow{display:none}
   .auth-statement__copy{display:flex;flex-direction:column;gap:8px}
   .auth-statement__title{margin:0;color:var(--ink);font-family:var(--font);font-size:32px;line-height:40px;font-weight:600;letter-spacing:.025em;text-transform:uppercase;text-wrap:balance}
   .auth-statement__description{max-width:65ch;margin:0;color:var(--muted);font-size:14px;line-height:20px}
