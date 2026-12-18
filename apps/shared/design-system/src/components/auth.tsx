@@ -122,10 +122,7 @@ export function AuthNotice({ tone, title, children }: { tone: AuthNoticeTone; ti
  * (after it when the shell is stacked). While `loading` it is disabled and `aria-busy`; say what it is doing in the label ("Signing in…").
  */
 export function AuthAction({ variant, icon, loading = false, disabled, type, className, children, ...props }: Omit<ComponentProps<"button">, "children"> & { variant: "primary" | "secondary"; icon?: IconName; loading?: boolean; children: ReactNode }) {
-  const trailing = variant === "primary" ? (icon ? <Icon name={icon} size={20} className="auth-action__icon" /> : <>
-    <Icon name="arrow-right" size={20} className="auth-action__icon auth-action__icon--wide" />
-    <Icon name="arrow-up-right" size={20} className="auth-action__icon auth-action__icon--narrow" />
-  </>) : null;
+  const trailing = variant === "primary" ? <Icon name={icon ?? "arrow-right"} size={20} className="auth-action__icon" /> : null;
   return (
     <button type={type ?? (variant === "primary" ? "submit" : "button")} className={cx("auth-action", `auth-action--${variant}`, className)} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
       {variant === "secondary" && icon && <Icon name={icon} size={20} className="auth-action__icon" />}
