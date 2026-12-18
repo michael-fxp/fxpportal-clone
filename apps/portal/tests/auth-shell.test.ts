@@ -69,8 +69,8 @@ test("every screen is one shell: brand, photo, the card as the main landmark, st
     assert.ok(html.includes(`<h1 id="auth-title" class="auth-card__title">${title}</h1>`), `${page}: the card title is the h1`);
     assert.ok(html.includes(`<main class="auth-shell__main" aria-label="${page}">`), `${page}: the page is named for screen readers`);
     assert.match(html, /<a class="auth-brand" href="\/login">.*?<span>FUTXPERFORM<\/span><\/a>/, "the brand names its link");
-    assert.match(html, /<h2 class="auth-statement__title">Your pathway starts here\.<\/h2><p class="auth-statement__description">Onboarding, match video, and verified club trials in one place\.<\/p>/);
-    for (const text of ["Match Reels", "Edited for scouts", "Verified Trials", "Direct club intros", "Team Support", "1-on-1 guidance"]) assert.ok(html.includes(text), text);
+    assert.match(html, /<h2 class="auth-statement__title">Your pathway starts here\.<\/h2><p class="auth-statement__description">Onboarding, your CV, highlight videos and club opportunities, all in one place\.<\/p>/);
+    for (const text of ["Match Reels", "Edited for scouts", "Club Opportunities", "Researched openings", "Team Support", "1-on-1 guidance"]) assert.ok(html.includes(text), text);
     assert.match(html, new RegExp(`<footer class="auth-shell__footer"><a href="/privacy">Privacy Policy</a><span>© ${new Date().getFullYear()} FUTXPERFORM\\. All rights reserved\\.</span></footer>`));
   }
 });

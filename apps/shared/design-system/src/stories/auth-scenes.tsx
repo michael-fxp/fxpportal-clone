@@ -20,7 +20,7 @@ const set = (type: "image/avif" | "image/webp", files: [string, string, string])
 const media = { sources: [set("image/avif", [avif400, avif600, avif798]), set("image/webp", [webp400, webp600, webp798])], src: webp798, width: 798, height: 813, sizes: "(min-width: 1000px) 58vw, 100vw", alt: "Two football players competing on the pitch" };
 const features = [
   { icon: "video-camera", title: "Match Reels", description: "Edited for scouts" },
-  { icon: "shield", title: "Verified Trials", description: "Direct club intros" },
+  { icon: "shield", title: "Club Opportunities", description: "Researched openings" },
   { icon: "chat-dots", title: "Team Support", description: "1-on-1 guidance" },
 ] as const;
 
@@ -147,7 +147,7 @@ export function AuthScene({ screen, state = "idle", device = "desktop" }: { scre
   const scene = SCENES[screen];
   return (
     <div style={{ width: DEVICE_WIDTH[device], maxWidth: "100%", margin: "0 auto" }}>
-      <AuthLayout brand="FUTXPERFORM" brandHref="#login" media={media} statement={{ title: "Your pathway starts here.", description: "Onboarding, match video, and verified club trials in one place." }} features={features}
+      <AuthLayout brand="FUTXPERFORM" brandHref="#login" media={media} statement={{ title: "Your pathway starts here.", description: "Onboarding, your CV, highlight videos and club opportunities, all in one place." }} features={features}
         footer={<><a href="#privacy">Privacy Policy</a><span>© {new Date().getFullYear()} FUTXPERFORM. All rights reserved.</span></>} label={scene.page}>
         {scene.render(state)}
       </AuthLayout>

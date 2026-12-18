@@ -12,10 +12,10 @@ export const AUTH_HERO: AuthMedia = {
   sizes: "(min-width: 1000px) 59vw, 100vw",
   alt: "Two football players competing on the pitch",
 };
-export const AUTH_STATEMENT = { title: "Your pathway starts here.", description: "Onboarding, match video, and verified club trials in one place." };
+export const AUTH_STATEMENT = { title: "Your pathway starts here.", description: "Onboarding, your CV, highlight videos and club opportunities, all in one place." };
 export const AUTH_FEATURES: readonly AuthFeature[] = [
   { icon: "video-camera", title: "Match Reels", description: "Edited for scouts" },
-  { icon: "shield", title: "Verified Trials", description: "Direct club intros" },
+  { icon: "shield", title: "Club Opportunities", description: "Researched openings" },
   { icon: "chat-dots", title: "Team Support", description: "1-on-1 guidance" },
 ];
 

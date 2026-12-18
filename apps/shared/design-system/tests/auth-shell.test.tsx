@@ -9,7 +9,7 @@ import { AuthAction, AuthCard, AuthDivider, AuthFieldRow, AuthFormLinks, AuthLay
 
 const css = readFileSync(new URL("../src/styles/auth.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const media = { sources: [{ type: "image/avif" as const, srcSet: "/h-400.avif 400w, /h-798.avif 798w" }, { type: "image/webp" as const, srcSet: "/h-400.webp 400w, /h-798.webp 798w" }], src: "/h-798.webp", width: 798, height: 813, sizes: "(min-width: 1000px) 58vw, 100vw", alt: "Two football players" };
-const features = [{ icon: "video-camera" as const, title: "Match Reels", description: "Edited for scouts" }, { icon: "shield" as const, title: "Verified Trials", description: "Direct club intros" }, { icon: "chat-dots" as const, title: "Team Support", description: "1-on-1 guidance" }];
+const features = [{ icon: "video-camera" as const, title: "Match Reels", description: "Edited for scouts" }, { icon: "shield" as const, title: "Club Opportunities", description: "Researched openings" }, { icon: "chat-dots" as const, title: "Team Support", description: "1-on-1 guidance" }];
 const layout = (children = h("p", null, "Card")) => renderToStaticMarkup(h(AuthLayout, { brand: "FUTXPERFORM", brandHref: "/login", media, statement: { title: "Your pathway starts here.", description: "One place." }, features, footer: h("span", null, "Footer"), label: "Sign in" }, children));
 
 test("the layout renders every slot: brand, photo, card, statement with its features, footer", () => {
@@ -18,7 +18,7 @@ test("the layout renders every slot: brand, photo, card, statement with its feat
   assert.match(html, /<main class="auth-shell__main" aria-label="Sign in"><p>Card<\/p><\/main>/);
   assert.match(html, /<h2 class="auth-statement__title">Your pathway starts here\.<\/h2><p class="auth-statement__description">One place\.<\/p>/);
   assert.equal(html.match(/<li class="auth-feature">/g)?.length, 3);
-  for (const text of ["Match Reels", "Edited for scouts", "Verified Trials", "Direct club intros", "Team Support", "1-on-1 guidance"]) assert.ok(html.includes(text), text);
+  for (const text of ["Match Reels", "Edited for scouts", "Club Opportunities", "Researched openings", "Team Support", "1-on-1 guidance"]) assert.ok(html.includes(text), text);
   assert.match(html, /<footer class="auth-shell__footer"><span>Footer<\/span><\/footer>/);
   assert.match(html, /<div class="auth-shell__grain" aria-hidden="true"><\/div>/, "the grain is decoration");
   assert.doesNotMatch(html, /<h1/, "the card's title is the h1, not the layout's");

@@ -4,7 +4,7 @@ Every signed-out screen of the portal is one shell (`AuthLayout` in the design s
 
 ## Sub-features
 
-- `auth-shell` the shared structure on every screen: the brand link `FUTXPERFORM`, the photo, the card as `main` (named for screen readers), the statement "Your pathway starts here." with Match Reels, Verified Trials and Team Support, and the footer (Privacy Policy and the year). One `h1`: the card's title. No light/dark switch, dark only.
+- `auth-shell` the shared structure on every screen: the brand link `FUTXPERFORM`, the photo, the card as `main` (named for screen readers), the statement "Your pathway starts here." with Match Reels, Club Opportunities and Team Support, and the footer (Privacy Policy and the year). One `h1`: the card's title. No light/dark switch, dark only.
 - `auth-signin` `/login`: Email address, Password with `Forgot password?` in its row, `Sign in`, "Or", `Send me a new link`. Empty fields give "Enter your email." and "Enter your password." on the fields. A wrong password is an alert "Couldn’t sign you in" under `Sign in`. `Send me a new link` posts the Email field: empty gives "Enter your email first." on Email, otherwise a status "If that login exists, a new link is on its way." under its own button.
 - `auth-forgot` `/reset-password` with no token: Email address and `Send reset link`; the answer is a status "If that login exists, a reset link has been sent."
 - `auth-reset` `/reset-password?token=…`: New password, Confirm password, `Set new password`. A short password or a mismatch is a field error; a refused or used token is an alert under the button.
