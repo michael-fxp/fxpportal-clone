@@ -19,7 +19,7 @@ async function seedOld(database: D1Database, ids: string[], runId = "old-run") {
   await database.batch(ids.map(id => database.prepare("INSERT INTO search_contact (id, first_name, last_name, email, first_name_lc, last_name_lc, email_lc, run_id) VALUES (?, 'Old', 'Name', 'old@example.com', 'old', 'name', 'old@example.com', ?)").bind(id, runId)));
 }
 
-async function setup(total: number, ghlOptions: { total?: boolean } = {}) {
+async function setup(total: number, ghlOptions: { total?: boolean; searchAfter?: boolean; maxPage?: number } = {}) {
   const { proxy, database } = await openEngineDb();
   const queue = fakeQueue(), env = testEnv(database, queue), ghl = fakeGhl(contacts(total), ghlOptions);
   return { proxy, database, queue, env, ghl, deps: { fetchImpl: ghl.fetchImpl, now: () => T0 } };
@@ -52,6 +52,29 @@ test("a run pages through GHL one page per message, chains the cursor, and final
     assert.deepEqual({ status: run.status, pages: run.pages_done, indexed: run.contacts_indexed, failures: run.failures, trigger: run.trigger }, { status: "done", pages: 3, indexed: 250, failures: 0, trigger: "cron" });
     assert.equal(run.finished_at, T0);
   } finally { await proxy.dispose(); }
+});
+
+test("past page 1 a run follows GHL's searchAfter cursor, so a list over GHL's 10,000-result page limit loads in full", async () => {
+  const { proxy, database, queue, env, ghl, deps } = await setup(250, { searchAfter: true, maxPage: 1 });
+  try {
+    const started = await startRun(env, "cron", T0);
+    assert.ok(started);
+    const outcomes = await drain(env, queue, deps);
+    assert.ok(outcomes.every(outcome => outcome.result === "ack"), "no page is refused: only page 1 goes by number");
+    assert.deepEqual(outcomes.map(outcome => outcome.body), [
+      { runId: started.runId, cursor: null }, { runId: started.runId, cursor: 2, after: [99, "c100"] }, { runId: started.runId, cursor: 3, after: [199, "c200"] },
+      { runId: started.runId, finalize: true },
+    ]);
+    assert.deepEqual(ghl.calls.map(call => [call.body.page, call.body.searchAfter]), [[1, undefined], [undefined, [99, "c100"]], [undefined, [199, "c200"]]]);
+    assert.equal(await count(database), 250);
+    const [run] = await runs(database);
+    assert.deepEqual([run.status, run.pages_done, run.contacts_indexed], ["done", 3, 250]);
+  } finally { await proxy.dispose(); }
+});
+
+test("a message's searchAfter must be a short list of strings and numbers", () => {
+  assert.deepEqual(parseMessage({ runId: "r", cursor: 2, after: [5, "c6"] }), { runId: "r", cursor: 2, after: [5, "c6"] });
+  for (const after of [[], "c6", [{}], [1, 2, 3, 4, 5], [Number.NaN]]) assert.equal(parseMessage({ runId: "r", cursor: 2, after }), undefined);
 });
 
 test("plan 0081: a full run makes one kind of GHL call, POST /contacts/search; staging has no read-only switch here because it needs none", async () => {

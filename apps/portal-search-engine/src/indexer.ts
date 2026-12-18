@@ -1,5 +1,5 @@
 import { ConfigError } from "./env";
-import { GhlFailure, fetchContactPage, ghlSettings } from "./ghl";
+import { GhlFailure, fetchContactPage, ghlSettings, searchAfterOf } from "./ghl";
 import type { IndexRow } from "./ghl";
 import type { Env, IndexMessage } from "./types";
 
@@ -82,9 +82,9 @@ export async function processMessage(env: Env, message: IndexMessage, deps: Deps
   if (message.finalize) { await finalizeRun(env.DB, message.runId, now); note("run_done", { runId: message.runId }); return; }
   const page = message.cursor ?? 1;
   if (page > MAX_PAGES) throw new RunFailure("index_too_many_pages");
-  const { rows, last } = await fetchContactPage(ghlSettings(env, deps.fetchImpl), page);
+  const { rows, last, after } = await fetchContactPage(ghlSettings(env, deps.fetchImpl), page, message.after);
   await storePage(env.DB, message.runId, page, rows);
-  await env.QUEUE.send(last ? { runId: message.runId, finalize: true } : { runId: message.runId, cursor: page + 1 });
+  await env.QUEUE.send(last ? { runId: message.runId, finalize: true } : { runId: message.runId, cursor: page + 1, ...(after ? { after } : {}) });
 }
 
 /** Seconds to wait before the next try: what GHL asked for (Retry-After), else 30 seconds doubling with each attempt, at most 15 minutes. */
@@ -96,11 +96,14 @@ export function retryDelay(error: unknown, attempts: number): number {
 /** The shape of a message body; anything else is dropped. */
 export function parseMessage(body: unknown): IndexMessage | undefined {
   if (typeof body !== "object" || body === null) return undefined;
-  const { runId, cursor, finalize } = body as Record<string, unknown>;
+  const { runId, cursor, finalize, after } = body as Record<string, unknown>;
   if (typeof runId !== "string" || !runId) return undefined;
   if (finalize === true) return { runId, finalize: true };
   if (cursor === null) return { runId, cursor: null };
-  return Number.isInteger(cursor) && (cursor as number) >= 1 ? { runId, cursor: cursor as number } : undefined;
+  if (!Number.isInteger(cursor) || (cursor as number) < 1) return undefined;
+  if (after === undefined) return { runId, cursor: cursor as number };
+  const checked = searchAfterOf({ searchAfter: after });
+  return checked ? { runId, cursor: cursor as number, after: checked } : undefined;
 }
 
 /**

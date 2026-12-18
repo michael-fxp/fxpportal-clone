@@ -1,5 +1,5 @@
 import { ConfigError, setting } from "./env";
-import type { Env } from "./types";
+import type { Env, SearchAfter } from "./types";
 
 // A minimal read-only copy of the portal's GHL client (apps/portal/src/server/ghl.ts): the same POST /contacts/search body the Players list sends, page by page.
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", MAX_PAGE_LIMIT = 100;
@@ -8,7 +8,7 @@ export type GhlSettings = { token: string; locationId: string; contactTypes: str
 
 /** Leads are indexed with the configured type, so a closer finds a lead by name or email as they already can by WhatsApp number. */
 export const LEAD_TYPE = "lead";
-type GhlContact = { id?: string; firstName?: string; lastName?: string; email?: string };
+type GhlContact = { id?: string; firstName?: string; lastName?: string; email?: string; searchAfter?: unknown };
 
 /** A contact as stored: the values as GHL has them (trimmed) and their lowercase copies, which the search ranges over. */
 export type IndexRow = { id: string; firstName: string; lastName: string; email: string; firstNameLc: string; lastNameLc: string; emailLc: string };
@@ -54,6 +54,12 @@ export function retryAfterSeconds(header: string | null, now = Date.now()): numb
   return value !== undefined && value >= 0 ? value : undefined;
 }
 
+/** A contact's searchAfter when it is a short list of strings and numbers, else undefined (the next page then goes by number). */
+export const searchAfterOf = (contact: GhlContact | undefined): SearchAfter | undefined => {
+  const value = contact?.searchAfter;
+  return Array.isArray(value) && value.length >= 1 && value.length <= 4 && value.every(item => typeof item === "string" || (typeof item === "number" && Number.isFinite(item))) ? value as SearchAfter : undefined;
+};
+
 const typeFilter = (types: string[]) => {
   const each = types.map(value => ({ field: "type", operator: "eq", value }));
   return each.length === 1 ? each[0] : { group: "OR", filters: each };
@@ -63,14 +69,15 @@ const typeFilter = (types: string[]) => {
  * One page of contacts of the indexed types (the configured type, as in the portal's lookup, or Lead: one GHL OR group), as stored rows. `last` is true when no page follows. One attempt only:
  * the queue retries the message with a delay, so this never sleeps.
  */
-export async function fetchContactPage(settings: GhlSettings, page: number): Promise<{ rows: IndexRow[]; last: boolean }> {
+export async function fetchContactPage(settings: GhlSettings, page: number, after?: SearchAfter): Promise<{ rows: IndexRow[]; last: boolean; after?: SearchAfter }> {
   const call = settings.fetchImpl ?? fetch;
   let response: Response;
   try {
     response = await call(`${settings.baseUrl ?? BASE}/contacts/search`, {
       method: "POST",
       headers: { Authorization: `Bearer ${settings.token}`, Version: VERSION, Accept: "application/json", "Content-Type": "application/json" },
-      body: JSON.stringify({ locationId: settings.locationId, page, pageLimit: settings.pageLimit, filters: [typeFilter(settings.contactTypes)] }),
+      // Page 1 by number; after it, GHL's searchAfter cursor of the last contact, since page numbers stop at 10,000 results (Customers and Leads pass that).
+      body: JSON.stringify({ locationId: settings.locationId, ...(after ? { searchAfter: after } : { page }), pageLimit: settings.pageLimit, filters: [typeFilter(settings.contactTypes)] }),
       signal: AbortSignal.timeout(10_000),
     });
   } catch { throw new GhlFailure(true); }
@@ -80,5 +87,6 @@ export async function fetchContactPage(settings: GhlSettings, page: number): Pro
   const contacts = Array.isArray(data.contacts) ? data.contacts : [], total = Number(data.total);
   // The last page is a short one, or the one that reaches GHL's total when it gives one.
   const last = contacts.length < settings.pageLimit || (Number.isFinite(total) && total > 0 && page * settings.pageLimit >= total);
-  return { rows: contacts.map(indexRow).filter((row): row is IndexRow => row !== undefined), last };
+  const cursor = searchAfterOf(contacts.at(-1));
+  return { rows: contacts.map(indexRow).filter((row): row is IndexRow => row !== undefined), last, ...(cursor ? { after: cursor } : {}) };
 }
