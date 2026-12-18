@@ -102,6 +102,15 @@ test("next action: first match of pending approval, awaiting payment, missing CV
   const cvAction = (status: "own_check" | "form_sent" | "for_review" | "revision_requested" | "ready_for_player" | "own_failed" | "approved", player = assets) => nextActionFor({ submission: null, payment: "No payment record", player, cv: { status, contactId: "c 1" } });
   for (const status of ["own_check", "form_sent", "for_review", "revision_requested"] as const) assert.deepEqual([cvAction(status).title, cvAction(status).action?.href], ["CV to review", "/cv-review/c%201"], status);
   for (const status of ["ready_for_player", "own_failed"] as const) assert.equal(cvAction(status).title, "Waiting on the player", status);
+  // Issue #654: For Revision belongs to the admin when the player asked for the change, and waits on the player's reply when the team asked.
+  const revision = (revisionBy?: "player" | "admin", extra: { held?: boolean; portalFlow?: boolean } = {}) => nextActionFor({ submission: null, payment: "No payment record", player: assets, cv: { status: "revision_requested", contactId: "c 1", ...(revisionBy ? { revisionBy } : {}), ...extra } });
+  assert.deepEqual([revision("player").title, revision("player").action?.href], ["CV to review", "/cv-review/c%201"]);
+  assert.equal(revision().title, "CV to review", "no answer: as before");
+  const waiting = revision("admin");
+  assert.deepEqual([waiting.title, waiting.action?.href], ["Waiting for the player's reply about the CV", "/cv-review/c%201"], "the admin asked: not waiting on an admin");
+  assert.match(waiting.description, /replies in Messages/);
+  assert.equal(revision("admin", { portalFlow: true }).title, "Waiting for the player's reply about the CV");
+  assert.equal(revision("admin", { held: true }).title, "No pending action", "a held player's CV Review is not linked");
   assert.equal(cvAction("approved", { cvUrl: "", videoUrl: assets.videoUrl }).kind, "none", "an approved CV is not missing");
   assert.equal(nextActionFor({ submission: { id: "s1", status: "pending_review" }, payment: "Paid in full", player: assets, cv: { status: "own_check", contactId: "c1" } }).kind, "approval", "approval tasks still come first");
   const none = nextActionFor({ submission: null, payment: "No payment record", player: assets });

@@ -199,7 +199,7 @@ test("Next Action in player words: payment owed, then the CV (plan 0075), then a
   }
   // Issue #654: a change the team asked for is the player's to answer in Messages (before a missing video); one the player asked for stays "with the team".
   const asked = playerNextAction({ status: "approved", payment: "Paid in full", player, cv: { status: "revision_requested", revisionBy: "admin" } });
-  assert.deepEqual([asked.title, asked.action], ["Reply to the team about your CV", { label: "Open Messages", href: "/player/messages" }]);
+  assert.deepEqual([asked.title, asked.action], ["Reply to the team about your CV", { label: "Open Messages", href: "/player/messages/team" }]);
   assert.equal(playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, videoUrl: "https://example.test/v" }, cv: { status: "revision_requested", revisionBy: "player" } }).title, "Your CV is with the team");
   assert.equal(playerNextAction({ status: "approved", payment: "Paid in full", player: { ...player, cvUrl: "" }, cv: { status: "approved" } }).title, "No pending action", "an approved CV is not missing");
   // Plans 0075 and 0076 together: the video has no CV gate, so a CV with the team does not say "nothing is needed" while footage is. What the CV asks of the player still comes first.
