@@ -51,7 +51,7 @@ test("next.config.ts embeds .env.<CLOUDFLARE_ENV>: production by default, stagin
   try {
     mkdirSync(join(copy, "src/lib"), { recursive: true });
     writeFileSync(join(copy, "package.json"), '{ "type": "module" }');
-    for (const file of ["next.config.ts", "src/lib/env-file.ts", "src/lib/env-target.ts", ".env.production", ".env.staging"]) cpSync(resolve(file), join(copy, file));
+    for (const file of ["next.config.ts", "src/lib/env-file.ts", "src/lib/env-target.ts", "src/lib/privacy.ts", ".env.production", ".env.staging"]) cpSync(resolve(file), join(copy, file));
     const production = embeddedNames(copy, undefined);
     assert.equal(production.status, 0, production.err.slice(0, 300));
     assert.match(production.out, /DOTENV_PUBLIC_KEY_PRODUCTION/);

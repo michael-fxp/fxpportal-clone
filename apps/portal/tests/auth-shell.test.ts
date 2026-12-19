@@ -77,9 +77,9 @@ test("every screen is one shell: brand, photo, the card as the main landmark, st
 
 test("the hero loads first and costs no layout shift: AVIF then WebP at 400, 600 and 798 px, its own width and height, preloaded", () => {
   const html = renderToStaticMarkup(h(PortalAuthLayout, { page: "Sign in" }, null));
-  assert.match(html, /<link rel="preload" as="image" type="image\/avif" imageSrcSet="\/auth-hero-400\.avif 400w, \/auth-hero-600\.avif 600w, \/auth-hero-798\.avif 798w" imageSizes="\(min-width: 1000px\) 59vw, 100vw" fetchPriority="high"\/>/);
-  assert.match(html, /<source type="image\/webp" srcSet="\/auth-hero-400\.webp 400w, \/auth-hero-600\.webp 600w, \/auth-hero-798\.webp 798w"/);
-  assert.match(html, /<img src="\/auth-hero-798\.webp" alt="Two football players competing on the pitch" width="798" height="813" fetchPriority="high" decoding="async"\/>/);
+  assert.match(html, /<link rel="preload" as="image" type="image\/avif" imageSrcSet="\/auth-hero-400\.fc107922\.avif 400w, \/auth-hero-600\.514ed36d\.avif 600w, \/auth-hero-798\.276362cd\.avif 798w" imageSizes="\(min-width: 1000px\) 59vw, 100vw" fetchPriority="high"\/>/);
+  assert.match(html, /<source type="image\/webp" srcSet="\/auth-hero-400\.53cf4be4\.webp 400w, \/auth-hero-600\.20745467\.webp 600w, \/auth-hero-798\.043db13b\.webp 798w"/);
+  assert.match(html, /<img src="\/auth-hero-798\.043db13b\.webp" alt="Two football players competing on the pitch" width="798" height="813" fetchPriority="high" decoding="async"\/>/);
   assert.ok(!html.includes("login-player"));
 });
 

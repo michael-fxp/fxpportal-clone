@@ -56,6 +56,8 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   // 0.207.0 (#647, self-hosted Geist), 2 runs on 19 Dec 2026: CLS is 0 on every page (the 3 routes #660 names must stay at 0) and the Google Fonts requests are gone.
   // Mobile FCP (and LCP where it is the FCP) went up about 150 ms: the preloaded Geist latin (28 KB) shares the throttled 1.6 Mbps link with the render-blocking
   // CSS, so the first paint waits for both. Without the preload the font lands about 1.2 s after the first paint and CLS is 0.057 (A/B on one build, #647 PR).
+  // `/privacy` from slice 3 (0.208.0): worker.ts answers the 308 before Next.js, so TTFB is 8-9 ms desktop and the 150 ms RTT on mobile (2 runs, 19 Dec 2026; the
+  // 50 ms floor of budgetFrom sets the line). It has no Server-Timing, so no `total`.
   local: [
     { route: "/login", profile: "desktop", cache: "cold", fcp: 382, lcp: 382, cls: 0, ttfb: 87, total: 49, js: 576479, css: 109488, requests: 26 },
     { route: "/login", profile: "desktop", cache: "warm", fcp: 218, lcp: 218, cls: 0, ttfb: 83, total: 47, js: 576479, css: 109488, requests: 26 },
@@ -71,8 +73,8 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
     { route: "/pay/[token]", profile: "desktop", cache: "warm", fcp: 234, lcp: 234, cls: 0.01, ttfb: 92, total: 57, js: 642540, css: 109488, requests: 30 },
     { route: "/terms", profile: "desktop", cache: "cold", fcp: 362, lcp: 362, cls: 0, ttfb: 75, total: 38, js: 574746, css: 109488, requests: 26 },
     { route: "/terms", profile: "desktop", cache: "warm", fcp: 314, lcp: 314, cls: 0, ttfb: 77, total: 40, js: 574746, css: 109488, requests: 26 },
-    { route: "/privacy", profile: "desktop", cache: "cold", ttfb: 80, total: 45, js: 1024, css: 1024, requests: 3 },
-    { route: "/privacy", profile: "desktop", cache: "warm", ttfb: 79, total: 44, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "desktop", cache: "cold", ttfb: 59, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "desktop", cache: "warm", ttfb: 59, js: 1024, css: 1024, requests: 3 },
     { route: "/login", profile: "mobile", cache: "cold", fcp: 1562, lcp: 1721, cls: 0, ttfb: 203, total: 41, js: 576479, css: 109488, requests: 26 },
     { route: "/login", profile: "mobile", cache: "warm", fcp: 1545, lcp: 1598, cls: 0, ttfb: 203, total: 44, js: 576479, css: 109488, requests: 26 },
     { route: "/reset-password", profile: "mobile", cache: "cold", fcp: 1510, lcp: 1747, cls: 0, ttfb: 203, total: 42, js: 577141, css: 109488, requests: 27 },
@@ -87,8 +89,8 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
     { route: "/pay/[token]", profile: "mobile", cache: "warm", fcp: 1488, lcp: 1488, cls: 0.01, ttfb: 203, total: 60, js: 642540, css: 109488, requests: 30 },
     { route: "/terms", profile: "mobile", cache: "cold", fcp: 1510, lcp: 1510, cls: 0, ttfb: 203, total: 41, js: 574746, css: 109488, requests: 26 },
     { route: "/terms", profile: "mobile", cache: "warm", fcp: 1514, lcp: 1514, cls: 0, ttfb: 203, total: 41, js: 574746, css: 109488, requests: 26 },
-    { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 205, total: 46, js: 1024, css: 1024, requests: 3 },
-    { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 209, total: 46, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 204, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 207, js: 1024, css: 1024, requests: 3 },
   ],
   // 0.203.1, the old auth shell (before #646): 2 runs on 19 Dec 2026. Re-measure after the next staging deploy. Server total is 0 where the Worker does no I/O
   // (a deployed Worker's clock only moves on I/O).
