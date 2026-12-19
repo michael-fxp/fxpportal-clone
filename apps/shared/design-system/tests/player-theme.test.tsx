@@ -56,7 +56,9 @@ test("admin and closer guard: the shared .btn-primary, .fxp-status--*, .ds-deadl
     glass: "b799548482e13621e6ccef43944e5f745fe5879f31500edfb8d0b1477c974959",
     public: "faac886789566712ccac3a7efe0bbb7597b49f801468e02237d909ec529b4009",
   };
-  for (const [name, hash] of Object.entries(before)) assert.equal(createHash("sha256").update(styles(name)).digest("hex"), hash, `${name}.css changed: keep new rules in the player scope (player-theme.css)`);
+  // The auth-bundle region markers (issue #660) are comments on their own lines; the rules around them are what must not change.
+  const rulesOnly = (name: string) => styles(name).replace(/^\/\* auth-bundle:(start|end) \*\/\n/gm, "");
+  for (const [name, hash] of Object.entries(before)) assert.equal(createHash("sha256").update(rulesOnly(name)).digest("hex"), hash, `${name}.css changed: keep new rules in the player scope (player-theme.css)`);
   // The player-scope rules for these pieces are only in player-theme.css and player-shell.css, and the latter's token block names only the player scopes.
   const shell = styles("player-shell");
   assert.match(shell, /^\.ds-player-shell,\.ds-player-menu,\.ds-player-theme\{--ink-0:/m);
