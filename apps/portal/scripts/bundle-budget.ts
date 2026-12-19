@@ -9,10 +9,16 @@
  * 27 routes) and the heap after startup was 144 MB, so every request started cold. After the fix it is about 19.6 MB with a 67 MB heap. The budget (25 MB) leaves room
  * for growth and still fails long before the heap nears the limit. It is in `check` (a build of 2 to 3 minutes) because a bundle regression is invisible in tests.
  * It also fails when the server chunks hold near-copies again (3 or more chunks over 100 KB with the same size), the sign of per-route duplication.
+ *
+ * Issue #660 (slice 1): it also fails when the first-load JS or CSS (gzip) of an `(auth)` route is over AUTH_BYTE_BUDGET. The files come from the webpack build: the
+ * root main files of .next/build-manifest.json, and the chunks and CSS of the route's root layout, segment layouts and page from the route's client reference manifest.
+ * On 0.204.0 this matched what Chromium loads on every route (JS exactly; the browser's CSS is 0.9 KB more, the Google Fonts stylesheet that is not in the build).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
+import { byteSum } from "./lib/perf-auth";
 
 export const HANDLER = ".open-next/server-functions/default/apps/portal/handler.mjs";
 export const BUDGET_BYTES = 25_000_000;
@@ -33,6 +39,72 @@ export function budgetProblems(handlerBytes: number, chunkSizes: readonly number
   return problems;
 }
 const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
+
+/**
+ * First-load gzip bytes per `(auth)` route: 0.204.0's build + 5% (#660 slice 1). Each later slice of #660 lowers its own lines. A new `(auth)` route fails until it has a line.
+ * `/privacy` only redirects (the browser loads none of it); the line is kept so the route cannot grow unseen.
+ */
+export const AUTH_BYTE_BUDGET: Record<string, { js: number; css: number }> = {
+  "/login": { js: 550_275, css: 103_550 },
+  "/reset-password": { js: 550_907, css: 103_550 },
+  "/accept-invite": { js: 550_907, css: 103_550 },
+  "/change-password": { js: 549_920, css: 103_550 },
+  "/launch": { js: 551_660, css: 103_550 },
+  "/pay/[token]": { js: 613_334, css: 103_550 },
+  "/terms": { js: 548_621, css: 103_550 },
+  "/privacy": { js: 547_523, css: 103_550 },
+};
+
+/** What a page's client reference manifest holds that the byte sum needs (webpack builds). */
+export type ClientManifest = { clientModules: Record<string, { chunks: readonly string[] }>; entryCSSFiles: Record<string, readonly { path: string }[]> };
+
+/** The manifest object in a `page_client-reference-manifest.js` file (`globalThis.__RSC_MANIFEST["/(auth)/login/page"]={...}`). */
+export function parseClientManifest(source: string): ClientManifest {
+  const json = /__RSC_MANIFEST\["[^"]+"\]=(\{[\s\S]*\});?\s*$/.exec(source)?.[1];
+  if (!json) throw new Error("not a client reference manifest");
+  return JSON.parse(json) as ClientManifest;
+}
+
+/**
+ * The files a first load of `route` (an app directory path such as `(auth)/pay/[token]`) fetches: the root main files, then the chunks of every client module that sits
+ * in the entry chunk of the root layout, a layout on the route's path or its page, and those entries' CSS. A page's manifest also lists other layouts' modules
+ * (`(app)/layout`), which this route never loads; the entry chunk tells them apart. Chunk paths are URL-encoded (`%5Btoken%5D`) in the manifest; they come back decoded.
+ */
+export function firstLoadFiles(manifest: ClientManifest, route: string, rootMainFiles: readonly string[]): { js: string[]; css: string[] } {
+  const segments = route.split("/");
+  const entries = ["layout", ...segments.map((_, at) => `${segments.slice(0, at + 1).join("/")}/layout`), `${route}/page`].map(entry => `app/${entry}`);
+  const isEntryChunk = (file: string) => entries.some(entry => file.startsWith(`static/chunks/${entry}-`));
+  const js = new Set(rootMainFiles);
+  for (const module of Object.values(manifest.clientModules)) {
+    const files = module.chunks.filter(chunk => chunk.endsWith(".js")).map(decodeURIComponent);
+    if (files.some(isEntryChunk)) for (const file of files) js.add(file);
+  }
+  const css = new Set<string>();
+  for (const [entry, files] of Object.entries(manifest.entryCSSFiles)) if (entries.some(name => entry.endsWith(`/src/${name}`))) for (const file of files) css.add(file.path);
+  return { js: [...js], css: [...css] };
+}
+
+/** The verdict for the `(auth)` bytes: one problem per value over its budget, and per route with no budget line. */
+export function authByteProblems(measured: readonly { route: string; js: number; css: number }[], budget: Record<string, { js: number; css: number }>): string[] {
+  return measured.flatMap(({ route, js, css }) => {
+    const line = budget[route];
+    if (!line) return [`${route} has no line in AUTH_BYTE_BUDGET (first-load JS ${kb(js)} KB, CSS ${kb(css)} KB gzip).`];
+    return ([["JS", js, line.js], ["CSS", css, line.css]] as const).filter(([, value, limit]) => value > limit).map(([kind, value, limit]) => `${route}: first-load ${kind} ${kb(value)} KB gzip, over the ${kb(limit)} KB budget.`);
+  });
+}
+const kb = (bytes: number) => (bytes / 1024).toFixed(1);
+
+/** First-load JS and CSS gzip bytes of each `(auth)` route in the last build, as `/login`, `/pay/[token]`. */
+export function authRouteBytes(nextDir = ".next"): { route: string; js: number; css: number }[] {
+  const group = join(nextDir, "server/app/(auth)");
+  const { rootMainFiles } = JSON.parse(readFileSync(join(nextDir, "build-manifest.json"), "utf8")) as { rootMainFiles: string[] };
+  const gzip = (file: string) => gzipSync(readFileSync(join(nextDir, file))).length;
+  return readdirSync(group, { recursive: true, encoding: "utf8" }).filter(file => file.endsWith("page_client-reference-manifest.js")).sort().map(file => {
+    const route = file.split("/").slice(0, -1).join("/");
+    const files = firstLoadFiles(parseClientManifest(readFileSync(join(group, file), "utf8")), `(auth)/${route}`, rootMainFiles);
+    return { route: `/${route}`, js: byteSum(files.js, gzip, [".js"]), css: byteSum(files.css, gzip, [".css"]) };
+  });
+}
 
 function chunkSizes(dir: string): number[] {
   if (!existsSync(dir)) return [];
@@ -81,7 +153,10 @@ async function main() {
   const handlerBytes = statSync(HANDLER).size, sizes = chunkSizes(".next/server/chunks");
   console.log(`handler.mjs ${mb(handlerBytes)} MB (budget ${mb(BUDGET_BYTES)} MB); ${sizes.length} server chunks.`);
   if (args.includes("--heap")) console.log(`Heap after startup (local workerd): ${((await heapAfterStart()) / 1048576).toFixed(1)} MiB.`);
-  const problems = budgetProblems(handlerBytes, sizes);
+  const auth = authRouteBytes();
+  console.log("(auth) first-load gzip (budget):");
+  for (const { route, js, css } of auth) console.log(`  ${route.padEnd(18)} JS ${kb(js).padStart(6)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].js) : "none"})  CSS ${kb(css).padStart(5)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].css) : "none"})`);
+  const problems = [...budgetProblems(handlerBytes, sizes), ...authByteProblems(auth, AUTH_BYTE_BUDGET)];
   if (problems.length) { for (const problem of problems) console.error(problem); process.exit(1); }
 }
 
