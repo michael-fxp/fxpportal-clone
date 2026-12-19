@@ -1,7 +1,7 @@
 /* Issue #300: the premium black-and-gold player theme. Shared pieces for the player frame only: the brushed-gold primary button and its animated icon, glass cards and the
    highlighted card, outlined selections, the glass tab island, the flip countdown, the urgency and positive dots and badges, brushed progress, thin locks and type utilities.
    Every selector here sits under the player scope (`.ds-player-shell`, the portaled `.ds-player-menu` layers, and `.ds-player-theme`, the opt-in dark theme of PublicLayout),
-   so admin and closer screens render exactly as before (tests/player-theme.test.tsx checks this). The sign-in screens opt in with AuthLayout playerTheme (issue #310, the auth block). The tokens (--brush, --grain, --urgent, --positive and the inks) are in
+   so admin and closer screens render exactly as before (tests/player-theme.test.tsx checks this). The tokens (--brush, --grain, --urgent, --positive and the inks) are in
    the player block of player-shell.css. Gradients appear only in the named recipes below (brushed gold, glass, the island, the current tab, the flip tile, the step bar).
    Every animation stops under prefers-reduced-motion (the block at the end); base.css only stops transitions. */
 /* ds-allow-hardcode:start. The recipes below use alpha tints of the player tokens (rgb() with an alpha, as in the mockup); colours themselves come from the tokens. */
@@ -326,37 +326,6 @@
 .public-screen.ds-player-theme .public-main h1.ds-display{font-size:clamp(28px,8.5vw,36px)}
 /* screens:remaining end */
 
-/* auth:start. Issue #310: AuthLayout playerTheme, the shared sign-in screens (/login, /reset-password, /change-password, /accept-invite) for every visitor. auth.css, glass.css
-   and theme.css are not edited, and their rules still match here: `:root:not([data-theme=dark]) .auth-screen` (0,3,0) and the light auth glass (0,4,0) when the saved theme is light,
-   `[data-theme=dark] .auth-screen` (0,2,0, teal) when it is dark. So every rule starts with `:root .auth-screen.ds-player-theme[data-theme]` (0,4,0) and re-points what they set to the player tokens.
-   --ink, --text-secondary, --muted, --line and --control-line have no other player name to point at: their values are the player block's (player-shell.css), checked equal in
-   tests/player-theme.test.tsx. The photo panel and its copy stay; the headline takes the display type. */
-:root .auth-screen.ds-player-theme[data-theme]{--fxp-night:var(--ink-0);--surface:var(--ink-1);--surface-subtle:var(--ink-2);--menu-hover:var(--ink-3);--accent:var(--fxp-gold);--action:var(--fxp-gold);--pressed:var(--gold-text);--focus:var(--gold-text);--auth-input-bg:var(--ink-1);--ink:#f3eee5;--text-secondary:#d9d2c6;--muted:#a39b8e;--line:#2a2622;--control-line:#7a7268;background:var(--canvas);color:var(--ink)}
-:root .auth-screen.ds-player-theme[data-theme] .auth-intro{background:var(--ink-1);border-right:1px solid var(--line)}
-:root .auth-screen.ds-player-theme[data-theme] .auth-intro h1{font-family:var(--font);font-weight:800;text-transform:uppercase;letter-spacing:-.035em;line-height:1.05}
-:root .auth-screen.ds-player-theme[data-theme] .auth-showcase{background:var(--ink-2);border-color:var(--line);box-shadow:inset 0 1px 0 var(--glass-top),0 24px 48px -24px rgb(0 0 0 / .6)}
-:root .auth-screen.ds-player-theme[data-theme] .auth-signin{background:var(--canvas)}
-:root .auth-screen.ds-player-theme[data-theme] .auth-eyebrow{color:var(--gold-text)}
-:root .auth-screen.ds-player-theme[data-theme] .auth-brand small{color:var(--gold-text)}
-/* The card's glass: the glass variables follow the player tokens (the shared rule sets the night tint on the backdrop and the light rule on both), the ambient glow is gold only,
-   and the card draws the player glass fill (the player glass rule above skips .auth-card on purpose). Solid without backdrop-filter and under prefers-reduced-transparency. */
-:root .auth-screen.ds-player-theme[data-theme] :is(.auth-signin__body,.auth-card.ds-glass){--glass-tint:inherit;--glass-rgb:inherit;--glass-alpha:inherit;--glass-solid:inherit;--glass-edge:inherit;--glass-top:inherit;--glass-shadow:inherit;--glow-gold:inherit;--glow-gold-alpha:inherit;--sheen-alpha:inherit}
-:root .auth-screen.ds-player-theme[data-theme] .auth-signin__body::before{background:radial-gradient(40% 60% at 22% 40%,rgb(198 160 90 / var(--glow-gold-alpha)),transparent 70%),radial-gradient(45% 70% at 80% 55%,rgb(198 160 90 / calc(var(--glow-gold-alpha) * .6)),transparent 70%)}
-:root .auth-screen.ds-player-theme[data-theme] .auth-card.ds-glass.form-card{border-color:transparent;
-  background:linear-gradient(150deg,rgb(255 236 200 / var(--sheen-alpha)) 0%,rgb(255 236 200 / .02) 38%,rgb(0 0 0 / .18) 100%),var(--grain),rgb(var(--glass-rgb) / var(--glass-alpha));
-  -webkit-backdrop-filter:blur(16px) saturate(150%);backdrop-filter:blur(16px) saturate(150%);box-shadow:inset 0 0 0 1px var(--glass-edge),inset 0 1px 0 var(--glass-top),var(--glass-shadow)}
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root .auth-screen.ds-player-theme[data-theme] .auth-card.ds-glass.form-card{background:var(--glass-solid)}}
-@media (prefers-reduced-transparency:reduce){:root .auth-screen.ds-player-theme[data-theme] .auth-card.ds-glass.form-card{background:var(--glass-solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
-/* Links in gold highlight, underlined on hover and focus; the secondary button ("Send me a new link") on the 3:1 control line, as in the shell. */
-:root .auth-screen.ds-player-theme[data-theme] :is(.auth-form-links a,.auth-switch a,.auth-legal a){color:var(--gold-text);font-weight:600;text-decoration:none}
-:root .auth-screen.ds-player-theme[data-theme] :is(.auth-form-links a,.auth-switch a,.auth-legal a):is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
-:root .auth-screen.ds-player-theme[data-theme] .btn-secondary:not(:disabled,[aria-disabled=true]){border-color:var(--control-line)}
-/* Alerts: an error in the urgency red, a success in the positive green, each with its icon and the title in the tone (base.css greys a bare p); the text under it in the warm secondary ink. */
-:root .auth-screen.ds-player-theme[data-theme] .fxp-alert--error{--alert-bg:var(--error-surface);--alert-ink:var(--urgent);box-shadow:inset 0 0 0 1px var(--urgent)}
-:root .auth-screen.ds-player-theme[data-theme] .fxp-alert--success{--alert-bg:var(--success-surface);--alert-ink:var(--positive);box-shadow:inset 0 0 0 1px var(--positive)}
-:root .auth-screen.ds-player-theme[data-theme] .fxp-alert:is(.fxp-alert--error,.fxp-alert--success) .fxp-alert__description{color:var(--text-secondary);opacity:1}
-:root .auth-screen.ds-player-theme[data-theme] .fxp-alert:is(.fxp-alert--error,.fxp-alert--success) .fxp-alert__title{color:var(--alert-ink)}
-/* auth:end */
 
 /* PublicLayout playerTheme (the agreement and the card payment link): the warm page, a glass card without the white frame, the brand label and footnote in the player colours. */
 .public-screen.ds-player-theme{background:var(--canvas);color:var(--ink)}
