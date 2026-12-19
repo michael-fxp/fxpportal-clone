@@ -20,7 +20,7 @@ import { CvAnswersPanel } from "./cv-answers-panel";
 import { CvGeneratorLinkBlock } from "./cv-generator-link-block";
 import { CvPartnerCopy } from "./cv-partner-copy";
 import { createHandoff, generatorLaunchUrl } from "@/lib/cv-generator-handoff";
-import type { CvGeneratorLinkView } from "@/lib/cv-generator-link";
+import type { GeneratorLink } from "@/lib/cv-generator-link";
 import type { GeneratorEnv } from "@/lib/cv-generator-handoff";
 import { useCrumbTitle } from "./crumb-title";
 import { HEIGHT_CHECK_LABEL, HEIGHT_CHECK_REQUIRED_UPLOAD } from "@/lib/height-flag";
@@ -85,7 +85,7 @@ const VERSION_TRIGGER_LABEL: Record<CvVersionTrigger, string> = {
   admin_upload: "Uploaded by admin",
 };
 
-export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink = null, generatorEnv = "production", partner = null, uploadedCv = null }: { review: CvReview; now: number; /** Issue #235: the newest CV the player uploaded to prefill the form (staff only); null hides it. */ uploadedCv?: { fileName: string; uploadedAt: string; /** Issue #334: "intake" for the copy of the pre-call form's CV. */ source?: "intake" } | null; /** Issue #164: CV_GENERATOR_URL, "" when unset. */ generatorUrl?: string; /** Issue #675: the ?cv= link, only for an admin on a CV the generator opens for; null shows nothing. */ generatorLink?: CvGeneratorLinkView | null; generatorEnv?: GeneratorEnv; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
+export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink = null, generatorEnv = "production", partner = null, uploadedCv = null }: { review: CvReview; now: number; /** Issue #235: the newest CV the player uploaded to prefill the form (staff only); null hides it. */ uploadedCv?: { fileName: string; uploadedAt: string; /** Issue #334: "intake" for the copy of the pre-call form's CV. */ source?: "intake" } | null; /** Issue #164: CV_GENERATOR_URL, "" when unset. */ generatorUrl?: string; /** Issue #675: the ?cv= link, only for an admin on a CV the generator opens for; null shows nothing. */ generatorLink?: GeneratorLink | null; generatorEnv?: GeneratorEnv; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
   const router = useRouter(), id = encodeURIComponent(review.contactId), { status } = review, portal = Boolean(review.portalFlow);
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
@@ -198,7 +198,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink =
         </div>
       )}
       {!generatorUrl && <p className="cv-review__hint">The CV Generator address is not set here (CV_GENERATOR_URL).</p>}
-      {generatorLink && <CvGeneratorLinkBlock link={generatorLink} />}
+      {generatorUrl && generatorLink && <CvGeneratorLinkBlock link={generatorLink} />}
     </>
   );
   const uploadControls = (

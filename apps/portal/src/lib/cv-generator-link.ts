@@ -31,9 +31,7 @@ export type LegacyCvPayload = {
   additional: { achievementTitle: string; achievements: string[]; references: { name: string; role: string; phone: string; email: string }[] };
 };
 
-export type GeneratorLink = { url: string; payload: LegacyCvPayload; /** Longer than `GENERATOR_LINK_MAX`. */ tooLong: boolean; /** No GHL photo: `payload.personal.photo` is "". */ photoMissing: boolean };
-/** What CV Review's browser side gets: the URL and the two notes' conditions, not the payload. */
-export type CvGeneratorLinkView = Pick<GeneratorLink, "url" | "tooLong" | "photoMissing">;
+export type GeneratorLink = { url: string; /** Longer than `GENERATOR_LINK_MAX`. */ tooLong: boolean; /** No GHL photo: `personal.photo` is "". */ photoMissing: boolean };
 
 /**
  * A language level as the loader reads it: the generator's level number (`GENERATOR_LANGUAGE_LEVEL`) then a word, "5 — Native or Bilingual" (the issue's own example). The loader takes the
@@ -70,5 +68,5 @@ export function buildGeneratorLink(answers: CvAnswers, ghlPhotoUrl: string | nul
   const photo = ghlPhotoUrl?.trim() ?? "";
   const payload = legacyCvPayload(answers, photo);
   const url = `${GENERATOR_PAGE_URL}?cv=${encodeURIComponent(JSON.stringify(payload))}`;
-  return { url, payload, tooLong: url.length > GENERATOR_LINK_MAX, photoMissing: photo === "" };
+  return { url, tooLong: url.length > GENERATOR_LINK_MAX, photoMissing: photo === "" };
 }

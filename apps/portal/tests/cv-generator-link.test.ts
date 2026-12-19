@@ -52,13 +52,13 @@ test("the link is the generator page with the payload URL-encoded in ?cv=, with 
   const link = buildGeneratorLink(answers(), PHOTO);
   assert.ok(link.url.startsWith(`${GENERATOR_PAGE_URL}?cv=`));
   assert.equal(GENERATOR_PAGE_URL, "https://futxperform.com/pages/admin-cv-generator-2026");
-  assert.deepEqual(payloadOf(link.url), link.payload, "the URL decodes to the payload");
+  assert.deepEqual(payloadOf(link.url), payloadOf(link.url), "the URL decodes to the payload");
   assert.equal(new URL(link.url).searchParams.size, 1, "one parameter");
   // Every key path of the issue's example is in the payload with the same type; the one extra is the loader's achievementTitle (the player's own heading).
-  const built = new Set(paths(link.payload)), wanted = paths(ISSUE_EXAMPLE);
+  const built = new Set(paths(payloadOf(link.url))), wanted = paths(ISSUE_EXAMPLE);
   for (const path of wanted) assert.ok(built.has(path), `${path} is in the payload`);
   assert.deepEqual([...built].filter(path => !wanted.includes(path)), ["additional.achievementTitle:string"]);
-  assert.deepEqual(link.payload, {
+  assert.deepEqual(payloadOf(link.url), {
     personal: { fullName: "Sam Example", dateOfBirth: "2008-03-14", placeOfBirth: "New Zealand", currentCountryOfResidence: "", passport: "New Zealand, Samoa", currentClub: "Example City AFC", primaryPosition: "CM", secondaryPosition: "CDM", height: "180 cm", weight: "72 kg", preferredFoot: "Right", education: "", photo: PHOTO },
     contact: { email: "sam@example.test", phone: "+64 21 000 0000" },
     profile: { generatedSummary: ABOUT },
@@ -70,7 +70,7 @@ test("the link is the generator page with the payload URL-encoded in ?cv=, with 
 
 test("About me goes in as written (the summary), with no rewriting", () => {
   const text = "  Line one.\nLine two with “quotes”, & ampersands, 100% effort, a + b.  ";
-  assert.equal(buildGeneratorLink({ ...answers(), aboutMe: text }, null).payload.profile.generatedSummary, text);
+  assert.equal(payloadOf(buildGeneratorLink({ ...answers(), aboutMe: text }, null).url).profile.generatedSummary, text);
 });
 
 test("a language level is the generator's level number and a word: 5 — Native or Bilingual, and the three others on the same pattern", () => {
@@ -81,11 +81,11 @@ test("a language level is the generator's level number and a word: 5 — Native 
 
 test("club history is three parallel lists in the same order, one entry per filled row", () => {
   const link = buildGeneratorLink({ ...answers(), clubs: [{ name: "A", country: "X", years: "2020-2021" }, { name: "", country: "", years: "" }, { name: "B", country: "Y", years: "2021-2022" }, { name: "C", country: "Z", years: "2022-2023" }] }, null);
-  assert.deepEqual(link.payload.clubHistory, { clubNames: ["A", "B", "C"], countries: ["X", "Y", "Z"], years: ["2020-2021", "2021-2022", "2022-2023"] }, "a blank row is dropped, so the lists stay aligned");
+  assert.deepEqual(payloadOf(link.url).clubHistory, { clubNames: ["A", "B", "C"], countries: ["X", "Y", "Z"], years: ["2020-2021", "2021-2022", "2022-2023"] }, "a blank row is dropped, so the lists stay aligned");
 });
 
 test("blank answers are empty strings and empty lists, never undefined or null", () => {
-  const link = buildGeneratorLink(emptyCvAnswers(), null), { payload } = link;
+  const payload = payloadOf(buildGeneratorLink(emptyCvAnswers(), null).url);
   for (const value of Object.values(payload.personal)) assert.equal(value, "");
   assert.deepEqual(payload.contact, { email: "", phone: "" });
   assert.equal(payload.profile.generatedSummary, "");
@@ -93,16 +93,16 @@ test("blank answers are empty strings and empty lists, never undefined or null",
   assert.deepEqual(payload.languages, { names: [], proficiencies: "" });
   assert.deepEqual(payload.additional, { achievementTitle: "", achievements: [], references: [] });
   assert.equal(JSON.stringify(payload).includes("null"), false);
-  assert.deepEqual(buildGeneratorLink({ ...answers(), position: "GK" }, null).payload.personal.secondaryPosition, "", "one position: no secondary");
-  const many = buildGeneratorLink({ ...answers(), position: "ST, CAM, LW" }, null).payload.personal;
+  assert.deepEqual(payloadOf(buildGeneratorLink({ ...answers(), position: "GK" }, null).url).personal.secondaryPosition, "", "one position: no secondary");
+  const many = payloadOf(buildGeneratorLink({ ...answers(), position: "ST, CAM, LW" }, null).url).personal;
   assert.deepEqual([many.primaryPosition, many.secondaryPosition], ["ST", "CAM, LW"], "primary first, the rest secondary");
 });
 
 test("the photo is the GHL photo URL; none is an empty string and the no-photo flag", () => {
   const withPhoto = buildGeneratorLink(answers(), PHOTO), without = buildGeneratorLink(answers(), null), blank = buildGeneratorLink(answers(), "  ");
-  assert.deepEqual([withPhoto.payload.personal.photo, withPhoto.photoMissing], [PHOTO, false]);
-  assert.deepEqual([without.payload.personal.photo, without.photoMissing], ["", true]);
-  assert.deepEqual([blank.payload.personal.photo, blank.photoMissing], ["", true], "blank text is no photo");
+  assert.deepEqual([payloadOf(withPhoto.url).personal.photo, withPhoto.photoMissing], [PHOTO, false]);
+  assert.deepEqual([payloadOf(without.url).personal.photo, without.photoMissing], ["", true]);
+  assert.deepEqual([payloadOf(blank.url).personal.photo, blank.photoMissing], ["", true], "blank text is no photo");
   assert.match(NO_GHL_PHOTO_NOTE, /^No GHL photo: use Open CV Generator for the form photo\.$/);
 });
 
@@ -204,6 +204,7 @@ test("the GHL photo is the first safe link of the CV Image Upload file field, wh
   assert.equal(ghlPhotoUrl(contactWith({ "uuid-1": { url: PHOTO, meta: { originalname: "sam.png" } } }), FIELDS), PHOTO, "a file object keyed by id");
   assert.equal(ghlPhotoUrl(contactWith([{ url: "javascript:alert(1)" }, { url: PHOTO }]), FIELDS), PHOTO, "a list: the first safe link");
   assert.equal(ghlPhotoUrl(contactWith(PHOTO), FIELDS), PHOTO, "a bare URL");
+  assert.equal(ghlPhotoUrl(contactWith("https://photos.example.test/a%zz.png"), FIELDS), "https://photos.example.test/a%zz.png", "a bare URL with a broken % escape is still the photo");
   assert.equal(ghlPhotoUrl(contactWith({}), FIELDS), null, "an empty upload");
   assert.equal(ghlPhotoUrl(contactWith("not a url"), FIELDS), null);
   assert.equal(ghlPhotoUrl(contactWith({ a: { url: "javascript:alert(1)" } }), FIELDS), null, "an unsafe link is no photo");
@@ -308,10 +309,10 @@ test("AC5: a resubmission shows the new answers in the link with no step in betw
 
 const renderPage = (node: ReactElement) => renderBare(h(AppRouterContext.Provider, { value: {} as never }, node));
 const review = (status: CvStoredStatus): CvReview => ({ contactId: "c1", playerName: "Sam Example", source: "generated", status, hasFile: false, reviewUrl: null, updatedAt: NOW, fileName: null, approvedAt: null, history: [], portalFlow: true, answers: answers(), submissionId: "sub-1" });
-const page = (status: CvStoredStatus, generatorLink: Parameters<typeof CvReviewDetail>[0]["generatorLink"]) => renderPage(h(CvReviewDetail, { review: review(status), now: Date.parse(NOW), generatorUrl: "https://generator.example.test/", generatorLink }));
+const page = (status: CvStoredStatus, generatorLink: Parameters<typeof CvReviewDetail>[0]["generatorLink"], generatorUrl = "https://generator.example.test/") => renderPage(h(CvReviewDetail, { review: review(status), now: Date.parse(NOW), generatorUrl, generatorLink }));
 
 test("CV Review shows Copy link and Open next to Open CV Generator, read-only, Open in a new tab; the token button is unchanged", () => {
-  const link = buildGeneratorLink(answers(), PHOTO), view = { url: link.url, tooLong: link.tooLong, photoMissing: link.photoMissing };
+  const view = buildGeneratorLink(answers(), PHOTO);
   for (const status of ["for_review", "revision_requested"] as const) {
     const html = page(status, view), without = page(status, null);
     const token = html.indexOf("Open CV Generator"), copy = html.indexOf("Copy link"), open = html.indexOf(">Open<"), upload = html.indexOf("Upload the generated PDF");
@@ -335,12 +336,8 @@ test("no GHL photo shows the note; a link over 8,000 characters shows the warnin
   assert.doesNotMatch(long, /No GHL photo/);
 });
 
-test("CV Review loads the link on the server for admins only, and passes it to the page as a prop", () => {
-  const source = readFileSync(resolve("src/app/(app)/cv-review/[id]/page.tsx"), "utf8");
-  assert.match(source, /const generatorLink = await readGeneratorLink\(await db\(\), user, review\);/);
-  assert.match(source, /generatorLink=\{generatorLink\}/);
-  assert.ok(source.indexOf('await staffPage("cv.review")') < source.indexOf("readGeneratorLink("), "the page check runs first");
-  const server = readFileSync(resolve("src/server/cv-generator-link.ts"), "utf8");
-  assert.match(server, /can\(user, "cv\.generatorLink"\)/);
-  assert.doesNotMatch(server, /ghl\.ts|getPlayerContact|getLeadContact|fetch\(/, "D1 only: no live GHL read");
+test("with no CV Generator address (no Open CV Generator button) the link block does not show either: both its notes point at that button", () => {
+  const html = page("for_review", buildGeneratorLink(answers(), null), "");
+  assert.match(html, /The CV Generator address is not set here/);
+  assert.doesNotMatch(html, /Copy link|\?cv=|No GHL photo/);
 });

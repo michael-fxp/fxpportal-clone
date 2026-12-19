@@ -62,8 +62,10 @@ export default async function CvReviewPlayer({ params }: { params: Promise<{ id:
     } catch { console.error(JSON.stringify({ event: "cv_partner_section_failed" })); }
   }
   // Issue #235: the CV the player uploaded to prefill the form, staff only; a failed list only hides the link.
-  const uploaded = await staffUploadedCvs(await db(), await cvFiles(), id).catch(() => { console.error(JSON.stringify({ event: "cv_upload_list_failed" })); return []; });
   // Issue #675: the ?cv= link, for admins only and only where Open CV Generator shows; null sends nothing to the browser.
-  const generatorLink = await readGeneratorLink(await db(), user, review);
+  const [uploaded, generatorLink] = await Promise.all([
+    staffUploadedCvs(await db(), await cvFiles(), id).catch(() => { console.error(JSON.stringify({ event: "cv_upload_list_failed" })); return []; }),
+    readGeneratorLink(await db(), user, review),
+  ]);
   return <CvReviewDetail review={review} now={Date.now()} partner={partner} uploadedCv={uploaded[0] ? { fileName: uploaded[0].fileName, uploadedAt: uploaded[0].uploadedAt, ...(uploaded[0].source ? { source: uploaded[0].source } : {}) } : null} generatorUrl={generator.startsWith("https://") ? generator : ""} generatorLink={generatorLink} generatorEnv={await appEnvironment()} />;
 }

@@ -96,11 +96,14 @@ function dateText(value: unknown): string {
   return date && !Number.isNaN(date.getTime()) ? dayLabel(date) : text;
 }
 
+/** The last path part of a file link, decoded; a broken `%` escape keeps it as written. */
+const fileName = (href: string) => { const last = href.split("/").pop() || "File"; try { return decodeURIComponent(last); } catch { return last; } };
+
 /** A GHL file upload: an object (or list) of entries with a `url` and `meta.originalname`; a bare URL works too. The first file with a safe link. */
 function fileValue(value: unknown): IntakeValue {
   const entries = Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value as Record<string, unknown>) : [value];
   for (const entry of entries) {
-    if (typeof entry === "string") { const href = safeUrl(entry); if (href) return { text: decodeURIComponent(href.split("/").pop() || "File"), href }; continue; }
+    if (typeof entry === "string") { const href = safeUrl(entry); if (href) return { text: fileName(href), href }; continue; }
     if (!entry || typeof entry !== "object") continue;
     const file = entry as { url?: unknown; meta?: { originalname?: unknown; name?: unknown }; name?: unknown };
     const href = safeUrl(file.url);
