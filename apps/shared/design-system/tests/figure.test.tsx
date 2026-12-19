@@ -16,7 +16,7 @@ const styles = (file: string) => fs.readFileSync(path.join(path.dirname(fileURLT
 test("a figure is the one class, with the mono token and equal-width digits", () => {
   assert.equal(html(createElement(Figure, null, "USD 500")), '<span class="fxp-figure">USD 500</span>');
   assert.match(styles("base.css"), /\.fxp-figure\{font-family:var\(--font-mono\);font-variant-numeric:tabular-nums\}/);
-  assert.match(styles("onboarding.css"), /--font-mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace/);
+  assert.match(styles("onboarding.css"), /--font-mono:"Geist Mono","Geist Mono Fallback",ui-monospace,SFMono-Regular,Menlo,monospace/);
 });
 
 test("FigureText marks only the listed parts, longest first, as literal text; with none listed it is plain", () => {
