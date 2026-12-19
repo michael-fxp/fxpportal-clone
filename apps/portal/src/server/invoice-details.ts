@@ -2,11 +2,10 @@ import { actorIdOf } from "@/lib/portal-context";
 import { termsAcceptance } from "./payment-flow";
 import { type EuHome, INVOICE_CONFIRM_TEXT, INVOICE_GATE_STATUSES, INVOICE_TERMS_REQUIRED, invoiceDetailsSchema, invoiceGhlFill, vatState, workOpen } from "@/lib/invoice";
 import type { InvoiceGhlValues, InvoicePrefill } from "@/lib/invoice";
-import { fieldOfRow, fromCopy, parseCopy } from "@/lib/ghl-contact";
-import type { GhlFieldRow } from "@/lib/ghl-contact";
 import type { GhlContact, GhlField } from "@/lib/players";
 import { missingSources, prefillLogLines, slotText } from "@/lib/prefill-sources";
 import { getLeadContact } from "./ghl";
+import { storedContact } from "./ghl-copy";
 import type { GhlConfig } from "./ghl";
 import { CONTACT_ID, isPortalOnly } from "./own-contact";
 import { applicantName } from "@/lib/player-approvals";
@@ -38,15 +37,6 @@ export async function workOpenFor(database: D1Database, accountId: string): Prom
     const row = await newest(database, accountId);
     return !row || workOpen({ flowVersion: row.flow_version, status: row.status, invoiceDetails: row.details === 1 });
   } catch { log("work_gate_failed"); return false; }
-}
-
-/** The contact as the D1 copy has it (`player_contacts.contact_json`, with `ghl_fields`), or undefined without a copy. D1 only. */
-async function storedContact(database: D1Database, contactId: string): Promise<{ contact: GhlContact; fields: GhlField[] } | undefined> {
-  const row = await database.prepare("SELECT contact_json, contact_copied_at FROM player_contacts WHERE contact_id = ?").bind(contactId).first<{ contact_json: string; contact_copied_at: string | null }>();
-  const copy = row?.contact_copied_at ? parseCopy(row.contact_json) : null;
-  if (!copy) return undefined;
-  const fields = (await database.prepare("SELECT id, field_key, name, data_type FROM ghl_fields ORDER BY id").all<GhlFieldRow>()).results.map(fieldOfRow);
-  return { contact: fromCopy(copy, fields), fields };
 }
 
 /**

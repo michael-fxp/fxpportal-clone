@@ -8,16 +8,25 @@ import { copyText, type CopyKind } from "./copy-kind";
 export { copyText, copyKindFor, type CopyKind } from "./copy-kind";
 
 /**
+ * The copy feedback of every copy control (issue #675 shares it with a labelled button): `copy()` writes the value to the clipboard, then `state` is "done" or "failed" for 2 seconds and "" again.
+ */
+export function useCopy(value: string, kind: CopyKind = "text") {
+  const [state, setState] = useState<"" | "done" | "failed">("");
+  useEffect(() => { if (!state) return; const timer = setTimeout(() => setState(""), 2000); return () => clearTimeout(timer); }, [state]);
+  const copy = () => { void navigator.clipboard.writeText(copyText(value, kind)).then(() => setState("done"), () => setState("failed")); };
+  return { state, copy };
+}
+
+/**
  * A button that copies one value (issue #171): every IBAN, account number, amount, reference and Revolut tag on a player screen has its own. 44px square, so it is easy to tap.
  * It shows a check for 2 seconds, or says it could not copy; the accessible name says what it copies ("Copy IBAN").
  */
 export function CopyButton({ value, label, kind = "text", className }: { value: string; /** What is copied, in words: "IBAN", "Payment reference". */ label: string; kind?: CopyKind; className?: string }) {
-  const [state, setState] = useState<"" | "done" | "failed">("");
-  useEffect(() => { if (!state) return; const timer = setTimeout(() => setState(""), 2000); return () => clearTimeout(timer); }, [state]);
+  const { state, copy } = useCopy(value, kind);
   const name = state === "done" ? `${label} copied` : state === "failed" ? `Could not copy ${label}` : `Copy ${label}`;
   return (
     <button type="button" className={cx("ds-copy", className)} aria-label={name} title={name} data-copied={state || undefined}
-      onClick={() => { void navigator.clipboard.writeText(copyText(value, kind)).then(() => setState("done"), () => setState("failed")); }}>
+      onClick={copy}>
       <Icon name={state === "done" ? "check" : "copy"} size={18} />
       <span className="sr-only" aria-live="polite">{state === "done" ? `${label} copied` : state === "failed" ? `Could not copy ${label}` : ""}</span>
     </button>
