@@ -12,7 +12,7 @@
  *
  * Issue #660 (slice 1): it also fails when the first-load JS or CSS (gzip) of an `(auth)` route is over AUTH_BYTE_BUDGET. The files come from the webpack build: the
  * root main files of .next/build-manifest.json, and the chunks and CSS of the route's root layout, segment layouts and page from the route's client reference manifest.
- * On 0.204.0 this matched what Chromium loads on every route (JS exactly; the browser's CSS is 0.9 KB more, the Google Fonts stylesheet that is not in the build).
+ * On 0.204.0 this matched what Chromium loads on every route (JS exactly; the browser's CSS was 0.9 KB more, the Google Fonts stylesheet, gone since 0.207.0 (#647)).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
