@@ -1,0 +1,219 @@
+/**
+ * Issue #660, slice 1: the pure parts of `pnpm perf:auth` (scripts/perf-auth.ts): the signed-out routes, the 2 profiles, the budget table and its check, the byte sum
+ * and the result table. Tested in tests/perf-auth.test.ts. p75 and CLS come from the #536 baseline (scripts/lib/perf-baseline.ts).
+ */
+import { p75 } from "./perf-baseline";
+import type { PerfTarget } from "./perf-baseline";
+
+/** The signed-out pages, in the issue's order. `/pay` gets a token that never existed; `/accept-invite` a token that is not valid. */
+export const AUTH_ROUTES = ["/login", "/reset-password", "/accept-invite", "/change-password", "/launch", "/pay/[token]", "/terms", "/privacy"] as const;
+export type AuthRoute = (typeof AUTH_ROUTES)[number];
+export const AUTH_PATHS: Record<AuthRoute, string> = {
+  "/login": "/login", "/reset-password": "/reset-password", "/accept-invite": "/accept-invite?token=x", "/change-password": "/change-password", "/launch": "/launch",
+  "/pay/[token]": "/pay/perf-auth-invalid-token", "/terms": "/terms", "/privacy": "/privacy",
+};
+
+export type ProfileName = "desktop" | "mobile";
+export type Profile = {
+  viewport: { width: number; height: number }; deviceScaleFactor: number; isMobile: boolean;
+  /** CDP Network.emulateNetworkConditions (bytes per second, ms) and Emulation.setCPUThrottlingRate; null is no throttling. */
+  network: { latency: number; downloadThroughput: number; uploadThroughput: number } | null; cpu: number;
+};
+/** Desktop: 1280x800, no throttling. Mobile: 390x844 (a 3x phone) on 1.6 Mbps down, 750 Kbps up, 150 ms RTT and a 4x slower CPU (Lighthouse's slow 4G). */
+export const PROFILES: Record<ProfileName, Profile> = {
+  desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, isMobile: false, network: null, cpu: 1 },
+  mobile: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, network: { latency: 150, downloadThroughput: 1_600_000 / 8, uploadThroughput: 750_000 / 8 }, cpu: 4 },
+};
+export type Cache = "cold" | "warm";
+
+/** One page load. Times in ms from the start of the navigation; bytes are gzip of the JS and CSS bodies the page loaded (so they do not depend on the server's compression). */
+export type AuthRun = {
+  fcp: number | null; lcp: number | null; cls: number | null; ttfb: number; total: number | null;
+  js: number; css: number; requests: number; googleFonts: boolean; status: number; finalUrl: string;
+};
+export type AuthRow = { route: AuthRoute; profile: ProfileName; cache: Cache; runs: AuthRun[]; skipped?: string };
+
+export const METRICS = ["fcp", "lcp", "cls", "ttfb", "total", "js", "css", "requests"] as const;
+export type Metric = (typeof METRICS)[number];
+export type Summary = Record<Metric, number | null> & { googleFonts: boolean };
+
+/** p75 of each metric over the runs; `googleFonts` is true when any run asked fonts.googleapis.com. */
+export function summarize(runs: readonly AuthRun[]): Summary {
+  const pick = (metric: Metric) => p75(runs.map(run => run[metric]).filter((value): value is number => value !== null));
+  return { ...Object.fromEntries(METRICS.map(metric => [metric, pick(metric)])) as Record<Metric, number | null>, googleFonts: runs.some(run => run.googleFonts) };
+}
+
+export type BudgetTarget = Exclude<PerfTarget, "production">;
+/** One budget line: the most each metric may be at p75. A metric left out (or null) is not checked, for example LCP on `/privacy`, which redirects off the portal. */
+export type BudgetLine = { route: AuthRoute; profile: ProfileName; cache: Cache } & Partial<Record<Metric, number | null>>;
+
+/**
+ * The budget, per target, so one table serves a local preview of the built Worker (`scripts/preview-no-key.sh`) and staging. Slice 1 sets each line from a measured p75 with `budgetFrom` (+10%, with a floor);
+ * each later slice of #660 lowers its own lines. Regenerate a target with `pnpm perf:auth --suggest-budget <run.json>[,<run.json>]` (the higher p75 of the files counts).
+ */
+export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
+  // 0.204.0 (#646 auth shell): the built Worker on scripts/preview-no-key.sh, the highest p75 of 4 runs on 19 Dec 2026 (mobile LCP varies about 10% run to run).
+  local: [
+    { route: "/login", profile: "desktop", cache: "cold", fcp: 382, lcp: 382, cls: 0.011, ttfb: 87, total: 49, js: 576479, css: 109488, requests: 27 },
+    { route: "/login", profile: "desktop", cache: "warm", fcp: 218, lcp: 218, cls: 0.011, ttfb: 83, total: 47, js: 576479, css: 109488, requests: 27 },
+    { route: "/reset-password", profile: "desktop", cache: "cold", fcp: 310, lcp: 310, cls: 0.011, ttfb: 81, total: 44, js: 577141, css: 109488, requests: 28 },
+    { route: "/reset-password", profile: "desktop", cache: "warm", fcp: 210, lcp: 210, cls: 0.011, ttfb: 78, total: 42, js: 577141, css: 109488, requests: 28 },
+    { route: "/accept-invite", profile: "desktop", cache: "cold", fcp: 326, lcp: 326, cls: 0.011, ttfb: 79, total: 42, js: 577141, css: 109488, requests: 28 },
+    { route: "/accept-invite", profile: "desktop", cache: "warm", fcp: 206, lcp: 206, cls: 0.011, ttfb: 81, total: 44, js: 577141, css: 109488, requests: 28 },
+    { route: "/change-password", profile: "desktop", cache: "cold", fcp: 350, lcp: 350, cls: 0.011, ttfb: 112, total: 39, js: 576479, css: 109488, requests: 28 },
+    { route: "/change-password", profile: "desktop", cache: "warm", fcp: 258, lcp: 258, cls: 0.011, ttfb: 109, total: 40, js: 576479, css: 109488, requests: 28 },
+    { route: "/launch", profile: "desktop", cache: "cold", fcp: 334, lcp: 334, cls: 0.011, ttfb: 89, total: 52, js: 577929, css: 109488, requests: 27 },
+    { route: "/launch", profile: "desktop", cache: "warm", fcp: 246, lcp: 246, cls: 0.011, ttfb: 85, total: 50, js: 577929, css: 109488, requests: 27 },
+    { route: "/pay/[token]", profile: "desktop", cache: "cold", fcp: 354, lcp: 354, cls: 0.011, ttfb: 95, total: 58, js: 642540, css: 109488, requests: 31 },
+    { route: "/pay/[token]", profile: "desktop", cache: "warm", fcp: 234, lcp: 234, cls: 0.011, ttfb: 92, total: 57, js: 642540, css: 109488, requests: 31 },
+    { route: "/terms", profile: "desktop", cache: "cold", fcp: 362, lcp: 362, cls: 0.011, ttfb: 75, total: 38, js: 574746, css: 109488, requests: 27 },
+    { route: "/terms", profile: "desktop", cache: "warm", fcp: 314, lcp: 314, cls: 0.011, ttfb: 77, total: 40, js: 574746, css: 109488, requests: 27 },
+    { route: "/privacy", profile: "desktop", cache: "cold", ttfb: 80, total: 45, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "desktop", cache: "warm", ttfb: 79, total: 44, js: 1024, css: 1024, requests: 3 },
+    { route: "/login", profile: "mobile", cache: "cold", fcp: 1342, lcp: 1721, cls: 0.011, ttfb: 203, total: 41, js: 576479, css: 109488, requests: 27 },
+    { route: "/login", profile: "mobile", cache: "warm", fcp: 1338, lcp: 1598, cls: 0.011, ttfb: 203, total: 44, js: 576479, css: 109488, requests: 27 },
+    { route: "/reset-password", profile: "mobile", cache: "cold", fcp: 1347, lcp: 1747, cls: 0.011, ttfb: 203, total: 42, js: 577141, css: 109488, requests: 28 },
+    { route: "/reset-password", profile: "mobile", cache: "warm", fcp: 1325, lcp: 1593, cls: 0.011, ttfb: 203, total: 42, js: 577141, css: 109488, requests: 28 },
+    { route: "/accept-invite", profile: "mobile", cache: "cold", fcp: 1338, lcp: 1730, cls: 0.011, ttfb: 203, total: 43, js: 577141, css: 109488, requests: 28 },
+    { route: "/accept-invite", profile: "mobile", cache: "warm", fcp: 1316, lcp: 1602, cls: 0.011, ttfb: 203, total: 44, js: 577141, css: 109488, requests: 28 },
+    { route: "/change-password", profile: "mobile", cache: "cold", fcp: 1514, lcp: 1914, cls: 0.011, ttfb: 358, total: 43, js: 576479, css: 109488, requests: 28 },
+    { route: "/change-password", profile: "mobile", cache: "warm", fcp: 1501, lcp: 1787, cls: 0.011, ttfb: 362, total: 41, js: 576479, css: 109488, requests: 28 },
+    { route: "/launch", profile: "mobile", cache: "cold", fcp: 1351, lcp: 1747, cls: 0.011, ttfb: 203, total: 55, js: 577929, css: 109488, requests: 27 },
+    { route: "/launch", profile: "mobile", cache: "warm", fcp: 1325, lcp: 1580, cls: 0.011, ttfb: 203, total: 51, js: 577929, css: 109488, requests: 27 },
+    { route: "/pay/[token]", profile: "mobile", cache: "cold", fcp: 1307, lcp: 1307, cls: 0.011, ttfb: 203, total: 61, js: 642540, css: 109488, requests: 31 },
+    { route: "/pay/[token]", profile: "mobile", cache: "warm", fcp: 1281, lcp: 1281, cls: 0.011, ttfb: 203, total: 60, js: 642540, css: 109488, requests: 31 },
+    { route: "/terms", profile: "mobile", cache: "cold", fcp: 1316, lcp: 1316, cls: 0.011, ttfb: 203, total: 41, js: 574746, css: 109488, requests: 27 },
+    { route: "/terms", profile: "mobile", cache: "warm", fcp: 1316, lcp: 1316, cls: 0.011, ttfb: 203, total: 41, js: 574746, css: 109488, requests: 27 },
+    { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 205, total: 46, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 209, total: 46, js: 1024, css: 1024, requests: 3 },
+  ],
+  // 0.203.1, the old auth shell (before #646): 2 runs on 19 Dec 2026. Re-measure after the next staging deploy. Server total is 0 where the Worker does no I/O
+  // (a deployed Worker's clock only moves on I/O).
+  staging: [
+    { route: "/login", profile: "desktop", cache: "cold", fcp: 643, lcp: 643, cls: 0.011, ttfb: 190, total: 20, js: 574661, css: 109775, requests: 27 },
+    { route: "/login", profile: "desktop", cache: "warm", fcp: 322, lcp: 322, cls: 0.011, ttfb: 118, total: 20, js: 574661, css: 109775, requests: 27 },
+    { route: "/reset-password", profile: "desktop", cache: "cold", fcp: 502, lcp: 502, cls: 0.011, ttfb: 170, total: 20, js: 575165, css: 109775, requests: 28 },
+    { route: "/reset-password", profile: "desktop", cache: "warm", fcp: 314, lcp: 314, cls: 0.011, ttfb: 110, total: 20, js: 575165, css: 109775, requests: 28 },
+    { route: "/accept-invite", profile: "desktop", cache: "cold", fcp: 466, lcp: 466, cls: 0.011, ttfb: 165, total: 20, js: 575165, css: 109775, requests: 28 },
+    { route: "/accept-invite", profile: "desktop", cache: "warm", fcp: 306, lcp: 306, cls: 0.011, ttfb: 105, total: 20, js: 575165, css: 109775, requests: 28 },
+    { route: "/change-password", profile: "desktop", cache: "cold", fcp: 526, lcp: 526, cls: 0.011, ttfb: 231, total: 20, js: 574661, css: 109775, requests: 28 },
+    { route: "/change-password", profile: "desktop", cache: "warm", fcp: 330, lcp: 330, cls: 0.011, ttfb: 163, total: 20, js: 574661, css: 109775, requests: 28 },
+    { route: "/launch", profile: "desktop", cache: "cold", fcp: 691, lcp: 691, cls: 0.011, ttfb: 236, total: 104, js: 576029, css: 109775, requests: 27 },
+    { route: "/launch", profile: "desktop", cache: "warm", fcp: 422, lcp: 422, cls: 0.011, ttfb: 149, total: 65, js: 576029, css: 109775, requests: 27 },
+    { route: "/pay/[token]", profile: "desktop", cache: "cold", fcp: 638, lcp: 638, cls: 0.011, ttfb: 364, total: 132, js: 641255, css: 109775, requests: 31 },
+    { route: "/pay/[token]", profile: "desktop", cache: "warm", fcp: 454, lcp: 454, cls: 0.011, ttfb: 279, total: 135, js: 641255, css: 109775, requests: 31 },
+    { route: "/terms", profile: "desktop", cache: "cold", fcp: 474, lcp: 474, cls: 0.011, ttfb: 174, total: 20, js: 573461, css: 109775, requests: 27 },
+    { route: "/terms", profile: "desktop", cache: "warm", fcp: 330, lcp: 330, cls: 0.011, ttfb: 104, total: 20, js: 573461, css: 109775, requests: 27 },
+    { route: "/privacy", profile: "desktop", cache: "cold", ttfb: 167, total: 20, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "desktop", cache: "warm", ttfb: 114, total: 20, js: 1024, css: 1024, requests: 3 },
+    { route: "/login", profile: "mobile", cache: "cold", fcp: 1514, lcp: 1514, cls: 0.011, ttfb: 261, total: 20, js: 574661, css: 109775, requests: 27 },
+    { route: "/login", profile: "mobile", cache: "warm", fcp: 1395, lcp: 1395, cls: 0.011, ttfb: 206, total: 20, js: 574661, css: 109775, requests: 27 },
+    { route: "/reset-password", profile: "mobile", cache: "cold", fcp: 1461, lcp: 1461, cls: 0.01, ttfb: 256, total: 20, js: 575165, css: 109775, requests: 28 },
+    { route: "/reset-password", profile: "mobile", cache: "warm", fcp: 1391, lcp: 1391, cls: 0.01, ttfb: 206, total: 20, js: 575165, css: 109775, requests: 28 },
+    { route: "/accept-invite", profile: "mobile", cache: "cold", fcp: 1483, lcp: 1483, cls: 0.011, ttfb: 260, total: 20, js: 575165, css: 109775, requests: 28 },
+    { route: "/accept-invite", profile: "mobile", cache: "warm", fcp: 1400, lcp: 1400, cls: 0.011, ttfb: 205, total: 20, js: 575165, css: 109775, requests: 28 },
+    { route: "/change-password", profile: "mobile", cache: "cold", fcp: 1655, lcp: 1655, cls: 0.011, ttfb: 419, total: 20, js: 574661, css: 109775, requests: 28 },
+    { route: "/change-password", profile: "mobile", cache: "warm", fcp: 1571, lcp: 1571, cls: 0.011, ttfb: 364, total: 20, js: 574661, css: 109775, requests: 28 },
+    { route: "/launch", profile: "mobile", cache: "cold", fcp: 1347, lcp: 1347, cls: 0.011, ttfb: 262, total: 65, js: 576029, css: 109775, requests: 27 },
+    { route: "/launch", profile: "mobile", cache: "warm", fcp: 1272, lcp: 1272, cls: 0.011, ttfb: 203, total: 71, js: 576029, css: 109775, requests: 27 },
+    { route: "/pay/[token]", profile: "mobile", cache: "cold", fcp: 1329, lcp: 1329, cls: 0.011, ttfb: 324, total: 135, js: 641255, css: 109775, requests: 31 },
+    { route: "/pay/[token]", profile: "mobile", cache: "warm", fcp: 1285, lcp: 1285, cls: 0.011, ttfb: 322, total: 145, js: 641255, css: 109775, requests: 31 },
+    { route: "/terms", profile: "mobile", cache: "cold", fcp: 1382, lcp: 1382, cls: 0.011, ttfb: 260, total: 20, js: 573461, css: 109775, requests: 27 },
+    { route: "/terms", profile: "mobile", cache: "warm", fcp: 1312, lcp: 1312, cls: 0.011, ttfb: 203, total: 20, js: 573461, css: 109775, requests: 27 },
+    { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 265, total: 20, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 207, total: 20, js: 1024, css: 1024, requests: 3 },
+  ],
+};
+
+/** Budget = measured × 1.1, but at least measured + a floor, so a value of 0 (CLS on a still page) or a few ms of TTFB still leaves room for noise. */
+export const BUDGET_FLOOR: Record<Metric, number> = { fcp: 50, lcp: 50, cls: 0.01, ttfb: 50, total: 20, js: 1024, css: 1024, requests: 2 };
+export function budgetFrom(metric: Metric, measured: number): number {
+  const value = Math.max(measured * 1.1, measured + BUDGET_FLOOR[metric]);
+  // toFixed drops float noise (1000 × 1.1 is 1100.0000000000002) before rounding up.
+  return metric === "cls" ? Math.ceil(Number((value * 1000).toFixed(6))) / 1000 : Math.ceil(Number(value.toFixed(6)));
+}
+
+const LABEL: Record<Metric, string> = { fcp: "FCP", lcp: "LCP", cls: "CLS", ttfb: "TTFB", total: "Server-Timing total", js: "JS gzip", css: "CSS gzip", requests: "requests" };
+const unit = (metric: Metric, value: number) =>
+  metric === "cls" ? value.toFixed(3) : metric === "js" || metric === "css" ? `${(value / 1024).toFixed(1)} KB` : metric === "requests" ? String(Math.round(value)) : `${Math.round(value)} ms`;
+const key = (row: { route: string; profile: string; cache: string }) => `${row.route} ${row.profile} ${row.cache}`;
+
+/**
+ * The lines over budget (empty when every value is within it; a value equal to its budget passes). A measured row with no budget line fails too, so a new route or
+ * profile cannot pass unchecked; a skipped row fails, since it measured nothing.
+ */
+export function overBudget(rows: readonly AuthRow[], budget: readonly BudgetLine[]): string[] {
+  const lines = new Map(budget.map(line => [key(line), line]));
+  const problems: string[] = [];
+  for (const row of rows) {
+    if (row.skipped !== undefined || !row.runs.length) { problems.push(`${key(row)}: not measured (${row.skipped ?? "no runs"})`); continue; }
+    const line = lines.get(key(row));
+    if (!line) { problems.push(`${key(row)}: no budget line`); continue; }
+    const summary = summarize(row.runs);
+    for (const metric of METRICS) {
+      const limit = line[metric], value = summary[metric];
+      if (limit === undefined || limit === null || value === null) continue;
+      if (value > limit) problems.push(`${key(row)}: ${LABEL[metric]} ${unit(metric, value)} > budget ${unit(metric, limit)}`);
+    }
+  }
+  return problems;
+}
+
+/** Budget lines from one or more measured runs of the whole table: the higher p75 of the runs, through `budgetFrom`. */
+export function suggestBudget(measured: readonly (readonly AuthRow[])[]): BudgetLine[] {
+  const lines = new Map<string, BudgetLine>();
+  for (const rows of measured) for (const row of rows) {
+    if (row.skipped !== undefined || !row.runs.length) continue;
+    const summary = summarize(row.runs);
+    const line = lines.get(key(row)) ?? { route: row.route, profile: row.profile, cache: row.cache };
+    for (const metric of METRICS) {
+      const value = summary[metric];
+      if (value === null) continue;
+      line[metric] = Math.max(line[metric] ?? 0, budgetFrom(metric, value));
+    }
+    lines.set(key(row), line);
+  }
+  return [...lines.values()];
+}
+
+/** A budget line as one line of TypeScript, for pasting into AUTH_BUDGET. */
+export function budgetSource(line: BudgetLine): string {
+  const values = METRICS.filter(metric => line[metric] !== undefined && line[metric] !== null).map(metric => `${metric}: ${line[metric]}`);
+  return `{ route: "${line.route}", profile: "${line.profile}", cache: "${line.cache}", ${values.join(", ")} },`;
+}
+
+/** Sum of the bytes of the files whose name ends with one of `extensions`, each file once (a chunk shared by a layout and a page loads once). */
+export function byteSum(files: readonly string[], sizeOf: (file: string) => number, extensions: readonly string[]): number {
+  return [...new Set(files)].filter(file => extensions.some(extension => file.split("?")[0].endsWith(extension))).reduce((sum, file) => sum + sizeOf(file), 0);
+}
+
+const ms = (value: number | null) => value === null ? "–" : `${Math.round(value)}`;
+const kb = (value: number | null) => value === null ? "–" : (value / 1024).toFixed(1);
+
+/** The result table in Markdown (p75 per column). A route that ended on another URL is marked, since it measured that page. */
+export function markdownTable(rows: readonly AuthRow[], heading: string, baseUrl: string): string {
+  const lines = [heading, "", "| Route | Profile | Cache | Runs | FCP ms | LCP ms | CLS | TTFB ms | Server total ms | JS gzip KB | CSS gzip KB | Requests | Google Fonts |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"];
+  for (const row of rows) {
+    if (row.skipped !== undefined) { lines.push(`| \`${row.route}\` | ${row.profile} | ${row.cache} | 0 | skipped: ${row.skipped.split("\n")[0].replace(/\|/g, "\\|")} | | | | | | | | |`); continue; }
+    const s = summarize(row.runs);
+    const moved = [...new Set(row.runs.map(run => shortUrl(run.finalUrl, baseUrl)).filter(path => path !== AUTH_PATHS[row.route]))];
+    const label = `\`${row.route}\`${moved.length ? ` (→ ${moved.map(path => `\`${path}\``).join(", ")})` : ""}`;
+    lines.push(`| ${label} | ${row.profile} | ${row.cache} | ${row.runs.length} | ${ms(s.fcp)} | ${ms(s.lcp)} | ${s.cls === null ? "–" : s.cls.toFixed(3)} | ${ms(s.ttfb)} | ${ms(s.total)} | ${kb(s.js)} | ${kb(s.css)} | ${s.requests ?? "–"} | ${s.googleFonts ? "yes" : "no"} |`);
+  }
+  return lines.join("\n");
+}
+
+/** A `Server-Timing` header (`total;dur=12.5, gate;desc="x";dur=3`) as entries; an entry without a duration is left out. */
+export function parseServerTiming(header: string): { name: string; duration: number }[] {
+  return header.split(",").map(part => {
+    const [name, ...params] = part.trim().split(";");
+    const dur = params.map(param => param.trim()).find(param => param.startsWith("dur="));
+    return { name: name.trim(), duration: dur ? Number(dur.slice(4)) : NaN };
+  }).filter(entry => entry.name && Number.isFinite(entry.duration));
+}
+
+/** The path and query of a URL on the portal; another origin keeps its origin. */
+export function shortUrl(url: string, baseUrl: string): string {
+  const parsed = new URL(url);
+  return parsed.origin === new URL(baseUrl).origin ? `${parsed.pathname}${parsed.search}` : `${parsed.origin}${parsed.pathname}`;
+}

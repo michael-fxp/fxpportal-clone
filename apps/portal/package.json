@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.204.0",
+  "version": "0.205.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -22,6 +22,7 @@
     "secrets:upload": "tsx scripts/upload-secrets.ts",
     "e2e:prod": "playwright test",
     "perf:baseline": "tsx scripts/perf-baseline.ts",
+    "perf:auth": "tsx scripts/perf-auth.ts",
     "verify:helium": "tsx scripts/verify/helium.ts",
     "verify:cv-stub": "tsx scripts/verify/cv-stub.ts",
     "verify:cv-seed": "tsx scripts/verify/cv-seed.ts",
