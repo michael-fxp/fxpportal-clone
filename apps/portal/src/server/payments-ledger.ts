@@ -133,14 +133,19 @@ export async function approveSchedule(database: D1Database, input: { submissionI
 }
 
 type LineRow = { entry_id: string; side: Side; account: LedgerLine["account"]; amount_minor: number; currency: string; entry_type: EntryType; related_entry_id: string | null; paid_on: string | null; note: string | null; actor_user_id: string; created_at: string; entry_key: string | null };
+/**
+ * The statement that reads every line of one submission in the order posted. `submission` is the SQL for the submission id: `?` with the id, or a subquery with its
+ * own values, so the lines can come in the same `batch` as the row that names the submission (issue #660: the pay page). Read the result with `ledgerLines`.
+ */
+export const ledgerStatement = (database: D1Database, submission: string, ...values: unknown[]) =>
+  database.prepare(`SELECT entry_id,side,account,amount_minor,currency,entry_type,related_entry_id,paid_on,note,actor_user_id,created_at,entry_key FROM payments WHERE submission_id = ${submission} ORDER BY created_at, rowid`).bind(...values);
+export const ledgerLines = (rows: readonly unknown[]): LedgerLine[] => (rows as LineRow[]).map(row => ({
+  entryId: row.entry_id, side: row.side, account: row.account, amountMinor: row.amount_minor, currency: row.currency, entryType: row.entry_type, relatedEntryId: row.related_entry_id,
+  paidOn: row.paid_on, note: row.note, actorUserId: row.actor_user_id, createdAt: row.created_at, entryKey: row.entry_key,
+}));
 /** Every line of one submission in the order posted. */
 export async function loadLedger(database: D1Database, submissionId: string): Promise<LedgerLine[]> {
-  const { results } = await database.prepare("SELECT entry_id,side,account,amount_minor,currency,entry_type,related_entry_id,paid_on,note,actor_user_id,created_at,entry_key FROM payments WHERE submission_id = ? ORDER BY created_at, rowid")
-    .bind(submissionId).all<LineRow>();
-  return results.map(row => ({
-    entryId: row.entry_id, side: row.side, account: row.account, amountMinor: row.amount_minor, currency: row.currency, entryType: row.entry_type, relatedEntryId: row.related_entry_id,
-    paidOn: row.paid_on, note: row.note, actorUserId: row.actor_user_id, createdAt: row.created_at, entryKey: row.entry_key,
-  }));
+  return ledgerLines((await ledgerStatement(database, "?", submissionId).all()).results);
 }
 
 export async function loadInstallments(database: D1Database, submissionId: string): Promise<InstallmentRow[]> {

@@ -103,11 +103,17 @@ function duplicateResponse(duplicate: Duplicate, actor: OnboardingActor) {
   return json({ error, duplicate: { status: duplicate.status, statusLabel: label, closer, ...(admin ? { reference: submissionReference(duplicate.id), reviewPath: `/approvals/${duplicate.id}` } : {}) } }, 409);
 }
 
-/** Count this request against the signed-in admin for the current hour, in the bucket of `scope`. True when it is within `limit`. */
+/**
+ * Count this request against the signed-in admin for the current hour, in the bucket of `scope`. True when it is within `limit`.
+ * The count and the sweep of expired buckets go in one batch: one D1 round trip (issue #660, the pay page).
+ */
 export async function withinRateLimit(database: D1Database, adminId: string, now = Date.now(), scope = "onboarding-admin", limit = RATE_LIMIT): Promise<boolean> {
   const seconds = Math.floor(now / 1000), bucket = await digest(`${scope}:${adminId}:${Math.floor(seconds / RATE_WINDOW_SECONDS)}`);
-  const row = await database.prepare("INSERT INTO auth_rate_limits(bucket,attempts,expires_at) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts").bind(bucket, seconds + RATE_WINDOW_SECONDS).first<{ attempts: number }>();
-  await database.prepare("DELETE FROM auth_rate_limits WHERE expires_at<?").bind(seconds).run();
+  const [counted] = await database.batch([
+    database.prepare("INSERT INTO auth_rate_limits(bucket,attempts,expires_at) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts").bind(bucket, seconds + RATE_WINDOW_SECONDS),
+    database.prepare("DELETE FROM auth_rate_limits WHERE expires_at<?").bind(seconds),
+  ]);
+  const row = counted.results[0] as { attempts: number } | undefined;
   return (row?.attempts ?? limit + 1) <= limit;
 }
 

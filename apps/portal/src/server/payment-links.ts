@@ -11,11 +11,12 @@ import { MAX_UPLOAD_BYTES, checkReceiptFile, cleanFileName, receiptType } from "
 import type { StoredReceipt } from "@/lib/receipt";
 import type { AppEnvironment } from "@/lib/version";
 import { businessToday, formatMinor, payFigures, summarize } from "@/lib/payments";
+import type { LedgerLine } from "@/lib/payments";
 import type { Mailer } from "./approval-notice";
 import { ID, denied, gate, log } from "./closers";
 import type { CloserDeps } from "./closers";
 import { RATE_WINDOW_SECONDS, readCapped, withinRateLimit } from "./onboarding";
-import { entryStatements, linkPaymentEntry, loadLedger } from "./payments-ledger";
+import { entryStatements, ledgerLines, ledgerStatement, linkPaymentEntry, loadLedger } from "./payments-ledger";
 import { randomToken, tokenHash } from "./password";
 import { requireSameOrigin } from "./security";
 import { consentStatement } from "./privacy-consent";
@@ -205,15 +206,24 @@ export type PayDeps = {
 type LinkRow = PaymentLinkRow & {
   id: string; submission_id: string; payment_url: string | null; status: string; version: number; answers_json: string; files_json: string; submitted_by_email: string | null; closer_name: string | null; resubmitted_from: string | null; ghl_contact_id: string | null;
 };
-/** The link with its submission, only when it can still be used: not used, not revoked, not expired, the submission still waiting for or open to a receipt, and not replaced by a correction. */
-async function usableLink(database: D1Database, token: string, now: number): Promise<LinkRow | null> {
+/**
+ * The link with its submission and the submission's ledger, only when it can still be used: not used, not revoked, not expired, the submission still waiting for or open
+ * to a receipt, and not replaced by a correction. One D1 call (issue #660): the link and the ledger come in one batch keyed by the token's hash, so they are also read together.
+ */
+async function usableLink(database: D1Database, token: string, now: number): Promise<{ link: LinkRow; ledger: LedgerLine[] } | null> {
   if (!PAYMENT_TOKEN.test(token)) return null;
-  const row = await database.prepare(`SELECT l.id, l.submission_id, l.payment_url, l.sent_at, l.send_error, l.used_at, l.revoked_at, l.expires_at, s.status, s.version, s.answers_json, s.files_json, s.submitted_by_email,
-      s.resubmitted_from, s.ghl_contact_id, c.name AS closer_name FROM payment_links l JOIN onboarding_submissions s ON s.id = l.submission_id LEFT JOIN account c ON c.id = s.submitted_by_user_id
-    WHERE l.token_hash = ? AND ${NOT_REPLACED}`).bind(await tokenHash(token)).first<LinkRow>();
-  if (!row || !paymentLinkUsable(row, now)) return null;
+  const hash = await tokenHash(token);
+  const [found, lines] = await database.batch([
+    database.prepare(`SELECT l.id, l.submission_id, l.payment_url, l.sent_at, l.send_error, l.used_at, l.revoked_at, l.expires_at, s.status, s.version, s.answers_json, s.files_json, s.submitted_by_email,
+        s.resubmitted_from, s.ghl_contact_id, c.name AS closer_name FROM payment_links l JOIN onboarding_submissions s ON s.id = l.submission_id LEFT JOIN account c ON c.id = s.submitted_by_user_id
+      WHERE l.token_hash = ? AND ${NOT_REPLACED}`).bind(hash),
+    ledgerStatement(database, "(SELECT submission_id FROM payment_links WHERE token_hash = ?)", hash),
+  ]);
+  const link = found.results[0] as LinkRow | undefined;
+  if (!link || !paymentLinkUsable(link, now)) return null;
+  const ledger = ledgerLines(lines.results);
   // The same rule as sending (plan 0095): a link sent before the balance reached zero is dead afterwards.
-  return canSendPaymentLink({ status: row.status, remainingMinor: linkBalanceMinor(summarize(await loadLedger(database, row.submission_id))), replaced: false }) ? row : null;
+  return canSendPaymentLink({ status: link.status, remainingMinor: linkBalanceMinor(summarize(ledger)), replaced: false }) ? { link, ledger } : null;
 }
 
 /** What the player's page shows. No token, no hash, no internal note, no closer name. */
@@ -225,10 +235,10 @@ export async function readPayLink(deps: PayDeps, token: string, address: string)
   try {
     const now = (deps.now ?? Date.now)();
     if (!(await withinRateLimit(deps.database, address, now, "pay-link", PAY_RATE_LIMIT))) return { state: "limited" };
-    const row = await usableLink(deps.database, token, now);
-    if (!row) return { state: "invalid" };
-    const answers = withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>);
-    return { state: "ready", view: { profile: payProfile(answers), receipt: payReceipt(answers, payFigures(await loadLedger(deps.database, row.submission_id))), firstName: answers.firstName, paymentUrl: row.payment_url, expiresAt: row.expires_at, replacing: row.files_json !== "[]" } };
+    const usable = await usableLink(deps.database, token, now);
+    if (!usable) return { state: "invalid" };
+    const { link, ledger } = usable, answers = withDefaults(JSON.parse(link.answers_json) as Partial<OnboardingAnswers>);
+    return { state: "ready", view: { profile: payProfile(answers), receipt: payReceipt(answers, payFigures(ledger)), firstName: answers.firstName, paymentUrl: link.payment_url, expiresAt: link.expires_at, replacing: link.files_json !== "[]" } };
   } catch {
     log("pay_page_failed");
     return { state: "invalid" };
@@ -250,8 +260,8 @@ export async function uploadReceipt(request: Request, deps: PayDeps, token: stri
     let allowed: boolean;
     try { allowed = await withinRateLimit(deps.database, clientAddress(request.headers), now, "pay-link", PAY_RATE_LIMIT); } catch { fail("rate_limit"); return denied(500, "The receipt could not be sent. Try again."); }
     if (!allowed) return json({ error: PAYMENT_LINK_TOO_MANY }, 429, { "retry-after": String(RATE_WINDOW_SECONDS) });
-    let link: LinkRow | null;
-    try { link = await usableLink(deps.database, token, now); } catch { fail("lookup"); return denied(500, "The receipt could not be sent. Try again."); }
+    let link: LinkRow | undefined;
+    try { link = (await usableLink(deps.database, token, now))?.link; } catch { fail("lookup"); return denied(500, "The receipt could not be sent. Try again."); }
     if (!link) return invalid();
 
     const contentType = request.headers.get("content-type") ?? "";
