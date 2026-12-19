@@ -92,6 +92,8 @@ Use **Phosphor icons only** through `<Icon name="..." />`. Add icons to [`icons.
 
 Wrap the app in `ThemeProvider` with the cookie-derived preference. Server rendering uses `themePreference`, `THEME_COOKIE` and `THEME_INIT_SCRIPT` to resolve Light, Dark or System before paint. Use shared semantic tokens from [`theme.css`](src/styles/theme.css). Popup surfaces use `--menu-surface` / `--menu-hover`.
 
+Geist and Geist Mono are self-hosted in [`assets/fonts`](src/assets/fonts) (OFL) and declared in [`base.css`](src/styles/base.css). Do not load fonts from Google Fonts. Render `GeistPreload` once in the app's root layout. To change the Geist version, run [`scripts/geist-fonts.py`](scripts/geist-fonts.py) (its header gives the command) and copy the printed fallback metrics into `base.css`.
+
 Keep visible labels, keyboard navigation, focus rings, reduced-motion support and responsive layouts. Prefer existing primitives over custom interaction wiring. Changes to the inherited CSS cascade require visual comparison in both themes. Form-specific options/data belong in the app. Gallery fixtures belong in `preview/`.
 
 Country data comes from intl-tel-input (MIT). `PhoneInput` remains a compatibility alias for `PhoneField`.

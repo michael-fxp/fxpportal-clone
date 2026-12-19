@@ -50,6 +50,7 @@ export * from "./timeline";
 export * from "./item";
 export * from "./compat";
 export * from "./logo";
+export * from "./fonts";
 export * from "./public-layout";
 export type { Option } from "./utils";
 
