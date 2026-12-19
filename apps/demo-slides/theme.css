@@ -1,4 +1,4 @@
-/* The portal's fonts (design-system base.css loads Geist and Geist Mono from Google Fonts). The deck works offline, so they come from the
+/* The portal's fonts (design-system base.css self-hosts Geist and Geist Mono, cut from the geist package). The deck works offline, so they come from the
    geist package: served from node_modules by scripts/dev.ts and copied into dist/fonts by scripts/build.ts. */
 @font-face {
   font-family: "Geist";

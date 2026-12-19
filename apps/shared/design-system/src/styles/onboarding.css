@@ -1,5 +1,5 @@
 /* Component styles copied one to one from apps/admin/onboarding.html (the final light/gold cascade). Selectors are unchanged. */
-:root{--canvas:#ededf0;--surface:#fafafc;--ink:#151518;--muted:#797980;--line:#d6d6da;--soft:#e4e4e7;--pressed:#d5d5d8;--focus:#c5c5cb;--radius:16px;--error:#a03138;--accent:#7f42ef;--font:"Geist",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;--font-mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+:root{--canvas:#ededf0;--surface:#fafafc;--ink:#151518;--muted:#797980;--line:#d6d6da;--soft:#e4e4e7;--pressed:#d5d5d8;--focus:#c5c5cb;--radius:16px;--error:#a03138;--accent:#7f42ef;--font:"Geist","Geist Fallback",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;--font-mono:"Geist Mono","Geist Mono Fallback",ui-monospace,SFMono-Regular,Menlo,monospace}
 .tabs{display:flex;padding:5px;background:#e3e3e7;border-radius:99px;gap:4px}
 .tab{border:0;background:transparent;color:#74747c;padding:9px 23px;border-radius:99px;font-size:13px}
 .tab[aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px #0000000a}
