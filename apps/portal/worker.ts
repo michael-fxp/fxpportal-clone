@@ -3,18 +3,21 @@
  * Upgrade: websocket), which src/server/chat-gate.ts checks through the portal's own route and forwards to the portal-chat Worker (service binding CHAT).
  * A Next.js route cannot answer a 101 with a socket, so this sits in front of it (the OpenNext "custom Worker" pattern: wrangler.jsonc `main` points here).
  * Issue #536: every response goes through `withServerTiming` (src/server/server-timing.ts), which adds the Server-Timing header (gate and total time) to pages.
+ * Issue #660 (slice 3): `/privacy` answers its 308 here (src/server/edge-redirect.ts), before Next.js and without Server-Timing.
  * Issue #660 (slice 7): `/change-password` with no session cookie answers its 307 to /login here (src/server/signed-out-redirect.ts), before Next.js, with Server-Timing.
- * Not type-checked or linted with the app: `.open-next/worker.js` only exists after `opennextjs-cloudflare build`. Keep the logic in chat-gate.ts, signed-out-redirect.ts and server-timing.ts, which are tested.
+ * Not type-checked or linted with the app: `.open-next/worker.js` only exists after `opennextjs-cloudflare build`. Keep the logic in chat-gate.ts, edge-redirect.ts,
+ * signed-out-redirect.ts and server-timing.ts, which are tested.
  */
 // @ts-ignore `.open-next/worker.js` is generated at build time
 import { default as handler } from "./.open-next/worker.js";
 import { chatGate } from "./src/server/chat-gate";
+import { edgeRedirect } from "./src/server/edge-redirect";
 import { withServerTiming } from "./src/server/server-timing";
 import { signedOutRedirect } from "./src/server/signed-out-redirect";
 
 export default {
   async fetch(request: Request, env: { CHAT?: Fetcher }, ctx: ExecutionContext): Promise<Response> {
-    return withServerTiming(async () => signedOutRedirect(request) ?? (await chatGate(request, env.CHAT, next => handler.fetch(next, env, ctx))) ?? handler.fetch(request, env, ctx));
+    return edgeRedirect(request) ?? withServerTiming(async () => signedOutRedirect(request) ?? (await chatGate(request, env.CHAT, next => handler.fetch(next, env, ctx))) ?? handler.fetch(request, env, ctx));
   },
 };
 
