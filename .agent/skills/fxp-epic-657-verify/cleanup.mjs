@@ -79,8 +79,9 @@ export const FOREIGN_KEYS_SQL = "SELECT m.name t, f.\"from\" c, f.\"table\" r, f
 
 /** The R2 folders of the test data (as `personalPrefixes` in src/server/privacy.ts, plus the proofs under `plans/`). Every key under them holds a test id. */
 export function r2Prefixes(targets) {
+  const safeId = value => /^[A-Za-z0-9-]{8,64}$/.test(value);
   return [
-    ...targets.contacts.flatMap(id => [`cv/${id}/`, `cv-upload/${id}/`, `cv-redacted/${id}/`, `cvs/${id}/`, `videos/${id}/`]),
-    ...targets.submissions.flatMap(id => [`submissions/${id}/`, `letters/${id}/`, `plans/${id}/`, `invoices/${id}/`, `cv-answers/${id}/`]),
+    ...targets.contacts.filter(safeId).flatMap(id => [`cv/${id}/`, `cv-upload/${id}/`, `cv-redacted/${id}/`, `cvs/${id}/`, `videos/${id}/`]),
+    ...targets.submissions.filter(safeId).flatMap(id => [`submissions/${id}/`, `letters/${id}/`, `plans/${id}/`, `invoices/${id}/`, `cv-answers/${id}/`]),
   ];
 }

@@ -75,15 +75,15 @@ async function r2(bucket, method, path) {
   if (!res.ok || body?.success === false) throw new Error(`R2 ${method} answered ${res.status}: ${body?.errors?.[0]?.message ?? ""}`);
   return body;
 }
-/** Deletes every object under the test folders; refuses a key that does not hold the prefix. Answers how many it deleted. */
-export async function r2Clear(targets, prefix, bucket = "portal-files-staging") {
+/** Deletes every object under the test folders. A folder is named by a test id or by the id of a plan a test account made in the app (#658 AC4 saves a setup, so its letter sits under a random plan id); a key outside its folder is refused. Answers how many it deleted. */
+export async function r2Clear(targets, bucket = "portal-files-staging") {
   let deleted = 0;
   for (const folder of r2Prefixes(targets)) {
     let cursor;
     do {
       const page = await r2(bucket, "GET", `?prefix=${encodeURIComponent(folder)}&per_page=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
       for (const item of page.result ?? []) {
-        if (!item.key.includes(prefix)) throw new Error(`refusing to delete ${item.key}: no test id`);
+        if (!item.key.startsWith(folder)) throw new Error(`refusing to delete ${item.key}: not under the test folder ${folder}`);
         await r2(bucket, "DELETE", `/${item.key.split("/").map(encodeURIComponent).join("/")}`);
         deleted++;
       }
@@ -129,7 +129,7 @@ export async function cleanData(d1, { dry = false, prefix }) {
   const sql = cleanupSql(columns, targets, fks);
   if (dry) return { statements: sql.split(";\n").filter(Boolean).length, accounts: accounts.length, deleted: 0, sql };
   d1.write(sql);
-  const deleted = d1.target === "staging" ? await r2Clear(targets, prefix) : keys.filter(key => r2DeleteLocal(key)).length;
+  const deleted = d1.target === "staging" ? await r2Clear(targets) : keys.filter(key => r2DeleteLocal(key)).length;
   return { statements: sql.split(";\n").filter(Boolean).length, accounts: accounts.length, deleted };
 }
 

@@ -195,7 +195,7 @@ if (process.argv[1]?.endsWith("fixtures.mts")) {
   if (!/^[a-f0-9]{64}$/.test(resetToken)) { console.error("E657_RESET_TOKEN must be 64 hex characters."); process.exit(3); }
   const create: Record<string, string> = {};
   const join = (list: string[]) => `${list.join(";\n")};`;
-  // The admin of a local run (staging uses the seed admin and never makes one). The closer and the staff account for the denied checks.
+  // The admin of a local run; on staging the funds reviewer of #656 only (the seed admin is not one). The closer and the staff account for the denied checks.
   create.admin = join(accountSql("admin", "admin", "active", hash, now, { is_funds_reviewer: 1, is_funds_approver: 1, is_vat_reviewer: 1 }));
   create.closer = join(accountSql("closer", "closer", "active", hash, now));
   // Staff open a player's page only with the CV & Profiles or the Opportunities hub (players.detail); the Players table is the admin's alone (players.list).

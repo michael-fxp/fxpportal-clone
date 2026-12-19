@@ -104,6 +104,8 @@ try {
   if (sceneRows.length) {
     const password = randomBytes(18).toString("base64url"), resetToken = randomBytes(32).toString("hex");
     for (const slot of ["admin", "closer", "staff", "ann", "gus", "dee", "await", "proof", "uma", "una", "pat", "quin"]) ctx.creds[slot] = { email: slotEmail(slot, target), password };
+    // #656 drives the funds actions (proofs, payments, card links), which only a funds reviewer sees: the throwaway admin, which has the flags. On staging every other scene keeps the seed admin.
+    ctx.creds.funds = ctx.creds.admin;
     if (target === "staging") ctx.creds.admin = { email: opts.staffEmailFile ? secretFile(opts.staffEmailFile) : opts.stagingEmail, password: opts.staffPasswordFile ? secretFile(opts.staffPasswordFile) : stagingPassword };
     ctx.resetToken = resetToken;
     ctx.d1 = makeD1(target, { yes: opts.yes });
@@ -129,7 +131,6 @@ try {
     ctx.fixtures = buildFixtures({ target, password, resetToken, ghlFields });
     if (ctx.fixtures.setup) ctx.d1.write(ctx.fixtures.setup);
     for (const slot of ["settings", "admin", "closer", "staff", "pricing", "ann", "gus", "dee", "await", "proof", "uma", "una", "edit", "cvlinks"]) {
-      if (target === "staging" && slot === "admin") continue;
       if (ctx.fixtures.create[slot]) ctx.d1.write(ctx.fixtures.create[slot]);
     }
     ctx.ev = makeEvidence(ctx);
