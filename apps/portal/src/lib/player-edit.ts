@@ -1,7 +1,7 @@
 import { intakeEditSpecs } from "./intake-fields";
 import { PLAYING_LEVEL_FIELD_ID, customValue, customValues, matchFieldDefs, toList } from "./players";
 import { levelTier, tierOk } from "./levels";
-import type { GhlContact, GhlField } from "./players";
+import type { FieldKey, GhlContact, GhlField } from "./players";
 import { MAX_PASSPORTS, normalizePassports, normalizePositions, passportsText, positionProblem } from "./field-lists";
 import { PLAYER_PARTNERS_MAX } from "./partners";
 import type { PartnerRef } from "./partners";
@@ -32,8 +32,11 @@ type Standard = "firstName" | "lastName" | "email" | "phone" | "dateOfBirth";
 
 /** One editable detail as the browser gets it. `key` is `std.<name>` for a standard contact field, `cf.<GHL field id>` for a custom one. */
 export type EditField = { key: string; label: string; tab: EditTab; group: string; kind: EditKind; value: string; required?: boolean; help?: string; /** `partners` only: the name of each partner id in `value`, so the modal can list them before the partner list has loaded. */ names?: Record<string, string> };
-/** The server's view of a field: how a change reaches GHL. `clear` lists other GHL fields a merged value is read from, emptied so the page shows what was saved. */
-export type EditSpec = EditField & { write: { standard: Standard } | { id: string; dataType: string; clear: string[] } };
+/**
+ * The server's view of a field: how a change reaches GHL. `clear` lists other GHL fields a merged value is read from, emptied so the page shows what was saved.
+ * `registry` is the registry key (`FIELD_LABELS`, for example `cvUrl`) of a field the registry names that way, so code that needs one particular field finds it by that and not by its label.
+ */
+export type EditSpec = EditField & { write: { standard: Standard } | { id: string; dataType: string; clear: string[]; registry?: FieldKey } };
 export type EditForm = { fields: EditField[] };
 
 /** Issue #659: the key of the partners field in the form (it is never sent to the contact save; the modal PUTs it to /api/players/<id>/partners). */
@@ -90,7 +93,7 @@ export function editSpecs(contact: GhlContact, fields: readonly GhlField[]): Edi
   const defs = matchFieldDefs(fields), byId = new Map(fields.map(field => [field.id, field])), used = new Set<string>(), out: EditSpec[] = [];
   const std = (standard: Standard, label: string, tab: EditTab, group: string, kind: EditKind, extra: Partial<EditField> = {}) =>
     out.push({ key: `std.${standard}`, label, tab, group, kind, value: shown(kind, (contact as Record<string, unknown>)[standard]) ?? "", write: { standard }, ...extra });
-  const custom = (found: readonly GhlField[], label: string, tab: EditTab, group: string, fallback: EditKind, merge = false, help?: string) => {
+  const custom = (found: readonly GhlField[], label: string, tab: EditTab, group: string, fallback: EditKind, merge = false, help?: string, registry?: FieldKey) => {
     const known = found.filter(def => byId.has(def.id)), target = merge ? known[0] : targetOf(contact, known);
     if (!target || used.has(target.id)) return;
     const dataType = byId.get(target.id)?.dataType ?? target.dataType ?? "", kind = FIXED_KINDS.has(fallback) ? fallback : kindOf(dataType, fallback);
@@ -99,14 +102,14 @@ export function editSpecs(contact: GhlContact, fields: readonly GhlField[]): Edi
     used.add(target.id);
     const clear = merge ? known.slice(1).map(def => def.id).filter(id => id !== target.id) : [];
     for (const id of clear) used.add(id);
-    out.push({ key: `cf.${target.id}`, label, tab, group, kind, value, ...(help ? { help } : {}), write: { id: target.id, dataType, clear } });
+    out.push({ key: `cf.${target.id}`, label, tab, group, kind, value, ...(help ? { help } : {}), write: { id: target.id, dataType, clear, ...(registry ? { registry } : {}) } });
   };
   // Issue #659: the registry's editable fields, in the page's tab and row order.
   for (const section of PLAYER_SECTIONS) for (const row of section.rows) for (const edit of row.edit ?? []) {
     const { as, label, kind, merge, required, help }: EditOf = edit;
     if ("partners" in as) continue;
     if ("std" in as) std(as.std, label, section.tab, section.group, kind, { ...(required ? { required } : {}), ...(help ? { help } : {}) });
-    else custom("key" in as ? defs[as.key] : [{ id: as.id, name: label }], label, section.tab, section.group, kind, merge, help);
+    else custom("key" in as ? defs[as.key] : [{ id: as.id, name: label }], label, section.tab, section.group, kind, merge, help, "key" in as ? as.key : undefined);
   }
   for (const spec of intakeEditSpecs(fields)) {
     // Issue #277: the intake's own position and passport fields (when they are other GHL fields than the profile's) are picked from the lists too.
@@ -172,6 +175,9 @@ export function editPositionsProblem(fields: readonly Pick<EditField, "key" | "k
   return own.length && problem ? { key: own[0].key, problem } : null;
 }
 
+/** The refusal of a save that changes nothing. The server turns it into the `nothing_changed` code of its `EditError`, which the CV link switch reads as "already saved". */
+export const NOTHING_CHANGED = "Nothing has changed.";
+
 export type CheckedEdit = { ok: true; changed: { spec: EditSpec; value: string }[] } | { ok: false; errors: Record<string, string>; error: string };
 
 /**
@@ -196,7 +202,7 @@ export function checkEdit(specs: readonly EditSpec[], changes: unknown, today?: 
   const positions = editPositionsProblem(specs, key => sent.get(key) ?? byKey.get(key)?.value ?? "");
   if (positions) errors[positions.key] ??= positions.problem;
   if (Object.keys(errors).length) return { ok: false, errors, error: "Some details need a fix before they can be saved." };
-  if (!changed.length) return { ok: false, errors: {}, error: "Nothing has changed." };
+  if (!changed.length) return { ok: false, errors: {}, error: NOTHING_CHANGED };
   return { ok: true, changed };
 }
 

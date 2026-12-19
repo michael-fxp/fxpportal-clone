@@ -99,7 +99,7 @@ export async function partnerCv(env: RedactEnv, contactId: string, version: numb
  * Owner decision, 18 Dec 2026: a CV staff attached (issue #488) that the Worker refused for having no text layer (an image-only PDF) can never get a partner copy, so the
  * hosted link shows it as it is, contact details included. An imported CV, any other refusal or no answer yet is not shown.
  */
-async function attachedImageCv(env: RedactEnv, row: CvRow, version: number) {
+async function attachedImageCv(env: RedactEnv, row: Pick<CvRow, "contact_id" | "file_key">, version: number) {
   const approval = await env.DB.prepare("SELECT note FROM player_cv_events WHERE contact_id = ? AND to_status = 'approved' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(row.contact_id).first<{ note: string | null }>();
   if (approval?.note !== CV_ATTACHED_NOTE || !env.PORTAL_FILES) return false;
   const candidate = await candidateStem(env.DB, row, version);
@@ -114,6 +114,16 @@ export async function hostedCv(env: RedactEnv, cv: CvRow & { version: number; po
   const copy = await partnerCv(env, cv.contact_id, cv.version);
   if (copy || !cv.file_key || !await attachedImageCv(env, cv, cv.version)) return copy;
   return await env.PORTAL_FILES!.get(cv.file_key) ?? null;
+}
+
+/**
+ * Issue #652: whether `hostedCv` would find a file for this approved CV, answered from heads and rows without reading any file (a portal CV's file is present; a confirmed partner copy
+ * is ready; or a staff-attached image-only CV's file is present). Same answer as `Boolean(await hostedCv(...))`. Throws on a read error.
+ */
+export async function hostedCvAvailable(env: RedactEnv, cv: Pick<CvRow, "contact_id" | "file_key"> & { version: number; portal_flow: number }): Promise<boolean> {
+  if (cv.portal_flow === 1) return Boolean(cv.file_key && await env.PORTAL_FILES?.head(cv.file_key));
+  if (await partnerCvReady(env, cv.contact_id, cv.version)) return true;
+  return Boolean(cv.file_key && await attachedImageCv(env, cv, cv.version) && await env.PORTAL_FILES!.head(cv.file_key));
 }
 
 /** Issue #268, slice B: whether partners may see a confirmed copy of this approved CV now (the same checks as `partnerCv`, without reading the file). Throws on a read error. */
