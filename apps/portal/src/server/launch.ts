@@ -63,11 +63,26 @@ export async function launchDigest(secret: string, label: string, value: string)
 
 /** Issue #503: the launch mode (Off / Pilot / Everyone). Missing, unknown or a failed read counts as off. */
 export async function launchMode(database: D1Database): Promise<LaunchMode> {
-  try { return launchModeOf((await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(LAUNCH_SETTING).first<{ value: string }>())?.value); }
+  try { return await readLaunchMode(database); }
   catch { log("launch_setting_read_failed"); return "off"; }
 }
-/** True while /launch is open to someone (Pilot or Everyone). */
-export const launchOpen = async (database: D1Database) => (await launchMode(database)) !== "off";
+const readLaunchMode = async (database: D1Database) => launchModeOf((await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(LAUNCH_SETTING).first<{ value: string }>())?.value);
+
+/** Issue #660 (slice 7): how long the /launch page keeps the mode it read, in this isolate. */
+export const LAUNCH_PAGE_TTL_MS = 30_000;
+let pageMode: { mode: LaunchMode; until: number } | undefined;
+/**
+ * True while /launch is open to someone (Pilot or Everyone), for the page only. The page keeps the mode it read for LAUNCH_PAGE_TTL_MS in this isolate, so most loads
+ * skip the D1 round trip (65 to 100 ms on staging). A switch made in another isolate reaches the page within that time; the APIs (`gate`) read D1 on every call, so
+ * they refuse as soon as the mode is Off. Only a finished read is kept, never a pending one (issue #510), and a failed read counts as off and is not kept.
+ */
+export async function launchPageOpen(database: D1Database, now = Date.now()): Promise<boolean> {
+  if (!pageMode || now >= pageMode.until) {
+    try { pageMode = { mode: await readLaunchMode(database), until: now + LAUNCH_PAGE_TTL_MS }; }
+    catch { log("launch_setting_read_failed"); return false; }
+  }
+  return pageMode.mode !== "off";
+}
 
 /** Sets the launch mode (an admin), with one audit row `launch.mode` naming the admin and `{ from, to }`. Nothing is written when the mode does not change. */
 export async function setLaunchMode(database: D1Database, mode: LaunchMode, adminId: string): Promise<{ changed: boolean }> {
@@ -78,6 +93,7 @@ export async function setLaunchMode(database: D1Database, mode: LaunchMode, admi
     database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by").bind(LAUNCH_SETTING, mode, at, adminId),
     database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'launch.mode', ?, ?)").bind(crypto.randomUUID(), adminId, adminId, JSON.stringify({ from, to: mode })),
   ]);
+  pageMode = undefined;
   return { changed: true };
 }
 

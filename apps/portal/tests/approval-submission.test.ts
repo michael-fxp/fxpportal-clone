@@ -146,16 +146,17 @@ test("two requests racing for the same player: only one is saved, the other gets
   try {
     await account(database, { id: "bob", name: "Bob Closer", email: "bob@example.test", role: "closer" });
     // The rival request commits between this request's early check and its insert: the early check cannot see it, only the conditional insert can.
-    const rival = (email: string) => new Proxy(database, {
+    // The insert is the second batch: the rate limit is the first (one batch since issue #660).
+    const rival = (email: string) => { let batches = 0; return new Proxy(database, {
       get(target, property) {
         if (property === "batch") return async (statements: D1PreparedStatement[]) => {
-          await target.prepare("INSERT INTO onboarding_submissions(id,player_email,answers_json,files_json,status,submitted_by_user_id,submitted_by_email) VALUES (?,?,'{}','[]','pending_review','bob','bob@example.test')").bind(`rival-${email}`, email).run();
+          if (++batches === 2) await target.prepare("INSERT INTO onboarding_submissions(id,player_email,answers_json,files_json,status,submitted_by_user_id,submitted_by_email) VALUES (?,?,'{}','[]','pending_review','bob','bob@example.test')").bind(`rival-${email}`, email).run();
           return target.batch(statements);
         };
         const value = Reflect.get(target, property, target);
         return typeof value === "function" ? value.bind(target) : value;
       },
-    });
+    }); };
     for (const [label, patch, email] of [["with a price and a payment", PRICED, "race1@example.test"], ["with no ledger entries at all", UNPRICED, "race2@example.test"]] as const) {
       const { result, logs } = await quiet(() => submit(rival(email), ANN, email, patch));
       assert.equal(result.status, 409, label);

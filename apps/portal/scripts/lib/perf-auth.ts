@@ -58,6 +58,8 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   // CSS, so the first paint waits for both. Without the preload the font lands about 1.2 s after the first paint and CLS is 0.057 (A/B on one build, #647 PR).
   // `/privacy` from slice 3 (0.208.0): worker.ts answers the 308 before Next.js, so TTFB is 8-9 ms desktop and the 150 ms RTT on mobile (2 runs, 19 Dec 2026; the
   // 50 ms floor of budgetFrom sets the line). It has no Server-Timing, so no `total`.
+  // Slice 7 (0.209.0), 2 runs on 19 Dec 2026, lowered only where `--suggest-budget` came out lower: `/change-password` desktop TTFB (worker.ts answers the 307; the row's other
+  // values are /login's) and `/launch` cold total. Local D1 answers in about 1 ms, so the D1 calls slice 7 saves on `/pay` and `/launch` show on staging, not here.
   // Slice 4 (0.210.0, the auth CSS bundle): css and requests only, from 2 runs on 19 Dec 2026 (budgetFrom, +10%): 1 stylesheet of 12.0 KB gzip instead of 9 of
   // 96.8 KB, so 8 fewer requests on each page. The timing lines stay: they are noisy on this shared machine (A/B against main on the PR).
   local: [
@@ -67,9 +69,9 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
     { route: "/reset-password", profile: "desktop", cache: "warm", fcp: 210, lcp: 210, cls: 0, ttfb: 78, total: 42, js: 577141, css: 13496, requests: 18 },
     { route: "/accept-invite", profile: "desktop", cache: "cold", fcp: 326, lcp: 326, cls: 0.01, ttfb: 79, total: 42, js: 577141, css: 13496, requests: 18 },
     { route: "/accept-invite", profile: "desktop", cache: "warm", fcp: 206, lcp: 206, cls: 0.01, ttfb: 81, total: 44, js: 577141, css: 13496, requests: 18 },
-    { route: "/change-password", profile: "desktop", cache: "cold", fcp: 350, lcp: 350, cls: 0.01, ttfb: 112, total: 39, js: 576479, css: 13496, requests: 18 },
-    { route: "/change-password", profile: "desktop", cache: "warm", fcp: 258, lcp: 258, cls: 0.01, ttfb: 109, total: 40, js: 576479, css: 13496, requests: 18 },
-    { route: "/launch", profile: "desktop", cache: "cold", fcp: 334, lcp: 334, cls: 0.01, ttfb: 89, total: 52, js: 577929, css: 13496, requests: 17 },
+    { route: "/change-password", profile: "desktop", cache: "cold", fcp: 350, lcp: 350, cls: 0.01, ttfb: 104, total: 39, js: 576479, css: 13496, requests: 18 },
+    { route: "/change-password", profile: "desktop", cache: "warm", fcp: 258, lcp: 258, cls: 0.01, ttfb: 104, total: 40, js: 576479, css: 13496, requests: 18 },
+    { route: "/launch", profile: "desktop", cache: "cold", fcp: 334, lcp: 334, cls: 0.01, ttfb: 89, total: 51, js: 577929, css: 13496, requests: 17 },
     { route: "/launch", profile: "desktop", cache: "warm", fcp: 246, lcp: 246, cls: 0.01, ttfb: 85, total: 50, js: 577929, css: 13496, requests: 17 },
     { route: "/pay/[token]", profile: "desktop", cache: "cold", fcp: 354, lcp: 354, cls: 0.01, ttfb: 95, total: 58, js: 642540, css: 13496, requests: 21 },
     { route: "/pay/[token]", profile: "desktop", cache: "warm", fcp: 234, lcp: 234, cls: 0.01, ttfb: 92, total: 57, js: 642540, css: 13496, requests: 21 },
@@ -85,7 +87,7 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
     { route: "/accept-invite", profile: "mobile", cache: "warm", fcp: 1545, lcp: 1602, cls: 0.01, ttfb: 203, total: 44, js: 577141, css: 13496, requests: 18 },
     { route: "/change-password", profile: "mobile", cache: "cold", fcp: 1725, lcp: 1914, cls: 0.01, ttfb: 358, total: 43, js: 576479, css: 13496, requests: 18 },
     { route: "/change-password", profile: "mobile", cache: "warm", fcp: 1703, lcp: 1787, cls: 0.01, ttfb: 362, total: 41, js: 576479, css: 13496, requests: 18 },
-    { route: "/launch", profile: "mobile", cache: "cold", fcp: 1532, lcp: 1747, cls: 0.01, ttfb: 203, total: 55, js: 577929, css: 13496, requests: 17 },
+    { route: "/launch", profile: "mobile", cache: "cold", fcp: 1532, lcp: 1747, cls: 0.01, ttfb: 203, total: 50, js: 577929, css: 13496, requests: 17 },
     { route: "/launch", profile: "mobile", cache: "warm", fcp: 1536, lcp: 1580, cls: 0.01, ttfb: 203, total: 51, js: 577929, css: 13496, requests: 17 },
     { route: "/pay/[token]", profile: "mobile", cache: "cold", fcp: 1501, lcp: 1501, cls: 0.01, ttfb: 203, total: 61, js: 642540, css: 13496, requests: 21 },
     { route: "/pay/[token]", profile: "mobile", cache: "warm", fcp: 1488, lcp: 1488, cls: 0.01, ttfb: 203, total: 60, js: 642540, css: 13496, requests: 21 },
