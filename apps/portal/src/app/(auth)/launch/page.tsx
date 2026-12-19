@@ -2,7 +2,7 @@ import { AuthCard } from "@fxp/design-system";
 import { LaunchFlow } from "@/components/launch-flow";
 import { PortalAuthLayout } from "@/components/portal-auth-layout";
 import { db } from "@/server/db";
-import { launchOpen } from "@/server/launch";
+import { launchPageOpen } from "@/server/launch";
 import { LAUNCH_SUPPORT, OPENS_SOON_ANSWER } from "@/lib/launch";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export const metadata = { title: "Activate your account" };
  * "Account activation opens soon." to every email that is not a ticked player.
  */
 export default async function Launch() {
-  const open = await launchOpen(await db()).catch(() => false);
+  const open = await launchPageOpen(await db());
   const title = "Activate your account";
   return (
     <PortalAuthLayout page={title}>
