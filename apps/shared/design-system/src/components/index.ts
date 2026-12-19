@@ -95,7 +95,7 @@ export * from "./refresh-countdown";
 export * from "./manual-steps";
 export * from "./pdf-modal-frame";
 export * from "./copy-kind";
-export { CopyButton, CopyValue } from "./copy-button";
+export { CopyButton, CopyValue, useCopy } from "./copy-button";
 export * from "./progress-ring";
 export * from "./progress-bar";
 export * from "./top-loader";

@@ -49,6 +49,7 @@ const EXPECTED: Record<Action, Person[]> = {
   "opportunities.manage": [...ADMINS, ...withHub("recruitment")],
   "checkins.manage": [...ADMINS, ...withHub("recruitment")],
   "cv.review": [...ADMINS, ...withHub("creatives")],
+  "cv.generatorLink": ADMINS,
   "onboarding.submit": [...ADMINS, ...CLOSERS],
   "closers.dashboard": [...ADMINS, ...CLOSERS],
   "registrations.all": ADMINS,

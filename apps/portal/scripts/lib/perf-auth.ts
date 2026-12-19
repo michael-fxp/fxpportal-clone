@@ -53,7 +53,7 @@ export type BudgetLine = { route: AuthRoute; profile: ProfileName; cache: Cache 
  */
 export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   // 0.204.0 (#646 auth shell): the built Worker on scripts/preview-no-key.sh, the highest p75 of 4 runs on 19 Dec 2026 (mobile LCP varies about 10% run to run).
-  // `/privacy` from slice 3 (0.207.0): worker.ts answers the 308 before Next.js, so TTFB is 8-9 ms desktop and the 150 ms RTT on mobile (2 runs, 19 Dec 2026; the
+  // `/privacy` from slice 3 (0.208.0): worker.ts answers the 308 before Next.js, so TTFB is 8-9 ms desktop and the 150 ms RTT on mobile (2 runs, 19 Dec 2026; the
   // 50 ms floor of budgetFrom sets the line). It has no Server-Timing, so no `total`.
   local: [
     { route: "/login", profile: "desktop", cache: "cold", fcp: 382, lcp: 382, cls: 0.011, ttfb: 87, total: 49, js: 576479, css: 109488, requests: 27 },

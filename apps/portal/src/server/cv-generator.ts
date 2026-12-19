@@ -1,4 +1,5 @@
 import { cvCan, cvFlow } from "@/lib/cv";
+import { GENERATOR_ORIGIN } from "@/lib/cv-generator-handoff";
 import { readCvAnswers, toGeneratorData } from "@/lib/cv-answers";
 import type { GeneratorData } from "@/lib/cv-answers";
 import { CvError, readStaffCv } from "./cv";
@@ -8,9 +9,8 @@ import { notHeldSql } from "./held-players";
 /*
  * The CV Generator handoff (issue #164, plan 0112). An admin on CV Review gets a one-time token (32 random bytes; only its SHA-256 is stored; 10 minutes; bound to the current
  * `submission_id`) and sends it to the generator tab by `postMessage`. The Shopify page redeems it once at POST /api/cv-generator/data and gets the submitted answers plus a photo URL
- * signed with CV_PHOTO_SIGNING_KEY for 5 minutes. No token, contact or player data is ever in a URL or a log line.
+ * signed with CV_PHOTO_SIGNING_KEY for 5 minutes. This handoff never puts a token, contact or player data in a URL or a log line (the `?cv=` link of issue #675, built in `cv-generator-link.ts`, is the separate path the owner chose).
  */
-export const GENERATOR_ORIGIN = "https://futxperform.com";
 export const TOKEN_MINUTES = 10, PHOTO_URL_SECONDS = 5 * 60;
 export const GENERATOR_PHOTO_PATH = "/api/cv-generator/photo/";
 
