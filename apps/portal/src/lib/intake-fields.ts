@@ -25,6 +25,8 @@ type Group = { title: string; fields: readonly FieldSpec[] };
 export type IntakeCollectionKey = "application" | "cv" | "shortlist";
 type Collection = { key: IntakeCollectionKey; title: string; subtitle: string; staffOnly: boolean; groups: readonly Group[] };
 
+/** The GHL file upload field that holds the player's photo (the CV form's image). Issue #675 reads it for the CV Generator link. */
+export const CV_IMAGE_LABEL = "CV Image Upload";
 const FIRST: FieldSpec = { label: "First Name", standard: "firstName" };
 const LAST: FieldSpec = { label: "Last Name", standard: "lastName" };
 const PHONE: FieldSpec = { label: "Phone", standard: "phone" };
@@ -62,7 +64,7 @@ export const INTAKE_MAP: readonly Collection[] = [
           { label: "Previous Club Name" }, { label: "Previous Country Club" }, { label: "Inclusive Years" }, { label: "Height (cm)" }, { label: "Weight (kg)" }, { label: "Preferred Foot", kind: "list" }],
       },
       { title: "Playing evaluation", fields: [{ label: "How would you describe your playing style?" }, { label: "What are your strongest football qualities?" }, { label: "What role do you normally perform for your team?" }, { label: "How would a coach or teammate describe you?" }, { label: "Is there anything else that should be highlighted?" }] },
-      { title: "Evidence and background", fields: [{ label: "CV Image Upload", kind: "file" }, { label: "Top 3 Football Achievements" }, { label: "Reference" }, { label: "Media Link", kind: "link" }, { label: "Education" }, { label: "Languages Spoken" }, { label: "Proficiency" }] },
+      { title: "Evidence and background", fields: [{ label: CV_IMAGE_LABEL, kind: "file" }, { label: "Top 3 Football Achievements" }, { label: "Reference" }, { label: "Media Link", kind: "link" }, { label: "Education" }, { label: "Languages Spoken" }, { label: "Proficiency" }] },
     ],
   },
   {
@@ -94,11 +96,14 @@ function dateText(value: unknown): string {
   return date && !Number.isNaN(date.getTime()) ? dayLabel(date) : text;
 }
 
+/** The last path part of a file link, decoded; a broken `%` escape keeps it as written. */
+const fileName = (href: string) => { const last = href.split("/").pop() || "File"; try { return decodeURIComponent(last); } catch { return last; } };
+
 /** A GHL file upload: an object (or list) of entries with a `url` and `meta.originalname`; a bare URL works too. The first file with a safe link. */
 function fileValue(value: unknown): IntakeValue {
   const entries = Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value as Record<string, unknown>) : [value];
   for (const entry of entries) {
-    if (typeof entry === "string") { const href = safeUrl(entry); if (href) return { text: decodeURIComponent(href.split("/").pop() || "File"), href }; continue; }
+    if (typeof entry === "string") { const href = safeUrl(entry); if (href) return { text: fileName(href), href }; continue; }
     if (!entry || typeof entry !== "object") continue;
     const file = entry as { url?: unknown; meta?: { originalname?: unknown; name?: unknown }; name?: unknown };
     const href = safeUrl(file.url);
@@ -152,6 +157,12 @@ export function intakeSections(contact: GhlContact, fields: readonly GhlField[],
     key: collection.key, title: collection.title, subtitle: collection.subtitle,
     sections: collection.groups.map(group => ({ title: group.title, rows: group.fields.map(spec => ({ label: spec.label, value: fieldValue(contact, spec, resolved) })) })),
   }));
+}
+
+/** Issue #675: the player's photo on the GHL contact, the first safe link of the CV Image Upload field (`personal.photo` of the old GHL workflow's `?cv=` link); null when there is none. */
+export function ghlPhotoUrl(contact: GhlContact, fields: readonly GhlField[]): string | null {
+  for (const collection of intakeSections(contact, fields, "admin")) for (const section of collection.sections) for (const row of section.rows) if (row.label === CV_IMAGE_LABEL) return row.value?.href ?? null;
+  return null;
 }
 
 /** For tests and checks only: the map labels that no GHL field resolves to in this field list (shown as "Not recorded"). */

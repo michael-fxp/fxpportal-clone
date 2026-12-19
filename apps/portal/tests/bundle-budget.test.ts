@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { BUDGET_BYTES, budgetProblems, copiedChunks } from "../scripts/bundle-budget";
+import { AUTH_BYTE_BUDGET, authByteProblems, BUDGET_BYTES, budgetProblems, copiedChunks, firstLoadFiles, parseClientManifest } from "../scripts/bundle-budget";
+import { AUTH_ROUTES, byteSum } from "../scripts/lib/perf-auth";
 
 /* Issue #545: the Worker bundle budget that `pnpm run check` runs after a build (scripts/bundle-budget.ts). */
 test("the budget: handler.mjs over 25 MB fails; near-copies of one server chunk fail; a deduplicated build passes", () => {
@@ -26,4 +27,44 @@ test("sessionUser lives in a module with no static import, so a route that only 
   assert.doesNotMatch(source, /^import /m);
   assert.doesNotMatch(readFileSync(new URL("../src/server/payment-flow-runtime.ts", import.meta.url), "utf8"), /export async function (parent)?[sS]essionUser/);
   assert.doesNotMatch(readFileSync(new URL("../src/server/payment-flow-runtime.ts", import.meta.url), "utf8"), /^import \{[^}]*\} from "\.\/payment-flow";/m, "the switch comes from payment-flow-switch.ts, not the whole flow");
+});
+
+/* Issue #660, slice 1: the first-load bytes of each (auth) route, read from the webpack build's manifests. */
+const SRC = "/repo/apps/portal/src";
+const manifestSource = `globalThis.__RSC_MANIFEST=(globalThis.__RSC_MANIFEST||{});globalThis.__RSC_MANIFEST["/(auth)/pay/[token]/page"]=${JSON.stringify({
+  moduleLoading: { prefix: "/_next/" },
+  clientModules: {
+    [`${SRC}/components/theme.tsx`]: { id: 1, name: "*", chunks: ["10", "static/chunks/10-a.js", "7177", "static/chunks/app/layout-r.js"], async: false },
+    [`${SRC}/components/pay-view.tsx`]: { id: 2, name: "*", chunks: ["20", "static/chunks/20-b.js", "10", "static/chunks/10-a.js", "72", "static/chunks/app/(auth)/pay/%5Btoken%5D/page-p.js"], async: false },
+    [`${SRC}/components/kanban.tsx`]: { id: 3, name: "*", chunks: ["30", "static/chunks/30-big.js", "9", "static/chunks/app/(app)/layout-x.js"], async: false },
+    [`${SRC}/components/no-chunks.tsx`]: { id: 4, name: "*", chunks: [], async: false },
+  },
+  entryCSSFiles: {
+    [`${SRC}/app/layout`]: [{ inlined: false, path: "static/css/root.css" }],
+    [`${SRC}/app/(app)/layout`]: [{ inlined: false, path: "static/css/app.css" }],
+    [`${SRC}/app/(auth)/pay/[token]/page`]: [{ inlined: false, path: "static/css/pay.css" }],
+  },
+})};`;
+
+test("firstLoadFiles: the root main files, then the root layout's, the route's layouts' and the page's chunks and CSS; another layout's modules are left out", () => {
+  const files = firstLoadFiles(parseClientManifest(manifestSource), "(auth)/pay/[token]", ["static/chunks/webpack-w.js", "static/chunks/main-app-m.js"]);
+  assert.deepEqual(files.js, ["static/chunks/webpack-w.js", "static/chunks/main-app-m.js", "static/chunks/10-a.js", "static/chunks/app/layout-r.js", "static/chunks/20-b.js", "static/chunks/app/(auth)/pay/[token]/page-p.js"]);
+  assert.deepEqual(files.css, ["static/css/root.css", "static/css/pay.css"]);
+  const sizes: Record<string, number> = { "static/chunks/webpack-w.js": 2, "static/chunks/main-app-m.js": 3, "static/chunks/10-a.js": 100, "static/chunks/app/layout-r.js": 5, "static/chunks/20-b.js": 40, "static/chunks/app/(auth)/pay/[token]/page-p.js": 7 };
+  assert.equal(byteSum(files.js, file => sizes[file], [".js"]), 157, "a chunk shared by the layout and the page counts once");
+  assert.throws(() => parseClientManifest("module.exports = {}"), /not a client reference manifest/);
+});
+
+test("authByteProblems: at budget passes; over budget fails per kind; a route with no line fails", () => {
+  const budget = { "/login": { js: 550_000, css: 100_000 } };
+  assert.deepEqual(authByteProblems([{ route: "/login", js: 550_000, css: 100_000 }], budget), []);
+  assert.deepEqual(authByteProblems([{ route: "/login", js: 560_000, css: 100_001 }], budget), [
+    "/login: first-load JS 546.9 KB gzip, over the 537.1 KB budget.",
+    "/login: first-load CSS 97.7 KB gzip, over the 97.7 KB budget.",
+  ]);
+  assert.deepEqual(authByteProblems([{ route: "/signup", js: 1024, css: 0 }], budget), ["/signup has no line in AUTH_BYTE_BUDGET (first-load JS 1.0 KB, CSS 0.0 KB gzip)."]);
+});
+
+test("AUTH_BYTE_BUDGET has a line for each of the 8 (auth) routes perf:auth measures", () => {
+  assert.deepEqual(Object.keys(AUTH_BYTE_BUDGET).sort(), [...AUTH_ROUTES].sort());
 });

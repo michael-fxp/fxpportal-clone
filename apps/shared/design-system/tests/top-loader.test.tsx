@@ -103,7 +103,7 @@ test("idle renders nothing; the bar is hidden from screen readers; its colours a
   assert.match(css, /\.ds-top-loader\{--top-loader-fill:var\(--accent\)[^}]*--top-loader-height:3px;position:fixed;top:0/);
   assert.match(css, /\.ds-top-loader\[data-frame=player\]\{--top-loader-height:2px\}/, "2px on the player frame");
   const source = readFileSync(new URL("../src/components/top-loader.tsx", import.meta.url), "utf8");
-  assert.match(source, /\["player", "\.ds-player-shell", "--brush", "--brush-mid"\], \["auth", "\.auth-screen", "--accent", "--accent"\]/, "the player's brushed gold, the auth screen's gold");
+  assert.match(source, /\["player", "\.ds-player-shell", "--brush", "--brush-mid"\], \["auth", "\.auth-shell", "--accent", "--accent"\]/, "the player's brushed gold, the auth shell's gold");
   assert.match(readFileSync(new URL("../src/styles/index.css", import.meta.url), "utf8"), /@import "\.\/toast\.css";\n@import "\.\/top-loader\.css";\n/);
   assert.match(source, /<div ref=\{bar\} className="ds-top-loader" data-phase=\{state\.phase\} aria-hidden="true">/);
 });
