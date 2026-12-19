@@ -155,6 +155,8 @@ test.describe("signed-out screens", () => {
       await answer(page, "/api/launch/verify-code", 400, { error: "That code is not right. 4 tries left." });
       await page.getByLabel("Digit 1 of 6").fill("123456");
       await noticeSeen(page, "That code is not right. 4 tries left.");
+      // The form clears the boxes and moves focus back to the first one; the picture has its focus ring.
+      await expect(page.getByLabel("Digit 1 of 6")).toBeFocused();
       await shot(page, `launch-code-${width}-wrong-code`);
       await page.unroute("**/api/launch/verify-code");
       await answer(page, "/api/launch/verify-code", 200, { ok: true });
