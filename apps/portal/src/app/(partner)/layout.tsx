@@ -1,3 +1,4 @@
+import "../globals.css";
 import { cookies } from "next/headers";
 import { PartnerShell } from "@/components/partner-shell";
 import { partnerPage } from "@/server/partner-page";

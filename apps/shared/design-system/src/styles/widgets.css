@@ -1,6 +1,8 @@
 /* Dashboard widgets: charts, boards, profile, rail, lists and cards. Colours come from the FutxPerform tokens and the chart slots below. */
+/* auth-bundle:start */
 :root{--chart-1:#916b1a;--chart-2:#2f6fd0;--chart-3:#1f9d57;--chart-4:#7c5cc4;--chart-muted:#7b8494;--chart-grid:#e6eaf1;--chart-track:#eef1f5;--chart-crosshair:#c4cbd6}
 [data-theme=dark]{--chart-1:#a87d22;--chart-2:#4f8fe0;--chart-3:#249b5e;--chart-4:#8a72d8;--chart-muted:#858585;--chart-grid:#2a2a2a;--chart-track:#262626;--chart-crosshair:#525252}
+/* auth-bundle:end */
 
 /* Shared card surface for widgets. */
 .ds-project,.ds-profile,.ds-promo,.ds-accounts,.ds-delivery,.ds-files,.ds-upload-card,.ds-dated,.ds-chart,.ds-kpi,.ds-rail__section{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;min-width:0}
@@ -10,6 +12,7 @@
 [data-tone=blue].ds-meter>span{background:var(--chart-2)}
 
 /* Avatars. */
+/* auth-bundle:start */
 .ds-avatar{flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:var(--surface-subtle);color:var(--ink);font-weight:700;line-height:1;object-fit:cover;box-shadow:0 0 0 2px var(--surface)}
 .ds-avatar--sm{width:28px;height:28px;font-size:11px}.ds-avatar--md{width:36px;height:36px;font-size:13px}.ds-avatar--lg{width:64px;height:64px;font-size:20px}
 .ds-avatar[data-tone="1"]{background:color-mix(in srgb,var(--chart-1) 22%,var(--surface))}
@@ -20,6 +23,7 @@
 .ds-avatar__image{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}
 .ds-avatar--more{background:var(--surface-subtle);color:var(--text-secondary)}
 .ds-avatar-group{display:inline-flex;align-items:center}.ds-avatar-group>.ds-avatar+.ds-avatar{margin-left:-8px}
+/* auth-bundle:end */
 
 /* Charts. */
 .ds-chart{margin:0;padding:20px 22px;display:grid;gap:12px;align-content:start}
@@ -285,11 +289,13 @@ a.ds-kpi:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .ds-accounts .ds-accounts__notice{color:var(--text-secondary)}
 
 /* Dark theme for the shared upload drop zone (its light surface is set in onboarding.css). */
+/* auth-bundle:start */
 [data-theme=dark] .upload-component .fxp-dropzone,[data-theme=dark] .upload-zone{background:var(--surface-subtle);border-color:var(--line)}
 [data-theme=dark] .upload-component .fine{color:var(--muted)}
 [data-theme=dark] .upload-file-name{color:var(--ink);font-size:13px;font-weight:600;word-break:break-all}
 
 [data-theme=dark] .upload-zone p,[data-theme=dark] .upload-component .fxp-dropzone p{color:var(--text-secondary)}
+/* auth-bundle:end */
 
 /* Chart status panels (loading, empty, error) and rail empty text. */
 .ds-chart__status{display:grid;justify-items:start;gap:8px;min-height:180px;align-content:center;padding:20px;border:1px dashed var(--line);border-radius:12px;color:var(--text-secondary);font-size:14px}

@@ -41,8 +41,10 @@
 .form-disclosure__body p{margin:0}
 
 /* Label row with right-aligned aside (such as a live character counter on TextareaField). */
+/* auth-bundle:start */
 .wizard-field__head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-2);margin-bottom:var(--space-2)}
 .wizard-field__head>label{margin:0;color:var(--text-secondary);font-size:12px;font-weight:500;line-height:1.4}
+/* auth-bundle:end */
 .wizard-field__aside{flex:none;color:var(--muted);font-family:var(--font-mono);font-size:12px;font-variant-numeric:tabular-nums;line-height:1.4}
 
 /* Elevated input surface & crisp 8px controls inside section cards, maintaining clear card-vs-input contrast in light and dark. */
