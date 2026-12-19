@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { FullIconMap } from "../src/components/full-icon-map";
 import { findLinks, LINK_SCAN_LIMIT, linkHost, LinkText } from "../src/components/link-text";
 
 const hrefs = (text: string) => findLinks(text).map(link => link.href);
@@ -97,9 +98,10 @@ test("QA F3: findLinks on 100 KB worst cases finishes in under 250 ms; text past
     const found = performance.now() - started;
     // A catastrophic (super-linear) scan takes seconds on 100 KB; 250 ms still catches it without failing on a loaded machine (the full check runs many files at once).
     assert.ok(found < 250, `findLinks on ${JSON.stringify(text.slice(0, 20))}… took ${found.toFixed(1)} ms`);
-    // Rendering adds two icons per link (up to ~450 here); the bound only catches a slow scan, not React's own cost on a busy machine.
+    // Rendering adds two icons per link (up to ~450 here); the bound only catches a slow scan, not React's own cost on a busy machine. Under FullIconMap, as on the
+    // staff and player pages that show LinkText (#660: without it, each icon outside the core set renders in its own Suspense boundary).
     started = performance.now();
-    renderToStaticMarkup(createElement(LinkText, { text }));
+    renderToStaticMarkup(createElement(FullIconMap, null, createElement(LinkText, { text })));
     const rendered = performance.now() - started;
     assert.ok(rendered < 500, `LinkText on ${JSON.stringify(text.slice(0, 20))}… took ${rendered.toFixed(1)} ms`);
   }
