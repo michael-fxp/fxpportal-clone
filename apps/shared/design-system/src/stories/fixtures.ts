@@ -2,7 +2,7 @@
 import type { ChartTone } from "../components/charts";
 import type { MapMarker } from "../components/world-map";
 import type { KanbanColumnData } from "../components/kanban";
-import type { Person } from "../components/people";
+import type { Person } from "../components/avatar";
 
 export const people: Person[] = [
   { name: "Jordan Ellis", tone: 1, online: true },

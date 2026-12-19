@@ -10,7 +10,7 @@ import { Switch } from "./controls";
 import { StatusChip } from "./dashboard";
 import type { Tone } from "./dashboard";
 import { AvatarGroup } from "./people";
-import type { Person } from "./people";
+import type { Person } from "./avatar";
 import { UploadDropzone } from "./upload-dropzone";
 import type { ChartTone } from "./charts";
 import { cx } from "./utils";

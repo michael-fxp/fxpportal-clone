@@ -6,7 +6,7 @@ import type { AuthRow, AuthRun, BudgetLine } from "../scripts/lib/perf-auth";
 // Issue #660, slice 1: the pure parts of `pnpm perf:auth`.
 
 const run = (over: Partial<AuthRun> = {}): AuthRun => ({
-  fcp: 400, lcp: 600, cls: 0, ttfb: 100, total: 30, js: 150_000, css: 40_000, requests: 20, googleFonts: false, status: 200, finalUrl: "http://localhost:8787/login", ...over,
+  fcp: 400, lcp: 600, cls: 0, ttfb: 100, total: 30, js: 150_000, css: 40_000, requests: 20, googleFonts: false, status: 200, finalUrl: "http://localhost:8787/login", longTask: 0, ...over,
 });
 const row = (runs: AuthRun[], over: Partial<AuthRow> = {}): AuthRow => ({ route: "/login", profile: "desktop", cache: "cold", runs, ...over });
 const line = (over: Partial<BudgetLine> = {}): BudgetLine => ({ route: "/login", profile: "desktop", cache: "cold", fcp: 500, lcp: 700, cls: 0.01, ttfb: 150, total: 50, js: 160_000, css: 45_000, requests: 22, ...over });
@@ -65,7 +65,7 @@ test("suggestBudget: the higher p75 of several runs, through budgetFrom; skipped
   assert.equal(rest.length, 0);
   assert.equal(suggested.fcp, 1320);
   assert.equal(suggested.lcp, 660, "the run with no LCP does not lower it");
-  assert.equal(budgetSource(suggested), `{ route: "/login", profile: "desktop", cache: "cold", fcp: 1320, lcp: 660, cls: 0.01, ttfb: 150, total: 50, js: 165000, css: 44000, requests: 22 },`);
+  assert.equal(budgetSource(suggested), `{ route: "/login", profile: "desktop", cache: "cold", fcp: 1320, lcp: 660, cls: 0.01, ttfb: 150, total: 50, js: 165000, css: 44000, requests: 22, longTask: 50 },`);
   assert.deepEqual(overBudget(first.slice(0, 1), suggestBudget([first])), [], "a run passes the budget suggested from it");
 });
 
@@ -81,9 +81,9 @@ test("markdownTable: p75 per column, the route's final URL when it moved, skippe
     row([run({ fcp: null, lcp: null, cls: null, finalUrl: "https://futxperform.com/privacy-policy" })], { route: "/privacy" }),
     row([], { route: "/terms", profile: "mobile", skipped: "timeout" }),
   ], "### local", "http://localhost:8787").split("\n");
-  assert.equal(table[4], "| `/login` | desktop | cold | 2 | 400 | 600 | 0.000 | 100 | 30 | 146.5 | 39.1 | 20 | no |");
+  assert.equal(table[4], "| `/login` | desktop | cold | 2 | 400 | 600 | 0.000 | 100 | 30 | 146.5 | 39.1 | 20 | 0 | no |");
   assert.match(table[5], /^\| `\/privacy` \(→ `https:\/\/futxperform\.com\/privacy-policy`\) \| desktop \| cold \| 1 \| – \| – \| – \|/);
-  assert.equal(table[6], "| `/terms` | mobile | cold | 0 | skipped: timeout | | | | | | | | |");
+  assert.equal(table[6], "| `/terms` | mobile | cold | 0 | skipped: timeout | | | | | | | | | |");
 });
 
 test("AUTH_BUDGET: one line per route, profile and cache for local and staging, each with every metric the route measures", () => {
@@ -99,4 +99,11 @@ test("parseServerTiming: names and durations; entries without a duration are lef
   assert.deepEqual(parseServerTiming("total;dur=0"), [{ name: "total", duration: 0 }]);
   assert.deepEqual(parseServerTiming('gate;desc="session";dur=3.5, total;dur=26, cfCacheStatus;desc="HIT"'), [{ name: "gate", duration: 3.5 }, { name: "total", duration: 26 }]);
   assert.deepEqual(parseServerTiming(""), []);
+});
+
+test("longest task (#660 slice 5): a page with no task over 50 ms gets a budget of 50, and a long task over it fails", () => {
+  assert.equal(budgetFrom("longTask", 0), 50);
+  assert.equal(summarize([run({ longTask: 0 }), run({ longTask: 120 }), run({ longTask: 0 }), run({ longTask: 0 })]).longTask, 0, "p75 of 4 runs is the 3rd lowest");
+  assert.deepEqual(overBudget([row([run({ longTask: 50 })])], [line({ longTask: 50 })]), []);
+  assert.deepEqual(overBudget([row([run({ longTask: 74 })])], [line({ longTask: 50 })]), ["/login desktop cold: longest task 74 ms > budget 50 ms"]);
 });

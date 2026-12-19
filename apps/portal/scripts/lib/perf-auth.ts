@@ -26,14 +26,17 @@ export const PROFILES: Record<ProfileName, Profile> = {
 };
 export type Cache = "cold" | "warm";
 
-/** One page load. Times in ms from the start of the navigation; bytes are gzip of the JS and CSS bodies the page loaded (so they do not depend on the server's compression). */
+/**
+ * One page load. Times in ms from the start of the navigation; bytes are gzip of the JS and CSS bodies the page loaded (so they do not depend on the server's compression).
+ * `longTask` (#660 slice 5) is the longest main-thread task from the start of the load to the end of the settle wait, 0 when no task took over 50 ms.
+ */
 export type AuthRun = {
   fcp: number | null; lcp: number | null; cls: number | null; ttfb: number; total: number | null;
-  js: number; css: number; requests: number; googleFonts: boolean; status: number; finalUrl: string;
+  js: number; css: number; requests: number; googleFonts: boolean; status: number; finalUrl: string; longTask: number | null;
 };
 export type AuthRow = { route: AuthRoute; profile: ProfileName; cache: Cache; runs: AuthRun[]; skipped?: string };
 
-export const METRICS = ["fcp", "lcp", "cls", "ttfb", "total", "js", "css", "requests"] as const;
+export const METRICS = ["fcp", "lcp", "cls", "ttfb", "total", "js", "css", "requests", "longTask"] as const;
 export type Metric = (typeof METRICS)[number];
 export type Summary = Record<Metric, number | null> & { googleFonts: boolean };
 
@@ -130,15 +133,18 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   ],
 };
 
-/** Budget = measured × 1.1, but at least measured + a floor, so a value of 0 (CLS on a still page) or a few ms of TTFB still leaves room for noise. */
-export const BUDGET_FLOOR: Record<Metric, number> = { fcp: 50, lcp: 50, cls: 0.01, ttfb: 50, total: 20, js: 1024, css: 1024, requests: 2 };
+/**
+ * Budget = measured × 1.1, but at least measured + a floor, so a value of 0 (CLS on a still page) or a few ms of TTFB still leaves room for noise. A long task is a task
+ * over 50 ms, so a page with none (0) gets 50: still no long task.
+ */
+export const BUDGET_FLOOR: Record<Metric, number> = { fcp: 50, lcp: 50, cls: 0.01, ttfb: 50, total: 20, js: 1024, css: 1024, requests: 2, longTask: 50 };
 export function budgetFrom(metric: Metric, measured: number): number {
   const value = Math.max(measured * 1.1, measured + BUDGET_FLOOR[metric]);
   // toFixed drops float noise (1000 × 1.1 is 1100.0000000000002) before rounding up.
   return metric === "cls" ? Math.ceil(Number((value * 1000).toFixed(6))) / 1000 : Math.ceil(Number(value.toFixed(6)));
 }
 
-const LABEL: Record<Metric, string> = { fcp: "FCP", lcp: "LCP", cls: "CLS", ttfb: "TTFB", total: "Server-Timing total", js: "JS gzip", css: "CSS gzip", requests: "requests" };
+const LABEL: Record<Metric, string> = { fcp: "FCP", lcp: "LCP", cls: "CLS", ttfb: "TTFB", total: "Server-Timing total", js: "JS gzip", css: "CSS gzip", requests: "requests", longTask: "longest task" };
 const unit = (metric: Metric, value: number) =>
   metric === "cls" ? value.toFixed(3) : metric === "js" || metric === "css" ? `${(value / 1024).toFixed(1)} KB` : metric === "requests" ? String(Math.round(value)) : `${Math.round(value)} ms`;
 const key = (row: { route: string; profile: string; cache: string }) => `${row.route} ${row.profile} ${row.cache}`;
@@ -197,13 +203,13 @@ const kb = (value: number | null) => value === null ? "–" : (value / 1024).toF
 
 /** The result table in Markdown (p75 per column). A route that ended on another URL is marked, since it measured that page. */
 export function markdownTable(rows: readonly AuthRow[], heading: string, baseUrl: string): string {
-  const lines = [heading, "", "| Route | Profile | Cache | Runs | FCP ms | LCP ms | CLS | TTFB ms | Server total ms | JS gzip KB | CSS gzip KB | Requests | Google Fonts |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"];
+  const lines = [heading, "", "| Route | Profile | Cache | Runs | FCP ms | LCP ms | CLS | TTFB ms | Server total ms | JS gzip KB | CSS gzip KB | Requests | Longest task ms | Google Fonts |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"];
   for (const row of rows) {
-    if (row.skipped !== undefined) { lines.push(`| \`${row.route}\` | ${row.profile} | ${row.cache} | 0 | skipped: ${row.skipped.split("\n")[0].replace(/\|/g, "\\|")} | | | | | | | | |`); continue; }
+    if (row.skipped !== undefined) { lines.push(`| \`${row.route}\` | ${row.profile} | ${row.cache} | 0 | skipped: ${row.skipped.split("\n")[0].replace(/\|/g, "\\|")} | | | | | | | | | |`); continue; }
     const s = summarize(row.runs);
     const moved = [...new Set(row.runs.map(run => shortUrl(run.finalUrl, baseUrl)).filter(path => path !== AUTH_PATHS[row.route]))];
     const label = `\`${row.route}\`${moved.length ? ` (→ ${moved.map(path => `\`${path}\``).join(", ")})` : ""}`;
-    lines.push(`| ${label} | ${row.profile} | ${row.cache} | ${row.runs.length} | ${ms(s.fcp)} | ${ms(s.lcp)} | ${s.cls === null ? "–" : s.cls.toFixed(3)} | ${ms(s.ttfb)} | ${ms(s.total)} | ${kb(s.js)} | ${kb(s.css)} | ${s.requests ?? "–"} | ${s.googleFonts ? "yes" : "no"} |`);
+    lines.push(`| ${label} | ${row.profile} | ${row.cache} | ${row.runs.length} | ${ms(s.fcp)} | ${ms(s.lcp)} | ${s.cls === null ? "–" : s.cls.toFixed(3)} | ${ms(s.ttfb)} | ${ms(s.total)} | ${kb(s.js)} | ${kb(s.css)} | ${s.requests ?? "–"} | ${ms(s.longTask)} | ${s.googleFonts ? "yes" : "no"} |`);
   }
   return lines.join("\n");
 }

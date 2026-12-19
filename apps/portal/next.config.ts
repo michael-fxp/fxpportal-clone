@@ -28,6 +28,10 @@ const config: NextConfig = {
   // back in. No limit here: every shared module is in one chunk, once.
   // `next dev` stays on Turbopack (fast reloads); Next refuses a webpack hook without this key there. Production builds are webpack only.
   turbopack: {},
+  // Issue #660 (slice 5): an import from these barrels becomes an import of the one module that holds the name. Without it, a server component's
+  // `import { X } from "@fxp/design-system"` put every "use client" module of the package (Kanban, charts, DataTable, pdf, all of radix-ui) in the page's client
+  // JavaScript: 510 KB gzip on /login. `sideEffects` in the design system's package.json lets webpack drop the modules a page does not use.
+  experimental: { optimizePackageImports: ["@fxp/design-system", "radix-ui"] },
   webpack: (webpackConfig, { isServer, dev, nextRuntime }) => {
     const split = webpackConfig.optimization?.splitChunks;
     if (isServer && !dev && nextRuntime === "nodejs" && split) webpackConfig.optimization.splitChunks = { ...split, maxInitialRequests: Infinity, maxAsyncRequests: Infinity };

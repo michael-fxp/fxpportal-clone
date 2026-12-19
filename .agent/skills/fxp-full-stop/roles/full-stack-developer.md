@@ -5,7 +5,7 @@ Input: the approved plan (path, Decisions filled). Output: a PR. The plan is the
 ## Steps
 
 1. Read `AGENTS.md`, the plan and the code it names. Branch from an up-to-date `origin/main` using the branch name in the handoff (if the working tree has other changes, stash them; do not lose them).
-2. Implement the Todo in order. Reuse `@fxp/design-system`; icons are Phosphor through the design system `Icon` (add to `icons.tsx`, no inline SVG, no other icon set). Add or update tests next to the code (unit tests in `tests/`, Playwright specs in `e2e/` when a page or route changes).
+2. Implement the Todo in order. Reuse `@fxp/design-system`; icons are Phosphor through the design system `Icon` (add to `icon-map.ts`, no inline SVG, no other icon set). Add or update tests next to the code (unit tests in `tests/`, Playwright specs in `e2e/` when a page or route changes).
 3. Keep docs current: the app README sections the change touches, the plan's Status and an **As built** section, the `PLAN_STATUS.md` row (`Built, not deployed`), and a version bump in `apps/portal/package.json` when portal behavior changes.
 4. Run `pnpm run check` at the repo root until it passes. Delete stale `apps/portal/.next/types` and `.next/dev/types` if typecheck fails after a branch switch; restore `apps/portal/tsconfig.tsbuildinfo` with `git checkout --` before committing.
 5. Commit with a clear message and **no co-author trailer**. Stage files by name; never add `.env` files, keys or generated caches. Push (the pre-push hook runs the check again; never `--no-verify`).
