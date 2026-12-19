@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { FieldSheet, Icon, LinkText } from "@fxp/design-system";
 import type { IntakeCollection, IntakeValue } from "@/lib/intake-fields";
 import { NOT_RECORDED } from "@/lib/player-detail";
+import { rowLabels } from "@/lib/player-sections";
 
 /*
  * Issue #538 (PRD #535, AC 7): the staff GHL fields tab's field sheet, in its own module so the Player Detail page loads its code only when the tab opens
@@ -13,7 +14,8 @@ import { NOT_RECORDED } from "@/lib/player-detail";
 const intakeValue = (value: IntakeValue): ReactNode =>
   value?.href ? <a className="player-link" href={value.href} target="_blank" rel="noopener noreferrer">{value.text} <Icon name="external-link" size={16} /></a> : value?.text ? <LinkText text={value.text} /> : value?.text;
 
-const SHARED_KEYS = ["First Name", "Last Name", "Phone", "Email", "Instagram Handle"];
+// Issue #659: the shared rows are the registry's GHL Details section, so the Edit player modal lists the same ones.
+const SHARED_KEYS = rowLabels("ghl");
 const WIDE_GROUPS = new Set(["Playing evaluation"]);
 
 /** Plan 0086: the football intake field map as a field sheet (see `ghlSection` in `player-detail.tsx`). */

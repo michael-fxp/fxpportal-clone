@@ -79,6 +79,8 @@ test("staff see the work at Proof uploaded: the CV queue, the review page and th
 test("server guard: CV approval is refused before the funds are confirmed (Request changes stays open); after Funds received it goes through with no other action", async () => {
   const { proxy, database } = await world();
   try {
+    // Issue #653: an admin approves a legacy (GHL form) CV directly; a portal CV is approved by the player after an upload. This guard is on the admin's approval, so the CV is a legacy one.
+    await run(database, "DELETE FROM player_cv_answers WHERE contact_id = ?", CONTACT);
     await assert.rejects(moveCvAsAdmin(database, noMail, CONTACT, ADMIN.id, { to: "approved" }), (error: Error & { status?: number }) => error.status === 409 && error.message === CV_WAITING_FOR_FUNDS);
     assert.ok(CV_WAITING_FOR_FUNDS.startsWith(WAITING_FOR_FUNDS));
     assert.equal(await cvStatus(database), "for_review", "nothing moved");

@@ -7,8 +7,10 @@ import { PDFDict, PDFDocument, PDFName, PDFString } from "pdf-lib";
 import { POST as upload } from "../src/app/api/player/cv/upload/route";
 import { PUT as saveAnswers } from "../src/app/api/player/cv/answers/route";
 import { POST as submitAnswers } from "../src/app/api/player/cv/answers/submit/route";
+import { POST as reviewRegenerate } from "../src/app/api/cv-review/[id]/regenerate/route";
 import { POST as reviewStatus } from "../src/app/api/cv-review/[id]/status/route";
-import { GET as reviewFile } from "../src/app/api/cv-review/[id]/file/route";
+import { GET as reviewFile, POST as reviewUpload } from "../src/app/api/cv-review/[id]/file/route";
+import { POST as decide } from "../src/app/api/player/cv/decision/route";
 import { POST as videoCheck } from "../src/app/api/videos/[id]/check/route";
 import { GET as hostedFile } from "../src/app/cv/[slug]/file/route";
 import { CvCard } from "../src/components/cv-card";
@@ -18,8 +20,9 @@ import type { CvAnswers } from "../src/lib/cv-answers";
 import { FXP_CONTACT_BLOCK, FXP_ENQUIRIES_EMAIL, FXP_FOOTER, FXP_VIDEO_PENDING, buildFxpCvTemplate } from "../src/lib/cv-template";
 import { videoUnlocked } from "../src/lib/video-gate";
 import { createAccountAuth } from "../src/server/account-auth";
-import { readCvReview } from "../src/server/cv";
+import { CV_UPLOAD_FIRST, CvError, cvPdfRef, readCvReview, uploadCvAsAdmin } from "../src/server/cv";
 import { renderFxpCvPdf } from "../src/server/cv-pdf";
+import { generateAndStoreFxpCv } from "../src/server/cv-versions";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
 import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
@@ -152,7 +155,8 @@ test("issue #182: Upload my own CV is removed in UI, rules, and API", async () =
   assert.doesNotMatch(markup, /Drag your PDF here/i, "no player PDF upload dropzone in UI");
   assert.equal(canMoveCv("player", "not_started", "own_check"), false);
   assert.equal(canMoveCv("player", "form_sent", "own_check"), false);
-  assert.equal(canMoveCv("admin", "for_review", "approved", true), true, "admin approves generated CV directly");
+  assert.equal(canMoveCv("admin", "for_review", "approved", true), false, "issue #653: a portal CV is approved after the admin's upload and the player's check, never from For Review");
+  assert.equal(canMoveCv("admin", "for_review", "approved", false), true, "an older GHL-form CV keeps the admin's direct approval");
 
   await withPortal(async ({ database }) => {
     const cookie = await seedPlayer(database, "p-upload");
@@ -179,7 +183,7 @@ test("issue #182: video footage upload opens alongside CV form without waiting f
   assert.equal(videoUnlocked(none, null, { id: "v1" }), "video");
 });
 
-test("issue #182: end-to-end submit generates FXP CV, admin approves once, hosted link updates on video approval while admin keeps earlier versions", async () => {
+test("issue #182: end-to-end submit generates FXP CV, the admin uploads it and the player approves (issue #653), a video approval leaves the admin's upload alone, and Regenerate adds the video link while the admin keeps earlier versions", async () => {
   await withPortal(async ({ database, files }) => {
     const playerCookie = await seedPlayer(database, "p-flow");
     const adminCookie = await signedIn(database, "admin-flow", "admin");
@@ -207,9 +211,21 @@ test("issue #182: end-to-end submit generates FXP CV, admin approves once, hoste
     assert.equal(reviewAfterSubmit?.versions?.[0].highlightVideoUrl, null);
     const v1Id = reviewAfterSubmit!.versions![0].id;
 
-    // 2. Admin approves CV once, at the end, for accuracy
-    const approved = await reviewStatus(post(`/api/cv-review/${contactId}/status`, adminCookie, { to: "approved" }), { params: Promise.resolve({ id: contactId }) });
+    // 2. Issue #653: the admin cannot approve a portal CV from For Review; the answer names the next step. They upload the PDF made in the CV Generator (here: the generated one's bytes), the player checks it and approves.
+    const refused = await reviewStatus(post(`/api/cv-review/${contactId}/status`, adminCookie, { to: "approved" }), { params: Promise.resolve({ id: contactId }) });
+    assert.equal(refused.status, 409);
+    assert.equal((await refused.json() as { error: string }).error, CV_UPLOAD_FIRST);
+    const generated = new Uint8Array(await (await reviewFile(get(`/api/cv-review/${contactId}/file`, adminCookie), { params: Promise.resolve({ id: contactId }) })).arrayBuffer());
+    const submission = (await database.prepare("SELECT submission_id FROM player_cv_answers WHERE contact_id = ?").bind(contactId).first<{ submission_id: string }>())!.submission_id;
+    const form = new FormData();
+    form.append("file", new File([generated], "generated.pdf", { type: "application/pdf" }));
+    const probe = new Response(form), body = await probe.arrayBuffer();
+    const uploaded = await reviewUpload(new Request(`${ORIGIN}/api/cv-review/${contactId}/file?submission=${submission}`, { method: "POST", headers: headers(adminCookie, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body }), { params: Promise.resolve({ id: contactId }) });
+    assert.equal(uploaded.status, 200);
+    const pdfRef = await cvPdfRef((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = ?").bind(contactId).first<{ file_key: string }>())!.file_key);
+    const approved = await decide(post("/api/player/cv/decision", playerCookie, { action: "approve", pdfRef }));
     assert.equal(approved.status, 200);
+    assert.equal((await readCvReview(database, contactId))?.versions?.length, 2, "the admin's upload is v2");
 
     // 3. Hosted link serves v1 (and redirects direct opens without viewer header to /cv/<id>)
     assert.equal(hostedCvPage(contactId), `/cv/${contactId}`);
@@ -220,7 +236,7 @@ test("issue #182: end-to-end submit generates FXP CV, admin approves once, hoste
     const v1Bytes = new Uint8Array(await v1Hosted.arrayBuffer());
     assert.ok(v1Bytes.byteLength > 500);
 
-    // 4. Seed a highlight video in final_review, then admin approves it -> CV regenerates automatically with the video link!
+    // 4. Seed a highlight video in final_review, then admin approves it. Issue #653 review: the admin's uploaded PDF is not replaced behind their back; each admin is told to add the link.
     const videoId = "vid-182", videoUrl = "https://youtu.be/fxp-approved-182", now = "2026-11-02T10:00:00.000Z";
     await database.prepare("INSERT INTO player_videos (id, ghl_contact_id, player_name, status, on_screen_label, clip_note, revision_count, created_at, updated_at) VALUES (?, ?, 'Mateo Silva', 'final_review', '', '', 0, ?, ?)")
       .bind(videoId, contactId, now, now).run();
@@ -229,17 +245,23 @@ test("issue #182: end-to-end submit generates FXP CV, admin approves once, hoste
 
     const checked = await videoCheck(post(`/api/videos/${videoId}/check`, adminCookie, { decision: "pass" }), { params: Promise.resolve({ id: videoId }) });
     assert.equal(checked.status, 200);
+    const afterCheck = await readCvReview(database, contactId);
+    assert.equal(afterCheck?.versions?.length, 2, "the uploaded PDF stays the CV: no version was added");
+    const stillHosted = await hostedFile(get(`${hostedCvFile(contactId)}?viewer=1`, "", { [CV_VIEWER_HEADER]: "1" }), { params: Promise.resolve({ slug: contactId }) });
+    assert.deepEqual(new Uint8Array(await stillHosted.arrayBuffer()), v1Bytes, "the hosted link still serves the admin's upload");
 
-    // 5. Verify CV regenerated as v2, replaced everywhere, while admin keeps v1!
+    // 5. The admin regenerates from the menu: v3 carries the approved video link, replaces the file everywhere, and the admin keeps v2 and v1.
+    const regenerated = await reviewRegenerate(post(`/api/cv-review/${contactId}/regenerate`, adminCookie, {}), { params: Promise.resolve({ id: contactId }) });
+    assert.equal(regenerated.status, 200);
     const reviewAfterVideo = await readCvReview(database, contactId);
     assert.equal(reviewAfterVideo?.status, "approved", "stays approved");
-    assert.equal(reviewAfterVideo?.versions?.length, 2, "both v2 and v1 kept for admin");
-    assert.equal(reviewAfterVideo?.versions?.[0].versionNumber, 2);
-    assert.equal(reviewAfterVideo?.versions?.[0].trigger, "video_approved");
+    assert.equal(reviewAfterVideo?.versions?.length, 3, "v3, the admin's upload v2 and v1 kept for admin");
+    assert.equal(reviewAfterVideo?.versions?.[0].versionNumber, 3);
+    assert.equal(reviewAfterVideo?.versions?.[0].trigger, "admin_regenerate");
     assert.equal(reviewAfterVideo?.versions?.[0].highlightVideoUrl, videoUrl);
-    assert.equal(reviewAfterVideo?.versions?.[1].versionNumber, 1);
+    assert.equal(reviewAfterVideo?.versions?.[2].versionNumber, 1);
 
-    // Same hosted link now serves v2 (different bytes, contains video URL in URI annotation)
+    // Same hosted link now serves v3 (different bytes, contains video URL in URI annotation)
     const v2Hosted = await hostedFile(get(`${hostedCvFile(contactId)}?viewer=1`, "", { [CV_VIEWER_HEADER]: "1" }), { params: Promise.resolve({ slug: contactId }) });
     assert.equal(v2Hosted.status, 200);
     const v2Bytes = new Uint8Array(await v2Hosted.arrayBuffer());
@@ -262,5 +284,62 @@ test("issue #182: end-to-end submit generates FXP CV, admin approves once, hoste
     assert.equal(adminV1.status, 200);
     const adminV1Bytes = new Uint8Array(await adminV1.arrayBuffer());
     assert.deepEqual(adminV1Bytes, v1Bytes, "admin can still retrieve earlier version v1");
+  });
+});
+
+test("a PDF rendered while an admin's upload lands is dropped: the upload stays the CV, no version is added and the render is removed (issue #653 re-check)", async () => {
+  await withPortal(async ({ database, files }) => {
+    await seedPlayer(database, "p-race");
+    const at = "2026-11-01T10:00:00.000Z";
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('c-p-race','p-race','Mateo Silva','generated','for_review','cv/c-p-race/first.pdf','first.pdf',?,?)").bind(at, at).run();
+    let rendered = "";
+    // The admin's upload lands after the render and before the render is stored.
+    const racing = {
+      put: async (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
+        rendered = key;
+        await database.prepare("UPDATE player_cvs SET file_key = 'cv/c-p-race/admin-upload.pdf', file_name = 'upload.pdf' WHERE contact_id = 'c-p-race'").run();
+        return files.put(key, value, options);
+      },
+      get: files.get.bind(files), delete: files.delete.bind(files),
+    } as unknown as Pick<R2Bucket, "put" | "get" | "delete">;
+    const raced = await generateAndStoreFxpCv(database, racing, { contactId: "c-p-race", answers: sampleAnswers(null), actorId: "admin-x", trigger: "admin_regenerate", expectedFileKey: "cv/c-p-race/first.pdf" });
+    assert.equal(raced, null, "nothing was replaced");
+    assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-p-race'").first<{ file_key: string }>())!.file_key, "cv/c-p-race/admin-upload.pdf", "the upload is still the CV");
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_cv_versions WHERE contact_id = 'c-p-race'").first<{ n: number }>())!.n, 0, "and no version was added");
+    assert.ok(rendered && (await files.head(rendered)) === null, "the render is removed again");
+    // A caller whose view is already out of date (it read the CV before the upload landed) gets the same answer, without rendering a second time over the upload.
+    const stale = await generateAndStoreFxpCv(database, files, { contactId: "c-p-race", answers: sampleAnswers(null), actorId: "admin-x", trigger: "admin_regenerate", expectedFileKey: "cv/c-p-race/first.pdf" });
+    assert.equal(stale, null, "a stale view replaces nothing");
+    assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-p-race'").first<{ file_key: string }>())!.file_key, "cv/c-p-race/admin-upload.pdf", "the upload is still the CV");
+    // With the file the CV has now, the same call replaces it and records the version.
+    const plain = await generateAndStoreFxpCv(database, files, { contactId: "c-p-race", answers: sampleAnswers(null), actorId: "admin-x", trigger: "admin_regenerate", expectedFileKey: "cv/c-p-race/admin-upload.pdf" });
+    assert.ok(plain, "a plain regeneration still works");
+    assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-p-race'").first<{ file_key: string }>())!.file_key, plain!.fileKey);
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_cv_versions WHERE contact_id = 'c-p-race'").first<{ n: number }>())!.n, 1);
+  });
+});
+
+test("the admin's upload and its version row are one batch: an upload that loses its race adds no version and keeps no file (issue #654 review)", async () => {
+  await withPortal(async ({ database, files }) => {
+    await seedPlayer(database, "p-upl");
+    const at = "2026-11-01T10:00:00.000Z";
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('c-p-upl','p-upl','Mateo Silva','generated','for_review','cv/c-p-upl/first.pdf','first.pdf',?,?)").bind(at, at).run();
+    let stored = "";
+    // The CV leaves For Review (a Request changes lands) after the PDF is stored and before the move is written.
+    const racing = {
+      put: async (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
+        stored = key;
+        const result = await files.put(key, value, options);
+        await database.prepare("UPDATE player_cvs SET status = 'revision_requested' WHERE contact_id = 'c-p-upl'").run();
+        return result;
+      },
+      delete: files.delete.bind(files), get: files.get.bind(files), head: files.head.bind(files),
+    } as unknown as R2Bucket;
+    const generated = new Uint8Array(await (await renderFxpCvPdf(sampleAnswers(null), { highlightVideoUrl: null, photo: null })).bytes);
+    const mail = async () => { throw new Error("no email without a move"); };
+    await assert.rejects(() => uploadCvAsAdmin(database, racing, mail, "c-p-upl", "admin-x", new File([generated], "late.pdf", { type: "application/pdf" })), (error: unknown) => error instanceof CvError && error.status === 409);
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_cv_versions WHERE contact_id = 'c-p-upl'").first<{ n: number }>())!.n, 0, "no version row for a PDF that never became the CV");
+    assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-p-upl'").first<{ file_key: string }>())!.file_key, "cv/c-p-upl/first.pdf", "the CV keeps its file");
+    assert.ok(stored && (await files.head(stored)) === null, "and the stored PDF is removed again");
   });
 });

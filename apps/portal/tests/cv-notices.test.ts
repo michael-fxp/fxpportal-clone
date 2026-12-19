@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { POST as decision } from "../src/app/api/player/cv/decision/route";
 import { POST as reviewUpload } from "../src/app/api/cv-review/[id]/file/route";
+import { POST as replaceCv } from "../src/app/api/cv-review/[id]/update-request/replace/route";
+import { POST as reviewRegenerate } from "../src/app/api/cv-review/[id]/regenerate/route";
 import { POST as reviewStatus } from "../src/app/api/cv-review/[id]/status/route";
 import { createAccountAuth } from "../src/server/account-auth";
-import { cvPdfRef } from "../src/server/cv";
+import { CV_UPLOAD_FIRST, cvPdfRef } from "../src/server/cv";
 import { CV_NOTICES, CV_TAB_PATH, cvEventKey, cvNoticeId, cvPlayerNotice, cvReviewPath } from "../src/server/cv-notices";
 import { regenerateCvForApprovedVideo } from "../src/server/cv-versions";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
-import { listNotifications } from "../src/server/notifications";
+import { listNotifications, markGuardianNoticesRead } from "../src/server/notifications";
+import { PLAYER_ONLY_NOTICE_KINDS } from "../src/lib/portal-context";
 import { readCvAnswers } from "../src/lib/cv-answers";
 import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
 
@@ -23,7 +26,7 @@ const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: 
 const PDF = new TextEncoder().encode("%PDF-1.7 sample");
 
 const contacts: Record<string, Record<string, unknown>> = {};
-const realFetch = globalThis.fetch, mails: { to: string[]; subject: string }[] = [];
+const realFetch = globalThis.fetch, mails: { to: string[]; subject: string; html?: string; text?: string }[] = [];
 test.before(() => {
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = String(input);
@@ -128,9 +131,64 @@ test("admin uploads the PDF: the player gets one 'ready' notice linking to the C
     assert.equal((await notices(database, "cv_ready")).length, 1, "the first notice is unchanged");
 
     assert.equal((await decide(database, ann, "c-ann", { action: "approve" })).status, 200);
-    assert.equal((await notices(database)).length, 4, "the player's own approval tells nobody");
+    assert.equal((await notices(database)).length, 4, "the player's own approval tells nobody in-app");
+    assert.deepEqual(mails.slice(2).map(mail => [mail.to, mail.subject]), [[["ann@example.test"], "Your CV is approved"]], "email 20 follows the player's own approval too (issue #653 review)");
+    assert.equal((await decide(database, ann, "c-ann", { action: "approve" })).status, 409, "a retried approval is stale");
+    assert.equal(mails.length, 3, "and sends nothing more");
     const bell = await listNotifications(database, "ann");
     assert.equal(bell.unread, 2, "the player's bell counts the CV notices");
+  });
+});
+
+/** A portal CV (a submitted answers row with the portal flow on) in `status`, with a stored PDF. */
+async function seedPortalCv(database: D1Database, files: R2Bucket, contactId: string, accountId: string, status: string) {
+  await seedCv(database, files, contactId, accountId, status, "generated");
+  const answers = JSON.stringify({ ...readCvAnswers("{}"), name: `Player ${accountId}` }), at = "2026-09-01T10:00:00.000Z";
+  await database.prepare("INSERT INTO player_cv_answers(contact_id,answers,revision,submitted_answers,submitted_revision,submission_id,portal_flow,submitted_at,updated_at) VALUES (?,?,1,?,1,'sub-1',1,?,?)").bind(contactId, answers, answers, at, at).run();
+}
+
+test("a portal CV in For Review: the admin cannot approve it before an upload (issue #653); the upload writes one 'ready' notice and one email, and a double click adds nothing", async () => {
+  await withPortal(async ({ database, files }) => {
+    await player(database, "ann"); const admin = await signedIn(database, "admin-a", "admin");
+    await seedPortalCv(database, files, "c-ann", "ann", "for_review");
+
+    const refused = await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "approved" }), params("c-ann"));
+    assert.equal(refused.status, 409); assert.equal((await refused.json() as { error: string }).error, CV_UPLOAD_FIRST);
+    assert.deepEqual(await notices(database), [], "a refused move tells nobody"); assert.equal(mails.length, 0);
+    assert.equal((await database.prepare("SELECT status FROM player_cvs WHERE contact_id = 'c-ann'").first<{ status: string }>())?.status, "for_review");
+
+    const first = await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=sub-1&heightChecked=1", admin), params("c-ann"));
+    assert.equal(first.status, 200); assert.equal((await first.json() as { mail: string }).mail, "sent");
+    assert.deepEqual(await notices(database), [{ account_id: "ann", kind: "cv_ready", ...CV_NOTICES.cv_ready, href: CV_TAB_PATH }], "one notice, to the player");
+    assert.equal(mails.length, 1);
+    const second = await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=sub-1&heightChecked=1", admin), params("c-ann"));
+    assert.equal(second.status, 409, "the second click is stale");
+    assert.equal((await notices(database)).length, 1, "and adds no notice"); assert.equal(mails.length, 1, "and no second email");
+    assert.equal((await database.prepare("SELECT status FROM player_cvs WHERE contact_id = 'c-ann'").first<{ status: string }>())?.status, "ready_for_player");
+  });
+});
+
+test("a portal change request is a note (issue #654): the admin is told once, the admin's upload moves it on with one 'revised' notice and one email, none of them mention the form, and a double click adds nothing", async () => {
+  await withPortal(async ({ database, files }) => {
+    const ann = await player(database, "ann"); const admin = await signedIn(database, "admin-a", "admin");
+    await seedPortalCv(database, files, "c-ann", "ann", "ready_for_player");
+
+    assert.equal((await decide(database, ann, "c-ann", { action: "revise", note: "Change my position to LB." })).status, 200);
+    assert.deepEqual((await notices(database, "cv_change_request")).map(row => [row.account_id, row.href]), [["admin-a", "/cv-review/c-ann"]], "the admin hears of the note once");
+    assert.equal(mails.length, 0);
+
+    const first = await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=sub-1&heightChecked=1", admin), params("c-ann"));
+    assert.equal(first.status, 200); assert.equal((await first.json() as { mail: string }).mail, "sent");
+    assert.equal((await database.prepare("SELECT status FROM player_cvs WHERE contact_id = 'c-ann'").first<{ status: string }>())?.status, "ready_for_player");
+    assert.deepEqual((await notices(database, "cv_revised")).map(row => [row.account_id, row.title, row.body, row.href]), [["ann", CV_NOTICES.cv_revised.title, CV_NOTICES.cv_revised.body, CV_TAB_PATH]]);
+    assert.equal(mails.length, 1, "one email");
+    const second = await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=sub-1&heightChecked=1", admin), params("c-ann"));
+    assert.equal(second.status, 409, "the second click is stale");
+    assert.equal((await notices(database, "cv_revised")).length, 1); assert.equal(mails.length, 1);
+
+    const words = [CV_NOTICES.cv_revised.title, CV_NOTICES.cv_revised.body, CV_NOTICES.cv_changes_requested.title, CV_NOTICES.cv_changes_requested.body, mails[0].subject, mails[0].text ?? "", (mails[0].html ?? "").replace(/<[^>]*>/g, " ")].join(" ");
+    assert.match(words, /Approve it or ask for another change/); assert.match(words, /check every detail/i, "the email's words are in what was checked");
+    assert.doesNotMatch(words, /\bform\b|send (it|them) again|resubmit/i, "neither the notices nor the email send the player back to the form");
   });
 });
 
@@ -200,5 +258,111 @@ test("the CV regenerates after the video is approved: the player gets one notice
     assert.ok(await regenerateCvForApprovedVideo(database, files, "vid-1", "admin-a"), "a retry regenerates again");
     assert.equal((await notices(database)).length, 1, "but the notice is written once");
     assert.equal(mails.length, 0, "no email, as before");
+  });
+});
+
+test("a highlight video approved after the admin uploaded the CV leaves the uploaded PDF alone and tells each admin once (issue #653 review)", async () => {
+  await withPortal(async ({ database, files }) => {
+    await player(database, "ann"); await signedIn(database, "admin-a", "admin"); await signedIn(database, "admin-b", "admin");
+    await seedPortalCv(database, files, "c-ann", "ann", "ready_for_player");
+    const key = (await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-ann'").first<{ file_key: string }>())!.file_key, now = "2026-11-02T10:00:00.000Z";
+    await database.prepare("INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at) VALUES ('ver-1', 'c-ann', 1, ?, 'made.pdf', NULL, 'admin_upload', 'admin-a', ?)").bind(key, now).run();
+    await database.prepare("INSERT INTO player_videos (id, ghl_contact_id, player_name, status, on_screen_label, clip_note, revision_count, created_at, updated_at) VALUES ('vid-1', 'c-ann', 'Player ann', 'player_review', '', '', 0, ?, ?)").bind(now, now).run();
+    await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES ('vf-1', 'vid-1', 'final', 'https://youtu.be/fxp-653', ?)").bind(now).run();
+
+    assert.equal(await regenerateCvForApprovedVideo(database, files, "vid-1", "admin-a"), null, "nothing is regenerated");
+    assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-ann'").first<{ file_key: string }>())!.file_key, key, "the uploaded PDF is still the CV");
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_cv_versions WHERE contact_id = 'c-ann'").first<{ n: number }>())!.n, 1, "and no version was added");
+    assert.deepEqual((await notices(database, "cv_video_link_needed")).map(row => [row.account_id, row.title, row.href]), [["admin-a", "Player ann's highlight video was approved", "/cv-review/c-ann"], ["admin-b", "Player ann's highlight video was approved", "/cv-review/c-ann"]]);
+    assert.equal(await regenerateCvForApprovedVideo(database, files, "vid-1", "admin-a"), null, "a retry");
+    assert.equal((await notices(database)).length, 2, "writes no notice twice, and the player is told nothing");
+  });
+});
+
+test("Regenerate follows the table: a portal CV in For Review or Approved regenerates; in Ready for the player or For Revision it is refused with 409 and nothing changes (issue #653 review)", async () => {
+  await withPortal(async ({ database, files }) => {
+    await player(database, "ann"); const admin = await signedIn(database, "admin-a", "admin");
+    await seedPortalCv(database, files, "c-ann", "ann", "for_review");
+    const fileKey = async () => (await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-ann'").first<{ file_key: string }>())!.file_key, first = await fileKey();
+    assert.equal((await reviewRegenerate(post("/api/cv-review/c-ann/regenerate", admin, {}), params("c-ann"))).status, 200, "For Review");
+    const second = await fileKey();
+    assert.notEqual(second, first, "a new PDF replaced the file");
+    for (const status of ["ready_for_player", "revision_requested"]) {
+      await database.prepare("UPDATE player_cvs SET status = ? WHERE contact_id = 'c-ann'").bind(status).run();
+      assert.equal((await reviewRegenerate(post("/api/cv-review/c-ann/regenerate", admin, {}), params("c-ann"))).status, 409, status);
+      assert.equal(await fileKey(), second, `${status}: the PDF is untouched`);
+    }
+    await database.prepare("UPDATE player_cvs SET status = 'approved', approved_at = '2026-09-02T10:00:00.000Z' WHERE contact_id = 'c-ann'").run();
+    assert.equal((await reviewRegenerate(post("/api/cv-review/c-ann/regenerate", admin, {}), params("c-ann"))).status, 200, "Approved");
+  });
+});
+
+/* ---------- Issue #655: a notice on every admin upload ---------- */
+
+const upload = async (admin: string, id: string, query = "") => reviewUpload(await multipart(`/api/cv-review/${id}/file${query}`, admin), params(id));
+const kindsOf = async (database: D1Database, accountId: string) => (await database.prepare("SELECT kind FROM notifications WHERE account_id = ? ORDER BY created_at, rowid").bind(accountId).all<{ kind: string }>()).results.map(row => row.kind);
+
+test("every admin PDF upload tells the player exactly once: ready, revised, and updated on a replaced approved CV; a double click or a retry adds nothing", async () => {
+  await withPortal(async ({ database, files }) => {
+    const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin");
+    await seedPortalCv(database, files, "c-ann", "ann", "for_review");
+    // Two clicks at the same moment: one upload moves the CV, the other is stale.
+    const first = await Promise.all([upload(admin, "c-ann", "?submission=sub-1&heightChecked=1"), upload(admin, "c-ann", "?submission=sub-1&heightChecked=1")]);
+    assert.deepEqual(first.map(response => response.status).sort(), [200, 409], "one upload lands, the double click is refused");
+    assert.deepEqual(await kindsOf(database, "ann"), ["cv_ready"], "one 'ready' notice");
+    assert.equal((await upload(admin, "c-ann", "?submission=sub-1&heightChecked=1")).status, 409, "a retry later is stale too");
+    assert.deepEqual(await kindsOf(database, "ann"), ["cv_ready"]);
+
+    assert.equal((await decide(database, ann, "c-ann", { action: "revise", note: "Change my position." })).status, 200);
+    const second = await Promise.all([upload(admin, "c-ann", "?submission=sub-1&heightChecked=1"), upload(admin, "c-ann", "?submission=sub-1&heightChecked=1")]);
+    assert.deepEqual(second.map(response => response.status).sort(), [200, 409]);
+    assert.deepEqual(await kindsOf(database, "ann"), ["cv_ready", "cv_revised"], "the revised PDF adds one 'revised' notice");
+
+    assert.equal((await decide(database, ann, "c-ann", { action: "approve" })).status, 200);
+    assert.deepEqual(await kindsOf(database, "ann"), ["cv_ready", "cv_revised"], "the player's own approval adds none");
+    await database.prepare("INSERT INTO player_cv_update_requests(id, contact_id, account_id, note, status, created_at) VALUES ('req-1', 'c-ann', 'ann', 'New club.', 'open', '2026-10-01T10:00:00.000Z')").run();
+    const replaced = await Promise.all([replaceCv(await multipart("/api/cv-review/c-ann/update-request/replace", admin), params("c-ann")), replaceCv(await multipart("/api/cv-review/c-ann/update-request/replace", admin), params("c-ann"))]);
+    assert.deepEqual(replaced.map(response => response.status).sort(), [200, 409], "the replacement lands once");
+    assert.deepEqual(await kindsOf(database, "ann"), ["cv_ready", "cv_revised", "cv_updated"], "and tells the player once");
+    assert.deepEqual((await database.prepare("SELECT kind, href FROM notifications WHERE account_id = 'ann' ORDER BY created_at, rowid").all<{ kind: string; href: string }>()).results.map(row => [row.kind, row.href]),
+      [["cv_ready", CV_TAB_PATH], ["cv_revised", CV_TAB_PATH], ["cv_updated", "/player/profile"]], "each links to where the player acts");
+  });
+});
+
+test("a player invited without a password still gets the notice, stored for their first sign-in; a disabled player gets none", async () => {
+  await withPortal(async ({ database, files }) => {
+    await player(database, "ann"); await player(database, "bob"); const admin = await signedIn(database, "admin-a", "admin");
+    await seedCv(database, files, "c-ann", "ann", "for_review", "generated"); await seedCv(database, files, "c-bob", "bob", "for_review", "generated");
+    // The shape the invite writes (player-invite.ts): invited, no password yet, reset required, not verified.
+    await database.prepare("UPDATE account SET status = 'invited', password_hash = NULL, password_reset_required = 1, must_change_password = 0, emailVerified = 0 WHERE id = 'ann'").run();
+    await database.prepare("UPDATE account SET status = 'disabled' WHERE id = 'bob'").run();
+    assert.equal((await upload(admin, "c-ann")).status, 200);
+    assert.equal((await upload(admin, "c-bob")).status, 200);
+    assert.deepEqual(await kindsOf(database, "ann"), ["cv_ready"], "stored for the invited player");
+    assert.deepEqual(await kindsOf(database, "bob"), [], "not for a disabled account");
+    assert.equal((await upload(admin, "c-ann")).status, 409);
+    assert.deepEqual(await kindsOf(database, "ann"), ["cv_ready"], "a retry adds nothing");
+    // What the bell shows at the first sign-in: the notice, unread.
+    const bell = await listNotifications(database, "ann");
+    assert.deepEqual([bell.unread, bell.items.map(item => [item.kind, item.href])], [1, [["cv_ready", CV_TAB_PATH]]]);
+  });
+});
+
+test("a linked guardian already sees the child's CV notices through the child's bell; none of the CV kinds is player-only (issue #655, with #604 and #605)", async () => {
+  assert.deepEqual(Object.keys(CV_NOTICES).filter(kind => PLAYER_ONLY_NOTICE_KINDS.includes(kind)), [], "no CV notice kind is hidden from a guardian");
+  await withPortal(async ({ database, files }) => {
+    await player(database, "ann"); const admin = await signedIn(database, "admin-a", "admin");
+    await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('parent-pat','Pat Parent','parent-pat@example.test','parent','active',1)").run();
+    await database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id, created_at) VALUES ('parent-pat', 'ann', '2026-09-01 00:00:00')").run();
+    await seedPortalCv(database, files, "c-ann", "ann", "for_review");
+    assert.equal((await upload(admin, "c-ann", "?submission=sub-1&heightChecked=1")).status, 200);
+    // A group-chat notice is player-only, so the guardian's list leaves it out while keeping the CV notice.
+    await database.prepare("INSERT INTO notifications(id, account_id, kind, title, body, href, created_at) VALUES ('g1', 'ann', 'group_message', 'A group message', NULL, '/player/messages/groups', '2026-12-01T10:00:00.000Z')").run();
+    const seen = await listNotifications(database, "ann", 50, { guardian: "parent-pat" });
+    assert.deepEqual(seen.items.map(item => item.kind), ["cv_ready"], "the guardian sees the CV notice and not the player-only one");
+    assert.equal(seen.unread, 1);
+    assert.equal(await markGuardianNoticesRead(database, "parent-pat", "ann", { all: true }), 1);
+    assert.equal((await listNotifications(database, "ann", 50, { guardian: "parent-pat" })).unread, 0, "read for the guardian");
+    assert.equal((await listNotifications(database, "ann")).unread, 2, "and still unread for the player");
   });
 });

@@ -14,7 +14,7 @@ import type { PaymentLinkInfo } from "@/lib/payment-link";
 import { APPROVAL_TONE, DECISION_LABEL, PAYMENT_CHECK_LABEL, REASON_MAX, applicationFields, approvalActivity, approvalStatusLabel, playerApproverStatus, playerContact, programPathway, receiptTypeLabel, submittedText } from "@/lib/player-approvals";
 import type { ApprovalDecisionRecord, ApprovalFile, ApprovalStatus, Decision, PlayerApprover } from "@/lib/player-approvals";
 import { usePageFocus } from "@/hooks/use-page-focus";
-import type { CvStoredStatus } from "@/lib/cv";
+import type { CvActor, CvStoredStatus } from "@/lib/cv";
 import type { VideoStatus } from "@/lib/video";
 import { journeyProgress } from "@/lib/onboarding-progress";
 import { usePaymentLink } from "./payment-link-button";
@@ -36,7 +36,7 @@ type Detail = {
   /** The payment link (plan 0067): whether this viewer may send or resend it (an admin, while a link still makes sense) and the newest link's state. */
   paymentLink: PaymentLinkInfo;
   /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
-  cvStatus: CvStoredStatus | null; videoStatus: VideoStatus | null;
+  cvStatus: CvStoredStatus | null; /** Issue #654: in For Revision, who asked for the change. */ cvRevisionBy?: CvActor; videoStatus: VideoStatus | null;
 };
 
 const DONE: Record<Decision, string> = { approve: "Approved. The player was added to Players. The activation email goes out in the background; if it does not arrive, use Resend invite in Users.", request_changes: "Changes requested. The applicant can send a corrected form.", reject: "Put on hold. It is anonymised after 180 days; the GHL contact stays." };
@@ -189,7 +189,7 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
     <div className="admin-grid approval-detail">
       <ApprovalSummary detail={detail} sticky={decides || canSend}
         // A closer's read-only view has no payment-link state, so the steps would stall on Payment link; closers see them on their own player page.
-        progress={detail.readOnly ? undefined : <PathwayChip progress={journeyProgress({ status: detail.status, link: latest?.state ?? null, cv: detail.cvStatus, video: detail.videoStatus })} />}
+        progress={detail.readOnly ? undefined : <PathwayChip progress={journeyProgress({ status: detail.status, link: latest?.state ?? null, cv: detail.cvStatus, ...(detail.cvRevisionBy ? { cvRevisionBy: detail.cvRevisionBy } : {}), video: detail.videoStatus })} />}
         actions={<>
           <DecisionControls pending={pending} canDecide={detail.canDecide} readOnly={detail.readOnly} onDecide={setDialog} />
           {canSend && !decides && <Button type="button" variant={awaiting ? "primary" : "secondary"} icon={paymentLink.icon} onClick={paymentLink.start}>{paymentLink.label}</Button>}

@@ -21,6 +21,12 @@ test("it is a real table with hidden headers, a named heading and stated roles, 
   assert.match(html, /role="cell"/);
 });
 
+test("issue #656: `titleHidden` keeps the title as the table's name for screen readers and leaves it off the screen, when a row around the slip already says it", () => {
+  const html = slip({ lines: [line], titleHidden: true });
+  assert.match(html, /<h3 class="receipt-slip__title sr-only" id="([^"]+)">Payment history<\/h3><table[^>]*aria-labelledby="\1"/);
+  assert.doesNotMatch(slip({ lines: [line] }), /sr-only" id=/, "shown by default");
+});
+
 test("a credit shows a plus and a debit a minus as text, a void amount is struck through with no sign, and a plain amount has no sign", () => {
   const html = (amountTone?: "credit" | "debit" | "void", amount = "USD 500") => slip({ lines: [{ ...line, amount, amountTone }] });
   assert.match(html("credit"), /receipt-slip__value--credit">\+ USD 500</);

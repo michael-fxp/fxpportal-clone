@@ -338,7 +338,7 @@ export const PAYMENT_OPTIONS = [{ value: "full", label: "Full" }, { value: "spli
 /**
  * What the closer types on the setup form. Strings, like the onboarding answers. Issue #152 adds the letter fields (`LetterAnswers`, lib/letter-fields.ts). Issue #173 adds the
  * lead (`leadContactId`, the GHL contact picked in the lead search), the offer currency, the expiry preset, the VAT question, the player's profile from the lead (date of birth,
- * nationality, passports, up to 3 positions) and the payer choice ("Player is paying", ticked = "yes"; else Parent or Someone else).
+ * passports, up to 3 positions) and the payer choice ("Player is paying", ticked = "yes"; else Parent or Someone else).
  */
 export type SetupAnswers = LetterAnswers & PathwayAnswers & {
   package: string; windows: string; paymentOption: string; btPrice: string;
@@ -346,12 +346,12 @@ export type SetupAnswers = LetterAnswers & PathwayAnswers & {
   priceRowId: string; customAmount: string; instalments: string;
   splitFirst: string; splitSecond: string;
   offerExpiresOn: string; expiryPreset: string; country: string; currency: string; euHome: string; leadContactId: string;
-  dateOfBirth: string; nationality: string; passports: string; positions: string;
+  dateOfBirth: string; passports: string; positions: string;
   payerIsPlayer: string; payerKind: string; payerName: string; payerEmail: string; payerPhoneCountry: string; payerWhatsappNational: string;
 };
 export const emptySetup = (): SetupAnswers => ({
   package: "", windows: "", paymentOption: "full", btPrice: "", priceRowId: "", customAmount: "", instalments: "", splitFirst: "", splitSecond: "", offerExpiresOn: "", expiryPreset: "", country: "", currency: "", euHome: "",
-  leadContactId: "", dateOfBirth: "", nationality: "", passports: "", positions: "",
+  leadContactId: "", dateOfBirth: "", passports: "", positions: "",
   payerIsPlayer: "", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(), ...emptyPathwayAnswers(),
 });
 /** The player's contact details from the answers: the payer when "Player is paying" is ticked. */
@@ -372,7 +372,7 @@ export type Setup = {
   offerExpiresOn: string; country: string; settlementCurrency: BankCurrency; payer: { name: string; email: string; whatsapp: string };
   /** Issue #173: who pays, the GHL contact picked in the lead search (null when none was picked), the expiry preset, the VAT answer and the player's profile. */
   payerKind: "player" | "parent" | "other"; leadContactId: string | null; expiryPreset: string; euHome: "yes" | "no" | "not_sure";
-  profile: { dateOfBirth: string; nationality: string; passports: string; positions: string[] };
+  profile: { dateOfBirth: string; passports: string; positions: string[] };
   /** Issue #152: the letter fields and the offer deadline (UTC instant, zone). The case study is resolved against the library by the server (onboarding.ts). */
   letter: LetterSetup;
   /**
@@ -385,9 +385,9 @@ export type Setup = {
 /**
  * Keys a browser may send that the server ignores (it recalculates them). Issue #186: `splitDueDate` (the closer's old "Second due date" field) is ignored, not rejected: the
  * player picks the second payment date in the portal. Issue #198: `goal` and `letterGoal` (the old goal dropdown and "In their words", from a form opened before the release) are
- * ignored too; the goal fields replace them.
+ * ignored too; the goal fields replace them. Issue #658: `nationality` (the removed Nationality field) is ignored the same way and is not stored.
  */
-export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal"];
+export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal", "nationality"];
 /** Validates the setup. `today` is the business date: the expiry cannot be in the past; `nowMs` checks the offer deadline is in the future. Errors are keyed by field. */
 /**
  * Issue #174: `book` is the Price Book rows the signed-in account may offer (server/price-book.ts). With a book the price comes only from the chosen active row (the package
@@ -413,7 +413,6 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   // Issue #360 (R2 §2.2): the date of birth is required; the parent rule and the CV depend on it.
   if (!s.dateOfBirth) errors.dateOfBirth = "Enter the player's date of birth.";
   else if (!dateOk(s.dateOfBirth) || s.dateOfBirth >= today) errors.dateOfBirth = "Enter a real date of birth in the past.";
-  if (s.nationality.length > 80) errors.nationality = "Keep this under 80 characters.";
   // Issue #277: positions and passports come from the fixed lists only (codes); free text is refused. Issue #360: a set that breaks the position rules (slots, blocked pairs)
   // is refused with the rule's reason, the same one the form shows.
   const passports = strictPassports(s.passports), positionCodes = strictPositions(s.positions);
@@ -460,7 +459,7 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
       priceRow: row ? { id: row.id, listName: row.listName } : null, override: custom, schedule,
       offerExpiresOn: s.offerExpiresOn, country: s.country.toUpperCase(), settlementCurrency: s.currency as BankCurrency,
       payerKind: playerPays ? "player" : s.payerKind === "parent" ? "parent" : "other", leadContactId: s.leadContactId || null, expiryPreset: s.expiryPreset || "custom",
-      euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, nationality: s.nationality, passports: passports.ok ? passportsText(passports.codes) : "", positions },
+      euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, passports: passports.ok ? passportsText(passports.codes) : "", positions },
       payer: { name: s.payerName, email: s.payerEmail.toLowerCase(), whatsapp: country.code + s.payerWhatsappNational.replace(/[\s().-]/g, "") }, letter: letter.setup!,
       planPathway: { ...path.pathway!, oneWindowMinor: prices.oneMinor, twoWindowMinor: prices.twoMinor },
     },

@@ -319,14 +319,14 @@ test("issue #420: the staff thread carries the player's read time, marks the vie
     await run(seedSettingsSql("2026-11-01T00:00:00Z"));
     await run(seedPlayerSql("funds_received", { passwordHash: "hash", now: "2026-11-18T02:00:00Z", offerExpiresOn: "2026-11-27" }));
     const seededPlayer = "seed-pay-funds_received";
-    await database.prepare("UPDATE payment_plans SET profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ nationality: "Portuguese", positions: ["LW"] }), seedSubmissionId("funds_received")).run();
+    await database.prepare("UPDATE payment_plans SET profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ nationality: "Spanish", passports: "Portugal", positions: ["LW"] }), seedSubmissionId("funds_received")).run();
 
     const empty = await staffThread(database, "player-a", ADMIN.id);
     assert.deepEqual([empty?.player.position, empty?.player.country, empty?.playerReadAt, empty?.messages], [null, null, null, []], "no plan, no thread yet: the fields are left out");
     const known = await staffThread(database, seededPlayer, ADMIN.id);
     assert.ok(known?.player.position, "the plan's position");
     assert.match(known!.player.position!, /wing/i);
-    assert.equal(known?.player.country, "Portugal", "the nationality as its country");
+    assert.equal(known?.player.country, "Portugal", "the first passport as its country (issue #658: a stored nationality is not read)");
 
     await sendStaffMessage({ database, now: () => T0 }, ADMIN, "player-a", { body: "From me" });
     await sendStaffMessage({ database, now: () => T0 + MIN }, STAFF, "player-a", { body: "From Sam" });

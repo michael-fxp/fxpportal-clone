@@ -45,7 +45,8 @@ export function PaymentPromptModal({ title, children, onClose }: { title: string
 
 /** The FXP CV's layout, filled with what the closer entered. Header, name, position, nationality and level are sharp; the rest is placeholder rows, blurred, with no data in them. */
 export function DraftCvPreview({ cv }: { cv: DraftCv }) {
-  const facts: [string, string | null][] = [["Position", cv.position], ["Nationality", cv.nationality], ["Level", cv.level]];
+  // Issue #658: the nationality is the first passport country; with no passport the fact is left out (no "To be confirmed" row).
+  const facts: [string, string | null][] = [["Position", cv.position], ...(cv.nationality ? [["Nationality", cv.nationality] as [string, string]] : []), ["Level", cv.level]];
   const header = (
     <div className="draft-cv__header">
       <Logo width={40} />

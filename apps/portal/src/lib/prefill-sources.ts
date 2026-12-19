@@ -107,7 +107,7 @@ export type PrefillSlot = keyof typeof PREFILL_SOURCES;
  * The other dead aliases (for example "Current Level", "Strong Foot", "Passport Held") are dropped the same way: no field of that name exists.
  */
 export const REMOVED_READS: Readonly<Record<string, string>> = {
-  Nationality: "No nationality field; the passport fields are not a nationality, so the closer types it.",
+  Nationality: "No nationality field, and the Onboard Player form no longer asks for one (#658): the draft CV and the Me card take it from the first passport.",
   Citizenship: "No citizenship field (same as Nationality).",
   "Goal Move": "No move field; Application Motivation still fills the move as Other with the player's words.",
   "Goal Purpose": "Mapped to Next Move Purpose, which now fills what it's for (list options only).",

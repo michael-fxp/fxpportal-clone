@@ -1,0 +1,18 @@
+/* Disclosure (issue #656): a row that opens in place. Flat rows split by the shared --ds-rule line, a full-width heading button with a visible focus ring, a caret that turns only when motion is allowed. */
+.ds-disclosure{min-width:0}
+.ds-disclosure+.ds-disclosure{border-top:var(--ds-rule)}
+.ds-disclosure__heading{margin:0;font:inherit}
+.ds-disclosure__trigger{display:flex;align-items:center;gap:var(--space-3);width:100%;min-height:48px;padding:var(--space-3) var(--space-1);border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:14px;font-weight:600;text-align:left;cursor:pointer}
+.ds-disclosure__trigger:hover{background:var(--surface-subtle)}
+.ds-disclosure__trigger:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ds-disclosure__title{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+.ds-disclosure__summary{flex:1 1 auto;min-width:0;color:var(--muted);font-size:13px;font-weight:400;overflow-wrap:anywhere}
+.ds-disclosure__caret{flex:0 0 auto;margin-left:auto;color:var(--muted)}
+@media(prefers-reduced-motion:no-preference){.ds-disclosure__caret{transition:transform .15s ease}}
+.ds-disclosure:not(.ds-disclosure--modal)[data-state="open"] .ds-disclosure__caret{transform:rotate(180deg)}
+.ds-disclosure__notice{padding:0 var(--space-1) var(--space-3)}
+.ds-disclosure__notice>.fxp-alert{margin:0}
+.ds-disclosure__panel{display:grid;gap:var(--space-4);min-width:0;padding:var(--space-1) var(--space-1) var(--space-4)}
+.ds-disclosure__panel[hidden]{display:none}
+/* Under 480px a row is its title and its caret: the summary goes (it would sit on a line of its own under every title), but stays in the row's name for a screen reader. */
+@media(max-width:480px){.ds-disclosure__summary{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}}

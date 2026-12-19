@@ -27,6 +27,8 @@ test.beforeEach(async ({ page }, testInfo) => {
 });
 
 const LINKS = ["View details", "Open CV", "Copy CV link", "Open video", "Copy video link", "Open TM", "Copy TM link", "Copy profile"];
+/** What an admin also gets after the links (Set level… is issue #635; Edit player… is issue #659, the same modal as Player detail's Edit). */
+const ADMIN_EDITS = ["Set manager…", "Set level…", "Edit player…"];
 const WORKFLOW = ["Mark complete", "Pause"];
 
 /** The table rows that hold an Actions menu (the header row does not), players only: a saved registration's name links to /approvals instead. */
@@ -52,11 +54,11 @@ test("an Active row's menu lists the links, a separator and the workflow actions
   await rowMenuTrigger(row).click();
   const menu = page.getByRole("menu");
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem")).toHaveText([...LINKS, ...WORKFLOW]);
+  await expect(menu.getByRole("menuitem")).toHaveText([...LINKS, ...ADMIN_EDITS, ...WORKFLOW]);
   await expect(menu.getByRole("separator")).toHaveCount(1);
   // The separator sits between the links and the workflow actions, in the document order.
   const order = await menu.locator('[role="menuitem"], [role="separator"]').evaluateAll(nodes => nodes.map(node => node.getAttribute("role") === "separator" ? "---" : node.textContent));
-  expect(order).toEqual([...LINKS, "---", ...WORKFLOW]);
+  expect(order).toEqual([...LINKS, ...ADMIN_EDITS, "---", ...WORKFLOW]);
 });
 
 test("Copy profile shows a toast and puts the player's name and links on the clipboard", async ({ page }) => {
@@ -128,7 +130,7 @@ test("the player name opens the detail page: six tabs that change ?tab=, a reloa
 /** Issue #394: the first Active player's detail page, at `query`. */
 async function openDetail(page: Page, query = "") {
   const row = await firstActiveRow(page);
-  const href = await row.getByRole("cell").first().getByRole("link").getAttribute("href");
+  const href = await row.locator('a[href^="/players/"]').first().getAttribute("href");
   await page.goto(`${href}${query}`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 30_000 });
   return href!;

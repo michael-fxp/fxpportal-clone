@@ -265,7 +265,7 @@ test("the page: one column in the PRD's order (summary, Application, Payments, A
 
 test("the pathway chip is the design-system ProgressStepsPopover fed by journeyProgress, left out for a closer; the notices are in the summary and the results sit under its actions", () => {
   const text = source(), page = pageOf(text);
-  assert.match(page, /progress=\{detail\.readOnly \? undefined : <PathwayChip progress=\{journeyProgress\(\{ status: detail\.status, link: latest\?\.state \?\? null, cv: detail\.cvStatus, video: detail\.videoStatus \}\)\} \/>\}/);
+  assert.match(page, /progress=\{detail\.readOnly \? undefined : <PathwayChip progress=\{journeyProgress\(\{ status: detail\.status, link: latest\?\.state \?\? null, cv: detail\.cvStatus, \.\.\.\(detail\.cvRevisionBy \? \{ cvRevisionBy: detail\.cvRevisionBy \} : \{\}\), video: detail\.videoStatus \}\)\} \/>\}/);
   assert.match(readFileSync("src/components/pathway-chip.tsx", "utf8"), /<ProgressStepsPopover steps=\{progress\.steps\} current=\{progress\.current\} states=\{progress\.states\} label="Onboarding progress" heading="Pathway" \/>/);
   const notices = page.slice(page.indexOf("actionsNotice="), page.indexOf("note={decisionNote"));
   const order = ["{linkNotice &&", "{stale &&", "{notice &&"].map(part => notices.indexOf(part));

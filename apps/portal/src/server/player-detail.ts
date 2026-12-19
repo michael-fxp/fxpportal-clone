@@ -10,6 +10,8 @@ import type { ApprovalStatus, RegistrationStatus } from "@/lib/player-approvals"
 import { intakeSections } from "@/lib/intake-fields";
 import type { GhlPlayerDetail } from "@/lib/players";
 import { editForm, editSpecs } from "@/lib/player-edit";
+import type { EditForm } from "@/lib/player-edit";
+import type { GuardianDetails } from "@/lib/guardian";
 import { cvSummary } from "./cv";
 import { isHeld } from "./held-players";
 import type { GhlConfig } from "./ghl";
@@ -33,6 +35,7 @@ import { newFlowSummary } from "./new-flow-summary";
 import { playerTasks } from "./player-tasks";
 import { playerChanges } from "./player-edit";
 import { playerPartners } from "./partners";
+import type { PartnerRef } from "@/lib/partners";
 import { playerStatus } from "./players-store";
 import { doneVideoLink, videoSummary } from "./videos";
 
@@ -68,7 +71,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
       WHERE s.ghl_contact_id = ? OR (s.ghl_contact_id IS NULL AND ? <> '' AND lower(s.player_email) = ?) ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(contactId, email, email).all<SubmissionRow>();
-  const [{ detail, activityInput }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions), withActivity ? playerChanges(database, contactId) : [], withActivity ? playerActivity(database, contactId, submissions.map(row => row.id)) : []]);
+  const [{ detail, activityInput, partners }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions), withActivity ? playerChanges(database, contactId) : [], withActivity ? playerActivity(database, contactId, submissions.map(row => row.id)) : []]);
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id
     ?? (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(contactId).first<{ account_id: string }>())?.account_id;
@@ -85,9 +88,18 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const planTier = await contactPlanTier(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_tier_failed" })); return null; });
   detail.player = { ...detail.player, balance: balance ?? undefined, level: playerTier(detail.player.level, planTier) ?? "" };
   if (!balance) delete detail.player.balance;
-  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields)), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId),
+  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId),
     // Issue #228: the filming guide line on the Assets tab, through the same player account as the guardian.
     filmingGuide: await filmingGuideForContact(database, contactId, linked) };
+}
+
+/**
+ * Issue #659: what the Edit player modal needs when it opens from the Players table, where the page's `detail` is not at hand: the player's name, the form (null for a portal-only
+ * player, which has no GHL contact to save to) and the read-only guardian. The same read as the page (no activity feed), so the two forms cannot differ. Undefined: no such player.
+ */
+export async function getPlayerEditState(config: GhlConfig, database: D1Database, contactId: string, defer?: Defer): Promise<{ name: string; edit: EditForm | null; guardian: GuardianDetails | null } | undefined> {
+  const detail = await getPlayerDetail(config, database, contactId, { activity: false, defer });
+  return detail && { name: detail.player.name, edit: detail.edit ?? null, guardian: detail.guardian };
 }
 
 /** Issue #538 (AC 7): the staff activity feed alone, for the Activity tab and the Recent Activity card when they open (GET /api/players/<id>/activity). Undefined: no such player. */
@@ -157,7 +169,7 @@ export async function getOwnPlayerJourney(config: GhlConfig, database: D1Databas
   ]);
   const input = playerWizardInput({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, videoDoneBefore: !!video?.doneBefore, tasks }, cv, player: own.player });
   // The CV form's answers are read only while the CV is still the player's to send (the stored draft, else the GHL prefill the form starts from).
-  const answers = cvSent(input.cv, input.cvPortal) || input.cv === "own_failed" ? null
+  const answers = cvSent(input.cv) || input.cv === "own_failed" ? null
     // Issue #334: the same prefill builder as the form (without the pre-call PDF, which only the form imports), so the section count matches what the player sees.
     : await database.prepare("SELECT answers, revision FROM player_cv_answers WHERE contact_id = ?").bind(own.contactId).first<{ answers: string; revision: number }>()
       .then(async row => (row && row.revision > 0 ? readCvAnswers(row.answers) : (await cvPrefillFor(database, own, account)).answers)).catch(() => null);
@@ -165,7 +177,7 @@ export async function getOwnPlayerJourney(config: GhlConfig, database: D1Databas
 }
 
 /** The page's data from one player's GHL fields, the player's D1 status and the given registrations (newest first). */
-async function compose(database: D1Database, profile: GhlPlayerDetail, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput }> {
+async function compose(database: D1Database, profile: GhlPlayerDetail, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput; partners: PartnerRef[] }> {
   const ids = submissions.map(row => row.id), marks = ids.map(() => "?").join(",");
   const many = async <T,>(sql: string) => (ids.length ? (await database.prepare(sql).bind(...ids).all<T>()).results : []);
   const [decisions, links, payments, pauses, cv, list, uploads, withdrawals, partners] = await Promise.all([
@@ -215,5 +227,5 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
     activity: activityFrom(activityInput),
     nextAction: nextActionFor({ submission, payment: label, player, cv }),
   };
-  return { detail, activityInput };
+  return { detail, activityInput, partners };
 }

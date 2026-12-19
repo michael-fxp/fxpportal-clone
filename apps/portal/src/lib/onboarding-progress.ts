@@ -1,6 +1,6 @@
 import type { ProgressStep, ProgressStepState } from "@fxp/design-system";
 import { CV_STATUS_LABEL } from "./cv";
-import type { CvStoredStatus } from "./cv";
+import type { CvActor, CvStoredStatus } from "./cv";
 import type { PaymentLinkState } from "./payment-link";
 import type { RegistrationStatus } from "./player-approvals";
 import { cvPhase, onboardingPhase, videoPhase } from "./player-wizard";
@@ -18,6 +18,8 @@ export type JourneyInput = {
   /** The newest payment link's state, null when none was made. */
   link: PaymentLinkState | null;
   cv: CvStoredStatus | null;
+  /** Issue #654: in For Revision, who asked for the change: an admin's request waits on the player, not on the team. */
+  cvRevisionBy?: CvActor;
   video: VideoStatus | null;
   /** GHL already has a highlight video link (a video made before the portal). */
   ghlVideo?: boolean;
@@ -57,11 +59,12 @@ function onboardingStop(status: JourneyInput["status"]): Stop {
 
 const WITH_TEAM = /with the team/i;
 
-function cvStop(status: CvStoredStatus | null): Stop {
+function cvStop(status: CvStoredStatus | null, revisionBy?: CvActor): Stop {
   if (!status) return { description: "Not started", state: "upcoming" };
   const label = CV_STATUS_LABEL[status];
-  if (cvPhase(status) === "done") return { description: label, state: "complete" };
-  return { description: cvPhase(status) === "waiting" && !WITH_TEAM.test(label) ? `${label}, with the team` : label, state: "current" };
+  const phase = cvPhase(status, revisionBy);
+  if (phase === "done") return { description: label, state: "complete" };
+  return { description: phase === "waiting" && !WITH_TEAM.test(label) ? `${label}, with the team` : label, state: "current" };
 }
 
 function videoStop(status: VideoStatus | null, ghlVideo: boolean): Stop {
@@ -80,7 +83,7 @@ export function journeyProgress(input: JourneyInput): OnboardingProgress {
   const open = input.status !== "draft" && onboardingPhase(input.status) === "done";
   const locked: Stop = { description: "Locked until payment", state: "upcoming" };
   const soon: Stop = { description: "Coming soon", state: "upcoming" };
-  const stops = [onboardingStop(input.status), payment, open ? cvStop(input.cv) : locked, open ? videoStop(input.video, input.ghlVideo ?? false) : locked, soon, soon];
+  const stops = [onboardingStop(input.status), payment, open ? cvStop(input.cv, input.cvRevisionBy) : locked, open ? videoStop(input.video, input.ghlVideo ?? false) : locked, soon, soon];
   const states = stops.map(stop => stop.state);
   const first = states.findIndex(state => state !== "complete");
   return { steps: JOURNEY_TITLES.map((title, index) => ({ title, description: stops[index].description })), current: first === -1 ? stops.length : first, states };

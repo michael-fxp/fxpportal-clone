@@ -35,11 +35,11 @@ test("playerTier: the GHL tier beats the plan's (AC 4); the plan's fills in when
   assert.equal(playerTier(null, null), null);
 });
 
-test("Edit player: Application Playing Level is a tier field on the Profile tab, no longer under GHL Details", () => {
+test("Edit player: Application Playing Level is a tier field on the Overview tab (where the page shows Level), no longer under GHL Details", () => {
   const contact = { id: "c-1", customFields: [{ id: PLAYING_LEVEL_FIELD_ID, value: "Semi pro" }] };
   const field = editForm(editSpecs(contact, [...FIELDS, LEVEL_FIELD])).fields.find(entry => entry.key === LEVEL_EDIT_KEY);
   assert.deepEqual(field && { tab: field.tab, group: field.group, kind: field.kind, value: field.value, label: field.label },
-    { tab: "profile", group: "Football", kind: "tier", value: "Semi pro", label: "Application Playing Level" });
+    { tab: "overview", group: "Player Information", kind: "tier", value: "Semi pro", label: "Application Playing Level" });
   assert.equal(editSpecs(contact, [...FIELDS, LEVEL_FIELD]).filter(spec => spec.key === LEVEL_EDIT_KEY).length, 1, "the field once");
 });
 
@@ -65,7 +65,7 @@ test("a level is changed, never cleared (AC 9): empty or free text is refused; a
 });
 
 test("the Edit player dropdown has exactly the 6 tiers; a value that is not a tier shows nothing picked", () => {
-  const field = { key: LEVEL_EDIT_KEY, label: "Application Playing Level", tab: "profile" as const, group: "Football", kind: "tier" as const, value: "Amateur or youth" };
+  const field = { key: LEVEL_EDIT_KEY, label: "Application Playing Level", tab: "overview" as const, group: "Player Information", kind: "tier" as const, value: "Amateur or youth" };
   const render = (value: string) => renderToStaticMarkup(React.createElement(EditFieldsPanel, { fields: [field], values: { [LEVEL_EDIT_KEY]: value }, errorOf: () => "", dirtyKeys: new Set(), busy: false, onChange: () => undefined, onBlur: () => undefined }));
   const options = (html: string) => [...html.matchAll(/<option[^>]*value="([^"]*)"/g)].map(match => match[1]).filter(Boolean);
   // The hidden native mirror's empty value is the design system's placeholder; the list itself has the 6 tiers only.

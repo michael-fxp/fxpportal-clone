@@ -139,7 +139,8 @@ test("admin Payment plan: Full price is the program price, the same for a card (
     const review = (await w.review())!;
     assert.equal(review.price, "€2,500.00"); assert.equal(review.standardPrice, "€2,500.00");
     const markup = renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false }));
-    assert.match(markup, /Full price[\s\S]*?€2,500\.00/); assert.doesNotMatch(markup, /2,625|\(card\)/);
+    // Issue #656: each fact once. The price the player pays is the amount due in the summary; the "Full price" and "Price" rows of the closed Plan terms row return only where they differ from it (approval-review-dom-656 opens the row).
+    assert.match(markup, /<dt>Amount due now<\/dt><dd>€2,500\.00<\/dd>/); assert.doesNotMatch(markup, /2,625|\(card\)/);
   } finally { await w.proxy.dispose(); }
 });
 

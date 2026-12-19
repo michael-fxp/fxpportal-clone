@@ -45,7 +45,11 @@ test("a row counts when approved, not when submitted: CV and video with the team
     assert.equal(value.score, 60, cv);
     assert.equal(states(value).cv, "team", cv);
   }
-  assert.equal(states(readinessScore(input({ cv: "revision_requested", cvPortal: true })))!.cv, "todo", "a portal CV in For Revision is the player's turn");
+  // Issue #654: a change request is a note the team works on, for a portal CV too: For Revision is the team's step (no longer the player's turn to resend), unless the team asked the
+  // player for the change: then it is the player's turn to reply in Messages, and Continue goes there.
+  const asked = readinessScore(input({ cv: "revision_requested", cvRevisionBy: "admin" }))!;
+  assert.equal(states(asked).cv, "todo"); assert.equal(asked.score, 60); assert.equal(asked.next?.id, "cv");
+  assert.equal(states(readinessScore(input({ cv: "revision_requested", cvRevisionBy: "player" }))!).cv, "team");
   for (const video of ["uploaded", "admin_review", "editing", "final_review"] as const) {
     const value = readinessScore(input({ video }))!;
     assert.equal(value.score, 60, video);
@@ -110,7 +114,7 @@ test("issue #365: a player who never ticked the rules reaches 100 and goes live;
     const tasks = await playerTasks(database, accountId);
     assert.ok(tasks?.details, "details confirmed");
     assert.equal(tasks?.rules, null, "the rules were never ticked");
-    const score = readinessScore({ onboarding: "funds_received", cv: "approved", cvPortal: true, video: "done", tasks })!;
+    const score = readinessScore({ onboarding: "funds_received", cv: "approved", video: "done", tasks })!;
     assert.equal(score.score, 100);
     assert.equal(score.rows.find(row => row.id === "details")?.state, "done");
     assert.equal(await claimLive(deps, accountId, score), true);
@@ -125,7 +129,7 @@ test("issue #365: a player who never ticked the rules reaches 100 and goes live;
     assert.deepEqual(stored.map(row => row.task), ["confirm_details", "rules"]);
     assert.equal(await events(), 2);
     const after = await playerTasks(database, accountId);
-    assert.equal(readinessScore({ onboarding: "funds_received", cv: "approved", cvPortal: true, video: "done", tasks: after })!.score, 100, "a stored tick changes nothing");
+    assert.equal(readinessScore({ onboarding: "funds_received", cv: "approved", video: "done", tasks: after })!.score, 100, "a stored tick changes nothing");
     assert.deepEqual(await rows(), stored, "the stored rules acceptance is kept");
   } finally { await proxy.dispose(); }
 });
@@ -139,7 +143,7 @@ test("issue #366 (Q3): CV and video progress from Proof uploaded, but live needs
     const proof = await playerTasks(database, accountId);
     assert.deepEqual([proof?.workOpen, proof?.fundsReceived], [true, false], "work open, funds not confirmed");
     // CV and video rows move while the payment is checked; the payment row stays with the team, so everything else done is 60, never live.
-    const early = readinessScore({ onboarding: "proof_uploaded", cv: "approved", cvPortal: true, video: "done", tasks: proof })!;
+    const early = readinessScore({ onboarding: "proof_uploaded", cv: "approved", video: "done", tasks: proof })!;
     assert.deepEqual(states(early), { payment: "team", details: "done", cv: "done", video: "done" });
     assert.equal(early.score, 60);
     assert.equal(await claimLive(deps, accountId, early), false);
@@ -148,12 +152,12 @@ test("issue #366 (Q3): CV and video progress from Proof uploaded, but live needs
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(seedSubmissionId("proof_uploaded")).run();
     const paidNow = await playerTasks(database, accountId);
     assert.equal(paidNow?.fundsReceived, true);
-    const score = (over: Partial<WizardInput>) => readinessScore({ onboarding: "funds_received", cv: "approved", cvPortal: true, video: "done", tasks: paidNow, ...over })!.score;
+    const score = (over: Partial<WizardInput>) => readinessScore({ onboarding: "funds_received", cv: "approved", video: "done", tasks: paidNow, ...over })!.score;
     assert.equal(score({ cv: "for_review" }), 80, "CV not approved");
     assert.equal(score({ video: "final_review" }), 80, "video not approved");
     assert.equal(score({ tasks: { ...paidNow!, details: null } }), 80, "details not confirmed");
     assert.equal(score({ tasks: { ...paidNow!, fundsReceived: false } }), 60, "funds not confirmed");
-    const full = readinessScore({ onboarding: "funds_received", cv: "approved", cvPortal: true, video: "done", tasks: paidNow })!;
+    const full = readinessScore({ onboarding: "funds_received", cv: "approved", video: "done", tasks: paidNow })!;
     assert.equal(full.score, 100);
     assert.equal(await claimLive(deps, accountId, full), true);
     assert.equal((await live())?.profile_live_at, "2026-11-24T09:00:00.000Z");

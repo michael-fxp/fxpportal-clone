@@ -5,7 +5,7 @@ import { fxpCvFileName } from "@/lib/cv-template";
 import { newCvKey } from "./cv-files";
 import { renderFxpCvPdf } from "./cv-pdf";
 import type { CvPdfPhoto } from "./cv-pdf";
-import { cvPlayerNotice, writeCvNotices } from "./cv-notices";
+import { cvAdminNotices, cvPlayerNotice, writeCvNotices } from "./cv-notices";
 
 /**
  * Issue #182: FXP-branded CV generation, regeneration on highlight video approval, and version history.
@@ -60,11 +60,13 @@ export type StoredCvVersion = {
 /**
  * Generates an FXP-branded CV PDF from `answers`, stores it in R2, records a new row in `player_cv_versions`,
  * and updates `player_cvs.file_key` / `file_name` / `updated_at` so the new version replaces the old one everywhere.
+ * `expectedFileKey` is the file the caller saw on the CV when it decided to render (null: no file yet). The version row and the update both need the CV to still have it, so a PDF an admin
+ * uploaded after the caller looked, or while this one was rendering, is never overwritten: nothing is written, the render is removed again and the answer is null.
  */
 export async function generateAndStoreFxpCv(
   database: D1Database,
   files: Pick<R2Bucket, "put" | "get" | "delete"> | undefined,
-  input: { contactId: string; answers: CvAnswers; actorId: string; trigger: CvVersionTrigger; highlightVideoUrl?: string | null; at?: string },
+  input: { contactId: string; answers: CvAnswers; actorId: string; trigger: CvVersionTrigger; expectedFileKey: string | null; highlightVideoUrl?: string | null; at?: string },
 ): Promise<StoredCvVersion | null> {
   if (!files || typeof files.put !== "function") return null;
   const at = input.at ?? new Date().toISOString();
@@ -81,16 +83,22 @@ export async function generateAndStoreFxpCv(
   const id = crypto.randomUUID();
 
   await files.put(fileKey, bytes, { httpMetadata: { contentType: "application/pdf" } });
+  let replaced = false;
   try {
-    await database.batch([
-      database.prepare("INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(id, input.contactId, versionNumber, fileKey, fileName, videoUrl || null, input.trigger, input.actorId, at),
-      database.prepare("UPDATE player_cvs SET file_key = ?, file_name = ?, updated_at = ? WHERE contact_id = ?")
-        .bind(fileKey, fileName, at, input.contactId),
+    const [, update] = await database.batch([
+      database.prepare("INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND file_key IS ?)")
+        .bind(id, input.contactId, versionNumber, fileKey, fileName, videoUrl || null, input.trigger, input.actorId, at, input.contactId, input.expectedFileKey),
+      database.prepare("UPDATE player_cvs SET file_key = ?, file_name = ?, updated_at = ? WHERE contact_id = ? AND file_key IS ?")
+        .bind(fileKey, fileName, at, input.contactId, input.expectedFileKey),
     ]);
+    replaced = update.meta.changes === 1;
   } catch (error) {
     if (typeof files.delete === "function") await files.delete(fileKey).catch(() => undefined);
     throw error;
+  }
+  if (!replaced) {
+    if (typeof files.delete === "function") await files.delete(fileKey).catch(() => undefined);
+    return null;
   }
 
   return { id, versionNumber, fileKey, fileName, highlightVideoUrl: videoUrl || null };
@@ -99,7 +107,7 @@ export async function generateAndStoreFxpCv(
 /**
  * Issue #182: when an admin approves a highlight video (passes final check), its link fills the CV's highlight-video slot
  * and the CV regenerates automatically. Replaces `player_cvs.file_key` everywhere while keeping earlier versions in `player_cv_versions`.
- * Returns the new version when regenerated, or null when the player has no submitted CV answers yet.
+ * Returns the new version when regenerated, or null when the player has no submitted CV answers yet or the CV's file is an admin's upload (the admin is told instead, see below).
  * Issue #269: the player is told in-app, once per approved video (the notice's key is the video), best effort after the new version is stored.
  */
 export async function regenerateCvForApprovedVideo(
@@ -114,10 +122,18 @@ export async function regenerateCvForApprovedVideo(
   if (!video?.ghl_contact_id || !video.final_url) return null;
 
   const [cv, answersRow] = await Promise.all([
-    database.prepare("SELECT contact_id, player_account_id FROM player_cvs WHERE contact_id = ?").bind(video.ghl_contact_id).first<{ contact_id: string; player_account_id: string }>(),
+    database.prepare(`SELECT c.contact_id, c.player_account_id, c.player_name, c.file_key,
+        (SELECT v.trigger FROM player_cv_versions v WHERE v.contact_id = c.contact_id AND v.file_key = c.file_key ORDER BY v.version_number DESC, v.rowid DESC LIMIT 1) AS file_trigger
+      FROM player_cvs c WHERE c.contact_id = ?`).bind(video.ghl_contact_id).first<{ contact_id: string; player_account_id: string; player_name: string; file_key: string | null; file_trigger: string | null }>(),
     database.prepare("SELECT submitted_answers FROM player_cv_answers WHERE contact_id = ?").bind(video.ghl_contact_id).first<{ submitted_answers: string | null }>(),
   ]);
   if (!cv || !answersRow?.submitted_answers) return null;
+  // Issue #653 (review): the PDF the admin made in the CV Generator and uploaded is the player's CV; the portal never replaces it with its own render (that would 409 the player's Approve, or swap
+  // the file clubs see). The admin is told once per approved video to add the link in the generator and upload a new PDF.
+  if (cv.file_trigger === "admin_upload") {
+    await writeCvNotices(database, await cvAdminNotices(database, { kind: "cv_video_link_needed", eventKey: `video|${videoId}`, contactId: cv.contact_id, player: cv.player_name, at }));
+    return null;
+  }
 
   const answers = readCvAnswers(answersRow.submitted_answers);
   const stored = await generateAndStoreFxpCv(database, files, {
@@ -125,6 +141,7 @@ export async function regenerateCvForApprovedVideo(
     answers,
     actorId,
     trigger: "video_approved",
+    expectedFileKey: cv.file_key,
     highlightVideoUrl: video.final_url,
     at,
   });
@@ -132,19 +149,15 @@ export async function regenerateCvForApprovedVideo(
   return stored;
 }
 
-/** Records an admin-uploaded PDF in `player_cv_versions` so earlier versions remain available to admin. */
-export async function recordAdminUploadVersion(
-  database: D1Database,
-  contactId: string,
-  fileKey: string,
-  fileName: string,
-  actorId: string,
-  at = new Date().toISOString(),
-): Promise<void> {
-  const latest = await database.prepare("SELECT COALESCE(MAX(version_number), 0) AS n FROM player_cv_versions WHERE contact_id = ?").bind(contactId).first<{ n: number }>();
-  const versionNumber = (latest?.n ?? 0) + 1;
-  await database.prepare("INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at) VALUES (?, ?, ?, ?, ?, NULL, 'admin_upload', ?, ?)")
-    .bind(crypto.randomUUID(), contactId, versionNumber, fileKey, fileName, actorId, at).run();
+/**
+ * The statement that records an admin-uploaded PDF in `player_cv_versions` as the next version, so earlier versions remain available to admin. It belongs in the batch of the move that
+ * stores the PDF (`after` of `applyMove`): it writes only when that file is now the CV's, stored at `at`, so a move that did not happen leaves no version row and a retry cannot add a second.
+ */
+export function adminUploadVersionStatement(database: D1Database, contactId: string, fields: { file_key: string; file_name: string }, actorId: string, at: string): D1PreparedStatement {
+  return database.prepare(`INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at)
+    SELECT ?, ?, (SELECT COALESCE(MAX(version_number), 0) + 1 FROM player_cv_versions WHERE contact_id = ?), ?, ?, NULL, 'admin_upload', ?, ?
+    WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND file_key = ? AND updated_at = ?)`)
+    .bind(crypto.randomUUID(), contactId, contactId, fields.file_key, fields.file_name, actorId, at, contactId, fields.file_key, at);
 }
 
 /** Lists all stored CV versions for a contact, newest first (for admin review). */

@@ -10,7 +10,8 @@ import { createAccountAuth } from "../src/server/account-auth";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
 import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
-import { cvPdfRef } from "../src/server/cv";
+import { cvPdfRef, readCvReview } from "../src/server/cv";
+import { journeyAssets } from "../src/server/journey-assets";
 import { ghlConfig } from "../src/server/ghl";
 import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
 import { SAMPLE_CV_ROWS, imagePdf, pdfFile, textPdf } from "./cv-import-pdfs";
@@ -180,6 +181,38 @@ test("a legacy GHL form CV (issue #164): choosing works with CV_FORM_URL unset a
     const payload = JSON.stringify(detail.detail);
     assert.doesNotMatch(payload, /example\.test\/editor|admin-a|reviewUrl|contactId/, "no review link, actor or admin ID in the player's data");
     assert.equal((await getPlayerDetail(await ghlConfig(), database, "c-ann"))?.cv?.status, "approved");
+  });
+});
+
+test("who asked for the change (issue #654): the admin's Request changes is the player's to answer in Messages, the player's own is the team's work, whoever acted", async () => {
+  await withPortal(async ({ database }) => {
+    const ann = await player(database, "ann"), admin = await signedIn(database, "admin-a", "admin"), account = { id: "ann", email: "ann@example.test", name: "ann" };
+    assert.equal((await choice(post("/api/player/cv/choice", ann))).status, 200);
+    await database.prepare("DELETE FROM player_cv_answers WHERE contact_id = 'c-ann'").run();
+    assert.equal((await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "for_review", reviewUrl: "https://example.test/editor" }), params("c-ann"))).status, 200);
+    const own = async () => { const detail = await getOwnPlayerDetail(await ghlConfig(), database, account); assert.ok(detail.status === "ready"); return detail.detail; };
+    // The admin asks the player for a change.
+    assert.equal((await reviewStatus(post("/api/cv-review/c-ann/status", admin, { to: "revision_requested", note: "Add your clubs." }), params("c-ann"))).status, 200);
+    let detail = await own();
+    assert.deepEqual([detail.cv?.status, detail.cv?.revisionBy], ["revision_requested", "admin"]);
+    assert.deepEqual([detail.nextAction.title, detail.nextAction.action?.href], ["Reply to the team about your CV", "/player/messages/team"], "the player is asked to reply in Messages");
+    assert.equal((await readCvReview(database, "c-ann"))?.revisionBy, "admin");
+    assert.equal((await getPlayerDetail(await ghlConfig(), database, "c-ann"))?.cv?.revisionBy, "admin", "staff read the same field");
+    assert.deepEqual(await journeyAssets(database, "c-ann"), { cvStatus: "revision_requested", cvRevisionBy: "admin", videoStatus: null }, "and so do the staff progress chips");
+    // The team's upload answers it: no request is open, so the card has no author.
+    assert.equal((await reviewUpload(await multipart("/api/cv-review/c-ann/file", admin, pdf("changed.pdf")), params("c-ann"))).status, 200);
+    detail = await own();
+    assert.deepEqual([detail.cv?.status, detail.cv?.revisionBy], ["ready_for_player", undefined]);
+    // The player asks for a change: now it is the team's work.
+    assert.equal((await decide(database, ann, "c-ann", { action: "revise", note: "Fix my height." })).status, 200);
+    detail = await own();
+    assert.deepEqual([detail.cv?.status, detail.cv?.revisionBy], ["revision_requested", "player"]);
+    assert.notEqual(detail.nextAction.title, "Reply to the team about your CV", "nothing to reply to: the team is making the change");
+    assert.equal((await readCvReview(database, "c-ann"))?.revisionBy, "player");
+    assert.deepEqual(await journeyAssets(database, "c-ann"), { cvStatus: "revision_requested", cvRevisionBy: "player", videoStatus: null });
+    // The status the request left says who asked, not the account that acted: a request from Sent to Player by an admin's account (or a guardian's) is still the player's.
+    await database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) VALUES ('c-ann','admin-a','ready_for_player','revision_requested','On their behalf.','2999-01-01T00:00:00.000Z')").run();
+    assert.equal((await readCvReview(database, "c-ann"))?.revisionBy, "player");
   });
 });
 

@@ -224,27 +224,26 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     assert.equal(made.status, 200); assert.equal((await made.json() as { mail: string }).mail, "sent");
     assert.equal(await status(database, "c-ann"), "ready_for_player"); assert.equal(mails.length, 1);
 
-    // Acceptance 8: Request changes needs a note; the player edits, the admin still sees the submitted copy, then the resubmit is new.
+    // Acceptance 8 (issue #654): a change request is a note. The player cannot edit or resend the form in For Revision; the admin gets the generator and uploads the changed PDF.
     const shown = await pdfRefOf(database, "c-ann");
     assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "revise", note: " ", pdfRef: shown }))).status, 400);
     assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "revise", note: "Change my position.", pdfRef: shown }))).status, 200);
-    assert.equal((await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"))).status, 409, "the admin does not resend a portal CV");
-    const oldToken = await issueGeneratorToken(database, "c-ann", "admin-a").catch(error => error as Error);
-    assert.ok(oldToken instanceof Error, "no token outside For Review");
-    assert.equal((await edit(ann, answers => ({ ...answers, position: "LB" }))).status, 200);
-    assert.equal((await readCvReview(database, "c-ann"))!.answers?.position, "CB", "draft edits do not reach the admin");
-    assert.equal((await readCvReview(database, "c-ann"))!.latestNote, "Change my position.");
-    const again = await submit(ann);
-    assert.equal(again.status, 200);
-    const second = (await again.json() as { submissionId: string }).submissionId;
-    assert.notEqual(second, submissionId);
-    assert.equal((await readCvReview(database, "c-ann"))!.answers?.position, "LB");
-    assert.equal((await notices(database)).filter(row => row.cv_submission_id === second).length, 2, "a new notice per admin for the new submission");
-    const fresh = await issueGeneratorToken(database, "c-ann", "admin-a");
-    assert.equal((await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"))).status, 409, "the old submission is stale");
-    const newer = await generatorData(generator({ token: fresh.token }));
-    assert.equal((await newer.json() as { data: { position: string } }).data.position, "LB", "the generator loads the new answers");
-    await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${second}`, admin), params("c-ann"));
+    assert.equal(await status(database, "c-ann"), "revision_requested");
+    assert.equal((await edit(ann, answers => ({ ...answers, position: "LB" }))).status, 409, "the player cannot edit the form in For Revision");
+    assert.equal((await submit(ann)).status, 409, "and cannot send it again: only the admin's upload moves a portal CV on");
+    assert.equal(await status(database, "c-ann"), "revision_requested", "nothing moved");
+    assert.equal((await readCvReview(database, "c-ann"))!.answers?.position, "CB"); assert.equal((await readCvReview(database, "c-ann"))!.latestNote, "Change my position.");
+    const revisionToken = await issueGeneratorToken(database, "c-ann", "admin-a");
+    const reopened = await generatorData(generator({ token: revisionToken.token }));
+    assert.equal(reopened.status, 200, "the generator token is issued in For Revision too");
+    assert.equal((await reopened.json() as { data: { position: string } }).data.position, "CB", "with the player's submitted answers");
+    assert.equal((await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=stale", admin), params("c-ann"))).status, 409, "a stale submission sends nothing");
+    assert.equal(mails.length, 1);
+    const revised = await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"));
+    assert.equal(revised.status, 200); assert.equal((await revised.json() as { mail: string }).mail, "sent");
+    assert.equal(await status(database, "c-ann"), "ready_for_player"); assert.equal(mails.length, 2, "the player is emailed once more");
+    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'cv_revised'").first<{ n: number }>())!.n, 1, "and told in the portal once");
+    assert.equal((await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"))).status, 409, "a second click is stale");
 
     // Acceptance 13: an old tab after a replacement PDF gets 409; then approval opens Video Highlights (acceptance 9).
     const current = await pdfRefOf(database, "c-ann");
@@ -254,7 +253,7 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     assert.equal(file.status, 200); await file.body?.cancel();
     assert.equal((await decision(json("POST", "/api/player/cv/decision", ann, { action: "approve", pdfRef: current }))).status, 200);
     assert.equal(await status(database, "c-ann"), "approved");
-    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "/api/player/cv/file", label: "Player ann · LB · 2008" });
+    assert.deepEqual(await (await videoCard(get("/api/player/video", ann))).json(), { state: "form", cvUrl: "/api/player/cv/file", label: "Player ann · CB · 2008" });
     assert.notEqual((await videoSubmit(json("POST", "/api/player/video", ann, {}))).status, 409, "no longer the CV gate");
 
     assert.deepEqual(requests.filter(item => item.url.startsWith(STUB) && item.method !== "GET"), [], "GHL is only read");
@@ -333,7 +332,7 @@ test("rate limits: Send to team per player and the generator data route per addr
   });
 });
 
-test("issue #360: a flagged height needs the tick to approve; the tick is logged on the approval with who and when; the player never sees the flag", async () => {
+test("issue #360 (moved to the upload by #653): a flagged height needs the tick to upload; the tick is logged on the upload with who and when; the player never sees the flag", async () => {
   await withPortal(async ({ database }) => {
     const dan = await player(database, "dan"), admin = await signedIn(database, "admin-h", "admin"), at = "2026-11-20T10:00:00.000Z";
     const answers = { ...complete("0123456789abcdef0123456789abcdef.jpg")((await (await loadAnswers(get("/api/player/cv/answers", dan))).json() as { answers: CvAnswers }).answers), position: "ST, CAM" };
@@ -344,17 +343,20 @@ test("issue #360: a flagged height needs the tick to approve; the tick is logged
 
     const review = (await readCvReview(database, "c-dan"))!;
     assert.deepEqual([review.heightFlag?.kind, review.heightFlag?.position, review.heightFlag?.heightCm], ["low", "ST", 168], "5'6\" read as 168 cm, under 170 for a striker");
-    const refused = await reviewStatus(json("POST", "/api/cv-review/c-dan/status", admin, { to: "approved" }), params("c-dan"));
+    // Issue #653: an admin no longer approves a portal CV; the flag is checked at the upload, the last thing the team does before the player sees the CV.
+    const direct = await reviewStatus(json("POST", "/api/cv-review/c-dan/status", admin, { to: "approved", heightChecked: true }), params("c-dan"));
+    assert.equal(direct.status, 409, "no approval from For Review, ticked or not");
+    const refused = await reviewUpload(await multipart("/api/cv-review/c-dan/file?submission=sub-dan", admin), params("c-dan"));
     assert.equal(refused.status, 400);
-    assert.equal((await refused.json() as { error: string }).error, `Tick "I've checked the height flag" to approve this CV.`);
+    assert.equal((await refused.json() as { error: string }).error, `Tick "I've checked the height flag" to upload this CV.`);
     assert.equal(await status(database, "c-dan"), "for_review", "nothing moved");
-    const approved = await reviewStatus(json("POST", "/api/cv-review/c-dan/status", admin, { to: "approved", heightChecked: true }), params("c-dan"));
-    assert.equal(approved.status, 200);
-    assert.equal(await status(database, "c-dan"), "approved");
-    const event = await database.prepare("SELECT actor_account_id, note, height_check, created_at FROM player_cv_events WHERE contact_id = 'c-dan' AND to_status = 'approved'").first<{ actor_account_id: string; note: string | null; height_check: string; created_at: string }>();
+    const uploaded = await reviewUpload(await multipart("/api/cv-review/c-dan/file?submission=sub-dan&heightChecked=1", admin), params("c-dan"));
+    assert.equal(uploaded.status, 200);
+    assert.equal(await status(database, "c-dan"), "ready_for_player");
+    const event = await database.prepare("SELECT actor_account_id, note, height_check, created_at FROM player_cv_events WHERE contact_id = 'c-dan' AND to_status = 'ready_for_player'").first<{ actor_account_id: string; note: string | null; height_check: string; created_at: string }>();
     assert.deepEqual([event?.actor_account_id, event?.note, event?.height_check], ["admin-h", null, "ST at 168 cm"], "who ticked it, and the note (which a player may read) stays empty");
     assert.match(event?.created_at ?? "", /^\d{4}-\d{2}-\d{2}T/);
-    const history = (await readCvReview(database, "c-dan"))!.history.find(item => item.to === "approved");
+    const history = (await readCvReview(database, "c-dan"))!.history.find(item => item.to === "ready_for_player");
     assert.deepEqual([history?.actorName, history?.heightCheck], ["admin-h", "ST at 168 cm"]);
 
     // Staff only: the player's CV JSON has no flag.
@@ -366,7 +368,7 @@ test("issue #360: a flagged height needs the tick to approve; the tick is logged
   });
 });
 
-test("issue #360: a CV with no flag approves without the tick, as before", async () => {
+test("issue #360: a CV with no flag uploads without the tick, as before", async () => {
   await withPortal(async ({ database }) => {
     await player(database, "eve");
     const admin = await signedIn(database, "admin-i", "admin"), at = "2026-11-20T10:00:00.000Z";
@@ -375,8 +377,8 @@ test("issue #360: a CV with no flag approves without the tick, as before", async
     await database.prepare("INSERT INTO player_cv_answers(contact_id,answers,revision,submitted_answers,submitted_revision,submission_id,portal_flow,submitted_at,updated_at) VALUES ('c-eve',?,1,?,1,'sub-eve',1,?,?)")
       .bind(JSON.stringify(answers), JSON.stringify(answers), at, at).run();
     assert.equal((await readCvReview(database, "c-eve"))!.heightFlag, null, "182 cm centre back");
-    assert.equal((await reviewStatus(json("POST", "/api/cv-review/c-eve/status", admin, { to: "approved" }), params("c-eve"))).status, 200);
-    const event = await database.prepare("SELECT height_check FROM player_cv_events WHERE contact_id = 'c-eve' AND to_status = 'approved'").first<{ height_check: string | null }>();
+    assert.equal((await reviewUpload(await multipart("/api/cv-review/c-eve/file?submission=sub-eve", admin), params("c-eve"))).status, 200);
+    const event = await database.prepare("SELECT height_check FROM player_cv_events WHERE contact_id = 'c-eve' AND to_status = 'ready_for_player'").first<{ height_check: string | null }>();
     assert.equal(event?.height_check, null);
   });
 });

@@ -44,7 +44,7 @@ test("issue #285: player screen, switch on: the copy is unchanged", () => {
   assert.doesNotMatch(html, /Save my invoice details|FXP will send your invoice/);
 });
 
-test("issue #285: staff Invoices card: Invoicing is off with the switch off; the receipt line with it on", async () => {
+test("issue #285: the staff Invoices row is closed while nothing waits; its switch lines show when it opens (DOM test)", async () => {
   const opened = await openPortalDb(), { database, proxy } = opened;
   try {
     const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
@@ -52,18 +52,12 @@ test("issue #285: staff Invoices card: Invoicing is off with the switch off; the
     await run(seedPlayerSql("awaiting_payment", { passwordHash: "hash", now: "2026-11-24T02:00:00Z", offerExpiresOn: "2026-11-30" }));
     const review = (await planReview(database, seedSubmissionId("awaiting_payment"), { id: "lore", reviewer: true }))!;
     assert.equal(review.invoices.length, 0);
-    const off = renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false }));
-    assert.match(off, /Invoicing is off\./);
-    assert.doesNotMatch(off, /One is made for each confirmed receipt/);
-    const on = renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: true }));
-    assert.match(on, /No invoice yet\. One is made for each confirmed receipt: the first payment at Funds received, a second payment when it is recorded\./);
-    assert.doesNotMatch(on, /Invoicing is off/);
-    // Issue #285 with #270: the Invite parent line promises invoices only with the switch on.
-    const inviting = { ...review, login: { ...review.login, parent: { email: null, status: null, linked: false, canResend: false, canInvite: true, canRemove: false, flag: null } } };
-    const inviteOff = renderToStaticMarkup(createElement(PaymentPlanReview, { initial: inviting, invoicing: false }));
-    assert.ok(inviteOff.includes(parentInviteLine(false)), "the off line");
-    assert.doesNotMatch(inviteOff, /Acceptance Letter and invoices/);
-    assert.ok(renderToStaticMarkup(createElement(PaymentPlanReview, { initial: inviting, invoicing: true })).includes(parentInviteLine(true)), "the on line");
+    // Issue #656: with nothing to act on, Invoices is one closed row and Invite parent a closed row; the lines each switch state shows when they open are tested in a DOM (approval-review-dom-656.test.ts).
+    for (const invoicing of [false, true]) {
+      const markup = renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing }));
+      assert.match(markup, /ds-disclosure__title">Invoices<\/span>/);
+      assert.doesNotMatch(markup, /Invoicing is off|No invoice yet|Acceptance Letter and invoices/, "closed rows print none of their lines");
+    }
   } finally { await proxy.dispose(); }
 });
 

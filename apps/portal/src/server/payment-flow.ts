@@ -69,7 +69,7 @@ import type { GoalsView, PlayerGoals, PlayerGoalsRow } from "@/lib/player-goals"
 import { journeyAssets } from "./journey-assets";
 import { claimPackSend, currentPackVersion, hadAutomaticPack, packMissingAlert, packSends, packWaitOver, readCurrentPack, sendWithPack } from "./welcome-pack";
 import type { PackSendView, PackState } from "./welcome-pack";
-import type { CvStoredStatus } from "@/lib/cv";
+import type { CvActor, CvStoredStatus } from "@/lib/cv";
 import type { VideoStatus } from "@/lib/video";
 import type { ProviderAnswer } from "./zoho-books";
 import type { AirwallexApi } from "./airwallex";
@@ -1658,6 +1658,8 @@ export type PlanReview = {
   second: { amount: string; dueOn: string | null; recorded: boolean; stillDue: string | null; overdueAt: string | null; overdueClearedAt: string | null; /** Issue #174 */ seq: number; title: string } | null;
   /** Phase 3 (item 6): the closer or an admin can set a new expiry date while the offer is unpaid. */
   canSetExpiry: boolean;
+  /** Issue #656: the offer's deadline has passed while it is unpaid (the player cannot pay or upload a proof). The one fact the review's next action needs to ask for a new expiry date. */
+  offerExpired: boolean;
   /** Issue #185: the player's reopen request and the reopen the job made on it (null when none). */
   reopenRequestedAt: string | null; reopenedAt: string | null;
   /**
@@ -1674,7 +1676,7 @@ export type PlanReview = {
   /** Issue #225: the letter number (null before the first letter) and whether the letter PDF is stored (staff open it at /api/approvals/[id]/letter). */
   letterRef: string | null; letterStored: boolean;
   /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
-  cvStatus: CvStoredStatus | null; videoStatus: VideoStatus | null;
+  cvStatus: CvStoredStatus | null; /** Issue #654: in For Revision, who asked for the change. */ cvRevisionBy?: CvActor; videoStatus: VideoStatus | null;
   /** Issue #176: the invoices of the confirmed receipts, the invoice details the player sent, the VAT state and decision, and the default currency for a new record. */
   invoices: InvoiceView[]; invoiceDetails: InvoiceDetailsView | null; vat: VatView; paymentCurrency: string;
   /**
@@ -1809,7 +1811,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), 
     second: second ? { amount: euro(second.amountMinor), dueOn: second.dueOn, recorded: !!second.recordedAt, stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null,
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null, seq: second.seq, title: instalmentTitle(second) } : null,
-    canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
+    canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), offerExpired: reopenOpen(plan, clock.zone ?? "UTC", clock.nowMs ?? Date.now()), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
     secondOverdue: secondPaymentOverdue({ second: second ? { dueOn: second.dueOn, recorded: !!second.recordedAt } : null }, today), clubOutreachStartedAt: plan.club_outreach_started_at,
     onboardingOverdue: !!onboarding?.overdue, dueDateRequest, canActDueDate: viewer.reviewer && dueDateRequest?.status === "open" && !!second && !second.recordedAt,
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at,

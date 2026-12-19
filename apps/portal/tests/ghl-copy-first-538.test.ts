@@ -212,11 +212,11 @@ test("AC 6: the layout's gates read the player's contact from D1 only (no GHL-re
 
 test("AC 7: Player Detail never imports its parts behind a click; they load with next/dynamic, and the page asks for the activity feed on open", async () => {
   const detail = await readFile("src/components/player-detail.tsx", "utf8");
-  for (const part of ["player-edit-modal", "player-partners-editor", "player-video-board", "cv-card", "payments-card", "player-activity-log", "player-ghl-details", "cv-pdf-modal"]) {
+  for (const part of ["player-edit-modal", "player-partners-field", "player-video-board", "cv-card", "payments-card", "player-activity-log", "player-ghl-details", "cv-pdf-modal"]) {
     assert.doesNotMatch(detail, new RegExp(`from "\\./${part}"`), `${part} is not imported by the page's component`);
   }
   const parts = await readFile("src/components/player-detail-parts.tsx", "utf8");
-  for (const part of ["player-edit-modal", "player-partners-editor", "player-video-board", "cv-card", "payments-card", "player-activity-log", "player-ghl-details"]) {
+  for (const part of ["player-edit-modal", "player-video-board", "cv-card", "payments-card", "player-activity-log", "player-ghl-details"]) {
     assert.match(parts, new RegExp(`dynamic\\(\\(\\) => import\\("\\./${part}"\\)`), `${part} loads with next/dynamic`);
     assert.doesNotMatch(parts, new RegExp(`^import \\{[^}]*\\} from "\\./${part}"`, "m"), `${part}: type imports only`);
   }

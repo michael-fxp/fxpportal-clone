@@ -16,6 +16,7 @@ import { CODE_TTL_MINUTES, LAUNCH_MODES, LAUNCH_MODE_LABELS } from "@/lib/launch
 import type { LaunchMode } from "@/lib/launch";
 import { CV_IMPORT_BATCH, CV_IMPORT_FAILURE_LABEL, cvCountsText, cvRunText } from "@/lib/cv-ghl-import";
 import type { CvImportFailed, CvImportReport } from "@/lib/cv-ghl-import";
+import { CvLinkSwitchCard } from "./cv-link-switch-card";
 
 /**
  * Players › Import (plan 0083; issue #532). Before the seed: the workbook upload and the seed preview, from the sheet only (Sheet1 and the status tabs). After it: who
@@ -123,6 +124,7 @@ export function PlayerImportPage() {
       {state.seeded && <LaunchReadinessCard />}
       {state.seeded && <LaunchCard />}
       {state.seeded && <ApprovedCvImportCard />}
+      {state.seeded && <CvLinkSwitchCard />}
       {/* Sibling keys are prefixed: two bare counters both start at 0 and collide (plan 0084 retro, bug 1). */}
       <PlayerSyncCard key={`sync-${reload}`} seeded={state.seeded} onRun={() => setRuns(value => value + 1)} />
       {/* Always last on the page, below Last sync: every sync run, newest first. Read only. Sync now reloads it. */}

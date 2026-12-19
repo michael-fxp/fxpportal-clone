@@ -1,0 +1,3 @@
+/* CardColumns (issue #656): cards side by side when each has room for 440px, one under the other when not; a card that stands alone takes the whole row. */
+.ds-card-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:var(--space-4);min-width:0;align-items:start}
+.ds-card-columns>*{margin:0}

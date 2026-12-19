@@ -19,7 +19,7 @@ Object.assign(globalThis, { React });
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const states = (input: JourneyInput) => journeyTracker(input).steps.map(step => step.state);
 const subs = (input: JourneyInput) => journeyTracker(input).subSteps.map(sub => `${sub.title}: ${sub.detail ?? ""} (${sub.state})`);
-const paid: JourneyInput = { payment: "done", welcome: true, details: true, cv: null, cvPortal: true, video: null, live: false };
+const paid: JourneyInput = { payment: "done", welcome: true, details: true, cv: null, video: null, live: false };
 
 test("the six steps, in order (assumed Q1)", () => {
   assert.deepEqual(JOURNEY_STEPS.map(step => step.title), ["Payment", "Welcome", "Your details", "CV and footage", "Highlight video", "Live"]);
@@ -37,7 +37,7 @@ test("awaiting payment (the gate): Payment is current with the wizard's parts; t
 });
 
 test("proof uploaded (verifying): Payment shows a clock and Verifying, not a tick; Welcome is done; Your details is current; later steps greyed out", () => {
-  const own: WizardInput = { onboarding: "proof_uploaded", cv: null, cvPortal: false, video: null, tasks: { details: null, workOpen: true, fundsReceived: false } };
+  const own: WizardInput = { onboarding: "proof_uploaded", cv: null, video: null, tasks: { details: null, workOpen: true, fundsReceived: false } };
   const input = frameJourney(null, { input: own, cvSections: null }, false)!;
   const { steps, subSteps } = journeyTracker(input);
   assert.deepEqual(steps.map(step => step.state), ["verifying", "done", "current", "upcoming", "upcoming", "upcoming"]);
@@ -49,12 +49,18 @@ test("proof uploaded (verifying): Payment shows a clock and Verifying, not a tic
   assert.deepEqual(subs(work), ["CV: 3 of 5 sections (current)", "Footage: Send your photos and clips (current)"]);
 });
 
-test("funds received: Payment ticks; CV and footage runs both sub-steps; the footage form's part and running total, the CV form's sections; files missing and a portal change are the player's", () => {
+test("funds received: Payment ticks; CV and footage runs both sub-steps; the footage form's part and running total, the CV form's sections; files missing is the player's", () => {
   assert.deepEqual(states(paid), ["done", "done", "done", "current", "upcoming", "upcoming"]);
   assert.deepEqual(subs(paid), ["CV: Fill in your CV (current)", "Footage: Send your photos and clips (current)"]);
   assert.deepEqual(subs(withLive(paid, { cvSections: { done: 4, total: 5 }, footage: { part: "Clips", seconds: 84 } })), ["CV: 4 of 5 sections (current)", "Footage: Clips · 1:24 of 2:00 (current)"]);
   assert.deepEqual(subs({ ...paid, cv: "for_review", video: "files_missing" }), ["CV: Sent (done)", "Footage: Some files are missing (error)"]);
-  assert.deepEqual(subs({ ...paid, cv: "revision_requested", video: "uploaded" }), ["CV: Make the changes and send again (current)", "Footage: Sent (done)"]);
+  assert.deepEqual(subs({ ...paid, cv: "revision_requested" }), ["CV: Sent (done)", "Footage: Send your photos and clips (current)"], "issue #654: a change request is a note; the team makes the change, the player has nothing to send");
+  assert.deepEqual(subs({ ...paid, cv: "revision_requested", video: "uploaded" }), subs({ ...paid, cv: "for_review", video: "uploaded" }), "and with the footage in, the CV is with the team like any other CV the team holds");
+  // Issue #654: a change the team asked for is the player's to answer in Messages: still Sent, and the CV review sub-step says so.
+  assert.deepEqual(subs({ ...paid, cv: "revision_requested", cvRevisionBy: "admin" }), subs({ ...paid, cv: "revision_requested" }), "while the footage is still to send, nothing changes");
+  assert.deepEqual(subs({ ...paid, cv: "revision_requested", cvRevisionBy: "admin", video: "uploaded" }).filter(line => line.startsWith("CV")), ["CV: Reply to the team (current)"]);
+  assert.deepEqual(subs({ ...paid, cv: "revision_requested", cvRevisionBy: "player", video: "uploaded" }).filter(line => line.startsWith("CV")), ["CV: Team check (team)"]);
+  assert.deepEqual(subs({ ...paid, cv: "for_review", cvRevisionBy: "admin", video: "uploaded" }).filter(line => line.startsWith("CV")), ["CV: Team check (team)"], "the author counts only in For Revision");
   assert.deepEqual(subs({ ...paid, cv: "own_failed" }).slice(0, 1), ["CV: Needs a change (error)"]);
 });
 
@@ -75,7 +81,7 @@ test("live: Highlight video ticks at done; Live is current until profile_live_at
   assert.deepEqual(states({ ...approved, live: true }), ["done", "done", "done", "done", "done", "done"]);
   assert.deepEqual(journeyTracker({ ...approved, live: true }).subSteps, []);
   // In the frame: at a score of 100 Live is done, as Home sets profile_live_at on the same load (its layout is drawn first).
-  const own: WizardInput = { onboarding: "funds_received", cv: "approved", cvPortal: true, video: "done", tasks: { details: "2026-12-01", workOpen: true, fundsReceived: true } };
+  const own: WizardInput = { onboarding: "funds_received", cv: "approved", video: "done", tasks: { details: "2026-12-01", workOpen: true, fundsReceived: true } };
   assert.equal(frameJourney(null, { input: own, cvSections: null }, false)!.live, true);
   assert.equal(frameJourney(null, { input: { ...own, cv: "for_review" }, cvSections: null }, false)!.live, false);
 });
@@ -96,10 +102,8 @@ test("old flow (no Welcome or Your details step, nothing opens before approval):
   assert.deepEqual(states(old(null)), ["done", "done", "done", "current", "upcoming", "upcoming"], "onboarded before the portal");
 });
 
-test("sent: the CV once with the team (a portal CV sent back for a change is the player's again); the footage once nothing is missing", () => {
-  assert.deepEqual(["form_sent", "own_failed", "own_check", "for_review", "ready_for_player", "approved"].map(status => cvSent(status as never)), [false, false, true, true, true, true]);
-  assert.equal(cvSent("revision_requested", true), false);
-  assert.equal(cvSent("revision_requested", false), true);
+test("sent: the CV once with the team (a CV sent back for a change is the team's to update, issue #654); the footage once nothing is missing", () => {
+  assert.deepEqual(["form_sent", "own_failed", "own_check", "for_review", "ready_for_player", "revision_requested", "approved"].map(status => cvSent(status as never)), [false, false, true, true, true, true, true]);
   assert.equal(cvSent(null), false);
   assert.deepEqual([null, "uploaded", "files_missing", "editing", "done"].map(status => footageSent(status as never)), [false, true, false, true, true]);
   assert.equal(footageSent(null, true), true, "a GHL highlight video");
@@ -114,7 +118,7 @@ test("the CV sub-step's sections: the five sections Send to team needs, counted 
 
 test("the shell's tracker: done, current and verifying steps open their wizard step; old-flow Welcome and locked steps do not; the payment's parts and Live are never buttons", () => {
   const opened: string[] = [];
-  const own: WizardInput = { onboarding: "funds_received", cv: null, cvPortal: true, video: null, tasks: { details: "2026-12-01", workOpen: true, fundsReceived: true } };
+  const own: WizardInput = { onboarding: "funds_received", cv: null, video: null, tasks: { details: "2026-12-01", workOpen: true, fundsReceived: true } };
   const view = trackerProps(frameJourney(null, { input: own, cvSections: null }, false)!, {}, wizardSteps(own), id => opened.push(id));
   view.steps.forEach(step => step.onSelect?.());
   view.subSteps.forEach(sub => sub.onSelect?.());
@@ -142,7 +146,7 @@ test("the frame: one tracker in the player shell, fed from the layout; the old c
 });
 
 test("Home's readiness screen (screen 04) keeps the score, the line and Continue, with its rows as the one step list: the lean frame has no tracker (#227)", () => {
-  const readiness = readinessScore({ onboarding: "funds_received", cv: null, cvPortal: true, video: null, tasks: { details: "2026-12-01", workOpen: true, fundsReceived: true } })!;
+  const readiness = readinessScore({ onboarding: "funds_received", cv: null, video: null, tasks: { details: "2026-12-01", workOpen: true, fundsReceived: true } })!;
   const html = renderToStaticMarkup(createElement(ReadinessHomeView, { readiness, plan: null }));
   assert.match(html, /Window ready, 60 of 100/);
   assert.match(html, /Continue: Your CV/);
