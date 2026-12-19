@@ -44,7 +44,7 @@ const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 /**
  * First-load gzip bytes per `(auth)` route: 0.204.0's build + 5% (#660 slice 1). Each later slice of #660 lowers its own lines. A new `(auth)` route fails until it has a line.
- * `/privacy` only redirects (the browser loads none of it); the line is kept so the route cannot grow unseen. CSS: 0.210.0's auth bundle (12,269 bytes) + 5% (slice 4).
+ * `/privacy` is no route since slice 3: worker.ts answers its 308 (src/server/edge-redirect.ts). CSS: 0.210.0's auth bundle (12,269 bytes) + 5% (slice 4).
  */
 export const AUTH_BYTE_BUDGET: Record<string, { js: number; css: number }> = {
   "/login": { js: 550_275, css: 12_883 },
@@ -54,7 +54,6 @@ export const AUTH_BYTE_BUDGET: Record<string, { js: number; css: number }> = {
   "/launch": { js: 551_660, css: 12_883 },
   "/pay/[token]": { js: 613_334, css: 12_883 },
   "/terms": { js: 548_621, css: 12_883 },
-  "/privacy": { js: 547_523, css: 12_883 },
 };
 
 /** Slice 4: the most CSS files an `(auth)` route may load first, and flag-icons (a `.fi-xx` country class) may not be in any of them. */
