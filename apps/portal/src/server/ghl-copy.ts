@@ -62,6 +62,15 @@ export async function writeChunks<T>(database: D1Database, items: readonly T[], 
   return { written, total: items.length, tooLarge: tooLarge.length, failed: false };
 }
 
+/** The contact as the D1 copy has it (`player_contacts.contact_json`, with `ghl_fields`), or undefined without a copy. D1 only, never GHL. */
+export async function storedContact(database: D1Database, contactId: string): Promise<{ contact: GhlContact; fields: GhlField[] } | undefined> {
+  const row = await database.prepare("SELECT contact_json, contact_copied_at FROM player_contacts WHERE contact_id = ?").bind(contactId).first<{ contact_json: string; contact_copied_at: string | null }>();
+  const copy = row?.contact_copied_at ? parseCopy(row.contact_json) : null;
+  if (!copy) return undefined;
+  const fields = (await database.prepare("SELECT id, field_key, name, data_type FROM ghl_fields ORDER BY id").all<GhlFieldRow>()).results.map(fieldOfRow);
+  return { contact: fromCopy(copy, fields), fields };
+}
+
 let defsCache: { signature: string; defs: FieldDefs } | undefined;
 /** The matched player fields of a stored field list. Matching ranks every field per label, so it runs once per distinct list, not once per request. */
 function storedDefs(fields: readonly GhlField[]): FieldDefs {
