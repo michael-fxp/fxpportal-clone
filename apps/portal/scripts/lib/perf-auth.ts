@@ -53,7 +53,7 @@ export type BudgetLine = { route: AuthRoute; profile: ProfileName; cache: Cache 
  */
 export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   // 0.204.0 (#646 auth shell): the built Worker on scripts/preview-no-key.sh, the highest p75 of 4 runs on 19 Dec 2026 (mobile LCP varies about 10% run to run).
-  // 0.206.0 (#647, self-hosted Geist), 2 runs on 19 Dec 2026: CLS is 0 on every page (the 3 routes #660 names must stay at 0) and the Google Fonts requests are gone.
+  // 0.207.0 (#647, self-hosted Geist), 2 runs on 19 Dec 2026: CLS is 0 on every page (the 3 routes #660 names must stay at 0) and the Google Fonts requests are gone.
   // Mobile FCP (and LCP where it is the FCP) went up about 150 ms: the preloaded Geist latin (28 KB) shares the throttled 1.6 Mbps link with the render-blocking
   // CSS, so the first paint waits for both. Without the preload the font lands about 1.2 s after the first paint and CLS is 0.057 (A/B on one build, #647 PR).
   local: [
