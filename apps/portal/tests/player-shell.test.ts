@@ -18,8 +18,8 @@ test("players (and parents where it applies) get the player frame; staff keep th
   assert.equal(usesPlayerShell("player"), true);
   const layout = source("../src/app/(app)/layout.tsx");
   assert.match(layout, /const playerShell = usesPlayerShell\(user\.role\)/);
-  assert.match(layout, /if \(playerShell\) \{[\s\S]*?return <InboxLiveProvider [^>]*><PlayerPortalShell /);
-  assert.match(layout, /return <InboxLiveProvider [^>]*><PortalShell /);
+  assert.match(layout, /if \(playerShell\) \{[\s\S]*?return <FullIconMap><InboxLiveProvider [^>]*><PlayerPortalShell /);
+  assert.match(layout, /return <FullIconMap><InboxLiveProvider [^>]*><PortalShell /);
 });
 
 test("the player frame has no breadcrumbs, search box, sidebar or role label", () => {
