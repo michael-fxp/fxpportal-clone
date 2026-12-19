@@ -65,6 +65,6 @@ test("authByteProblems: at budget passes; over budget fails per kind; a route wi
   assert.deepEqual(authByteProblems([{ route: "/signup", js: 1024, css: 0 }], budget), ["/signup has no line in AUTH_BYTE_BUDGET (first-load JS 1.0 KB, CSS 0.0 KB gzip)."]);
 });
 
-test("AUTH_BYTE_BUDGET has a line for each of the 8 (auth) routes perf:auth measures", () => {
-  assert.deepEqual(Object.keys(AUTH_BYTE_BUDGET).sort(), [...AUTH_ROUTES].sort());
+test("AUTH_BYTE_BUDGET has a line for each (auth) route perf:auth measures; /privacy is no route since #660 slice 3 (worker.ts answers it)", () => {
+  assert.deepEqual(Object.keys(AUTH_BYTE_BUDGET).sort(), AUTH_ROUTES.filter(route => route !== "/privacy").sort());
 });

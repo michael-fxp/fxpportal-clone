@@ -42,7 +42,7 @@ const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 /**
  * First-load gzip bytes per `(auth)` route: 0.204.0's build + 5% (#660 slice 1). Each later slice of #660 lowers its own lines. A new `(auth)` route fails until it has a line.
- * `/privacy` only redirects (the browser loads none of it); the line is kept so the route cannot grow unseen.
+ * `/privacy` is no route since slice 3: worker.ts answers its 308 (src/server/edge-redirect.ts).
  */
 export const AUTH_BYTE_BUDGET: Record<string, { js: number; css: number }> = {
   "/login": { js: 550_275, css: 103_550 },
@@ -52,7 +52,6 @@ export const AUTH_BYTE_BUDGET: Record<string, { js: number; css: number }> = {
   "/launch": { js: 551_660, css: 103_550 },
   "/pay/[token]": { js: 613_334, css: 103_550 },
   "/terms": { js: 548_621, css: 103_550 },
-  "/privacy": { js: 547_523, css: 103_550 },
 };
 
 /** What a page's client reference manifest holds that the byte sum needs (webpack builds). */

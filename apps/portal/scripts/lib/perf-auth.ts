@@ -53,6 +53,8 @@ export type BudgetLine = { route: AuthRoute; profile: ProfileName; cache: Cache 
  */
 export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   // 0.204.0 (#646 auth shell): the built Worker on scripts/preview-no-key.sh, the highest p75 of 4 runs on 19 Dec 2026 (mobile LCP varies about 10% run to run).
+  // `/privacy` from slice 3 (0.207.0): worker.ts answers the 308 before Next.js, so TTFB is 8-9 ms desktop and the 150 ms RTT on mobile (2 runs, 19 Dec 2026; the
+  // 50 ms floor of budgetFrom sets the line). It has no Server-Timing, so no `total`.
   local: [
     { route: "/login", profile: "desktop", cache: "cold", fcp: 382, lcp: 382, cls: 0.011, ttfb: 87, total: 49, js: 576479, css: 109488, requests: 27 },
     { route: "/login", profile: "desktop", cache: "warm", fcp: 218, lcp: 218, cls: 0.011, ttfb: 83, total: 47, js: 576479, css: 109488, requests: 27 },
@@ -68,8 +70,8 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
     { route: "/pay/[token]", profile: "desktop", cache: "warm", fcp: 234, lcp: 234, cls: 0.011, ttfb: 92, total: 57, js: 642540, css: 109488, requests: 31 },
     { route: "/terms", profile: "desktop", cache: "cold", fcp: 362, lcp: 362, cls: 0.011, ttfb: 75, total: 38, js: 574746, css: 109488, requests: 27 },
     { route: "/terms", profile: "desktop", cache: "warm", fcp: 314, lcp: 314, cls: 0.011, ttfb: 77, total: 40, js: 574746, css: 109488, requests: 27 },
-    { route: "/privacy", profile: "desktop", cache: "cold", ttfb: 80, total: 45, js: 1024, css: 1024, requests: 3 },
-    { route: "/privacy", profile: "desktop", cache: "warm", ttfb: 79, total: 44, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "desktop", cache: "cold", ttfb: 59, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "desktop", cache: "warm", ttfb: 59, js: 1024, css: 1024, requests: 3 },
     { route: "/login", profile: "mobile", cache: "cold", fcp: 1342, lcp: 1721, cls: 0.011, ttfb: 203, total: 41, js: 576479, css: 109488, requests: 27 },
     { route: "/login", profile: "mobile", cache: "warm", fcp: 1338, lcp: 1598, cls: 0.011, ttfb: 203, total: 44, js: 576479, css: 109488, requests: 27 },
     { route: "/reset-password", profile: "mobile", cache: "cold", fcp: 1347, lcp: 1747, cls: 0.011, ttfb: 203, total: 42, js: 577141, css: 109488, requests: 28 },
@@ -84,8 +86,8 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
     { route: "/pay/[token]", profile: "mobile", cache: "warm", fcp: 1281, lcp: 1281, cls: 0.011, ttfb: 203, total: 60, js: 642540, css: 109488, requests: 31 },
     { route: "/terms", profile: "mobile", cache: "cold", fcp: 1316, lcp: 1316, cls: 0.011, ttfb: 203, total: 41, js: 574746, css: 109488, requests: 27 },
     { route: "/terms", profile: "mobile", cache: "warm", fcp: 1316, lcp: 1316, cls: 0.011, ttfb: 203, total: 41, js: 574746, css: 109488, requests: 27 },
-    { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 205, total: 46, js: 1024, css: 1024, requests: 3 },
-    { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 209, total: 46, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 204, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 207, js: 1024, css: 1024, requests: 3 },
   ],
   // 0.203.1, the old auth shell (before #646): 2 runs on 19 Dec 2026. Re-measure after the next staging deploy. Server total is 0 where the Worker does no I/O
   // (a deployed Worker's clock only moves on I/O).
