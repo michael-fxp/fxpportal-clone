@@ -2,10 +2,13 @@
 // Controls for verify.mjs: the production guard, the read-only SQL rule, the gate (no row turns PASS without a run), the catalog (a row for every acceptance criterion), the allow-list, the two
 // measurements, the report, and the fixture and cleanup SQL. Fast, no server and no database. `--browser` also runs the page scripts (blur, measure) in headless Chromium on a tiny page.
 // Usage: node selftest.mjs [--browser]
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHECKS, PREFIX, SHIPPED, STAGING_URL, classify, combine, exitCodeOf, gate, heightVerdict, isReadOnlySql, markdown, parseArgs, parseBaselineHeights, parseParityBefore, parityTable, refusal, renderMeasurements, slotEmail, textPdf, verdictOf, versionAtLeast, contactId, submissionId } from "./lib.mjs";
+import { CHECKS, GHL_SWITCH_SQL, PREFIX, SHIPPED, STAGING_URL, classify, combine, exitCodeOf, gate, ghlSwitchRefusal, heightVerdict, isReadOnlySql, markdown, mayPressUpdate, parseArgs, parseBaselineHeights, parseParityBefore, parityTable, refusal, renderMeasurements, slotEmail, takeSecret, textPdf, verdictOf, versionAtLeast, contactId, submissionId } from "./lib.mjs";
+import { Ardia, GhlSwitchOn, cleanupOnSignal, ghlEventsSince, guardGhlSwitch, logSize, r2Put } from "./harness.mjs";
 import { CLEANUP_COLUMNS_SQL, FOREIGN_KEYS_SQL, cleanupSql, cleanupTargets, r2Prefixes } from "./cleanup.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url)), PORTAL = resolve(HERE, "../../../apps/portal");
@@ -118,6 +121,125 @@ expect("cleanup deletes the accounts last", sql.trimEnd().split(";\n").at(-1).st
 expect("cleanup never deletes without a condition", sql.split(";\n").filter(Boolean).every(statement => /WHERE/.test(statement)));
 expect("cleanup columns and keys are read by two queries", /pragma_table_info/.test(CLEANUP_COLUMNS_SQL) && /pragma_foreign_key_list/.test(FOREIGN_KEYS_SQL));
 expect("every R2 folder the cleanup sweeps holds a test id", r2Prefixes(targets).every(folder => folder.includes(PREFIX)));
+
+
+// ---- #673 review round: the safety controls (each one fails on the code before the fix) ----
+const source = name => readFileSync(join(HERE, name), "utf8");
+const run1 = source("verify.mjs"), harness = source("harness.mjs"), s652 = source("scenarios/652.mjs"), s659 = source("scenarios/659.mjs");
+
+// B1: staging uses the production GHL location, so a `ghl_staging_writes` row (whatever its expiry) stops the run before it starts and between scenes.
+expect("B1: no switch row, no refusal; any row refuses, even an expired one", ghlSwitchRefusal([]) === null && ghlSwitchRefusal(undefined) === null
+  && /ghl_staging_writes/.test(ghlSwitchRefusal([{ key: "ghl_staging_writes", value: "2020-01-01T00:00:00.000Z" }]) ?? "") && ghlSwitchRefusal([{ key: "ghl_staging_writes", value: "2999-01-01T00:00:00.000Z" }]) !== null);
+expect("B1: the switch query is one read-only statement on the setting's key", isReadOnlySql(GHL_SWITCH_SQL) && /portal_settings/.test(GHL_SWITCH_SQL) && /'ghl_staging_writes'/.test(GHL_SWITCH_SQL));
+{
+  const reads = [], d1 = rows => ({ target: "staging", read: sql => { reads.push(sql); return rows; } });
+  let thrown = null;
+  try { guardGhlSwitch(d1([{ key: "ghl_staging_writes", value: "2020-01-01T00:00:00.000Z" }])); } catch (error) { thrown = error; }
+  expect("B1: guardGhlSwitch throws GhlSwitchOn on staging when a row exists", thrown instanceof GhlSwitchOn && reads.length === 1 && reads[0] === GHL_SWITCH_SQL);
+  let quiet = null; try { guardGhlSwitch(d1([])); } catch (error) { quiet = error; }
+  expect("B1: guardGhlSwitch is silent on staging when the switch is off", quiet === null);
+  let touched = false; guardGhlSwitch({ target: "local", read: () => { touched = true; return [{}]; } });
+  expect("B1: a local run never reads or refuses (its GHL is a dead port or a loopback stub)", !touched);
+  let failed = null; try { guardGhlSwitch({ target: "staging", read: () => { throw new Error("wrangler failed"); } }); } catch (error) { failed = error; }
+  expect("B1: a failed read of the switch stops the run too (fail closed)", failed?.message === "wrangler failed");
+}
+{
+  const seedAt = run1.indexOf("await cleanData(ctx.d1, { prefix: PREFIX })"), startAt = run1.indexOf("ctx.guardGhl()"), sceneGuard = run1.indexOf("ctx.guardGhl(); //"), runAt = run1.indexOf("try { await mod.run(ctx)");
+  expect("B1: verify.mjs checks the switch before it removes or seeds anything, and exits 3 on a row", startAt > 0 && startAt < seedAt && /GhlSwitchOn\)\) throw error; console\.error\(`Refusing to run: \$\{error\.message\}`\); process\.exit\(3\)/.test(run1));
+  expect("B1: verify.mjs checks the switch at the start of every scene, outside the scene's own try", sceneGuard > startAt && sceneGuard < runAt && run1.slice(sceneGuard, runAt).split("try {").length === 1 && /if \(error instanceof GhlSwitchOn\) throw error/.test(run1));
+  const saves = s659.split('name: "Save changes" }).click()').length - 1, guards = s659.split("ctx.guardGhl();").length - 1;
+  expect("B1: #659 checks the switch right before each of its Edit player saves, and the scene lets that stop the run", saves === 2 && guards >= saves && s659.split('error?.name === "GhlSwitchOn"').length - 1 === 2);
+}
+
+// S1: Update (which writes to GHL when the server allows it) is pressed only on a server whose Preview said writes are refused.
+expect("S1: Update is pressed only when Preview says writes.allowed is false", mayPressUpdate({ writes: { allowed: false } }) && !mayPressUpdate({ writes: { allowed: true } }) && !mayPressUpdate({}) && !mayPressUpdate(null) && !mayPressUpdate(undefined) && !mayPressUpdate({ writes: {} }));
+expect("S1: the read-only part of #652 asks mayPressUpdate before it presses Update, and records why when it does not", /mayPressUpdate\(first\.json\) \? await update\(admin, box\) : \{ error: "Update not pressed/.test(s652));
+
+// S2: the Edit player audit rows of staging name the seed admin: only their metadata holds the test contact, so cleanup finds them there, and a run counts only its own.
+{
+  const cleaned = cleanupSql([{ t: "audit_events", c: "actor_user_id" }, { t: "account", c: "id" }], cleanupTargets([], []), []);
+  expect("S2: cleanup deletes audit rows by the test id in their metadata (the seed admin is never deleted)", cleaned.split(";\n").some(statement => statement.startsWith('DELETE FROM "audit_events" WHERE') && statement.includes(`metadata_json LIKE '%${PREFIX}%'`)), cleaned.slice(0, 300));
+  expect("S2: the audit counts of #659 and #652 only look at rows made since the run started", /datetime\(created_at\) >= datetime\(\$\{quote\(ctx\.startedAt\)\}\)/.test(s659) && /datetime\(created_at\) >= datetime\(\$\{quote\(since\)\}\)/.test(s652));
+}
+
+// S3 and nit 9: the staging password never goes into an Ardia script, and an Ardia failure carries no detail; it leaves the environment before any child process starts.
+{
+  const SECRET = "hunter2-selftest-secret";
+  const scripts = [], tab = new Ardia({ base: "https://portal.invalid" });
+  tab.navigate = async () => undefined;
+  tab.eval = script => { scripts.push(script); throw new Error(`ardia eval failed: ${script}`); };
+  tab.browse = () => ({ status: 1, stdout: SECRET, stderr: SECRET });
+  let error = null; try { await tab.signIn("admin", async () => [{ name: "session", value: SECRET, path: "/" }]); } catch (caught) { error = caught; }
+  expect("S3: a failed Ardia sign-in throws one generic error that holds no detail", error?.message === "Ardia sign-in failed", String(error?.message).slice(0, 80));
+  tab.eval = () => 200; tab.browse = () => ({ status: 1, stdout: "", stderr: `cookie ${SECRET}` });
+  let second = null; try { await tab.signIn("admin", async () => [{ name: "session", value: SECRET, path: "/" }]); } catch (caught) { second = caught; }
+  expect("S3: a failed cookie set (Ardia's stderr) is as generic", second?.message === "Ardia sign-in failed" && !String(second?.message).includes(SECRET));
+  const classText = harness.slice(harness.indexOf("export class Ardia"), harness.indexOf("export function makeEvidence"));
+  expect("S3: no Ardia script is built from a password, and closing the tab signs the run's session out", !/password/i.test(classText.replace(/\/\*\*[\s\S]*?\*\//g, "")) && /async close\(\) \{[^}]*await this\.signOut\(\)/.test(classText));
+  const env = { STAGING_SEED_PASSWORD: SECRET, PATH: "/bin" };
+  expect("nit 9: takeSecret hands the value over and leaves the environment without it", takeSecret(env, "STAGING_SEED_PASSWORD") === SECRET && !("STAGING_SEED_PASSWORD" in env) && env.PATH === "/bin" && takeSecret(env, "STAGING_SEED_PASSWORD") === undefined);
+  const takeAt = run1.indexOf("takeSecret(process.env"), firstChild = run1.indexOf("spawnSync(");
+  expect("nit 9: verify.mjs takes the password out of the environment before it starts any child process, and never reads it from there again", takeAt > 0 && takeAt < firstChild && !/process\.env\[opts\.stagingPasswordEnv\]/.test(run1));
+}
+
+// S4: a SIGINT or SIGTERM removes `.dev.vars` and stops the server's process group (process.once("exit") does not run for a signal).
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  const dir = mkdtempSync(join(tmpdir(), "fxp-e657-selftest-")), marker = join(dir, "dev.vars"), script = join(dir, "child.mjs");
+  writeFileSync(marker, "APP_URL=http://127.0.0.1:1\n");
+  writeFileSync(script, `import { spawn } from "node:child_process"; import { rmSync } from "node:fs"; import { cleanupOnSignal } from ${JSON.stringify(join(HERE, "harness.mjs"))};
+    const sleeper = spawn("sleep", ["120"], { detached: true, stdio: "ignore" }); sleeper.unref();
+    cleanupOnSignal(() => { rmSync(${JSON.stringify(marker)}, { force: true }); try { process.kill(-sleeper.pid, "SIGTERM"); } catch {} });
+    console.log("ready " + sleeper.pid); setInterval(() => {}, 1000);`);
+  const child = spawn(process.execPath, [script], { stdio: ["ignore", "pipe", "inherit"] });
+  const pid = await new Promise(done => { let text = ""; child.stdout.on("data", chunk => { text += chunk; const match = /ready (\d+)/.exec(text); if (match) done(Number(match[1])); }); setTimeout(() => done(0), 20_000); });
+  child.kill(signal);
+  const code = await new Promise(done => { child.once("exit", value => done(value)); setTimeout(() => done(-1), 20_000); });
+  await new Promise(done => setTimeout(done, 300));
+  const alive = pid ? (() => { try { process.kill(pid, 0); return true; } catch { return false; } })() : true;
+  expect(`S4: ${signal} removes the file, stops the process group and exits ${signal === "SIGINT" ? 130 : 143}`, pid > 0 && !existsSync(marker) && !alive && code === (signal === "SIGINT" ? 130 : 143), `pid ${pid}, file ${existsSync(marker) ? "left" : "gone"}, alive ${alive}, exit ${code}`);
+  if (alive && pid) try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
+  rmSync(dir, { recursive: true, force: true });
+}
+expect("S4: startServer registers that cleanup for its server's group and its .dev.vars, and unregisters it on stop", /cleanupOnSignal\(\(\) => \{ dropDevVars\(\); killGroup\(\)/.test(harness) && /dropSignalHandlers\(\);\s*return !listening/.test(harness));
+expect("S4: cleanupOnSignal answers a function that takes its handlers away", (() => { const before = process.listenerCount("SIGTERM"), off = cleanupOnSignal(() => undefined), during = process.listenerCount("SIGTERM"); off(); return during === before + 1 && process.listenerCount("SIGTERM") === before; })());
+
+// S5: AC4's fresh save goes through the Onboard Player form (role locators); only the stale payload is posted by hand.
+{
+  const s658 = source("scenarios/658.mjs");
+  expect("S5: #658 AC4 fills and sends the form for the fresh setup, and posts by fetch only the stale one", /fillOnboardingForm\(closer\.page/.test(s658) && s658.split('fetch("/api/onboarding"').length - 1 === 1 && /ctx\.fixtures\.payloads\.stale/.test(s658) && !/payloads\.fresh,?\s*\)/.test(s658));
+}
+
+// nit 7: r2Put checks --yes itself.
+for (const args of [["staging", `cv/${PREFIX}/a.pdf`, Buffer.from("x"), {}], ["local", `cv/${PREFIX}/a.pdf`, Buffer.from("x")], ["staging", `cv/${PREFIX}/a.pdf`, Buffer.from("x"), { yes: false }]]) {
+  let refused = null; try { r2Put(...args); } catch (error) { refused = error; }
+  expect(`nit 7: r2Put without --yes refuses before it runs wrangler (${args[0]})`, /without --yes/.test(refused?.message ?? ""), refused?.message);
+}
+{ let refused = null; try { r2Put("staging", "cv/someone-else/a.pdf", Buffer.from("x"), { yes: true }); } catch (error) { refused = error; }
+  expect("nit 7: with --yes a key that holds no test id is still refused", /no test id/.test(refused?.message ?? ""), refused?.message); }
+
+// nit 1: what the server logged while Preview ran.
+{
+  const dir = mkdtempSync(join(tmpdir(), "fxp-e657-selftest-")), log = join(dir, "server.log");
+  writeFileSync(log, '{"event":"ghl_write_skipped","method":"PUT","path":"/contacts/old"}\n');
+  const from = logSize(log);
+  appendFileSync(log, "GET /players/import 200\n");
+  const quiet = ghlEventsSince(log, from).length;
+  appendFileSync(log, '{"event":"ghl_write_skipped","method":"PUT","path":"/contacts/x"}\n{"event":"ghl_write","method":"PUT"}\n');
+  expect("nit 1: the server log slice counts GHL write events after the mark, and only those", quiet === 0 && ghlEventsSince(log, from).length === 2);
+  rmSync(dir, { recursive: true, force: true });
+  expect("nit 1: the Preview check of #652 reads that slice on a local server", /first\.ghlLogged\?\.length === 0/.test(s652) && /ghlEventsSince\(ctx\.server\.logPath, logFrom\)/.test(s652));
+}
+
+// nit 2 and 3: the browser's echo of a failed resource is excused only for a response that was allowed with the same status; the bell's poll 500 is allowed once for the run.
+expect("nit 2: an allowed 409 does not excuse the console line of a 500", !classify({ network: ["POST /api/player/cv/answers/submit 409"], console: ["error: Failed to load resource: the server responded with a status of 500 (Internal Server Error)"], pageErrors: [] }, { scopes: ["654"] }).clean
+  && classify({ network: ["POST /api/player/cv/answers/submit 409"], console: ["error: Failed to load resource: the server responded with a status of 409 (Conflict)"], pageErrors: [] }, { scopes: ["654"] }).clean
+  && !classify({ network: [], console: ["error: Failed to load resource: the server responded with a status of 409 (Conflict)"], pageErrors: [] }, { scopes: ["654"] }).clean);
+{
+  const poll = { network: ["GET /api/notifications?limit=5 500"], console: [], pageErrors: [] };
+  expect("nit 3: the bell's poll 500 is allowed once in a log, not twice", classify(poll, { target: "local" }).clean && !classify({ ...poll, network: [...poll.network, ...poll.network] }, { target: "local" }).clean);
+  const used = new Map();
+  expect("nit 3: and once for the whole run when the caller shares `used`", classify(poll, { target: "local", used }).clean && !classify(poll, { target: "local", used }).clean);
+}
 
 // ---- the page scripts, in a real page (optional) ----
 if (process.argv.includes("--browser")) {

@@ -65,6 +65,9 @@ export function cleanupSql(columns, targets, fks = []) {
   if ((targets.names ?? []).length) addOwn(own, "notifications", holds("title", targets.names));
   // The test accounts' email (a plan's payer, a partner login): rows that carry it as text.
   addOwn(own, "player_contacts", `email LIKE '%${PREFIX}%'`);
+  // On staging the actor and the affected user of an Edit player save (`player.edited`) is the seed admin, who is never deleted; only the metadata holds the test contact id. Without this the rows of
+  // an earlier run stay and the next run counts them (#659 AC4).
+  addOwn(own, "audit_events", `metadata_json LIKE '%${PREFIX}%'`);
   own.set("account", [`id IN (${list(targets.accounts)})`]);
   return `${orderedDeletes(fks, own).join(";\n")};\n`;
 }

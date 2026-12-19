@@ -5,6 +5,57 @@ import { openSession, quote, short, textOf, visit } from "../harness.mjs";
 export const scene = { id: "658", scopes: ["658"], rows: ["658-ac1", "658-ac2", "658-ac3", "658-ac4"] };
 
 const FIELD_ORDER = ["Country", "Date of birth", "Passports", "Positions"];
+/**
+ * Fills Onboard Player as the closer does and saves it (every control through its role and name; nothing is posted by hand). The values are the setup of `fixtures.mts`: a Two Window offer, a player
+ * born 2001-04-09 with passports Nigeria and Ireland and positions ST and RW, a target of Sweden. The form's own rules (a price, a deadline, the windows) are met the way a closer meets them.
+ * Answers the response of the save (POST /api/onboarding).
+ */
+export async function fillOnboardingForm(page, { first, last, email }) {
+  const form = page.getByRole("form", { name: "Player Onboarding" });
+  const pick = async (name, option) => { await form.getByRole("combobox", { name: new RegExp(`^${name}`) }).click(); await page.getByRole("option", { name: option, exact: true }).click(); };
+  const tick = async (button, labels) => {
+    await form.getByRole("button", { name: new RegExp(`^${button}`) }).click();
+    for (const label of labels) await page.getByRole("checkbox", { name: label, exact: true }).check();
+    await page.keyboard.press("Escape");
+  };
+  await page.getByRole("button", { name: "Expand all sections" }).click();
+  await form.getByRole("textbox", { name: "First name *" }).fill(first);
+  await form.getByRole("textbox", { name: "Last name *" }).fill(last);
+  await form.getByRole("textbox", { name: "Player's email address *" }).fill(email);
+  await form.getByRole("textbox", { name: "WhatsApp number *" }).fill("202 555 0147");
+  await pick("Country \\*", "United States");
+  await form.getByRole("button", { name: /^Date of birth/ }).click();
+  const calendar = page.getByRole("dialog");
+  await calendar.getByRole("combobox", { name: "Choose the Year" }).selectOption("2001");
+  await calendar.getByRole("combobox", { name: "Choose the Month" }).selectOption("April");
+  await calendar.getByRole("button", { name: /April 9(th)?, 2001/ }).click();
+  await tick("Passports", ["Nigeria", "Ireland"]);
+  await tick("Positions", ["Striker (ST)", "Right Winger (RW)"]);
+  await pick("Program \\*", "Two Window");
+  await pick("Price \\*", "€2,500 in full, or €1,250 + €1,250");
+  if (/Choose a currency/.test(await form.getByRole("combobox", { name: /^Currency \*/ }).innerText())) await pick("Currency \\*", "EUR");
+  await form.getByRole("radio", { name: "72 hours" }).check();
+  await form.getByRole("radio", { name: "No", exact: true }).check();
+  await form.getByRole("radio", { name: "Undecided" }).check();
+  await pick("Window 1 \\*", "January 2027");
+  await pick("Window 1 level", "Semi pro");
+  await pick("Why window 1", "Clubs higher up sign players with men's minutes and stats. This window gets you them.");
+  await pick("Window 2 timing", "12 months later");
+  await pick("Window 2 level", "Low pro");
+  await form.getByRole("combobox", { name: /^Why window 2/ }).click();
+  await page.getByRole("option").first().click();
+  await pick("Current level", "Semi pro");
+  await pick("The move", "Move abroad for the first time");
+  await tick("What it's for", ["Get regular men's minutes"]);
+  await form.getByRole("checkbox", { name: "Scandinavia", exact: true }).check();
+  await pick("Target country", "Sweden");
+  await form.getByRole("checkbox", { name: /^I confirmed the route/ }).check();
+  await form.getByRole("checkbox", { name: /has agreed to the privacy statement/ }).check();
+  const saved = page.waitForResponse(res => /\/api\/onboarding$/.test(res.url()) && res.request().method() === "POST", { timeout: 60_000 });
+  await form.getByRole("button", { name: "Save registration" }).click();
+  return await saved;
+}
+
 const planProfile = (d1, slot) => d1.read(`SELECT p.profile_json FROM payment_plans p WHERE p.submission_id = ${quote(`e657verify-sub-${slot}`)}`)[0]?.profile_json ?? null;
 
 /** The draft CV's facts (the closed card's blurred copy shows them sharp): [label, value] pairs. */
@@ -78,15 +129,17 @@ export async function run(ctx) {
       const closer = await openSession(ctx, { as: "closer", scopes: ["658"] });
       await visit(closer, "/onboarding");
       const saved = {};
-      for (const key of ["fresh", "stale"]) {
-        const payload = ctx.fixtures.payloads[key];
-        saved[key] = await closer.page.evaluate(async ({ answers, setup }) => {
-          const form = new FormData(); form.set("answers", JSON.stringify(answers)); form.set("setup", JSON.stringify(setup));
-          const res = await fetch("/api/onboarding", { method: "POST", body: form });
-          return { status: res.status, text: (await res.text()).slice(0, 200) };
-        }, payload);
-        parts.push({ label: `saving a setup ${key === "stale" ? "from a tab that still sends nationality" : "as the form posts it"} answers 200`, ok: saved[key].status === 200, note: saved[key].status === 200 ? "" : `${saved[key].status} ${saved[key].text}` });
-      }
+      ctx.guardGhl(); // staging: a saved registration can sync to GHL (the production location) while the sync switch is on
+      // The stale payload (what a tab opened before #658 still sends) can only be posted by hand, so it is. The fresh one goes through the form: every field filled by its role and name, then Save registration.
+      saved.stale = await closer.page.evaluate(async ({ answers, setup }) => {
+        const form = new FormData(); form.set("answers", JSON.stringify(answers)); form.set("setup", JSON.stringify(setup));
+        const res = await fetch("/api/onboarding", { method: "POST", body: form });
+        return { status: res.status, text: (await res.text()).slice(0, 200) };
+      }, ctx.fixtures.payloads.stale);
+      const { firstName, lastName, playerEmail } = ctx.fixtures.payloads.fresh.answers;
+      const res = await fillOnboardingForm(closer.page, { first: firstName, last: lastName, email: playerEmail });
+      saved.fresh = { status: res.status(), text: (await res.text().catch(() => "")).slice(0, 200) };
+      for (const key of ["fresh", "stale"]) parts.push({ label: `saving a setup ${key === "stale" ? "from a tab that still sends nationality (posted by hand)" : "through the form (filled and sent like a closer does)"} answers 200`, ok: saved[key].status === 200, note: saved[key].status === 200 ? "" : `${saved[key].status} ${saved[key].text}` });
       const rows = d1.read(`SELECT s.player_email e, p.profile_json j FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE s.player_email LIKE '%e657verify-nova%' OR s.player_email LIKE '%e657verify-nina%'`);
       parts.push({ label: "both new plans stored the passports and no nationality (persisted, D1)", ok: rows.length === 2 && rows.every(row => /"passports":"Nigeria, Ireland"/.test(row.j) && !/nationality/.test(row.j)), note: `${rows.length} plans` });
       ctx.measure.nationality658 = { legacyUnchanged: after.uma === before.uma && after.una === before.una, saves: { fresh: saved.fresh?.status, stale: saved.stale?.status } };

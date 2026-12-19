@@ -12,6 +12,9 @@ const ALIAS = { Position: ["Primary Position", "Secondary Position"], Level: ["A
   "Transfermarkt Link": ["Transfermarkt"], "Passports Held": ["Passport Countries"], "Preferred Countries": ["Target Markets"] };
 const NEW_TIER = "Mid pro";
 
+const PARTNER_NAME = "E657 Verify Partner";
+/** The partners the Opportunities tab lists: the list items of the panel that carry a test partner's name. */
+const partners = page => page.locator("#player-panel").getByRole("listitem").filter({ hasText: PARTNER_NAME }).allInnerTexts();
 const tabName = text => text.replace(/\s*[·(].*$/s, "").replace(/\s+/g, " ").trim();
 const dialog = page => page.getByRole("dialog", { name: "Edit player" });
 async function openEdit(page) {
@@ -80,7 +83,7 @@ export async function run(ctx) {
     const parts = [], page = admin.page;
     try {
       await visit(admin, `${detail}?tab=opportunities`);
-      const before = await page.locator(".player-partners li").allInnerTexts();
+      const before = await partners(page);
       parts.push({ label: "the Opportunities tab lists the partners (Partner One, Partner Two)", ok: before.length === 2 && before.every(name => /E657 Verify Partner (One|Two)/.test(name)), note: before.join(", ") });
       parts.push({ label: "no Edit partners button on the page", ok: (await page.getByRole("button", { name: /Edit partners/i }).count()) === 0 });
       const modal = await openEdit(page);
@@ -89,18 +92,19 @@ export async function run(ctx) {
       await modal.getByRole("button", { name: /^Partners/ }).click();
       await page.getByRole("checkbox", { name: "E657 Verify Partner Three" }).check();
       await modal.getByRole("heading", { name: "Edit player" }).click().catch(() => undefined);
+      ctx.guardGhl(); // staging: a save here reaches the production GHL location while the sync switch of #329 is on
       await modal.getByRole("button", { name: "Save changes" }).click();
       await modal.waitFor({ state: "hidden", timeout: 30_000 });
-      const shown = async () => (await page.locator(".player-partners li").allInnerTexts()).map(name => name.trim()).sort();
+      const shown = async () => (await partners(page)).map(name => name.trim()).sort();
       const want = ["E657 Verify Partner One", "E657 Verify Partner Three"];
-      await page.waitForFunction(names => JSON.stringify([...document.querySelectorAll(".player-partners li")].map(li => li.textContent.trim()).sort()) === JSON.stringify(names), want, { timeout: 15_000 }).catch(() => undefined);
+      for (let i = 0; i < 30 && JSON.stringify(await shown()) !== JSON.stringify(want); i++) await page.waitForTimeout(500);
       parts.push({ label: "after the save the page lists Partner One and Partner Three", ok: JSON.stringify(await shown()) === JSON.stringify(want), note: (await shown()).join(", ") });
       await visit(admin, `${detail}?tab=opportunities`);
-      await page.locator(".player-partners li").first().waitFor({ timeout: 15_000 });
+      await page.locator("#player-panel").getByRole("listitem").filter({ hasText: PARTNER_NAME }).first().waitFor({ timeout: 15_000 });
       parts.push({ label: "after a full reload the partners are the same (persisted)", ok: JSON.stringify(await shown()) === JSON.stringify(want), note: (await shown()).join(", ") });
       const stored = d1.read(`SELECT partner_id FROM player_partners WHERE contact_id = ${quote(pat)} ORDER BY partner_id`).map(row => row.partner_id);
       parts.push({ label: "D1 holds partners one and three (persisted)", ok: JSON.stringify(stored) === JSON.stringify(["e657verify-pt-1", "e657verify-pt-3"]), note: stored.join(", ") });
-    } catch (error) { parts.push({ label: "the partner change ran", ok: false, note: short(error) }); }
+    } catch (error) { if (error?.name === "GhlSwitchOn") throw error; parts.push({ label: "the partner change ran", ok: false, note: short(error) }); }
     ctx.row("659-ac3", parts, await ctx.ev.shot({ issue: "659", label: "partners-after", as: "admin", path: `${detail}?tab=opportunities` }));
   }
 
@@ -121,6 +125,7 @@ export async function run(ctx) {
       const current = (await picker.innerText()).trim();
       await picker.click();
       await page.getByRole("option", { name: NEW_TIER, exact: true }).click();
+      ctx.guardGhl();
       await modal.getByRole("button", { name: "Save changes" }).click();
       await modal.waitFor({ state: "hidden", timeout: 30_000 });
       const cell = () => row.innerText();
@@ -130,9 +135,9 @@ export async function run(ctx) {
       parts.push({ label: "after a full reload the row still shows the new level (persisted)", ok: new RegExp(NEW_TIER).test(await page.getByRole("row").filter({ has: page.getByText(name) }).first().innerText()) });
       const copy = d1.read(`SELECT contact_json LIKE ${quote(`%${NEW_TIER}%`)} AS saved FROM player_contacts WHERE contact_id = ${quote(pat)}`)[0]?.saved;
       parts.push({ label: "D1 holds the new level in the player's copy (persisted)", ok: copy === 1 });
-      const audit = d1.read(`SELECT COUNT(*) n FROM audit_events WHERE action = 'player.edited' AND metadata_json LIKE ${quote(`%${pat}%`)}`)[0]?.n;
+      const audit = d1.read(`SELECT COUNT(*) n FROM audit_events WHERE action = 'player.edited' AND datetime(created_at) >= datetime(${quote(ctx.startedAt)}) AND metadata_json LIKE ${quote(`%${pat}%`)}`)[0]?.n;
       parts.push({ label: "the Edit player saves wrote player.edited audit rows for the player (one for each save: the partners save of the previous check and this one)", ok: audit === 2, note: `${audit} rows` });
-    } catch (error) { parts.push({ label: "the table path ran", ok: false, note: short(error) }); }
+    } catch (error) { if (error?.name === "GhlSwitchOn") throw error; parts.push({ label: "the table path ran", ok: false, note: short(error) }); }
     ctx.row("659-ac4", parts, [
       ...await ctx.ev.shot({ issue: "659", label: "table-row", as: "admin", path: `/players?tab=active&cols=level,partners&q=${encodeURIComponent(name)}`, steps: [{ click: { role: "button", name: `Actions for ${name}` } }] }),
       ...await ctx.ev.shot({ issue: "659", label: "table-modal", as: "admin", path: `/players?tab=active&cols=level,partners&q=${encodeURIComponent(name)}`, steps: [{ click: { role: "button", name: `Actions for ${name}` } }, { clickText: "Edit player…" }] }),

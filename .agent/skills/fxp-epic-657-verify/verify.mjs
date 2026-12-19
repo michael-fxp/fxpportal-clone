@@ -9,8 +9,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHECKS, PREFIX, SHIPPED, STAGING_URL, classify, combine, exitCodeOf, gate, markdown, parseArgs, refusal, renderMeasurements, slotEmail, verdictOf, versionAtLeast } from "./lib.mjs";
-import { REPO, buildFixtures, cleanData, launchBrowser, makeD1, makeEvidence, runUnit, short, startServer } from "./harness.mjs";
+import { CHECKS, PREFIX, SHIPPED, STAGING_URL, classify, combine, exitCodeOf, gate, markdown, parseArgs, refusal, renderMeasurements, slotEmail, takeSecret, verdictOf, versionAtLeast } from "./lib.mjs";
+import { GhlSwitchOn, REPO, buildFixtures, cleanData, guardGhlSwitch, launchBrowser, makeD1, makeEvidence, runUnit, short, startServer } from "./harness.mjs";
 import * as s658 from "./scenarios/658.mjs";
 import * as s659 from "./scenarios/659.mjs";
 import * as sCv from "./scenarios/cv.mjs";
@@ -23,6 +23,8 @@ if (refused) { console.error(`Refusing to run: ${refused}`); process.exit(3); }
 const opts = parseArgs(argv);
 if (opts.unknown.length || !["run", "cleanup"].includes(opts.command)) { console.error(`Usage: node verify.mjs [run|cleanup] [--target local|staging] [--yes] [--only 658,659,cv,656,652] [--port N] [--out DIR] [--headed] [--no-ardia] [--no-unit] [--keep-data] [--keep-server] [--reuse-server]. Not understood: ${opts.unknown.join(" ") || opts.command}`); process.exit(3); }
 const target = opts.target;
+// The staging password leaves the environment here, before any child process (wrangler, tsx, ardia, node) can inherit it. It is held in this constant only, and reaches Playwright's sign-in alone.
+const stagingPassword = takeSecret(process.env, opts.stagingPasswordEnv);
 process.env.TMPDIR ??= "/Volumes/external-ssd/tmp/";
 const SCENES = [s658, s659, sCv, s656, s652];
 const secretFile = path => readFileSync(path, "utf8").trim();
@@ -41,7 +43,7 @@ mkdirSync(SHOTS, { recursive: true });
 const rows = new Map(), gates = new Map(), catalog = id => CHECKS.find(check => check.id === id);
 const wanted = check => !opts.only || check.issue === "harness" || opts.only.has(check.issue) || opts.only.has(check.scene ?? "") || (check.scene === "cv" && ["653", "654", "655"].some(issue => opts.only.has(issue)));
 const record = (id, outcome) => rows.set(id, { ...catalog(id), ...outcome, shots: outcome.shots ?? [] });
-const cursor = new Map();
+const cursor = new Map(), used = new Map(); // `used`: how often each allow-list entry with a cap matched in this run
 /** The log lines of every session since the last call (the lines a row's own steps made), judged with the allow-list of the scene. */
 const takeLog = () => {
   const log = { network: [], console: [], pageErrors: [] };
@@ -50,14 +52,16 @@ const takeLog = () => {
     log.network.push(...session.log.network.slice(at.network)); log.console.push(...session.log.console.slice(at.console)); log.pageErrors.push(...session.log.pageErrors.slice(at.pageErrors));
     cursor.set(session, session.mark());
   }
-  const verdict = classify(log, { scopes: ctx.scopes, target });
+  const verdict = classify(log, { scopes: ctx.scopes, target, used });
   const bad = [...verdict.unexpected.network, ...verdict.unexpected.console, ...verdict.unexpected.pageErrors];
   ctx.expected.push(...verdict.expected.map(item => ({ scene: ctx.scene, ...item })));
   ctx.unexpected.push(...bad.map(line => ({ scene: ctx.scene, line })));
   return { clean: verdict.clean, bad, expected: verdict.expected.length };
 };
 const ctx = {
-  opts, target, base: target === "staging" ? STAGING_URL : `http://localhost:${opts.port}`, shotsDir: SHOTS, sessions: [], measure: {}, expected: [], unexpected: [], fixtures: null, creds: {}, ev: null, browser: null, d1: null, server: null, out: OUT, scene: "", scopes: [],
+  opts, target, base: target === "staging" ? STAGING_URL : `http://localhost:${opts.port}`, shotsDir: SHOTS, sessions: [], measure: {}, expected: [], unexpected: [], fixtures: null, creds: {}, ev: null, browser: null, d1: null, server: null, out: OUT, scene: "", scopes: [], used, startedAt: new Date(Date.now() - 120_000).toISOString(),
+  /** Staging: stops the run when the GHL sync switch is on (verify.mjs, harness.mjs guardGhlSwitch). A scene calls this before a save that can reach GHL. */
+  guardGhl() { if (ctx.d1) guardGhlSwitch(ctx.d1); },
   /** Records a scenario row from its parts (lib.mjs combine) and adds the clean part: what the sessions logged since the last row. A row that is gated, or not asked for, is ignored. */
   row(id, parts, shots = []) {
     if (!catalog(id) || gates.has(id) || !wanted(catalog(id))) return;
@@ -74,7 +78,7 @@ const probe = async () => ({
 });
 let seen = await probe();
 if (seen.health?.environment === "production") { console.error("Refusing to run: the target says it is production."); process.exit(3); }
-const hasAdmin = target === "local" || !!((opts.staffEmailFile && opts.staffPasswordFile) || process.env[opts.stagingPasswordEnv]);
+const hasAdmin = target === "local" || !!((opts.staffEmailFile && opts.staffPasswordFile) || stagingPassword);
 const gateEnv = { target, yes: opts.yes, staff: hasAdmin, version: target === "staging" ? seen.health?.version ?? null : null, unit: opts.unit };
 for (const check of CHECKS) { if (!wanted(check)) continue; const blocked = gate(check, gateEnv); if (blocked) { gates.set(check.id, blocked); record(check.id, blocked); } }
 
@@ -100,9 +104,11 @@ try {
   if (sceneRows.length) {
     const password = randomBytes(18).toString("base64url"), resetToken = randomBytes(32).toString("hex");
     for (const slot of ["admin", "closer", "staff", "ann", "gus", "dee", "await", "proof", "uma", "una", "pat", "quin"]) ctx.creds[slot] = { email: slotEmail(slot, target), password };
-    if (target === "staging") ctx.creds.admin = { email: opts.staffEmailFile ? secretFile(opts.staffEmailFile) : opts.stagingEmail, password: opts.staffPasswordFile ? secretFile(opts.staffPasswordFile) : process.env[opts.stagingPasswordEnv] };
+    if (target === "staging") ctx.creds.admin = { email: opts.staffEmailFile ? secretFile(opts.staffEmailFile) : opts.stagingEmail, password: opts.staffPasswordFile ? secretFile(opts.staffPasswordFile) : stagingPassword };
     ctx.resetToken = resetToken;
     ctx.d1 = makeD1(target, { yes: opts.yes });
+    // Staging writes to the PRODUCTION GHL location while the sync switch is on: refuse before anything is seeded, written or started (nothing exists yet to clean up).
+    try { ctx.guardGhl(); } catch (error) { if (!(error instanceof GhlSwitchOn)) throw error; console.error(`Refusing to run: ${error.message}`); process.exit(3); }
     phase = "server";
     if (target === "local") {
       step("local D1 migrations");
@@ -131,9 +137,10 @@ try {
     for (const mod of SCENES) {
       const mine = mod.scene.rows.filter(id => catalog(id) && wanted(catalog(id)) && !gates.has(id));
       if (!mine.length) continue;
+      ctx.guardGhl(); // outside the scene's own try: a switch that was turned on mid-run stops the run, and the catch below leaves the rest as SKIP and still cleans up
       step(`scene ${mod.scene.id}`);
       ctx.scene = mod.scene.id; ctx.scopes = mod.scene.scopes;
-      try { await mod.run(ctx); } catch (error) { console.error(`scene ${mod.scene.id} stopped: ${short(error)}`); for (const id of mine) ctx.skip(id, `did not finish: the scene stopped (${short(error)})`); }
+      try { await mod.run(ctx); } catch (error) { if (error instanceof GhlSwitchOn) throw error; console.error(`scene ${mod.scene.id} stopped: ${short(error)}`); for (const id of mine) ctx.skip(id, `did not finish: the scene stopped (${short(error)})`); }
       for (const id of mine) ctx.skip(id, "did not run (the scene ended before this row)");
       takeLog(); // what the evidence shots and the last steps logged after the final row
     }

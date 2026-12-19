@@ -2,8 +2,8 @@
 // Never against a real GHL: the first part runs on the server as it is (GHL on a dead port, read-only); the second part (local only) restarts the dev server on a loopback GHL stub that this run owns,
 // so every write has one possible destination, the stub. On staging only Preview and the refusals run: Update is refused there by design (AC5).
 import { join } from "node:path";
-import { PREFIX, textPdf } from "../lib.mjs";
-import { freePort, openSession, quote, r2Put, short, startGhlStub, startServer, visit } from "../harness.mjs";
+import { PREFIX, mayPressUpdate, textPdf } from "../lib.mjs";
+import { freePort, ghlEventsSince, logSize, openSession, quote, r2Put, short, startGhlStub, startServer, visit } from "../harness.mjs";
 
 export const scene = { id: "652", scopes: ["652"], rows: ["652-ac1", "652-ac2", "652-ac3", "652-ac4", "652-ac5", "652-ac6"] };
 
@@ -14,7 +14,7 @@ const PRESS_PREVIEW = `(() => { let el = [...document.querySelectorAll("h1,h2,h3
 
 const linksOf = (d1, players) => Object.fromEntries(d1.read(`SELECT contact_id, json_extract(list_json, '$.cvUrl') AS link FROM player_contacts WHERE contact_id IN (${players.map(item => quote(item.contactId)).join(",")})`).map(row => [row.contact_id, row.link ?? ""]));
 const switchedRows = d1 => d1.read(`SELECT metadata_json FROM audit_events WHERE action = 'cv.link_switched' AND metadata_json LIKE '%${PREFIX}%'`).map(row => JSON.parse(row.metadata_json));
-const editedRows = (d1, players) => d1.read(`SELECT COUNT(*) AS n FROM audit_events WHERE action = 'player.edited' AND EXISTS (SELECT 1 FROM (VALUES ${players.map(item => `(${quote(`%${item.contactId}%`)})`).join(",")}) WHERE metadata_json LIKE column1)`)[0]?.n ?? 0;
+const editedRows = (d1, players, since) => d1.read(`SELECT COUNT(*) AS n FROM audit_events WHERE action = 'player.edited' AND datetime(created_at) >= datetime(${quote(since)}) AND EXISTS (SELECT 1 FROM (VALUES ${players.map(item => `(${quote(`%${item.contactId}%`)})`).join(",")}) WHERE metadata_json LIKE column1)`)[0]?.n ?? 0;
 
 /** The card of a page: the innermost block that holds the heading and the Update button. */
 async function card(session) {
@@ -54,7 +54,7 @@ export async function run(ctx) {
   const { d1 } = ctx, players = ctx.fixtures.cvlinks, by = slot => players.find(item => item.slot === slot), nameOf = item => `${item.first} ${item.last}`;
   const portal = players.filter(item => item.cv === "portal"), seeded = linksOf(d1, players);
   // Precondition by hand: the three approved CVs have their PDFs in storage (the hosted link only shows a CV whose file is there).
-  for (const item of portal) r2Put(ctx.target, item.fileKey, textPdf([`E657 Verify CV ${item.slot}`, "Throwaway CV of the e657verify check."]));
+  for (const item of portal) r2Put(ctx.target, item.fileKey, textPdf([`E657 Verify CV ${item.slot}`, "Throwaway CV of the e657verify check."]), { yes: ctx.opts.yes });
   const admin = await openSession(ctx, { as: "admin", scopes: ["652"] });
 
   // ---- phase A: the server as it is (read-only) ----
@@ -62,8 +62,12 @@ export async function run(ctx) {
   try {
     await visit(admin, PATH);
     const box = await card(admin);
+    const logFrom = ctx.server ? logSize(ctx.server.logPath) : null;
     first = await preview(admin, box);
-    refused = await update(admin, box);
+    // Nit 1: on a local server, what the server logged while Preview ran: no GHL write, not even a skipped one.
+    if (logFrom !== null) { await new Promise(done => setTimeout(done, 1500)); first.ghlLogged = ghlEventsSince(ctx.server.logPath, logFrom); }
+    // Update is pressed only on a server whose Preview said writes are not allowed. On staging the switch of #329 can make GHL (the production location) writable: then no press is made.
+    refused = mayPressUpdate(first.json) ? await update(admin, box) : { error: "Update not pressed: Preview did not say that writes are refused here" };
   } catch (error) { first ??= { error: short(error) }; refused ??= { error: short(error) }; }
 
   // AC1: Preview
@@ -81,7 +85,9 @@ export async function run(ctx) {
       if (json.toSwitch <= 25) parts.push({ label: "the card lists the 3 players by name", ok: portal.every(item => first.text.includes(nameOf(item))) });
       const after = linksOf(d1, players), changed = players.filter(item => after[item.contactId] !== seeded[item.contactId]);
       parts.push({ label: "nothing is written: the 5 players' links in D1 are as seeded, and there are no cv.link_switched audit rows", ok: !changed.length && switchedRows(d1).length === 0, note: `${changed.length} links changed, ${switchedRows(d1).length} audit rows` });
-      parts.push({ label: `GHL is untouched: this server's GHL is ${ctx.target === "local" ? "a dead port" : "read-only"} (Preview never writes)`, ok: json.dryRun === true });
+      parts.push(ctx.server
+        ? { label: "GHL is untouched: Preview is a dry run and the server's log has no GHL write (not even a skipped one) while it ran", ok: json.dryRun === true && first.ghlLogged?.length === 0, note: first.ghlLogged ? `${first.ghlLogged.length} GHL write lines in the server log` : "the server log was not read" }
+        : { label: "GHL is untouched: Preview is a dry run and says writes are refused here (this run has no server log to read)", ok: json.dryRun === true && json.writes?.allowed === false });
     }
     ctx.row("652-ac1", parts, await ctx.ev.shot({ issue: "652", label: "preview", as: "admin", path: PATH, full: true, steps: [{ eval: PRESS_PREVIEW }, { wait: 4000 }] }));
   }
@@ -103,7 +109,7 @@ export async function run(ctx) {
     const parts = [], json = first?.json;
     parts.push({ label: "Preview says Update is off here (writes not allowed), and still lists the players", ok: json?.writes?.allowed === false && /read.only|staging/.test(String(json?.writes?.reason ?? "")) && (json?.toSwitch ?? 0) >= 3, note: `writes ${JSON.stringify(json?.writes ?? null)}`.slice(0, 120) });
     parts.push({ label: "the card shows the refusal under Preview", ok: json?.writes?.allowed === false && /GHL|read.only|staging/i.test(first?.text ?? ""), note: (first?.text.match(/Preview only.*$/)?.[0] ?? "").slice(-150) });
-    parts.push({ label: "Update answers 409 and the confirm dialog shows why", ok: refused?.status === 409 && (refused.text ?? "").length > 20, note: `HTTP ${refused?.status ?? refused?.error}: ${(refused?.json?.error ?? refused?.text ?? "").slice(0, 110)}` });
+    parts.push({ label: "Update answers 409 and the confirm dialog shows why", ok: refused?.status === 409 && (refused.text ?? "").length > 20, note: refused?.error ?? `HTTP ${refused?.status}: ${(refused?.json?.error ?? refused?.text ?? "").slice(0, 110)}` });
     const after = linksOf(d1, players);
     parts.push({ label: "no write happened: the links in D1 are as seeded and no cv.link_switched row exists", ok: players.every(item => after[item.contactId] === seeded[item.contactId]) && switchedRows(d1).length === 0 });
     ctx.row("652-ac5", parts, []);
@@ -157,7 +163,7 @@ export async function run(ctx) {
       parts2.push({ label: "list_json.cvUrl matches in D1 (persisted)", ok: portal.every(item => after[item.contactId] === wanted[item.contactId]), note: portal.map(item => after[item.contactId].replace(origin, "")).join(", ") });
       const rows = switchedRows(d1);
       parts2.push({ label: "each of the 3 has an audit row cv.link_switched that holds the old Drive link", ok: portal.every(item => rows.filter(row => row.contactId === item.contactId && row.from === item.link && row.to === wanted[item.contactId]).length === 1), note: `${rows.length} rows` });
-      parts2.push({ label: "and each has its player.edited row (the Edit player save the switch goes through)", ok: editedRows(d1, portal) === 3, note: `${editedRows(d1, portal)} rows` });
+      parts2.push({ label: "and each has its player.edited row (the Edit player save the switch goes through)", ok: editedRows(d1, portal, ctx.startedAt) === 3, note: `${editedRows(d1, portal, ctx.startedAt)} rows` });
 
       // The same press again, from a phone: 0 players change and nothing more is written.
       const writesBefore = stub.writes().length, auditBefore = switchedRows(d1).length;

@@ -52,6 +52,21 @@ export function refusal(args, env = {}) {
 /** Statements allowed without --yes on a remote database: one statement, SELECT, WITH or PRAGMA only. */
 export const isReadOnlySql = sql => /^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql) && !/;\s*\S/.test(sql) && !/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE|ATTACH)\b/i.test(sql.replace(/'[^']*'/g, "''"));
 
+/**
+ * Staging uses the PRODUCTION GHL location. An admin can turn on the GHL sync switch there (issue #329: a `ghl_staging_writes` row in `portal_settings`), which lets the portal write to that
+ * location for 60 minutes. While any such row exists a save of #659 (Edit player) would reach production GHL, so this run neither starts nor goes on, whatever the row's expiry says.
+ */
+export const GHL_SWITCH_SQL = "SELECT key, value FROM portal_settings WHERE key = 'ghl_staging_writes'";
+export const ghlSwitchRefusal = rows => (rows ?? []).length ? "a ghl_staging_writes row exists in staging portal_settings (the GHL sync switch of #329): staging writes to the PRODUCTION GHL location while it is there. Ask an admin to turn the switch off, then run again." : null;
+/** Whether Update of the #652 card may be pressed: only on a server whose Preview said writes are not allowed (a refusal is what AC5 proves; an allowed write would reach GHL). */
+export const mayPressUpdate = preview => preview?.writes?.allowed === false;
+/** Reads a secret out of `env` and removes it there, so no child process (wrangler, tsx, ardia, a node child) inherits it. Answers undefined when it is not set. */
+export function takeSecret(env, name) {
+  const value = env[name];
+  delete env[name];
+  return value;
+}
+
 const VALUE_FLAGS = ["--target", "--port", "--only", "--out", "--staff-email-file", "--staff-password-file", "--staging-password-env", "--staging-email", "--baseline-dir", "--ardia-profile"];
 const BOOL_FLAGS = ["--yes", "--headed", "--no-ardia", "--reuse-server", "--no-unit", "--keep-server", "--keep-data"];
 export function parseArgs(argv) {
@@ -187,7 +202,7 @@ export const ALLOWED_RESPONSES = [
   { method: "POST", path: /^\/api\/players\/import\/cv-links$/, status: [403, 409], reason: "#652 AC5/AC6: the check presses Update on a read-only server (409) and posts as a non-admin (403), and expects the refusal", scope: "652" },
   { method: "PATCH", path: /^\/api\/players\/[^/]+$/, status: [401, 403], reason: "#659 AC5: the check sends the Edit player save as staff and expects the refusal", scope: "659" },
   { method: "GET", path: /^\/api\/auth\/get-session$/, status: [401], reason: "a signed-out page asks for its session once", scope: "signed-out" },
-  { method: "GET", path: /^\/api\/notifications$/, status: [500], reason: "local only, seen once in three runs: the bell's poll answered 500 (the route logs notifications_route_failed and hides the cause) while the harness read the same local D1 file through wrangler, the same contention that makes a wrangler read fail now and then (each read retries). Not one of the seven issues' ACs; staging has no such entry, so a 500 there fails the run", local: true },
+  { method: "GET", path: /^\/api\/notifications$/, status: [500], max: 1, reason: "local only, seen once in three runs: the bell's poll answered 500 (the route logs notifications_route_failed and hides the cause) while the harness read the same local D1 file through wrangler, the same contention that makes a wrangler read fail now and then (each read retries). Not one of the seven issues' ACs; staging has no such entry, so a 500 there fails the run", local: true },
 ];
 /** The failed-request texts the browser may report without a response (an aborted poll when the page navigates away). */
 export const ALLOWED_FAILURES = [
@@ -204,22 +219,25 @@ export const ALLOWED_CONSOLE = [
 
 /**
  * Splits a session log into what is expected (with its reason) and what is not. `log`: { network: ["POST /api/x 409", ...], console: ["error: ...", ...], pageErrors: [...] }. `scopes`: the scenes
- * whose allow-list entries apply. `target`: local-only entries apply only there.
+ * whose allow-list entries apply. `target`: local-only entries apply only there. `used`: a Map the caller keeps for the whole run, which counts the matches of an entry that has a `max` (a
+ * response that is allowed once is unexpected the second time, in any later call too).
  */
-export function classify(log, { scopes = [], target = "local" } = {}) {
-  const expected = [], unexpected = { network: [], console: [], pageErrors: [...(log.pageErrors ?? [])] };
+export function classify(log, { scopes = [], target = "local", used = new Map() } = {}) {
+  const expected = [], unexpected = { network: [], console: [], pageErrors: [...(log.pageErrors ?? [])] }, allowedStatus = new Set();
   for (const line of log.network ?? []) {
     const match = /^(\w+) (\S+) (\d{3})$/.exec(line);
     const found = match && ALLOWED_RESPONSES.find(entry => entry.method === match[1] && entry.path.test(match[2].split("?")[0]) && entry.status.includes(Number(match[3]))
-      && (!entry.scope || scopes.includes(entry.scope)) && (!entry.local || target === "local"));
+      && (!entry.scope || scopes.includes(entry.scope)) && (!entry.local || target === "local") && (!entry.max || (used.get(entry) ?? 0) < entry.max));
     const failed = ALLOWED_FAILURES.find(entry => entry.text.test(line) && (!entry.local || target === "local"));
-    if (found) expected.push({ line, reason: found.reason }); else if (failed) expected.push({ line, reason: failed.reason }); else unexpected.network.push(line);
+    if (found) { used.set(found, (used.get(found) ?? 0) + 1); allowedStatus.add(Number(match[3])); expected.push({ line, reason: found.reason }); } else if (failed) { const status = / (\d{3})$/.exec(line)?.[1]; if (status) allowedStatus.add(Number(status)); expected.push({ line, reason: failed.reason }); } else unexpected.network.push(line);
   }
   for (const line of log.console ?? []) {
     if (!line.startsWith("error")) continue;
     const found = ALLOWED_CONSOLE.find(entry => entry.text.test(line) && (!entry.scope || scopes.includes(entry.scope)) && (!entry.local || target === "local"));
-    // A failed resource also logs "Failed to load resource: the server responded with a status of 409": it repeats a response line, which is classified above.
-    const echo = /Failed to load resource: the server responded with a status of \d{3}/.test(line) && expected.length > 0 && unexpected.network.length === 0;
+    // A failed resource also logs "Failed to load resource: the server responded with a status of 409": it repeats a response line, which is classified above. Only the status of a response that was
+    // itself allowed in this log is excused (an allowed 409 does not excuse a console line about a 500).
+    const echoStatus = /Failed to load resource: the server responded with a status of (\d{3})/.exec(line)?.[1];
+    const echo = echoStatus !== undefined && allowedStatus.has(Number(echoStatus)) && unexpected.network.length === 0;
     if (found) expected.push({ line, reason: found.reason }); else if (echo) expected.push({ line, reason: "the browser's echo of an allow-listed response" }); else unexpected.console.push(line);
   }
   return { expected, unexpected, clean: !unexpected.network.length && !unexpected.console.length && !unexpected.pageErrors.length };

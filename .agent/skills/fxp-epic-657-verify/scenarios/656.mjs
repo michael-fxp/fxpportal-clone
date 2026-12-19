@@ -131,14 +131,16 @@ export async function run(ctx) {
     const parts = [];
     for (const [name, one] of [["Awaiting", a], ["Proofs", p]]) if (one) parts.push({ label: `${name}: every svg on the page is a Phosphor icon (viewBox 0 0 256 256) or the design system's progress ring`, ok: one.svgNotPhosphor === 0, note: `${one.svgCount} svg: ${one.svgCount - one.svgRings - one.svgNotPhosphor} Phosphor icons, ${one.svgRings} design-system progress ring, ${one.svgNotPhosphor} other` });
     const offenders = [];
-    for (const file of SOURCES) {
+    // The source check reads this checkout: it says nothing about the code staging runs, so it is a local-run part only.
+    for (const file of ctx.target === "local" ? SOURCES : []) {
       const at = join(REPO, file);
       if (!existsSync(at)) continue;
       const text = readFileSync(at, "utf8");
       if (/<svg\b/.test(text)) offenders.push(`${file}: <svg`);
       if (/from ["'](lucide-react|react-icons|@heroicons|@phosphor-icons)/.test(text)) offenders.push(`${file}: an icon library imported directly`);
     }
-    parts.push({ label: "the layout's source files draw no svg and import no icon library (icons go through the design system's Icon)", ok: !offenders.length, note: offenders.join("; ") || `${SOURCES.filter(file => existsSync(join(REPO, file))).length} files read` });
+    if (ctx.target === "local") parts.push({ label: "the layout's source files draw no svg and import no icon library (icons go through the design system's Icon)", ok: !offenders.length, note: offenders.join("; ") || `${SOURCES.filter(file => existsSync(join(REPO, file))).length} files read` });
+    else parts.push({ label: "the source files check is local-only (it reads this checkout, not the code staging runs); the svgs above are the staging proof", ok: true });
     ctx.row("656-ac6", parts, []);
   }
 
@@ -196,7 +198,8 @@ export async function run(ctx) {
       parts.push({ label: "Set a new offer expiry opens its form with one click, and Set new expiry date stays off until a date is picked", ok: await save.isDisabled() });
       await form.getByRole("button", { name: "New expiry date", exact: true }).click();
       if (!(await page.getByText(target.month, { exact: true }).count())) await page.getByRole("button", { name: /next month/i }).click();
-      await page.locator("td.rdp-day:not(.rdp-outside)").getByRole("button", { name: new RegExp(`(^|\\D)${target.day}(\\D|$)`) }).first().click();
+      const [monthName, year] = target.month.split(" ");
+      await page.getByRole("grid").getByRole("button", { name: new RegExp(`${monthName} ${target.day}(st|nd|rd|th)?, ${year}`) }).first().click(); // the day button's name is its date: "Monday, December 28th, 2026"
       await page.keyboard.press("Escape");
       await form.locator("input[type=time]").fill("18:00");
       await form.getByRole("combobox", { name: /time zone/i }).click();

@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GENERATOR_URL, LOCAL_DB, NAME_MARK, PREFIX, STAGING_DB, STAGING_URL, classify, isReadOnlySql } from "./lib.mjs";
+import { GENERATOR_URL, GHL_SWITCH_SQL, LOCAL_DB, NAME_MARK, PREFIX, STAGING_DB, STAGING_URL, classify, ghlSwitchRefusal, isReadOnlySql } from "./lib.mjs";
 import { CLEANUP_COLUMNS_SQL, FOREIGN_KEYS_SQL, ACCOUNTS_SQL, SUBMISSIONS_SQL, cleanupSql, cleanupTargets, r2Prefixes } from "./cleanup.mjs";
 import { blurPage } from "./page-scripts.mjs";
 
@@ -47,6 +47,18 @@ export function makeD1(target, { yes }) {
 }
 export const quote = value => `'${String(value).replace(/'/g, "''")}'`;
 
+/** The GHL sync switch of staging is on (a `ghl_staging_writes` row exists): the run must not start or go on. verify.mjs lets this one stop the whole run, not just a scene. */
+export class GhlSwitchOn extends Error { constructor(message) { super(message); this.name = "GhlSwitchOn"; } }
+/**
+ * Staging only (a local server's GHL is a dead port or a loopback stub): reads `ghl_staging_writes` from the target's portal_settings and throws GhlSwitchOn when a row exists, whatever its expiry.
+ * Called before anything is seeded, at the start of every scene, and before a save that can reach GHL (#659 Edit player).
+ */
+export function guardGhlSwitch(d1) {
+  if (d1.target !== "staging") return;
+  const refused = ghlSwitchRefusal(d1.read(GHL_SWITCH_SQL));
+  if (refused) throw new GhlSwitchOn(refused);
+}
+
 // ---------- staging R2 (the CV files the portal stores for the test players): the Cloudflare API with wrangler's own login ----------
 let cloudflare;
 async function r2(bucket, method, path) {
@@ -81,8 +93,9 @@ export async function r2Clear(targets, prefix, bucket = "portal-files-staging") 
   return deleted;
 }
 
-/** Puts one test file into the target's R2 bucket (local: the dev stack's own state; staging: the staging bucket through wrangler's login). Refuses a key that holds no test id. */
-export function r2Put(target, key, bytes) {
+/** Puts one test file into the target's R2 bucket (local: the dev stack's own state; staging: the staging bucket through wrangler's login). Refuses without --yes (`{ yes }`, as the D1 write does) and a key that holds no test id. */
+export function r2Put(target, key, bytes, { yes } = {}) {
+  if (!yes) throw new Error("an R2 write was attempted without --yes");
   if (!key.includes(PREFIX)) throw new Error(`refusing to write ${key}: no test id`);
   const dir = mkdtempSync(join(tmpdir(), "fxp-e657-r2-")), file = join(dir, "object.pdf"), remote = target === "staging";
   try {
@@ -96,6 +109,9 @@ export function r2DeleteLocal(key) {
   if (!key.includes(PREFIX)) return false;
   return spawnSync(WRANGLER, ["r2", "object", "delete", `portal-files/${key}`, "--local"], { cwd: PORTAL, encoding: "utf8", env: process.env }).status === 0;
 }
+/** The size of a server log now, and the GHL write events it holds after that size (the portal logs `ghl_write_skipped` when a write is refused by the read-only gate). Nit 1 of #673's review. */
+export const logSize = path => existsSync(path) ? readFileSync(path).length : 0;
+export const ghlEventsSince = (path, from) => (readFileSync(path).subarray(from).toString("utf8").match(/"event":"ghl_[a-z_]*write[a-z_]*"/g) ?? []);
 /** A free TCP port on the loopback address. */
 export const freePort = () => new Promise((done, fail) => { const server = netServer(); server.once("error", fail); server.listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => done(port)); }); });
 
@@ -133,6 +149,19 @@ const groupAlive = pgid => { try { process.kill(-pgid, 0); return true; } catch 
 export const keyPresent = () => !!(process.env.DOTENV_PRIVATE_KEY_PRODUCTION || process.env.DOTENV_PRIVATE_KEY || existsSync(join(PORTAL, ".env.keys")));
 
 /**
+ * Runs `cleanup` when the process gets SIGINT or SIGTERM (`process.once("exit")` does not run for a signal), then exits with the shell's code for that signal. Answers a function that removes the handlers.
+ * Nothing else is cleaned here: a staging run that is interrupted leaves its `e657verify` rows, which `node verify.mjs cleanup --target staging --yes` removes.
+ */
+export function cleanupOnSignal(cleanup) {
+  const handlers = ["SIGINT", "SIGTERM"].map(signal => {
+    const handler = () => { try { cleanup(signal); } catch { /* keep going: the exit below must happen */ } process.exit(signal === "SIGINT" ? 130 : 143); };
+    process.on(signal, handler);
+    return [signal, handler];
+  });
+  return () => { for (const [signal, handler] of handlers) process.off(signal, handler); };
+}
+
+/**
  * Starts the dev server. `mode` "dead": dev-no-key.sh as it is (GHL to a dead port, read-only). "stub": a temp copy of that script with GHL_READ_ONLY=false and GHL_API_BASE on a loopback
  * stub, so a write can only reach the stub (the portal accepts a loopback GHL address only). The stub copy also sets APP_URL to 127.0.0.1: the CV link rule needs a domain name, and localhost has none. Refuses a port someone else holds and a dotenvx key.
  */
@@ -158,8 +187,11 @@ export async function startServer({ port, mode = "dead", stubPort, logPath, step
     writeFileSync(devVars, `APP_URL=http://127.0.0.1:${port}\n`, { mode: 0o600 });
     process.once("exit", dropDevVars);
   }
-  const NOTICE = /Retry the same command to continue/g, notices = () => existsSync(logPath) ? (readFileSync(logPath, "utf8").match(NOTICE) ?? []).length : 0;
   let pgid = 0, status = 0;
+  const killGroup = () => { if (pgid) { try { process.kill(-pgid, "SIGTERM"); } catch { /* gone */ } } };
+  // A SIGINT or SIGTERM removes `.dev.vars` and stops the server's process group before the process exits: the next run would refuse to start on a file left behind.
+  const dropSignalHandlers = cleanupOnSignal(() => { dropDevVars(); killGroup(); rmSync(temp, { recursive: true, force: true }); });
+  const NOTICE = /Retry the same command to continue/g, notices = () => existsSync(logPath) ? (readFileSync(logPath, "utf8").match(NOTICE) ?? []).length : 0;
   for (let attempt = 1; attempt <= 2; attempt++) {
     const before = notices();
     step(`dev server on port ${port} (${mode === "stub" ? `GHL stub on 127.0.0.1:${stubPort}, writes allowed to the stub only` : "GHL to a dead port, GHL_READ_ONLY=true"}), log ${logPath}`);
@@ -183,7 +215,7 @@ export async function startServer({ port, mode = "dead", stubPort, logPath, step
     if (attempt === 1 && notices() > before) { try { process.kill(-pgid, "SIGTERM"); } catch { /* gone */ } await sleep(1500); step("next dev stopped for its upgrade notice; starting it again as the notice allows"); continue; }
     break;
   }
-  if (status !== 200 || !groupAlive(pgid)) { dropDevVars(); try { process.kill(-pgid, "SIGTERM"); } catch { /* gone */ } throw new Error(`the server did not become ready (/login answered ${status || "nothing"}); read ${logPath}`); }
+  if (status !== 200 || !groupAlive(pgid)) { dropDevVars(); killGroup(); dropSignalHandlers(); throw new Error(`the server did not become ready (/login answered ${status || "nothing"}); read ${logPath}`); }
   return {
     base, port, pgid, mode, logPath, cronSecret,
     async stop() {
@@ -193,6 +225,7 @@ export async function startServer({ port, mode = "dead", stubPort, logPath, step
       if (listening(port).length && !groupAlive(pgid)) for (const pid of listening(port)) { try { process.kill(pid, "SIGTERM"); } catch { /* gone */ } }
       rmSync(temp, { recursive: true, force: true });
       dropDevVars();
+      dropSignalHandlers();
       return !listening(port).length;
     },
   };
@@ -276,7 +309,7 @@ const untrusted = text => String(text).replace(/<<<(END_)?UNTRUSTED_PAGE_CONTENT
  * the Personal window. Never `--here`, `tab active` or an attached user tab. `close()` closes the one tab this run opened.
  */
 export class Ardia {
-  constructor({ profileName = "FXP QA", base }) { this.profileName = profileName; this.base = base; this.tabId = null; this.ref = null; this.as = null; this.width = null; }
+  constructor({ profileName = "FXP QA", base }) { this.profileName = profileName; this.base = base; this.tabId = null; this.ref = null; this.as = null; this.width = null; this.sessions = new Map(); this.worn = []; }
   static call(method, params) { const result = ardiaCli(["call", method, "--params", JSON.stringify(params), "--json"]); if (result.status !== 0) throw new Error(`ardia call ${method} failed: ${short(result.stderr || result.stdout)}`); return JSON.parse(result.stdout); }
   profileId() {
     const result = ardiaCli(["call", "profiles.list", "--json"]);
@@ -349,22 +382,39 @@ export class Ardia {
     this.browse(["network", "requests", "--clear"]);
     return log;
   }
-  async signIn(who, { email, password }) {
+  /**
+   * Signs the tab in as `who` with the session cookies of a Playwright sign-in (`getCookies`: an async function answering a Playwright cookie list, called once for each account of the run), never
+   * with the password: an Ardia eval script, its stderr and its session record would hold it. Changing role only swaps the cookies (a sign-out would end a session on the server and cost a new
+   * sign-in, which the portal limits to 10 for each address in 15 minutes); `close()` signs every one of these sessions out. Any failure is the one generic error: no detail can carry a secret.
+   */
+  async signIn(who, getCookies) {
     if (this.as === who) return;
-    await this.navigate(`${this.base}/login`);
-    const script = `(async () => {
-      await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => undefined);
-      const r = await fetch('/api/auth/sign-in/email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ email, password })}) });
-      return r.status;
-    })()`;
-    const status = this.eval(script);
-    if (status !== 200) throw new Error(`Ardia sign-in answered ${status}`);
+    try {
+      await this.navigate(`${this.base}/login`);
+      this.expireCookies();
+      const cookies = this.sessions.get(who) ?? await getCookies();
+      for (const cookie of cookies) {
+        const args = ["cookies", "set", cookie.name, cookie.value, "--url", this.base, "--path", cookie.path || "/", ...(cookie.httpOnly ? ["--httpOnly"] : []), ...(cookie.secure ? ["--secure"] : []),
+          ...(["Strict", "Lax", "None"].includes(cookie.sameSite) ? ["--sameSite", cookie.sameSite] : []), ...(cookie.expires > 0 ? ["--expires", String(Math.floor(cookie.expires))] : [])];
+        if (this.browse(args).status !== 0) throw new Error("cookie");
+      }
+      this.sessions.set(who, cookies); this.worn = cookies;
+      if (this.eval(`fetch('/api/auth/get-session').then(r => r.status).catch(() => 0)`) !== 200) throw new Error("session");
+    } catch { throw new Error("Ardia sign-in failed"); }
     this.as = who;
   }
+  /** Takes the cookies this tab holds out of it (set with a date in the past): the next role's cookies do not meet them. */
+  expireCookies() {
+    for (const cookie of this.worn) this.browse(["cookies", "set", cookie.name, "x", "--url", this.base, "--path", cookie.path || "/", "--expires", "1"]);
+    this.worn = [];
+  }
+  /** Ends the session of the role the tab holds on the server too, and forgets its cookies. */
   async signOut() {
     if (!this.as) return;
     await this.navigate(`${this.base}/login`);
     this.eval(`fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(r => r.status)`);
+    this.expireCookies();
+    this.sessions.delete(this.as);
     this.as = null;
   }
   setViewport(width, height) {
@@ -396,12 +446,24 @@ export class Ardia {
     } catch (error) { return short(error); }
   }
   async close() {
+    // Ends every session of the run on the target (staging included), not only the one in this tab.
+    await this.signOut().catch(() => undefined);
+    for (const [who, cookies] of [...this.sessions]) { try { await this.signIn(who, async () => cookies); await this.signOut(); } catch { this.sessions.delete(who); } }
     this.browse(["close"]);
     if (this.tabId) { try { Ardia.call("apply", { ops: [{ op: "tab.close", tabs: [this.tabId] }] }); } catch { /* already gone */ } }
     const gone = !ardiaCli(["windows"]).stdout.includes(this.tabId ?? "never");
     this.tabId = null;
     return gone;
   }
+}
+
+/**
+ * The cookies of a new session of `as`: one Playwright sign-in in a context that is closed at once. Never the cookies of a Playwright scene session: the tab signs that session out at the end
+ * of the run, and a sign-out ends a session on the server, so a shared one would sign the scene's own pages out. (The Ardia class keeps them for the run: one sign-in for each account.)
+ */
+async function sessionCookies(ctx, as) {
+  const jar = new Map(), context = await ctx.browser.newContext({ baseURL: ctx.base });
+  try { await signInContext(context, ctx.base, ctx.creds[as], jar); return jar.get(ctx.creds[as].email); } finally { await context.close(); }
 }
 
 /**
@@ -412,7 +474,7 @@ export function makeEvidence(ctx) {
   const driver = {
     name: ctx.opts.ardia && ardiaReachable() ? "ardia" : "playwright", ardia: null, session: null, count: 0, logs: [], notes: [],
     /** The Ardia tab's logs judged with the allow-list of the scene each shot belonged to. */
-    judge() { const out = { expected: [], unexpected: [] }; for (const item of driver.logs) { const verdict = classify(item.log, { scopes: item.scopes, target: ctx.target }); out.expected.push(...verdict.expected); out.unexpected.push(...[...verdict.unexpected.network, ...verdict.unexpected.console, ...verdict.unexpected.pageErrors].map(line => `${item.label}: ${line}`)); } return out; },
+    judge() { const out = { expected: [], unexpected: [] }; for (const item of driver.logs) { const verdict = classify(item.log, { scopes: item.scopes, target: ctx.target, used: ctx.used }); out.expected.push(...verdict.expected); out.unexpected.push(...[...verdict.unexpected.network, ...verdict.unexpected.console, ...verdict.unexpected.pageErrors].map(line => `${item.label}: ${line}`)); } return out; },
   };
   const file = (issue, label, width) => join(ctx.shotsDir, `${String(++driver.count).padStart(2, "0")}-${issue}-${label}-${width}.png`);
   const mark = NAME_MARK;
@@ -423,7 +485,7 @@ export function makeEvidence(ctx) {
       if (driver.name === "ardia") {
         driver.ardia ??= await new Ardia({ profileName: ctx.opts.ardiaProfile, base: ctx.base }).open();
         const a = driver.ardia;
-        if (as) await a.signIn(as, ctx.creds[as]); else await a.signOut();
+        if (as) await a.signIn(as, () => sessionCookies(ctx, as)); else await a.signOut();
         for (const width of widths) {
           a.setViewport(width);
           await a.navigate(`${ctx.base}${path}`);
