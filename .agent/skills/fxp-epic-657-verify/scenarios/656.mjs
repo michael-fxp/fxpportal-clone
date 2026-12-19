@@ -36,8 +36,8 @@ export async function run(ctx) {
   const { d1 } = ctx;
   const baseline = (ctx.opts.baselineDir && existsSync(join(ctx.opts.baselineDir, "baseline.md")) && parseBaselineHeights(readFileSync(join(ctx.opts.baselineDir, "baseline.md"), "utf8"))) || HEIGHT_BASELINE;
   ctx.measure.baseline = baseline;
-  const desktop = await openSession(ctx, { as: "admin", width: 1440, scopes: ["656"] });
-  const phone = await openSession(ctx, { as: "admin", width: 390, scopes: ["656"] });
+  const desktop = await openSession(ctx, { as: "funds", width: 1440, scopes: ["656"] });
+  const phone = await openSession(ctx, { as: "funds", width: 390, scopes: ["656"] });
   const seen = { awaiting: {}, proofs: {} };
 
   // ---- measurements: both records, both widths, every form closed (nothing has been written yet) ----
@@ -62,10 +62,10 @@ export async function run(ctx) {
 
   // ---- evidence shots (Ardia) of the closed pages and the opened rows; the steps only open, nothing is saved ----
   const shots = {
-    awaiting: await ctx.ev.shot({ issue: "656", label: "awaiting-closed", as: "admin", path: RECORDS.awaiting.path, full: true, fold: true }),
-    proofs: await ctx.ev.shot({ issue: "656", label: "proofs-closed", as: "admin", path: RECORDS.proofs.path, full: true, fold: true }),
-    plan: await ctx.ev.shot({ issue: "656", label: "awaiting-change-plan-open", as: "admin", path: RECORDS.awaiting.path, steps: [{ click: { role: "button", name: "Change plan" } }] }),
-    expiry: await ctx.ev.shot({ issue: "656", label: "awaiting-expiry-open", as: "admin", path: RECORDS.awaiting.path, steps: [{ click: { role: "button", name: "Set a new offer expiry" } }] }),
+    awaiting: await ctx.ev.shot({ issue: "656", label: "awaiting-closed", as: "funds", path: RECORDS.awaiting.path, full: true, fold: true }),
+    proofs: await ctx.ev.shot({ issue: "656", label: "proofs-closed", as: "funds", path: RECORDS.proofs.path, full: true, fold: true }),
+    plan: await ctx.ev.shot({ issue: "656", label: "awaiting-change-plan-open", as: "funds", path: RECORDS.awaiting.path, steps: [{ click: { role: "button", name: "Change plan" } }] }),
+    expiry: await ctx.ev.shot({ issue: "656", label: "awaiting-expiry-open", as: "funds", path: RECORDS.awaiting.path, steps: [{ click: { role: "button", name: "Set a new offer expiry" } }] }),
   };
 
   // ---- AC1: the first screen of the Awaiting record at 1440x900 ----
