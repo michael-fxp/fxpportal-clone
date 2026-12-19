@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
-
-const PASSWORD_NAME = /password/i;
+import { PASSWORD_NAME } from "./password-name";
 
 /**
  * A password in the address came from a plain GET of a form, or a bookmark or history entry of one. Send the browser to the same page without it, and without the
