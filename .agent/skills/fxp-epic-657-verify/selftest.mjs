@@ -121,6 +121,7 @@ expect("cleanup deletes the accounts last", sql.trimEnd().split(";\n").at(-1).st
 expect("cleanup never deletes without a condition", sql.split(";\n").filter(Boolean).every(statement => /WHERE/.test(statement)));
 expect("cleanup columns and keys are read by two queries", /pragma_table_info/.test(CLEANUP_COLUMNS_SQL) && /pragma_foreign_key_list/.test(FOREIGN_KEYS_SQL));
 expect("every R2 folder the cleanup sweeps holds a test id", r2Prefixes(targets).every(folder => folder.includes(PREFIX)));
+expect("a plan a test account made in the app (random id) has its letters folder swept; an empty or odd id gives no folder", (() => { const folders = r2Prefixes({ contacts: ["", "a/b"], submissions: ["ad6aa80d-9bb6-4c19-a8d7-d49f379f56c3", "", "../x"] }); return folders.includes("letters/ad6aa80d-9bb6-4c19-a8d7-d49f379f56c3/") && folders.length === 5; })());
 
 
 // ---- #673 review round: the safety controls (each one fails on the code before the fix) ----
