@@ -9,13 +9,15 @@ test("theme preferences accept explicit modes and default to System", () => {
   assert.equal(resolveTheme("system", true), "dark"); assert.equal(resolveTheme("system", false), "light");
   assert.equal(resolveTheme("light", true), "light"); assert.equal(resolveTheme("dark", false), "dark");
 });
+// Issue #660 (slice 6): the head script reads the saved preference from the fxp_theme cookie itself (the server markup carries none, so pages can be prerendered).
 test("head bootstrap resolves System before paint and respects saved explicit preferences", () => {
   for (const preference of ["light", "dark", "system"] as const) for (const matches of [false, true]) {
-    const root = { dataset: { themePreference: preference, theme: "light" } };
-    runInNewContext(THEME_INIT_SCRIPT, { document: { documentElement: root }, window: { matchMedia: () => ({ matches }) } });
+    const root = { dataset: { theme: "light" } as Record<string, string> };
+    runInNewContext(THEME_INIT_SCRIPT, { document: { cookie: `fxp_theme=${preference}`, documentElement: root }, window: { matchMedia: () => ({ matches }) } });
     assert.equal(root.dataset.theme, resolveTheme(preference, matches));
+    assert.equal(root.dataset.themePreference, preference);
   }
-  const root = { dataset: { themePreference: "system", theme: "dark" } };
-  runInNewContext(THEME_INIT_SCRIPT, { document: { documentElement: root }, window: {} });
+  const root = { dataset: { theme: "dark" } as Record<string, string> };
+  runInNewContext(THEME_INIT_SCRIPT, { document: { cookie: "fxp_theme=system", documentElement: root }, window: {} });
   assert.equal(root.dataset.theme, "light", "unsupported system detection has a readable fallback");
 });

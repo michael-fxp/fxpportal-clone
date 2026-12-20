@@ -9,7 +9,8 @@ const files = (dir: string): string[] => readdirSync(dir).flatMap(name => { cons
 
 test("one bar, in the root layout (every page: staff, player, login and public), inside a Suspense for the query", () => {
   const root = readFileSync(join(src, "app/layout.tsx"), "utf8");
-  assert.match(root, /<ThemeProvider initialPreference=\{preference\}><Suspense fallback=\{null\}><RouteTopLoader \/><\/Suspense>\{children\}<\/ThemeProvider>/);
+  // Issue #660 (slice 6): the theme context left the root layout (CookieThemeProvider in the route groups); the bar is still the first thing in <body>.
+  assert.match(root, /<body><Suspense fallback=\{null\}><RouteTopLoader \/><\/Suspense>\{children\}<\/body>/);
   const mounts = files(src).filter(path => /<(Route)?TopLoader\b/.test(readFileSync(path, "utf8")));
   assert.deepEqual(mounts.map(path => path.slice(src.length)).sort(), ["app/layout.tsx", "components/route-top-loader.tsx"]);
   assert.match(readFileSync(join(src, "components/route-top-loader.tsx"), "utf8"), /<TopLoader routeKey=\{`\$\{pathname\}\?\$\{search\}`\} \/>/);

@@ -1,6 +1,7 @@
 import "../globals.css";
 import { cookies } from "next/headers";
 import { FullIconMap } from "@fxp/design-system";
+import { CookieThemeProvider } from "@/components/cookie-theme-provider";
 import { PartnerShell } from "@/components/partner-shell";
 import { partnerPage } from "@/server/partner-page";
 
@@ -14,5 +15,5 @@ export const dynamic = "force-dynamic";
 export default async function PartnerLayout({ children }: { children: React.ReactNode }) {
   const { user } = await partnerPage();
   const collapsed = (await cookies()).get("fxp_sidebar")?.value === "1";
-  return <FullIconMap><PartnerShell name={user.name} email={user.email} collapsed={collapsed}>{children}</PartnerShell></FullIconMap>;
+  return <FullIconMap><PartnerShell name={user.name} email={user.email} collapsed={collapsed}><CookieThemeProvider>{children}</CookieThemeProvider></PartnerShell></FullIconMap>;
 }
