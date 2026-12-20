@@ -4,6 +4,7 @@ import { DASH_BLOCKED_PATHS, dashEnabled } from "./better-auth-dash";
 import { accountIdFor, createLibrary, INVALID_SIGN_IN, isMissingSecret, librarySecret, SECRET_NAME } from "./better-auth";
 import type { Library } from "./better-auth";
 import { setPasswordStatement, storedPassword } from "./credentials";
+import { hasSessionCookie } from "./session-cookie";
 import { requireSameOrigin } from "./security";
 import { recordSignIn } from "./sign-in-sessions";
 import type { SignInCfMetadata } from "./sign-in-sessions";
@@ -59,8 +60,6 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
   // Real staging identities can sign in without sending their login data to the staging-only dashboard/Sentinel plugins.
   const library = (privateIdentity = false) => privateIdentity ? privateBuilt ??= buildLibrary(true) : built ??= buildLibrary(false);
   const expiredOldCookie = `${OLD_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${new URL(config.APP_URL).protocol === "https:" ? "; Secure" : ""}`;
-  /** Whether the request carries the library's session cookie, so that a visitor with none costs no library start. */
-  const hasSessionCookie = (headers: Headers) => !!headers.get("cookie")?.includes(".session_token=");
   async function getSession({ headers }: { headers: Headers }) {
     if (!hasSessionCookie(headers)) return null;
     // The library checks the cookie's signature and the session's expiry. The rule for who may hold a session stays here, one SQL rule, on every request. Its token never leaves this function.

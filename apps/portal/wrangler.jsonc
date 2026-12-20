@@ -10,6 +10,11 @@
   // request and never moved the Worker (cf-placement: local-FRA, local-MNL). Do not set `placement` without a new measurement.
   // Cloudflare refuses a version whose encoded source maps exceed 60 MiB (error 10021); the portal's maps passed that at 0.85.0. Wrangler uploads them unless this is false. Inherited by the env blocks.
   "upload_source_maps": false,
+  // Issue #660 (slice 6): Workers Caching, Cloudflare's cache in front of this Worker (wrangler 4.69.0 or later; on workers.dev too). A stored page is answered
+  // without running the Worker. It would store any GET by Cloudflare's defaults and its key has no cookie, so worker.ts gives every response an explicit
+  // `cloudflare-cdn-cache-control` (src/server/edge-cache.ts): only the prerendered /login, /reset-password and /terms are stored. The Worker version is part of the
+  // key (no `cross_version_cache`), so a deploy never serves the last build's page, whose chunks are gone. Inherited by the env blocks.
+  "cache": { "enabled": true },
   "d1_databases": [
     {
       "binding": "DB",

@@ -3,7 +3,7 @@ import type { InputHTMLAttributes, ReactElement, ReactNode, Ref, SelectHTMLAttri
 import { cloneElement, isValidElement, useId, useState } from "react";
 import { cx } from "./internal";
 import { Label } from "./ui/label";
-import { SourceTag } from "./tone-chip";
+import { SourceTag } from "./source-tag";
 
 export type FieldVariant = "stacked" | "inline" | "plain";
 export type FieldState = "default" | "hover" | "focus";

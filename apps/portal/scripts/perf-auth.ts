@@ -1,7 +1,8 @@
 /**
  * Issue #660, slice 1: the signed-out lab. Loads each auth route (AUTH_PATHS in scripts/lib/perf-auth.ts) `--runs` times (5 by default) in 2 profiles (desktop, and a
  * throttled mobile), cold (a new browser context) and warm (a second load in the same context), and prints FCP, LCP, CLS, TTFB, Server-Timing total, JS and CSS gzip
- * bytes, request count and whether fonts.googleapis.com was asked, at p75.
+ * bytes, request count, the longest main-thread task (#660 slice 5) and whether fonts.googleapis.com was asked, at p75, and the first hop's `cf-cache-status`
+ * (issue #660 slice 6: HIT where Cloudflare's cache in front of the Worker answered; none on a local build).
  *
  *   pnpm perf:auth --url http://localhost:8787 --budget     a local build (scripts/preview-no-key.sh); exits 1 when a value is over AUTH_BUDGET.local
  *   pnpm perf:auth --url https://portal-staging.futxperform1.workers.dev
@@ -32,12 +33,14 @@ const OUT_DIR = resolve("e2e/artifacts/perf");
 const OBSERVE = () => {
   const beacon = navigator.sendBeacon?.bind(navigator);
   navigator.sendBeacon = (url, data) => String(url).includes("/api/web-vitals") ? true : beacon ? beacon(url, data) : false;
-  const store = { lcp: null as number | null, shifts: [] as { startTime: number; value: number; hadRecentInput: boolean }[] };
+  const store = { lcp: null as number | null, shifts: [] as { startTime: number; value: number; hadRecentInput: boolean }[], longTask: 0 };
   (window as unknown as { __perf: typeof store }).__perf = store;
   new PerformanceObserver(list => { for (const entry of list.getEntries()) store.lcp = entry.startTime; }).observe({ type: "largest-contentful-paint", buffered: true });
   new PerformanceObserver(list => {
     for (const entry of list.getEntries() as unknown as { startTime: number; value: number; hadRecentInput: boolean }[]) store.shifts.push({ startTime: entry.startTime, value: entry.value, hadRecentInput: entry.hadRecentInput });
   }).observe({ type: "layout-shift", buffered: true });
+  // Issue #660 (slice 5): Chromium reports each main-thread task over 50 ms; the longest one counts.
+  new PerformanceObserver(list => { for (const entry of list.getEntries()) store.longTask = Math.max(store.longTask, entry.duration); }).observe({ type: "longtask", buffered: true });
 };
 
 /**
@@ -97,8 +100,8 @@ async function load(page: Page, baseUrl: string, path: string): Promise<AuthRun>
     if (!offPortal) await page.waitForTimeout(2_500);
     const raw = offPortal ? null : await page.evaluate(() => {
       const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
-      const store = (window as unknown as { __perf: { lcp: number | null; shifts: { startTime: number; value: number; hadRecentInput: boolean }[] } }).__perf;
-      return { ttfb: nav.responseStart, fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null, lcp: store.lcp, shifts: store.shifts, timing: nav.serverTiming.map(entry => ({ name: entry.name, duration: entry.duration })) };
+      const store = (window as unknown as { __perf: { lcp: number | null; shifts: { startTime: number; value: number; hadRecentInput: boolean }[]; longTask: number } }).__perf;
+      return { ttfb: nav.responseStart, fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null, lcp: store.lcp, shifts: store.shifts, longTask: store.longTask, timing: nav.serverTiming.map(entry => ({ name: entry.name, duration: entry.duration })) };
     });
     const timing = first.timing();
     const firstTiming = serverTimes(parseServerTiming(firstResponse.headers()["server-timing"] ?? ""));
@@ -109,6 +112,8 @@ async function load(page: Page, baseUrl: string, path: string): Promise<AuthRun>
       ttfb: raw?.ttfb ?? Math.max(0, timing.responseStart),
       total: raw ? serverTimes(raw.timing).total ?? firstTiming.total : firstTiming.total,
       js: sum("js"), css: sum("css"), requests, googleFonts, status: firstResponse.status(), finalUrl: offPortal ? new URL(firstResponse.headers().location ?? "", page.url()).href : page.url(),
+      longTask: raw ? Math.round(raw.longTask) : null,
+      edge: firstResponse.headers()["cf-cache-status"] ?? null,
     };
   } finally { page.off("request", onRequest); page.off("response", onResponse); }
 }

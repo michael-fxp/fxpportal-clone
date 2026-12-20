@@ -1,0 +1,10 @@
+# Issue #660 (slice 3): Workers static assets read this file (OpenNext copies public/ to .open-next/assets); it is not served. Without a rule an asset gets
+# `public, max-age=0, must-revalidate`, so the browser asks again on every load. Only content-hashed files may be immutable: a rule here must never match a file
+# whose bytes can change under the same name (tests/static-headers.test.ts checks every file in public/ against these rules).
+# /_next/static/*: Next.js names each file by its content or puts it under the build id.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The auth hero photo: the first 8 hex of its SHA-256 are in each name (src/components/portal-auth-layout.tsx).
+/auth-hero-*
+  Cache-Control: public, max-age=31536000, immutable

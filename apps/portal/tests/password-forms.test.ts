@@ -6,12 +6,12 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import AcceptInvite from "../src/app/(auth)/accept-invite/page";
 import ChangePassword from "../src/app/(auth)/change-password/page";
-import Login from "../src/app/(auth)/login/page";
-import ResetPassword from "../src/app/(auth)/reset-password/page";
+import ResetLink from "../src/app/(auth)/reset-password/link/page";
 import Settings from "../src/app/(app)/settings/page";
 import { ChangePasswordForm } from "../src/components/change-password-form";
 import { InviteForm } from "../src/components/invite-form";
 import { LoginForm } from "../src/components/login-form";
+import { passwordRedirect } from "../src/server/password-redirect";
 import { ResetPasswordForm } from "../src/components/reset-password-form";
 import { SettingsPasswordForm } from "../src/components/settings-password-form";
 
@@ -71,12 +71,10 @@ async function redirectTarget(page: (props: never) => unknown, searchParams: Rec
 }
 
 const pages: [string, (props: never) => unknown, Record<string, string | string[]>, string][] = [
-  ["/login", Login, { email: "made-up@example.test", password: VALUE }, "/login"],
   ["/change-password", ChangePassword, { newPassword: VALUE, confirmPassword: VALUE }, "/change-password"],
   ["/settings", Settings, { newPassword: VALUE, confirmPassword: VALUE }, "/settings"],
-  ["/reset-password", ResetPassword, { password: VALUE, token: "made-up" }, "/reset-password?token=made-up"],
+  ["/reset-password (the reset link's page, /reset-password/link)", ResetLink, { password: VALUE, token: "made-up" }, "/reset-password?token=made-up"],
   ["/accept-invite", AcceptInvite, { password: VALUE }, "/accept-invite"],
-  ["any spelling of the name", Login, { PassWord: VALUE, new_password: [VALUE, VALUE] }, "/login"],
 ];
 
 for (const [name, page, query, expected] of pages) {
@@ -87,7 +85,31 @@ for (const [name, page, query, expected] of pages) {
   });
 }
 
+/** Issue #660 (slice 6): /login and /reset-password are prerendered, so worker.ts redirects for them (src/server/password-redirect.ts). Where it sends the browser, or null. */
+const workerTarget = (path: string, query: Record<string, string | string[]>) => {
+  const search = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) for (const item of [value].flat()) search.append(name, item);
+  const response = passwordRedirect(new Request(`https://portal.example${path}${search.size ? `?${search}` : ""}`));
+  if (response) assert.equal(response.status, 307);
+  return response ? response.headers.get("location") : null;
+};
+
+const workerPages: [string, string, Record<string, string | string[]>, string][] = [
+  ["/login", "/login", { email: "made-up@example.test", password: VALUE }, "/login"],
+  ["/reset-password", "/reset-password", { password: VALUE, token: "made-up" }, "/reset-password?token=made-up"],
+  ["any spelling of the name", "/login", { PassWord: VALUE, new_password: [VALUE, VALUE] }, "/login"],
+];
+
+for (const [name, path, query, expected] of workerPages) {
+  test(`${name} redirects a password in the query to the same page without it (worker.ts)`, () => {
+    const target = workerTarget(path, query);
+    assert.equal(target, expected);
+    assert.ok(!target?.includes(VALUE));
+  });
+}
+
 test("a page with no password in the query does not redirect for it", async () => {
-  assert.equal(await redirectTarget(Login, {}), null);
-  assert.equal(await redirectTarget(Login, { email: "made-up@example.test" }), null);
+  assert.equal(workerTarget("/login", {}), null);
+  assert.equal(workerTarget("/login", { email: "made-up@example.test" }), null);
+  assert.equal(await redirectTarget(ResetLink, { token: "made-up" }), null);
 });

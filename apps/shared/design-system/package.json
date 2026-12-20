@@ -1,8 +1,11 @@
 {
   "name": "@fxp/design-system",
-  "version": "0.63.0",
+  "version": "0.67.0",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": {
       "types": "./src/index.ts",
@@ -18,6 +21,7 @@
     },
     "./styles.css": "./src/styles/index.css",
     "./base.css": "./src/styles/base.css",
+    "./auth-bundle.css": "./src/styles/auth-bundle.css",
     "./onboarding.css": "./src/styles/onboarding.css",
     "./phone": {
       "types": "./src/phone.ts",
@@ -32,9 +36,18 @@
       "default": "./src/tokens/index.ts"
     }
   },
+  "imports": {
+    "#icon": {
+      "types": "./src/components/icon.node.tsx",
+      "react-server": "./src/components/icon.server.tsx",
+      "browser": "./src/components/icon.browser.tsx",
+      "default": "./src/components/icon.node.tsx"
+    }
+  },
   "scripts": {
     "preview": "vite --host 127.0.0.1",
     "storybook": "storybook dev -p 6006 --no-open",
+    "css:auth-bundle": "tsx scripts/auth-bundle.ts src/styles/index.css src/styles/auth-bundle.css",
     "build:preview": "vite build && storybook build -o preview/dist/storybook --quiet",
     "build": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",

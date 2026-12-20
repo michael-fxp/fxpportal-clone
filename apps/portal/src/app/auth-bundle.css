@@ -1,0 +1,12 @@
+/* Generated from the auth-bundle regions of globals.css and the sheets it imports (issue #660). Do not edit: change the regions in the source sheets, then run the
+   css:auth-bundle script of this package. The portal's root layout loads it on every route; only the signed-out (auth) routes and the 404 load nothing else. */
+@layer fxp-auth{
+/* globals.css */
+html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink)}a{color:inherit}
+.admin-grid{display:grid;gap:20px}.toolbar{display:grid;grid-template-columns:1fr 170px 160px auto;gap:10px}.detail-grid{display:grid;grid-template-columns:2fr 1fr;gap:20px}.muted{color:var(--muted)}.link{color:var(--accent);font-weight:700;text-decoration:none}
+.admin-grid{grid-template-columns:minmax(0,1fr)}
+.pay-card>.receipt-slip{margin-top:0}.pay-card>.receipt-slip:last-child{margin-bottom:0}
+.pay-form{display:grid;gap:var(--space-4);min-width:0}.pay-form>:is(.section-title,p,.fxp-alert,.upload-field,.form-field){margin-block:0}.pay-form .form-actions{margin-top:0}.pay-form>.fxp-action-stack .fxp-alert{margin-block:0}
+.terms-card>h1{margin:0 0 var(--space-2);font-size:32px;line-height:1.15;letter-spacing:-.02em}.terms-card>.muted{margin:0 0 var(--space-5)}
+.terms-card>section{margin-bottom:var(--space-5)}.terms-card>section>.section-title{margin:0 0 var(--space-2);font-size:18px;line-height:1.3;letter-spacing:-.01em}.terms-card>section>p{margin:0}
+}

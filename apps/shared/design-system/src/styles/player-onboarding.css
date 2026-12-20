@@ -1,7 +1,9 @@
 /* ds-allow-hardcode: the mockup's px sizes (11px mono eyebrows, 13px to 14px body, 46px and 64px tiles) follow the package convention (home.css, membership.css, opportunities.css); the logo mark's white disc is the logo's own ground, as in home.css; colours are the player tokens or their alpha tints. */
 /* Screens 01 to 06 (FXP Portal proposal screens): the onboarding pieces of the lean player frame (player-onboarding.tsx). Flat base styles from the player tokens; the glass, the
    brushed gold and the gold rims are the named recipes in the `lean` block of player-theme.css. Mobile first at 375px. --countdown is the semantic deadline colour (urgent red). */
+/* auth-bundle:start */
 .ds-player-shell,.ds-player-menu,.ds-player-theme{--countdown:var(--urgent);--countdown-wash:var(--urgent-wash)}
+/* auth-bundle:end */
 
 /* The round logo mark. */
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .ds-logo-mark{display:inline-grid;place-items:center;flex:none;width:var(--mark,46px);height:var(--mark,46px);overflow:hidden;border-radius:50%;background:#fff}

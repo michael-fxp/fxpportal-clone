@@ -1,4 +1,6 @@
+import "../globals.css";
 import { Suspense } from "react";
+import { FullIconMap } from "@fxp/design-system";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { PortalShell } from "@/components/portal-shell";
@@ -67,6 +69,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const page = !locked && player ? <><Suspense fallback={null}><UpgradeSection /></Suspense>{body}</> : body;
   // Issue #536: <WebVitalsReporter /> sends this page load's web-vitals for the 10 pages of PRD #535 (route, metric and value only).
   // Issue #171: players get their own mobile-first frame (no sidebar, breadcrumbs or search); staff keep the admin shell. Parents have their own page (/parent).
+  // Issue #660: FullIconMap gives the shells' client icons the full map (the sign-in pages load only the core set).
   // Issue #266, #533: the Messages badge and the one shared inbox socket (InboxLiveProvider around the shell) take the streamed inbox facts; nothing while a gate holds the pages.
   const inbox = locked ? { live: false, unread: 0 } : inboxSection(playerShell ? "player" : "staff");
   if (playerShell) {
@@ -74,12 +77,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Issue #181: the contacts card is part of the player frame, before payment (the gate) and after (streamed; a failure only hides it).
     const journey = locked ? { steps: paymentGateSteps(), tracker: frameJourney(screen ? "wizard" : "invoice", undefined, false) } : journeySection(live);
     const groups = locked ? lockNav(buildNav(user)) : playerNav(live, player ? { unread: 0 } : undefined);
-    return <InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} messaging={messaging} live={live} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider>;
+    return <FullIconMap><InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} messaging={messaging} live={live} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider></FullIconMap>;
   }
   const collapsed = cookieStore.get("fxp_sidebar")?.value === "1";
   const groups = locked ? lockNav(buildNav(user)) : buildNav({ ...user, fundsReviewer }, COUNTS_PENDING);
   const counted = locked ? undefined : countedNavSection(fundsReviewer);
   // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL (streamed).
   const ghlSync = environment === "staging" ? ghlSyncSection() : undefined;
-  return <InboxLiveProvider inbox={inbox}><PortalShell ghlSyncUntil={ghlSync} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} counted={counted} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={locked ? paymentGateSteps() : undefined}>{page}</PortalShell><WebVitalsReporter /></InboxLiveProvider>;
+  return <FullIconMap><InboxLiveProvider inbox={inbox}><PortalShell ghlSyncUntil={ghlSync} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} counted={counted} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={locked ? paymentGateSteps() : undefined}>{page}</PortalShell><WebVitalsReporter /></InboxLiveProvider></FullIconMap>;
 }

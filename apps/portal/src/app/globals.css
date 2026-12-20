@@ -1,4 +1,12 @@
-@import "@fxp/design-system/styles.css";html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink)}a{color:inherit}.shell{max-width:1240px;margin:auto;padding:24px}.topbar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:0 0 22px;border-bottom:1px solid var(--line)}.brand{font-weight:900;letter-spacing:.08em}.brand small{display:block;color:var(--muted);font-weight:600;letter-spacing:0;font-size:11px}.page-title{margin:28px 0 18px}.page-title h1+p{margin:0}.login{max-width:460px;margin:9vh auto}.login h1{font-size:36px;letter-spacing:-.04em}.admin-grid{display:grid;gap:20px}.toolbar{display:grid;grid-template-columns:1fr 170px 160px auto;gap:10px}.detail-grid{display:grid;grid-template-columns:2fr 1fr;gap:20px}.muted{color:var(--muted)}.link{color:var(--accent);font-weight:700;text-decoration:none}:where(button.link){padding:0;border:0;background:none;text-align:inherit;cursor:pointer}.actions{display:flex;gap:8px;flex-wrap:wrap}.approver-setting{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0}@media(max-width:760px){.shell{padding:18px}.toolbar,.detail-grid{grid-template-columns:1fr}.topbar{align-items:flex-start;flex-direction:column}.login{margin:32px auto}.approver-setting{flex-wrap:wrap}.actions .btn{width:auto}}
+@import "@fxp/design-system/styles.css";
+/* auth-bundle:start */
+html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink)}a{color:inherit}
+/* auth-bundle:end */
+.shell{max-width:1240px;margin:auto;padding:24px}.topbar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:0 0 22px;border-bottom:1px solid var(--line)}.brand{font-weight:900;letter-spacing:.08em}.brand small{display:block;color:var(--muted);font-weight:600;letter-spacing:0;font-size:11px}.page-title{margin:28px 0 18px}.page-title h1+p{margin:0}.login{max-width:460px;margin:9vh auto}.login h1{font-size:36px;letter-spacing:-.04em}
+/* auth-bundle:start */
+.admin-grid{display:grid;gap:20px}.toolbar{display:grid;grid-template-columns:1fr 170px 160px auto;gap:10px}.detail-grid{display:grid;grid-template-columns:2fr 1fr;gap:20px}.muted{color:var(--muted)}.link{color:var(--accent);font-weight:700;text-decoration:none}
+/* auth-bundle:end */
+:where(button.link){padding:0;border:0;background:none;text-align:inherit;cursor:pointer}.actions{display:flex;gap:8px;flex-wrap:wrap}.approver-setting{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0}@media(max-width:760px){.shell{padding:18px}.toolbar,.detail-grid{grid-template-columns:1fr}.topbar{align-items:flex-start;flex-direction:column}.login{margin:32px auto}.approver-setting{flex-wrap:wrap}.actions .btn{width:auto}}
 
 
 .users-table-card.form-card{padding:24px;border:0;box-shadow:none;border-radius:20px}.users-table-card .ds-table-filters select{border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--surface)}
@@ -13,7 +21,9 @@
 .hub-soon{align-self:flex-start;padding:6px 12px;border-radius:999px;background:var(--surface-subtle);color:var(--muted);font-size:13px}
 .topbar-actions{display:flex;align-items:center;gap:16px}
 .dash-note{margin:12px 0 0;font-size:12px}
+/* auth-bundle:start */
 .admin-grid{grid-template-columns:minmax(0,1fr)}
+/* auth-bundle:end */
 /* Dashboard parts inside a page grid: the grid's gap spaces them, so they drop their own margins (plan 0050). */
 .admin-grid>.dash-header{margin:8px 0 0}.admin-grid>.dash-panel{margin-top:0}.dash-aside .btn,.dash-panel>header .btn{text-decoration:none}
 
@@ -154,8 +164,10 @@
 .ds-detail-header__part:has(+.player-detail__badge){margin-right:-13px}
 .player-detail__panel{min-width:0}
 /* The pay page (plan 0088): one card; the receipt opens it with no space of its own above. */
+/* auth-bundle:start */
 .pay-card>.receipt-slip{margin-top:0}.pay-card>.receipt-slip:last-child{margin-bottom:0}
 .pay-form{display:grid;gap:var(--space-4);min-width:0}.pay-form>:is(.section-title,p,.fxp-alert,.upload-field,.form-field){margin-block:0}.pay-form .form-actions{margin-top:0}.pay-form>.fxp-action-stack .fxp-alert{margin-block:0}
+/* auth-bundle:end */
 .payment-alt{display:grid;gap:var(--space-4);justify-items:start}.payment-alt>.pay-form{justify-self:stretch}
 /* Issue #363: the Two Window upgrade banner above a player page while the 3-day offer is open. */
 .upgrade-offer-banner{margin-bottom:var(--space-4)}.upgrade-offer-banner__row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);margin-top:var(--space-2)}
@@ -395,8 +407,10 @@
 .pay-help__note{margin:0;color:var(--muted);font-size:13px}
 .pay-trouble__list{display:grid;gap:var(--space-3);margin:0;padding:0;list-style:none}.pay-trouble__list>li{display:grid;gap:var(--space-1);justify-items:start}
 /* Terms of Service: one clear hierarchy (owner, 19 Nov): the title is the biggest text, then the section headings, then the body. */
+/* auth-bundle:start */
 .terms-card>h1{margin:0 0 var(--space-2);font-size:32px;line-height:1.15;letter-spacing:-.02em}.terms-card>.muted{margin:0 0 var(--space-5)}
 .terms-card>section{margin-bottom:var(--space-5)}.terms-card>section>.section-title{margin:0 0 var(--space-2);font-size:18px;line-height:1.3;letter-spacing:-.01em}.terms-card>section>p{margin:0}
+/* auth-bundle:end */
 /* Review and send (UI refresh): one details card and a sticky summary. */
 .pay-review{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-5);align-items:start}
 .pay-review__details{display:grid;gap:var(--space-4)}.pay-review__details>.ds-divider{margin:0}

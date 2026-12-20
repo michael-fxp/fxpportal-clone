@@ -2,7 +2,7 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
-import { Avatar } from "./people";
+import { Avatar } from "./avatar";
 import { cx } from "./utils";
 
 /** One label and value in a `RecordSummary` details row or a `FactGrid`. `icon` sits before the value; `figure` sets the value in the monospace figure style. */

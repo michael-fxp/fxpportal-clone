@@ -19,6 +19,7 @@ import { tokenHash } from "../src/server/password";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { SIGNATURES, receiptFile, validAnswers } from "./onboarding-fixtures";
 import { openPortalDb } from "./portal-db";
+import { countD1Calls } from "./d1-calls";
 
 /*
  * Plan 0063: the one-time payment link. Every email goes to a fake mailer and a guard on global fetch fails the test if anything tries to reach the network. The player's page and
@@ -529,9 +530,10 @@ test("a submission decided while the player uploads is left alone: the file is r
     await saved(database);
     const { sent, mailer } = fakeMailer();
     await link(database, mailer);
-    // The approver's decision lands between the link lookup and the batch.
+    // The approver's decision lands between the link lookup and the batch that saves (the third: the rate limit and the lookup are batches too, issue #660).
+    let batches = 0;
     const racing = new Proxy(database, { get(target, property) {
-      if (property === "batch") return async (statements: D1PreparedStatement[]) => { await target.prepare("UPDATE onboarding_submissions SET version = version + 1, status = 'rejected' WHERE id = 's1'").run(); return target.batch(statements); };
+      if (property === "batch") return async (statements: D1PreparedStatement[]) => { if (++batches === 3) await target.prepare("UPDATE onboarding_submissions SET version = version + 1, status = 'rejected' WHERE id = 's1'").run(); return target.batch(statements); };
       const value = Reflect.get(target, property, target);
       return typeof value === "function" ? value.bind(target) : value;
     } }) as D1Database;
@@ -836,11 +838,12 @@ test("plan 0079: an entry cannot post twice, a lost upload posts nothing, and a 
     await saved(database, "s2", "awaiting_payment", "ann", "decided.player@example.com"); await ledger(database, { id: "s2", verified: true });
     const second = fakeMailer();
     await link(database, second.mailer, "s2");
-    const beforeBatch = (work: () => Promise<unknown>) => new Proxy(database, { get(target, property) {
-      if (property === "batch") return async (statements: D1PreparedStatement[]) => { await work(); return target.batch(statements); };
+    // The upload's save is its third batch: the rate limit and the link read are batches too (issue #660).
+    const beforeBatch = (work: () => Promise<unknown>) => { let batches = 0; return new Proxy(database, { get(target, property) {
+      if (property === "batch") return async (statements: D1PreparedStatement[]) => { if (++batches === 3) await work(); return target.batch(statements); };
       const value = Reflect.get(target, property, target);
       return typeof value === "function" ? value.bind(target) : value;
-    } }) as D1Database;
+    } }) as D1Database; };
     const quiet = logs();
     try {
       assert.equal((await upload(beforeBatch(() => database.prepare("UPDATE onboarding_submissions SET status = 'approved' WHERE id = 's2'").run()), files, tokenIn(second.sent[0].text))).status, 410);
@@ -1044,5 +1047,44 @@ test("plan 0095: a link sent before the balance reached zero reads like an unkno
     assert.equal((await closerPage(database, ANN, "typed")).body?.paymentLink.canSend, false, "no price: approved keeps today's rule");
     await saved(database, "typed2", "changes_requested", "ann", "typed2@example.test");
     assert.equal((await closerPage(database, ANN, "typed2")).body?.paymentLink.canSend, true, "no price: changes requested keeps today's rule");
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #660: the pay page makes at most 2 D1 calls, the rate limit and one read, for a valid, used, expired, unknown or malformed token and once limited", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await saved(database);
+    await ledger(database);
+    const { sent, mailer } = fakeMailer();
+    await link(database, mailer);
+    const token = tokenIn(sent[0].text);
+    const read = async (value: string, address: string, at = NOW) => {
+      const counted = countD1Calls(database);
+      const page = await readPayLink(payDeps(counted.database, files, { now: () => at }), value, address);
+      return { page, calls: counted.calls };
+    };
+
+    const valid = await read(token, "192.0.2.1");
+    assert.equal(valid.page.state, "ready");
+    assert.deepEqual(valid.calls, ["batch of 2", "batch of 2"], "the rate limit, then the link and its ledger");
+    if (valid.page.state === "ready") for (const shown of ["$1,200.00", "$500.00"]) assert.ok(JSON.stringify(valid.page.view.receipt).includes(shown), `the ledger's ${shown}`);
+
+    for (const [label, value, at, calls] of [["unknown", "f".repeat(64), NOW, 2], ["malformed", "perf-auth-invalid-token", NOW, 1], ["expired", token, NOW + 30 * 24 * HOUR, 2]] as const) {
+      const result = await read(value, "192.0.2.3", at);
+      assert.deepEqual(result.page, { state: "invalid" }, label);
+      assert.equal(result.calls.length, calls, `${label}: ${result.calls.join(" | ")}`);
+    }
+    await database.prepare("UPDATE payment_links SET used_at = ?").bind(new Date(NOW).toISOString()).run();
+    const used = await read(token, "192.0.2.3");
+    assert.deepEqual(used.page, { state: "invalid" }, "used");
+    assert.equal(used.calls.length, 2);
+    await database.prepare("UPDATE payment_links SET used_at = NULL").run();
+
+    // 40 loads an hour per address, as before: the 41st is limited after the rate limit's one call and reads nothing else.
+    for (let attempt = 0; attempt < 40; attempt++) assert.equal((await read(token, "192.0.2.9")).page.state, "ready", `load ${attempt + 1}`);
+    const limited = await read(token, "192.0.2.9");
+    assert.deepEqual(limited.page, { state: "limited" });
+    assert.deepEqual(limited.calls, ["batch of 2"]);
+    assert.equal((await read(token, "192.0.2.9", NOW + HOUR)).page.state, "ready", "a new hour");
   } finally { await proxy.dispose(); }
 });

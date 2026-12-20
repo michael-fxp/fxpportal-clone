@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { Button } from "./button";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
-import { Avatar } from "./people";
+import { Avatar } from "./avatar";
 import { Skeleton } from "./skeleton";
 import { StatusBadge } from "./status-badge";
 import type { StatusTone } from "./status-badge";

@@ -7,5 +7,9 @@ export function themePreference(value?: string | null): ThemePreference {
 export function resolveTheme(preference: ThemePreference, systemDark: boolean): "light" | "dark" {
   return preference === "system" ? systemDark ? "dark" : "light" : preference;
 }
-/** Runs in the head before first paint; only the root attributes change during hydration. */
-export const THEME_INIT_SCRIPT = `(function(){var root=document.documentElement;try{var preference=root.dataset.themePreference;root.dataset.theme=preference==='dark'||(preference==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'}catch(e){root.dataset.theme='light'}})()`;
+/**
+ * Runs in the head before first paint and sets `data-theme-preference` and `data-theme` on `<html>` from the `fxp_theme` cookie (the rule of `themePreference`:
+ * light or system, anything else dark), so the server does not have to read the cookie and a page can be prerendered once for everyone (issue #660, slice 6).
+ * Only the root attributes change during hydration. The cookie is never HttpOnly: ThemeProvider writes it from the browser.
+ */
+export const THEME_INIT_SCRIPT = `(function(){var root=document.documentElement;try{var saved=document.cookie.match(/(?:^|;\\s*)${THEME_COOKIE}=([^;]*)/),value=saved&&saved[1],preference=value==='light'||value==='system'?value:'dark';root.dataset.themePreference=preference;root.dataset.theme=preference==='dark'||(preference==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'}catch(e){root.dataset.theme='light'}})()`;

@@ -2,8 +2,10 @@
    edge; 2px in the brushed gold (--brush) on the player frame; the auth screen's --accent on the login and public pages. The bar is mounted once in the root layout,
    outside those frames, so it copies the frame's own token into --top-loader-fill when it shows (top-loader.tsx, data-frame). Reduced motion: base.css turns the
    transitions off, and the bar is still. */
+/* auth-bundle:start */
 .ds-top-loader{--top-loader-fill:var(--accent);--top-loader-glow:var(--accent);--top-loader-height:3px;position:fixed;top:0;left:0;right:0;z-index:2147483000;height:var(--top-loader-height);pointer-events:none;transition:opacity .2s ease}
 .ds-top-loader[data-phase=done]{opacity:0}
 .ds-top-loader__bar{position:relative;height:100%;background:var(--top-loader-fill);transition:width .25s ease-out}
 .ds-top-loader__bar::after{content:"";position:absolute;right:0;top:0;width:96px;height:100%;box-shadow:0 0 10px var(--top-loader-glow),0 0 4px var(--top-loader-glow);opacity:.45}
 .ds-top-loader[data-frame=player]{--top-loader-height:2px}
+/* auth-bundle:end */

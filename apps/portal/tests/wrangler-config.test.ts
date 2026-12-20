@@ -105,3 +105,13 @@ test("both deploy workflows end with the smoke job, which uses no app secret, an
 test("the portal Worker has no placement setting in any environment", () => {
   for (const env of [undefined, "staging", "production"]) assert.equal(unstable_readConfig({ config: "wrangler.jsonc", env }).placement, undefined, env ?? "default");
 });
+
+// Issue #660 (slice 6): Workers Caching (the cache in front of the Worker) is on in every environment, keyed by the Worker version, so a deploy never answers with
+// the last build's page. What it may store is decided per response in worker.ts (src/server/edge-cache.ts, tests/edge-cache.test.ts).
+test("the cache in front of the portal Worker is on in every environment and never shared across versions", () => {
+  for (const env of [undefined, "staging", "production"]) {
+    const cache = unstable_readConfig({ config: "wrangler.jsonc", env }).cache;
+    assert.equal(cache?.enabled, true, env ?? "default");
+    assert.notEqual(cache?.cross_version_cache, true, env ?? "default");
+  }
+});
