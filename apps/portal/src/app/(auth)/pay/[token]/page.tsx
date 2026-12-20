@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Alert, PublicLayout } from "@fxp/design-system";
 import { PayView } from "@/components/pay-view";
-import { PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY } from "@/lib/payment-link";
+import { PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY } from "@/lib/payment-link-copy";
 import { clientAddress, readPayLink } from "@/server/payment-links";
 import { payDeps } from "@/server/payment-links-runtime";
 

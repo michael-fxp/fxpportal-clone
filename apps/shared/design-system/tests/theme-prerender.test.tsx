@@ -6,7 +6,8 @@ import { runInNewContext } from "node:vm";
 import * as React from "react";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ThemeProvider, ThemeSelector, ThemeToggle } from "../src/components/theme";
+import { ThemeProvider, ThemeToggle } from "../src/components/theme";
+import { ThemeSelector } from "../src/components/theme-selector";
 import { THEME_COOKIE, THEME_INIT_SCRIPT, themePreference } from "../src/components/theme-preference";
 import type { ThemePreference } from "../src/components/theme-preference";
 

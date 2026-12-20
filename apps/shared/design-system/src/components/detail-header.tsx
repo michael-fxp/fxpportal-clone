@@ -1,13 +1,9 @@
 import { useId } from "react";
 import type { ReactNode } from "react";
-import type { ComponentProps } from "react";
-import { Button } from "./button";
 import { Figure } from "./figure";
 import { Icon } from "./icons";
-import type { IconName } from "./icons";
-import { Avatar } from "./people";
-import type { Person } from "./people";
-import { Tooltip } from "./tooltip";
+import { Avatar } from "./avatar";
+import type { Person } from "./avatar";
 import { cx } from "./utils";
 
 /**
@@ -85,14 +81,3 @@ export function DetailHeaderDot({ tone = "warning" }: { tone?: "warning" | "succ
   return <span className={`ds-detail-header__dot ds-detail-header__dot--${tone}`} aria-hidden="true" />;
 }
 
-/**
- * Issue #414: an icon-only action for a `DetailHeader` card's actions (Message, Edit): a square, borderless button with the icon, `label` as its accessible name and a
- * tooltip on hover or focus. `tooltip` replaces the label in the tooltip, such as why a disabled action is off; the tooltip still shows on a disabled button.
- */
-export function DetailHeaderAction({ label, icon, tooltip, className, ...props }: Omit<ComponentProps<"button">, "children" | "aria-label"> & { label: string; icon: IconName; tooltip?: string }) {
-  return (
-    <Tooltip content={tooltip ?? label}>
-      <Button type="button" variant="clear" size="small" aria-label={label} className={["ds-detail-header__icon-action", className].filter(Boolean).join(" ")} {...props}><Icon name={icon} size={18} /></Button>
-    </Tooltip>
-  );
-}

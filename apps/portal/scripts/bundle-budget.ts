@@ -13,6 +13,8 @@
  * Issue #660 (slice 1): it also fails when the first-load JS or CSS (gzip) of an `(auth)` route is over AUTH_BYTE_BUDGET. The files come from the webpack build: the
  * root main files of .next/build-manifest.json, and the chunks and CSS of the route's root layout, segment layouts and page from the route's client reference manifest.
  * On 0.204.0 this matched what Chromium loads on every route (JS exactly; the browser's CSS was 0.9 KB more, the Google Fonts stylesheet, gone since 0.207.0 (#647)).
+ * Issue #660 (slice 5): it also fails when an `(auth)` route's own JS (first-load JS without Next's root main files) is over AUTH_ROUTE_JS_LIMIT, or when the route
+ * loads app-only code (AUTH_FORBIDDEN: Kanban, charts, DataTable, pdf, the full icon map).
  * Slice 4: it also fails when an `(auth)` route's first-load CSS is more than AUTH_CSS_MAX_FILES files or holds flag-icons (the root layout loads only the generated
  * auth bundle; the full stylesheet is for the other route groups). The root not-found page's CSS counts too: Next loads it on every route.
  * Slice 6: it also fails when a page Cloudflare's cache in front of the Worker keeps (EDGE_CACHED_PAGES in src/server/edge-cache.ts) is not prerendered at build
@@ -20,7 +22,8 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { EDGE_CACHED_PAGES } from "../src/server/edge-cache";
 import { byteSum } from "./lib/perf-auth";
@@ -50,15 +53,16 @@ const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
  * `/privacy` is no route since slice 3: worker.ts answers its 308 (src/server/edge-redirect.ts). CSS: 0.210.0's auth bundle (12,269 bytes) + 5% (slice 4).
  */
 export const AUTH_BYTE_BUDGET: Record<string, { js: number; css: number }> = {
-  "/login": { js: 550_275, css: 12_883 },
-  "/reset-password": { js: 550_907, css: 12_883 },
+  // JS: 0.211.0's build + 5% (#660 slice 5).
+  "/login": { js: 168_922, css: 12_883 },
+  "/reset-password": { js: 169_515, css: 12_883 },
   // Slice 6: the reset link's page (/reset-password?token=…, rewritten in next.config.ts), the form /reset-password had before; the same line.
-  "/reset-password/link": { js: 550_907, css: 12_883 },
-  "/accept-invite": { js: 550_907, css: 12_883 },
-  "/change-password": { js: 549_920, css: 12_883 },
-  "/launch": { js: 551_660, css: 12_883 },
-  "/pay/[token]": { js: 613_334, css: 12_883 },
-  "/terms": { js: 548_621, css: 12_883 },
+  "/reset-password/link": { js: 169_515, css: 12_883 },
+  "/accept-invite": { js: 169_515, css: 12_883 },
+  "/change-password": { js: 167_338, css: 12_883 },
+  "/launch": { js: 171_024, css: 12_883 },
+  "/pay/[token]": { js: 176_026, css: 12_883 },
+  "/terms": { js: 164_390, css: 12_883 },
 };
 
 /** Slice 4: the most CSS files an `(auth)` route may load first, and flag-icons (a `.fi-xx` country class) may not be in any of them. */
@@ -84,6 +88,16 @@ export function staticProblems(routes: PrerenderRoutes, pages: readonly string[]
     return route.initialRevalidateSeconds === false ? [] : [`${page} is revalidated every ${route.initialRevalidateSeconds} s; it must be ○ Static for the edge cache.`];
   });
 }
+
+/**
+ * Issue #660 (slice 5): the most JS gzip an `(auth)` route may load on top of Next's root main files (react-dom and the App Router runtime, about 131 KB on 16.4, the same
+ * on every page and cached after the first): 60 KB, 75 KB for /pay. The first-load totals above include those files, so 60 KB there is out of reach with Next.
+ */
+export const AUTH_ROUTE_JS_LIMIT = 60 * 1024, PAY_ROUTE_JS_LIMIT = 75 * 1024;
+export const routeJsLimit = (route: string) => route === "/pay/[token]" ? PAY_ROUTE_JS_LIMIT : AUTH_ROUTE_JS_LIMIT;
+
+/** Issue #660 (slice 5): client modules no `(auth)` route may load: the Kanban, charts, DataTable and pdf viewers, and the provider of the full icon map. */
+export const AUTH_FORBIDDEN = /\/design-system\/src\/components\/(?:kanban|ui\/kanban|charts|data-table[a-z-]*|pdf-[a-z-]+|full-icon-map)\.tsx$|\/node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(?:react-pdf|pdfjs-dist)\//;
 
 /** What a page's client reference manifest holds that the byte sum needs (webpack builds). */
 export type ClientManifest = { clientModules: Record<string, { chunks: readonly string[] }>; entryCSSFiles: Record<string, readonly { path: string }[]> };
@@ -116,6 +130,33 @@ export function firstLoadFiles(manifest: ClientManifest, route: string, rootMain
   return { js: [...js], css: [...css] };
 }
 
+/**
+ * The forbidden client modules a first load holds: those whose chunks are all among `js` (so the chunk with the module itself is fetched). Paths are as in the manifest,
+ * without the `#export` suffix.
+ */
+export function forbiddenModules(manifest: ClientManifest, js: readonly string[], forbidden: RegExp = AUTH_FORBIDDEN): string[] {
+  const loaded = new Set(js);
+  const found = new Set<string>();
+  for (const [key, module] of Object.entries(manifest.clientModules)) {
+    const path = key.replace(/#.*$/, ""), files = module.chunks.filter(chunk => chunk.endsWith(".js")).map(decodeURIComponent);
+    if (forbidden.test(path) && files.length && files.every(file => loaded.has(file))) found.add(path);
+  }
+  return [...found].sort();
+}
+
+/**
+ * The full icon map (src/components/icon-map.ts) is no client module, so it is found by its names: the quoted names with a hyphen (`"eye-off"`) that the map has and
+ * the core set (icon-core.ts) does not. A first-load file that holds half of them or more holds the map; a few (an `icon="…"` prop) do not count.
+ */
+export function iconMapNames(mapSource: string, coreSource: string): string[] {
+  const names = (source: string) => new Set([...source.matchAll(/"([a-z]+(?:-[a-z]+)+)":/g)].map(match => match[1]));
+  const core = names(coreSource);
+  return [...names(mapSource)].filter(name => !core.has(name));
+}
+export function holdsIconMap(source: string, names: readonly string[]): boolean {
+  return names.length > 0 && names.filter(name => source.includes(`"${name}"`)).length * 2 >= names.length;
+}
+
 /** The verdict for the `(auth)` bytes: one problem per value over its budget, and per route with no budget line. */
 export function authByteProblems(measured: readonly { route: string; js: number; css: number }[], budget: Record<string, { js: number; css: number }>): string[] {
   return measured.flatMap(({ route, js, css }) => {
@@ -124,17 +165,36 @@ export function authByteProblems(measured: readonly { route: string; js: number;
     return ([["JS", js, line.js], ["CSS", css, line.css]] as const).filter(([, value, limit]) => value > limit).map(([kind, value, limit]) => `${route}: first-load ${kind} ${kb(value)} KB gzip, over the ${kb(limit)} KB budget.`);
   });
 }
+
+/** The verdict for the route's own JS and the app-only code it loads (#660 slice 5). */
+export function authRouteProblems(measured: readonly { route: string; routeJs: number; forbidden: readonly string[] }[]): string[] {
+  return measured.flatMap(({ route, routeJs, forbidden }) => [
+    ...routeJs > routeJsLimit(route) ? [`${route}: its own first-load JS is ${kb(routeJs)} KB gzip (without Next's root main files), over the ${kb(routeJsLimit(route))} KB limit.`] : [],
+    ...forbidden.map(module => `${route} loads ${module}, app-only code (AUTH_FORBIDDEN).`),
+  ]);
+}
 const kb = (bytes: number) => (bytes / 1024).toFixed(1);
 
-/** First-load JS and CSS gzip bytes of each `(auth)` route in the last build, as `/login`, `/pay/[token]`. */
-export function authRouteBytes(nextDir = ".next"): { route: string; js: number; css: number; cssFiles: string[] }[] {
+const DESIGN_SYSTEM = resolve(dirname(fileURLToPath(import.meta.url)), "../../shared/design-system/src/components");
+
+/**
+ * First-load JS and CSS gzip bytes of each `(auth)` route in the last build, as `/login`, `/pay/[token]`; `routeJs` leaves out Next's root main files, `cssFiles` lists
+ * the route's first-load stylesheets, and `forbidden` lists the app-only code the route loads.
+ */
+export function authRouteBytes(nextDir = ".next"): { route: string; js: number; css: number; cssFiles: string[]; routeJs: number; forbidden: string[] }[] {
   const group = join(nextDir, "server/app/(auth)");
   const { rootMainFiles } = JSON.parse(readFileSync(join(nextDir, "build-manifest.json"), "utf8")) as { rootMainFiles: string[] };
   const gzip = (file: string) => gzipSync(readFileSync(join(nextDir, file))).length;
+  const icons = iconMapNames(readFileSync(join(DESIGN_SYSTEM, "icon-map.ts"), "utf8"), readFileSync(join(DESIGN_SYSTEM, "icon-core.ts"), "utf8"));
   return readdirSync(group, { recursive: true, encoding: "utf8" }).filter(file => file.endsWith("page_client-reference-manifest.js")).sort().map(file => {
     const route = file.split("/").slice(0, -1).join("/");
-    const files = firstLoadFiles(parseClientManifest(readFileSync(join(group, file), "utf8")), `(auth)/${route}`, rootMainFiles);
-    return { route: `/${route}`, js: byteSum(files.js, gzip, [".js"]), css: byteSum(files.css, gzip, [".css"]), cssFiles: files.css.filter(file => file.endsWith(".css")) };
+    const manifest = parseClientManifest(readFileSync(join(group, file), "utf8"));
+    const files = firstLoadFiles(manifest, `(auth)/${route}`, rootMainFiles);
+    const iconMap = files.js.filter(chunk => holdsIconMap(readFileSync(join(nextDir, chunk), "utf8"), icons)).map(chunk => `the full icon map (${chunk})`);
+    return {
+      route: `/${route}`, js: byteSum(files.js, gzip, [".js"]), css: byteSum(files.css, gzip, [".css"]), cssFiles: files.css.filter(file => file.endsWith(".css")),
+      routeJs: byteSum(files.js.filter(chunk => !rootMainFiles.includes(chunk)), gzip, [".js"]), forbidden: [...forbiddenModules(manifest, files.js), ...iconMap],
+    };
   });
 }
 
@@ -187,10 +247,10 @@ async function main() {
   if (args.includes("--heap")) console.log(`Heap after startup (local workerd): ${((await heapAfterStart()) / 1048576).toFixed(1)} MiB.`);
   const auth = authRouteBytes();
   console.log("(auth) first-load gzip (budget):");
-  for (const { route, js, css, cssFiles } of auth) console.log(`  ${route.padEnd(18)} JS ${kb(js).padStart(6)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].js) : "none"})  CSS ${kb(css).padStart(5)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].css) : "none"}) in ${cssFiles.length} file(s)`);
+  for (const { route, js, css, cssFiles, routeJs } of auth) console.log(`  ${route.padEnd(18)} JS ${kb(js).padStart(6)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].js) : "none"}), own ${kb(routeJs).padStart(5)} KB (${kb(routeJsLimit(route))})  CSS ${kb(css).padStart(5)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].css) : "none"}) in ${cssFiles.length} file(s)`);
   const { routes } = JSON.parse(readFileSync(".next/prerender-manifest.json", "utf8")) as { routes: PrerenderRoutes };
   console.log(`Prerendered (○ Static) for the edge cache: ${EDGE_CACHED_PAGES.map(page => `${page} ${routes[page]?.initialRevalidateSeconds === false ? "yes" : "NO"}`).join(", ")}`);
-  const problems = [...budgetProblems(handlerBytes, sizes), ...authByteProblems(auth, AUTH_BYTE_BUDGET), ...authCssProblems(auth, file => readFileSync(join(".next", file), "utf8")), ...staticProblems(routes)];
+  const problems = [...budgetProblems(handlerBytes, sizes), ...authByteProblems(auth, AUTH_BYTE_BUDGET), ...authCssProblems(auth, file => readFileSync(join(".next", file), "utf8")), ...authRouteProblems(auth), ...staticProblems(routes)];
   if (problems.length) { for (const problem of problems) console.error(problem); process.exit(1); }
 }
 
