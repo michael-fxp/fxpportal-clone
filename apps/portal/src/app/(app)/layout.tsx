@@ -1,3 +1,4 @@
+import "../globals.css";
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";

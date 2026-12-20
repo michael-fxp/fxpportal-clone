@@ -5,6 +5,7 @@
    Every colour pair is checked in tests/player-contrast.test.tsx. */
 /* ds-allow-hardcode:start. The sizes of the two owner designs (desktop and mobile); the repo has no size tokens for these. */
 /* PasswordField (anywhere: the shell, Settings, the Users form): the show and copy buttons sit in the control's right edge. */
+/* auth-bundle:start */
 .auth-password__control{position:relative}
 .auth-password__control .auth-password-toggle.btn,.auth-password__control .auth-password-copy.btn{position:absolute;top:50%;right:8px;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;color:var(--muted);background:transparent;border:0;border-radius:6px;transform:translateY(-50%)}
 .auth-password__control .auth-password-copy.btn{right:44px}
@@ -124,4 +125,5 @@
 }
 /* A finger needs 48px even in the split (an iPad at 1024px). Declared after the container rule, so it wins. */
 @media (pointer:coarse){.auth-shell__grid{--auth-control-h:48px}}
+/* auth-bundle:end */
 /* ds-allow-hardcode:end */

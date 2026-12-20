@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AUTH_BYTE_BUDGET, authByteProblems, BUDGET_BYTES, budgetProblems, copiedChunks, firstLoadFiles, parseClientManifest } from "../scripts/bundle-budget";
+import { AUTH_BYTE_BUDGET, AUTH_CSS_MAX_FILES, authByteProblems, authCssProblems, BUDGET_BYTES, budgetProblems, copiedChunks, firstLoadFiles, parseClientManifest } from "../scripts/bundle-budget";
 import { AUTH_ROUTES, byteSum } from "../scripts/lib/perf-auth";
 
 /* Issue #545: the Worker bundle budget that `pnpm run check` runs after a build (scripts/bundle-budget.ts). */
@@ -42,14 +42,15 @@ const manifestSource = `globalThis.__RSC_MANIFEST=(globalThis.__RSC_MANIFEST||{}
   entryCSSFiles: {
     [`${SRC}/app/layout`]: [{ inlined: false, path: "static/css/root.css" }],
     [`${SRC}/app/(app)/layout`]: [{ inlined: false, path: "static/css/app.css" }],
+    [`${SRC}/app/not-found`]: [{ inlined: false, path: "static/css/not-found.css" }],
     [`${SRC}/app/(auth)/pay/[token]/page`]: [{ inlined: false, path: "static/css/pay.css" }],
   },
 })};`;
 
-test("firstLoadFiles: the root main files, then the root layout's, the route's layouts' and the page's chunks and CSS; another layout's modules are left out", () => {
+test("firstLoadFiles: the root main files, then the root layout's, the route's layouts' and the page's chunks and CSS, and the root not-found page's CSS; another layout's modules are left out", () => {
   const files = firstLoadFiles(parseClientManifest(manifestSource), "(auth)/pay/[token]", ["static/chunks/webpack-w.js", "static/chunks/main-app-m.js"]);
   assert.deepEqual(files.js, ["static/chunks/webpack-w.js", "static/chunks/main-app-m.js", "static/chunks/10-a.js", "static/chunks/app/layout-r.js", "static/chunks/20-b.js", "static/chunks/app/(auth)/pay/[token]/page-p.js"]);
-  assert.deepEqual(files.css, ["static/css/root.css", "static/css/pay.css"]);
+  assert.deepEqual(files.css, ["static/css/root.css", "static/css/not-found.css", "static/css/pay.css"], "Next loads the root not-found page's CSS on every route");
   const sizes: Record<string, number> = { "static/chunks/webpack-w.js": 2, "static/chunks/main-app-m.js": 3, "static/chunks/10-a.js": 100, "static/chunks/app/layout-r.js": 5, "static/chunks/20-b.js": 40, "static/chunks/app/(auth)/pay/[token]/page-p.js": 7 };
   assert.equal(byteSum(files.js, file => sizes[file], [".js"]), 157, "a chunk shared by the layout and the page counts once");
   assert.throws(() => parseClientManifest("module.exports = {}"), /not a client reference manifest/);
@@ -67,4 +68,19 @@ test("authByteProblems: at budget passes; over budget fails per kind; a route wi
 
 test("AUTH_BYTE_BUDGET has a line for each (auth) route perf:auth measures; /privacy is no route since #660 slice 3 (worker.ts answers it)", () => {
   assert.deepEqual(Object.keys(AUTH_BYTE_BUDGET).sort(), AUTH_ROUTES.filter(route => route !== "/privacy").sort());
+});
+
+/* Issue #660, slice 4: the (auth) routes load the auth bundle only. */
+test("authCssProblems: up to 2 CSS files without flag-icons pass; a third file or a flag-icons rule fails", () => {
+  const files: Record<string, string> = { "a.css": ".auth-shell{display:grid}", "b.css": ".pay-form{display:grid}", "flags.css": ".fi{background-size:contain}.fi-ph{background-image:url(/_next/static/media/ph.svg)}", "c.css": "" };
+  const read = (file: string) => files[file]!;
+  assert.equal(AUTH_CSS_MAX_FILES, 2);
+  assert.deepEqual(authCssProblems([{ route: "/login", cssFiles: ["a.css", "b.css"] }], read), []);
+  assert.deepEqual(authCssProblems([{ route: "/login", cssFiles: ["a.css", "b.css", "c.css"] }], read), ["/login: first-load CSS is 3 files, over the 2-file budget."]);
+  assert.deepEqual(authCssProblems([{ route: "/terms", cssFiles: ["flags.css"] }], read), ["/terms: first-load CSS flags.css holds flag-icons, which only the signed-in pages need."]);
+  assert.deepEqual(authCssProblems([{ route: "/terms", cssFiles: [".file-result{}"].map(() => "a.css") }], () => ".file-result{display:flex}.fi{}"), [], "a class that only starts with fi is not a flag");
+});
+
+test("the CSS budget of every (auth) route is the slice 4 bundle, under 15 KB gzip", () => {
+  for (const [route, line] of Object.entries(AUTH_BYTE_BUDGET)) assert.ok(line.css <= 15 * 1024, `${route}: ${line.css}`);
 });

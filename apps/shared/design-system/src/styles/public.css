@@ -1,4 +1,5 @@
 /* Signed-out pages (player onboarding): the sign-in screen's cream backdrop and white panel, one centered column. */
+/* auth-bundle:start */
 .public-screen{min-height:100svh;padding:14px;background:#efe4c8;color:var(--ink)}
 .public-frame{max-width:920px;margin:0 auto;min-height:calc(100svh - 28px);display:flex;flex-direction:column;gap:20px;padding:clamp(8px,2vw,20px) 0}
 .public-frame--wide{max-width:1180px}
@@ -13,6 +14,7 @@
 .public-footnote{display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:#5b4a1f;text-align:center;font-weight:500}
 .public-footnote p{margin:0}
 @media(max-width:560px){.public-screen{padding:8px}.public-main>.form-card{border-width:4px;border-radius:22px;padding:22px 18px}}
+/* auth-bundle:end */
 
 /* Wizard extras: repeatable rows, confirmation. */
 .repeatable{display:grid;gap:0}
@@ -45,5 +47,7 @@
 .form-section__heading h2{margin:0 0 6px;font-size:22px;font-weight:800;letter-spacing:-.4px;color:var(--ink)}
 .form-section__heading p{margin:0;font-size:13px;color:var(--muted)}
 .form-section .mini-heading{margin:8px 0 0}
+/* auth-bundle:start */
 .form-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:6px}.form-actions--start{justify-content:flex-start}
 @media(max-width:540px){.form-section{padding:24px 0}.form-section__heading h2{font-size:20px}.form-actions{flex-direction:column-reverse;align-items:stretch}.form-actions .btn{width:100%}}
+/* auth-bundle:end */

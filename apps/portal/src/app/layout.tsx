@@ -1,4 +1,7 @@
-import "./globals.css";
+// Issue #660 (slice 4): every route loads the signed-out bundle (about 12 KB gzip, in a cascade layer); the (auth) routes load nothing else. The other route groups
+// import globals.css, the full stylesheet, in their own layouts; being unlayered, it decides every value wherever both are loaded.
+import "@fxp/design-system/auth-bundle.css";
+import "./auth-bundle.css";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { cookies } from "next/headers";

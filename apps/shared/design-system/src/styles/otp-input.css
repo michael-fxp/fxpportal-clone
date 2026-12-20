@@ -1,4 +1,5 @@
 /* OtpInput (issue #478): six single-digit boxes that fit a 375px screen inside the auth card. */
+/* auth-bundle:start */
 .ds-otp{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
 .ds-otp__label{padding:0;margin:0 0 8px;font-size:13px;font-weight:600;color:var(--ink)}
 .ds-otp__boxes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
@@ -7,3 +8,4 @@
 .ds-otp--invalid .ds-otp__box{border-color:var(--error)}
 .ds-otp:disabled .ds-otp__box{opacity:.6}
 @media (max-width:400px){.ds-otp__boxes{gap:6px}.ds-otp__box{height:48px;font-size:20px}}
+/* auth-bundle:end */
