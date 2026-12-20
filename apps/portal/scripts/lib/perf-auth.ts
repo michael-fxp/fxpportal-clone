@@ -26,10 +26,13 @@ export const PROFILES: Record<ProfileName, Profile> = {
 };
 export type Cache = "cold" | "warm";
 
-/** One page load. Times in ms from the start of the navigation; bytes are gzip of the JS and CSS bodies the page loaded (so they do not depend on the server's compression). */
+/**
+ * One page load. Times in ms from the start of the navigation; bytes are gzip of the JS and CSS bodies the page loaded (so they do not depend on the server's compression).
+ * `edge` is the first hop's `cf-cache-status` (HIT when Cloudflare's cache in front of the Worker answered, issue #660 slice 6); null with no header (a local build).
+ */
 export type AuthRun = {
   fcp: number | null; lcp: number | null; cls: number | null; ttfb: number; total: number | null;
-  js: number; css: number; requests: number; googleFonts: boolean; status: number; finalUrl: string;
+  js: number; css: number; requests: number; googleFonts: boolean; status: number; finalUrl: string; edge?: string | null;
 };
 export type AuthRow = { route: AuthRoute; profile: ProfileName; cache: Cache; runs: AuthRun[]; skipped?: string };
 
@@ -44,8 +47,11 @@ export function summarize(runs: readonly AuthRun[]): Summary {
 }
 
 export type BudgetTarget = Exclude<PerfTarget, "production">;
-/** One budget line: the most each metric may be at p75. A metric left out (or null) is not checked, for example LCP on `/privacy`, which redirects off the portal. */
-export type BudgetLine = { route: AuthRoute; profile: ProfileName; cache: Cache } & Partial<Record<Metric, number | null>>;
+/**
+ * One budget line: the most each metric may be at p75. A metric left out (or null) is not checked, for example LCP on `/privacy`, which redirects off the portal.
+ * `edge`: the `cf-cache-status` every run must have (slice 6: HIT on the second load of a page Cloudflare's cache keeps).
+ */
+export type BudgetLine = { route: AuthRoute; profile: ProfileName; cache: Cache; edge?: string } & Partial<Record<Metric, number | null>>;
 
 /**
  * The budget, per target, so one table serves a local preview of the built Worker (`scripts/preview-no-key.sh`) and staging. Slice 1 sets each line from a measured p75 with `budgetFrom` (+10%, with a floor);
@@ -98,11 +104,13 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   ],
   // 0.203.1, the old auth shell (before #646): 2 runs on 19 Dec 2026. Re-measure after the next staging deploy. Server total is 0 where the Worker does no I/O
   // (a deployed Worker's clock only moves on I/O).
+  // Slice 6 (0.212.0): the second load (warm) of /login, /reset-password and /terms comes from Cloudflare's cache in front of the Worker (`edge: "HIT"`, both
+  // profiles) and desktop TTFB is at most 80 ms, the line #660 sets. Mobile TTFB keeps its line: the profile adds 150 ms of round trip. A HIT has no Server-Timing.
   staging: [
     { route: "/login", profile: "desktop", cache: "cold", fcp: 643, lcp: 643, cls: 0.011, ttfb: 190, total: 20, js: 574661, css: 109775, requests: 27 },
-    { route: "/login", profile: "desktop", cache: "warm", fcp: 322, lcp: 322, cls: 0.011, ttfb: 118, total: 20, js: 574661, css: 109775, requests: 27 },
+    { route: "/login", profile: "desktop", cache: "warm", fcp: 322, lcp: 322, cls: 0.011, ttfb: 80, total: 20, js: 574661, css: 109775, requests: 27, edge: "HIT" },
     { route: "/reset-password", profile: "desktop", cache: "cold", fcp: 502, lcp: 502, cls: 0.011, ttfb: 170, total: 20, js: 575165, css: 109775, requests: 28 },
-    { route: "/reset-password", profile: "desktop", cache: "warm", fcp: 314, lcp: 314, cls: 0.011, ttfb: 110, total: 20, js: 575165, css: 109775, requests: 28 },
+    { route: "/reset-password", profile: "desktop", cache: "warm", fcp: 314, lcp: 314, cls: 0.011, ttfb: 80, total: 20, js: 575165, css: 109775, requests: 28, edge: "HIT" },
     { route: "/accept-invite", profile: "desktop", cache: "cold", fcp: 466, lcp: 466, cls: 0.011, ttfb: 165, total: 20, js: 575165, css: 109775, requests: 28 },
     { route: "/accept-invite", profile: "desktop", cache: "warm", fcp: 306, lcp: 306, cls: 0.011, ttfb: 105, total: 20, js: 575165, css: 109775, requests: 28 },
     { route: "/change-password", profile: "desktop", cache: "cold", fcp: 526, lcp: 526, cls: 0.011, ttfb: 231, total: 20, js: 574661, css: 109775, requests: 28 },
@@ -112,13 +120,13 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
     { route: "/pay/[token]", profile: "desktop", cache: "cold", fcp: 638, lcp: 638, cls: 0.011, ttfb: 364, total: 132, js: 641255, css: 109775, requests: 31 },
     { route: "/pay/[token]", profile: "desktop", cache: "warm", fcp: 454, lcp: 454, cls: 0.011, ttfb: 279, total: 135, js: 641255, css: 109775, requests: 31 },
     { route: "/terms", profile: "desktop", cache: "cold", fcp: 474, lcp: 474, cls: 0.011, ttfb: 174, total: 20, js: 573461, css: 109775, requests: 27 },
-    { route: "/terms", profile: "desktop", cache: "warm", fcp: 330, lcp: 330, cls: 0.011, ttfb: 104, total: 20, js: 573461, css: 109775, requests: 27 },
+    { route: "/terms", profile: "desktop", cache: "warm", fcp: 330, lcp: 330, cls: 0.011, ttfb: 80, total: 20, js: 573461, css: 109775, requests: 27, edge: "HIT" },
     { route: "/privacy", profile: "desktop", cache: "cold", ttfb: 167, total: 20, js: 1024, css: 1024, requests: 3 },
     { route: "/privacy", profile: "desktop", cache: "warm", ttfb: 114, total: 20, js: 1024, css: 1024, requests: 3 },
     { route: "/login", profile: "mobile", cache: "cold", fcp: 1514, lcp: 1514, cls: 0.011, ttfb: 261, total: 20, js: 574661, css: 109775, requests: 27 },
-    { route: "/login", profile: "mobile", cache: "warm", fcp: 1395, lcp: 1395, cls: 0.011, ttfb: 206, total: 20, js: 574661, css: 109775, requests: 27 },
+    { route: "/login", profile: "mobile", cache: "warm", fcp: 1395, lcp: 1395, cls: 0.011, ttfb: 206, total: 20, js: 574661, css: 109775, requests: 27, edge: "HIT" },
     { route: "/reset-password", profile: "mobile", cache: "cold", fcp: 1461, lcp: 1461, cls: 0.01, ttfb: 256, total: 20, js: 575165, css: 109775, requests: 28 },
-    { route: "/reset-password", profile: "mobile", cache: "warm", fcp: 1391, lcp: 1391, cls: 0.01, ttfb: 206, total: 20, js: 575165, css: 109775, requests: 28 },
+    { route: "/reset-password", profile: "mobile", cache: "warm", fcp: 1391, lcp: 1391, cls: 0.01, ttfb: 206, total: 20, js: 575165, css: 109775, requests: 28, edge: "HIT" },
     { route: "/accept-invite", profile: "mobile", cache: "cold", fcp: 1483, lcp: 1483, cls: 0.011, ttfb: 260, total: 20, js: 575165, css: 109775, requests: 28 },
     { route: "/accept-invite", profile: "mobile", cache: "warm", fcp: 1400, lcp: 1400, cls: 0.011, ttfb: 205, total: 20, js: 575165, css: 109775, requests: 28 },
     { route: "/change-password", profile: "mobile", cache: "cold", fcp: 1655, lcp: 1655, cls: 0.011, ttfb: 419, total: 20, js: 574661, css: 109775, requests: 28 },
@@ -128,7 +136,7 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
     { route: "/pay/[token]", profile: "mobile", cache: "cold", fcp: 1329, lcp: 1329, cls: 0.011, ttfb: 324, total: 135, js: 641255, css: 109775, requests: 31 },
     { route: "/pay/[token]", profile: "mobile", cache: "warm", fcp: 1285, lcp: 1285, cls: 0.011, ttfb: 322, total: 145, js: 641255, css: 109775, requests: 31 },
     { route: "/terms", profile: "mobile", cache: "cold", fcp: 1382, lcp: 1382, cls: 0.011, ttfb: 260, total: 20, js: 573461, css: 109775, requests: 27 },
-    { route: "/terms", profile: "mobile", cache: "warm", fcp: 1312, lcp: 1312, cls: 0.011, ttfb: 203, total: 20, js: 573461, css: 109775, requests: 27 },
+    { route: "/terms", profile: "mobile", cache: "warm", fcp: 1312, lcp: 1312, cls: 0.011, ttfb: 203, total: 20, js: 573461, css: 109775, requests: 27, edge: "HIT" },
     { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 265, total: 20, js: 1024, css: 1024, requests: 3 },
     { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 207, total: 20, js: 1024, css: 1024, requests: 3 },
   ],
@@ -164,6 +172,7 @@ export function overBudget(rows: readonly AuthRow[], budget: readonly BudgetLine
       if (limit === undefined || limit === null || value === null) continue;
       if (value > limit) problems.push(`${key(row)}: ${LABEL[metric]} ${unit(metric, value)} > budget ${unit(metric, limit)}`);
     }
+    if (line.edge !== undefined && row.runs.some(run => run.edge !== line.edge)) problems.push(`${key(row)}: cf-cache-status ${edgeSummary(row.runs)}, budget ${line.edge} on every run`);
   }
   return problems;
 }
@@ -180,6 +189,9 @@ export function suggestBudget(measured: readonly (readonly AuthRow[])[]): Budget
       if (value === null) continue;
       line[metric] = Math.max(line[metric] ?? 0, budgetFrom(metric, value));
     }
+    // A cache status every run of every file had is kept; one miss anywhere drops it.
+    const edge = row.runs.every(run => run.edge === "HIT") && (!lines.has(key(row)) || line.edge === "HIT") ? "HIT" : undefined;
+    if (edge) line.edge = edge; else delete line.edge;
     lines.set(key(row), line);
   }
   return [...lines.values()];
@@ -188,7 +200,7 @@ export function suggestBudget(measured: readonly (readonly AuthRow[])[]): Budget
 /** A budget line as one line of TypeScript, for pasting into AUTH_BUDGET. */
 export function budgetSource(line: BudgetLine): string {
   const values = METRICS.filter(metric => line[metric] !== undefined && line[metric] !== null).map(metric => `${metric}: ${line[metric]}`);
-  return `{ route: "${line.route}", profile: "${line.profile}", cache: "${line.cache}", ${values.join(", ")} },`;
+  return `{ route: "${line.route}", profile: "${line.profile}", cache: "${line.cache}", ${values.join(", ")}${line.edge === undefined ? "" : `, edge: "${line.edge}"`} },`;
 }
 
 /** Sum of the bytes of the files whose name ends with one of `extensions`, each file once (a chunk shared by a layout and a page loads once). */
@@ -197,17 +209,24 @@ export function byteSum(files: readonly string[], sizeOf: (file: string) => numb
 }
 
 const ms = (value: number | null) => value === null ? "–" : `${Math.round(value)}`;
+/** The runs' `cf-cache-status` values with their counts (`HIT`, `MISS 1, HIT 4`); `–` when no run had the header. */
+export function edgeSummary(runs: readonly AuthRun[]): string {
+  const counts = new Map<string, number>();
+  for (const run of runs) if (run.edge) counts.set(run.edge, (counts.get(run.edge) ?? 0) + 1);
+  if (!counts.size) return "–";
+  return counts.size === 1 && [...counts.values()][0] === runs.length ? [...counts.keys()][0] : [...counts].map(([status, count]) => `${status} ${count}`).join(", ");
+}
 const kb = (value: number | null) => value === null ? "–" : (value / 1024).toFixed(1);
 
 /** The result table in Markdown (p75 per column). A route that ended on another URL is marked, since it measured that page. */
 export function markdownTable(rows: readonly AuthRow[], heading: string, baseUrl: string): string {
-  const lines = [heading, "", "| Route | Profile | Cache | Runs | FCP ms | LCP ms | CLS | TTFB ms | Server total ms | JS gzip KB | CSS gzip KB | Requests | Google Fonts |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"];
+  const lines = [heading, "", "| Route | Profile | Cache | Runs | FCP ms | LCP ms | CLS | TTFB ms | Server total ms | JS gzip KB | CSS gzip KB | Requests | Google Fonts | Edge cache |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"];
   for (const row of rows) {
-    if (row.skipped !== undefined) { lines.push(`| \`${row.route}\` | ${row.profile} | ${row.cache} | 0 | skipped: ${row.skipped.split("\n")[0].replace(/\|/g, "\\|")} | | | | | | | | |`); continue; }
+    if (row.skipped !== undefined) { lines.push(`| \`${row.route}\` | ${row.profile} | ${row.cache} | 0 | skipped: ${row.skipped.split("\n")[0].replace(/\|/g, "\\|")} | | | | | | | | | |`); continue; }
     const s = summarize(row.runs);
     const moved = [...new Set(row.runs.map(run => shortUrl(run.finalUrl, baseUrl)).filter(path => path !== AUTH_PATHS[row.route]))];
     const label = `\`${row.route}\`${moved.length ? ` (→ ${moved.map(path => `\`${path}\``).join(", ")})` : ""}`;
-    lines.push(`| ${label} | ${row.profile} | ${row.cache} | ${row.runs.length} | ${ms(s.fcp)} | ${ms(s.lcp)} | ${s.cls === null ? "–" : s.cls.toFixed(3)} | ${ms(s.ttfb)} | ${ms(s.total)} | ${kb(s.js)} | ${kb(s.css)} | ${s.requests ?? "–"} | ${s.googleFonts ? "yes" : "no"} |`);
+    lines.push(`| ${label} | ${row.profile} | ${row.cache} | ${row.runs.length} | ${ms(s.fcp)} | ${ms(s.lcp)} | ${s.cls === null ? "–" : s.cls.toFixed(3)} | ${ms(s.ttfb)} | ${ms(s.total)} | ${kb(s.js)} | ${kb(s.css)} | ${s.requests ?? "–"} | ${s.googleFonts ? "yes" : "no"} | ${edgeSummary(row.runs)} |`);
   }
   return lines.join("\n");
 }

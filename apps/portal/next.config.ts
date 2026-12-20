@@ -22,6 +22,9 @@ const config: NextConfig = {
   env: { ENCRYPTED_ENV: JSON.stringify(encryptedEnv) },
   // Issue #660 (slice 3): the deployed Worker answers /privacy in worker.ts (src/server/edge-redirect.ts) before Next.js; this is the same 308 for `next dev`.
   redirects: async () => [{ source: "/privacy", destination: PRIVACY_URL, permanent: true }],
+  // Issue #660 (slice 6): /reset-password is prerendered (the forgot-password form). The reset link, /reset-password?token=…, goes to the page that reads the token
+  // per request; the address and the query stay as they are. Before the file routes, since /reset-password is one.
+  rewrites: async () => ({ beforeFiles: [{ source: "/reset-password", has: [{ type: "query", key: "token" }], destination: "/reset-password/link" }], afterFiles: [], fallback: [] }),
   // Issue #545: the Worker is one bundle (OpenNext's handler.mjs) and its isolate must stay under Cloudflare's 128 MB. The build uses webpack (`next build --webpack` in
   // package.json): Turbopack copied the shared server code into each route (27 copies of a 770 KB chunk, handler.mjs 46 MB, heap 144 MB after startup).
   // Next splits the server code with `chunks: "all", minChunks: 2` and webpack's default limit of 30 chunks per route; a route over the limit gets shared modules copied

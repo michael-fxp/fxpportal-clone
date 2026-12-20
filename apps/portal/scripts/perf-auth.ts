@@ -1,7 +1,8 @@
 /**
  * Issue #660, slice 1: the signed-out lab. Loads each auth route (AUTH_PATHS in scripts/lib/perf-auth.ts) `--runs` times (5 by default) in 2 profiles (desktop, and a
  * throttled mobile), cold (a new browser context) and warm (a second load in the same context), and prints FCP, LCP, CLS, TTFB, Server-Timing total, JS and CSS gzip
- * bytes, request count and whether fonts.googleapis.com was asked, at p75.
+ * bytes, request count and whether fonts.googleapis.com was asked, at p75, and the first hop's `cf-cache-status` (issue #660 slice 6: HIT where Cloudflare's cache
+ * in front of the Worker answered; none on a local build).
  *
  *   pnpm perf:auth --url http://localhost:8787 --budget     a local build (scripts/preview-no-key.sh); exits 1 when a value is over AUTH_BUDGET.local
  *   pnpm perf:auth --url https://portal-staging.futxperform1.workers.dev
@@ -109,6 +110,7 @@ async function load(page: Page, baseUrl: string, path: string): Promise<AuthRun>
       ttfb: raw?.ttfb ?? Math.max(0, timing.responseStart),
       total: raw ? serverTimes(raw.timing).total ?? firstTiming.total : firstTiming.total,
       js: sum("js"), css: sum("css"), requests, googleFonts, status: firstResponse.status(), finalUrl: offPortal ? new URL(firstResponse.headers().location ?? "", page.url()).href : page.url(),
+      edge: firstResponse.headers()["cf-cache-status"] ?? null,
     };
   } finally { page.off("request", onRequest); page.off("response", onResponse); }
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AUTH_BYTE_BUDGET, AUTH_CSS_MAX_FILES, authByteProblems, authCssProblems, BUDGET_BYTES, budgetProblems, copiedChunks, firstLoadFiles, parseClientManifest } from "../scripts/bundle-budget";
+import { AUTH_BYTE_BUDGET, AUTH_CSS_MAX_FILES, authByteProblems, authCssProblems, BUDGET_BYTES, budgetProblems, copiedChunks, firstLoadFiles, parseClientManifest, staticProblems } from "../scripts/bundle-budget";
 import { AUTH_ROUTES, byteSum } from "../scripts/lib/perf-auth";
 
 /* Issue #545: the Worker bundle budget that `pnpm run check` runs after a build (scripts/bundle-budget.ts). */
@@ -66,8 +66,18 @@ test("authByteProblems: at budget passes; over budget fails per kind; a route wi
   assert.deepEqual(authByteProblems([{ route: "/signup", js: 1024, css: 0 }], budget), ["/signup has no line in AUTH_BYTE_BUDGET (first-load JS 1.0 KB, CSS 0.0 KB gzip)."]);
 });
 
-test("AUTH_BYTE_BUDGET has a line for each (auth) route perf:auth measures; /privacy is no route since #660 slice 3 (worker.ts answers it)", () => {
-  assert.deepEqual(Object.keys(AUTH_BYTE_BUDGET).sort(), AUTH_ROUTES.filter(route => route !== "/privacy").sort());
+test("AUTH_BYTE_BUDGET has a line for each (auth) route perf:auth measures and the reset link's page (#660 slice 6); /privacy is no route since #660 slice 3 (worker.ts answers it)", () => {
+  assert.deepEqual(Object.keys(AUTH_BYTE_BUDGET).sort(), [...AUTH_ROUTES.filter(route => route !== "/privacy"), "/reset-password/link"].sort());
+});
+
+/* Issue #660, slice 6: the pages the edge cache keeps must be prerendered. */
+test("staticProblems: each edge-cached page must be prerendered and never revalidated", () => {
+  const routes = { "/login": { initialRevalidateSeconds: false }, "/reset-password": { initialRevalidateSeconds: false }, "/terms": { initialRevalidateSeconds: false } } as const;
+  assert.deepEqual(staticProblems(routes), []);
+  assert.deepEqual(staticProblems({ ...routes, "/terms": { initialRevalidateSeconds: 60 } }), ["/terms is revalidated every 60 s; it must be ○ Static for the edge cache."]);
+  const rest = { "/reset-password": routes["/reset-password"], "/terms": routes["/terms"] };
+  assert.match(staticProblems(rest)[0], /^\/login is not prerendered \(○ Static\)/);
+  assert.equal(staticProblems(rest).length, 1);
 });
 
 /* Issue #660, slice 4: the (auth) routes load the auth bundle only. */

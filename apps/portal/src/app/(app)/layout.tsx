@@ -2,6 +2,7 @@ import "../globals.css";
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { CookieThemeProvider } from "@/components/cookie-theme-provider";
 import { PortalShell } from "@/components/portal-shell";
 import { PlayerPortalShell } from "@/components/player-portal-shell";
 import { roleLabels } from "@/lib/hubs";
@@ -36,6 +37,7 @@ export const dynamic = "force-dynamic";
  * Issue #537 (PRD #535, decision 3): only the session, the role and the redirect gates (`appGate`: `playerRedirect`, `paymentScreen`, `unpaidHome`) and the role reads that
  * decide which links the nav has run before the shell. Every count, badge, the journey, the prompts, the invoice prefill, the contacts and the GHL sync tag stream in, each in
  * its own Suspense with a fitted placeholder, and each runs the same per-request guard (`sectionUser`) itself.
+ * Issue #660 (slice 6): the theme context (CookieThemeProvider) is here, not in the root layout, which reads no cookie.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const gate = await appGate();
@@ -75,12 +77,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Issue #181: the contacts card is part of the player frame, before payment (the gate) and after (streamed; a failure only hides it).
     const journey = locked ? { steps: paymentGateSteps(), tracker: frameJourney(screen ? "wizard" : "invoice", undefined, false) } : journeySection(live);
     const groups = locked ? lockNav(buildNav(user)) : playerNav(live, player ? { unread: 0 } : undefined);
-    return <InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} messaging={messaging} live={live} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider>;
+    return <CookieThemeProvider><InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} messaging={messaging} live={live} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider></CookieThemeProvider>;
   }
   const collapsed = cookieStore.get("fxp_sidebar")?.value === "1";
   const groups = locked ? lockNav(buildNav(user)) : buildNav({ ...user, fundsReviewer }, COUNTS_PENDING);
   const counted = locked ? undefined : countedNavSection(fundsReviewer);
   // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL (streamed).
   const ghlSync = environment === "staging" ? ghlSyncSection() : undefined;
-  return <InboxLiveProvider inbox={inbox}><PortalShell ghlSyncUntil={ghlSync} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} counted={counted} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={locked ? paymentGateSteps() : undefined}>{page}</PortalShell><WebVitalsReporter /></InboxLiveProvider>;
+  return <CookieThemeProvider><InboxLiveProvider inbox={inbox}><PortalShell ghlSyncUntil={ghlSync} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} counted={counted} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={locked ? paymentGateSteps() : undefined}>{page}</PortalShell><WebVitalsReporter /></InboxLiveProvider></CookieThemeProvider>;
 }

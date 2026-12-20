@@ -15,11 +15,14 @@
  * On 0.204.0 this matched what Chromium loads on every route (JS exactly; the browser's CSS was 0.9 KB more, the Google Fonts stylesheet, gone since 0.207.0 (#647)).
  * Slice 4: it also fails when an `(auth)` route's first-load CSS is more than AUTH_CSS_MAX_FILES files or holds flag-icons (the root layout loads only the generated
  * auth bundle; the full stylesheet is for the other route groups). The root not-found page's CSS counts too: Next loads it on every route.
+ * Slice 6: it also fails when a page Cloudflare's cache in front of the Worker keeps (EDGE_CACHED_PAGES in src/server/edge-cache.ts) is not prerendered at build
+ * (`○ Static` in `next build`, read from .next/prerender-manifest.json): worker.ts never lets a page rendered per request into that cache, so it would quietly stop being cached.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { EDGE_CACHED_PAGES } from "../src/server/edge-cache";
 import { byteSum } from "./lib/perf-auth";
 
 export const HANDLER = ".open-next/server-functions/default/apps/portal/handler.mjs";
@@ -49,6 +52,8 @@ const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 export const AUTH_BYTE_BUDGET: Record<string, { js: number; css: number }> = {
   "/login": { js: 550_275, css: 12_883 },
   "/reset-password": { js: 550_907, css: 12_883 },
+  // Slice 6: the reset link's page (/reset-password?token=…, rewritten in next.config.ts), the form /reset-password had before; the same line.
+  "/reset-password/link": { js: 550_907, css: 12_883 },
   "/accept-invite": { js: 550_907, css: 12_883 },
   "/change-password": { js: 549_920, css: 12_883 },
   "/launch": { js: 551_660, css: 12_883 },
@@ -66,6 +71,18 @@ export function authCssProblems(measured: readonly { route: string; cssFiles: re
     ...(cssFiles.length > AUTH_CSS_MAX_FILES ? [`${route}: first-load CSS is ${cssFiles.length} files, over the ${AUTH_CSS_MAX_FILES}-file budget.`] : []),
     ...cssFiles.filter(file => FLAG_ICONS.test(read(file))).map(file => `${route}: first-load CSS ${file} holds flag-icons, which only the signed-in pages need.`),
   ]);
+}
+
+/** Slice 6: the prerendered routes of .next/prerender-manifest.json (`initialRevalidateSeconds` false is `○ Static`; a number is revalidated, `◐`/ISR). */
+export type PrerenderRoutes = Record<string, { initialRevalidateSeconds: number | false }>;
+
+/** The verdict for EDGE_CACHED_PAGES: one problem per page that is not prerendered, or is but gets revalidated. */
+export function staticProblems(routes: PrerenderRoutes, pages: readonly string[] = EDGE_CACHED_PAGES): string[] {
+  return pages.flatMap(page => {
+    const route = routes[page];
+    if (!route) return [`${page} is not prerendered (○ Static): Cloudflare's edge cache keeps only prerendered pages (src/server/edge-cache.ts). Something on it reads the request.`];
+    return route.initialRevalidateSeconds === false ? [] : [`${page} is revalidated every ${route.initialRevalidateSeconds} s; it must be ○ Static for the edge cache.`];
+  });
 }
 
 /** What a page's client reference manifest holds that the byte sum needs (webpack builds). */
@@ -171,7 +188,9 @@ async function main() {
   const auth = authRouteBytes();
   console.log("(auth) first-load gzip (budget):");
   for (const { route, js, css, cssFiles } of auth) console.log(`  ${route.padEnd(18)} JS ${kb(js).padStart(6)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].js) : "none"})  CSS ${kb(css).padStart(5)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].css) : "none"}) in ${cssFiles.length} file(s)`);
-  const problems = [...budgetProblems(handlerBytes, sizes), ...authByteProblems(auth, AUTH_BYTE_BUDGET), ...authCssProblems(auth, file => readFileSync(join(".next", file), "utf8"))];
+  const { routes } = JSON.parse(readFileSync(".next/prerender-manifest.json", "utf8")) as { routes: PrerenderRoutes };
+  console.log(`Prerendered (○ Static) for the edge cache: ${EDGE_CACHED_PAGES.map(page => `${page} ${routes[page]?.initialRevalidateSeconds === false ? "yes" : "NO"}`).join(", ")}`);
+  const problems = [...budgetProblems(handlerBytes, sizes), ...authByteProblems(auth, AUTH_BYTE_BUDGET), ...authCssProblems(auth, file => readFileSync(join(".next", file), "utf8")), ...staticProblems(routes)];
   if (problems.length) { for (const problem of problems) console.error(problem); process.exit(1); }
 }
 

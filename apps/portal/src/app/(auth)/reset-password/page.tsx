@@ -1,17 +1,17 @@
 import { AuthCard } from "@fxp/design-system";
 import { PortalAuthLayout } from "@/components/portal-auth-layout";
 import { ResetPasswordForm } from "@/components/reset-password-form";
-import { refusePasswordInUrl } from "@/server/password-url";
 
-/** Forgot password (no token: asks for the email) and the reset link's target (token: sets the new password), on the same signed-out layout as /login. */
-export default async function Reset({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await refusePasswordInUrl("/reset-password", searchParams);
-  const { token } = await searchParams;
-  const linkToken = typeof token === "string" ? token : null;
+/**
+ * Forgot password: asks for the email, on the same signed-out layout as /login. Issue #660 (slice 6): prerendered and kept in Cloudflare's cache in front of the
+ * Worker (src/server/edge-cache.ts). The reset link's `/reset-password?token=…` is rewritten to `/reset-password/link` (next.config.ts), which reads the token per
+ * request. A password in the query is stripped by worker.ts before either page (src/server/password-redirect.ts).
+ */
+export default function Reset() {
   return (
-    <PortalAuthLayout page={linkToken ? "Set new password" : "Forgot password"}>
-      <AuthCard title={linkToken ? "Set a new password" : "Forgot password?"}>
-        <ResetPasswordForm linkToken={linkToken} />
+    <PortalAuthLayout page="Forgot password">
+      <AuthCard title="Forgot password?">
+        <ResetPasswordForm linkToken={null} />
       </AuthCard>
     </PortalAuthLayout>
   );
