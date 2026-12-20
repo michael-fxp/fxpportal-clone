@@ -15,6 +15,8 @@
  * On 0.204.0 this matched what Chromium loads on every route (JS exactly; the browser's CSS was 0.9 KB more, the Google Fonts stylesheet, gone since 0.207.0 (#647)).
  * Issue #660 (slice 5): it also fails when an `(auth)` route's own JS (first-load JS without Next's root main files) is over AUTH_ROUTE_JS_LIMIT, or when the route
  * loads app-only code (AUTH_FORBIDDEN: Kanban, charts, DataTable, pdf, the full icon map).
+ * Slice 4: it also fails when an `(auth)` route's first-load CSS is more than AUTH_CSS_MAX_FILES files or holds flag-icons (the root layout loads only the generated
+ * auth bundle; the full stylesheet is for the other route groups). The root not-found page's CSS counts too: Next loads it on every route.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -45,18 +47,30 @@ const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 /**
  * First-load gzip bytes per `(auth)` route: 0.204.0's build + 5% (#660 slice 1). Each later slice of #660 lowers its own lines. A new `(auth)` route fails until it has a line.
- * `/privacy` is no route since slice 3: worker.ts answers its 308 (src/server/edge-redirect.ts).
+ * `/privacy` is no route since slice 3: worker.ts answers its 308 (src/server/edge-redirect.ts). CSS: 0.210.0's auth bundle (12,269 bytes) + 5% (slice 4).
  */
 export const AUTH_BYTE_BUDGET: Record<string, { js: number; css: number }> = {
   // JS: 0.211.0's build + 5% (#660 slice 5).
-  "/login": { js: 168_922, css: 103_550 },
-  "/reset-password": { js: 169_515, css: 103_550 },
-  "/accept-invite": { js: 169_515, css: 103_550 },
-  "/change-password": { js: 167_338, css: 103_550 },
-  "/launch": { js: 171_024, css: 103_550 },
-  "/pay/[token]": { js: 176_026, css: 103_550 },
-  "/terms": { js: 164_390, css: 103_550 },
+  "/login": { js: 168_922, css: 12_883 },
+  "/reset-password": { js: 169_515, css: 12_883 },
+  "/accept-invite": { js: 169_515, css: 12_883 },
+  "/change-password": { js: 167_338, css: 12_883 },
+  "/launch": { js: 171_024, css: 12_883 },
+  "/pay/[token]": { js: 176_026, css: 12_883 },
+  "/terms": { js: 164_390, css: 12_883 },
 };
+
+/** Slice 4: the most CSS files an `(auth)` route may load first, and flag-icons (a `.fi-xx` country class) may not be in any of them. */
+export const AUTH_CSS_MAX_FILES = 2;
+const FLAG_ICONS = /\.fi-[a-z]{2}\b/;
+
+/** The verdict for the `(auth)` CSS files: one problem per route over AUTH_CSS_MAX_FILES files, and per file with flag-icons. `read` gives a file's text. */
+export function authCssProblems(measured: readonly { route: string; cssFiles: readonly string[] }[], read: (file: string) => string): string[] {
+  return measured.flatMap(({ route, cssFiles }) => [
+    ...(cssFiles.length > AUTH_CSS_MAX_FILES ? [`${route}: first-load CSS is ${cssFiles.length} files, over the ${AUTH_CSS_MAX_FILES}-file budget.`] : []),
+    ...cssFiles.filter(file => FLAG_ICONS.test(read(file))).map(file => `${route}: first-load CSS ${file} holds flag-icons, which only the signed-in pages need.`),
+  ]);
+}
 
 /**
  * Issue #660 (slice 5): the most JS gzip an `(auth)` route may load on top of Next's root main files (react-dom and the App Router runtime, about 131 KB on 16.4, the same
@@ -80,12 +94,14 @@ export function parseClientManifest(source: string): ClientManifest {
 
 /**
  * The files a first load of `route` (an app directory path such as `(auth)/pay/[token]`) fetches: the root main files, then the chunks of every client module that sits
- * in the entry chunk of the root layout, a layout on the route's path or its page, and those entries' CSS. A page's manifest also lists other layouts' modules
- * (`(app)/layout`), which this route never loads; the entry chunk tells them apart. Chunk paths are URL-encoded (`%5Btoken%5D`) in the manifest; they come back decoded.
+ * in the entry chunk of the root layout, a layout on the route's path or its page, and those entries' CSS, plus the root not-found page's CSS (Next loads it on every
+ * route). A page's manifest also lists other layouts' modules (`(app)/layout`), which this route never loads; the entry chunk tells them apart. Chunk paths are
+ * URL-encoded (`%5Btoken%5D`) in the manifest; they come back decoded.
  */
 export function firstLoadFiles(manifest: ClientManifest, route: string, rootMainFiles: readonly string[]): { js: string[]; css: string[] } {
   const segments = route.split("/");
   const entries = ["layout", ...segments.map((_, at) => `${segments.slice(0, at + 1).join("/")}/layout`), `${route}/page`].map(entry => `app/${entry}`);
+  const cssEntries = [...entries, "app/not-found"];
   const isEntryChunk = (file: string) => entries.some(entry => file.startsWith(`static/chunks/${entry}-`));
   const js = new Set(rootMainFiles);
   for (const module of Object.values(manifest.clientModules)) {
@@ -93,7 +109,7 @@ export function firstLoadFiles(manifest: ClientManifest, route: string, rootMain
     if (files.some(isEntryChunk)) for (const file of files) js.add(file);
   }
   const css = new Set<string>();
-  for (const [entry, files] of Object.entries(manifest.entryCSSFiles)) if (entries.some(name => entry.endsWith(`/src/${name}`))) for (const file of files) css.add(file.path);
+  for (const [entry, files] of Object.entries(manifest.entryCSSFiles)) if (cssEntries.some(name => entry.endsWith(`/src/${name}`))) for (const file of files) css.add(file.path);
   return { js: [...js], css: [...css] };
 }
 
@@ -145,10 +161,10 @@ const kb = (bytes: number) => (bytes / 1024).toFixed(1);
 const DESIGN_SYSTEM = resolve(dirname(fileURLToPath(import.meta.url)), "../../shared/design-system/src/components");
 
 /**
- * First-load JS and CSS gzip bytes of each `(auth)` route in the last build, as `/login`, `/pay/[token]`; `routeJs` leaves out Next's root main files, and `forbidden`
- * lists the app-only code the route loads.
+ * First-load JS and CSS gzip bytes of each `(auth)` route in the last build, as `/login`, `/pay/[token]`; `routeJs` leaves out Next's root main files, `cssFiles` lists
+ * the route's first-load stylesheets, and `forbidden` lists the app-only code the route loads.
  */
-export function authRouteBytes(nextDir = ".next"): { route: string; js: number; css: number; routeJs: number; forbidden: string[] }[] {
+export function authRouteBytes(nextDir = ".next"): { route: string; js: number; css: number; cssFiles: string[]; routeJs: number; forbidden: string[] }[] {
   const group = join(nextDir, "server/app/(auth)");
   const { rootMainFiles } = JSON.parse(readFileSync(join(nextDir, "build-manifest.json"), "utf8")) as { rootMainFiles: string[] };
   const gzip = (file: string) => gzipSync(readFileSync(join(nextDir, file))).length;
@@ -159,7 +175,7 @@ export function authRouteBytes(nextDir = ".next"): { route: string; js: number; 
     const files = firstLoadFiles(manifest, `(auth)/${route}`, rootMainFiles);
     const iconMap = files.js.filter(chunk => holdsIconMap(readFileSync(join(nextDir, chunk), "utf8"), icons)).map(chunk => `the full icon map (${chunk})`);
     return {
-      route: `/${route}`, js: byteSum(files.js, gzip, [".js"]), css: byteSum(files.css, gzip, [".css"]),
+      route: `/${route}`, js: byteSum(files.js, gzip, [".js"]), css: byteSum(files.css, gzip, [".css"]), cssFiles: files.css.filter(file => file.endsWith(".css")),
       routeJs: byteSum(files.js.filter(chunk => !rootMainFiles.includes(chunk)), gzip, [".js"]), forbidden: [...forbiddenModules(manifest, files.js), ...iconMap],
     };
   });
@@ -214,8 +230,8 @@ async function main() {
   if (args.includes("--heap")) console.log(`Heap after startup (local workerd): ${((await heapAfterStart()) / 1048576).toFixed(1)} MiB.`);
   const auth = authRouteBytes();
   console.log("(auth) first-load gzip (budget):");
-  for (const { route, js, css, routeJs } of auth) console.log(`  ${route.padEnd(18)} JS ${kb(js).padStart(6)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].js) : "none"}), own ${kb(routeJs).padStart(5)} KB (${kb(routeJsLimit(route))})  CSS ${kb(css).padStart(5)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].css) : "none"})`);
-  const problems = [...budgetProblems(handlerBytes, sizes), ...authByteProblems(auth, AUTH_BYTE_BUDGET), ...authRouteProblems(auth)];
+  for (const { route, js, css, cssFiles, routeJs } of auth) console.log(`  ${route.padEnd(18)} JS ${kb(js).padStart(6)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].js) : "none"}), own ${kb(routeJs).padStart(5)} KB (${kb(routeJsLimit(route))})  CSS ${kb(css).padStart(5)} KB (${AUTH_BYTE_BUDGET[route] ? kb(AUTH_BYTE_BUDGET[route].css) : "none"}) in ${cssFiles.length} file(s)`);
+  const problems = [...budgetProblems(handlerBytes, sizes), ...authByteProblems(auth, AUTH_BYTE_BUDGET), ...authCssProblems(auth, file => readFileSync(join(".next", file), "utf8")), ...authRouteProblems(auth)];
   if (problems.length) { for (const problem of problems) console.error(problem); process.exit(1); }
 }
 

@@ -21,6 +21,7 @@
     },
     "./styles.css": "./src/styles/index.css",
     "./base.css": "./src/styles/base.css",
+    "./auth-bundle.css": "./src/styles/auth-bundle.css",
     "./onboarding.css": "./src/styles/onboarding.css",
     "./phone": {
       "types": "./src/phone.ts",
@@ -46,6 +47,7 @@
   "scripts": {
     "preview": "vite --host 127.0.0.1",
     "storybook": "storybook dev -p 6006 --no-open",
+    "css:auth-bundle": "tsx scripts/auth-bundle.ts src/styles/index.css src/styles/auth-bundle.css",
     "build:preview": "vite build && storybook build -o preview/dist/storybook --quiet",
     "build": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",

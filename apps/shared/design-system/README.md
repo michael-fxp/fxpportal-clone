@@ -38,7 +38,7 @@ import { Button, FormField, Input } from "@fxp/design-system";
 - `UploadDropzone` selects and validates local files. The app performs the upload and handles `onReject` errors.
 - Password forms must use `AuthForm` or `PasswordForm`, which POST even before hydration.
 
-Exports: [components](src/index.ts), [phone helpers](src/phone.ts), [tokens](src/tokens/index.ts). The full stylesheet includes base, onboarding and admin styles. `base.css` and `onboarding.css` are also exported separately.
+Exports: [components](src/index.ts), [phone helpers](src/phone.ts), [tokens](src/tokens/index.ts). The full stylesheet includes base, onboarding and admin styles. `base.css`, `onboarding.css` and the generated `auth-bundle.css` are also exported separately.
 
 ## Component guide
 
@@ -93,6 +93,8 @@ Use **Phosphor icons only** through `<Icon name="..." />`. Add icons to [`icons.
 Wrap the app in `ThemeProvider` with the cookie-derived preference. Server rendering uses `themePreference`, `THEME_COOKIE` and `THEME_INIT_SCRIPT` to resolve Light, Dark or System before paint. Use shared semantic tokens from [`theme.css`](src/styles/theme.css). Popup surfaces use `--menu-surface` / `--menu-hover`.
 
 Geist and Geist Mono are self-hosted in [`assets/fonts`](src/assets/fonts) (OFL) and declared in [`base.css`](src/styles/base.css). Do not load fonts from Google Fonts. Render `GeistPreload` once in the app's root layout. To change the Geist version, run [`scripts/geist-fonts.py`](scripts/geist-fonts.py) (its header gives the command) and copy the printed fallback metrics into `base.css`.
+
+The signed-out pages load [`auth-bundle.css`](src/styles/auth-bundle.css) instead of the full stylesheet (issue #660). It is generated: it copies every region between `/* auth-bundle:start */` and `/* auth-bundle:end */` in the sheets, in the full sheet's order, inside `@layer fxp-auth`, so the full sheet wins wherever both are loaded. When a signed-out screen (sign-in, password, `/launch`, `/pay`, `/terms`, the 404) needs another rule, put a region around it (top level only), then run `pnpm css:auth-bundle` at the repository root. A test fails while the file is out of date.
 
 Keep visible labels, keyboard navigation, focus rings, reduced-motion support and responsive layouts. Prefer existing primitives over custom interaction wiring. Changes to the inherited CSS cascade require visual comparison in both themes. Form-specific options/data belong in the app. Gallery fixtures belong in `preview/`.
 

@@ -1,4 +1,5 @@
 /* The one button. `.btn` is the shared layout and carries no color: a color comes from exactly one variant class. Links styled as buttons get the same classes through `buttonClass`. */
+/* auth-bundle:start */
 :root{
   --btn-primary-bg:var(--action);--btn-primary-hover:#c2983e;--btn-primary-active:#b48930;--btn-primary-ink:#211a0c;
   --btn-destructive-bg:#b42336;--btn-destructive-hover:#9a1d2e;--btn-destructive-active:#861827;--btn-destructive-ink:#fff;
@@ -42,3 +43,4 @@
 /* IconButton and IconLink share the `.btn` class but not its size or shape. */
 .btn-icon{min-height:0;padding:5px 10px;background:transparent;color:#475467;font-size:20px;line-height:1;border-radius:50%}
 .btn-icon:hover{background:#eef1f5}
+/* auth-bundle:end */

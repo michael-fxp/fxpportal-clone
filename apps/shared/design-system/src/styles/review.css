@@ -20,9 +20,11 @@
 .review-sections--flat>.review-section:last-child{padding-bottom:0}
 .review-sections--flat>.review-section+.review-section{border-top:var(--ds-rule)}
 /* One separator line everywhere (UI refresh): a solid 1px rule in --ds-rule. The dotted and dashed variants are kept as names only and draw the same line. */
+/* auth-bundle:start */
 .ds-divider{width:100%;height:0;margin:var(--space-5) 0;border:0;border-top:var(--ds-rule)}
 /* A receipt brings its own space below it. */
 .receipt-slip+.ds-divider{margin-top:0}
+/* auth-bundle:end */
 .decision-history{display:grid;gap:12px;margin:0;padding:0;list-style:none}
 .decision-item{display:grid;gap:6px;min-width:0;padding:12px 14px;border:1px solid var(--line);border-radius:12px}
 /* The line sits in the gap between items (issue #220: no left accent on items). */
@@ -58,6 +60,7 @@ img.ds-file-viewer{height:auto;max-height:70vh;object-fit:contain}
 .ds-card-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;margin-bottom:16px}.ds-card-header>h2{margin:0}.ds-card-header__actions{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
 
 /* ReceiptSlip (plan 0080): a plain Card. Inside another Card it goes flat, so that card stays the one card; the doubled class beats the dark theme's .form-card rule. */
+/* auth-bundle:start */
 .receipt-slip{container-type:inline-size;width:100%;min-width:0;margin:24px 0;box-sizing:border-box}
 .form-card .receipt-slip.form-card{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
 .receipt-slip__title{margin:0;padding-bottom:18px;border-bottom:1px solid var(--line);color:var(--ink);font-size:18px;font-weight:650;letter-spacing:-.01em;text-align:center}
@@ -99,6 +102,7 @@ img.ds-file-viewer{height:auto;max-height:70vh;object-fit:contain}
 .receipt-slip__status,.receipt-slip__line--action>.receipt-slip__status,.receipt-slip__amount:empty+.receipt-slip__status{grid-column:1/-1;grid-row:2}
 .receipt-slip__action{grid-column:1/-1;grid-row:3}
 }
+/* auth-bundle:end */
 /* DetailColumns (plan 0079): details beside a receipt, with one space above, below and between. A receipt opening a column lines up with the other column's top. */
 .detail-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px;align-items:start;min-width:0;margin-block:24px}
 .detail-columns__main,.detail-columns__aside{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0}

@@ -1,6 +1,7 @@
 /* Issue #356 (Players table mockup restyle): the chip tone set, the pill tabs, the compact record table, the Issues popover and the Needs Attention button.
    Every colour is a token here, in light, dark and the player theme; tests/tone-chip-contrast.test.tsx reads this file and checks each text pair at WCAG AA (4.5:1). */
 /* ds-allow-hardcode:start. The tone tokens are defined here (light, dark, player), and the chip, tab and table recipes keep the sizes of the mockup; the repo has no size tokens for these. */
+/* auth-bundle:start */
 :root{
   --chip-neutral-bg:#f2f3f6;--chip-neutral-fg:#41434a;--chip-neutral-line:#d8dfeb;
   --chip-info-bg:#eaf2fe;--chip-info-fg:#1d4f91;--chip-info-line:#b2ccf5;
@@ -28,6 +29,7 @@
   --chip-gold-bg:#272117;--chip-gold-fg:#e3c88f;--chip-gold-line:#8f7238;
   --tabs-bg:#121110;--tab-muted:#a39b8e;--tab-current:#1a1815;
 }
+/* auth-bundle:end */
 
 /* The chip: small, square-ish, one tone. Mono for numbers and codes. */
 .ds-tone-chip{--tone-bg:var(--chip-neutral-bg);--tone-fg:var(--chip-neutral-fg);--tone-line:var(--chip-neutral-line);display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:1px 8px;border:1px solid var(--tone-line);border-radius:6px;background:var(--tone-bg);color:var(--tone-fg);font-size:12px;font-weight:600;line-height:18px;white-space:nowrap}

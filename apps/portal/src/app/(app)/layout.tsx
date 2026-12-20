@@ -1,3 +1,4 @@
+import "../globals.css";
 import { Suspense } from "react";
 import { FullIconMap } from "@fxp/design-system";
 import { cookies } from "next/headers";

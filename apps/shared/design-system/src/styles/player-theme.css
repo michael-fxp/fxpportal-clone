@@ -12,6 +12,7 @@
 
 /* brushed:start. The primary button: brushed gold fill, a gradient rim, a bevel and a sheen that passes every 3.2s. Uppercase, 48px tall. The label (--brush-ink) passes AA
    on every stop of the brush (4.65:1 on the darkest, #A8843F). Disabled buttons keep the warm-grey disabled colours, so they never look like the main action. */
+/* auth-bundle:start */
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn.btn-primary{text-transform:uppercase;letter-spacing:.06em;font-weight:800}
 /* 48px for a <button> and an <a>: (0,5,1) beats the scope's 44px tap-target rules (player-shell.css, up to 0,4,1). The pinned main action on a phone stays 52px. */
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme)[data-theme] .btn.btn-primary:is(button,a):not(.btn-icon){min-height:48px}
@@ -24,6 +25,7 @@
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:not(:disabled,[aria-disabled=true]):is(:active,.is-pressed){transform:translateY(1px);box-shadow:inset 0 2px 5px rgb(60 40 10 / .45),0 1px 0 rgb(0 0 0 / .4)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:focus-visible{outline:2px solid var(--gold-text);outline-offset:3px}
 @keyframes ds-brush-sheen{0%,70%{transform:translateX(-120%) skewX(-20deg)}100%{transform:translateX(320%) skewX(-20deg)}}
+/* auth-bundle:end */
 /* brushed:end */
 
 /* The animated button icon (Button `motion`): one move about every 3.2s, just before the sheen. The icon stays decorative (aria-hidden). */
@@ -47,14 +49,18 @@
    the player scope re-points its variables to the player tokens and draws its own fill. The highlighted card adds a gold hairline and a gold wash from the top (no left bar). */
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) :is(.ds-glass,.ds-glass-backdrop){--glass-tint:inherit;--glass-rgb:inherit;--glass-alpha:inherit;--glass-solid:inherit;--glass-edge:inherit;--glass-top:inherit;--glass-shadow:inherit;--glow-gold:inherit;--glow-gold-alpha:inherit;--sheen-alpha:inherit}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-glass-backdrop::before{background:radial-gradient(40% 60% at 22% 40%,rgb(198 160 90 / var(--glow-gold-alpha)),transparent 70%),radial-gradient(45% 70% at 80% 55%,rgb(198 160 90 / calc(var(--glow-gold-alpha) * .6)),transparent 70%)}
+/* auth-bundle:start */
 :is(.ds-player-shell,.ds-player-theme)[data-theme] :is(.ds-glass,.ds-glass.form-card,.card,.ds-card,.form-card:not(.receipt-slip,.cv-card--flat,.auth-card)){border-color:transparent;
   background:linear-gradient(150deg,rgb(255 236 200 / var(--sheen-alpha)) 0%,rgb(255 236 200 / .02) 38%,rgb(0 0 0 / .18) 100%),var(--grain),rgb(var(--glass-rgb) / var(--glass-alpha));
   -webkit-backdrop-filter:blur(16px) saturate(150%);backdrop-filter:blur(16px) saturate(150%);box-shadow:inset 0 0 0 1px var(--glass-edge),inset 0 1px 0 var(--glass-top),var(--glass-shadow)}
+/* auth-bundle:end */
 :is(.ds-player-shell,.ds-player-theme)[data-theme] :is(.ds-glass,.card,.ds-card,.form-card).ds-glass--highlight{
   background:radial-gradient(120% 80% at 50% -20%,rgb(198 160 90 / .16),transparent 65%),linear-gradient(150deg,rgb(255 236 200 / var(--sheen-alpha)) 0%,rgb(255 236 200 / .02) 38%,rgb(0 0 0 / .18) 100%),var(--grain),rgb(var(--glass-rgb) / var(--glass-alpha));
   box-shadow:inset 0 0 0 1px rgb(214 182 118 / .32),inset 0 1px 0 rgb(255 236 190 / .14),0 2px 8px rgb(0 0 0 / .18)}
+/* auth-bundle:start */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:is(.ds-player-shell,.ds-player-theme)[data-theme] :is(.ds-glass,.ds-glass.form-card,.card,.ds-card,.form-card:not(.receipt-slip,.cv-card--flat,.auth-card)){background:var(--glass-solid)}}
 @media (prefers-reduced-transparency:reduce){:is(.ds-player-shell,.ds-player-theme)[data-theme] :is(.ds-glass,.ds-glass.form-card,.card,.ds-card,.form-card:not(.receipt-slip,.cv-card--flat,.auth-card)){background:var(--glass-solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
+/* auth-bundle:end */
 /* glass:player end */
 
 /* Selections (currency tabs, choice groups, pill tabs; the segmented control already has the outline in player-shell.css): a gold outline on a light gold wash, never a solid fill.
@@ -111,8 +117,10 @@
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-status.fxp-status--danger{--tone-bg:var(--error-surface);--tone-fg:var(--urgent);--tone-line:var(--urgent);box-shadow:inset 0 0 0 1px var(--tone-line)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .fxp-status:is(.fxp-status--success,.fxp-status--danger):not(:has(>svg))::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor}
 /* Form errors: the urgency red (the --error token) with a dot before the text. */
+/* auth-bundle:start */
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .field-error:not([hidden],:empty){display:flex;align-items:baseline;gap:var(--space-2);color:var(--error)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .field-error:not([hidden],:empty)::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;transform:translateY(-1px)}
+/* auth-bundle:end */
 
 /* Progress: a brushed ring stroke, outlined gold checks for done steps (issue #309: "Your journey" kept several solid-gold markers; the current step is outlined, player-shell.css),
    a brushed bar and a 2px step bar with a half-filled current step. Issue #309: the step bar's later segments are the warm-grey control line (3:1 on the card). */
@@ -150,8 +158,10 @@
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-bank__account{padding:var(--space-3) var(--space-4);border-radius:var(--inner-radius);background:var(--surface-subtle);box-shadow:inset 0 0 0 1px var(--line)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-bank__account+.ds-bank__account{padding-top:var(--space-3);border-top:0}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-bank__reference-value{color:var(--gold-text);font-weight:600}
+/* auth-bundle:start */
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .upload-component .fxp-dropzone:not(.is-dragover,.is-error){border-style:dashed;border-color:var(--gold-low);background:var(--gold-wash)}
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .upload-component .fxp-dropzone svg{color:var(--gold-text)}
+/* auth-bundle:end */
 
 /* Results: display titles. Released (an expired offer): a muted lock tile, the line in the urgency red with a dot, a gold hairline only on the offer (the price and program). */
 :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-result .ds-result__title.ds-display{font-size:clamp(24px,7vw,30px)}
@@ -328,11 +338,13 @@
 
 
 /* PublicLayout playerTheme (the agreement and the card payment link): the warm page, a glass card without the white frame, the brand label and footnote in the player colours. */
+/* auth-bundle:start */
 .public-screen.ds-player-theme{background:var(--canvas);color:var(--ink)}
 .public-screen.ds-player-theme .public-brand{color:var(--ink)}
 .public-screen.ds-player-theme .public-brand small{color:var(--gold-text)}
 .public-screen.ds-player-theme .public-footnote{color:var(--muted)}
 .public-screen.ds-player-theme .public-main>.form-card{border:0;border-radius:var(--card-radius);padding:clamp(var(--space-5),4vw,var(--space-8))}
+/* auth-bundle:end */
 
 /* Issue #141: the Double Window alert on Home. The day count in the urgency red with its dot (UrgentText). While the alert asks its question, its Send is the one
    brushed-gold element: the Home below steps its primaries down to the secondary look (QuietPrimaries) and the gold One thing today card to a gold hairline. */
@@ -498,6 +510,7 @@
 /* lean:end */
 
 /* Reduced motion: every animation above stops; the sheen is hidden. */
+/* auth-bundle:start */
 @media (prefers-reduced-motion:reduce){
   :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:not(:disabled,[aria-disabled=true])::after{animation:none;display:none}
   :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .btn-primary:not(:disabled,[aria-disabled=true]){transition:none}
@@ -506,4 +519,5 @@
   :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-status-dot--urgent{animation:none}
   :is(.ds-player-shell,.ds-player-menu,.ds-player-theme) .ds-status-dot--positive{animation:none}
 }
+/* auth-bundle:end */
 /* ds-allow-hardcode:end */

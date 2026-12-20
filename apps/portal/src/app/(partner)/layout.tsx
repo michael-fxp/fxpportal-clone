@@ -1,3 +1,4 @@
+import "../globals.css";
 import { cookies } from "next/headers";
 import { FullIconMap } from "@fxp/design-system";
 import { PartnerShell } from "@/components/partner-shell";
