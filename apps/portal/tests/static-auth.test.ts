@@ -20,7 +20,7 @@ test("the root layout and the 3 edge-cached pages read nothing from the request"
 });
 
 test("every route group outside (auth) gives its pages the theme context from the cookie; the root not-found page, in every route's tree, reads no cookie", () => {
-  for (const path of ["(app)/layout.tsx", "(partner)/layout.tsx", "(payment)/layout.tsx", "(parent)/layout.tsx", "cv/layout.tsx", "card/layout.tsx"]) {
+  for (const path of ["(app)/template.tsx", "(partner)/layout.tsx", "(payment)/layout.tsx", "(parent)/layout.tsx", "cv/layout.tsx", "card/layout.tsx"]) {
     assert.match(source(path), /<CookieThemeProvider>/, path);
   }
   const notFound = source("not-found.tsx");
