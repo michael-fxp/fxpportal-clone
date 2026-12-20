@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { AUTH_BYTE_BUDGET, AUTH_CSS_MAX_FILES, authByteProblems, authCssProblems, authRouteProblems, BUDGET_BYTES, budgetProblems, copiedChunks, firstLoadFiles, forbiddenModules, holdsIconMap, iconMapNames, parseClientManifest, routeJsLimit } from "../scripts/bundle-budget";
+import { AUTH_BYTE_BUDGET, AUTH_CSS_MAX_FILES, authByteProblems, authCssProblems, authRouteProblems, AUTH_FORBIDDEN, BUDGET_BYTES, budgetProblems, copiedChunks, firstLoadFiles, forbiddenModules, holdsIconMap, iconMapNames, parseClientManifest, routeJsLimit } from "../scripts/bundle-budget";
 import { AUTH_ROUTES, byteSum } from "../scripts/lib/perf-auth";
 
 /* Issue #545: the Worker bundle budget that `pnpm run check` runs after a build (scripts/bundle-budget.ts). */
@@ -115,6 +116,19 @@ test("authRouteProblems: 60 KB of the route's own JS (75 KB on /pay) passes, mor
     "/terms: its own first-load JS is 60.0 KB gzip (without Next's root main files), over the 60.0 KB limit.",
     "/terms loads /ds/kanban.tsx, app-only code (AUTH_FORBIDDEN).",
   ]);
+});
+
+test("AUTH_FORBIDDEN names the design system's real Kanban, chart, DataTable, pdf and full icon map files, and none of the modules the sign-in pages use", () => {
+  const components = new URL("../../shared/design-system/src/components/", import.meta.url);
+  const appOnly = ["kanban.tsx", "ui/kanban.tsx", "charts.tsx", "data-table.tsx", "pdf-modal.tsx", "pdf-modal-frame.tsx", "pdf-thumbnail.tsx", "full-icon-map.tsx"];
+  for (const file of appOnly) {
+    const path = fileURLToPath(new URL(file, components));
+    assert.ok(existsSync(path), `${file} is gone: update AUTH_FORBIDDEN`);
+    assert.match(path, AUTH_FORBIDDEN);
+  }
+  assert.match("/repo/node_modules/.pnpm/react-pdf@11.1.0/node_modules/react-pdf/dist/index.js", AUTH_FORBIDDEN);
+  assert.match("/repo/node_modules/.pnpm/pdfjs-dist@5.4.0/node_modules/pdfjs-dist/build/pdf.mjs", AUTH_FORBIDDEN);
+  for (const file of ["icons.tsx", "icon.browser.tsx", "icon-core.ts", "theme.tsx", "auth.tsx", "activity-table.tsx", "people.tsx"]) assert.doesNotMatch(fileURLToPath(new URL(file, components)), AUTH_FORBIDDEN, file);
 });
 
 /* Issue #660, slice 4: the (auth) routes load the auth bundle only. */

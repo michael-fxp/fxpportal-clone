@@ -88,7 +88,7 @@ Kanban uses dnd-kit through `KanbanBoard`, `KanbanColumn` and `TaskCard`:
 
 ## Icons, themes and accessibility
 
-Use **Phosphor icons only** through `<Icon name="..." />`. Add icons to [`icons.tsx`](src/components/icons.tsx), which imports from `@phosphor-icons/react/ssr`. Do not hand-draw SVG icons or add another library. Supplied brand artwork is separate. Preserve its [attribution](src/data/channel-icons.ts).
+Use **Phosphor icons only** through `<Icon name="..." />`. Add icons to [`icon-map.ts`](src/components/icon-map.ts), which imports from `@phosphor-icons/react/ssr`. Server components draw from the full map. Client components draw from the core set in [`icon-core.ts`](src/components/icon-core.ts) unless a `FullIconMap` is above them (the portal's signed-in layouts have one); any other name still draws, after the full map loads lazily (issue #660). Add a name to the core set only when a signed-out page's client code draws it. Do not hand-draw SVG icons or add another library. Supplied brand artwork is separate. Preserve its [attribution](src/data/channel-icons.ts).
 
 Wrap the app in `ThemeProvider` with the cookie-derived preference. Server rendering uses `themePreference`, `THEME_COOKIE` and `THEME_INIT_SCRIPT` to resolve Light, Dark or System before paint. Use shared semantic tokens from [`theme.css`](src/styles/theme.css). Popup surfaces use `--menu-surface` / `--menu-hover`.
 
