@@ -1,0 +1,106 @@
+/**
+ * Pure guards of the capture (issue #682): which hosts it may touch, whether staging is ready, and which failed responses, console errors and page errors a run may show.
+ * No I/O here, so `guards.test.mjs` runs them without a browser, a database or a network.
+ */
+
+export const STAGING_ORIGIN = "https://portal-staging.futxperform1.workers.dev";
+export const AIRWALLEX_DEMO_BASE = "https://api-demo.airwallex.com";
+export const GENERATOR_ORIGIN = "https://futxperform.com";
+
+/** Why `url` is not the staging portal, or null. Exact origin only: no other host, no port, no credentials in the URL. */
+export function stagingRefusal(url) {
+  let u;
+  try { u = new URL(url); } catch { return `${String(url).slice(0, 60)} is not a URL.`; }
+  if (u.origin !== STAGING_ORIGIN || u.username || u.password) return `${u.origin} is not the staging portal (${STAGING_ORIGIN}). The capture never runs anywhere else.`;
+  return null;
+}
+
+/** Why `base` is not the Airwallex demo (Sandbox) API, or null. The live API and every other host are refused. */
+export function airwallexRefusal(base) {
+  let u;
+  try { u = new URL(base); } catch { return `${String(base).slice(0, 60)} is not a URL.`; }
+  if (u.origin !== AIRWALLEX_DEMO_BASE || u.username || u.password) return `${u.origin} is not the Airwallex demo API (${AIRWALLEX_DEMO_BASE}).`;
+  return null;
+}
+
+/** Why `/api/health` does not allow a run, or null: it must say staging, ready, and the version of `apps/portal` on main. */
+export function healthRefusal(health, wantVersion) {
+  if (!health || typeof health !== "object") return "/api/health did not answer with JSON.";
+  if (health.environment !== "staging") return `/api/health says environment "${health.environment}", not staging.`;
+  if (health.ready !== true) return "/api/health says staging is not ready (a deploy may be running).";
+  if (wantVersion && health.version !== wantVersion) return `staging runs ${health.version}, main has ${wantVersion}: the capture films main. Deploy staging first (or wait for it).`;
+  return null;
+}
+
+/** Why the GHL sync switch (issue #329, a `ghl_staging_writes` row in portal_settings, or the Settings API) allows no run, or null. While it is on, staging writes to the PRODUCTION GHL location. */
+export function ghlRefusal({ settingRows, apiSync }) {
+  if ((settingRows ?? []).length) return "a ghl_staging_writes row exists in staging portal_settings: the GHL sync switch is on, so staging would write to the production GHL location. Turn it off in Settings first.";
+  if (apiSync?.on) return "Settings > GHL sync is on: turn it off before the capture (no GHL writes).";
+  if (apiSync === undefined || apiSync === null) return "Settings > GHL sync could not be read.";
+  return null;
+}
+
+/** The only SQL the capture's reader may run: one SELECT (or WITH or PRAGMA), nothing that writes. */
+export const isReadOnlySql = sql => /^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql) && !/;\s*\S/.test(sql) && !/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE|ATTACH)\b/i.test(sql.replace(/'[^']*'/g, "''"));
+
+/**
+ * Responses (status >= 400) a run may see on the portal. Each entry says why. Anything else fails the step.
+ * `max`: how often it may happen in the whole run.
+ */
+export const ALLOWED_RESPONSES = [
+  { method: "GET", path: /^\/api\/auth\/get-session$/, status: [401], reason: "a signed-out page (the set-password link, before the player signs in) asks for its session once and is told there is none" },
+  { method: "POST", path: /^\/api\/web-vitals$/, status: [401, 403], reason: "the web-vitals beacon is refused while no session cookie fits it (signed-out pages)" },
+];
+/** Failed requests the browser reports without a status. */
+export const ALLOWED_FAILURES = [
+  { text: /^GET \/api\/notifications(\?|\s).*(ERR_ABORTED|aborted)/i, reason: "the bell's poll is cancelled when a page navigates away" },
+  { text: /^GET \S+ failed net::ERR_ABORTED$/, reason: "the browser cancels a GET the page no longer needs (a fetch aborted when a modal closes or the page navigates away); a cancelled POST, PUT or PATCH is never allowed" },
+];
+/** Console errors that are the browser's own notice for an allowed response above. */
+export const ALLOWED_CONSOLE = [];
+
+/**
+ * Splits a log into what is expected (with its reason) and what is not.
+ * `log`: { network: ["POST /api/x 409", ...], console: ["error: ...", ...], pageErrors: [...] }. `used`: a Map the caller keeps for the whole run (counts entries with a `max`).
+ */
+export function classify(log, { used = new Map(), responses = ALLOWED_RESPONSES, failures = ALLOWED_FAILURES, consoles = ALLOWED_CONSOLE } = {}) {
+  const expected = [], unexpected = { network: [], console: [], pageErrors: [...(log.pageErrors ?? [])] }, allowedStatus = new Set();
+  for (const line of log.network ?? []) {
+    const match = /^(\w+) (\S+) (\d{3})$/.exec(line);
+    const found = match && responses.find(entry => entry.method === match[1] && entry.path.test(match[2].split("?")[0]) && entry.status.includes(Number(match[3])) && (!entry.max || (used.get(entry) ?? 0) < entry.max));
+    const failed = failures.find(entry => entry.text.test(line));
+    if (found) { used.set(found, (used.get(found) ?? 0) + 1); allowedStatus.add(Number(match[3])); expected.push({ line, reason: found.reason }); }
+    else if (failed) expected.push({ line, reason: failed.reason });
+    else unexpected.network.push(line);
+  }
+  for (const line of log.console ?? []) {
+    if (!line.startsWith("error")) continue;
+    const found = consoles.find(entry => entry.text.test(line));
+    // The browser also logs "Failed to load resource: ... status of 401" for a response that was allowed above: only an allowed status is excused, and only while nothing unexpected failed.
+    const echoStatus = /Failed to load resource: the server responded with a status of (\d{3})/.exec(line)?.[1];
+    const echo = echoStatus !== undefined && allowedStatus.has(Number(echoStatus)) && unexpected.network.length === 0;
+    if (found) expected.push({ line, reason: found.reason }); else if (echo) expected.push({ line, reason: "the browser's echo of an allow-listed response" }); else unexpected.console.push(line);
+  }
+  return { expected, unexpected, clean: !unexpected.network.length && !unexpected.console.length && !unexpected.pageErrors.length };
+}
+
+/** Collects one run's log, page by page. `watch(page)` listens on a Playwright page of the portal; pages of other hosts (the CV Generator, the local mail view) are not the portal's and are not counted. */
+export function makeLog(host) {
+  const entries = { network: [], console: [], pageErrors: [] };
+  return {
+    entries,
+    watch(page, label = "page") {
+      const own = url => { try { return new URL(url).host === host; } catch { return false; } };
+      const path = url => { const u = new URL(url); return u.pathname + u.search; };
+      page.on("response", r => { if (r.status() >= 400 && own(r.url())) entries.network.push(`${r.request().method()} ${path(r.url())} ${r.status()}`); });
+      page.on("requestfailed", r => { if (own(r.url())) entries.network.push(`${r.method()} ${path(r.url())} failed ${r.failure()?.errorText ?? ""}`.trim()); });
+      page.on("console", m => { if (m.type() === "error" && own(page.url())) entries.console.push(`error: [${label}] ${m.text().slice(0, 300)}`); });
+      page.on("pageerror", e => { if (own(page.url())) entries.pageErrors.push(`[${label}] ${String(e?.message ?? e).slice(0, 300)}`); });
+    },
+    /** What was logged since the last call, classified. */
+    drain(used) {
+      const taken = { network: entries.network.splice(0), console: entries.console.splice(0), pageErrors: entries.pageErrors.splice(0) };
+      return { taken, ...classify(taken, { used }) };
+    },
+  };
+}
